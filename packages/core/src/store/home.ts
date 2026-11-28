@@ -574,9 +574,10 @@ export class Home {
       let cursor: string | undefined;
       for (let n = 0; n < LIBRARY_PAGES; n++) {
         const page = await connection.adapter.libraries({ cursor, limit: 100 });
-        for (const { id, name, kind, artwork, dateDisplay = 'year', media, presentation, tabs, experience } of page.items) {
+        for (const { id, name, kind, artwork, dateDisplay = 'year', media, presentation, tabs, experience, browse } of page.items) {
           const image = artwork.find(a => a.kind === 'backdrop');
           items.push({ id, name, kind, dateDisplay, ...(media ? { media: mediaClass(media) } : {}), ...(presentation ? { presentation } : {}), ...(tabs ? { tabs } : {}),
+            ...(browse ? { browse: { sorts: browse.sorts, defaultSort: browse.defaultSort, defaultDirection: browse.defaultDirection } } : {}),
             ...(experience ? { declaredExperience: experience } : {}),
             experience: libraryExperience({ media, kind, experience }, this.session.features?.libraryExperiences), backdrop: image ? artworkURL(image, 960, 540, images) ?? '' : '' });
         }

@@ -1,0 +1,222 @@
+import { expect, type App, type Screen } from 'e2e';
+import { describe, test, type Browser, type WebRoute } from '@e2e-dev/web';
+import { signInMockViewer } from './sign-in';
+
+const PREFERENCE = 'vela.pref.library-views';
+// The library page on show: its selected tab's name and the address's parameters, and with `sort`
+// the sort control's summary. A tab draws its label twice (a hidden copy keeps its width), so its
+// name is read from its accessible label, as the other library specs read controls.
+const shown = (browser: Browser, sort = false) => browser.evaluate(withSort => {
+  const visible = (element: Element) => element.getBoundingClientRect().width > 0;
+  return {
+    tab: [...document.querySelectorAll('[role=tab][aria-selected=true]')].find(visible)?.getAttribute('aria-label') ?? '',
+    ...(withSort ? { sort: [...document.querySelectorAll('[data-testid="library-sort"]')].find(visible)?.getAttribute('aria-label') ?? '' } : {}),
+    params: Object.fromEntries(new URLSearchParams(location.search)),
+  };
+}, sort);
+// The saved entries by viewer and library (the key's server id left out).
+const saved = (browser: Browser) => browser.evaluate(key => Object.entries(JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, Record<string, string>>)
+  .map(([entry, choice]) => { const [, viewer = '', library = ''] = JSON.parse(entry) as string[]; return { viewer, library, choice }; }), PREFERENCE);
+const clearPreference = (browser: Browser) =>
+  browser.evaluate(key => { try { localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
+const openMovies = async (app: App, screen: Screen, search = '') => {
+  await app.open(`/vela/library/movies${search}`);
+  await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
+};
+const chosen = { tab: 'Library', sort: 'Sort: Year, Descending', params: { view: 'library', sort: 'year', dir: 'desc' } };
+const opening = { tab: 'Recommendations', params: {} };
+const entry = [{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', sort: 'year', direction: 'desc' } }];
+const path = (browser: Browser) => browser.evaluate(() => location.pathname);
+// A reload through the browser's own navigation, not an in-page `location.reload()` (WebKit can drop
+// the page's context under that evaluate). The old document is marked first, and the reload counts
+// as done once the page on show is a new document without the mark.
+const reload = async (browser: Browser) => {
+  await browser.evaluate(() => { (window as unknown as { beforeReload?: boolean }).beforeReload = true; return null; });
+  await browser.reload();
+  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 30_000 }).toBe(false);
+};
+// The first viewer picks the Library tab, Year and Descending in Movies.
+const pickYear = async (browser: Browser, screen: Screen) => {
+  await screen.getByRole('tab', 'Library').first().tap();
+  await screen.getByTestId('library-sort').first().tap();
+  await screen.getByRole('radio', 'Year').tap();
+  await screen.getByRole('radio', 'Descending').tap();
+  await screen.getByRole('button', 'Done').tap();
+  await expect.poll(() => shown(browser, true)).toEqual(chosen);
+  await expect.poll(() => saved(browser)).toEqual(entry);
+};
+// The addresses the page's links to Movies carry.
+const moviesLinks = (browser: Browser) => browser.evaluate(() => [...new Set([...document.querySelectorAll('a[href]')]
+  .map(link => link.getAttribute('href') ?? '').filter(href => /\/library\/movies(\?|$)/.test(href)))]);
+// Movies opened from the navigation, by way of Home.
+const fromNavigation = async (browser: Browser, screen: Screen) => {
+  await screen.getByRole('link', 'Home').first().tap();
+  await expect.poll(() => path(browser), { timeout: 30_000 }).toBe('/vela/');
+  await screen.getByRole('link', 'Movies').first().tap();
+  await expect.poll(() => path(browser), { timeout: 30_000 }).toBe('/vela/library/movies');
+};
+// A title opened from the library page on show, then Back, Forward and Back again through it.
+const throughTitle = async (browser: Browser, screen: Screen, expected: object) => {
+  await screen.getByRole('link', /^Open .*, \d{4}$/).first().tap();
+  await expect.poll(() => path(browser), { timeout: 30_000 }).toMatch(/^\/vela\/title\//);
+  await browser.back();
+  await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(expected);
+  await browser.forward();
+  await expect.poll(() => path(browser), { timeout: 30_000 }).toMatch(/^\/vela\/title\//);
+  await browser.back();
+  await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(expected);
+};
+// The mock's sign-in and refresh answer another viewer id, as a second viewer on this device.
+const auth = /\/vela\/v0\/auth\/(sign-in|refresh)(\?|$)/;
+const second = async (route: WebRoute) => {
+  const response = await route.fetch();
+  if (response.status !== 200) return route.fulfill({ status: response.status, headers: response.headers, body: await response.text() });
+  const tokens = await response.json<{ viewer: { id: string; name: string } }>();
+  await route.fulfill({ status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    json: { ...tokens, viewer: { ...tokens.viewer, id: 'viewer-second', name: 'Second Viewer' } } });
+};
+
+describe('Library view memory release gate', () => {
+  test('a library opened from the navigation opens on the tab and sort its viewer last picked, a reload keeps them, a link with its own view wins, and another viewer gets the library opening', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    let routed = false;
+    try {
+      await openMovies(app, screen);
+      await expect.poll(() => shown(browser)).toEqual(opening);
+      await pickYear(browser, screen);
+      // The navigation's link to the library on show follows the pick at once.
+      await expect.poll(() => moviesLinks(browser)).toContain('/vela/library/movies?view=library&sort=year&dir=desc');
+
+      // From the navigation the library opens on that tab and sort, and the address says so; the
+      // navigation's link to it carries them too.
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      expect(await moviesLinks(browser)).toEqual(['/vela/library/movies?view=library&sort=year&dir=desc']);
+      // A reload keeps them, and launching writes nothing over the stored entries.
+      await browser.addInitScript(key => {
+        const writes: string[] = [];
+        (window as unknown as { preferenceWrites: string[] }).preferenceWrites = writes;
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (name: string, value: string) {
+          if (name === key) writes.push(value);
+          return set.call(this, name, value);
+        };
+      }, PREFERENCE);
+      await reload(browser);
+      // The write log exists only in a document loaded after the init script was added.
+      await expect.poll(() => browser.evaluate(() => Array.isArray((window as unknown as { preferenceWrites?: string[] }).preferenceWrites)), { timeout: 30_000 }).toBe(true);
+      await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      expect(await browser.evaluate(() => (window as unknown as { preferenceWrites?: string[] }).preferenceWrites ?? null)).toEqual([]);
+
+      // A link that names its view opens that view, and is not remembered.
+      await openMovies(app, screen, '?view=collections');
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
+      expect(await saved(browser)).toEqual(entry);
+
+      // The second viewer signs in on this device with the first viewer's choice still stored.
+      const stored = await browser.evaluate(key => localStorage.getItem(key), PREFERENCE);
+      await browser.route(auth, second);
+      routed = true;
+      await app.clearState();
+      await screen.getByRole('textbox', 'Username').fill('demo');
+      await screen.getByRole('textbox', 'Password').fill('vela');
+      await screen.getByRole('button', 'Sign in').tap();
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await browser.evaluate(([key, value]) => { localStorage.setItem(key!, value!); return null; }, [PREFERENCE, stored ?? '{}']);
+      await reload(browser);
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual(opening);
+      expect(await saved(browser)).toEqual(entry);
+      // The second viewer's own pick is stored under that viewer, beside the first viewer's.
+      await screen.getByRole('tab', 'Collections').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([...entry, { viewer: 'viewer-second', library: 'movies', choice: { view: 'collections' } }]);
+    } finally {
+      if (routed) await browser.unroute(auth);
+      // The choice lives in this browser only; nothing on the mock server changes.
+      await clearPreference(browser);
+    }
+  });
+
+  test('Back and Forward through a title keep what each library entry showed, and leaving a collection by its heading keeps the saved sort', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    try {
+      await openMovies(app, screen);
+      await pickYear(browser, screen);
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      await throughTitle(browser, screen, chosen);
+      expect(await saved(browser)).toEqual(entry);
+
+      // A link with a view of its own keeps showing it through a title.
+      await openMovies(app, screen, '?view=library');
+      const linked = { tab: 'Library', sort: 'Sort: Recommended order, Ascending', params: { view: 'library' } };
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(linked);
+      await throughTitle(browser, screen, linked);
+      expect(await saved(browser)).toEqual(entry);
+
+      // A collection opened from a link to the Collections tab, left by its heading's Back.
+      await openMovies(app, screen, '?view=collections');
+      await screen.getByRole('link', 'Open Studio North').tap();
+      await expect.poll(() => browser.evaluate(() => new URLSearchParams(location.search).get('facetTitle')), { timeout: 30_000 }).toMatch(/^Studio North/);
+      await screen.getByRole('button', 'Back to Collections').first().tap();
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
+      expect(await saved(browser)).toEqual(entry);
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+
+  test('on a phone, the open navigation menu\'s link to the library on show follows a tab picked behind it, on the same element', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 390, height: 844 });
+    try {
+      await openMovies(app, screen);
+      await expect.poll(() => shown(browser)).toEqual(opening);
+      await screen.getByTestId('mobile-navigation').tap();
+      await expect(screen.getByRole('link', 'Movies').first()).toBeVisible({ timeout: 30_000 });
+      // Mark the rendered link to Movies, then pick the Library tab behind the open menu by a
+      // click on its element, and read the address of that same element.
+      expect(await browser.evaluate(() => {
+        const links = [...document.querySelectorAll('a[href]')].filter(link => /\/library\/movies(\?|$)/.test(link.getAttribute('href') ?? ''));
+        links.forEach(link => link.setAttribute('data-movies-link', ''));
+        return links.map(link => link.getAttribute('href'));
+      })).toEqual(['/vela/library/movies']);
+      await browser.evaluate(() => {
+        const visible = (element: Element) => element.getBoundingClientRect().width > 0;
+        ([...document.querySelectorAll('[role=tab][aria-label="Library"]')].find(visible) as HTMLElement | undefined)?.click();
+        return null;
+      });
+      await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);
+      await expect.poll(() => browser.evaluate(() => [...document.querySelectorAll('[data-movies-link]')].map(link => link.getAttribute('href'))))
+        .toEqual(['/vela/library/movies?view=library']);
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+
+  test('choosing the library opening again clears the saved entry, and the navigation opens the library as before', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    try {
+      await openMovies(app, screen);
+      await pickYear(browser, screen);
+      await screen.getByTestId('library-sort').first().tap();
+      await screen.getByRole('radio', 'Recommended order').tap();
+      await screen.getByRole('button', 'Done').tap();
+      await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);
+      await screen.getByRole('tab', 'Recommendations').first().tap();
+      await expect.poll(() => saved(browser)).toEqual([]);
+      await fromNavigation(browser, screen);
+      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual(opening);
+      expect(await moviesLinks(browser)).toEqual(['/vela/library/movies']);
+    } finally {
+      await clearPreference(browser);
+    }
+  });
+});

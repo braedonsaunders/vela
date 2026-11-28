@@ -14,6 +14,7 @@ import { MediaTitleScreen } from '../../src/media/screen';
 import { ReadTitleScreen } from '../../src/experiences/read-title';
 import { GalleryTitleScreen } from '../../src/experiences/gallery-title';
 import { closeModal } from '../../src/modal-motion';
+import { libraryOpenParams } from '../../src/browse/library-query';
 
 export default function Title() {
   const { id, library, media, galleryFrom } = useLocalSearchParams<{ id: string; library?: string; media?: string; galleryFrom?: string }>();
@@ -24,7 +25,7 @@ export default function Title() {
   const revision = useVelaState(state => state.auth.revision);
   const role = kind ?? media ?? '';
   const mediaPage = opensMediaPage(role);
-  const { openTitle } = useVela();
+  const { store, openTitle } = useVela();
   const openedInApp = isTitleNavigation(id);
   // tvOS Menu also reaches the native stack. Close an open description/menu first.
   usePreventRemove(useBackHeld(), backFromNavigation);
@@ -32,9 +33,9 @@ export default function Title() {
   useEffect(() => () => clearTitleNavigation(id), [id]);
   const back = useCallback(() => closeModal(() => {
     if (openedInApp && router.canGoBack()) router.back();
-    else if (library) router.replace({ pathname: '/library/[id]', params: { id: library } });
+    else if (library) router.replace({ pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } });
     else router.replace('/');
-  }), [library, openedInApp]);
+  }), [store, library, openedInApp]);
   const focused = useIsFocused();
   const reportChrome = useTitleToastChrome(focused);
   useFocusEffect(useCallback(() => {

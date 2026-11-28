@@ -2,7 +2,7 @@
 // link and Back keep the view. A parameter that is absent, or not a value the protocol knows,
 // leaves that part to the server's default. The document's sort and filter actions are applied
 // here to give the next view.
-import type { LibraryModel, LibraryQuery } from '@vela/core';
+import { libraryTabs, viewerLibraryView, type Destination, type LibraryModel, type LibraryQuery, type LibraryViewChoice, type Vela } from '@vela/core';
 
 /** The route's search parameters, as expo-router hands them over. */
 export type LibraryParams = {
@@ -20,6 +20,48 @@ export type LibraryParams = {
   collectionId?: string;
   start?: string;
 };
+
+type LibraryStore = Pick<Vela, 'getState' | 'catalogue'>;
+
+/** Whether a library keeps each viewer's tab and sort: Watch and Read libraries. */
+export function keepsLibraryView(library: Destination | undefined): library is Destination {
+  const experience = library?.experience ?? 'watch';
+  return !!library && (experience === 'watch' || experience === 'read');
+}
+
+/** The tab a library keeps: not a declared Live tab, nor Genres on a server without tabs. */
+export const keptView = (tabs: Destination['tabs'], view: string | undefined) => view && (libraryTabs(tabs)?.some(tab => tab.id === view && tab.kind !== 'live') ?? view !== 'genres') ? view : undefined;
+
+/** The views a library keeps (its tabs, else a tabless server's views) and its opening: its first tab, default sort and direction. */
+export function libraryOpening(store: LibraryStore, library: Destination): { views: string[]; defaults: LibraryViewChoice } {
+  const views = libraryTabs(library.tabs)?.map(tab => tab.id) ?? (store.catalogue.libraryRecommendationsAvailable ? ['recommended', 'library', 'collections'] : ['library']);
+  return { views: views.filter(view => keptView(library.tabs, view)), defaults: { view: views[0], sort: library.browse?.defaultSort, direction: library.browse?.defaultDirection } };
+}
+
+/** The parameters a fresh open of library `id` starts from for the active server and viewer: the
+ * tab, sort and direction they last picked in a Watch or Read library, each only while the library
+ * still offers it (a sort with the saved direction, else its default), else left to the library's
+ * opening. Presses, web links, read-ahead and a title's close all build its destination with these. */
+export function libraryOpenParams(store: LibraryStore, id: string): Pick<LibraryParams, 'view' | 'sort' | 'dir'> {
+  const state = store.getState();
+  const library = state.libraries.value?.find(item => item.id === id);
+  const saved = viewerLibraryView(state, id);
+  if (!saved || !keepsLibraryView(library)) return {};
+  const view = saved.view && libraryOpening(store, library).views.includes(saved.view) ? saved.view : undefined;
+  const direction = saved.direction ?? library.browse?.defaultDirection;
+  const sort = direction && library.browse?.sorts.find(option => option.id === saved.sort && option.directions.includes(direction));
+  return { ...(view ? { view } : {}), ...(sort ? { sort: sort.id, ...(saved.direction ? { dir: saved.direction } : {}) } : {}) };
+}
+
+/** What a Watch or Read library page hands its presses to: each choice kept against the library's
+ * opening. No choice clears only the saved tab, keeping a saved sort the library still offers. */
+export function libraryRemember(store: LibraryStore & Pick<Vela, 'libraryViews'>, id: string, library: Destination | undefined): ((choice?: LibraryViewChoice) => void) | undefined {
+  if (!keepsLibraryView(library)) return undefined;
+  return choice => {
+    const { sort, dir } = choice ? {} : libraryOpenParams(store, id);
+    store.libraryViews.remember(id, choice ?? { sort, direction: dir } as LibraryViewChoice, libraryOpening(store, library).defaults);
+  };
+}
 
 type Sort = NonNullable<LibraryQuery['sort']>;
 type Direction = NonNullable<LibraryQuery['direction']>;
