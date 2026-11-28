@@ -27,6 +27,14 @@ const chosen = { tab: 'Library', sort: 'Sort: Year, Descending', params: { view:
 const opening = { tab: 'Recommendations', params: {} };
 const entry = [{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', sort: 'year', direction: 'desc' } }];
 const path = (browser: Browser) => browser.evaluate(() => location.pathname);
+// A reload through the browser's own navigation, not an in-page `location.reload()` (WebKit can drop
+// the page's context under that evaluate). The old document is marked first, and the reload counts
+// as done once the page on show is a new document without the mark.
+const reload = async (browser: Browser) => {
+  await browser.evaluate(() => { (window as unknown as { beforeReload?: boolean }).beforeReload = true; return null; });
+  await browser.reload();
+  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 30_000 }).toBe(false);
+};
 // The first viewer picks the Library tab, Year and Descending in Movies.
 const pickYear = async (browser: Browser, screen: Screen) => {
   await screen.getByRole('tab', 'Library').first().tap();
@@ -95,7 +103,9 @@ describe('Library view memory release gate', () => {
           return set.call(this, name, value);
         };
       }, PREFERENCE);
-      await browser.evaluate(() => { location.reload(); return null; });
+      await reload(browser);
+      // The write log exists only in a document loaded after the init script was added.
+      await expect.poll(() => browser.evaluate(() => Array.isArray((window as unknown as { preferenceWrites?: string[] }).preferenceWrites)), { timeout: 30_000 }).toBe(true);
       await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
       await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
       expect(await browser.evaluate(() => (window as unknown as { preferenceWrites?: string[] }).preferenceWrites ?? null)).toEqual([]);
@@ -114,7 +124,8 @@ describe('Library view memory release gate', () => {
       await screen.getByRole('textbox', 'Password').fill('vela');
       await screen.getByRole('button', 'Sign in').tap();
       await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
-      await browser.evaluate(([key, value]) => { localStorage.setItem(key!, value!); location.reload(); return null; }, [PREFERENCE, stored ?? '{}']);
+      await browser.evaluate(([key, value]) => { localStorage.setItem(key!, value!); return null; }, [PREFERENCE, stored ?? '{}']);
+      await reload(browser);
       await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
       await fromNavigation(browser, screen);
       await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual(opening);
