@@ -5,6 +5,7 @@ import { startTransition } from 'react';
 import { router } from '../router';
 import type { Vela as Store } from '@vela/core';
 import { screenOf } from '../plugin-screens';
+import { libraryOpenParams } from './library-query';
 
 /** Row entries that open as a collection page rather than a title. */
 export const COLLECTION_KINDS = ['collection', 'directory', 'playlist'];
@@ -16,7 +17,8 @@ export function switchSection(go: (options: { inTransition: true }) => void): vo
   startTransition(() => go({ inTransition: true }));
 }
 
-/** A library from the shell or home. Moving between libraries replaces the page, so Back is home. */
+/** A library from the shell or home, on the viewer's saved tab and sort. Moving between libraries
+ * replaces the page, so Back is home. */
 export function openLibrary(store: Store, id: string, fromRoute: string): void {
   const screen = screenOf(id);
   if (screen) {
@@ -30,7 +32,7 @@ export function openLibrary(store: Store, id: string, fromRoute: string): void {
     switchSection(options => router.push('/live', options));
     return;
   }
-  const target = { pathname: '/library/[id]' as const, params: { id } };
+  const target = { pathname: '/library/[id]' as const, params: { id, ...libraryOpenParams(store, id) } };
   if (fromRoute === 'library') switchSection(options => router.replace(target, options));
   else switchSection(options => router.push(target, options));
 }

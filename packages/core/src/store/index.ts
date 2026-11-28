@@ -27,6 +27,7 @@ import { initialServers, Servers, type ServersState } from './servers';
 import { initialPlayerSettings, PlayerSettings, type PlayerSettingsState } from './player-settings';
 import { initialSeriesTracks, SeriesTracks, type SeriesTracksState } from './series-tracks';
 import { initialLibraryOrders, LibraryOrders, type LibraryOrdersState } from './library-orders';
+import { initialLibraryViews, LibraryViews, type LibraryViewsState } from './library-views';
 import { PlexRelocator } from './plex-relocate';
 import { Session } from './session';
 import { idle, StateBox, type Loadable } from './state';
@@ -68,6 +69,8 @@ export interface VelaState {
   seriesTracks: SeriesTracksState;
   /** The viewer's order and hidden libraries for the navigation on this device, keyed by (server, viewer). */
   libraryOrders: LibraryOrdersState;
+  /** The tab and sort each viewer last chose in each library on this device, keyed by (server, viewer, library). */
+  libraryViews: LibraryViewsState;
   /** Offline original-file downloads and their progress outbox (iPhone and iPad). */
   downloads: DownloadsState;
 }
@@ -112,6 +115,7 @@ export interface Vela {
   playerSettings: PlayerSettings;
   seriesTracks: SeriesTracks;
   libraryOrders: LibraryOrders;
+  libraryViews: LibraryViews;
   downloads: Downloads;
 }
 
@@ -140,6 +144,7 @@ const initialState: VelaState = {
   playerSettings: initialPlayerSettings,
   seriesTracks: initialSeriesTracks,
   libraryOrders: initialLibraryOrders,
+  libraryViews: initialLibraryViews,
   downloads: initialDownloads,
 };
 
@@ -224,6 +229,7 @@ export function createVela(options: VelaOptions): Vela {
     playerSettings: new PlayerSettings(box, session),
     seriesTracks,
     libraryOrders: new LibraryOrders(box, session),
+    libraryViews: new LibraryViews(box, session),
     downloads,
   };
   // Vela's own pages read `vela.*` sources through these same stores and the active server.

@@ -1,20 +1,41 @@
 // The host a library or collection page draws with: the app's host, with the page in the
 // environment (its model, load state and section) and the page's own actions. Sorting and
-// filtering set the route's parameters; paging and retrying read through core's store.
+// filtering set the route's parameters; paging and retrying read through core's store. A tab or
+// sort the viewer picks is also handed to `remember`, so the library opens on it next time.
 import { router } from '../router';
-import { facetCollectionQuery, type LibraryQuery } from '@vela/core';
+import { facetCollectionQuery, type LibraryQuery, type LibraryViewChoice } from '@vela/core';
 import type { SkinHost } from '@vela/skin';
 import type { CollectionState } from './collection-page';
 import type { LibraryState } from './library-page';
-import { collectionHref, collectionRoute, filteredBy, flipped, paramsOf, sortedBy } from './library-query';
+import { collectionHref, collectionRoute, filteredBy, flipped, keptView, paramsOf, sortedBy } from './library-query';
 import { webHref } from '../action-href';
 
 function view(query: LibraryQuery): void {
   router.setParams(paramsOf(query));
 }
 
-export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, library: LibraryState): SkinHost {
+/** Keeps the tab and sort the viewer picked for this library; with no choice (a Live tab or legacy
+ * Genres), clears only the saved tab. */
+export type RememberView = (choice?: LibraryViewChoice) => void;
+
+export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, library: LibraryState, remember?: RememberView): SkinHost {
   const model = library.page.model;
+  const shown = model?.tabs ? library.page.tabId : library.page.view;
+  // A collection's page opened from the library (or a collection link) keeps nothing: its sort and
+  // its heading's Back belong to that collection.
+  const inCollection = !!library.page.facetTitle || !!query.collectionId;
+  // A Smart View (or a tab listing one level) reads with its own sort or direction over the route's.
+  const tab = model?.tabs?.find(candidate => candidate.id === library.page.tabId);
+  const own = tab?.kind === 'view' || (tab?.kind === 'library' && tab.level) ? tab : undefined;
+  // Kept only when the sort or direction on show changes, so pressing the one on show never
+  // replaces a different saved choice.
+  const sorted = (next: LibraryQuery) => {
+    const sort = own?.sort ?? next.sort;
+    const direction = own?.direction ?? next.direction;
+    const changed = next !== query && (!model || sort !== model.sort || (!!direction && direction !== model.direction));
+    if (changed && !inCollection) remember?.({ view: keptView(model?.tabs, shown), sort: next.sort, direction: next.direction });
+    view(next);
+  };
   const collectionDestination = (arg: string) => {
     const [target, kind] = arg.split('|');
     if (kind !== 'collection' || !target) return undefined;
@@ -40,16 +61,19 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
         return host.dispatch(action, arg);
       }
       case 'librarySort':
-        return view(sortedBy(query, model, arg));
+        return sorted(sortedBy(query, model, arg));
       case 'librarySortFlip':
-        return view(flipped(query, model));
+        return sorted(flipped(query, model));
       case 'libraryFilter':
         if (arg.startsWith('tabQuery|')) return library.setSearch(arg.slice('tabQuery|'.length));
         if (arg.startsWith('liveFilter|')) return library.setLiveFilter(arg.slice('liveFilter|'.length));
         if (library.page.view === 'genres') return router.setParams({ ...paramsOf(filteredBy(query, arg)), view: 'library' });
         return view(filteredBy(query, arg));
       case 'libraryView':
-        if (model?.tabs ? model.tabs.some(tab => tab.id === arg && ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind)) : ['recommended', 'library', 'collections', 'genres'].includes(arg)) router.setParams({ ...(library.page.facetTitle ? paramsOf({}) : {}), view: arg, collectionId: undefined, facetTitle: undefined, start: undefined });
+        if (model?.tabs ? model.tabs.some(tab => tab.id === arg && ['recommended', 'library', 'collections', 'people', 'live', 'view'].includes(tab.kind)) : ['recommended', 'library', 'collections', 'genres'].includes(arg)) {
+          router.setParams({ ...(library.page.facetTitle ? paramsOf({}) : {}), view: arg, collectionId: undefined, facetTitle: undefined, start: undefined });
+          if (!inCollection && arg !== shown) remember?.(keptView(model?.tabs, arg) ? { view: arg, sort: query.sort, direction: query.direction } : undefined);
+        }
         return;
       case 'libraryMore':
         return library.more();
@@ -77,16 +101,18 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
   };
 }
 
-/** libraryHost for one retained library section, with the same dispatch, href and loadMore for
- * its life: they read the latest page when called. New functions on each update made the whole
- * page redraw (its tree compares host functions) whenever any store value changed. */
-export function libraryHostBuilder(): (host: SkinHost, id: string, query: LibraryQuery, library: LibraryState) => SkinHost {
+/** libraryHost for one retained library section, with the same dispatch and loadMore for its life
+ * and the same href until the app's own changes: they read the latest page when called. New
+ * functions on each update made the whole page redraw (its tree compares host functions) whenever
+ * any store value changed. */
+export function libraryHostBuilder(): (host: SkinHost, id: string, query: LibraryQuery, library: LibraryState, remember?: RememberView) => SkinHost {
   let latest: SkinHost;
+  let parent: SkinHost['href'], href: SkinHost['href'];
   const dispatch: SkinHost['dispatch'] = (action, arg) => latest.dispatch(action, arg);
-  const href: NonNullable<SkinHost['href']> = (action, arg) => latest.href?.(action, arg);
   const loadMore: SkinHost['loadMore'] = (on, entry) => latest.loadMore(on, entry);
-  return (host, id, query, library) => {
-    latest = libraryHost(host, id, query, library);
+  return (host, id, query, library, remember) => {
+    latest = libraryHost(host, id, query, library, remember);
+    if (!href || host.href !== parent) { parent = host.href; href = (action, arg) => latest.href?.(action, arg); }
     return { ...latest, dispatch, href: latest.href ? href : undefined, loadMore };
   };
 }

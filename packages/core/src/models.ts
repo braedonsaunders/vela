@@ -220,6 +220,8 @@ export interface Destination {
   declaredExperience?: string;
   /** The library's declared tabs (absent from a server that declares none). */
   tabs?: V.LibraryTab[];
+  /** The sorts the library advertises with their directions, and its default sort and direction. */
+  browse?: Pick<V.LibraryBrowseOptions, 'sorts' | 'defaultSort' | 'defaultDirection'>;
   dateDisplay: 'year' | 'date';
   backdrop: string;
 }

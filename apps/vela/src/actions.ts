@@ -9,6 +9,7 @@ import { focusElement, page, type SkinHost } from '@vela/skin';
 import { liveAction, requestGuideTop, type LiveController } from '@vela/skin/src/widgets/guide';
 import type { Action } from '../../../packages/protocol/skin';
 import { COLLECTION_KINDS, openCollection, openHit, openLibrary, playExtra, switchSection } from './browse/open';
+import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
 
 import { playParams } from './play-action';
@@ -115,7 +116,7 @@ export function useDispatcher({ store, view, live, openPicker, openAddToPlaylist
         // A title or person page leaves with its modal's exit motion (modal-motion.ts).
         return (place.route === 'title' || place.route === 'person' ? closeModal : run)(() => {
           if (place.route === 'title' && !isTitleNavigation(place.entry)) {
-            if (place.library) return router.replace({ pathname: '/library/[id]', params: { id: place.library } });
+            if (place.library) return router.replace({ pathname: '/library/[id]', params: { id: place.library, ...libraryOpenParams(store, place.library) } });
             return router.replace('/');
           }
           if (router.canGoBack()) router.back();

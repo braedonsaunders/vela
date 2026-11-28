@@ -13,12 +13,13 @@ function path(pathname: string, params: Record<string, string | undefined> = {})
   return suffix ? `${pathname}?${suffix}` : pathname;
 }
 
-/** Canonical app destination for a document action. Non-navigation actions have no URL. */
-export function actionHref(place: Place, action: Action, arg: string): string | undefined {
+/** Canonical app destination for a document action. Non-navigation actions have no URL. A
+ * library opens with `library`'s parameters (the viewer's saved tab and sort). */
+export function actionHref(place: Place, action: Action, arg: string, library: Record<string, string | undefined> = {}): string | undefined {
   switch (action) {
     case 'home': return '/';
     case 'live': return '/live';
-    case 'library': return arg ? `/library/${encodeURIComponent(arg)}` : undefined;
+    case 'library': return arg ? path(`/library/${encodeURIComponent(arg)}`, library) : undefined;
     case 'playlists': return '/playlists';
     case 'manageLibraries': return '/libraries';
     case 'downloads': return '/downloads';
