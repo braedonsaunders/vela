@@ -20,12 +20,8 @@ export const TextField = forwardRef<Input, TextInputProps>(function FocusField(p
   const input = useRef<Input | null>(null);
   const attach = useCallback((node: Input | null) => {
     input.current = node;
-    if (typeof ref !== 'function') {
-      if (ref) ref.current = node;
-      return;
-    }
-    const cleanup = ref(node);
-    if (cleanup) return () => { input.current = null; cleanup(); };
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
   }, [ref]);
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
   return <NativeField {...props}
