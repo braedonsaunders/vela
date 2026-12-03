@@ -61,6 +61,7 @@ export interface AuthState {
   passwordAvailable: boolean;
   plexAvailable: boolean;
   plexHomeAvailable: boolean;
+  plexHomeProfileEnroll?: boolean;
   plexSwitching: boolean;
   localProfiles?: { items: ViewerProfile[]; error: string };
   /** A directly linked Plex server's account was refused by plex.tv: switching needs Plex linked again. */
@@ -461,7 +462,8 @@ export class Auth {
     const epoch = this.session.epoch;
     const generation = this.linkGeneration;
     const tokens = await this.session.tokens(connection);
-    let options = { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false, crossServerSearch: false, secureOrigin: '' };
+    let options = { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false,
+      plexHomeProfileEnroll: false, crossServerSearch: false, secureOrigin: '' };
     let reachable = true;
     let optionsError: unknown;
     try {
@@ -520,6 +522,7 @@ export class Auth {
         : !!home?.viewerId,
       plexAvailable: connection.record.kind === 'ether' && capabilities.plexAccountSignIn === true,
       plexHomeAvailable: connection.record.kind === 'ether' ? capabilities.plexHomeProfiles === true : home?.offered ?? false,
+      plexHomeProfileEnroll: connection.record.kind === 'ether' && capabilities.plexHomeProfileEnroll === true,
       passwordAvailable: capabilities.features.passwordSignIn.available,
       quickAvailable: capabilities.features.quickConnect.available || (connection.record.kind === 'silo' && capabilities.features.deviceGrant.available),
       secureOrigin: secure,
@@ -641,16 +644,14 @@ export class Auth {
         return;
       }
       if (!(connection.adapter instanceof EtherAdapter)) throw new Error('Plex Home profile switching is not offered by this server.');
-      const [answer, capabilities] = await Promise.all([
-        connection.adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() }),
-        capabilitiesOf(connection.adapter),
-      ]);
+      const enroll = this.box.get().auth.plexHomeProfileEnroll === true;
+      const answer = await connection.adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() });
       if (generation !== this.plexGeneration || epoch !== this.session.epoch || connection !== this.session.selected()) return;
       if (answer.profiles.length < 2) {
         throw new Error('There are no other Plex Home profiles to switch to on this server.');
       }
       this.plexSelection = { token: answer.selectionToken, expiresAt: answer.expiresAt, serverId: connection.record.id,
-        switching: true, enroll: capabilities.plexHomeProfileEnroll === true };
+        switching: true, enroll };
       this.patch({ error: '', plexSwitching: true, plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles: answer.profiles } });
     } catch (error) {
       if (generation === this.plexGeneration && epoch === this.session.epoch) {
