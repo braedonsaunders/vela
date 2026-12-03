@@ -1,3 +1,4 @@
+import { KeyboardScrollRegion } from './keyboard-viewport';
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
 import { rowCardAspect } from './resolve/row-presentation';
 import { paintBackground } from './background-paint';
@@ -204,6 +205,7 @@ const Measuring = createContext(false);
 interface Scroller {
   scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
   getNativeScrollRef?(): HostInstance | null;
+  getInnerViewRef?(): unknown;
 }
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
 /** The masked-view package's class types predate React 19's JSX types. */
@@ -1580,7 +1582,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>
-        {content}
+        {horizontal ? content : <KeyboardScrollRegion scroll={scrollRef}>{content}</KeyboardScrollRegion>}
       </AScroll>
     );
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;

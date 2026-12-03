@@ -92,7 +92,7 @@ export function SearchField({ ctx }: WidgetProps) {
     routeFocus?.focused();
     if (reveal && frame.current) reveal(frame.current);
   };
-  const focus = (on: boolean, editing = !offersVelaSearchKeyboard) => {
+  const focus = (on: boolean, editing = !offersVelaSearchKeyboard()) => {
     setFocused(on);
     // Directional focus may pass through the text field on its way to a shelf.
     if (!on || editing) host.setFlag('search-focused', on);

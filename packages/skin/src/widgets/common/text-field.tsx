@@ -6,6 +6,7 @@
 import { forwardRef, useCallback, useEffect, useRef, useState, type ComponentRef, type Ref } from 'react';
 import { Platform, TextInput, type TextInputProps } from 'react-native';
 
+import { useRevealKeyboardField } from '../../keyboard-viewport';
 import { useFocusStyles } from '../../focus';
 import { systemTvFocus } from '../../tv-focus';
 
@@ -15,9 +16,24 @@ const RemadeTextField = forwardRef(RemadeField);
 // The field's own box shows its focus (the skin's field look); on the web the shared ring backs it up.
 export const TextField = forwardRef<Input, TextInputProps>(function FocusField(props, ref) {
   useFocusStyles();
+  const reveal = useRevealKeyboardField();
+  const input = useRef<Input | null>(null);
+  const attach = useCallback((node: Input | null) => {
+    input.current = node;
+    if (typeof ref !== 'function') {
+      if (ref) ref.current = node;
+      return;
+    }
+    const cleanup = ref(node);
+    if (cleanup) return () => { input.current = null; cleanup(); };
+  }, [ref]);
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
-  return <NativeField {...props} underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
-    style={[props.style, Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 }]} ref={ref} />;
+  return <NativeField {...props}
+    onFocus={event => { props.onFocus?.(event); if (input.current) reveal?.(input.current); }}
+    onLayout={reveal ? event => { props.onLayout?.(event); if (input.current?.isFocused()) reveal(input.current); } : props.onLayout}
+    disableFullscreenUI={props.disableFullscreenUI ?? true}
+    underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
+    style={[props.style, Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 }]} ref={attach} />;
 }) as unknown as typeof TextInput;
 
 function RemadeField(props: TextInputProps, forwarded: Ref<Input>) {

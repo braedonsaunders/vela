@@ -1,5 +1,6 @@
+import { TextField } from '@vela/skin/src/widgets/common/text-field';
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { DismissScope } from '@vela/skin/src/escape';
@@ -50,7 +51,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close }: { titleId: st
             })}
           </ScrollView>
           <View style={styles.newRow}>
-            <TextInput testID="new-playlist-name" accessibilityLabel="New playlist name" value={name} onChangeText={setName}
+            <TextField testID="new-playlist-name" accessibilityLabel="New playlist name" value={name} onChangeText={setName}
               placeholder="New playlist name" placeholderTextColor="#8f939c" returnKeyType="done" onSubmitEditing={() => {
                 const next = name; setName(''); void store.playlists.create(next, titleId);
               }} style={styles.input} />
