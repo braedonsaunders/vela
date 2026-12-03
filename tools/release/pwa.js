@@ -36,3 +36,25 @@ if ('serviceWorker' in navigator && window.isSecureContext) {
   }).catch(() => { /* Browsing stays available if installation is blocked by host policy. */ });
 }
 notify();
+
+// Lab tabs check for a new build while open, including on the lab's HTTP endpoint.
+const labVersion = null;
+if (labVersion) {
+  async function checkLabVersion() {
+    if (document.hidden) return;
+    try {
+      const response = await fetch('/vela/app.version.json', { cache: 'no-store' });
+      if (!response.ok || (await response.json()).version === labVersion) return;
+      registration?.update().catch(() => {});
+      if (document.getElementById('vela-lab-reload') || !document.body) return;
+      const button = document.createElement('button');
+      button.id = 'vela-lab-reload';
+      button.textContent = 'Updated, reload';
+      button.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;padding:12px';
+      button.addEventListener('click', () => location.reload());
+      document.body.append(button);
+    } catch { /* The lab may be temporarily unreachable. */ }
+  }
+  setInterval(checkLabVersion, 30_000);
+  document.addEventListener('visibilitychange', checkLabVersion);
+}

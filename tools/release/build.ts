@@ -1,5 +1,5 @@
 /** One committed Expo SPA. Build only: never signs or publishes. */
-import { copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { inventory, sha256 } from './inventory';
@@ -10,9 +10,10 @@ import { pwaIcons, writePwaAssets } from './pwa-assets';
 if (Bun.version !== '1.4.2') throw new Error('Release builds require the pinned Bun 1.4.2 toolchain');
 const root = resolve(import.meta.dir, '../..');
 const args = process.argv.slice(2);
+const lab = args.find(arg => /^--lab=[1-9]\d*$/.test(arg));
 const playerInput = args.find(arg => arg.startsWith('--player-assets='))?.slice('--player-assets='.length);
-if (!playerInput || args.some(arg => arg !== '--committed' && !arg.startsWith('--player-assets='))) {
-  throw new Error('Usage: bun tools/release/build.ts --player-assets=<verified payload directory> [--committed]');
+if (!playerInput || args.some(arg => arg !== '--committed' && arg !== lab && !arg.startsWith('--player-assets='))) {
+  throw new Error('Usage: bun tools/release/build.ts --player-assets=<verified payload directory> [--committed] [--lab=<build-number>]');
 }
 // Bulky intermediates and finalized artifacts stay on the shared scratch drive.
 const scratch = join(homedir(), '.scratch/vela-build', root.split('/').at(-1)!);
@@ -26,7 +27,8 @@ const output = join(artifacts, 'release');
 await mkdir(output, { recursive: true });
 const work = await mkdtemp(join(scratch, '.expo-release-'));
 try {
-  const { source, revision, version, env, node } = await capture(root, work, args.includes('--committed'));
+  const { source, revision, version: appVersion, env, node } = await capture(root, work, args.includes('--committed'));
+  const version = lab ? `${appVersion}-lab.${lab.slice(6)}+${revision.slice(0, 12)}` : appVersion;
   const archiveName = `vela-${version}.tar.gz`;
   const manifestName = `vela-${version}.manifest.json`;
   for (const name of [archiveName, manifestName, `${archiveName}.sha256`, `${manifestName}.sha256`]) {
@@ -74,7 +76,8 @@ try {
   await rename(join(payload, 'PLAYER-ASSETS-MANIFEST.json'), join(dist, 'PLAYER-ASSETS-MANIFEST.json'));
   await run([process.execPath, 'tools/skin-documents.ts', join(dist, 'skins')], source, buildEnv);
   await writePwaAssets(dist, join(source, 'brand'));
-  await copyFile(join(source, 'tools/release/pwa.js'), join(dist, 'pwa.js'));
+  const pwa = await readFile(join(source, 'tools/release/pwa.js'), 'utf8');
+  await writeFile(join(dist, 'pwa.js'), pwa.replace('const labVersion = null;', `const labVersion = ${JSON.stringify(lab ? version : null)};`));
   await writeFile(join(dist, 'routes.json'), JSON.stringify(routes, null, 2) + '\n');
   await writeFile(join(dist, 'app.version.json'), JSON.stringify({ version }) + '\n');
   await writeFile(join(dist, 'manifest.webmanifest'), JSON.stringify({
@@ -87,7 +90,7 @@ try {
     + '<h1>You’re offline</h1><p>Reconnect to browse and play.</p><a href="/vela">Try again</a></html>');
   const staticFiles = await inventory(dist);
   const shell = {
-    version, digest: sha256(JSON.stringify(staticFiles)), offlineUrl: '/vela/offline.html', routes: routes.routes,
+    version, ...(lab ? { lab: true } : {}), digest: sha256(JSON.stringify(staticFiles)), offlineUrl: '/vela/offline.html', routes: routes.routes,
     files: staticFiles.filter(file => file.path === 'offline.html').map(file => ({
       url: `/vela/${file.path}`, sha256: file.sha256,
     })),

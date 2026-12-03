@@ -56,6 +56,7 @@ self.addEventListener('install', event => event.waitUntil((async () => {
       }
       await cache.put(url, response);
     }
+    if (shell.lab) await self.skipWaiting();
   } catch (error) {
     await caches.delete(cacheName);
     throw error;
