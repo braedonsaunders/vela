@@ -115,11 +115,13 @@ export class Auth {
     await this.session.beforeViewerChange?.();
     this.session.viewers(serverId);
     this.session.select(serverId);
+    await this.resetRefresh;
     this.patch({ addingViewer: true, error: '' });
   }
 
   cancelAddViewer(): void {
     if (!this.box.get().auth.addingViewer) return;
+    this.linkGeneration++;
     this.cancelQuick();
     this.cancelPlex();
     this.patch({ addingViewer: false, error: '' });
@@ -224,6 +226,7 @@ export class Auth {
   }
   private plexGeneration = 0;
   private profileGeneration = 0;
+  private quickGeneration = 0;
   private plexTimer?: ReturnType<typeof setTimeout>;
   private plexAuthorization?: { navigate(url: string): void; close(): void };
   /** An open profile choice: Ether's selection token, or for a directly linked Plex server the
@@ -253,9 +256,15 @@ export class Auth {
     private readonly platform: VelaPlatform,
     private readonly downloads?: Downloads,
   ) {
+    session.onViewerSignedIn = async () => {
+      if (!this.box.get().auth.addingViewer) return;
+      await this.resetRefresh;
+      this.patch({ addingViewer: false });
+    };
     session.onReset((kind, refused) => {
       if (kind === 'server') this.linkGeneration++;
       this.cancelReconnect();
+      this.cancelQuick();
       this.cancelPlex();
       this.closeViewerProfiles();
       // A session the server refused ends here, whichever read found it: the viewer is told why.
@@ -794,6 +803,9 @@ export class Auth {
     this.linkError = '';
     const connection = this.session.selected();
     const adapter = connection.adapter;
+    const epoch = this.session.epoch;
+    const generation = this.linkGeneration;
+    const current = () => epoch === this.session.epoch && generation === this.linkGeneration && connection === this.session.selected();
     try {
       if (!hasPasswordSignIn(adapter)) throw new Error('Password sign-in is not offered by this server');
       const tokens = await adapter.signInWithPassword({
@@ -802,10 +814,12 @@ export class Auth {
         device: this.session.device,
         idempotencyKey: this.session.key(),
       });
+      if (!current()) return false;
       await adoptViewer(connection.credentials, tokens);
       await this.finishSignIn();
       return true;
     } catch (error) {
+      if (!current()) return false;
       const text = connection.record.kind === 'ether' ? message(error, 'Sign in failed') : signInFailure(error, 'Sign in failed');
       await this.refresh(text);
       return false;
@@ -816,11 +830,13 @@ export class Auth {
   async startQuick(): Promise<void> {
     this.linkError = '';
     this.cancelQuick();
+    const generation = this.quickGeneration;
     const connection = this.session.selected();
     const adapter = connection.adapter;
     try {
       if (!hasQuickConnectSignIn(adapter)) throw new Error('Quick Connect is not offered by this server');
       const grant = await adapter.startQuickConnect({ device: this.session.device, idempotencyKey: this.session.key() });
+      if (generation !== this.quickGeneration || connection !== this.session.selected()) return;
       const current = { secret: grant.secret, serverId: connection.record.id };
       this.quick = current;
       const code: QuickCode = {
@@ -832,11 +848,12 @@ export class Auth {
       this.patch({ quick: code, error: '' });
       this.schedulePoll(current, grant.pollIntervalSeconds);
     } catch (error) {
-      this.patch({ quick: null, error: message(error, 'Quick Connect failed') });
+      if (generation === this.quickGeneration) this.patch({ quick: null, error: message(error, 'Quick Connect failed') });
     }
   }
 
   cancelQuick(): void {
+    this.quickGeneration++;
     if (this.quick?.timer) clearTimeout(this.quick.timer);
     this.quick = undefined;
     if (this.box.get().auth.quick) this.patch({ quick: null });

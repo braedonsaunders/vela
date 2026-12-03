@@ -522,6 +522,7 @@ export class Servers {
       const existing = proven ?? aliases.find(({ record }) => record.id === snapshot.selectedId)?.record
         ?? aliases.find(({ viewer }) => viewer === tokens.viewer.id)?.record ?? aliases[0]?.record;
       const originChanged = !!existing && existing.origin !== chosen.origin;
+      await this.session.beforeViewerChange?.();
       const record = existing
         ? registry.relocate(existing.id, chosen.name, chosen.origin, chosen.machineIdentifier)
         : registry.add('plex', chosen.name, chosen.origin, chosen.machineIdentifier);
@@ -534,6 +535,7 @@ export class Servers {
         if (originChanged) this.session.resetSelectedServer();
         else this.session.resetSession();
       }
+      await this.session.onViewerSignedIn?.();
       return { id: record.id, error: '' };
     } catch (error) {
       return { id: '', error: signInFailure(error, msg('server.plex.again')) };
@@ -654,9 +656,11 @@ export class Servers {
 
   /** A server signed in from the server list becomes the selected one. */
   private async signedIn(connection: Connection, tokens: V.Tokens): Promise<void> {
+    await this.session.beforeViewerChange?.();
     await adoptViewer(connection.credentials, tokens);
-    if (this.session.selected() === connection) this.session.resetSession();
+    if (this.session.selected().record.id === connection.record.id) this.session.resetSession();
     else this.session.select(connection.record.id);
+    await this.session.onViewerSignedIn?.();
   }
 
   private patch(change: Partial<ServersState>): void {

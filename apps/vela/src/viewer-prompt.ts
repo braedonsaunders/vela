@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
 import { preferences } from './data/preferences';
+import { watchViewerVisibility } from './data/viewer-visibility';
 
 import { viewerPromptDue, viewerPromptSettings, type ViewerPromptSettings } from './viewer-prompt-settings';
 
@@ -28,20 +28,7 @@ export function useViewerPrompt(onPrompt: () => void) {
       }
       try { preferences.set(AWAY, String(away)); } catch { /* The elapsed time stays available in memory. */ }
     }
-    if (typeof document !== 'undefined') {
-      const visibility = () => transition(document.hidden);
-      const pagehide = () => transition(true);
-      visibility();
-      document.addEventListener('visibilitychange', visibility);
-      window.addEventListener('pagehide', pagehide);
-      return () => {
-        document.removeEventListener('visibilitychange', visibility);
-        window.removeEventListener('pagehide', pagehide);
-      };
-    }
-    transition(AppState.currentState !== 'active');
-    const sub = AppState.addEventListener('change', state => transition(state !== 'active'));
-    return () => sub.remove();
+    return watchViewerVisibility(transition);
     // Opening is evaluated once per app mount. Changes also apply to the next foreground event.
   }, [onPrompt]);
 

@@ -39,6 +39,7 @@ export class Session {
   /** Let the active disc release its server resources before credentials are revoked. */
   beforeEndSession?: (connection: Connection) => Promise<void>;
   beforeViewerChange?: () => Promise<void>;
+  onViewerSignedIn?: () => Promise<void>;
   /** The selected server's feature statements, as its home advertised them. */
   searchCapabilities: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'> | undefined;
   features: V.ServerCapabilities['features'] | undefined;
