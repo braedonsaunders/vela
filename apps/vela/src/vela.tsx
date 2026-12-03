@@ -25,12 +25,14 @@ import {
 import { prepareDocument } from '@vela/skin/src/resolve';
 import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
+import { focusElement } from '@vela/skin/src/escape';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
+import { ViewerPicker } from './viewer-picker';
 import { navigatorPadsSystemBars, NO_INSETS, useViewportFrame } from './screen-insets';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
@@ -552,7 +554,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
-  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
+  const [viewerPickerOpen, setViewerPickerOpen] = useState(false);
+  const openViewerPicker = useCallback(() => setViewerPickerOpen(true), []);
+  const closeViewerPicker = () => {
+    setViewerPickerOpen(false);
+    requestAnimationFrame(() => focusElement('profile-menu-trigger'));
+  };
+  const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
   useEffect(() => {
     if (Platform.OS !== 'web' || state.auth.phase !== 'signed-in') return;
     const find = () => {
@@ -690,22 +698,40 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     [store, host, resolved, openTitle, art, safeArea],
   );
   const profiles = state.auth.localProfiles;
-  const overlayHost = state.auth.plexSwitching || profiles ? host('home', '') : null;
+  const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
   return (
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
       <LaunchGate ready={launchReady(state.auth.phase, state.home.load, fontsReady, offlineAccess(state, pathname), !!resolved.error, state.home.slow,
         Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim())}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
-        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
+        <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen && !viewerPickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>
         </Previews>
         {pathname === '/' && state.auth.phase === 'signed-in' && <ExitConfirmation
           host={host('home', '')} enabled={confirmExit}
-          overlayOpen={pickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
+          overlayOpen={pickerOpen || viewerPickerOpen || !!playlistTarget || !!profiles || state.auth.plexSwitching || searching}
         />}
         {pickerOpen ? <AppearancePicker documents={documents} current={selectedIndex} locked={appearance?.force} image={image} branding={appearance?.branding} onPick={pickDocument} onClose={closePicker} /> : null}
         {canPlaylists && shownPlaylistTarget ? <AddToPlaylist key={shownPlaylistTarget.titleId} {...shownPlaylistTarget} open={!!playlistTarget} close={closeAddToPlaylist} /> : null}
+        {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
+          <ViewerPicker store={store} activeServer={state.auth.serverId} avatar={state.home.value?.viewerAvatar}
+            canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
+            onClose={closeViewerPicker}
+            onBrowse={() => {
+              closeViewerPicker();
+              if (state.auth.serverKind === 'silo') void store.auth.openViewerProfiles();
+              else void store.auth.startPlexProfileSwitch();
+            }}
+            onAdd={async id => {
+              const plex = state.servers.list.find(server => server.id === id)?.kind === 'plex';
+              if (!plex) await store.auth.beginAddViewer(id);
+              closeViewerPicker();
+              if (plex) router.push({ pathname: '/connect', params: { plex: '1' } });
+              else router.push('/sign-in');
+            }}
+            onAddServer={() => { closeViewerPicker(); router.push('/connect'); }} />
+        </HostContext.Provider> : null}
         {profiles && overlayHost ? <HostContext.Provider value={overlayHost}>
           <PlexProfileDialog provider="Silo" profiles={profiles.items} currentProfileId={state.auth.viewerId} error={profiles.error}
             onChoose={(id, pin) => store.auth.chooseViewerProfile(id, pin)} onRestart={() => store.auth.openViewerProfiles()}

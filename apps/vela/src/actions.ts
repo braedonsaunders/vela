@@ -41,6 +41,7 @@ interface Context {
   live: LiveController | null;
   /** Open the appearance picker. */
   openPicker(): void;
+  openViewerPicker(): void;
   toggleExitConfirmation(): void;
   openAddToPlaylist(titleId: string, titleKind?: string): void;
   setQuery(query: string): void;
@@ -54,7 +55,7 @@ function notYet(action: string, arg: string): void {
   console.info(`Vela: ${action} ${arg} is not carried out yet`);
 }
 
-export function useDispatcher({ store, view, live, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
+export function useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview }: Context): Dispatcher {
   const { setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags } = view;
   const actions = useMemo(() => ({ setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags }), [setHeroIndex, setFlag, toggleFlag, onlyFlag, resetFlags]);
   const loadMore = useCallback<SkinHost['loadMore']>((on, id) => {
@@ -198,9 +199,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
         return openPicker();
       case 'switchProfile':
         actions.resetFlags();
-        if (store.getState().auth.serverKind === 'silo') void store.auth.openViewerProfiles();
-        else void store.auth.startPlexProfileSwitch();
-        return;
+        return openViewerPicker();
       case 'playlists':
         if (!store.getState().ownerFeatures.playlistsAvailable) return;
         actions.resetFlags();
@@ -228,6 +227,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
             ? 'Your download on this device will be deleted.'
             : `Your ${count} downloads on this device will be deleted.`, 'Sign out')) return;
           await store.auth.signOut();
+          if (store.auth.hasSavedViewers()) openViewerPicker();
         })();
         return;
       case 'retry':
@@ -235,7 +235,7 @@ export function useDispatcher({ store, view, live, openPicker, toggleExitConfirm
       default:
         notYet(action, arg);
     }
-  }, [store, actions, live, select, retry, loadMore, openPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
+  }, [store, actions, live, select, retry, loadMore, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview]);
 
   return { dispatch, loadMore };
 }
