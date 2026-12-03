@@ -33,5 +33,10 @@ server's resume point, or Home). Signed out, the app's gate sends the link to si
 comes back without its owner and lands on Home.
 
 Release builds: `tools/testflight.sh` gives the extension the app's version and build number.
-Both App IDs need the App Group in their provisioning profiles. See the
+Both App IDs need the App Group and User Management in their provisioning profiles. The tvOS
+prebuild gives both targets the Current User entitlement. The App Group contains a folder per
+Apple TV user, identified by a random value in that user's Keychain. The extension shows the
+static shelf when it cannot read that value. The main app's viewer credentials use its private,
+current-user Keychain. Verify the signed entitlements on both targets when exporting for
+TestFlight or the App Store. See the
 [TestFlight signing instructions](../../docs/distribution.md#testflight-apple-tv-iphone-and-ipad).

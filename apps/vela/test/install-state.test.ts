@@ -44,6 +44,14 @@ test('a reinstall wipes every legacy authentication key even with a non-empty re
   expect(preferences.get(INSTALL_MARKER)).toBe('1');
 });
 
+test('an Apple reinstall also removes the scoped viewer roster and credentials', () => {
+  const { preferences, secrets, entries } = fixture(300, 200);
+  const viewerKeys = ['vela.viewer-roster.ether', 'vela.viewer-session.ether.legacy.legacy', 'vela.viewer-account.silo.legacy'];
+  for (const key of viewerKeys) entries.set(key, 'old scope');
+  initializeAppleInstall(preferences, { ...secrets, viewerSecretKeys: () => viewerKeys });
+  expect(entries.size).toBe(0);
+});
+
 test('an empty fresh install gets a marker and future launches skip migration', () => {
   const { preferences, secrets, entries, removed } = fixture(300, 200);
   entries.clear();

@@ -12,6 +12,7 @@ interface AppleInstallStorage {
   containerCreatedAt(): number | null;
   secretUpdatedAt(key: string): number | null;
   removeSecret(key: string): void;
+  viewerSecretKeys?(): string[];
 }
 
 export const appleInstallStorage = () => requireNativeModule<AppleInstallStorage>('VelaInstallStorage');

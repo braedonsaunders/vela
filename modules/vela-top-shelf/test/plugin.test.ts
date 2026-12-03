@@ -113,6 +113,7 @@ describe('the config plugin', () => {
     const result: any = withTopShelf(config());
     const entitlements = await result.mods.ios.entitlements({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'entitlements' } });
     expect(entitlements.modResults['com.apple.security.application-groups']).toEqual(['group.app.ether.vela']);
+    expect(entitlements.modResults['com.apple.developer.user-management']).toEqual(['runs-as-current-user-with-user-independent-keychain']);
     const info = await result.mods.ios.infoPlist({ ...result, modResults: {}, modRequest: { platform: 'ios', modName: 'infoPlist' } });
     expect(info.modResults.VelaAppGroup).toBe('group.app.ether.vela');
     dir = mkdtempSync(join(tmpdir(), 'top-shelf-'));
@@ -124,6 +125,7 @@ describe('the config plugin', () => {
     // App Store validation refuses an arm64 extension that does not require arm64 (as the app does).
     expect(require('@expo/plist').default.parse(plist).UIRequiredDeviceCapabilities).toEqual(['arm64']);
     expect(readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension.entitlements'), 'utf8')).toContain('<string>group.app.ether.vela</string>');
+    expect(readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension.entitlements'), 'utf8')).toContain('<string>runs-as-current-user-with-user-independent-keychain</string>');
     expect(readFileSync(join(dir, 'VelaTopShelfExtension/VelaTopShelfExtension.swift'), 'utf8')).toContain('class ContentProvider: TVTopShelfContentProvider');
   });
 });

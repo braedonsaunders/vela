@@ -10,6 +10,8 @@ const { withDangerousMod, withEntitlementsPlist, withInfoPlist, withXcodeProject
 const TARGET = 'VelaTopShelfExtension';
 const GROUP_KEY = 'VelaAppGroup';
 const APP_GROUPS = 'com.apple.security.application-groups';
+const USER_MANAGEMENT = 'com.apple.developer.user-management';
+const CURRENT_USER = 'runs-as-current-user-with-user-independent-keychain';
 const DEPLOYMENT_TARGET = '18.0';
 const SOURCE = path.join(__dirname, '..', 'extension', `${TARGET}.swift`);
 
@@ -70,6 +72,10 @@ function entitlements(group) {
 	<key>${APP_GROUPS}</key>
 	<array>
 		<string>${xml(group)}</string>
+	</array>
+	<key>${USER_MANAGEMENT}</key>
+	<array>
+		<string>${CURRENT_USER}</string>
 	</array>
 </dict>
 </plist>
@@ -184,6 +190,8 @@ function withTopShelf(config) {
   config = withEntitlementsPlist(config, mod => {
     const groups = Array.isArray(mod.modResults[APP_GROUPS]) ? mod.modResults[APP_GROUPS] : [];
     if (!groups.includes(group)) mod.modResults[APP_GROUPS] = [...groups, group];
+    const privileges = Array.isArray(mod.modResults[USER_MANAGEMENT]) ? mod.modResults[USER_MANAGEMENT] : [];
+    if (!privileges.includes(CURRENT_USER)) mod.modResults[USER_MANAGEMENT] = [...privileges, CURRENT_USER];
     return mod;
   });
   config = withInfoPlist(config, mod => {
