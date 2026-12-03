@@ -1582,9 +1582,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>
-        {horizontal ? content : <KeyboardScrollRegion scroll={scrollRef}>{content}</KeyboardScrollRegion>}
+        {content}
       </AScroll>
     );
+    if (!horizontal) element = <KeyboardScrollRegion scroll={scrollRef}>{element}</KeyboardScrollRegion>;
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;
