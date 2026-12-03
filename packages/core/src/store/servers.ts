@@ -7,7 +7,7 @@ import { hasDeviceGrantSignIn, hasPasswordSignIn, hasQuickConnectSignIn } from '
 import { PlexLink, type PlexLinkState, type PlexProfileChoice } from '../adapter/plex/link';
 import { probeEther, probePlexMachine, probeSavedSilo, probeServer } from '../adapter/probe';
 import type * as V from '../wire';
-import { ServerCredentials, type ServerKind, type ServerRecord } from '../session/servers';
+import { adoptViewer, type ServerKind, type ServerRecord } from '../session/servers';
 import { msg, time } from '../i18n';
 import type { Downloads } from './downloads';
 import { pageSecure, type VelaPlatform } from './platform';
@@ -526,9 +526,7 @@ export class Servers {
         ? registry.relocate(existing.id, chosen.name, chosen.origin, chosen.machineIdentifier)
         : registry.add('plex', chosen.name, chosen.origin, chosen.machineIdentifier);
       const credentials = this.session.connection(record.id).credentials;
-      await credentials.set(tokens);
-      // Kept so this device can switch Plex Home members later; it never reaches the server.
-      if (credentials instanceof ServerCredentials) await credentials.setPlexAccount(chosen.accountToken ?? null);
+      await adoptViewer(credentials, tokens, { plexAccount: chosen.accountToken });
       this.plexCancel();
       const wasSelected = snapshot.selectedId === record.id;
       this.session.select(record.id);
@@ -656,7 +654,7 @@ export class Servers {
 
   /** A server signed in from the server list becomes the selected one. */
   private async signedIn(connection: Connection, tokens: V.Tokens): Promise<void> {
-    await connection.credentials.set(tokens);
+    await adoptViewer(connection.credentials, tokens);
     if (this.session.selected() === connection) this.session.resetSession();
     else this.session.select(connection.record.id);
   }

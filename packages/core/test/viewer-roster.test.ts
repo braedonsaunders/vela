@@ -50,3 +50,16 @@ test('switching and removing one profile leave other profiles and accounts signe
   expect(roster.session(owner)).toEqual(session('owner', 'rotated'));
   expect(roster.session(guest)).toEqual(session('guest'));
 });
+
+test('Silo siblings read one rotating account token and keep their separate profiles', () => {
+  const store = storage();
+  const roster = new ViewerRoster(store, 'silo', true);
+  const first = roster.add(session('parent', 'initial'));
+  const second = roster.add(session('child', 'initial'), { accountId: first.accountId });
+  expect(roster.updateSession(second, session('child', 'rotated'))).toBe(true);
+  expect(roster.session(first)?.tokens).toEqual(session('parent', 'rotated').tokens);
+  expect(roster.session(second)?.tokens.viewer.id).toBe('child');
+  roster.remove(second);
+  expect(roster.session(first)?.tokens.accessToken).toBe('rotated');
+  expect(roster.session(second)).toBeNull();
+});

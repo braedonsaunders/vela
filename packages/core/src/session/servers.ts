@@ -1,5 +1,7 @@
 import type { SecretStore } from './index';
 import { randomId } from '../protocol/id';
+import type { SavedProfile, ViewerRoster, ViewerSelection } from './viewers';
+import type { SiloTokens } from '../adapter/silo/client';
 
 export type ServerKind = 'ether' | 'jellyfin' | 'emby' | 'plex' | 'silo';
 export interface ServerRecord { id: string; name: string; kind: ServerKind; origin: string; basePath: string; machineIdentifier?: string }
@@ -162,7 +164,31 @@ export class ServerRegistry {
 /** Per-server credentials share one declared secret; the original Ether key remains intact. */
 export class ServerCredentials {
   constructor(private readonly store: SecretStore, readonly device: import('../wire').Device,
-    readonly refreshKey: () => string, private readonly id: string) {}
+    readonly refreshKey: () => string, private readonly id: string,
+    private readonly binding?: { roster: ViewerRoster; selection: ViewerSelection | null }) {}
+
+  /** A null selection is an unsigned connection. Undefined denotes legacy storage. */
+  get viewerSelection(): ViewerSelection | null | undefined { return this.binding?.selection; }
+
+  async adopt(tokens: import('../wire').Tokens, options: {
+    plexAccount?: string;
+    sameAccount?: boolean;
+    profile?: Pick<SavedProfile, 'avatar' | 'protected'>;
+  } = {}): Promise<void> {
+    if (!this.binding) {
+      await this.set(tokens);
+      if (options.plexAccount) await this.setPlexAccount(options.plexAccount);
+      return;
+    }
+    const { roster, selection } = this.binding;
+    const siloAccount = (tokens as SiloTokens).siloAccount;
+    const next = roster.add({ tokens, plexAccount: options.plexAccount }, {
+      accountId: options.sameAccount ? selection?.accountId : undefined,
+      providerId: siloAccount?.id,
+      name: siloAccount?.username,
+    }, options.profile);
+    roster.select(next);
+  }
   private all(): Record<string, import('../wire').Tokens> {
     const raw = this.store.get('vela.server-sessions');
     if (!raw) return {};
@@ -171,12 +197,31 @@ export class ServerCredentials {
     return value;
   }
   async get(): Promise<import('../wire').Tokens | null> {
+    if (this.binding) {
+      const { roster, selection } = this.binding;
+      return selection ? roster.session(selection)?.tokens ?? null : null;
+    }
+    return this.legacyTokens();
+  }
+  legacyTokens(): import('../wire').Tokens | null {
     const value = this.all()[this.id];
     return value ?? null;
   }
   async set(tokens: import('../wire').Tokens | null): Promise<void> {
+    if (this.binding) {
+      const { roster, selection } = this.binding;
+      if (selection) {
+        const current = roster.session(selection);
+        roster.updateSession(selection, tokens ? { ...current, tokens } : null);
+      }
+      return;
+    }
+    this.setLegacyTokens(tokens);
+  }
+
+  setLegacyTokens(tokens: import('../wire').Tokens | null): void {
     // A session that ends (signed out, refused, the server removed) takes its Plex account with it.
-    if (!tokens) await this.setPlexAccount(null);
+    if (!tokens) this.setLegacyPlexAccount(null);
     const sessions = this.all();
     if (JSON.stringify(sessions[this.id] ?? null) === JSON.stringify(tokens)) return;
     if (tokens) sessions[this.id] = tokens;
@@ -196,10 +241,26 @@ export class ServerCredentials {
    * switch Plex Home members. It never reaches the server; it goes with the session.
    */
   async plexAccount(): Promise<string | null> {
+    if (this.binding) {
+      const { roster, selection } = this.binding;
+      return selection ? roster.session(selection)?.plexAccount ?? null : null;
+    }
+    return this.legacyPlexAccount();
+  }
+  legacyPlexAccount(): string | null {
     const value = this.accounts()[this.id];
     return typeof value === 'string' && value ? value : null;
   }
   async setPlexAccount(token: string | null): Promise<void> {
+    if (this.binding) {
+      const { roster, selection } = this.binding;
+      const current = selection && roster.session(selection);
+      if (selection && current) roster.updateSession(selection, { ...current, plexAccount: token ?? undefined });
+      return;
+    }
+    this.setLegacyPlexAccount(token);
+  }
+  private setLegacyPlexAccount(token: string | null): void {
     const accounts = this.accounts();
     if ((accounts[this.id] ?? null) === token) return;
     if (token) accounts[this.id] = token;
@@ -208,3 +269,12 @@ export class ServerCredentials {
   }
 }
 const PLEX_ACCOUNTS = 'vela.plex-accounts';
+
+export async function adoptViewer(
+  credentials: import('../adapter').Credentials,
+  tokens: import('../wire').Tokens,
+  options?: Parameters<ServerCredentials['adopt']>[1],
+): Promise<void> {
+  if (credentials instanceof ServerCredentials) await credentials.adopt(tokens, options);
+  else await credentials.set(tokens);
+}

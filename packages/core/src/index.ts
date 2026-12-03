@@ -62,6 +62,7 @@ export type { GuideApi, GuideChannel, GuideModel, GuideProgramme } from './live/
 export type { SecretStore } from './session';
 export { cachedSecretStore } from './session/cached-store';
 export type { ServerKind } from './session/servers';
+export type { SavedAccount, SavedProfile, ViewerSelection } from './session/viewers';
 export type { Credentials, MediaAccess, ServerAdapter } from './adapter';
 export { sendCommand } from './adapter/commands';
 

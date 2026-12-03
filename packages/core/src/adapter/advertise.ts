@@ -42,6 +42,7 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
   const operation = (name: FeatureName, implemented: boolean): V.Feature => implemented ? stated(name) : NOT_OFFERED;
   return {
     ...description,
+    plexHomeProfileEnroll: description.plexHomeProfileEnroll === true ? true : undefined,
     features: {
       passwordSignIn: operation('passwordSignIn', hasPasswordSignIn(adapter)),
       deviceGrant: operation('deviceGrant', hasDeviceGrantSignIn(adapter)),

@@ -202,6 +202,11 @@ export function createVela(options: VelaOptions): Vela {
   );
   const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
   const audio = new Audio(box, session, playback);
+  session.beforeViewerChange = async () => {
+    if (session.hasServer()) await session.beforeEndSession?.(session.selected());
+    await audio.stop();
+    await playback.stop();
+  };
   audio.setContinuation(id => music.continuation(id));
   const screens = new Screens(box, session, options.rendererVersion);
   const vela: Vela = {

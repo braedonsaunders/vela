@@ -38,13 +38,15 @@ export const viewerRosterPrefix = 'vela.viewer-roster.';
 
 /** One roster per server, with credentials addressed by an immutable profile scope. */
 export class ViewerRoster {
-  constructor(private readonly store: SecretStore, readonly serverId: string) {}
+  constructor(private readonly store: SecretStore, readonly serverId: string, private readonly sharedSession = false) {}
 
   private get rosterKey(): string { return viewerRosterPrefix + this.serverId; }
 
   private sessionKey({ accountId, profileId }: ViewerSelection): string {
     return `vela.viewer-session.${this.serverId}.${accountId}.${profileId}`;
   }
+
+  private accountKey(accountId: string): string { return `vela.viewer-account.${this.serverId}.${accountId}`; }
 
   private read(): Roster | null {
     const raw = this.store.get(this.rosterKey);
@@ -75,6 +77,8 @@ export class ViewerRoster {
 
   accounts(): readonly SavedAccount[] { return this.read()?.accounts ?? []; }
 
+  initialized(): boolean { return this.read() !== null; }
+
   selected(): ViewerSelection | null { return this.read()?.active ?? null; }
 
   private profile(roster: Roster | null, selection: ViewerSelection): SavedProfile | undefined {
@@ -85,10 +89,20 @@ export class ViewerRoster {
   session(selection: ViewerSelection): ViewerSession | null {
     if (!this.profile(this.read(), selection)) return null;
     const raw = this.store.get(this.sessionKey(selection));
-    return raw ? JSON.parse(raw) as ViewerSession : null;
+    if (!raw) return null;
+    const session = JSON.parse(raw) as ViewerSession;
+    if (!this.sharedSession) return session;
+    const account = this.store.get(this.accountKey(selection.accountId));
+    return account ? { ...session, tokens: { ...session.tokens, ...JSON.parse(account) } } : null;
   }
 
   private writeSession(selection: ViewerSelection, session: ViewerSession | null): void {
+    if (this.sharedSession && session) {
+      const { accessToken, refreshToken, expiresAt, ...profile } = session.tokens;
+      this.store.set(this.accountKey(selection.accountId), JSON.stringify({ accessToken, refreshToken, expiresAt }));
+      this.store.set(this.sessionKey(selection), JSON.stringify({ ...session, tokens: profile }));
+      return;
+    }
     this.store.set(this.sessionKey(selection), session ? JSON.stringify(session) : '');
   }
 
@@ -107,12 +121,14 @@ export class ViewerRoster {
     const providerId = identity.providerId ?? viewer.id;
     let account = identity.accountId
       ? roster.accounts.find(row => row.id === identity.accountId)
-      : roster.accounts.find(row => row.providerId === providerId);
+      : roster.accounts.find(row => row.providerId === providerId)
+        ?? roster.accounts.find(row => !row.providerId && row.profiles.some(profile => profile.providerId === viewer.id));
     if (identity.accountId && !account) throw new Error('Account was removed');
     if (!account) {
       account = { id: randomId(), providerId, name: identity.name ?? viewer.name, profiles: [] };
       roster.accounts.push(account);
     }
+    if (!identity.accountId) account.providerId = providerId;
     const previous = account.profiles.find(profile => profile.providerId === viewer.id);
     const profile = { ...previous, ...details, id: previous?.id ?? randomId(), providerId: viewer.id, name: viewer.name };
     const selection = { accountId: account.id, profileId: profile.id };
@@ -138,5 +154,6 @@ export class ViewerRoster {
     if (roster.active?.accountId === selection.accountId && roster.active.profileId === selection.profileId) roster.active = null;
     this.write(roster);
     this.writeSession(selection, null);
+    if (this.sharedSession && !account.profiles.length) this.store.set(this.accountKey(account.id), '');
   }
 }

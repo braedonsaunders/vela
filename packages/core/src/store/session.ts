@@ -13,7 +13,8 @@ import { msg } from '../i18n';
 import { randomId } from '../protocol/id';
 import { cappedClient, type StreamingLimit } from '../streaming';
 import { SessionCredentials } from '../session';
-import { ServerCredentials, ServerRegistry, type ServerRecord } from '../session/servers';
+import { adoptViewer, ServerCredentials, ServerRegistry, type ServerRecord } from '../session/servers';
+import { ViewerRoster, type ViewerSelection } from '../session/viewers';
 import type { MediaCapabilities, VelaPlatform } from './platform';
 
 /** `session`: the viewer signed in or out. `server`: another server was selected. */
@@ -36,6 +37,7 @@ export class Session {
   epoch = 0;
   /** Let the active disc release its server resources before credentials are revoked. */
   beforeEndSession?: (connection: Connection) => Promise<void>;
+  beforeViewerChange?: () => Promise<void>;
   /** The selected server's feature statements, as its home advertised them. */
   searchCapabilities: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'> | undefined;
   features: V.ServerCapabilities['features'] | undefined;
@@ -230,27 +232,71 @@ export class Session {
   /** The connection for one record. A record whose address changed gets a new connection. */
   connection(id: string): Connection {
     const record = this.registry.get(id);
+    const roster = new ViewerRoster(this.platform.secrets, id, record.kind === 'silo');
+    const binding = roster.initialized() ? { roster, selection: roster.selected() } : undefined;
     const known = this.connections.get(id);
-    if (known && JSON.stringify(known.record) === JSON.stringify(record)) return known;
+    const knownSelection = known?.credentials instanceof ServerCredentials ? known.credentials.viewerSelection : undefined;
+    if (known && JSON.stringify(known.record) === JSON.stringify(record)
+      && JSON.stringify(knownSelection) === JSON.stringify(binding?.selection)) return known;
     const rejected = () => {
+      if (this.connections.get(id) !== made) return;
+      if (binding && JSON.stringify(binding.selection) !== JSON.stringify(roster.selected())) return;
       if (this.activeId === id) this.resetServer(true);
       else this.serverSessionChanged(id);
     };
-    let made: Connection;
-    if (record.kind === 'ether') {
-      // The implicit server keeps the original session key; an added Ether server has its own.
-      const credentials = id === 'ether'
-        ? new SessionCredentials(this.platform.secrets, this.device, () => this.key())
-        : new ServerCredentials(this.platform.secrets, this.device, () => this.key(), id);
-      const context = this.clientValue ? JSON.stringify(this.clientValue) : '';
-      const adapter = new EtherAdapter(record.origin, credentials, context, rejected, this.rendererVersion, () => this.screenPreview);
-      made = etherConnection(record, adapter, credentials, this.registry.standalone);
-    } else {
-      const credentials = new ServerCredentials(this.platform.secrets, this.device, () => this.key(), id);
-      made = nativeConnection(record, credentials, rejected);
-    }
+    const made = this.makeConnection(record, binding, rejected);
     this.connections.set(id, made);
     return made;
+  }
+
+  private makeConnection(record: ServerRecord, binding: { roster: ViewerRoster; selection: ViewerSelection | null } | undefined,
+    rejected: () => void): Connection {
+    const { id } = record;
+    if (record.kind === 'ether') {
+      // The implicit server keeps the original session key; an added Ether server has its own.
+      const credentials = id === 'ether' && !binding
+        ? new SessionCredentials(this.platform.secrets, this.device, () => this.key())
+        : new ServerCredentials(this.platform.secrets, this.device, () => this.key(), id, binding);
+      const context = this.clientValue ? JSON.stringify(this.clientValue) : '';
+      const adapter = new EtherAdapter(record.origin, credentials, context, rejected, this.rendererVersion, () => this.screenPreview);
+      return etherConnection(record, adapter, credentials, this.registry.standalone);
+    }
+    const credentials = new ServerCredentials(this.platform.secrets, this.device, () => this.key(), id, binding);
+    return nativeConnection(record, credentials, rejected);
+  }
+
+  viewerConnection(id: string, selection: ViewerSelection): Connection {
+    const record = this.registry.get(id);
+    const roster = this.viewers(id);
+    const active = roster.selected();
+    if (active?.accountId === selection.accountId && active.profileId === selection.profileId) return this.connection(id);
+    return this.makeConnection(record, { roster, selection }, () => {});
+  }
+
+  /** Import the server's legacy sign-in the first time its roster is opened. */
+  viewers(id: string): ViewerRoster {
+    const record = this.registry.get(id);
+    const roster = new ViewerRoster(this.platform.secrets, id, record.kind === 'silo');
+    const legacy = id === 'ether'
+      ? new SessionCredentials(this.platform.secrets, this.device, () => this.key())
+      : new ServerCredentials(this.platform.secrets, this.device, () => this.key(), id);
+    roster.migrate(() => {
+      const tokens = legacy.legacyTokens();
+      return tokens ? { tokens, plexAccount: legacy instanceof ServerCredentials ? legacy.legacyPlexAccount() ?? undefined : undefined } : null;
+    }, () => legacy.setLegacyTokens(null));
+    return roster;
+  }
+
+  hasSavedViewers(): boolean {
+    return this.registry.read().servers.some(({ id }) => new ViewerRoster(this.platform.secrets, id).accounts().length > 0);
+  }
+
+  async selectViewer(id: string, selection: ViewerSelection): Promise<void> {
+    await this.beforeViewerChange?.();
+    this.viewers(id).select(selection);
+    const selectedServer = this.registry.read().selectedId;
+    this.select(id);
+    if (selectedServer === id) this.resetSession();
   }
 
   /** Whether any server is known; a standalone app starts with none. */
@@ -384,7 +430,7 @@ export class Session {
       password: 'vela',
       device: this.device,
     });
-    await connection.credentials.set(tokens);
+    await adoptViewer(connection.credentials, tokens);
   }
 
   /** Whether the demo sign-in applies (development builds against mock-server). */

@@ -10,8 +10,12 @@ export interface SecretStore {
 export class SessionCredentials implements Credentials {
   constructor(private store: SecretStore, readonly device: Device, readonly refreshKey: () => string) {}
   async get(): Promise<Tokens | null> {
+    return this.legacyTokens();
+  }
+  legacyTokens(): Tokens | null {
     const value = this.store.get('vela.session');
     return value ? JSON.parse(value) as Tokens : null;
   }
-  async set(tokens: Tokens | null): Promise<void> { this.store.set('vela.session', tokens ? JSON.stringify(tokens) : ''); }
+  async set(tokens: Tokens | null): Promise<void> { this.setLegacyTokens(tokens); }
+  setLegacyTokens(tokens: Tokens | null): void { this.store.set('vela.session', tokens ? JSON.stringify(tokens) : ''); }
 }

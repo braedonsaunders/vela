@@ -677,7 +677,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   const path = url.pathname.replace(/^\/vela\/v0/, ''), method = req.method;
   if (method === 'GET' && path === '/capabilities') {
     const viewerGrant = req.headers.has('authorization') ? authenticate(req) : undefined;
-    return cached(req, { ...capabilities, features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id) } }, viewerGrant?.id ?? 'public');
+    const enroll = capabilities.plexHomeProfiles && process.env.VELA_MOCK_PLEX_ENROLL === '1';
+    return cached(req, { ...capabilities, ...(enroll ? { plexHomeProfileEnroll: true } : {}),
+      features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id) } }, viewerGrant?.id ?? 'public');
   }
   if (method === 'GET' && path === '/appearance') return cached(req, appearance(), 'public');
   if (method === 'POST' && path === '/auth/plex') {
@@ -693,11 +695,17 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (!body.device?.id) fail('request', 'device_required', 'A device id is required');
     return json(plexSelection(body.device?.id, authenticate(req)));
   }
-  if (method === 'POST' && path === '/auth/plex/profile') {
+  if (method === 'POST' && (path === '/auth/plex/profile' || path === '/auth/plex/profile/enroll')) {
+    const enroll = path.endsWith('/enroll');
+    if (enroll && (!capabilities.plexHomeProfiles || process.env.VELA_MOCK_PLEX_ENROLL !== '1')) {
+      fail('request', 'unsupported', 'Plex Home enrollment is unavailable', {}, 404);
+    }
     const selection = plexSelections.get(body.selectionToken);
     if (!selection || selection.expires <= Date.now()) fail('conflict', 'selection_expired', 'This profile selection expired', {}, 410);
     if (selection.consumed) fail('conflict', 'selection_consumed', 'This profile selection was already used');
     if (!body.device?.id || body.device.id !== selection.deviceId) fail('policy', 'selection_device_mismatch', 'This profile selection belongs to another device');
+    if (enroll && (authenticate(req) !== selection.old || req.headers.get('X-Vela-Device-Id') !== selection.deviceId
+      || body.profileId === selection.old?.viewer.id)) fail('policy', 'profile_ineligible', 'This profile is unavailable');
     const profile = plexProfiles.find(value => value.id === body.profileId);
     if (!profile) fail('policy', 'profile_ineligible', 'This profile is unavailable');
     if (profile.protected && selection.attempts >= 5) { selection.consumed = true; fail('capacity', 'rate_limited', 'Too many PIN attempts; start again', {}, 429); }
@@ -705,10 +713,15 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (profile.id === 'owner' && body.pin !== '1234') fail('auth', 'invalid_pin', 'Incorrect PIN');
     selection.consumed = true;
     const issued = issue(body.device, { id: profile.id, name: profile.name });
-    if (selection.old) revoke(selection.old);
+    if (selection.old && !enroll) revoke(selection.old);
     return json(issued);
   }
-  if (method === 'POST' && path === '/auth/sign-in') { if (body.username !== 'demo' || body.password !== 'vela') fail('auth', 'invalid_credentials', 'Invalid sign-in'); return json(issue(body.device)); }
+  if (method === 'POST' && path === '/auth/sign-in') {
+    if (body.password !== 'vela') fail('auth', 'invalid_credentials', 'Invalid sign-in');
+    if (body.username === 'demo') return json(issue(body.device));
+    if (body.username === 'second-viewer') return json(issue(body.device, { id: 'viewer-second', name: 'Second Viewer' }));
+    fail('auth', 'invalid_credentials', 'Invalid sign-in');
+  }
   if (method === 'POST' && path === '/auth/refresh') {
     if (faults.refreshStallMs > 0) await Bun.sleep(Math.min(faults.refreshStallMs, 600_000));
     if (Date.now() < refreshFailureUntil) refreshFailure();
