@@ -1,17 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { authLayout, DISPLAY_LINE_HEIGHT, horizonPlan, keyboardAvoidanceEnabled } from '../src/widgets/auth/layout';
+import { authLayout, DISPLAY_LINE_HEIGHT, horizonPlan } from '../src/widgets/auth/layout';
 
 const viewport = (width: number, height: number, top = 62, bottom = 34) => ({ width, height, insets: { top, bottom, left: 0, right: 0 } });
 const phone = (width: number, height: number) => ({ viewport: viewport(width, height), height, keyboard: 0, content: 0, touch: true });
 
 describe('auth layout', () => {
-  test('leaves guided TV hosts IME sizing to the native window or Vela keyboard', () => {
-    expect(keyboardAvoidanceEnabled('guided', false)).toBe(false);
-    expect(keyboardAvoidanceEnabled('none', false)).toBe(true);
-    expect(keyboardAvoidanceEnabled('system', false)).toBe(true);
-    expect(keyboardAvoidanceEnabled('none', true)).toBe(false);
-    expect(keyboardAvoidanceEnabled('guided', true)).toBe(false);
-  });
   test.each([[320, 568], [375, 667], [402, 874], [440, 956]])('a portrait phone at %ix%i is one column within its margins', (w, h) => {
     const layout = authLayout(viewport(w, h), h, false, true);
     expect(layout.compact).toBe(true);

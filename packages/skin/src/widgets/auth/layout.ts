@@ -1,11 +1,4 @@
 import type { Viewport } from '../../css';
-import type { TvFocusMode } from '../../tv-focus';
-
-/** Guided TV hosts resize their own window or show Vela’s keyboard. Applying height
- * avoidance again can collapse the text field and restart focus. */
-export function keyboardAvoidanceEnabled(tvFocusMode: TvFocusMode, isWeb: boolean): boolean {
-  return !isWeb && tvFocusMode !== 'guided';
-}
 
 const splitPhone = ({ width, height, handsetLandscape }: Viewport, tv: boolean) =>
   !tv && height < 600 && width <= 950 && (handsetLandscape ?? width > height * 1.35);
