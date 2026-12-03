@@ -24,7 +24,6 @@ export interface ConnectProps {
   serverId?: string;
   onClose?(): void;
   onDownloads?(): void;
-  onViewers?(): void;
   auth?: SessionAuth;
   authActions?: AuthActions;
   /** Owner-facing identity for the selected server. Its technical record name remains internal. */
@@ -35,7 +34,7 @@ export interface ConnectProps {
   plexLink?: boolean;
 }
 
-export function Connect({ servers, actions, onClose, onDownloads, onViewers, auth, authActions, serverId = '', branding, standaloneSignIn = false, plexLink = false }: ConnectProps) {
+export function Connect({ servers, actions, onClose, onDownloads, auth, authActions, serverId = '', branding, standaloneSignIn = false, plexLink = false }: ConnectProps) {
   const brandingName = branding?.name;
   useEffect(() => () => authActions?.cancelPlex(), [authActions]);
   const [flow, send] = useReducer(authFlow, servers.list.length, (count): AuthFlow => serverId
@@ -135,7 +134,6 @@ export function Connect({ servers, actions, onClose, onDownloads, onViewers, aut
           {flow.history.length || onClose ? <Pill label={flow.history.length ? 'Back' : 'Cancel'} height={44} align="flex-start" onPress={back} testID="auth-back" /> : null}
           {!layout?.minimal ? <Heading title={displayTitle} accessibilityLabel={savedOffline ? title : undefined} /> : null}
           {!!target && !offline ? <Pill {...chooseDifferentServer} height={44} disabled={busy} onPress={chooseServer} /> : null}
-          {onViewers ? <Pill label="Who's watching?" height={44} disabled={busy} onPress={onViewers} testID="auth-viewer-picker" /> : null}
         </View>
         {step.page === 'choose' ? <>
           <Pill label="Add a server" height={44} onPress={() => send({type: 'add'})} testID="auth-add" />
