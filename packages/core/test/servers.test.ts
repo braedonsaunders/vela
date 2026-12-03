@@ -256,7 +256,7 @@ test('adding a Jellyfin account completes the add-viewer flow and retains the fi
   const registry = new ServerRegistry(secrets);
   const server = registry.add('jellyfin', 'Jellyfin', 'https://jellyfin.example');
   registry.select(server.id);
-  const vela = createVela({ secrets, device, appVersion: 'test', artWidth: 390, media: {
+  const vela = createVela({ secrets, device, appVersion: 'test', rendererVersion: 1, artWidth: 390, media: {
     containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hdr: [],
     maxWidth: 1920, maxHeight: 1080, hls: false, mse: false,
   } });
