@@ -52,6 +52,29 @@ test('a refresh the server fails keeps the session offline, and Retry signs in o
   store.auth.signOut();
 });
 
+test('the installed Ether session migrates once and switching restores the other viewer after restart', async () => {
+  const secrets = await signedIn();
+  const store = launch(secrets);
+  await store.auth.start();
+  const first = store.auth.savedViewers().find(server => server.id === 'ether')!.active!;
+  expect(secrets.get('vela.session')).toBe('');
+  await store.auth.beginAddViewer('ether');
+  expect(await store.auth.signIn('second-viewer', 'vela')).toBe(true);
+  expect(store.getState().auth.viewer).toBe('Second Viewer');
+  const second = store.auth.savedViewers().find(server => server.id === 'ether')!.active!;
+  expect(second).not.toEqual(first);
+  expect(await store.auth.activateSavedViewer('ether', first)).toBe('selected');
+  const restored = launch(secrets);
+  await restored.auth.start();
+  expect(restored.getState().auth.viewer).toBe('Demo Viewer');
+  expect(await restored.auth.activateSavedViewer('ether', second)).toBe('selected');
+  expect(restored.getState().auth.viewer).toBe('Second Viewer');
+  await restored.auth.removeSavedViewer('ether', first);
+  expect(restored.auth.savedViewers().find(server => server.id === 'ether')!.accounts.map(account => account.name))
+    .toEqual(['Second Viewer']);
+  await restored.auth.signOut();
+});
+
 test('a busy server (503 with Retry-After) is waited for at least as long as it asked', async () => {
   const secrets = await signedIn();
   await faults({ refreshFailSeconds: 600, refreshFailStatus: 503 });

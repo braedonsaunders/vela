@@ -4,7 +4,7 @@ import { signInMockViewer } from './sign-in';
 
 test("Who's watching keeps a second Ether account and switches without signing in again", async ({ app, screen }) => {
   await signInMockViewer(app, screen);
-  const menu = screen.getByTestId('profile-menu').first();
+  const menu = screen.getByRole('button', 'Profile and appearance');
   const picker = screen.getByRole('dialog', "Who's watching?");
   const open = async () => {
     await menu.click();

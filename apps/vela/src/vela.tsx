@@ -103,6 +103,7 @@ export interface Vela {
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
   openTitle(id: string): () => void;
+  openViewerPicker(): void;
   /** The server pack's stage art for the signed-out page, as document image paths ('' for none). */
   authArt: { backdrop: string; wordmark: string; name?: string };
 }
@@ -694,8 +695,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     [state.appearance.value, state.home.value?.defaultSkinId, choice, raw.id],
   );
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art, safeArea }),
-    [store, host, resolved, openTitle, art, safeArea],
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, openViewerPicker, authArt: art, safeArea }),
+    [store, host, resolved, openTitle, openViewerPicker, art, safeArea],
   );
   const profiles = state.auth.localProfiles;
   const overlayHost = state.auth.plexSwitching || profiles || viewerPickerOpen ? host('home', '') : null;
@@ -728,7 +729,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
               if (!plex) await store.auth.beginAddViewer(id);
               closeViewerPicker();
               if (plex) router.push({ pathname: '/connect', params: { plex: '1' } });
-              else router.push('/sign-in');
+              else router.push({ pathname: '/sign-in', params: { addViewer: '1' } });
             }}
             onAddServer={() => { closeViewerPicker(); router.push('/connect'); }} />
         </HostContext.Provider> : null}

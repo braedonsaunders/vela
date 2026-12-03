@@ -50,11 +50,13 @@ export interface SignedOutProps {
   serverActions: ServerActions;
   /** A server pack's stage art (image paths), when the server offers one. */
   onDownloads?(): void;
+  onViewers?(): void;
   art?: { backdrop: string; wordmark: string; name?: string };
 }
 
-export function SignedOut({ host, auth, actions, servers, serverActions, art, onDownloads }: SignedOutProps) {
+export function SignedOut({ host, auth, actions, servers, serverActions, art, onDownloads, onViewers }: SignedOutProps) {
   return <HostContext.Provider value={host}>
-    <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} branding={art} standaloneSignIn onDownloads={onDownloads} />
+    <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} branding={art}
+      standaloneSignIn onDownloads={onDownloads} onViewers={onViewers} />
   </HostContext.Provider>;
 }

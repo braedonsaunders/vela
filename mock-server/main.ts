@@ -396,7 +396,10 @@ const titleRatings: Partial<Record<string, V.TitleRating[]>> = {
     { source: 'metacritic', kind: 'critic', value: 79, scale: 100 },
   ],
 };
+const secondViewerWatch = new Map<string, NonNullable<V.Title['watch']>>();
+const secondViewerDefaultWatch = { positionSeconds: 0, played: false, favorite: false, watchlisted: false };
 const present = (g: Grant, title: V.Title): V.Title => {
+  if (g.viewer.id === 'viewer-second') title = { ...title, watch: secondViewerWatch.get(title.id) ?? secondViewerDefaultWatch };
   const ratings = titleRatings[title.id];
   if (ratings) title = { ...title, ratings };
   const value = title.media ? withReading(g.viewer.id, levelsEnabled || !title.media.childCounts ? title : withoutLevels(title)) : title;
@@ -1281,6 +1284,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       const t = allTitles.find(t => t.id === titleMatch[1])!;
       updateFeedback(g, t.id, body);
       if (typeof body.favorite === 'boolean' && !ownerSwitches.favorites) fail('policy', 'feature_unavailable', 'Favorites are unavailable', {}, 403);
+      if (g.viewer.id === 'viewer-second') {
+        const watch = { ...secondViewerDefaultWatch, ...secondViewerWatch.get(t.id) };
+        for (const key of ['played', 'favorite', 'watchlisted'] as const) if (typeof body[key] === 'boolean') watch[key] = body[key];
+        secondViewerWatch.set(t.id, watch);
+        return json({ accepted: true, watch } satisfies V.WatchResponse);
+      }
       t.watch ??= { positionSeconds: 0, played: false, favorite: false, watchlisted: false };
       if (body.offline === true) {
         if (applyOfflineWatch(t.watch, body)) feedChanged();

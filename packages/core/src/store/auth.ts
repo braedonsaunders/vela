@@ -142,13 +142,38 @@ export class Auth {
 
   async activateSavedViewer(serverId: string, selection: ViewerSelection, pin?: string): Promise<'pin' | 'selected'> {
     const roster = this.session.viewers(serverId);
-    const profile = roster.accounts().find(account => account.id === selection.accountId)
-      ?.profiles.find(row => row.id === selection.profileId);
+    const account = roster.accounts().find(row => row.id === selection.accountId);
+    const profile = account?.profiles.find(row => row.id === selection.profileId);
     const previous = roster.session(selection);
-    if (!profile || !previous) throw new Error('Sign in to this viewer again.');
+    if (!account || !profile) throw new Error('Sign in to this viewer again.');
     const connection = this.session.viewerConnection(serverId, selection);
     const adapter = connection.adapter;
     const epoch = this.session.epoch;
+    if (!previous) {
+      if (!(adapter instanceof EtherAdapter)) throw new Error('Sign in to this viewer again.');
+      const sibling = account.profiles.find(row => row.id !== profile.id && roster.session({ accountId: account.id, profileId: row.id }));
+      if (!sibling) throw new Error('Sign in to this viewer again.');
+      const source = this.session.viewerConnection(serverId, { accountId: account.id, profileId: sibling.id });
+      if (!(source.adapter instanceof EtherAdapter)) throw new Error('Sign in to this viewer again.');
+      const [challenge, advertised] = await Promise.all([
+        source.adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() }),
+        capabilitiesOf(source.adapter),
+      ]);
+      const target = challenge.profiles.find(row => row.id === profile.providerId);
+      if (!target) throw new Error('This profile is unavailable.');
+      if (target.protected && !pin) return 'pin';
+      if (epoch !== this.session.epoch) throw new Error('The active viewer changed.');
+      await this.session.beforeViewerChange?.();
+      const request = { selectionToken: challenge.selectionToken, profileId: target.id, pin,
+        device: this.session.device, idempotencyKey: this.session.key() };
+      const renewed = advertised.plexHomeProfileEnroll
+        ? await source.adapter.enrollPlexProfile(request)
+        : await source.adapter.completePlexProfileSwitch(request, async () => source.credentials.set(null));
+      if (epoch !== this.session.epoch || !roster.updateSession(selection, { tokens: renewed })) throw new Error('The active viewer changed.');
+      await this.session.selectViewer(serverId, selection);
+      await this.resetRefresh;
+      return 'selected';
+    }
     let tokens = previous.tokens;
     let plexAccount = previous.plexAccount;
     if (hasViewerProfileSwitch(adapter)) {
@@ -189,9 +214,12 @@ export class Auth {
     if (connection.record.kind !== 'silo' || (account?.profiles.length ?? 0) < 2) await endSession(connection, this.session);
     const viewer = account?.profiles.find(row => row.id === selection.profileId)?.providerId;
     roster.remove(selection);
-    if (viewer) await this.downloads?.removeViewer(serverId, viewer);
-    if (active) this.session.resetSession();
-    else this.session.serverSessionChanged(serverId);
+    try {
+      if (viewer) await this.downloads?.removeViewer(serverId, viewer);
+    } finally {
+      if (active) this.session.resetSession();
+      else this.session.serverSessionChanged(serverId);
+    }
   }
   private plexGeneration = 0;
   private profileGeneration = 0;
