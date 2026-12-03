@@ -33,6 +33,7 @@ import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
 import { holdBack, useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
 import { ViewerPicker } from './viewer-picker';
+import { useViewerPrompt } from './viewer-prompt';
 import { navigatorPadsSystemBars, NO_INSETS, useViewportFrame } from './screen-insets';
 import { config } from './data/config';
 import { parityAudioSpec, startParityAudio } from './parity';
@@ -556,9 +557,16 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
   const [viewerPickerOpen, setViewerPickerOpen] = useState(false);
+  const [viewerPrompted, setViewerPrompted] = useState(false);
   const openViewerPicker = useCallback(() => setViewerPickerOpen(true), []);
+  const promptViewer = useCallback(() => {
+    setViewerPrompted(true);
+    setViewerPickerOpen(true);
+  }, []);
+  const [viewerPromptSettings, setViewerPromptSettings] = useViewerPrompt(promptViewer);
   const closeViewerPicker = () => {
     setViewerPickerOpen(false);
+    setViewerPrompted(false);
     requestAnimationFrame(() => focusElement('profile-menu-trigger'));
   };
   const { dispatch, loadMore } = useDispatcher({ store, view, live, openPicker, openViewerPicker, toggleExitConfirmation, openAddToPlaylist, setQuery, multiview: multiviewContext?.open ?? null });
@@ -718,6 +726,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         {viewerPickerOpen && overlayHost ? <HostContext.Provider value={overlayHost}>
           <ViewerPicker store={store} activeServer={state.auth.serverId} avatar={state.home.value?.viewerAvatar}
             canBrowse={state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'}
+            prompted={viewerPrompted} settings={viewerPromptSettings} onSettings={setViewerPromptSettings}
             onClose={closeViewerPicker}
             onBrowse={() => {
               closeViewerPicker();

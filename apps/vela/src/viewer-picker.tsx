@@ -5,15 +5,19 @@ import { Alert, Field, Label, Pill, Words } from '@vela/skin/src/widgets/common/
 import { Dialog } from '@vela/skin/src/widgets/common/dialog';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { DismissScope } from '@vela/skin/src/escape';
+import { VIEWER_AWAY_HOURS, type ViewerPromptSettings } from './viewer-prompt-settings';
 
 type Server = ReturnType<Vela['auth']['savedViewers']>[number];
 type Choice = { serverId: string; selection: ViewerSelection; profile: SavedProfile };
 
-export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, onBrowse, onAdd, onAddServer }: {
+export function ViewerPicker({ store, activeServer, avatar, canBrowse, prompted, settings, onSettings, onClose, onBrowse, onAdd, onAddServer }: {
   store: Vela;
   activeServer: string;
   avatar?: string;
   canBrowse: boolean;
+  prompted: boolean;
+  settings: ViewerPromptSettings;
+  onSettings(settings: ViewerPromptSettings): void;
   onClose(): void;
   onBrowse(): void;
   onAdd(serverId: string): Promise<void>;
@@ -23,6 +27,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
   const [opened, setOpened] = useState<{ serverId: string; accountId: string }>();
   const [challenge, setChallenge] = useState<Choice>();
   const [removing, setRemoving] = useState<Choice>();
+  const [editingSettings, setEditingSettings] = useState(false);
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -56,8 +61,9 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
     setError('');
     if (challenge) { setChallenge(undefined); setPin(''); }
     else if (removing) setRemoving(undefined);
+    else if (editingSettings) setEditingSettings(false);
     else if (opened) setOpened(undefined);
-    else onClose();
+    else if (!prompted) onClose();
   }
 
   const server = servers.find(row => row.id === opened?.serverId);
@@ -68,7 +74,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
     </View>
   );
   return <DismissScope open dismiss={back}>
-    <Dialog label="Who's watching?" width={640} onClose={back}>
+    <Dialog label="Who's watching?" width={640} onClose={back} opaque={prompted}>
     <Label>Who's watching?</Label>
     {challenge ? <>
       <Field label={`PIN for ${challenge.profile.name}`} value={pin} onChangeText={setPin} kind="password" secure
@@ -82,7 +88,14 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
         setRemoving(undefined);
         setOpened(undefined);
       })} testID="viewer-remove-confirm" />
-    </> : <ScrollView contentContainerStyle={{ gap: 10 }}>
+    </> : editingSettings ? <ScrollView contentContainerStyle={{ gap: 10 }}>
+      <Pill label={`Ask who's watching when Vela opens · ${settings.onOpen ? 'On' : 'Off'}`}
+        onPress={() => void run(async () => onSettings({ ...settings, onOpen: !settings.onOpen }))} testID="viewer-ask-on-open" />
+      <Label>Ask after time away</Label>
+      {VIEWER_AWAY_HOURS.map(hours => <Pill key={hours}
+        label={`${hours ? `After ${hours} ${hours === 1 ? 'hour' : 'hours'} away` : 'Off'}${hours === settings.awayHours ? ' ✓' : ''}`}
+        onPress={() => void run(async () => onSettings({ ...settings, awayHours: hours }))} testID={`viewer-away-${hours}`} />)}
+    </ScrollView> : <ScrollView contentContainerStyle={{ gap: 10 }}>
       {server && account ? <>
         <Label>{account.name}</Label>
         {account.profiles.map(profile => {
@@ -90,7 +103,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
           const active = activeServer === server.id && server.active?.accountId === account.id && server.active.profileId === profile.id;
           return <View key={profile.id} style={{ flexDirection: 'row', gap: 8 }}>
             <View style={{ flex: 1 }}>
-              <Pill label={`${profile.name}${active ? ' ✓' : ''}`} preferFocus={active} disabled={busy} onPress={() => active ? onClose() : activate(choice)}>
+              <Pill label={`${profile.name}${active ? ' ✓' : ''}`} preferFocus={active} disabled={busy} onPress={() => active && !prompted ? onClose() : activate(choice)}>
                 {icon(profile.name, profile.avatar ?? (active ? avatar : undefined))}
               </Pill>
             </View>
@@ -109,7 +122,7 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
             return <View key={item.id} style={{ flexDirection: 'row', gap: 8 }}>
               <View style={{ flex: 1 }}>
                 <Pill label={`${item.name} · ${item.profiles.length} ${item.profiles.length === 1 ? 'profile' : 'profiles'}${active ? ' ✓' : ''}`} preferFocus={active} disabled={busy}
-                  onPress={() => drillIn ? setOpened({ serverId: row.id, accountId: item.id }) : active ? onClose() :
+                  onPress={() => drillIn ? setOpened({ serverId: row.id, accountId: item.id }) : active && !prompted ? onClose() :
                     activate({ serverId: row.id, selection: { accountId: item.id, profileId: profile.id }, profile })}>
                   {icon(item.name, item.avatar ?? (active ? avatar : profile?.avatar))}
                 </Pill>
@@ -121,10 +134,12 @@ export function ViewerPicker({ store, activeServer, avatar, canBrowse, onClose, 
           <Pill label="Add account" disabled={busy} onPress={() => void run(() => onAdd(row.id))} testID={`viewer-add-${row.id}`} />
         </View>)}
         <Pill label="Add server" disabled={busy} onPress={onAddServer} testID="viewer-add-server" />
+        <Pill label="Who's watching settings" disabled={busy} onPress={() => setEditingSettings(true)} testID="viewer-settings" />
       </>}
     </ScrollView>}
     {error ? <Alert>{error}</Alert> : null}
-    <Pill label={challenge || opened || removing ? 'Back' : 'Close'} onPress={back} disabled={busy} testID="viewer-picker-close" />
+    {(!prompted || challenge || opened || removing || editingSettings) &&
+      <Pill label={challenge || opened || removing || editingSettings ? 'Back' : 'Close'} onPress={back} disabled={busy} testID="viewer-picker-close" />}
     </Dialog>
   </DismissScope>;
 }
