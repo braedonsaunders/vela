@@ -124,9 +124,10 @@ export class Auth {
     this.patch({ addingViewer: false, error: '' });
   }
 
-  private finishSignIn(): void {
-    this.patch({ addingViewer: false });
+  private async finishSignIn(): Promise<void> {
     this.session.resetSession();
+    await this.resetRefresh;
+    this.patch({ addingViewer: false });
   }
 
   savedViewers(): { id: string; name: string; accounts: readonly SavedAccount[]; active: ViewerSelection | null }[] {
@@ -174,6 +175,7 @@ export class Auth {
     // Avoid overwriting a profile's token with a snapshot read before it rotated.
     if (tokens !== previous.tokens && !roster.updateSession(selection, { tokens, plexAccount })) throw new Error('This profile was removed.');
     await this.session.selectViewer(serverId, selection);
+    await this.resetRefresh;
     return 'selected';
   }
 
@@ -579,6 +581,8 @@ export class Auth {
     try {
       const tokens = await connection.adapter.selectViewerProfile(id, pin);
       if (generation !== this.profileGeneration) return;
+      await this.session.beforeViewerChange?.();
+      if (generation !== this.profileGeneration) return;
       await adoptViewer(connection.credentials, tokens, { sameAccount: true, profile: profiles.items.find(profile => profile.id === id) });
       this.closeViewerProfiles();
       this.session.resetSession();
@@ -672,7 +676,7 @@ export class Auth {
             }
             await adoptViewer(connection.credentials, answer);
             this.cancelPlex();
-            this.finishSignIn();
+            await this.finishSignIn();
           } else if (Date.parse(pin.expiresAt) <= Date.now()) {
             this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
           } else this.plexTimer = setTimeout(() => void poll(), 2000);
@@ -709,6 +713,8 @@ export class Auth {
       if (selection.direct) {
         const switched = await switchPlexServerProfile(this.session.device, selection.direct.accountToken, profileId, pin || undefined, selection.direct.machine, connection.record.origin);
         if (this.plexSelection !== selection || connection !== this.session.selected()) return;
+        await this.session.beforeViewerChange?.();
+        if (this.plexSelection !== selection || connection !== this.session.selected()) return;
         await adoptViewer(connection.credentials, switched.tokens, {
           sameAccount: true, plexAccount: switched.accountToken,
           profile: detail,
@@ -734,7 +740,7 @@ export class Auth {
         await adoptViewer(connection.credentials, tokens, { profile: detail });
       }
       this.cancelPlex();
-      this.finishSignIn();
+      await this.finishSignIn();
     } catch (error) {
       const ended = error instanceof VelaError && (error.detail.code === 'selection_consumed' || error.detail.code === 'selection_expired');
       if (ended) this.plexSelection = undefined;
@@ -768,7 +774,7 @@ export class Auth {
         idempotencyKey: this.session.key(),
       });
       await adoptViewer(connection.credentials, tokens);
-      this.finishSignIn();
+      await this.finishSignIn();
       return true;
     } catch (error) {
       const text = connection.record.kind === 'ether' ? message(error, 'Sign in failed') : signInFailure(error, 'Sign in failed');
@@ -837,7 +843,7 @@ export class Auth {
     if (result.status === 'approved') {
       await adoptViewer(connection.credentials, result.tokens);
       this.patch({ quick: null });
-      this.finishSignIn();
+      await this.finishSignIn();
       return;
     }
     const quick = this.box.get().auth.quick;

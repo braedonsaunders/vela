@@ -59,14 +59,17 @@ export class ViewerRoster {
   private write(roster: Roster): void { this.store.set(this.rosterKey, JSON.stringify(roster)); }
 
   /** Publish the migration only after its session is durable. A retry reuses its keys. */
-  migrate(legacy: () => ViewerSession | null, retireLegacy: () => void): void {
+  migrate(legacy: () => ViewerSession | null, retireLegacy: () => void,
+    accountIdentity?: (tokens: Tokens) => { id: string; name: string } | undefined): void {
     if (!this.read()) {
       const previous = legacy();
       const roster: Roster = { version: 1, accounts: [], active: null };
       if (previous) {
         const selection = { accountId: 'legacy', profileId: 'legacy' };
         const { id, name } = previous.tokens.viewer;
-        roster.accounts.push({ id: selection.accountId, name, profiles: [{ id: selection.profileId, providerId: id, name }] });
+        const identity = accountIdentity?.(previous.tokens);
+        roster.accounts.push({ id: selection.accountId, providerId: identity?.id, name: identity?.name ?? name,
+          profiles: [{ id: selection.profileId, providerId: id, name }] });
         roster.active = selection;
         this.writeSession(selection, previous);
       }
@@ -142,6 +145,13 @@ export class ViewerRoster {
     const roster = this.read() ?? { version: 1, accounts: [], active: null };
     if (selection && !this.session(selection)) throw new Error('Viewer is signed out');
     this.write({ ...roster, active: selection });
+  }
+
+  clear(): void {
+    for (const account of this.accounts()) {
+      for (const profile of account.profiles) this.remove({ accountId: account.id, profileId: profile.id });
+    }
+    this.store.set(this.rosterKey, '');
   }
 
   /** Clear the selection before deleting credentials so late work cannot reactivate the profile. */

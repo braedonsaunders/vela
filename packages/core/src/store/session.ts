@@ -9,6 +9,7 @@ import { ownerFeatures, type OwnerFeatures } from './owner-features';
 import { hasClientDeclaration, hasPasswordSignIn } from '../adapter/capabilities';
 import { etherConnection, nativeConnection, type Connection } from '../adapter/connection';
 import { EtherAdapter } from '../adapter/ether';
+import type { SiloTokens } from '../adapter/silo/client';
 import { msg } from '../i18n';
 import { randomId } from '../protocol/id';
 import { cappedClient, type StreamingLimit } from '../streaming';
@@ -283,7 +284,10 @@ export class Session {
     roster.migrate(() => {
       const tokens = legacy.legacyTokens();
       return tokens ? { tokens, plexAccount: legacy instanceof ServerCredentials ? legacy.legacyPlexAccount() ?? undefined : undefined } : null;
-    }, () => legacy.setLegacyTokens(null));
+    }, () => legacy.setLegacyTokens(null), tokens => {
+      const account = (tokens as SiloTokens).siloAccount;
+      return account && { id: account.id, name: account.username };
+    });
     return roster;
   }
 
@@ -292,7 +296,9 @@ export class Session {
   }
 
   async selectViewer(id: string, selection: ViewerSelection): Promise<void> {
+    const epoch = this.epoch;
     await this.beforeViewerChange?.();
+    if (epoch !== this.epoch) throw new Error('The active viewer changed.');
     this.viewers(id).select(selection);
     const selectedServer = this.registry.read().selectedId;
     this.select(id);
@@ -340,6 +346,7 @@ export class Session {
   /** Forget a removed server's connection. */
   forget(id: string): void {
     this.connections.delete(id);
+    new ViewerRoster(this.platform.secrets, id, true).clear();
     this.serverSessionChanged(id);
     for (const listener of [...this.forgetListeners]) listener(id);
   }
