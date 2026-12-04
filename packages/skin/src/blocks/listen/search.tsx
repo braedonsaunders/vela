@@ -2,6 +2,7 @@
 // types (the store's musicSearch, kept to this library), grouped by what the library holds
 // (search-results.ts), and this library's recent searches while the field is empty. Wide, phone
 // and TV draw the same page; on a TV the field opens Vela's keyboard (Android TV) or the system's.
+import { controlHeight } from '../../control-height';
 import { useAndroidMouse } from '../../android-pointer';
 import { joinMeta } from '../../meta-line';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -450,7 +451,7 @@ function Chipish({ label, onPress }: { label: string; onPress(): void }) {
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
   return (
-    <Pressable {...handlers} onPress={onPress} accessibilityRole="button" style={[NO_RING, { height: musicTV() ? 48 : 34, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center',
+    <Pressable {...handlers} onPress={onPress} accessibilityRole="button" style={[NO_RING, { ...controlHeight(musicTV() ? 48 : 34), paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center',
       backgroundColor: lit ? m.ui.controlHover : m.ui.control, borderWidth: musicTV() ? 2 : 1, borderColor: musicTV() && state.focus ? m.ui.ink : m.ui.glassEdge }]}>
       <Text style={m.text({ 'font-size': musicTV() ? '18px' : '13px', 'font-weight': '650', color: '$ui.ink' })}>{label}</Text>
     </Pressable>

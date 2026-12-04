@@ -1,3 +1,4 @@
+import { controlHeight } from '../../control-height';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { Pressable, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
@@ -256,7 +257,7 @@ function Chip({ label, text, selected, expanded, onPress, testID, height, compac
 }) {
   const { look, scale } = controls;
   return <Control {...controls} label={label} selected={selected} expanded={expanded} testID={testID} onPress={onPress} style={{
-    flexShrink: 0, minWidth: compact ? 21 : 30 * scale, minHeight: height ?? Math.max(32, 34 * scale), paddingHorizontal: compact ? 5 : 9 * scale,
+    flexShrink: 0, minWidth: compact ? 21 : 30 * scale, ...controlHeight(height ?? Math.max(32, 34 * scale), 4 * scale), paddingHorizontal: compact ? 5 : 9 * scale,
     alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderRadius: look.radiusControl,
     borderColor: selected ? look.accent : look.edge, backgroundColor: selected ? look.accent : look.control,
   }}><Text numberOfLines={1} style={{

@@ -2,6 +2,7 @@
 // while a queue is loaded, and Now Playing: the cover, a scrubber, transport, shuffle and repeat
 // for music, speed, 15/30-second skips, chapters and a sleep timer for audiobooks, and the queue.
 // Both take the active document's `ui` look.
+import { controlHeight } from '../../control-height';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
 import { findNodeHandle, Platform, ScrollView, Text, TVFocusGuideView, View, type ViewStyle } from 'react-native';
@@ -250,7 +251,7 @@ function Chip({ label, selected, onPress, testID }: { label: string; selected: b
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="radio" accessibilityState={{ checked: selected }}
       {...(Platform.OS === 'web' ? { 'aria-checked': selected } : {})}
-      style={[NO_RING, { paddingHorizontal: 14, height: 34, borderRadius: 17, justifyContent: 'center',
+      style={[NO_RING, { paddingHorizontal: 14, ...controlHeight(34), borderRadius: 17, justifyContent: 'center',
         backgroundColor: selected ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control },
         state.focus ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
         Platform.isTV ? { borderWidth: 3, borderColor: state.focus ? m.ui.accent : 'transparent' } : {}]}>

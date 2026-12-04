@@ -2,6 +2,7 @@
 // paged list (every album a search matches) asks for its next page when the end comes into
 // reach, on a pointer, a touch screen and a TV alike (a TV's focus scrolls the page). A list
 // shorter than the page asks at once, so a first page that does not fill the screen continues.
+import { controlHeight } from '../../control-height';
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react';
 import { Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg } from '@vela/core';
@@ -115,7 +116,7 @@ function RetryChip({ onPress }: { onPress(): void }) {
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="button" testID="music-page-retry"
-      style={[NO_RING, { height: tv ? 48 : 34, paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', backgroundColor: lit ? m.ui.controlHover : m.ui.control,
+      style={[NO_RING, { ...controlHeight(tv ? 48 : 34), paddingHorizontal: 16, borderRadius: 999, justifyContent: 'center', backgroundColor: lit ? m.ui.controlHover : m.ui.control,
         borderWidth: tv ? 2 : 1, borderColor: tv && state.focus ? m.ui.ink : m.ui.glassEdge }]}>
       <Text style={m.text({ 'font-size': tv ? '18px' : '13px', 'font-weight': '650', color: '$ui.ink' })}>{msg('ui.tryAgain')}</Text>
     </Pressable>

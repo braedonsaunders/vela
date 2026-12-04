@@ -3,6 +3,7 @@
 // and a failure card when playback cannot go on: what happened in the server's or engine's
 // words (all streams in use, a refusal, a decoder failure), with Try again and Close, and on a
 // channel, channel up and down so the viewer can zap away.
+import { controlHeight } from '../../control-height';
 import { FocusPressable as Pressable } from '../../focus';
 import { BlurView } from 'expo-blur';
 import { useState, type ReactNode } from 'react';
@@ -174,7 +175,7 @@ function Pill({ look, label, icon, primary, preferred, onPress, testID }: PillPr
       onFocus={() => setFocus(true)}
       onBlur={() => setFocus(false)}
       style={{
-        height: look.size(44),
+        ...controlHeight(look.size(44), look.size(5)),
         paddingHorizontal: look.size(icon ? 14 : 24),
         justifyContent: 'center',
         borderRadius: look.radiusControl >= look.size(22) ? look.size(22) : look.radiusControl,

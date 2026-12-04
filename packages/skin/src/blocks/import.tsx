@@ -1,3 +1,4 @@
+import { controlHeight } from '../control-height';
 import { TextField } from '../widgets/common/text-field';
 // Self-contained rich block for B7 Playlist import (`packages/skin/src/blocks/import.tsx`).
 import { importTruncatedNote } from './import-note';
@@ -671,7 +672,7 @@ function ImportChip({ label, on, onPress }: { label: string; on: boolean; onPres
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label}
-      style={[NO_RING, { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center',
+      style={[NO_RING, { ...controlHeight(34), paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center',
         backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         borderWidth: m.tv ? 2 : 0, borderColor: m.tv && state.focus ? m.ui.accent : 'transparent' },
         transition('background-color', 120)]}>
@@ -684,7 +685,7 @@ function ImportPrimaryButton({ label, onPress, disabled, testID }: { label: stri
   const m = useMediaLook();
   return (
     <Pressable onPress={onPress} disabled={disabled} testID={testID} accessibilityRole="button" accessibilityLabel={label}
-      style={[NO_RING, { height: 40, paddingHorizontal: 20, borderRadius: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: m.ui.accent, opacity: disabled ? 0.45 : 1 }, transition('opacity', 120)]}>
+      style={[NO_RING, { ...controlHeight(40), paddingHorizontal: 20, borderRadius: 20, justifyContent: 'center', alignItems: 'center', backgroundColor: m.ui.accent, opacity: disabled ? 0.45 : 1 }, transition('opacity', 120)]}>
       <Text style={m.text({ 'font-size': '14px', 'font-weight': '750', color: m.ui.onAccent })}>{label}</Text>
     </Pressable>
   );

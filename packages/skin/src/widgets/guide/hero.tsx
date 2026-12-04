@@ -203,7 +203,7 @@ function ReplayPill({ look, channel, programme, onReplay }: {
       onPress={() => onReplay(channel.id, programme.id, kind)}
       testID={kind === 'startOver' ? 'guide-start-over' : 'guide-replay'}
       style={({ hovered, focused, pressed }) => ({
-        flexDirection: 'row', gap: 8, alignItems: 'center', height: 30, paddingLeft: 12, paddingRight: 14, flexShrink: 0,
+        flexDirection: 'row', gap: 8, alignItems: 'center', ...controlHeight(30, 4), paddingLeft: 12, paddingRight: 14, flexShrink: 0,
         borderRadius: look.radiusControl, borderWidth: 1.5, borderColor: hovered || focused ? look.ink : look.accent,
         backgroundColor: hovered || focused ? look.cellHover : 'transparent',
         transform: [{ scale: pressed ? 0.97 : 1 }],

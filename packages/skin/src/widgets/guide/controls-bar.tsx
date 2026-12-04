@@ -300,7 +300,7 @@ export function Segments<T extends string | number>({
             onPress={() => onPick(o.value)}
             hitSlop={compact ? { top: 4, bottom: 4 } : undefined}
             style={({ focused }) => ({
-              height: compact ? COMPACT.size : 44,
+              ...controlHeight(compact ? COMPACT.size : 44),
               paddingHorizontal: 12,
               justifyContent: 'center',
               borderRadius: look.radiusControl,
