@@ -34,6 +34,7 @@ interface RowProps {
   selectedProgramme: string;
   selectedChannel: boolean;
   selectedMinute: number;
+  focusTarget?: string;
   scrollX: SharedValue<number>;
   onFocus(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
@@ -54,7 +55,8 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const slots = useRef(new ProgrammeSlots()).current;
   // The focused press target must survive a paint-window change.
   const near = useMemo(() =>
-    channel.programmes.filter(p => p.id === props.selectedProgramme || p.at + p.span > window.from && p.at < window.to), [channel, props.selectedProgramme, window.from, window.to]);
+    channel.programmes.filter(p => p.id === props.selectedProgramme || p.id === props.focusTarget || p.at + p.span > window.from && p.at < window.to),
+  [channel, props.selectedProgramme, props.focusTarget, window.from, window.to]);
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
@@ -98,6 +100,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to
   && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
+  && a.focusTarget === b.focusTarget
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch
   && rowContentKey(a.channel) === rowContentKey(b.channel));
 

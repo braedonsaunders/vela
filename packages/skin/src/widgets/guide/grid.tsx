@@ -106,6 +106,7 @@ function SharedGuideGrid(props: GridProps) {
   const rail = railWidth(compactRail, Platform.isTV);
   const width = model.minutes * scale;
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ channel: string; programme: string }>();
   // The first rows do not need the measured height. Paint them at their final
   // coordinates, then extend the row window once the native layout arrives.
   const body = layout ?? { width: props.initialWidth, height: RULER + 2 * row };
@@ -472,6 +473,12 @@ function SharedGuideGrid(props: GridProps) {
     // Transfer focus while both cells are mounted. The viewport update below
     // can recycle the previous row before the browser paints again.
     const focused = takeFocus && !nativeReady && navigation?.request(id);
+    if (takeFocus && !nativeReady && !focused && programme) {
+      // A quantized paint window can stop just before a target the scroller
+      // already considers visible. Mount it while retaining the current cell.
+      setFocusTarget(old => old?.channel === targetChannel.id && old.programme === programme.id
+        ? old : { channel: targetChannel.id, programme: programme.id });
+    }
     const visibleHeight = body.height - RULER;
     const offset = bandOffset(index * row, row, currentY(), visibleHeight, rows.length * row);
     if (offset !== currentY()) {
@@ -485,7 +492,7 @@ function SharedGuideGrid(props: GridProps) {
     if (!opening && alignTime) {
       const anchor = programme ? programmeMinute(programme, focusMinute.current) : Math.max(0, minute);
       const next = bandOffset(anchor * scale, 1, currentX(), body.width - rail, width);
-      if (next !== currentX()) scrollTo(next / scale, !immediate);
+      if (next !== currentX()) scrollTo(next / scale, !immediate && (nativeReady || !takeFocus || !!focused));
     }
     if (nativeReady) {
       const deferDetails = immediate || held?.snapshot();
@@ -729,7 +736,7 @@ function SharedGuideGrid(props: GridProps) {
       if (programme) focusMinute.current = programmeMinute(programme, focusMinute.current);
       events.current.select(channel, programme);
     }
-  }, []);
+  }, [nativeReady]);
   const onBody = (e: LayoutChangeEvent) => {
     const { width: w, height: h } = e.nativeEvent.layout;
     if (w !== layout?.width || h !== layout?.height) setLayout({ width: w, height: h });
@@ -764,6 +771,7 @@ function SharedGuideGrid(props: GridProps) {
     selectedChannel={!nativeReady && item.id === selected.channel}
     selectedMinute={!nativeReady && item.id === selected.channel ? focusMinute.current : -1}
     selectedProgramme={!nativeReady && item.id === selected.channel ? selected.programme : ''}
+    focusTarget={item.id === focusTarget?.channel ? focusTarget.programme : undefined}
     scrollX={scrollX} onFocus={focusHandler} onPress={props.onPress} onKey={keyHandler} onWatch={props.onWatch}
   />;
   return (
@@ -842,7 +850,7 @@ function SharedGuideGrid(props: GridProps) {
                 windowSize={3}
                 maxToRenderPerBatch={8}
                 updateCellsBatchingPeriod={16}
-                extraData={`${column}|${selected.channel}|${selected.programme}|${model.nowMinute}|${scale}|${row}`}
+                extraData={`${column}|${selected.channel}|${selected.programme}|${model.nowMinute}|${scale}|${row}|${focusTarget?.channel}|${focusTarget?.programme}`}
                 renderItem={({ item, index }) => renderRow(item, index)}
               />
               )}
