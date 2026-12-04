@@ -192,7 +192,7 @@ export function SearchField({ ctx }: WidgetProps) {
             value={query.text}
             onChangeText={query.change}
             placeholder={placeholder}
-            placeholderTextColor="transparent"
+            placeholderTextColor={ui.inkQuiet}
             accessibilityLabel={msg('ui.searchYourLibrary')}
             autoCorrect={false}
             autoCapitalize="none"
@@ -206,12 +206,6 @@ export function SearchField({ ctx }: WidgetProps) {
             onBlur={() => focus(false)}
             style={[text, styles.input, { lineHeight, height: Math.ceil(lineHeight * fontScale) }]}
           />
-          {query.text === '' && (
-            <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-              style={styles.placeholder}>
-              <Text numberOfLines={1} style={[quiet, { color: ui.inkQuiet }]}>{placeholder}</Text>
-            </View>
-          )}
         </PlainPressable>}
       </Frame>
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
@@ -300,11 +294,7 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     justifyContent: 'center',
   },
-  // The pressable keeps the full hit area. Both lines sit in the centre of it.
-  placeholder: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-  },
+  // The pressable keeps the full hit area while the editor uses a single, centred line.
   input: {
     padding: 0,
     backgroundColor: 'transparent',
