@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { advanceGuideClock, loadGuide, time, guideRetry, type Images, type GuideChannel, type GuideModel } from '@vela/core';
+import { advanceGuideClock, loadGuide, time, guideRetry, VelaError, type Images, type GuideChannel, type GuideModel } from '@vela/core';
 import type { LiveSource } from './source';
 import { Tile, type TileView } from './tile';
 import { Zap } from './zap';
@@ -520,7 +520,8 @@ export class LiveController {
       },
       error => {
         if (this.disposed) return;
-        if (this.backoff.remaining(this.timing.now())) {
+        const retryDelay = this.backoff.remaining(this.timing.now());
+        if (retryDelay) {
           this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
           this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
           this.armRetry();
@@ -529,11 +530,17 @@ export class LiveController {
         guideFailure(error);
         console.warn('Vela could not load the guide', error);
         if (!this.guide && !readingGuide && this.surfaces.has('guide') && this.active
-            && !this.backoff.remaining(this.timing.now())) {
+            && !retryDelay) {
           this.retry();
           return;
         }
-        if (!this.guide) this.load = 'failed';
+        if (!this.guide) {
+          // A preparing response is still a pending read. The shared retry
+          // timer already owns the next request and honors Retry-After.
+          const preparing = retryDelay > 0 && error instanceof VelaError
+            && error.detail.code === 'preparing' && error.detail.retry?.allowed === true;
+          this.load = preparing ? 'loading' : 'failed';
+        }
         this.emit();
       },
     );

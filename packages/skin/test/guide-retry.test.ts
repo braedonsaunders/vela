@@ -140,6 +140,42 @@ test('permanent refusals do not schedule a transient retry', async () => {
   } finally { s.controller.dispose(); }
 });
 
+test('a freshly opened guide stays loading through a preparing response and recovers automatically', async () => {
+  const time = clock();
+  let guideReads = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-preparing-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ({
+        items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }],
+        continuation: 'exhausted',
+      }),
+      guide: async q => {
+        if (++guideReads === 1) throw new VelaError({
+          class: 'source', code: 'preparing', message: 'Finding a source…',
+          retry: { allowed: true, afterSeconds: 2, maxAttempts: 40 },
+        }, 503, '2');
+        return { ...q, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.settle();
+    const initialReads = guideReads;
+    expect(initialReads).toBeGreaterThan(0);
+    await time.advance(1999);
+    expect(guideReads).toBe(initialReads);
+    expect(controller.view().load).toBe('loading');
+    await time.advance(1);
+    expect(guideReads).toBeGreaterThan(initialReads);
+    expect(controller.view().load).toBe('ready');
+  } finally { close(); controller.dispose(); }
+});
+
 test('entering Live TV makes a fresh read after the Home preview could not load listings', async () => {
   const s = setup();
   s.permanent();
