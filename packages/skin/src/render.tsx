@@ -87,7 +87,7 @@ import { plainBox } from './plain-box';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
 import { rowLinkAvailable } from './row-link-available';
-import { fitKey, measureCopy, navOverflow, sameOverflow, type FitItem } from './nav-fit';
+import { fitKey, hasNavFit, initialNavOverflow, measureCopy, navOverflow, sameOverflow, type FitItem } from './nav-fit';
 import { opensAtTop, opensWithFocus, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 
@@ -238,7 +238,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   }, [host.doc]);
   // The destinations the navigation row has no room for (nav.more, dest.more): the shell's own state.
   const [fit, setFit] = useState<{ shell: RNode; out: string[] }>();
-  const navOut = fit?.shell === node ? fit.out : undefined;
+  const hasFit = useMemo(() => hasNavFit(node), [node]);
+  const { navigation, libraries, canLive } = host.env;
+  const initialOut = useMemo(() => hasFit ? initialNavOverflow({ navigation, libraries, canLive }) : undefined,
+    [hasFit, navigation, libraries, canLive]);
+  const navOut = fit?.shell === node ? fit.out : initialOut;
   const reportNav = useCallback((out: string[] | undefined) => setFit(old => {
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
@@ -282,10 +286,11 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
   const room = useRef(0);
   const row = useRef(0);
   const items = useRef(new Map<string, FitItem>());
-  const frame = useRef(0);
+  const frame = useRef<number | null>(null);
   const update = useCallback(() => {
-    cancelAnimationFrame(frame.current);
+    if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
+      frame.current = null;
       const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
       // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
       if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
@@ -294,7 +299,11 @@ function NavFitMeasure({ node, ctx, report }: { node: Extract<RNode, { kind: 'bo
   }, [report]);
   useEffect(() => {
     update();
-    return () => { cancelAnimationFrame(frame.current); report(undefined); };
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      report(undefined);
+    };
   }, [report, update]);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
@@ -1930,7 +1939,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   );
   // A navigation row measures a hidden copy of itself in its parent's box (the room it has).
   return node.fit === 'nav' && reportNav ? <>
-    {env.navOut === undefined ? null : drawnBox}
+    {drawnBox}
     <NavFitMeasure key={host.doc.id} node={node} ctx={ctx} report={reportNav} />
   </> : drawnBox;
 }

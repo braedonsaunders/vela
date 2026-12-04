@@ -4,6 +4,22 @@
 // measuring cannot oscillate; only the room (the row's parent's width) and the items' own sizes
 // change it.
 import type { CssT, RNode } from './resolve';
+import type { Env } from './vocabulary';
+
+/** The first paint keeps Home on the strip and puts the other destinations behind More. */
+export function initialNavOverflow({ navigation, libraries, canLive }: Pick<Env, 'navigation' | 'libraries' | 'canLive'>): string[] {
+  const out = navigation.map(destination => destination.id);
+  if (canLive && !libraries.some(library => library.kind === 'live')) out.push('live');
+  return out;
+}
+
+/** A shell whose current layout actually draws a fitted row. */
+export function hasNavFit(node: RNode): boolean {
+  if (node.base.style.display === 'none') return false;
+  if (node.kind === 'repeat') return hasNavFit(node.item);
+  if (node.kind === 'sections') return node.children.some(hasNavFit);
+  return node.kind === 'box' && (node.fit === 'nav' || node.children.some(hasNavFit));
+}
 
 /** One measured item of the copy, left to right: a destination's section key (`home`, a library
  * id, `live`), `more` for the More control, or null for anything else the row keeps (Search). */
