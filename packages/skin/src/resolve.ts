@@ -591,10 +591,15 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
     // Legacy and new documents get the same safe synopsis control from this binding.
     // A text that is the viewer's initial is their badge: the renderer draws their avatar over it,
     // in whatever shape the skin gives the badge, so every document's profile control shows it.
-    case 'text': return { ...common, kind: 'text', text: compile(node.text, r)!, summary: ['{detail.summary}', '{personPage.biography}'].includes(node.text.trim()),
-      titleText: titleTextKind(node.text.trim(), r.screen && common.role, common.level, r.screen?.pageTitle, r.screen?.gridAlias),
-      avatar: node.text.trim() === '{env.viewerInitial}',
-      ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
+    case 'text': {
+      const value = node.text.trim();
+      const argument = singleHole(value)?.match(/^arg\.(.+)$/)?.[1];
+      const path = argument && r.screen?.scope.args[argument]?.path;
+      return { ...common, kind: 'text', text: compile(node.text, r)!, summary: ['{detail.summary}', '{personPage.biography}'].includes(value),
+        titleText: titleTextKind(path ? `{${path}}` : value, common.role, r.screen && common.level, r.screen?.pageTitle, r.screen?.gridAlias),
+        avatar: value === '{env.viewerInitial}',
+        ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
+    }
     case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, alt: compile(node.alt, r), fade: node.fade === true,
       detailBackdrop: !r.screen && node.src === '{detail.backdrop}' || undefined,
       ...(node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };

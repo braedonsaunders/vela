@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { versionsAction } from '../src/resolve/vela-base/title';
-import { fitTitle, titleGridColumns, TITLE_SCALE_FLOOR } from '../src/title-text';
+import { fitTitle, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
 
 const fit = (value: string, width: number, lines = 2, height?: number) => {
   const words = value.split(' ');
@@ -37,10 +37,11 @@ test('plugin pages use the shared rule for the page heading and item titles', ()
   const { tree } = resolveScreenDocument({
     schema: 1, kind: 'screen', renderer: 19, screen: 'games', page: 'system', version: '1', title, presentation: 'page',
     sources: { system: { from: 'plugin', route: 'system' } },
+    templates: { name: { type: 'text', text: '{arg.text}' } },
     tree: { type: 'sections', children: [
       { type: 'text', text: title, style: { 'line-clamp': '1' } },
       { type: 'grid', as: 'game', over: 'src.system.games', columns: 2, item: { type: 'box', children: [
-        { type: 'text', text: '{game.title}' }, { type: 'text', text: '{game.year}' },
+        { type: 'use', template: 'name', with: { text: '{game.title}' } }, { type: 'text', text: '{game.year}' },
       ] } },
     ] },
   }, { width: 390 }, 'en', {});
@@ -48,6 +49,11 @@ test('plugin pages use the shared rule for the page heading and item titles', ()
     { kind: 'text', titleText: 'hero' },
     { kind: 'grid', item: { kind: 'box', children: [{ titleText: 'card' }, { titleText: undefined }] } },
   ] });
+});
+
+test('the live monitor uses the hero rule only for the heading', () => {
+  expect(titleTextKind('{tile.now}', 'heading', 2)).toBe('hero');
+  expect(titleTextKind('{tile.now}')).toBeUndefined();
 });
 
 test('the Versions pill can grow and wrap the complete version label', () => {

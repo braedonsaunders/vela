@@ -3,7 +3,8 @@ export const HERO_TEXT_SCALE_LIMIT = 1.5;
 export const LARGE_CARD_TEXT_SCALE = 1.5;
 
 export function titleTextKind(value: string, role?: string, level?: number, pageTitle?: string, gridAlias?: string): 'hero' | 'card' | undefined {
-  if (value === '{hero.name}' || value === '{detail.name}' || (role === 'heading' && level === 1) || (pageTitle && value === pageTitle)) return 'hero';
+  if (value === '{hero.name}' || value === '{detail.name}' || (role === 'heading'
+    && (level === 1 || value === '{tile.now}' || value === '{tile.channelName}')) || (pageTitle && value === pageTitle)) return 'hero';
   if (value === '{card.name}' || (gridAlias && (value === `{${gridAlias}.title}` || value === `{${gridAlias}.name}`))) return 'card';
 }
 
