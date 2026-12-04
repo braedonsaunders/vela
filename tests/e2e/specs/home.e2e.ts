@@ -22,7 +22,7 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByRole('button', 'Mark watched')).toBeVisible();
   }
 
-  let originalSettings: string | null | undefined;
+  let originalSettings: { key: string; before: string | null } | undefined;
   try {
     await app.open('/vela/');
     const rowHeadings = screen.getByRole('heading', /^See all /);
@@ -56,10 +56,20 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
 
     // This test inspects the completed episode's controls and Home state.
     originalSettings = await browser.evaluate(() => {
-      const key = 'vela.pref.player-settings';
-      const before = localStorage.getItem(key);
-      localStorage.setItem(key, JSON.stringify({ ...JSON.parse(before ?? '{}'), autoplayNext: false }));
-      return before;
+      const prefix = 'vela.viewer-roster.';
+      for (const rosterKey of Object.keys(localStorage).filter(key => key.startsWith(prefix))) {
+        const roster = JSON.parse(localStorage.getItem(rosterKey) ?? 'null');
+        const active = roster?.active;
+        if (!active) continue;
+        const profile = roster.accounts.find((account: { id: string }) => account.id === active.accountId)
+          ?.profiles.find((profile: { id: string }) => profile.id === active.profileId);
+        if (!profile) continue;
+        const key = 'vela.pref.player-settings.' + JSON.stringify([rosterKey.slice(prefix.length), profile.providerId]);
+        const before = localStorage.getItem(key);
+        localStorage.setItem(key, JSON.stringify({ ...JSON.parse(before ?? '{}'), autoplayNext: false }));
+        return { key, before };
+      }
+      throw new Error('The fresh lab sign-in did not create an active viewer');
     });
     await app.open('/vela/watch/0000000000000001000e38bc2766e111');
     await expect(screen.getByText('S1 · E1 · Heartbreak')).toBeVisible({ timeout: 30_000 });
@@ -83,8 +93,7 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
   } finally {
     const close = screen.getByRole('button', 'Close player');
     if (await close.isVisible()) await close.tap();
-    if (originalSettings !== undefined) await browser.evaluate(before => {
-      const key = 'vela.pref.player-settings';
+    if (originalSettings !== undefined) await browser.evaluate(({ key, before }) => {
       if (before === null) localStorage.removeItem(key);
       else localStorage.setItem(key, before);
     }, originalSettings);

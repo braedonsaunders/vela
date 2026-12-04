@@ -21,15 +21,20 @@ export default function SignIn() {
   const plexHome = auth.plex?.state === 'profiles' || servers.plex?.state === 'profiles';
   usePreventRemove(systemTvFocus() && plexHome, backFromNavigation);
   const app = useVela();
-  const params = useLocalSearchParams<{ returnTo?: string | string[] }>();
+  const params = useLocalSearchParams<{ returnTo?: string | string[]; addViewer?: string }>();
   const returnTo = safeReturnTo(params.returnTo);
+  const addingRoute = params.addViewer === '1';
+  useEffect(() => () => session.auth.cancelAddViewer(), [session]);
+  useEffect(() => {
+    if (addingRoute && auth.phase === 'signed-in' && !auth.addingViewer) router.dismissTo('/');
+  }, [addingRoute, auth.phase, auth.addingViewer]);
   useEffect(() => {
     if (Platform.OS !== 'web' || auth.phase !== 'signed-in') return;
     // Expo's route can settle before the browser's history entry carries the query.
     const query = returnSearchQuery(returnTo);
     if (query && session.getState().search.query !== query) session.search.setQuery(query);
   }, [auth.phase, returnTo, session]);
-  if (auth.phase === 'signed-in') return <Redirect href={returnTo as Href} />;
+  if (auth.phase === 'signed-in' && !auth.addingViewer) return addingRoute ? null : <Redirect href={returnTo as Href} />;
   const host = app.host('auth', 'auth');
   const route = app.doc?.routes.auth;
   if (!host || !route) return <View style={{ flex: 1 }} />;
@@ -37,12 +42,13 @@ export default function SignIn() {
     <SignedOut
       host={host}
       route={route}
-      auth={auth}
+      auth={auth.addingViewer ? { ...auth, phase: 'signed-out' } : auth}
       actions={session.auth}
       servers={servers}
       serverActions={session.servers}
       art={app.authArt}
       onDownloads={hasDownloads ? () => router.push('/downloads') : undefined}
+      onViewers={session.auth.hasSavedViewers() ? app.openViewerPicker : undefined}
     />
   );
 }

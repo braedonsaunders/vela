@@ -2,9 +2,10 @@ import type { Credentials } from '..';
 import type * as V from '../../wire';
 import { VelaError } from '../errors';
 import type { ViewerProfile } from '../capabilities';
+import { acrossWindows } from '../../session/lock';
 
 interface Account { id: string; username: string }
-interface SiloTokens extends V.Tokens { siloProfileToken?: string }
+export interface SiloTokens extends V.Tokens { siloProfileToken?: string; siloAccount?: Account }
 interface Profile { id: string; name: string; is_primary: boolean; has_pin: boolean; is_child?: boolean }
 interface Refreshed { access_token: string; refresh_token: string; expires_in: number }
 interface Login extends Refreshed { user: Account }
@@ -14,9 +15,10 @@ export function siloError(status: number, code: string, message: string, retryAf
   return new VelaError({ class: kind, code, message, retry: { allowed: status === 429 || status >= 500 } }, status, retryAfter);
 }
 
+const refreshing = new Map<string, Promise<unknown>>();
+
 export class SiloClient {
   readonly api: URL;
-  private refreshing?: { token: string; work: Promise<V.Tokens> };
 
   constructor(base: string, private readonly credentials: Credentials, private readonly rejected: () => void) {
     this.api = new URL(base.replace(/\/$/, '') + '/api/v2/');
@@ -104,7 +106,8 @@ export class SiloClient {
     const account = answer.user;
     const tokens = this.pair(answer, { id: account.id, name: account.username, policyRevision: 'silo-account' });
     const viewer = await this.viewer(tokens, account, profileId);
-    const result: SiloTokens = { ...tokens, viewer, ...(profileId === viewer.id && profileToken ? { siloProfileToken: profileToken } : {}) };
+    const result: SiloTokens = { ...tokens, viewer, siloAccount: account,
+      ...(profileId === viewer.id && profileToken ? { siloProfileToken: profileToken } : {}) };
     return result;
   }
 
@@ -142,8 +145,8 @@ export class SiloClient {
       const viewer = await this.viewer(current, account, current.viewer.id);
       const after = await this.credentials.get();
       if (after?.accessToken !== current.accessToken) return after;
-      const next: SiloTokens = { ...current, viewer };
-      if (viewer.id !== current.viewer.id) delete next.siloProfileToken;
+      if (viewer.id !== current.viewer.id) throw siloError(403, 'profile_not_found', 'This profile is unavailable');
+      const next: SiloTokens = { ...current, viewer, siloAccount: account };
       await this.credentials.set(next);
       return next;
     } catch (error) {
@@ -153,30 +156,33 @@ export class SiloClient {
   }
 
   private async refresh(stale: V.Tokens): Promise<V.Tokens> {
+    const key = `vela-silo-refresh:${this.api.href}`;
+    const work = (refreshing.get(key) ?? Promise.resolve()).catch(() => {}).then(() =>
+      acrossWindows(key, () => this.rotate(stale)));
+    refreshing.set(key, work);
+    try { return await work; } finally {
+      if (refreshing.get(key) === work) refreshing.delete(key);
+    }
+  }
+
+  private async rotate(stale: V.Tokens): Promise<V.Tokens> {
     const current = await this.credentials.get();
     if (!current) throw siloError(401, 'sign_in_required', 'Sign in required');
     if (current.accessToken !== stale.accessToken) return current;
-    if (this.refreshing?.token === stale.refreshToken) return this.refreshing.work;
-    const work = (async () => {
-      let answer: Refreshed;
-      try {
-        answer = await this.public<Refreshed>('auth/refresh', 'POST', { refresh_token: stale.refreshToken });
-      } catch (error) {
-        if (error instanceof VelaError && error.status === 401 && (await this.credentials.get())?.accessToken === stale.accessToken) {
-          await this.credentials.set(null);
-          this.rejected();
-        }
-        throw error;
+    let answer: Refreshed;
+    try {
+      answer = await this.public<Refreshed>('auth/refresh', 'POST', { refresh_token: stale.refreshToken });
+    } catch (error) {
+      if (error instanceof VelaError && error.status === 401 && (await this.credentials.get())?.accessToken === stale.accessToken) {
+        await this.credentials.set(null);
+        this.rejected();
       }
-      const latest = await this.credentials.get();
-      if (!latest || latest.accessToken !== stale.accessToken) throw siloError(401, 'session_changed', 'The session changed');
-      const next = { ...latest, ...this.pair(answer, latest.viewer) };
-      await this.credentials.set(next);
-      return next;
-    })();
-    this.refreshing = { token: stale.refreshToken, work };
-    try { return await work; } finally {
-      if (this.refreshing?.work === work) this.refreshing = undefined;
+      throw error;
     }
+    const latest = await this.credentials.get();
+    if (!latest || latest.accessToken !== stale.accessToken) throw siloError(401, 'session_changed', 'The session changed');
+    const next = { ...latest, ...this.pair(answer, latest.viewer) };
+    await this.credentials.set(next);
+    return next;
   }
 }

@@ -39,12 +39,35 @@ public final class VelaInstallStorageModule: Module {
                 try self.check(SecItemDelete(query as CFDictionary))
             }
         }
+
+        Function("viewerSecretKeys") { () -> [String] in
+            var keys = Set<String>()
+            for service in Self.services {
+                let query: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: service,
+                    kSecReturnAttributes as String: true,
+                    kSecMatchLimit as String: kSecMatchLimitAll,
+                ]
+                var result: CFTypeRef?
+                let status = SecItemCopyMatching(query as CFDictionary, &result)
+                try self.check(status)
+                for attributes in result as? [[String: Any]] ?? [] {
+                    let attribute = attributes[kSecAttrAccount as String]
+                    let key = attribute as? String ?? (attribute as? Data).flatMap { String(data: $0, encoding: .utf8) }
+                    if let key, Self.viewerPrefixes.contains(where: { key.hasPrefix($0) }) { keys.insert(key) }
+                }
+            }
+            return keys.sorted()
+        }
     }
 
     // Match expo-secure-store's default service and its authenticated and legacy aliases.
+    private static let services = ["app:no-auth", "app:auth", "app"]
+    private static let viewerPrefixes = ["vela.viewer-roster.", "vela.viewer-session.", "vela.viewer-account."]
     private func queries(for key: String) -> [[String: Any]] {
         let account = Data(key.utf8)
-        return ["app:no-auth", "app:auth", "app"].map { service in
+        return Self.services.map { service in
             [
                 kSecClass as String: kSecClassGenericPassword,
                 kSecAttrService as String: service,

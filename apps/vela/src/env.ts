@@ -67,7 +67,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     canLive,
     canPlaylists: state.ownerFeatures.playlistsAvailable === true,
     favoritesAllowed: state.ownerFeatures.favoritesAllowed,
-    canSwitchProfile: state.auth.phase === 'signed-in' && (state.auth.plexHomeAvailable || state.auth.serverKind === 'silo'),
+    canSwitchProfile: state.auth.phase === 'signed-in',
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
     width,

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, jest, test } from 'bun:test';
+import { EtherAdapter } from '../src/adapter/ether';
 import { VelaError } from '../src/adapter/errors';
 import { Auth, initialAuth, reconnectDelaySeconds, SESSION_RESTORE_TIMEOUT_MS, SIGN_IN_AGAIN_REVOKE_MS } from '../src/store/auth';
 import { StateBox } from '../src/store/state';
@@ -29,6 +30,24 @@ function harness(stage: 'credentials' | 'validation' | 'description') {
   const auth = new Auth(box, session as unknown as Session, {} as VelaPlatform);
   return { auth, state: () => box.get().auth, pending, saved, validations: () => validations, description, down: () => { unreachable = true; } };
 }
+function etherViewerOptionsHarness() {
+  const viewerOptions = deferred<{ plexHomeProfiles: boolean; plexHomeProfileEnroll: boolean }>();
+  const saved = tokens();
+  const adapter = Object.assign(Object.create(EtherAdapter.prototype), {
+    describe: async () => ({ server: { name: 'Saved Ether' }, features: {}, plexHomeProfiles: true }),
+    viewerCapabilities: () => viewerOptions.promise,
+  });
+  const connection = { record: { id: 'saved', kind: 'ether', name: 'Saved Ether' }, adapter };
+  const session = {
+    epoch: 0, names: new Map(), onReset: () => {}, hasServer: () => true,
+    servers: { standalone: true }, selected: () => connection, demoSignIn: () => false,
+    tokens: async () => saved, validate: async () => saved,
+  };
+  const box = new StateBox({ auth: { ...initialAuth } } as VelaState);
+  const auth = new Auth(box, session as unknown as Session, {} as VelaPlatform);
+  return { auth, viewerOptions, session, state: () => box.get().auth };
+}
+
 beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
@@ -51,6 +70,29 @@ for (const stage of ['credentials', 'validation', 'description'] as const) {
     if (stage === 'credentials') expect(h.validations()).toBe(0);
   });
 }
+
+test('a saved Ether session opens while viewer-specific Plex options are pending', async () => {
+  const h = etherViewerOptionsHarness();
+  const starting = h.auth.start();
+  await settle();
+  expect(h.state()).toMatchObject({ phase: 'signed-in', plexHomeAvailable: false });
+  h.viewerOptions.resolve({ plexHomeProfiles: true, plexHomeProfileEnroll: true });
+  await starting;
+  await settle();
+  expect(h.state()).toMatchObject({ phase: 'signed-in', plexHomeAvailable: true, plexHomeProfileEnroll: true });
+});
+
+test('a previous session cannot publish its late Plex options', async () => {
+  const h = etherViewerOptionsHarness();
+  const starting = h.auth.start();
+  await settle();
+  expect(h.state().phase).toBe('signed-in');
+  h.session.epoch++;
+  h.viewerOptions.resolve({ plexHomeProfiles: true, plexHomeProfileEnroll: true });
+  await starting;
+  await settle();
+  expect(h.state()).toMatchObject({ plexHomeAvailable: false, plexHomeProfileEnroll: false });
+});
 
 test('a responsive restore settles normally and stays signed in past the deadline', async () => {
   const h = harness('description');

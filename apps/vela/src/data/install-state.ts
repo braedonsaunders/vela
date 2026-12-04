@@ -14,6 +14,7 @@ interface InstallSecrets {
   containerCreatedAt(): number | null;
   secretUpdatedAt(key: string): number | null;
   removeSecret(key: string): void;
+  viewerSecretKeys?(): string[];
 }
 
 /** Run before the app constructs a session or reads any cached secrets. */
@@ -23,12 +24,13 @@ export function initializeAppleInstall(preferences: SecretStore, secrets: Instal
   const createdAt = secrets.containerCreatedAt();
   // Versions before the marker can have a populated Keychain on upgrade and on
   // reinstall. A write during this container's lifetime is evidence of an upgrade.
-  const existingInstall = SESSION_KEYS.some(key => {
+  const keys = [...SESSION_KEYS, ...secrets.viewerSecretKeys?.() ?? []];
+  const existingInstall = keys.some(key => {
     const updatedAt = secrets.secretUpdatedAt(key);
     return updatedAt !== null && (createdAt === null || updatedAt >= createdAt);
   });
   if (!existingInstall) {
-    for (const key of SESSION_KEYS) secrets.removeSecret(key);
+    for (const key of keys) secrets.removeSecret(key);
   }
 
   preferences.set(INSTALL_MARKER, '1');

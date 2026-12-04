@@ -1,3 +1,5 @@
+import { acrossWindows } from '../../session/lock';
+export { acrossWindows } from '../../session/lock';
 import type * as V from '../../wire';
 import type { Credentials } from '../index';
 import type { UnloadRequest } from '../capabilities';
@@ -22,6 +24,8 @@ export interface RequestOptions {
   fresh?: boolean;
   /** Refresh and resend once on 401 (default true). */
   retryAuth?: boolean;
+  /** A request completing a challenge may require the same bearer that opened it. */
+  boundTokens?: V.Tokens;
   signal?: AbortSignal;
   /** Extra request headers (X-Vela-Screen-Renderer). */
   headers?: Record<string, string>;
@@ -89,7 +93,7 @@ export class EtherTransport {
   async request<T>(method: Method, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
     const { auth = true, cacheable = false, persistent = false, fresh = false, retryAuth = true, signal } = options;
     signal?.throwIfAborted();
-    let tokens = auth ? await abortable(this.credentials.get(), signal) : null;
+    let tokens = auth ? options.boundTokens ?? await abortable(this.credentials.get(), signal) : null;
     if (auth && !tokens) throw new Error('Sign in required');
     // Only a cacheable request has a cache identity: a player's observation every second needs none.
     const renderer = options.headers?.['X-Vela-Screen-Renderer'];
@@ -443,16 +447,6 @@ function abortable<T>(work: Promise<T>, signal?: AbortSignal): Promise<T> {
     );
     if (signal.aborted) abort();
   });
-}
-
-/**
- * Runs `work` while holding a lock shared by every window of this origin (the Web Locks API), so
- * two tabs of the web app never rotate the same refresh token at once: the second waits, then
- * finds the rotated tokens in shared storage. Where there are no Web Locks (native), it just runs.
- */
-export function acrossWindows<T>(name: string, work: () => Promise<T>): Promise<T> {
-  const locks = (globalThis as { navigator?: { locks?: { request(name: string, run: () => Promise<T>): Promise<T> } } }).navigator?.locks;
-  return locks ? locks.request(name, work) : work();
 }
 
 /**

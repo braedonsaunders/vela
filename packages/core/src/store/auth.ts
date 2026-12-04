@@ -11,7 +11,8 @@ import { hasEventStream, hasPasswordSignIn, hasQuickConnectSignIn, hasViewerProf
 import { VelaError } from '../adapter/errors';
 import { EtherAdapter } from '../adapter/ether';
 import { refusesSession, serverWait } from '../adapter/ether/transport';
-import { ServerCredentials, type ServerKind } from '../session/servers';
+import { adoptViewer, ServerCredentials, type ServerKind } from '../session/servers';
+import type { SavedAccount, ViewerSelection } from '../session/viewers';
 import { msg, time } from '../i18n';
 import type { Downloads } from './downloads';
 import type { VelaPlatform } from './platform';
@@ -47,6 +48,7 @@ export interface QuickCode {
 }
 
 export interface AuthState {
+  addingViewer?: boolean;
   phase: AuthPhase;
   serverId: string;
   serverKind: ServerKind | '';
@@ -59,6 +61,7 @@ export interface AuthState {
   passwordAvailable: boolean;
   plexAvailable: boolean;
   plexHomeAvailable: boolean;
+  plexHomeProfileEnroll?: boolean;
   plexSwitching: boolean;
   localProfiles?: { items: ViewerProfile[]; error: string };
   /** A directly linked Plex server's account was refused by plex.tv: switching needs Plex linked again. */
@@ -108,13 +111,131 @@ const DIRECT_SELECTION_MS = 10 * 60_000;
 const SNAPSHOT_POLL_SECONDS = 5;
 
 export class Auth {
+  async beginAddViewer(serverId: string): Promise<void> {
+    await this.session.beforeViewerChange?.();
+    this.session.viewers(serverId);
+    this.session.select(serverId);
+    await this.resetRefresh;
+    this.patch({ addingViewer: true, error: '' });
+  }
+
+  cancelAddViewer(): void {
+    if (!this.box.get().auth.addingViewer) return;
+    this.linkGeneration++;
+    this.cancelQuick();
+    this.cancelPlex();
+    this.patch({ addingViewer: false, error: '' });
+  }
+
+  private async finishSignIn(): Promise<void> {
+    this.session.resetSession();
+    await this.resetRefresh;
+    this.patch({ addingViewer: false });
+  }
+
+  savedViewers(): { id: string; name: string; accounts: readonly SavedAccount[]; active: ViewerSelection | null }[] {
+    return this.session.servers.read().servers.map(record => {
+      const roster = this.session.viewers(record.id);
+      return { id: record.id, name: this.session.names.get(record.id) ?? record.name,
+        accounts: roster.accounts(), active: roster.selected() };
+    });
+  }
+
+  hasSavedViewers(): boolean { return this.session.hasSavedViewers(); }
+
+  async activateSavedViewer(serverId: string, selection: ViewerSelection, pin?: string): Promise<'pin' | 'selected'> {
+    const roster = this.session.viewers(serverId);
+    const account = roster.accounts().find(row => row.id === selection.accountId);
+    const profile = account?.profiles.find(row => row.id === selection.profileId);
+    const previous = roster.session(selection);
+    if (!account || !profile) throw new Error('Sign in to this viewer again.');
+    const connection = this.session.viewerConnection(serverId, selection);
+    const adapter = connection.adapter;
+    const epoch = this.session.epoch;
+    if (!previous) {
+      if (!(adapter instanceof EtherAdapter)) throw new Error('Sign in to this viewer again.');
+      const sibling = account.profiles.find(row => row.id !== profile.id && roster.session({ accountId: account.id, profileId: row.id }));
+      if (!sibling) throw new Error('Sign in to this viewer again.');
+      const source = this.session.viewerConnection(serverId, { accountId: account.id, profileId: sibling.id });
+      if (!(source.adapter instanceof EtherAdapter)) throw new Error('Sign in to this viewer again.');
+      const [challenge, advertised] = await Promise.all([
+        source.adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() }),
+        capabilitiesOf(source.adapter),
+      ]);
+      const target = challenge.profiles.find(row => row.id === profile.providerId);
+      if (!target) throw new Error('This profile is unavailable.');
+      if (target.protected && !pin) return 'pin';
+      if (epoch !== this.session.epoch) throw new Error('The active viewer changed.');
+      await this.session.beforeViewerChange?.();
+      const request = { selectionToken: challenge.selectionToken, profileId: target.id, pin,
+        device: this.session.device, idempotencyKey: this.session.key() };
+      const renewed = advertised.plexHomeProfileEnroll
+        ? await source.adapter.enrollPlexProfile(request)
+        : await source.adapter.completePlexProfileSwitch(request, async () => source.credentials.set(null));
+      if (epoch !== this.session.epoch || !roster.updateSession(selection, { tokens: renewed })) throw new Error('The active viewer changed.');
+      return this.selectSavedViewer(serverId, selection);
+    }
+    let tokens = previous.tokens;
+    let plexAccount = previous.plexAccount;
+    if (hasViewerProfileSwitch(adapter)) {
+      const offered = (await adapter.viewerProfiles()).find(row => row.id === profile.providerId);
+      if (!offered) throw new Error('This profile is no longer available.');
+      if (offered.protected && !pin) return 'pin';
+      tokens = await adapter.selectViewerProfile(profile.providerId, pin);
+    } else if (connection.record.kind === 'plex' && plexAccount) {
+      const offered = (await plexServerProfiles(this.session.device, plexAccount)).find(row => row.id === profile.providerId);
+      if ((offered?.protected ?? profile.protected) && !pin) return 'pin';
+      if (offered?.protected ?? profile.protected) {
+        const { server } = await capabilitiesOf(adapter);
+        const unlocked = await switchPlexServerProfile(this.session.device, plexAccount, profile.providerId, pin, server.id, connection.record.origin);
+        tokens = unlocked.tokens;
+        plexAccount = unlocked.accountToken;
+      }
+    } else if (adapter instanceof EtherAdapter && profile.protected) {
+      if (!pin) return 'pin';
+      const challenge = await adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() });
+      tokens = await adapter.completePlexProfileSwitch({ selectionToken: challenge.selectionToken,
+        profileId: profile.providerId, pin, device: this.session.device, idempotencyKey: this.session.key() }, async () => {});
+    }
+    if (epoch !== this.session.epoch) throw new Error('The active viewer changed.');
+    // Avoid overwriting a profile's token with a snapshot read before it rotated.
+    if (tokens !== previous.tokens && !roster.updateSession(selection, { tokens, plexAccount })) throw new Error('This profile was removed.');
+    return this.selectSavedViewer(serverId, selection);
+  }
+
+  private async selectSavedViewer(serverId: string, selection: ViewerSelection): Promise<'selected'> {
+    // Selecting resets the old sign-in and starts a refresh for the selected viewer.
+    await this.session.selectViewer(serverId, selection);
+    await this.resetRefresh;
+    if (this.box.get().auth.addingViewer) this.patch({ addingViewer: false });
+    return 'selected';
+  }
+
+  async removeSavedViewer(serverId: string, selection: ViewerSelection): Promise<void> {
+    const roster = this.session.viewers(serverId);
+    const connection = this.session.viewerConnection(serverId, selection);
+    const account = roster.accounts().find(row => row.id === selection.accountId);
+    const active = this.session.servers.read().selectedId === serverId && this.session.selected() === connection;
+    if (active) await this.session.beforeViewerChange?.();
+    // Silo profiles share a login. Logging out one profile would also log out its siblings.
+    if (connection.record.kind !== 'silo' || (account?.profiles.length ?? 0) < 2) await endSession(connection, this.session);
+    const viewer = account?.profiles.find(row => row.id === selection.profileId)?.providerId;
+    roster.remove(selection);
+    try {
+      if (viewer) await this.downloads?.removeViewer(serverId, viewer);
+    } finally {
+      if (active) this.session.resetSession();
+      else this.session.serverSessionChanged(serverId);
+    }
+  }
   private plexGeneration = 0;
   private profileGeneration = 0;
+  private quickGeneration = 0;
   private plexTimer?: ReturnType<typeof setTimeout>;
   private plexAuthorization?: { navigate(url: string): void; close(): void };
   /** An open profile choice: Ether's selection token, or for a directly linked Plex server the
    * account that lists and switches its Home and the server's machine identifier. */
-  private plexSelection?: { token: string; expiresAt: string; serverId: string; switching: boolean; direct?: { accountToken: string; machine: string } };
+  private plexSelection?: { token: string; expiresAt: string; serverId: string; switching: boolean; enroll?: boolean; direct?: { accountToken: string; machine: string } };
   /** Whether each directly linked Plex server's account is in a Plex Home, by server and account. */
   private readonly plexHomes = new Map<string, { offered: boolean; viewerId?: string } | Promise<void>>();
   private starting: Promise<void> | undefined;
@@ -124,6 +245,7 @@ export class Auth {
   /** Each server's version as it last stated it, by server id. */
   private readonly versions = new Map<string, string>();
   private linkGeneration = 0;
+  private viewerOptionsRevision = 0;
   private quick: { secret: string; serverId: string; timer?: ReturnType<typeof setTimeout> } | undefined;
   private redemption: { code: string; idempotencyKey: string; consumed: boolean } | undefined;
   /** Retry session restoration offline, or discover options for an unreachable signed-out server. */
@@ -139,9 +261,15 @@ export class Auth {
     private readonly platform: VelaPlatform,
     private readonly downloads?: Downloads,
   ) {
+    session.onViewerSignedIn = async () => {
+      if (!this.box.get().auth.addingViewer) return;
+      await this.resetRefresh;
+      this.patch({ addingViewer: false });
+    };
     session.onReset((kind, refused) => {
       if (kind === 'server') this.linkGeneration++;
       this.cancelReconnect();
+      this.cancelQuick();
       this.cancelPlex();
       this.closeViewerProfiles();
       // A session the server refused ends here, whichever read found it: the viewer is told why.
@@ -291,8 +419,7 @@ export class Auth {
     const generation = ++this.linkGeneration;
     this.linkError = '';
     this.patch({ phase: 'redeeming', viewer: '', error: '' });
-    this.session.servers.select('ether');
-    const connection = this.session.selected();
+    this.session.select('ether');
     try {
       const redeemed = await this.redeem(code, generation);
       if (!redeemed || generation !== this.linkGeneration) return false;
@@ -301,7 +428,6 @@ export class Auth {
       return generation === this.linkGeneration;
     } catch {
       if (generation !== this.linkGeneration) return false;
-      await connection.credentials.set(null);
       this.linkError = msg('server.webLinkExpired');
       this.session.resetSession();
       await this.refresh(this.linkError, 'signed-out');
@@ -313,8 +439,10 @@ export class Auth {
   private async redeem(code: string, generation: number): Promise<boolean> {
     const ether = this.session.connection('ether');
     const adapter = ether.adapter;
-    // An explicit handoff replaces any old viewer, including a stored signed-out marker.
-    await ether.credentials.set(null);
+    // Leave the active viewer before redeeming, keeping any saved account available to the picker.
+    if (ether.credentials instanceof ServerCredentials && ether.credentials.viewerSelection !== undefined) {
+      this.session.viewers('ether').select(null);
+    } else await ether.credentials.set(null);
     if (generation !== this.linkGeneration) return false;
     this.session.resetSession();
     if (!hasWebCodeSignIn(adapter)) throw new Error('Sign-in links are not offered by this server');
@@ -326,7 +454,7 @@ export class Auth {
     const epoch = this.session.epoch;
     const tokens = await adapter.redeemWebCode({ code, device: this.session.device, idempotencyKey: current.idempotencyKey });
     if (this.redemption !== current || epoch !== this.session.epoch) return false;
-    await ether.credentials.set(tokens);
+    await adoptViewer(ether.credentials, tokens);
     current.consumed = true;
     current.code = '';
     return true;
@@ -344,6 +472,7 @@ export class Auth {
 
   /** Re-read the selected server's sign-in options and session into state. */
   async refresh(error = '', phase?: AuthPhase, signal?: AbortSignal, signInUnavailable = false): Promise<void> {
+    const viewerOptionsRevision = ++this.viewerOptionsRevision;
     error ||= this.linkError;
     if (!this.session.hasServer()) return this.noServer();
     const connection = this.session.selected();
@@ -351,14 +480,18 @@ export class Auth {
     const generation = this.linkGeneration;
     const tokens = await this.session.tokens(connection);
     const previous = this.box.get().auth;
+    const sameViewer = !!tokens && previous.serverId === connection.record.id && previous.viewerId === tokens.viewer.id;
     let options = previous.serverId === connection.record.id ? {
       passwordAvailable: previous.passwordAvailable,
       quickAvailable: previous.quickAvailable,
       plexAvailable: previous.plexAvailable,
-      plexHomeAvailable: previous.plexHomeAvailable,
+      plexHomeSignIn: false,
+      plexHomeAvailable: sameViewer && previous.plexHomeAvailable,
+      plexHomeProfileEnroll: sameViewer && previous.plexHomeProfileEnroll === true,
       crossServerSearch: previous.crossServerSearch,
       secureOrigin: previous.secureOrigin,
-    } : { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false, crossServerSearch: false, secureOrigin: '' };
+    } : { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeSignIn: false, plexHomeAvailable: false,
+      plexHomeProfileEnroll: false, crossServerSearch: false, secureOrigin: '' };
     let reachable = true;
     let optionsError: unknown;
     try {
@@ -383,6 +516,8 @@ export class Auth {
     this.cancelReconnect();
     const reconnecting = settled === 'offline' || ((!reachable || signInUnavailable) && !tokens && settled === 'signed-out');
     if (reconnecting) error ||= msg('server.unreachable');
+    const viewerAdapter = settled === 'signed-in' && tokens && options.plexHomeSignIn && connection.adapter instanceof EtherAdapter
+      ? connection.adapter : undefined;
     this.patch({
       phase: settled,
       serverId: connection.record.id,
@@ -393,6 +528,10 @@ export class Auth {
       viewer: tokens?.viewer.name ?? '',
       viewerId: tokens?.viewer.id ?? '',
       ...options,
+      ...(viewerAdapter ? {
+        plexHomeAvailable: sameViewer && previous.plexHomeAvailable,
+        plexHomeProfileEnroll: sameViewer && previous.plexHomeProfileEnroll === true,
+      } : {}),
       crossServerSearch: settled === 'signed-in' && options.crossServerSearch,
       error,
       retryAt: 0,
@@ -401,6 +540,20 @@ export class Auth {
       pollSeconds: hasEventStream(connection.adapter) ? 0 : SNAPSHOT_POLL_SECONDS,
     });
     if (reconnecting) this.scheduleReconnect(attempt);
+    if (viewerAdapter) {
+      // Profile controls need the viewer's policy, but restoring Home only needs valid credentials.
+      void this.refreshViewerOptions(viewerAdapter, () => viewerOptionsRevision === this.viewerOptionsRevision
+        && epoch === this.session.epoch && generation === this.linkGeneration);
+    }
+  }
+
+  private async refreshViewerOptions(adapter: EtherAdapter, current: () => boolean): Promise<void> {
+    const capabilities = await adapter.viewerCapabilities().catch(() => undefined);
+    if (!current()) return;
+    const plexHomeAvailable = capabilities?.plexHomeProfiles === true;
+    const plexHomeProfileEnroll = plexHomeAvailable && capabilities?.plexHomeProfileEnroll === true;
+    this.box.update('auth', auth => auth.plexHomeAvailable === plexHomeAvailable && auth.plexHomeProfileEnroll === plexHomeProfileEnroll
+      ? auth : { ...auth, plexHomeAvailable, plexHomeProfileEnroll });
   }
 
   private async options(connection: Connection) {
@@ -416,7 +569,9 @@ export class Auth {
       crossServerSearch: connection.record.kind === 'ether' ? !capabilities.plexHomeProfiles
         : !!home?.viewerId,
       plexAvailable: connection.record.kind === 'ether' && capabilities.plexAccountSignIn === true,
-      plexHomeAvailable: connection.record.kind === 'ether' ? capabilities.plexHomeProfiles === true : home?.offered ?? false,
+      plexHomeSignIn: connection.record.kind === 'ether' && capabilities.plexHomeProfiles === true,
+      plexHomeAvailable: home?.offered ?? false,
+      plexHomeProfileEnroll: false,
       passwordAvailable: capabilities.features.passwordSignIn.available,
       quickAvailable: capabilities.features.quickConnect.available || (connection.record.kind === 'silo' && capabilities.features.deviceGrant.available),
       secureOrigin: secure,
@@ -506,7 +661,9 @@ export class Auth {
     try {
       const tokens = await connection.adapter.selectViewerProfile(id, pin);
       if (generation !== this.profileGeneration) return;
-      await connection.credentials.set(tokens);
+      await this.session.beforeViewerChange?.();
+      if (generation !== this.profileGeneration) return;
+      await adoptViewer(connection.credentials, tokens, { sameAccount: true, profile: profiles.items.find(profile => profile.id === id) });
       this.closeViewerProfiles();
       this.session.resetSession();
     } catch (error) {
@@ -515,39 +672,49 @@ export class Auth {
   }
 
   /** Open a fresh profile challenge for the currently signed-in Plex account. */
-  async startPlexProfileSwitch(): Promise<void> {
+  async startPlexProfileSwitch(): Promise<boolean> {
     this.cancelPlex();
+    const auth = this.box.get().auth;
+    if (auth.phase !== 'signed-in' || !auth.plexHomeAvailable) return false;
     const generation = this.plexGeneration;
     const connection = this.session.selected();
     const epoch = this.session.epoch;
     this.patch({ plexSwitching: true, error: '', plex: { code: '', linkUrl: '', state: 'waiting', choices: [], profiles: [] } });
     try {
-      if (this.box.get().auth.phase !== 'signed-in' || !this.box.get().auth.plexHomeAvailable) {
-        throw new Error('Plex Home profile switching is not offered by this server.');
-      }
       if (connection.record.kind === 'plex') {
         const accountToken = await this.plexAccountToken(connection);
         const [profiles, capabilities] = await Promise.all([plexServerProfiles(this.session.device, accountToken), capabilitiesOf(connection.adapter)]);
-        if (generation !== this.plexGeneration || epoch !== this.session.epoch || connection !== this.session.selected()) return;
+        if (generation !== this.plexGeneration || epoch !== this.session.epoch || connection !== this.session.selected()) return true;
         if (!profiles.length) throw new Error('This Plex account is not in a Plex Home.');
         this.plexSelection = { token: '', expiresAt: new Date(Date.now() + DIRECT_SELECTION_MS).toISOString(), serverId: connection.record.id,
           switching: true, direct: { accountToken, machine: capabilities.server.id } };
         this.patch({ error: '', plexSwitching: true, plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles } });
-        return;
+        return true;
       }
       if (!(connection.adapter instanceof EtherAdapter)) throw new Error('Plex Home profile switching is not offered by this server.');
+      const enroll = this.box.get().auth.plexHomeProfileEnroll === true;
       const answer = await connection.adapter.startPlexProfileSwitch({ device: this.session.device, idempotencyKey: this.session.key() });
-      if (generation !== this.plexGeneration || epoch !== this.session.epoch || connection !== this.session.selected()) return;
+      if (generation !== this.plexGeneration || epoch !== this.session.epoch || connection !== this.session.selected()) return true;
       if (answer.profiles.length < 2) {
-        throw new Error('There are no other Plex Home profiles to switch to on this server.');
+        this.cancelPlex();
+        this.patch({ plexHomeAvailable: false, plexHomeProfileEnroll: false });
+        return false;
       }
-      this.plexSelection = { token: answer.selectionToken, expiresAt: answer.expiresAt, serverId: connection.record.id, switching: true };
+      this.plexSelection = { token: answer.selectionToken, expiresAt: answer.expiresAt, serverId: connection.record.id,
+        switching: true, enroll };
       this.patch({ error: '', plexSwitching: true, plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles: answer.profiles } });
     } catch (error) {
       if (generation === this.plexGeneration && epoch === this.session.epoch) {
+        if (connection.adapter instanceof EtherAdapter && error instanceof VelaError &&
+          (error.detail.code === 'profile_ineligible' || error.detail.code === 'no_other_profiles' || error.status === 404)) {
+          this.cancelPlex();
+          this.patch({ plexHomeAvailable: false, plexHomeProfileEnroll: false });
+          return false;
+        }
         this.patch({ plexSwitching: true, plexRelink: error instanceof PlexAccountRefused, error: this.profileSwitchMessage(error), plex: null });
       }
     }
+    return true;
   }
 
   async startPlex(): Promise<void> {
@@ -563,7 +730,7 @@ export class Auth {
       if (!options.plexAvailable) throw new Error('Plex sign-in is not offered by this server');
       // The isolated mock has no plex.tv account. Its explicit profile capability exercises the
       // complete Vela picker without weakening any release path.
-      if (this.platform.mock && options.plexHomeAvailable) {
+      if (this.platform.mock && options.plexHomeSignIn) {
         const answer = await beginPlexHomeSignIn(connection.record.origin, 'mock-plex-approved', this.session.device, this.session.key());
         if (!current() || !('profiles' in answer)) return;
         authorization?.close();
@@ -582,7 +749,7 @@ export class Auth {
           const approved = await pollPlexPin(this.session.device, pin);
           if (!current()) return;
           if (approved.authToken) {
-            const answer = this.box.get().auth.plexHomeAvailable
+            const answer = options.plexHomeSignIn
               ? await beginPlexHomeSignIn(connection.record.origin, approved.authToken, this.session.device, this.session.key())
               : await exchangePlexAccount(connection.record.origin, approved.authToken, this.session.device, this.session.key());
             if (!current()) return;
@@ -593,9 +760,9 @@ export class Auth {
               this.patch({ plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles: answer.profiles } });
               return;
             }
-            await connection.credentials.set(answer);
+            await adoptViewer(connection.credentials, answer);
             this.cancelPlex();
-            this.session.resetSession();
+            await this.finishSignIn();
           } else if (Date.parse(pin.expiresAt) <= Date.now()) {
             this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
           } else this.plexTimer = setTimeout(() => void poll(), 2000);
@@ -627,21 +794,39 @@ export class Auth {
         selectionToken: selection.token, profileId, pin: pin || undefined,
         device: this.session.device, idempotencyKey: this.session.key(),
       };
+      const profile = this.box.get().auth.plex?.profiles.find(profile => profile.id === profileId);
+      const detail = profile && { protected: profile.protected, avatar: profile.avatarUrl };
       if (selection.direct) {
         const switched = await switchPlexServerProfile(this.session.device, selection.direct.accountToken, profileId, pin || undefined, selection.direct.machine, connection.record.origin);
         if (this.plexSelection !== selection || connection !== this.session.selected()) return;
-        await connection.credentials.set(switched.tokens);
-        // The member's own account switches next time (a member's server token cannot).
-        if (connection.credentials instanceof ServerCredentials) await connection.credentials.setPlexAccount(switched.accountToken);
+        await this.session.beforeViewerChange?.();
+        if (this.plexSelection !== selection || connection !== this.session.selected()) return;
+        await adoptViewer(connection.credentials, switched.tokens, {
+          sameAccount: true, plexAccount: switched.accountToken,
+          profile: detail,
+        });
       } else if (selection.switching) {
         if (!(connection.adapter instanceof EtherAdapter)) throw new Error('Plex Home profile switching is not offered by this server.');
-        await connection.adapter.completePlexProfileSwitch(request);
+        const previous = await connection.credentials.get();
+        if (selection.enroll && previous?.viewer.id !== profileId) {
+          const tokens = await connection.adapter.enrollPlexProfile(request);
+          if (this.plexSelection !== selection || connection !== this.session.selected()) return;
+          await this.session.beforeViewerChange?.();
+          await adoptViewer(connection.credentials, tokens, { sameAccount: true, profile: detail });
+        } else {
+          await this.session.beforeViewerChange?.();
+          await connection.adapter.completePlexProfileSwitch(request, async tokens => {
+            await adoptViewer(connection.credentials, tokens, { sameAccount: true, profile: detail });
+            if (connection.credentials instanceof ServerCredentials && connection.credentials.viewerSelection
+              && previous?.viewer.id !== tokens.viewer.id) await connection.credentials.set(null);
+          });
+        }
       } else {
         const tokens = await selectPlexHomeProfile(connection.record.origin, request);
-        await connection.credentials.set(tokens);
+        await adoptViewer(connection.credentials, tokens, { profile: detail });
       }
       this.cancelPlex();
-      this.session.resetSession();
+      await this.finishSignIn();
     } catch (error) {
       const ended = error instanceof VelaError && (error.detail.code === 'selection_consumed' || error.detail.code === 'selection_expired');
       if (ended) this.plexSelection = undefined;
@@ -666,6 +851,9 @@ export class Auth {
     this.linkError = '';
     const connection = this.session.selected();
     const adapter = connection.adapter;
+    const epoch = this.session.epoch;
+    const generation = this.linkGeneration;
+    const current = () => epoch === this.session.epoch && generation === this.linkGeneration && connection === this.session.selected();
     try {
       if (!hasPasswordSignIn(adapter)) throw new Error('Password sign-in is not offered by this server');
       const tokens = await adapter.signInWithPassword({
@@ -674,10 +862,12 @@ export class Auth {
         device: this.session.device,
         idempotencyKey: this.session.key(),
       });
-      await connection.credentials.set(tokens);
-      this.session.resetSession();
+      if (!current()) return false;
+      await adoptViewer(connection.credentials, tokens);
+      await this.finishSignIn();
       return true;
     } catch (error) {
+      if (!current()) return false;
       const unavailable = error instanceof VelaError && error.status >= 500;
       const text = unavailable ? msg('server.unreachable')
         : connection.record.kind === 'ether' ? message(error, 'Sign in failed') : signInFailure(error, 'Sign in failed');
@@ -690,11 +880,13 @@ export class Auth {
   async startQuick(): Promise<void> {
     this.linkError = '';
     this.cancelQuick();
+    const generation = this.quickGeneration;
     const connection = this.session.selected();
     const adapter = connection.adapter;
     try {
       if (!hasQuickConnectSignIn(adapter)) throw new Error('Quick Connect is not offered by this server');
       const grant = await adapter.startQuickConnect({ device: this.session.device, idempotencyKey: this.session.key() });
+      if (generation !== this.quickGeneration || connection !== this.session.selected()) return;
       const current = { secret: grant.secret, serverId: connection.record.id };
       this.quick = current;
       const code: QuickCode = {
@@ -706,11 +898,12 @@ export class Auth {
       this.patch({ quick: code, error: '' });
       this.schedulePoll(current, grant.pollIntervalSeconds);
     } catch (error) {
-      this.patch({ quick: null, error: message(error, 'Quick Connect failed') });
+      if (generation === this.quickGeneration) this.patch({ quick: null, error: message(error, 'Quick Connect failed') });
     }
   }
 
   cancelQuick(): void {
+    this.quickGeneration++;
     if (this.quick?.timer) clearTimeout(this.quick.timer);
     this.quick = undefined;
     if (this.box.get().auth.quick) this.patch({ quick: null });
@@ -744,9 +937,9 @@ export class Auth {
     }
     this.quick = undefined;
     if (result.status === 'approved') {
-      await connection.credentials.set(result.tokens);
+      await adoptViewer(connection.credentials, result.tokens);
       this.patch({ quick: null });
-      this.session.resetSession();
+      await this.finishSignIn();
       return;
     }
     const quick = this.box.get().auth.quick;
@@ -806,6 +999,12 @@ export class Auth {
     this.linkGeneration++;
     this.cancelReconnect();
     const connection = this.session.selected();
+    const selectedViewer = connection.credentials instanceof ServerCredentials && connection.credentials.viewerSelection;
+    if (selectedViewer) {
+      try { await this.removeSavedViewer(connection.record.id, selectedViewer); }
+      catch (error) { await this.refresh(signInFailure(error, 'Sign out failed')); }
+      return;
+    }
     const epoch = this.session.epoch;
     try {
       const stored = await this.session.tokens(connection);

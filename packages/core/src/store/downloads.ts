@@ -1326,6 +1326,7 @@ export class Downloads {
       !(item.serverId === serverId && item.viewerId === viewerId));
     const outbox = this.state.outbox.filter(entry =>
       !(entry.serverId === serverId && entry.viewerId === viewerId));
+    if (allItems.length === this.state.allItems.length && outbox.length === this.state.outbox.length) return;
     await this.commitSnapshot(allItems, outbox);
   }
 

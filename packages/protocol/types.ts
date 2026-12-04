@@ -75,6 +75,8 @@ export interface ServerCapabilities {
   plexAccountSignIn?: boolean;
   /** Ether can turn an approved Plex account into a bounded Plex Home profile selection. */
   plexHomeProfiles?: boolean;
+  /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
+  plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
     descriptiveSearch: Feature; aiSearch: Feature;
     /** One ranked search list (`mode: 'auto'`): titles first, description matches as the server's fallback. */

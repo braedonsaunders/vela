@@ -250,6 +250,8 @@ export function CodeTiles({ code, testID, large = false }: { code: string; testI
 
 interface PillProps {
   label: string;
+  labelContent?: ReactNode;
+  labelSize?: number;
   onPress(): void;
   primary?: boolean;
   height?: number;
@@ -269,6 +271,8 @@ interface PillProps {
 /** The base's pill button: primary in ink, or ghost glass. */
 export function Pill({
   label,
+  labelContent,
+  labelSize = 15,
   onPress,
   primary = false,
   height = 52,
@@ -301,7 +305,7 @@ export function Pill({
     disabled,
   );
   const { style, blur } = look.layer(rows);
-  const ink = look.text({ color: rows.color, 'font-size': '15px', 'font-weight': rows['font-weight'] });
+  const ink = look.text({ color: rows.color, 'font-size': `${labelSize}px`, 'font-weight': rows['font-weight'] });
   return (
     <APressable
       onPress={onPress}
@@ -325,7 +329,7 @@ export function Pill({
       ) : null}
       {busy ? <Pulse /> : null}
       {children}
-      <Text style={ink} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Text>
+      {labelContent ?? <Text style={ink} numberOfLines={1} maxFontSizeMultiplier={1.3}>{label}</Text>}
     </APressable>
   );
 }

@@ -1,7 +1,5 @@
-// The player's settings that belong to this device rather than to a viewer or a server: the
-// streaming quality cap on each kind of network, the network in use, and whether the full-screen
-// picture fits the screen or fills it. The app reads them once and writes them back as they change
-// (its preferences); the cap for the network in use is declared with every playback start.
+// The player's settings follow the active viewer. The network in use is reported by the host,
+// and the cap for that network is declared with every playback start.
 import { DEFAULT_STREAMING, streamingLimit, streamingSettings, type StreamingSettings } from '../streaming';
 import type { Session } from './session';
 import type { StateBox } from './state';
@@ -22,7 +20,7 @@ export interface PlayerSettingsState {
 
 export const initialPlayerSettings: PlayerSettingsState = { streaming: DEFAULT_STREAMING, metered: false, picture: 'fit', autoplayNext: true, trailerPreviews: false, stillWatchingAfter: 3 };
 
-/** What is kept on the device: the choices, never the network. */
+/** Playback choices saved for the active viewer. */
 export type StoredPlayerSettings = Pick<PlayerSettingsState, 'streaming' | 'picture' | 'autoplayNext' | 'trailerPreviews' | 'stillWatchingAfter'>;
 
 /** Stored settings, read defensively: anything unknown is the default. */
@@ -43,7 +41,7 @@ export class PlayerSettings {
 
   private get state(): PlayerSettingsState { return this.box.get().playerSettings; }
 
-  /** The device's stored choices, read once at launch. */
+  /** Load the active viewer's stored choices. */
   load(stored: unknown): void {
     this.patch(storedPlayerSettings(stored));
   }

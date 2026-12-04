@@ -7,7 +7,7 @@ import { hasDeviceGrantSignIn, hasPasswordSignIn, hasQuickConnectSignIn } from '
 import { PlexLink, type PlexLinkState, type PlexProfileChoice } from '../adapter/plex/link';
 import { probeEther, probePlexMachine, probeSavedSilo, probeServer } from '../adapter/probe';
 import type * as V from '../wire';
-import { ServerCredentials, type ServerKind, type ServerRecord } from '../session/servers';
+import { adoptViewer, type ServerKind, type ServerRecord } from '../session/servers';
 import { msg, time } from '../i18n';
 import type { Downloads } from './downloads';
 import { pageSecure, type VelaPlatform } from './platform';
@@ -522,13 +522,12 @@ export class Servers {
       const existing = proven ?? aliases.find(({ record }) => record.id === snapshot.selectedId)?.record
         ?? aliases.find(({ viewer }) => viewer === tokens.viewer.id)?.record ?? aliases[0]?.record;
       const originChanged = !!existing && existing.origin !== chosen.origin;
+      await this.session.beforeViewerChange?.();
       const record = existing
         ? registry.relocate(existing.id, chosen.name, chosen.origin, chosen.machineIdentifier)
         : registry.add('plex', chosen.name, chosen.origin, chosen.machineIdentifier);
       const credentials = this.session.connection(record.id).credentials;
-      await credentials.set(tokens);
-      // Kept so this device can switch Plex Home members later; it never reaches the server.
-      if (credentials instanceof ServerCredentials) await credentials.setPlexAccount(chosen.accountToken ?? null);
+      await adoptViewer(credentials, tokens, { plexAccount: chosen.accountToken });
       this.plexCancel();
       const wasSelected = snapshot.selectedId === record.id;
       this.session.select(record.id);
@@ -536,6 +535,7 @@ export class Servers {
         if (originChanged) this.session.resetSelectedServer();
         else this.session.resetSession();
       }
+      await this.session.onViewerSignedIn?.();
       return { id: record.id, error: '' };
     } catch (error) {
       return { id: '', error: signInFailure(error, msg('server.plex.again')) };
@@ -656,9 +656,14 @@ export class Servers {
 
   /** A server signed in from the server list becomes the selected one. */
   private async signedIn(connection: Connection, tokens: V.Tokens): Promise<void> {
-    await connection.credentials.set(tokens);
-    if (this.session.selected() === connection) this.session.resetSession();
-    else this.session.select(connection.record.id);
+    await this.session.beforeViewerChange?.();
+    const epoch = this.session.epoch;
+    const id = connection.record.id;
+    const wasSelected = this.session.servers.read().selectedId === id;
+    await adoptViewer(connection.credentials, tokens);
+    this.session.select(id);
+    if (wasSelected && epoch === this.session.epoch) this.session.resetSession();
+    await this.session.onViewerSignedIn?.();
   }
 
   private patch(change: Partial<ServersState>): void {
