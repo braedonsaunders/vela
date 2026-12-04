@@ -7,7 +7,7 @@ import { useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
 import { minuteWidth, railWidth, rowHeight, programmeOverlapping } from './geometry';
-import { rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
+import { guideDayAtMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 
 export interface NativeGuideProps {
@@ -80,7 +80,12 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     focusGrid: channel => enter(channel), leaveGrid() {},
     selectChannel(channel) { if (!rows.some(c => c.id === channel)) return false; enter(channel); return true; },
     jumpNow() { waiting.current = { kind: 'now', offset: 0 }; return applyTime(); },
-    shift(hours) { if (waiting.current) { waiting.current.offset += hours * 60; applyTime(); } else { time.current = Math.max(0, Math.min(model.minutes - 1, viewport.from + hours * 60 + 60)); enter(undefined, time.current, false); } return 0; },
+    shift(hours) {
+      if (waiting.current) { waiting.current.offset += hours * 60; applyTime(); return; }
+      time.current = Math.max(0, Math.min(model.minutes - 1, viewport.from + hours * 60 + 60));
+      enter(undefined, time.current, false);
+      return guideDayAtMinute(model.dayStarts ?? {}, time.current);
+    },
     jumpDay(day) { waiting.current = { kind: 'day', day, offset: 0 }; return applyTime(); },
     toTop() {
       const channel = rows[0];

@@ -16,11 +16,14 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
     try {
       await app.open('/vela/live');
       const title = await page.getByRole('region', { name: 'Selected programme' }).getByRole('heading').innerText();
-      const first = page.locator('[data-testid^="guide-programme-channel-1|"]').filter({ hasText: title }).first();
+      const first = page.getByRole('button', { name: title })
+        .and(page.locator('[data-testid^="guide-programme-"]')).first();
       await first.waitFor({ state: 'visible' });
       await first.evaluate((cell: HTMLElement) => cell.focus({ preventScroll: true }));
       const initial = await activeCell();
       expect(guideCell.test(initial)).toBe(true);
+      if (process.env.VELA_MOCK_GUIDE_SCALE === '1000')
+        expect(initial.startsWith('guide-programme-scale-')).toBe(true);
       if (direction === 'ArrowDown') {
         await page.keyboard.press(direction);
         await expect.poll(async () => {
@@ -29,6 +32,32 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
         }).toBe(true);
       }
       const positions = new Set([await activeCell()]);
+      const monitor = await page.evaluateHandle(() => {
+        const gaps: { at: number; element: string }[] = [];
+        const started = performance.now();
+        let frame = 0;
+        const sample = () => {
+          const focused = document.activeElement;
+          const id = focused?.getAttribute('data-testid') || focused?.id || '';
+          if (!/^guide-(programme|gap|empty)-/.test(id) && gaps.length < 20)
+            gaps.push({ at: Math.round(performance.now() - started), element: id || focused?.tagName || '' });
+        };
+        const nextFrame = () => { sample(); frame = requestAnimationFrame(nextFrame); };
+        const afterBlur = () => queueMicrotask(sample);
+        const mutation = new MutationObserver(sample);
+        mutation.observe(document.body, { childList: true, subtree: true });
+        document.addEventListener('focusout', afterBlur, true);
+        frame = requestAnimationFrame(nextFrame);
+        return {
+          stop() {
+            cancelAnimationFrame(frame);
+            mutation.disconnect();
+            document.removeEventListener('focusout', afterBlur, true);
+            return gaps;
+          },
+        };
+      });
+      let gaps: { at: number; element: string }[];
       try {
         const started = performance.now();
         for (let step = 0; step * 75 < 5000; step++) {
@@ -42,7 +71,10 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
         }
       } finally {
         await page.keyboard.up(direction);
+        gaps = await monitor.evaluate(state => state.stop());
+        await monitor.dispose();
       }
+      expect(gaps).toEqual([]);
       expect(positions.size).toBeGreaterThan(2);
       const afterHold = await activeCell();
       await page.keyboard.press(direction);

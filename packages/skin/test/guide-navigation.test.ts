@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { androidGuidePress, bandOffset, coversRange, gapStep, PreviewDebounce, rowWindow, prefetchRows } from '../src/widgets/guide/navigation';
+import { androidGuidePress, bandOffset, coversRange, gapStep, guideDayAtMinute, PreviewDebounce, rowWindow, prefetchRows } from '../src/widgets/guide/navigation';
 import { programmeAt } from '../src/widgets/guide/geometry';
 import type { GuideChannel } from '@vela/core';
 
@@ -28,6 +28,14 @@ test('date entry waits for the requested day and resolves offsets in the combine
   expect(resolveTimeTarget({ kind: 'day', day: 1, offset: 120 }, { 0: 0, 1: 1440 }, 900, 180, 2880)).toEqual({ left: 1560, minute: 1620 });
   expect(resolveTimeTarget({ kind: 'now', offset: 0 }, { 1: 0 }, -1, 180, 1440)).toBeUndefined();
   expect(resolveTimeTarget({ kind: 'now', offset: 120 }, { 0: 0 }, 900, 180, 1440)).toEqual({ left: 960, minute: 1020 });
+});
+test('time paging selects the date at the actual local midnight boundary', () => {
+  const starts = { '-1': 0, 0: 1440, 1: 2820, 2: 4260 };
+  expect(guideDayAtMinute(starts, 1439.9)).toBe(-1);
+  expect(guideDayAtMinute(starts, 1440)).toBe(0);
+  expect(guideDayAtMinute(starts, 2819.9)).toBe(0);
+  expect(guideDayAtMinute(starts, 2820)).toBe(1);
+  expect(guideDayAtMinute({}, 720)).toBeUndefined();
 });
 test('vertical focus retains its time across rows with different programme lengths', () => {
   const channel = { programmes: [{ id: 'a', at: 0, span: 45 }, { id: 'b', at: 45, span: 60 }] } as GuideChannel;

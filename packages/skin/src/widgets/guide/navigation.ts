@@ -110,6 +110,19 @@ export function resolveTimeTarget(target: TimeTarget, starts: Record<number, num
   return { left, minute: target.kind === 'now' ? Math.max(0, Math.min(total - 0.01, desired)) : left + visible / 3 };
 }
 
+/** Use the clock's actual day boundaries, including the shorter and longer DST days. */
+export function guideDayAtMinute(starts: Record<number, number>, minute: number): number | undefined {
+  let found: number | undefined;
+  let closest = -Infinity;
+  for (const [day, start] of Object.entries(starts)) {
+    if (start <= minute && start > closest) {
+      found = Number(day);
+      closest = start;
+    }
+  }
+  return found;
+}
+
 /** The presses the shell's own Live TV destination carries: `live`, or a live library's page. */
 export function liveDestinations(liveLibraries: readonly string[]): string[] {
   return ['live:', ...liveLibraries.map(id => `library:${id}`)];

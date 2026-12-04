@@ -199,8 +199,8 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const escape = () => { toNavigation(); rewind(); };
   useGuideTopRequest(visible, rewind);
   const shift = (hours: number) => {
-    const runOff = grid.current?.shift(hours) ?? 0;
-    if (runOff !== 0) pickDay(model.day + runOff);
+    const day = grid.current?.shift(hours);
+    if (day !== undefined && day !== model.day) controller.chooseDay(day);
   };
 
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
@@ -375,6 +375,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           liveView={controller.view}
           model={model}
           rows={rows}
+          initialWidth={viewport.width - (landscape && preview ? previewWidth : 0) - (small ? 0 : 16)}
           small={small}
           compact={landscape}
           showGrid={showGrid}
@@ -404,6 +405,7 @@ interface BodyProps {
   look: GuideLook;
   model: GuideModel;
   rows: GuideChannel[];
+  initialWidth: number;
   small: boolean;
   compact: boolean;
   showGrid: boolean;
@@ -452,6 +454,7 @@ function GuideBody(props: BodyProps) {
         look={look}
         model={model}
         rows={rows}
+        initialWidth={props.initialWidth}
         small={small}
         compact={props.compact}
         zoom={props.zoom}
