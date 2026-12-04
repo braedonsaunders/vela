@@ -20,7 +20,73 @@ permissions:
   actions: read
 
 jobs:
+  candidate:
+    name: Verify candidate web bundle
+    if: github.event_name == 'workflow_dispatch' && (inputs.candidate_url != '' || inputs.candidate_sha256 != '')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Draft release assets require write access. This job never checks out or runs bundle code.
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Download and verify candidate archive
+        env:
+          CANDIDATE_URL: ${{ inputs.candidate_url }}
+          CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          import hashlib
+          import os
+          import re
+          import shutil
+          import subprocess
+          import urllib.parse
+          import zipfile
+          from pathlib import Path
+
+          url = urllib.parse.urlsplit(os.environ["CANDIDATE_URL"])
+          expected = os.environ["CANDIDATE_SHA256"]
+          if url.scheme != "https" or not url.hostname or url.username or url.fragment or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+              raise SystemExit("Provide a valid candidate HTTPS URL and a 64-character SHA-256")
+
+          root = Path(os.environ["RUNNER_TEMP"])
+          archive = root / "candidate.tar.gz"
+          repository = re.escape(os.environ["GITHUB_REPOSITORY"])
+          api_pattern = rf"/repos/{repository}/(?:actions/artifacts/\d+/zip|releases/assets/\d+)"
+          if url.netloc == "api.github.com" and re.fullmatch(api_pattern, url.path) and not url.query:
+              artifact = url.path.endswith("/zip")
+              target = root / "candidate.zip" if artifact else archive
+              with target.open("wb") as file:
+                  subprocess.run(["gh", "api", "-H", "Accept: application/octet-stream", url.path], stdout=file, check=True)
+              if artifact:
+                  with zipfile.ZipFile(target) as zipped:
+                      bundles = [entry for entry in zipped.infolist() if not entry.is_dir() and entry.filename.endswith(".tar.gz")]
+                      if len(bundles) != 1:
+                          raise SystemExit("Candidate artifact must contain one .tar.gz")
+                      with zipped.open(bundles[0]) as source, archive.open("wb") as output:
+                          shutil.copyfileobj(source, output)
+          else:
+              subprocess.run(
+                  ["curl", "--proto", "=https", "--proto-redir", "=https", "--fail", "--silent", "--show-error",
+                   "--location", "--output", str(archive), "--", url.geturl()],
+                  check=True,
+              )
+          with archive.open("rb") as file:
+              if hashlib.file_digest(file, "sha256").hexdigest() != expected.lower():
+                  raise SystemExit("Candidate web bundle digest mismatch")
+          PYTHON
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-candidate-web
+          path: ${{ runner.temp }}/candidate.tar.gz
+          if-no-files-found: error
+
   installer:
+    needs: candidate
+    if: always() && !cancelled() && (needs.candidate.result == 'success' || needs.candidate.result == 'skipped')
     name: Package and smoke test (${{ matrix.architecture }})
     strategy:
       fail-fast: false
@@ -64,42 +130,19 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract web bundle' }
           "VELA_BUNDLE_LABEL=$env:VELA_VERSION" >> $env:GITHUB_ENV
 
-      - name: Download and verify the candidate web bundle
-        if: github.event_name == 'workflow_dispatch' && (inputs.candidate_url != '' || inputs.candidate_sha256 != '')
+      - uses: actions/download-artifact@v4
+        if: needs.candidate.result == 'success'
+        with:
+          name: verified-candidate-web
+          path: ${{ runner.temp }}
+
+      - name: Verify and extract the candidate web bundle
+        if: needs.candidate.result == 'success'
         env:
-          CANDIDATE_URL: ${{ inputs.candidate_url }}
           CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
-          GH_TOKEN: ${{ github.token }}
         shell: pwsh
         run: |
-          $url = $null
-          if (-not [Uri]::TryCreate($env:CANDIDATE_URL, [UriKind]::Absolute, [ref]$url) -or
-              $url.Scheme -ne 'https' -or $url.UserInfo -or $url.Fragment -or
-              $env:CANDIDATE_SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
-            throw 'Provide a valid candidate HTTPS URL and a 64-character SHA-256'
-          }
-
           $archive = Join-Path $env:RUNNER_TEMP 'candidate.tar.gz'
-          $apiPath = '^/repos/' + [regex]::Escape($env:GITHUB_REPOSITORY) + '/'
-          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' }
-          if ($url.Host -eq 'api.github.com' -and $url.AbsolutePath -match ($apiPath + 'actions/artifacts/\d+/zip$')) {
-            $zipPath = Join-Path $env:RUNNER_TEMP 'candidate.zip'
-            Invoke-WebRequest -Uri $url -Headers $headers -OutFile $zipPath
-            $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
-            try {
-              $bundles = @($zip.Entries | Where-Object { $_.Name -like '*.tar.gz' })
-              if ($bundles.Count -ne 1) { throw 'Candidate artifact must contain one .tar.gz' }
-              [IO.Compression.ZipFileExtensions]::ExtractToFile($bundles[0], $archive)
-            } finally {
-              $zip.Dispose()
-            }
-          } elseif ($url.Host -eq 'api.github.com' -and $url.AbsolutePath -match ($apiPath + 'releases/assets/\d+$')) {
-            Invoke-WebRequest -Uri $url -Headers $headers -OutFile $archive
-          } else {
-            curl.exe --proto '=https' --proto-redir '=https' --location --fail --silent --show-error `
-              --output $archive -- $url.AbsoluteUri
-            if ($LASTEXITCODE -ne 0) { throw 'Could not download candidate web bundle' }
-          }
           if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:CANDIDATE_SHA256) {
             throw 'Candidate web bundle digest mismatch'
           }
