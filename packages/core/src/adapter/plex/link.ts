@@ -1,3 +1,4 @@
+import { VelaError } from '../errors';
 import { probeEther } from '../probe';
 import { exchangePlexAccount } from '../ether/plex';
 import type { Device, Tokens } from '../../wire';
@@ -73,7 +74,7 @@ export class PlexLink {
     try { result = await pollPlexPin(this.device, pin); }
     catch (error) {
       // plex.tv forgets an expired PIN.
-      if (error instanceof Error && /\(404\)/.test(error.message)) { this.cancel(); return 'expired'; }
+      if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') { this.cancel(); return 'expired'; }
       throw error;
     }
     if (this.pin !== pin) return 'failed';
@@ -205,7 +206,8 @@ export class PlexLink {
       const origins = resource.connections.flatMap(c => { try { return [new URL(c.uri).origin]; } catch { return []; } });
       return { kind: ether ? 'ether' : 'plex', name: ether?.name || resource.name || 'Plex', origin, origins, tokens, ...(ether ? {} : { accountToken: account.token, machineIdentifier: resource.clientIdentifier }) };
     }
-    throw new Error('This Plex server could not be reached from here');
+    throw new VelaError({ class: 'transient', code: 'plex_server_unreachable',
+      message: 'This Plex server could not be reached from here', retry: { allowed: true } }, 503);
   }
   cancel(): void { this.pin = undefined; this.account = undefined; this.home = undefined; this.resources = []; this.exchangeKeys.clear(); }
 }

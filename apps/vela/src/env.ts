@@ -71,6 +71,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     canManageLibraries: canManageLibraries(state.auth),
     canDownloads: state.downloads.supported,
     width,
+    height,
     home: homeForNavigation(home.value, canLive),
     heroIndex: home.value ? view.heroIndex % Math.max(1, home.value.hero.length) : 0,
     libraries: withScreens(manageableLibraries(state), home.value?.screens),

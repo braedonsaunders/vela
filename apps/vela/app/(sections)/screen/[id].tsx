@@ -36,7 +36,7 @@ export default function PluginScreen() {
   if (!host || !id || !href) return <View style={{ flex: 1 }} />;
   return (
     <HostContext.Provider value={host}>
-      <ScreenView target={{ kind: 'screen', id, page }} href={href} params={params} host={host} active={active} actions={actions} />
+      <ScreenView target={{ kind: 'screen', id, page }} href={href} params={params} host={host} active={active} actions={actions} section />
     </HostContext.Provider>
   );
 }

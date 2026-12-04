@@ -282,6 +282,7 @@ export class EtherTransport {
     let detail: V.ProtocolError;
     try {
       const answer = await response.json() as V.ErrorResponse & { detail?: { session?: V.DiscSession } };
+      if (!answer?.error) throw new Error('Missing protocol error');
       detail = answer.error;
       if (response.status === 409 && detail.code === 'stale_revision' && answer.detail?.session) {
         detail = { ...detail, details: { ...detail.details, session: answer.detail.session } };

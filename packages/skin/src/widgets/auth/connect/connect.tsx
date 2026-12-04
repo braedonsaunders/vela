@@ -4,7 +4,7 @@
 // makes room for each, and the Back control lives in the stage's corner.
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import { Linking, Platform, View } from 'react-native';
-import { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow } from '@vela/core';
+import { authFlow, initialAuthFlow, msg, selectedAuthFlow, type AuthFlow } from '@vela/core';
 import { holdBack } from '../../../menu-key';
 import { Alert, CodeTiles, Pill, Waiting, Words } from '../../common/controls';
 import { useLook } from '../../common/look';
@@ -95,11 +95,19 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
     return () => { release(); window.removeEventListener('keydown', key); };
   }, [flow, kind, authActions, actions, onClose]);
   const run = async (work: () => Promise<unknown>) => {
-    if (busy) return;
+    if (busy) return false;
     setBusy(true); setError('');
-    try { const result = await work() as {error?: string} | undefined; if (result?.error) setError(result.error); }
-    catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not connect. Try again.'); }
-    finally { setBusy(false); }
+    try {
+      const result = await work() as { error?: string } | boolean | undefined;
+      const failure = typeof result === 'object' ? result?.error : undefined;
+      if (failure) setError(failure);
+      return result !== false && !failure;
+    } catch {
+      setError(msg('server.signInFailed'));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
   // Opened to link Plex again: ask for a code at once, as Sign in with Plex does.
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -198,15 +206,17 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
   } else if (plexPage) {
     page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={servers.plex} busy={busy} starting={busy && !servers.plex} error={error} onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => void run(() => actions.plexChooseProfile(id, pin))} backRef={pinBack} onCancel={back} />;
   } else if (step.page === 'code') {
-    const ended = quick?.status === 'expired' || quick?.status === 'denied';
+    const codeError = error || quick?.error || (!quick && auth?.error) || '';
+    const ended = quick?.status === 'expired' || quick?.status === 'denied' || (!quick && !!codeError && !busy);
     page = <StepFrame title={copy.title} align="centre" subtitle={quick?.code && !ended ? quick.verificationUrl ? 'Open the verification page in Silo and enter this code.' : 'Open Quick Connect on a signed-in device and enter this code.' : ''}
       body={<View style={{ gap: layout?.gap ?? 16, alignItems: 'center' }}>
         {ended ? null : <Rise index={2} style={{ width: '100%' }}>{quick?.code ? <CodeTiles code={quick.code} testID="connect-code" large /> : <Waiting>Requesting a code…</Waiting>}</Rise>}
-        {ended ? <Alert>{quick!.status === 'expired' ? 'This code expired before it was approved.' : 'This code was turned down on the server.'}</Alert> : quick?.code ? <Rise index={3}><Waiting>Waiting for approval…</Waiting></Rise> : null}
+        {codeError ? <Alert>{codeError}</Alert> : ended
+          ? <Alert>{msg(quick?.status === 'expired' ? 'server.codeExpired' : 'server.codeDenied')}</Alert> : quick?.code ? <Rise index={3}><Waiting>Waiting for approval…</Waiting></Rise> : null}
         {quick?.verificationUrl && !ended ? <Pill label="Open verification page" onPress={() => void Linking.openURL(quick.verificationUrl!)} /> : null}
         {quick?.expiresLabel && !ended ? <Words rows={{ 'font-size': '13px', color: '$ui.inkQuiet' }}>{`Code expires at ${quick.expiresLabel}.`}</Words> : null}
       </View>} actions={ended ? <Pill primary preferFocus label="Get a new code" testID="connect-quick-again" height={controlHeight} disabled={busy}
-        onPress={() => void run(async () => { if (kind === 'ether' && authActions) { await authActions.cancelQuick(); await authActions.startQuick(); } else await actions.jellyfinQuickStart(target); })} /> : undefined} />;
+        onPress={() => void run(() => kind === 'ether' && authActions ? authActions.startQuick() : actions.jellyfinQuickStart(target))} /> : undefined} />;
   } else if (connecting) {
     page = <StepFrame title={copy.title} align="centre" body={<Rise index={1} style={{ alignItems: 'center' }}><Waiting>{auth!.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting></Rise>} />;
   } else {
@@ -218,8 +228,13 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
       error={failure || (!plex && !password && !quickOffered ? 'No sign-in methods are available. Use a different server.' : '')}
       extras={extras}
       onPlex={() => { send({type: 'server-plex'}); void run(() => authActions!.startPlex()); }}
-      onSignIn={(username, secret) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, secret) : actions.jellyfinSignIn(target, username, secret))}
-      onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })}
+      onSignIn={(username, secret) => run(() => kind === 'ether' && authActions ? authActions.signIn(username, secret) : actions.jellyfinSignIn(target, username, secret))}
+      onQuick={() => void run(async () => {
+        if (kind === 'ether' && authActions) return authActions.startQuick();
+        const result = await actions.jellyfinQuickStart(target);
+        if (!result.error) send({ type: 'code' });
+        return result;
+      })}
       onChangeServer={chooseServer} />;
   }
   return <Steps id={key} direction={depth.current.direction}>{page}</Steps>;

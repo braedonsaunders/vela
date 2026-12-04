@@ -97,7 +97,7 @@ export function PlexStep({
   const height = layout?.controlHeight ?? 56;
   if (link?.state === 'expired' || link?.state === 'failed' || error) {
     // A failure is its own step: what happened, in words, and the ways on from it.
-    const why = error || (link?.state === 'expired' ? msg('connect.plex.expired') : msg('connect.plex.failed'));
+    const why = error || link?.error || (link?.state === 'expired' ? msg('connect.plex.expired') : msg('connect.plex.failed'));
     // An expired code is said by the title and its line; anything else needs its own words.
     return <StepFrame title={title} subtitle={subtitle} align="centre" body={link?.state === 'expired' && !error ? undefined : <Alert>{why}</Alert>} actions={<>
       <Pill primary preferFocus label={link?.state === 'expired' ? 'Get a new code' : 'Try Plex again'} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height}><PlexMark /></Pill>

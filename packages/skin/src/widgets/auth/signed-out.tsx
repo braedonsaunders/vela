@@ -25,7 +25,7 @@ export interface SessionAuth {
   restoring?: boolean;
   /** Offline: restore attempts that have failed in a row. */
   failures?: number;
-  quick: null | { code: string; verificationUrl?: string; expiresLabel: string; status: 'pending' | 'expired' | 'denied' };
+  quick: null | { code: string; verificationUrl?: string; expiresLabel: string; error?: string; status: 'pending' | 'expired' | 'denied' };
 }
 
 export interface AuthActions {

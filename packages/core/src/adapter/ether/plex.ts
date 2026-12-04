@@ -1,4 +1,5 @@
 import type { Device, PlexAccountSignIn, PlexHomeProfile, PlexHomeSignInRequest, Tokens } from '../../wire';
+import { VelaError } from '../errors';
 import { timeoutSignal } from '../../protocol/timeout';
 
 /** Exchange only after a chosen Plex identity has been proven and Ether advertises support.
@@ -48,11 +49,22 @@ async function plexRequest(origin: string, path: string, body: object, allowSele
   });
   if (!response.ok) {
     // Do not echo upstream bodies: neither a Plex credential nor an internal diagnostic is UI text.
-    if (response.status === 403) throw new Error(path.endsWith('/profile') ? 'This Plex Home profile is not available on this server.' : 'This Plex account doesn\'t have access to this server. Sign in with the Plex account that owns it, or ask its owner to share it with you.');
-    if (response.status === 401) throw new Error(path.endsWith('/profile') ? 'That Plex Home PIN was not accepted.' : 'This Plex account could not sign in to Ether. Link Plex again.');
-    if (response.status === 429) throw new Error('Too many sign-in attempts. Wait before trying again.');
-    if (response.status === 503) throw new Error('Plex is temporarily unavailable. Wait before trying again.');
-    throw new Error('Ether could not complete Plex sign-in. Please try again.');
+    const profile = path.endsWith('/profile');
+    const problem = await response.json().catch(() => null) as { error?: { code?: string } } | null;
+    const code = problem?.error?.code;
+    const detail = code === 'selection_expired' || code === 'selection_consumed' ? {
+      code, message: 'This Plex profile selection is no longer available.',
+    } : ({
+      401: profile ? { code: 'invalid_pin', message: 'That Plex Home PIN was not accepted.' }
+        : { code: 'plex_account_refused', message: 'This Plex account could not sign in to Ether. Link Plex again.' },
+      403: profile ? { code: 'profile_ineligible', message: 'This Plex Home profile is not available on this server.' }
+        : { code: 'plex_account_ineligible', message: "This Plex account doesn't have access to this server. Sign in with the Plex account that owns it, or ask its owner to share it with you." },
+      429: { code: 'rate_limited', message: 'Too many sign-in attempts. Wait before trying again.' },
+      503: { code: 'plex_unavailable', message: 'Plex is temporarily unavailable. Wait before trying again.' },
+    } as Record<number, { code: string; message: string }>)[response.status]
+      ?? { code: 'plex_sign_in_failed', message: 'Ether could not complete Plex sign-in. Please try again.' };
+    throw new VelaError({ ...detail, class: 'request', retry: { allowed: response.status === 429 || response.status >= 500 } },
+      response.status, response.headers.get('retry-after'));
   }
   const value = await response.json() as PlexAccountSignIn;
   if (allowSelection && validSelection(value)) {
