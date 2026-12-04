@@ -120,10 +120,11 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const room = useRef(0);
   const row = useRef(0);
   const items = useRef(new Map<string, FitItem>());
-  const frame = useRef(0);
+  const frame = useRef<number | null>(null);
   const update = useCallback(() => {
-    cancelAnimationFrame(frame.current);
+    if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
+      frame.current = null;
       const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
       // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
       if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
@@ -132,7 +133,11 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   }, [report]);
   useEffect(() => {
     update();
-    return () => { cancelAnimationFrame(frame.current); report(undefined); };
+    return () => {
+      if (frame.current !== null) cancelAnimationFrame(frame.current);
+      frame.current = null;
+      report(undefined);
+    };
   }, [report, update]);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },

@@ -1,7 +1,7 @@
 // A navigation row kept to one line (`fit: 'nav'`): which destinations leave for More, the copy
 // that measures the row, the bindings documents read, and the skins whose top bars use it.
 import { describe, expect, test } from 'bun:test';
-import { fitKey, measureCopy, navMenuFrame, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
+import { fitKey, hasNavFit, initialNavOverflow, measureCopy, navMenuFrame, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
@@ -128,6 +128,19 @@ describe('the More bindings', () => {
   const libraries = [{ id: 'movies', name: 'Movies', kind: 'movies', backdrop: '' }, { id: 'tv', name: 'Live', kind: 'live', backdrop: '' }];
   const env = (extra: Partial<Env>) => ({ libraries, section: 'home', ...extra }) as Env;
   const read = (key: string, e: Env, dest = libraries[0]) => accessor(key)!({ index: 0, dest }, e);
+
+  test('the first paint keeps destinations reachable through More until their widths are known', () => {
+    const initial = initialNavOverflow({ navigation: libraries, libraries, canLive: true });
+    expect(initial).toEqual(['movies', 'tv']);
+    const pending = env({ navOut: initial, section: 'movies' });
+    expect(read('nav.more', pending)).toBe('true');
+    expect(read('dest.more', pending)).toBe('true');
+    expect(read('nav.moreOn', pending)).toBe('true');
+    expect(initialNavOverflow({ navigation: [], libraries: [], canLive: false })).toEqual([]);
+    expect(initialNavOverflow({ navigation: [], libraries: [], canLive: true })).toEqual(['live']);
+    expect(hasNavFit(resolveDocument(latenight, 1440).shell!)).toBe(true);
+    expect(hasNavFit(resolveDocument(latenight, 390).shell!)).toBe(false);
+  });
 
   test('nothing is out until the row reports it', () => {
     expect(read('nav.more', env({}))).toBe('false');

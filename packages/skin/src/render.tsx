@@ -25,7 +25,7 @@ import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
 import { plainBox } from './plain-box';
 import { liteRender } from './device-tier';
-import { sameOverflow } from './nav-fit';
+import { hasNavFit, initialNavOverflow, sameOverflow } from './nav-fit';
 import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
@@ -51,7 +51,11 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT }: { host: SkinHost; n
   }, [host.doc]);
   // The destinations the navigation row has no room for (nav.more, dest.more): the shell's own state.
   const [fit, setFit] = useState<{ shell: RNode; out: string[] }>();
-  const navOut = fit?.shell === node ? fit.out : undefined;
+  const hasFit = useMemo(() => hasNavFit(node), [node]);
+  const { navigation, libraries, canLive } = host.env;
+  const initialOut = useMemo(() => hasFit ? initialNavOverflow({ navigation, libraries, canLive }) : undefined,
+    [hasFit, navigation, libraries, canLive]);
+  const navOut = fit?.shell === node ? fit.out : initialOut;
   const reportNav = useCallback((out: string[] | undefined) => setFit(old => {
     if (!out) return old?.shell === node ? undefined : old;
     return old?.shell === node && sameOverflow(old.out, out) ? old : { shell: node, out };
