@@ -216,6 +216,7 @@ export interface TitleMedia {
 /** Opaque locator (EPUB CFI, page index) plus the share of the whole document; shared Ether watch state. */
 export interface ReadingProgress { locator: string; fraction: number; label?: string; updatedAt: Timestamp }
 export interface WatchState { positionSeconds: number; played: boolean; favorite: boolean; watchlisted: boolean; notInterested?: boolean; thumbsUp?: boolean; /** Most recent viewing activity, RFC3339. */ lastViewedAt?: Timestamp;
+  /** Running time of the release that recorded this watch state, when known. */ durationSeconds?: number;
   /** Readable titles: where the viewer is. fraction >= 0.98 marks the title played. */ reading?: ReadingProgress }
 /** Actual server-sourced rating; scale is the maximum possible value. */
 export interface TitleRating { source: string; kind: 'critic' | 'audience'; value: number; scale: number; state?: string; votes?: number; url?: string }
@@ -447,6 +448,7 @@ export interface VersionItem {
   audio?: { codec: string; channels?: string; atmos?: true };
   source?: 'Remux' | 'Blu-ray' | 'WEB-DL' | 'WEBRip' | 'HDTV' | 'DVD' | 'Local';
   edition?: string; sizeBytes?: number; languages?: string[];
+  /** Verified running time of this release, when known. */ durationSeconds?: number;
   /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
    * Sent to signed-in viewers. Never a server path, URL or token. */
   releaseName?: string;

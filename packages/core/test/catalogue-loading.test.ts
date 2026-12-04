@@ -3,7 +3,7 @@ import { Catalogue, libraryKey, titleRetryDelay } from '../src/store/catalogue';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { LibraryBrowseQuery, LibraryContents } from '../src/wire';
+import type { LibraryBrowseQuery, LibraryContents, TitleDetail } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
 import { libraries, libraryEntries } from '../../protocol/fixtures/libraries';
 
@@ -27,6 +27,33 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
+
+test('a detail refresh retains the played runtime until the server supplies a persisted runtime', async () => {
+  const box = new StateBox({ titles: {} } as VelaState);
+  const title: TitleDetail = {
+    title: { id: 'bunny', kind: 'movie', name: 'Big Buck Bunny', summary: '', artwork: [], genres: [], durationSeconds: 480,
+      watch: { positionSeconds: 69, played: false, favorite: false, watchlisted: false } },
+    canPlay: true, extras: [], chapters: [], cast: [],
+  };
+  const session = { epoch: 0, onReset() {}, async ready() {
+    return { adapter: { detail: async () => title }, images: async () => undefined };
+  } };
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+  const runtime = () => box.get().titles.bunny?.value?.title[0]?.durationSeconds;
+  await catalogue.title('bunny');
+  expect(runtime()).toBe(480);
+  catalogue.watched({ titleId: 'bunny', positionSeconds: 69, durationSeconds: 634, finished: false });
+  expect(runtime()).toBe(634);
+  await catalogue.title('bunny', true);
+  expect(runtime()).toBe(634);
+  title.title.watch!.durationSeconds = 635;
+  await catalogue.title('bunny', true);
+  expect(runtime()).toBe(635);
+  delete title.title.watch!.durationSeconds;
+  session.epoch++;
+  await catalogue.title('bunny', true);
+  expect(runtime()).toBe(480);
+});
 
 test('concurrent first reads share one request and publish the complete model atomically', async () => {
   const f = setup(), pending = deferred<LibraryContents>();

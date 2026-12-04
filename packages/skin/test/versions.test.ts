@@ -24,11 +24,12 @@ test('quality menu groups originals before converted options', () => {
   expect(groups.converted.map(item => item.id)).toEqual(['720p', '480p']);
 });
 
-test('version preparation retries are bounded to three attempts and honor server delay', () => {
-  expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 1)).toBe(2);
-  expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 2)).toBe(2);
-  expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 3)).toBeNull();
-  expect(preparingRetry('version_unavailable', { afterSeconds: 2 }, 1)).toBeNull();
+test('version preparation gives the server one retry inside the total time budget', () => {
+  expect(preparingRetry('version_preparing', { afterSeconds: 2, maxAttempts: 3 }, 1, 5_000)).toBe(2);
+  expect(preparingRetry('version_preparing', { afterSeconds: 2 }, 2, 5_000)).toBeNull();
+  expect(preparingRetry('version_preparing', { afterSeconds: 2 }, 1, 2_999)).toBeNull();
+  expect(preparingRetry('version_preparing', { allowed: false }, 1, 8_000)).toBeNull();
+  expect(preparingRetry('version_unavailable', { afterSeconds: 2 }, 1, 8_000)).toBeNull();
 });
 
 const auto: VersionItem = { id: 'auto-id', label: 'Auto', recommended: true, availability: 'instant' };
@@ -62,9 +63,10 @@ test('a server naming Auto as playing selects the Auto row, and conversions are 
 });
 
 test('the release playing is marked on its row, also when Auto is the choice', () => {
-  expect(versionRowStatus(top, 'v4k')).toBe('Playing now · Ready');
-  expect(versionRowStatus(auto, 'v4k')).toBe('Ready');
-  expect(versionRowStatus(web, undefined)).toBe('Ready · cached');
+  expect(versionRowStatus(top, 'v4k')).toBe('Playing now');
+  expect(versionRowStatus(auto, 'v4k')).toBe('Source available');
+  expect(versionRowStatus(web, undefined)).toBe('Source cached');
+  expect(versionAvailability({ ...top, availability: 'unavailable', note: 'This device cannot play this version.' })).toBe('This device cannot play this version.');
 });
 
 test('a playing release the menu does not list is named under the rows', () => {

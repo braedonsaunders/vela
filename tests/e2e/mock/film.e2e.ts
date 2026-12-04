@@ -163,6 +163,46 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('an unresponsive version switch offers Auto from the current position', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const versionId = `${title}-0000-4000-8000-000000000002`;
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${versionId}`);
+      await waitForVideoPlayback(browser, screen);
+      const scrubber = screen.getByTestId('player-scrub');
+      await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(65);
+      expect(await admin(browser, 'faults', { versionSwitchStallMs: 18_000 })).toBe(200);
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      const cursor = await position(scrubber);
+      await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
+      await expect(screen.getByTestId('player-version-notice')).toHaveText(
+        'This version didn’t start. Use Auto to let the server choose a version.', { timeout: 11_000 });
+      const useAuto = screen.getByTestId('player-use-automatic-version');
+      if (!await useAuto.isVisible()) {
+        await browser.mouse.move(720, 440);
+        await screen.getByTestId('player-quality-button').tap();
+      }
+      await expect(useAuto).toBeVisible();
+      await expect(useAuto).toBeEnabled({ timeout: 15_000 });
+      await app.screenshot('film-version-use-auto');
+      await useAuto.tap();
+      await expect.poll(() => browser.evaluate(async () => {
+        const response = await fetch('/__e2e/last-playback');
+        if (!response.ok) return null;
+        const request = await response.json();
+        return { titleId: request.titleId, pinned: !!request.versionId };
+      })).toEqual({ titleId: title, pinned: false });
+      await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(cursor);
+    } finally {
+      expect(await admin(browser, 'faults', { versionSwitchStallMs: 0 })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('Quality explains the lower output when the selected 4K source is limited', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';

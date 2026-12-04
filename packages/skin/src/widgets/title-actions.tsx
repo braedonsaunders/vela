@@ -1,5 +1,5 @@
 // Capability-backed title mutations shown on every built-in title surface.
-import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
+import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useCallback, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
@@ -40,12 +40,16 @@ export function TitleVersionsScope({ id, host, children }: {
   const current = choice ?? selectedVersion(data?.versions, data?.selectedVersionId) ?? data?.versions[0];
   const argument = (action: Parameters<SkinHost['dispatch']>[0], arg: string) => titleVersionArg(id, choice, action, arg);
   const detail = host.env.detail;
+  const scopedDetail = detail && {
+    ...detail,
+    title: detail.title.map(card => withPlaybackDuration(card, current?.durationSeconds)),
+    canOpenDiscMenu: detail.canOpenDiscMenu || !!choice?.disc && choice.disc.menus !== 'none',
+  };
   const scoped: SkinHost = {
     ...host,
     env: {
       ...host.env,
-      detail: detail && choice?.disc && choice.disc.menus !== 'none'
-        ? { ...detail, canOpenDiscMenu: true } : detail,
+      detail: scopedDetail,
       hasVersions,
       versionLabel: current ? versionSummary(current) : '',
     },
@@ -134,12 +138,12 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
   const look = useLook();
   const { name, facts, release } = versionSheetFacts(version);
   const unavailable = version.availability === 'unavailable';
-  const status = unavailable ? 'Unavailable' : version.availability === 'fetch' ? 'May take a moment to prepare'
-    : version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
+  const status = versionAvailability(version);
+  const badge = version.remembered ? 'Your choice' : version.pinned ? 'Pinned' : '';
   const secondary = look.text({ 'font-size': small ? '13px' : '17px', color: '$ui.inkSecondary' });
   return (
     <VersionControl controlRef={controlRef} testID="version-card" selected={selected} disabled={disabled || unavailable} run={run}
-      label={[name, facts, release, versionAvailability(version)].filter(Boolean).join('. ')}>
+      label={[name, facts, release, badge, status].filter(Boolean).join('. ')}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 8 }}>
         <Text style={[look.text({ 'font-size': small ? '16px' : '22px', 'font-weight': '700' }), { flex: 1 }]}>{name}</Text>
         {selected ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
@@ -149,7 +153,10 @@ function VersionRow({ version, selected, disabled, small, run, controlRef }: {
       </View>
       {facts ? <Text style={secondary}>{facts}</Text> : null}
       {release ? <Text style={secondary}>{release}</Text> : null}
-      {status ? <Text style={secondary}>{status}</Text> : null}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 8 }}>
+        {badge ? <Text style={secondary}>{badge}</Text> : null}
+        <Text style={secondary}>{status}</Text>
+      </View>
     </VersionControl>
   );
 }

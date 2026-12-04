@@ -271,7 +271,7 @@ export interface TrailerPreviews {
 export interface Versions {
   titleVersions(id: string): Promise<V.TitleVersions>;
   clearVersionChoice(id: string, request: V.ClearVersionChoiceRequest): Promise<V.ClearVersionChoiceResponse>;
-  switchVersion(sessionId: string, command: Extract<V.SessionCommand, { kind: 'version' }>): Promise<V.PlaybackPlan>;
+  switchVersion(sessionId: string, command: Extract<V.SessionCommand, { kind: 'version' }>, signal?: AbortSignal): Promise<V.PlaybackPlan>;
 }
 
 export function hasVersions(adapter: ServerAdapter): adapter is ServerAdapter & Versions {

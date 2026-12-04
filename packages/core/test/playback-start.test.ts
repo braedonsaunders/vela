@@ -24,17 +24,17 @@ test('startup is visible synchronously and repeat starts are ignored, not queued
   await playback.stop();
 });
 
-test('stopping never publishes a local resume that the server might reject', async () => {
-  const published: number[] = []; let reconciled = 0;
-  const plan = { sessionId: 's', sourceGeneration: 0, seekGeneration: 0, state: 'playing', titleId: 't' } as PlaybackPlan;
+test('stopping publishes the measured duration with the resume position the server accepted', async () => {
+  const published: [number, number | undefined][] = []; let reconciled = 0;
+  const plan = { sessionId: 's', sourceGeneration: 0, seekGeneration: 0, state: 'playing', titleId: 't', durationSeconds: 634 } as PlaybackPlan;
   const adapter = { command: async () => ({ ...plan, state: 'ended', positionSeconds: 54 }), detail: async () => ({ title: { watch: { positionSeconds: 0 } } }), reportObservation: async () => ({ accepted: true }) };
   const session = { onReset() {}, ready: async () => ({ adapter }) };
   const box = new StateBox({ playback: { ...initialPlayback, phase: 'playing', sessionId: 's', plan } } as VelaState);
-  const playback = new Playback(box, session as unknown as Session, watched => { published.push(watched.positionSeconds); }, () => { reconciled++; });
+  const playback = new Playback(box, session as unknown as Session, watched => { published.push([watched.positionSeconds, watched.durationSeconds]); }, () => { reconciled++; });
   await playback.observe('s', { positionSeconds: 54, state: 'playing' } as never);
   await playback.stop();
   await Promise.resolve();
-  expect(published).toEqual([0]);
+  expect(published).toEqual([[0, 634]]);
   expect(reconciled).toBe(1);
 });
 
