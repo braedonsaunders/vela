@@ -55,6 +55,29 @@ async function preserveWatchState(browser: Browser, titles: string[]) {
 
 describe('Film deterministic release gate', () => {
   // Every case signs in afresh: an earlier case can rotate the server-side grant.
+  test('the title keeps the played runtime and remaining time after Back', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      await app.open(`/vela/title/${title}`);
+      await expect(screen.getByText(/90\s+min/).first()).toBeVisible();
+      await screen.getByTestId('detail-play').tap();
+      await waitForVideoPlayback(browser, screen);
+      const scrubber = screen.getByTestId('player-scrub');
+      await browser.mouse.move(720, 440);
+      await seekFraction(scrubber, 0.4);
+      await expect.poll(() => position(scrubber)).toBeGreaterThan(65);
+      await screen.getByRole('button', 'Close player').tap();
+      await expect(screen.getByTestId('detail-play')).toHaveAttribute('aria-label', 'Resume · 2 min left');
+      await expect(screen.getByText(/\b3\s+min\b/).first()).toBeVisible();
+      await app.screenshot('film-title-played-runtime');
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('a slow first picture offers Retry and a different version', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';
