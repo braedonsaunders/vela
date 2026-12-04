@@ -139,6 +139,9 @@ export function SearchField({ ctx }: WidgetProps) {
   const placeholder = host.env.home?.descriptiveAvailable
     ? msg('ui.searchPlaceholderDescriptive')
     : msg('ui.searchPlaceholder');
+  const hintColor = lightGlass ? ui.inkSecondary : ui.inkQuiet;
+  // Let the input position its prompt within the same line as its typed value.
+  const inputText = query.text === '' ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
   const clearOnEscape = Platform.OS === 'web' ? { onKeyPress: (event: { nativeEvent: { key: string }; preventDefault?(): void }) => {
     if (event.nativeEvent.key !== 'Escape' || query.text === '') return;
     event.preventDefault?.();
@@ -194,7 +197,7 @@ export function SearchField({ ctx }: WidgetProps) {
             value={query.text}
             onChangeText={query.change}
             placeholder={placeholder}
-            placeholderTextColor={focused ? (lightGlass ? ui.inkSecondary : ui.inkQuiet) : 'transparent'}
+            placeholderTextColor={hintColor}
             accessibilityLabel={msg('ui.searchYourLibrary')}
             autoCorrect={false}
             autoCapitalize="none"
@@ -206,14 +209,8 @@ export function SearchField({ ctx }: WidgetProps) {
             {...clearOnEscape}
             onFocus={() => focus(true)}
             onBlur={() => focus(false)}
-            style={[text, styles.input, lineBox]}
+            style={[inputText, styles.input, lineBox]}
           />
-          {!focused && query.text === '' && (
-            <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-              style={styles.placeholder}>
-              <Text numberOfLines={1} style={[quiet, lineBox, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>
-            </View>
-          )}
         </PlainPressable>}
       </Frame>
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
@@ -306,13 +303,9 @@ const styles = StyleSheet.create({
     alignSelf: 'stretch',
     justifyContent: 'center',
   },
-  // The pressable keeps the full hit area. Both lines sit in the centre of it.
-  placeholder: {
-    ...StyleSheet.absoluteFill,
-    justifyContent: 'center',
-  },
   input: {
     padding: 0,
+    textAlignVertical: 'center',
     backgroundColor: 'transparent',
     // The field draws its own focus (the halo); the browser's ring would sit inside it.
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}),
