@@ -235,6 +235,38 @@ test('entering Live TV makes a fresh read after the Home preview could not load 
   } finally { closeHome(); s.controller.dispose(); }
 });
 
+test('a bare 503 with Retry-After stays loading on the first guide open for a bounded period', async () => {
+  const time = clock();
+  let attempts = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-gateway-retry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => {
+        attempts++;
+        if (attempts <= 4) throw new VelaError({ class: 'transient', code: 'http_error', message: 'Unavailable',
+          retry: { allowed: false } }, 503, '5');
+        return { items: [], continuation: 'exhausted' };
+      },
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.settle();
+    await time.advance(14999);
+    expect(attempts).toBe(3);
+    expect(controller.view().load).toBe('loading');
+    await time.advance(1);
+    expect(attempts).toBe(4);
+    expect(controller.view().load).toBe('failed');
+    await time.advance(5000);
+    expect(attempts).toBe(5);
+    expect(controller.view().load).toBe('ready');
+  } finally { close(); controller.dispose(); }
+});
+
 test('entering Live TV preserves Retry-After from a failed Home read', async () => {
   const s = setup('60');
   const closeHome = s.controller.open('home');

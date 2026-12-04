@@ -90,6 +90,7 @@ export class LiveController {
   private guideIdsKey = "";
   private guideRange: (GuideRange & { projectRequestedChannels: boolean }) | undefined;
   private guideLookahead: GuideRange | undefined;
+  private guideOpenedAt: number | undefined;
   private retainedIds: string[] = [];
   private unavailableTimer: ReturnType<typeof setTimeout> | undefined;
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
@@ -136,6 +137,7 @@ export class LiveController {
     entry.count++;
     if (preview) entry.previews++;
     this.surfaces.set(surface, entry);
+    if (surface === 'guide' && entry.count === 1) this.guideOpenedAt = this.timing.now();
     if (surface === 'guide' && entry.count === 1 && this.active && this.timer !== undefined &&
         this.load === 'failed' && !this.backoff.remaining(this.timing.now())) {
       // Home can keep the controller active after its preview read fails.
@@ -146,6 +148,7 @@ export class LiveController {
       entry.count--;
       if (preview) entry.previews--;
       if (entry.count === 0) this.surfaces.delete(surface);
+      if (surface === 'guide' && entry.count === 0) this.guideOpenedAt = undefined;
       if (surface === 'home') this.homeZap.cancel();
       if (surface === 'watch') this.watchZap.cancel();
       this.sync();
@@ -548,7 +551,13 @@ export class LiveController {
           // timer already owns the next request and honors Retry-After.
           const preparing = retryDelay > 0 && error instanceof VelaError
             && error.detail.code === 'preparing' && error.detail.retry?.allowed === true;
-          this.load = preparing ? 'loading' : 'failed';
+          // A gateway may return Retry-After without a Vela problem body.
+          // Keep a short initial retry in the loading UI, with a deadline for
+          // a gateway that keeps returning the same answer.
+          const gatewayRetry = retryDelay > 0 && this.guideOpenedAt !== undefined && error instanceof VelaError
+            && error.status === 503 && error.detail.code === 'http_error' && error.retryAfter !== null
+            && this.timing.now() + retryDelay <= this.guideOpenedAt + 15000;
+          this.load = preparing || gatewayRetry ? 'loading' : 'failed';
         }
         this.emit();
       },
