@@ -1,5 +1,6 @@
 // Draw text, images, icons, slots and widgets with inherited document styles.
 import { paintBackground } from './background-paint';
+import { heroResumeDetail } from './restart-action';
 import { ScreenActive } from './screen-active';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -59,10 +60,12 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const { env } = host;
   const { own, text, style, fx } = useLeafStyle(node, ctx);
   const labelContent = useContext(PressLabelContent);
-  const actionLabel = labelContent === 'action' && !node.role;
+  const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
+  const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !resumeDetail;
   const drawn = selectViewport(host, 'text-style', textTranslation({
     ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
     ...(actionLabel ? { 'line-clamp': '1', 'text-overflow': 'ellipsis' } : {}),
+    ...(resumeDetail ? { 'white-space': 'normal', 'line-clamp': '0', 'text-overflow': 'clip', 'line-height': 'normal' } : {}),
   }, text.fontSize));
   const Frame = frameFor(node);
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
@@ -95,7 +98,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   });
   return (
     <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize),
-      actionLabel && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
+      (actionLabel || resumeDetail) && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
       {value}{spans}
     </Line>
   );
