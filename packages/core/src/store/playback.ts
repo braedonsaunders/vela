@@ -1962,6 +1962,9 @@ export class Playback {
     }
     const ended = observation.state === 'ended';
     const { plan } = this.box.get().playback;
+    // Disc playback and an authored menu can exchange the video surface.
+    // A zero clock from that exchange is never a new resume position.
+    if (this.discOwned && plan?.sessionId === sessionId && observation.positionSeconds === 0) return { accepted: true };
     if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) {
       return { accepted: true };
     }

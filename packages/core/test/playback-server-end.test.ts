@@ -134,3 +134,25 @@ test('a disc-owned rendition EOF cannot end the title or acknowledge a server st
     expect(stops).toEqual([]);
   });
 });
+
+test('disc playback cannot overwrite a nonzero resume marker with a zero clock from the menu transition', async () => {
+  await withServer(async ({ playback, discPlan, observed }) => {
+    await playback.attach(title, { ...discPlan, positionSeconds: 152 }, 'disc');
+    const sample = { sourceGeneration: 1, seekGeneration: 1, observedAt: '', selectedPathId: 'primary', playableRanges: [] };
+    let resume = 561;
+    const report = async (positionSeconds: number, state: 'buffering' | 'playing' | 'paused', sequence: number) => {
+      expect(await playback.observe('disc', { ...sample, idempotencyKey: `o${sequence}`, sequence, state, positionSeconds }))
+        .toEqual({ accepted: true });
+      await playback.flushObservation();
+      resume = observed.at(-1) ?? resume;
+    };
+    await report(0, 'buffering', 1);
+    await report(0, 'playing', 2);
+    expect(resume).toBe(561);
+    await report(154, 'playing', 3);
+    await report(0, 'paused', 4);
+    expect(resume).toBe(154);
+    expect(observed).toEqual([154]);
+    playback.detach('disc');
+  });
+});
