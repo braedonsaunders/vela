@@ -121,7 +121,6 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         borderWidth: focused || Platform.isTV && selected ? 2 : 0,
         borderColor: focused || Platform.isTV && selected ? look.accent : hovered ? look.edgeStrong : p.airing ? look.liveEdge : look.hairline,
         backgroundColor: focused || Platform.isTV && selected ? look.cellHover : p.airing ? look.live : hovered ? look.cellHover : look.cell,
-        opacity: p.ended && !replay && !(focused || Platform.isTV && selected) ? 0.72 : 1,
         zIndex: focused || Platform.isTV && selected ? 3 : 0,
         boxShadow: Platform.isTV ? selected ? `0px 0px 2px ${look.shadow}` : undefined : focused
           ? `inset 0px 0px 0px 1px ${look.accent}, 0px 0px 2px ${look.shadow}`
@@ -175,10 +174,10 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
       {replayId === undefined ? null : <View style={{ width: small ? 11 : 12 }} testID={lightweight ? undefined : `replay-${replayId}`}>
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
       </View>}
-      <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
+      <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
     </View>
     {hasDetails ? <View style={{ height: 20 }}>
-      {details === undefined ? null : <Line look={look} size={12} color={airing ? look.accent : look.inkSecondary} tabular>{details}</Line>}
+      {details === undefined ? null : <Line look={look} size={12} color={airing ? look.programmeLiveInk : look.programmeSecondary} tabular>{details}</Line>}
     </View> : null}
   </View>;
 });

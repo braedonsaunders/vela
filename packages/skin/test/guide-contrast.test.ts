@@ -1,7 +1,19 @@
 import { expect, test } from 'bun:test';
-import { readableInk } from '../src/widgets/guide/contrast';
+import { readableInk, guideProgrammeColours, guideTextContrast } from '../src/widgets/guide/contrast';
+import { resolveUi } from '../src/resolve/ui';
+import mochi from '../../protocol/fixtures/skins/mochi/document';
 
 test('live labels choose the higher-contrast ink from the skin palette', () => {
   expect(readableInk('#e8513f', '#f5f1e9', '#111419')).toBe('#111419');
   expect(readableInk('#1b2430', '#ffffff', '#111419')).toBe('#ffffff');
+});
+
+test('Mochi programme names and details read on past, current, and focused cells', () => {
+  const palette = guideProgrammeColours(resolveUi(mochi.ui));
+  for (const pair of palette.pairs) {
+    for (const background of pair.backgrounds) expect(guideTextContrast(pair.ink, background)).toBeGreaterThanOrEqual(4.5);
+  }
+  expect(palette.programmeLiveInk).not.toBe(mochi.ui.accent);
+  expect(guideTextContrast(palette.previewInk, '#ffffff')).toBeLessThan(4.5);
+  expect(guideTextContrast(palette.previewInk, '#3d3d3d')).toBeGreaterThanOrEqual(4.5);
 });

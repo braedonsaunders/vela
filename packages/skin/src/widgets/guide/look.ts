@@ -7,7 +7,7 @@ import { resolveUi } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { fontFace } from '../../fonts';
 import { useOptionalHost } from '../../host';
-import { readableInk } from './contrast';
+import { guideProgrammeColours } from './contrast';
 
 /** Genre cues: the data module's tone slots (news, sport, film, kids, factual, drama, comedy,
  * music, lifestyle, other). Fixed hues, so a genre reads the same in every document. */
@@ -92,6 +92,7 @@ export interface GuideLook {
   rail: string;
   railOn: string;
   ruler: string;
+  rulerNow: string;
   logoTile: string;
   cell: string;
   cellHover: string;
@@ -115,6 +116,11 @@ export interface GuideLook {
   scrimMid: string;
   scrimDeep: string;
   media: string;
+  previewShade: string;
+  previewInk: string;
+  programmeInk: string;
+  programmeSecondary: string;
+  programmeLiveInk: string;
   radiusControl: number;
   radiusCell: number;
   radiusPanel: number;
@@ -127,28 +133,20 @@ export interface GuideLook {
 
 export function guideLook(ui: UiTokens): GuideLook {
   const page = ui.page;
+  const { pairs: _contrastPairs, ...programme } = guideProgrammeColours(ui);
   return {
+    ...programme,
     ui,
     page,
-    ink: ui.ink,
-    inkSecondary: ui.inkSecondary,
-    inkQuiet: ui.inkQuiet,
-    inkInverse: ui.inkInverse,
+    ink: programme.programmeInk,
+    inkSecondary: programme.programmeSecondary,
     accent: ui.accent,
-    onAccent: ui.onAccent,
     now: ui.live,
-    liveInk: readableInk(ui.live, ui.ink, ui.inkInverse),
     nowGlow: alpha(ui.live, 0.5),
     aura: alpha(ui.accent, 0.12),
     panel: alpha(mix(page, ui.raised, 0.15), 0.8),
     rail: page,
-    railOn: mix(ui.raised, ui.ink, 0.03),
-    ruler: alpha(mix(page, ui.raised, 0.35), 0.94),
     logoTile: mix(page, ui.ink, 0.065),
-    cell: alpha(ui.ink, 0.065),
-    cellHover: alpha(ui.ink, 0.09),
-    live: alpha(ui.accent, 0.1),
-    liveFill: alpha(ui.accent, 0.055),
     liveEdge: alpha(ui.accent, 0.35),
     past: alpha(page, 0.4),
     hour: alpha(ui.ink, 0.08),
@@ -166,7 +164,6 @@ export function guideLook(ui: UiTokens): GuideLook {
     scrimSoft: alpha(page, 0.19),
     scrimMid: alpha(page, 0.44),
     scrimDeep: alpha(page, 0.94),
-    media: '#000000',
     radiusControl: ui.radiusControl,
     radiusCell: Math.max(8, Math.round(ui.radiusCard * 0.85)),
     radiusPanel: Math.round(ui.radiusPanel * 0.72),

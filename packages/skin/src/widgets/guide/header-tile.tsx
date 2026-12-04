@@ -1,6 +1,5 @@
 // The guide header's preview tile: the ambient picture with its channel and an honest state.
 // Pressing it opens full watch with the owned session; the speaker unmutes in place.
-import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
@@ -48,9 +47,8 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
       <TilePicture />
       {tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null}
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch} />
-      <LinearGradient
-        colors={['rgba(0, 0, 0, 0.85)', 'rgba(0, 0, 0, 0)']}
-        style={[styles.top, { paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
+      <View
+        style={[styles.top, { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
       >
         <LiveBadge look={look} size={12} />
@@ -59,12 +57,13 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
             look={look}
             size={12}
             weight={650}
-            style={{ flexShrink: 1, textShadowColor: look.shadow, textShadowRadius: 4 }}
+            color={look.previewInk}
+            style={{ flexShrink: 1 }}
           >
             {channelName}
           </Line>
         ) : null}
-      </LinearGradient>
+      </View>
       {tile.state === 'playing' ? (
         <Speaker look={look} muted={tile.muted} small={small} onPress={() => controller.toggleMute()} />
       ) : null}
@@ -89,13 +88,13 @@ function TileAction({
         style={({ hovered, focused }) => [
           StyleSheet.absoluteFill,
           styles.centre,
-          { gap: 4, padding: 10, backgroundColor: hovered ? look.scrimSoft : look.scrimMid, boxShadow: inset(focused) },
+          { gap: 4, padding: 10, backgroundColor: hovered ? look.media : look.previewShade, boxShadow: inset(focused) },
         ]}
       >
-        <Line look={look} size={12} color={look.inkSecondary} lines={2} style={{ textAlign: 'center' }}>
+        <Line look={look} size={12} color={look.previewInk} lines={2} style={{ textAlign: 'center' }}>
           {msg('live.previewStuck')}
         </Line>
-        <Line look={look} size={12} weight={650}>
+        <Line look={look} size={12} color={look.previewInk} weight={650}>
           {msg('ui.tryAgain')}
         </Line>
       </Press>
@@ -112,13 +111,13 @@ function TileAction({
           {
             flexDirection: 'row',
             gap: 8,
-            backgroundColor: hovered ? look.scrimSoft : look.scrimMid,
+            backgroundColor: hovered ? look.media : look.previewShade,
             boxShadow: inset(focused),
           },
         ]}
       >
-        <Glyph name="play-fill" size={12} color={look.ink} />
-        <Line look={look} size={13} weight={650}>
+        <Glyph name="play-fill" size={12} color={look.previewInk} />
+        <Line look={look} size={13} color={look.previewInk} weight={650}>
           {msg('live.tuneIn')}
         </Line>
       </Press>

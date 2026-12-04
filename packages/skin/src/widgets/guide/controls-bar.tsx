@@ -204,7 +204,7 @@ export function DayChips({
               {d.label}
             </Line>
             {d.offset < 0 || d.offset > 1 ? (
-              <Line look={look} size={12} color={on ? look.inkInverse : look.ink} style={{ opacity: 0.62 }}>
+              <Line look={look} size={12} color={on ? look.inkInverse : look.inkSecondary}>
                 {d.date}
               </Line>
             ) : null}

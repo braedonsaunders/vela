@@ -6,6 +6,7 @@ import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { memo, useDeferredValue } from 'react';
 import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme } from '@vela/core';
+import { controlHeight } from '../../control-height';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
@@ -164,7 +165,7 @@ function WatchPill({
         flexDirection: 'row',
         gap: 8,
         alignItems: 'center',
-        height: 30,
+        ...controlHeight(30, 4),
         paddingLeft: 14,
         paddingRight: 16,
         flexShrink: 0,
@@ -174,10 +175,13 @@ function WatchPill({
         boxShadow: focused ? `0px 0px 0px 2px ${look.page}, 0px 0px 0px 4px ${look.accent}` : undefined,
       })}
     >
-      <Glyph name="play-fill" size={13} color={look.onAccent} />
-      <Line look={look} size={13} weight={650} color={look.onAccent}>
-        {label}
-      </Line>
+      {({ hovered, focused }) => {
+        const ink = hovered || focused ? look.inkInverse : look.onAccent;
+        return <>
+          <Glyph name="play-fill" size={13} color={ink} />
+          <Line look={look} size={13} weight={650} color={ink}>{label}</Line>
+        </>;
+      }}
     </Press>
   );
 }
@@ -282,7 +286,7 @@ function ProgrammeCopy({
         {programme.airing && !compact ? (
           <>
             <Progress look={look} percent={programme.progress} width={small ? 48 : 120} color={look.accent} />
-            <Line look={look} size={12} color={look.accent} tabular>
+            <Line look={look} size={12} color={look.programmeLiveInk} tabular>
               {programme.remainingLabel}
             </Line>
           </>

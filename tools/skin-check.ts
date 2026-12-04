@@ -28,6 +28,8 @@ import { VELA_ACTIONS } from '@vela/protocol/vela-sources';
 import { SYMBOLS } from '../packages/skin/src/icons';
 import { portabilityReport, type PortabilityFinding } from '../packages/skin/src/resolve/portability';
 import { uiDefaults } from '../packages/skin/src/resolve/ui-defaults';
+import { resolveUi } from '../packages/skin/src/resolve/ui';
+import { GUIDE_TEXT_CONTRAST, guideProgrammeColours, guideTextContrast } from '../packages/skin/src/widgets/guide/contrast';
 import { VELA_DOCUMENT_SCHEMA_DIGEST } from '../packages/skin/src/resolve/screen-schema-digest';
 import { parseColour } from '../packages/skin/src/screen/colour';
 import { SCHEMA_FILE, validate } from './screen-schema';
@@ -42,6 +44,15 @@ const SCREEN_VIEWPORTS: (ScreenViewport & { name: string })[] = [
 
 const UI_KEYS = new Set(Object.keys(uiDefaults));
 const STYLE_KEYS = new Set(['style', 'small', 'wide', 'tv', 'fold', 'hover', 'focus', 'groupHover', 'groupFocus', 'active', 'disabledStyle', 'inner']);
+
+function guideContrastErrors(doc: SkinDocument): string[] {
+  let ui;
+  try { ui = resolveUi(doc.ui); } catch { return []; } // The resolver already reports invalid UI values.
+  return guideProgrammeColours(ui).pairs.flatMap(({ name, ink, backgrounds }) => {
+    const ratio = Math.min(...backgrounds.map(background => guideTextContrast(ink, background)));
+    return ratio >= GUIDE_TEXT_CONTRAST ? [] : [`${name} has ${ratio.toFixed(2)}:1 contrast, below ${GUIDE_TEXT_CONTRAST}:1`];
+  });
+}
 
 export interface DocumentFinding {
   level: 'error' | 'warning';
@@ -754,6 +765,10 @@ export async function analyzeLoadedDocument(loaded: SkinDocument | ScreenDocumen
   const uiDeclared = Object.keys(doc.ui ?? {}).sort();
   const unknownTokens: string[] = [];
   const tokenErrors: string[] = [];
+  for (const error of guideContrastErrors(doc)) {
+    tokenErrors.push(error);
+    addFinding('error', 'guide-contrast', 'ui', error);
+  }
   for (const t of scan.tokensUsed) {
     if (!declaredTokenSet.has(t)) {
       unknownTokens.push(`$${t}`);
@@ -929,6 +944,7 @@ export async function checkDocument(path: string, options: { json?: boolean } = 
     console.log(JSON.stringify(report, null, 2));
   } else {
     console.log(`${report.id}: ${report.kind}, renderer ${report.renderer}`);
+    if (report.ok && report.kind === 'skin') console.log(`  guide text contrast ${GUIDE_TEXT_CONTRAST}:1 or better`);
     for (const finding of report.findings) {
       console.log(`  ${finding.level === 'error' ? 'FAIL' : 'warn'} ${finding.code} at ${finding.at}: ${finding.message}`);
     }

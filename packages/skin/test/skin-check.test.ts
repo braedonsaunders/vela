@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { analyzeDocument, analyzeLoadedDocument } from '../../../tools/skin-check';
 import type { ScreenDocument } from '@vela/protocol/screen';
 import type { SkinDocument } from '@vela/protocol/skin';
+import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 
 const root = resolve(import.meta.dir, '../../..');
 
@@ -49,6 +50,14 @@ describe('skin-check JSON report (analyzeDocument / analyzeLoadedDocument)', () 
     expect(report.tokens.uiDeclared).toContain('accent');
     expect(report.budgets.valid).toBe(true);
     expect(report.budgets.viewports.map(v => v.viewport)).toEqual(['desktop', 'phone', 'tv']);
+  });
+
+  test('rejects a guide palette where focused and normal cells cannot share legible text', async () => {
+    const report = await analyzeLoadedDocument({ ...cinematicDoc, ui: { ...cinematicDoc.ui, page: '#000000', raised: '#ffffff' } });
+    expect(report.ok).toBe(false);
+    expect(report.findings).toEqual(expect.arrayContaining([expect.objectContaining({
+      level: 'error', code: 'guide-contrast', message: expect.stringContaining('programme title'),
+    })]));
   });
 
   test('reports refused literal colours, unknown tokens, unknown icons, undeclared actions, and budget violations', async () => {
