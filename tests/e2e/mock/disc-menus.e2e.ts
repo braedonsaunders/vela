@@ -136,7 +136,7 @@ describe('Disc menus deterministic release gate', () => {
     await expect(screen.getByTestId('title-ratings')).toBeVisible();
     await versions.tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
-    await expect(screen.getByRole('radio', 'Auto. Ready')).toBeVisible();
+    await expect(screen.getByRole('radio', 'Auto. Source available')).toBeVisible();
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     expect(await page.getByTestId('versions-sheet').getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
     await page.getByTestId('versions-sheet').getByText('Versions', { exact: true }).click();
