@@ -4,6 +4,7 @@ import { describe, test } from '@e2e-dev/web';
 describe('Title ratings', () => {
   test('shows full-colour source marks in canonical order, hides TMDB when >=2 others exist, and announces states', async ({ app, browser, screen }) => {
     await app.clearState();
+    await screen.getByRole('button', 'Sign in with a username instead').tap();
     await screen.getByRole('textbox', 'Username').fill('demo');
     await screen.getByRole('textbox', 'Password').fill('vela');
     await screen.getByRole('button', 'Sign in').press('Enter');

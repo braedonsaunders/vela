@@ -169,7 +169,9 @@ export class Auth {
    * new one starts, whatever the scheduled one was waiting for.
    */
   retry(): Promise<void> {
-    if (this.box.get().auth.phase !== 'offline') return Promise.resolve();
+    const auth = this.box.get().auth;
+    if (auth.phase === 'signed-out' && auth.retryAt) return this.refresh();
+    if (auth.phase !== 'offline') return Promise.resolve();
     this.cancelReconnect();
     this.serverWait = 0;
     return this.retryRestore();
@@ -341,14 +343,22 @@ export class Auth {
   }
 
   /** Re-read the selected server's sign-in options and session into state. */
-  async refresh(error = '', phase?: AuthPhase, signal?: AbortSignal): Promise<void> {
+  async refresh(error = '', phase?: AuthPhase, signal?: AbortSignal, signInUnavailable = false): Promise<void> {
     error ||= this.linkError;
     if (!this.session.hasServer()) return this.noServer();
     const connection = this.session.selected();
     const epoch = this.session.epoch;
     const generation = this.linkGeneration;
     const tokens = await this.session.tokens(connection);
-    let options = { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false, crossServerSearch: false, secureOrigin: '' };
+    const previous = this.box.get().auth;
+    let options = previous.serverId === connection.record.id ? {
+      passwordAvailable: previous.passwordAvailable,
+      quickAvailable: previous.quickAvailable,
+      plexAvailable: previous.plexAvailable,
+      plexHomeAvailable: previous.plexHomeAvailable,
+      crossServerSearch: previous.crossServerSearch,
+      secureOrigin: previous.secureOrigin,
+    } : { passwordAvailable: false, quickAvailable: false, plexAvailable: false, plexHomeAvailable: false, crossServerSearch: false, secureOrigin: '' };
     let reachable = true;
     let optionsError: unknown;
     try {
@@ -371,7 +381,7 @@ export class Auth {
     // Say so, and ask again with backoff until it answers (or another server is selected).
     const attempt = this.reconnect?.attempt ?? 0;
     this.cancelReconnect();
-    const reconnecting = settled === 'offline' || (!reachable && !tokens && settled === 'signed-out');
+    const reconnecting = settled === 'offline' || ((!reachable || signInUnavailable) && !tokens && settled === 'signed-out');
     if (reconnecting) error ||= msg('server.unreachable');
     this.patch({
       phase: settled,
@@ -668,8 +678,10 @@ export class Auth {
       this.session.resetSession();
       return true;
     } catch (error) {
-      const text = connection.record.kind === 'ether' ? message(error, 'Sign in failed') : signInFailure(error, 'Sign in failed');
-      await this.refresh(text);
+      const unavailable = error instanceof VelaError && error.status >= 500;
+      const text = unavailable ? msg('server.unreachable')
+        : connection.record.kind === 'ether' ? message(error, 'Sign in failed') : signInFailure(error, 'Sign in failed');
+      await this.refresh(text, undefined, undefined, unavailable);
       return false;
     }
   }

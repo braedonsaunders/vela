@@ -1,10 +1,23 @@
 // Leanback uses a landscape banner. Match the native launch window to the JS splash.
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { AndroidConfig, withAndroidColors, withAndroidManifest, withAndroidStyles, withDangerousMod } = require('expo/config-plugins');
+const { AndroidConfig, withAndroidColors, withAndroidManifest, withAndroidStyles, withDangerousMod, withMainActivity } = require('expo/config-plugins');
 
 const banner = 'vela_tv_banner';
 const background = 'splashscreen_background';
+
+function patchHandsetBars(source) {
+  const marker = '    // Vela handset system bars';
+  if (source.includes(marker)) return source;
+  const onCreate = /^( +)super\.onCreate\([^\n]*\)$/m;
+  if (!onCreate.test(source)) throw new Error('System bar styling needs the Expo MainActivity template');
+  return source.replace(onCreate, line => `${line}
+${marker}
+    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+    if (Build.VERSION.SDK_INT >= 29) window.isNavigationBarContrastEnforced = false
+    androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightNavigationBars = false`);
+}
 
 module.exports = function withAndroidTVShell(config) {
   const tv = process.env.EXPO_TV === '1';
@@ -24,7 +37,11 @@ module.exports = function withAndroidTVShell(config) {
       return mod;
     });
   }
-  if (!tv) return config;
+  if (!tv) return withMainActivity(config, mod => {
+    if (mod.modResults.language !== 'kt') throw new Error('System bar styling requires Kotlin MainActivity');
+    mod.modResults.contents = patchHandsetBars(mod.modResults.contents);
+    return mod;
+  });
   const color = config.android?.backgroundColor ?? config.backgroundColor ?? '#090b0e';
 
   config = withDangerousMod(config, ['android', async mod => {
@@ -54,3 +71,4 @@ module.exports = function withAndroidTVShell(config) {
     return mod;
   });
 };
+module.exports.patchHandsetBars = patchHandsetBars;

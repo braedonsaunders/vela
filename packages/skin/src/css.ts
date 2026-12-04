@@ -9,6 +9,8 @@ import { tvPixelScale } from './tv-pixel-scale';
 export interface Viewport {
   width: number;
   height: number;
+  /** The handset's physical orientation, independent of keyboard resize. */
+  handsetLandscape?: boolean;
   /** Safe-area insets, for env(safe-area-inset-*). */
   insets: { top: number; right: number; bottom: number; left: number };
   /** Safe clearance for the main shell header, in points from the shell's top edge. */

@@ -337,6 +337,7 @@ describe('Player touch release gate', () => {
       const page = await context.newPage();
       page.setDefaultTimeout(15_000);
       await page.goto(origin + '/vela/');
+      await page.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
       await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
       await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
       await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');

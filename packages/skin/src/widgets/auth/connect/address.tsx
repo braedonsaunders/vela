@@ -1,7 +1,8 @@
 import { useAuthLayout } from '../layout-context';
+import { DISPLAY_LINE_HEIGHT } from '../layout';
 // Connect's first step: an address, checked as it is typed (before any credential is sent);
 // the server it found, with its kind, name and version; and your servers, to switch or remove.
-import { useState } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { msg } from '@vela/core';
@@ -19,6 +20,8 @@ const FAILED = new Set(['invalid', 'unreachable', 'unsupported', 'insecure']);
 export const foundName = (probe: ServerProbe) => probe.name || probe.kindLabel;
 
 export function AddressStep({
+  address,
+  onAddress,
   servers,
   busy,
   probe,
@@ -28,6 +31,8 @@ export function AddressStep({
   onPlex,
   error,
 }: {
+  address: string;
+  onAddress(value: string): void;
   servers: ServerOption[];
   busy: boolean;
   probe(url: string): Promise<ServerProbe>;
@@ -40,14 +45,16 @@ export function AddressStep({
 }) {
   const layout = useAuthLayout();
   const look = useLook();
-  const [address, setAddress] = useState('');
-  const checked = useLatest(probe, PROBE_DELAY_MS);
+  const compact = layout?.compact ?? false;
+  const latestProbe = useRef(probe);
+  latestProbe.current = probe;
+  const checked = useLatest(useCallback((value: string) => latestProbe.current(value), []), PROBE_DELAY_MS);
   const found = checked.answer?.state === 'found' ? checked.answer : null;
-  const edit = (value: string) => {
-    setAddress(value);
-    const waiting: ServerProbe | null = value.trim()
+  const ask = checked.ask;
+  useEffect(() => {
+    const waiting: ServerProbe | null = address.trim()
       ? {
-          url: value,
+          url: address,
           state: 'checking',
           kind: '',
           kindLabel: '',
@@ -57,8 +64,8 @@ export function AddressStep({
           message: '',
         }
       : null;
-    checked.ask(value, waiting);
-  };
+    ask(address, waiting);
+  }, [address, ask]);
   const add = () => {
     if (found && !busy) onAdd(found);
   };
@@ -68,40 +75,41 @@ export function AddressStep({
       <Field
         label={msg('connect.address')}
         value={address}
-        onChangeText={edit}
+        onChangeText={onAddress}
         onSubmit={add}
         kind="url"
         placeholder={msg('connect.addressHint')}
         testID="connect-address"
         preferred
+        bare
       />
-      {checked.answer?.state === 'checking' ? <Waiting>{msg('connect.checking')}</Waiting> : null}
+      {checked.answer?.state === 'checking' ? <View style={{ alignItems: 'center' }}><Waiting>{msg('connect.checking')}</Waiting></View> : null}
       {found ? (
         <Animated.View
           accessibilityLiveRegion="polite"
           style={[
             look.box({
-              gap: '14px',
-              padding: '18px',
+              gap: compact ? '8px' : '14px',
+              padding: compact ? '12px' : '18px',
               'border-radius': '18px',
               'background-color': '$ui.raised',
               border: '1px solid $ui.glassEdge',
             }),
-            look.motion('velaEnter0'),
+            !compact && look.motion('velaEnter0'),
           ]}
         >
-          <View style={{ gap: 4 }}>
+          <View style={{ gap: 2, alignItems: 'center' }}>
             <Words rows={{ ...eyebrow, 'font-size': '12px', color: '$ui.accent' }}>{found.kindLabel}</Words>
-            <Words rows={{ ...display, 'font-size': '28px' }} lines={2}>
+            <Words rows={{ ...display, 'font-size': compact ? '24px' : '30px', 'line-height': String(DISPLAY_LINE_HEIGHT) }} lines={2} style={{ textAlign: 'center' }}>
               {foundName(found)}
             </Words>
             {found.version ? (
-              <Words rows={{ 'font-size': '12px', color: '$ui.inkQuiet' }}>{found.version}</Words>
+              <Words rows={{ 'font-size': '13px', color: '$ui.inkQuiet' }}>{found.version}</Words>
             ) : null}
           </View>
           <Pill
             primary
-            height={50}
+            height={layout?.controlHeight ?? 56}
             label={msg('connect.continue')}
             onPress={add}
             disabled={busy}

@@ -14,6 +14,7 @@ test('Late Night shows an empty feed below the header and keeps Search reachable
   expect(await setEmpty(true)).toBe(200);
   try {
     await app.clearState();
+    await screen.getByRole('button', 'Sign in with a username instead').tap();
     await screen.getByRole('textbox', 'Username').fill('demo');
     await screen.getByRole('textbox', 'Password').fill('vela');
     await screen.getByRole('button', 'Sign in').press('Enter');

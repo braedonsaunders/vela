@@ -60,13 +60,17 @@ function Screens() {
   const insets = useVela().safeArea;
   const bars = navigatorPadsSystemBars
     ? { paddingTop: insets.top, paddingBottom: insets.bottom } : {};
+  const authWindow = {
+    contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0, backgroundColor: '#090b0e' },
+  };
   // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
     <Stack screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
       ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
       {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}
-      <Stack.Screen name="(auth)/sign-in" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
-      <Stack.Screen name="(auth)/connect" options={{ contentStyle: { paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0 } }} />
+      <Stack.Screen name="(auth)/sign-in" options={authWindow} />
+      <Stack.Screen name="(auth)/connect" options={authWindow} />
+      <Stack.Screen name="(auth)/sign-in-preview" options={authWindow} />
       <Stack.Screen
         name="title/[id]"
         // On a TV the title page is presented within the app's root view: react-native-tvos finds

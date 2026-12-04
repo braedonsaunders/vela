@@ -25,6 +25,7 @@ async function admin(page: Page, path: string, method = 'GET', body?: Record<str
 
 async function signIn(app: App, screen: Screen) {
   await app.clearState();
+  await screen.getByRole('button', { name: 'Sign in with a username instead', exact: true }).tap();
   await screen.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
   await screen.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
   await screen.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
@@ -69,6 +70,7 @@ async function opfsPage(page: Page): Promise<{ page: Page; close(): Promise<void
     const fresh = context.pages()[0] ?? await context.newPage();
     fresh.setDefaultTimeout(15_000);
     await fresh.goto(url);
+    await fresh.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
     await fresh.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
     await fresh.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
     await fresh.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');

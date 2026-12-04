@@ -1,22 +1,27 @@
 // One auth flow for every host. The core reducer owns navigation; existing session actions own
 // password, code, Plex exchange, restoration and handoff, without exposing credentials to skins.
-import { useEffect, useReducer, useRef, useState } from 'react';
-import { Linking, Platform, ScrollView, View } from 'react-native';
-import Svg, { Path } from 'react-native-svg';
+// Each page is a step on the stage (step.tsx): the steps dissolve into each other, the horizon
+// makes room for each, and the Back control lives in the stage's corner.
+import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
+import { Linking, Platform, View } from 'react-native';
 import { authFlow, initialAuthFlow, selectedAuthFlow, type AuthFlow } from '@vela/core';
 import { holdBack } from '../../../menu-key';
-import { Alert, CodeTiles, Heading, Pill, Waiting, Words } from '../../common/controls';
-import { useAuthLayout } from '../layout-context';
-import { authTV, Stage } from '../stage';
+import { Alert, CodeTiles, Pill, Waiting, Words } from '../../common/controls';
+import { useLook } from '../../common/look';
+import { SAIL_DRAWN_MS, Wordmark, WORDMARK_ASPECT } from '../sail';
+import { Stage, useStage } from '../stage';
+import { Rise, StepFrame, Steps, useStepIndex } from '../step';
 import type { AuthActions, SessionAuth } from '../signed-out';
 import { AddressStep, foundName } from './address';
-import { Credentials } from './credentials';
 import type { ServerActions, ServerProbe, ServersView } from './model';
 import { PlexStep } from './plex';
-import { ProfilePicker } from './profile-picker';
+import { PlexMark } from './plex-mark';
+export { PlexMark } from './plex-mark';
+import { ServerSignIn } from './server-sign-in';
 import { Reconnecting } from './reconnecting';
-import { chooseDifferentServer } from './reconnect-note';
 import { ServerRow } from './server-row';
+import { kindLabel, plexDetail, serverAddress, stepCopy, stepDirection, stepKey } from './steps';
+import { TextAction } from './text-action';
 
 export interface ConnectProps {
   servers: ServersView;
@@ -27,31 +32,41 @@ export interface ConnectProps {
   auth?: SessionAuth;
   authActions?: AuthActions;
   /** Owner-facing identity for the selected server. Its technical record name remains internal. */
-  branding?: { wordmark: string; name?: string };
+  branding?: { wordmark?: string; name?: string };
   /** This route is already the sign-in destination, with no server chooser behind it. */
   standaloneSignIn?: boolean;
   /** Open on Sign in with Plex, the server list behind it: a linked Plex server's account linked again. */
   plexLink?: boolean;
 }
 
-export function Connect({ servers, actions, onClose, onDownloads, auth, authActions, serverId = '', branding, standaloneSignIn = false, plexLink = false }: ConnectProps) {
+export function Connect(props: ConnectProps) {
+  return <Stage branding={props.branding}><ConnectFlow {...props} /></Stage>;
+}
+
+function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions, serverId = '', branding, standaloneSignIn = false, plexLink = false }: ConnectProps) {
   const brandingName = branding?.name;
+  const stage = useStage();
+  const layout = stage?.layout;
   useEffect(() => () => authActions?.cancelPlex(), [authActions]);
   const [flow, send] = useReducer(authFlow, servers.list.length, (count): AuthFlow => serverId
     ? selectedAuthFlow(serverId, count, !standaloneSignIn)
     : plexLink ? { step: { page: 'plex' }, history: [initialAuthFlow(count).step] } : initialAuthFlow(count));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [address, setAddress] = useState('');
   const [note, setNote] = useState('');
+  // The viewer chose to sign in with a username and password rather than Plex.
+  const [typing, setTyping] = useState(false);
   const [added, setAdded] = useState<{id: string; name: string; kind: string} | null>(null);
   const step = flow.step;
   const target = 'serverId' in step ? step.serverId : '';
+  useEffect(() => setTyping(false), [target]);
   const savedRecord = servers.list.find(s => s.id === target);
   const record = savedRecord ?? (added?.id === target ? added : undefined);
   const kind = record?.kind ?? auth?.serverKind;
   const branded = !!brandingName && (target === servers.selectedId || target === auth?.serverId);
   const name = branded ? brandingName! : record?.name || 'server';
-  useEffect(() => { if (serverId) send({ type: 'sync-server', serverId }); }, [serverId]);
+  useEffect(() => { if (serverId) send({type: 'sync-server', serverId}); }, [serverId]);
   useEffect(() => { send({ type: 'servers', count: servers.list.length }); }, [servers.list.length]);
   useEffect(() => { if (auth?.phase === 'signed-in' && (step.page === 'signin' || step.page === 'code')) onClose?.(); }, [auth?.phase, step.page, onClose]);
   const pinBack = useRef<(() => void) | null>(null);
@@ -63,12 +78,19 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
     if (flow.history.length) send({ type: 'back' });
     else onClose?.();
   };
-  const remoteBack = () => (pinBack.current ?? back)();
+  const backRef = useRef(back);
+  backRef.current = () => (pinBack.current ?? back)();
+  const canGoBack = !!flow.history.length || !!onClose;
+  const backLabel = flow.history.length ? 'Back' : 'Cancel';
+  useEffect(() => {
+    stage?.setBack(canGoBack ? { label: backLabel, onPress: () => backRef.current() } : null);
+  }, [canGoBack, backLabel]);
+  useEffect(() => () => stage?.setBack(null), []);
   useEffect(() => {
     if (!flow.history.length && !onClose) return;
-    const release = holdBack(() => { remoteBack(); return true; });
+    const release = holdBack(() => { backRef.current(); return true; });
     if (Platform.OS !== 'web') return release;
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); remoteBack(); } };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); backRef.current(); } };
     window.addEventListener('keydown', key);
     return () => { release(); window.removeEventListener('keydown', key); };
   }, [flow, kind, authActions, actions, onClose]);
@@ -99,6 +121,7 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
     if (!selected.error) send({ type: 'server', serverId: result.id });
     return selected;
   });
+  const startPlex = () => { send({type: 'plex'}); void run(() => actions.plexStart()); };
   const quick = servers.jellyfinQuick?.serverId === target ? servers.jellyfinQuick : target === auth?.serverId ? auth.quick : null;
   useEffect(() => {
     if (auth?.quick && step.page === 'signin' && target === auth.serverId) send({type: 'code'});
@@ -111,69 +134,114 @@ export function Connect({ servers, actions, onClose, onDownloads, auth, authActi
     if (step.page === 'server-plex') authActions?.cancelPlex();
     if (step.page === 'code') { void authActions?.cancelQuick(); actions.jellyfinQuickCancel(); }
     if (kind === 'plex') actions.plexCancel();
-    send({ type: 'choose' });
+    send(servers.list.length ? {type: 'choose'} : {type: 'add'});
   };
-  const title = savedOffline ? "You're offline" : step.page === 'choose' ? 'Choose a server' : step.page === 'add' ? 'Add a server' : step.page === 'plex' || step.page === 'server-plex' ? 'Sign in with Plex' : step.page === 'code' ? 'Use a code' : `Sign in to ${name}`;
+  const connecting = step.page === 'signin' && (auth?.phase === 'starting' || auth?.phase === 'redeeming') && target === auth?.serverId;
+  const plexPage = step.page === 'plex' || step.page === 'server-plex' || (step.page === 'signin' && kind === 'plex' && !offline);
+  const plexLinkState = step.page === 'server-plex' ? auth?.plex ?? null : servers.plex;
+  const pickingProfile = plexPage && plexLinkState?.state === 'profiles';
+  const setProfileMode = stage?.setProfileMode;
+  useLayoutEffect(() => { setProfileMode?.(pickingProfile); }, [setProfileMode, pickingProfile]);
+  const detail = plexPage ? plexDetail(plexLinkState, busy && !plexLinkState, step.page === 'server-plex' ? auth?.error ?? '' : error) : offline ? 'offline' : connecting ? 'connecting' : '';
+  const key = stepKey(step, detail);
+  // The way the flow moved, kept until the next step so a re-render does not flip it.
+  const depth = useRef({ key, history: flow.history.length, direction: 'forward' as ReturnType<typeof stepDirection> });
+  if (depth.current.key !== key) depth.current = { key, history: flow.history.length, direction: stepDirection(depth.current.history, flow.history.length) };
+  const copy = stepCopy({ page: plexPage && step.page === 'signin' ? 'plex' : step.page, first: !flow.history.length && !onClose, name, savedOffline, plex: detail, quickExpired: step.page === 'code' && (quick?.status === 'expired' || quick?.status === 'denied') });
   // Fabric ignores the no-common-ligatures font variant. Non-joiners keep the ffl glyphs distinct.
-  const displayTitle = savedOffline ? title.replace('ffl', 'f\u200cf\u200cl') : title;
-  const serverLink = step.page === 'server-plex';
-  const link = serverLink ? auth?.plex : step.page === 'plex' || kind === 'plex' ? servers.plex : null;
-  if (authTV() && link?.state === 'profiles') {
-    return <Stage plexHome branding={branding}>
-      <ProfilePicker tv profiles={link.profiles ?? []} busy={busy} error={error || (serverLink ? auth?.error : '')}
-        backRef={pinBack} onBack={back} onChoose={(id, pin) => void run(() => serverLink
-          ? authActions!.choosePlexProfile(id, pin) : actions.plexChooseProfile(id, pin))} />
-    </Stage>;
+  const title = savedOffline ? copy.title.replace('ffl', 'f‌f‌l') : copy.title;
+  const titleLabel = savedOffline ? copy.title : undefined;
+  const waiting = (plexPage && (detail === 'link' || (detail === 'servers' && !plexLinkState?.choices.length)))
+    || (step.page === 'code' && quick?.status !== 'expired' && quick?.status !== 'denied') || connecting || (offline && !savedOffline);
+  useEffect(() => { stage?.setWaiting(!!waiting); }, [waiting]);
+  useEffect(() => { stage?.setDeep(flow.history.length > 0 || plexPage || step.page === 'code'); }, [flow.history.length, plexPage, step.page]);
+  useEffect(() => () => stage?.setWaiting(false), []);
+  const controlHeight = layout?.controlHeight ?? 56;
+  const failure = error || (step.page === 'signin' && auth?.phase !== 'offline' && auth?.error) || '';
+  const extras = <>
+    {step.page === 'signin' && target === auth?.serverId && auth.phase === 'signed-out' && !!auth.retryAt && authActions?.retry
+      ? <Pill label="Retry" testID="auth-retry" disabled={busy} onPress={() => void run(() => authActions.retry!())} /> : null}
+    {onDownloads && step.page === 'signin' ? <Pill label="Open Downloads" testID="signin-downloads" height={48} onPress={onDownloads} /> : null}
+    {auth?.secureOrigin && step.page === 'signin' ? <Pill label="Use secure connection" height={48} onPress={() => void run(async () => { const result = await authActions?.secureSwitch(); if (result?.error) return result; if (result?.url) { if (Platform.OS === 'web') window.location.assign(result.url); else await Linking.openURL(result.url); } })} /> : null}
+    {note && step.page === 'signin' ? <Words rows={{ 'font-size': '14px', color: '$ui.inkSecondary' }} style={{ textAlign: 'center' }}>{note}</Words> : null}
+  </>;
+  const alert = failure ? <Alert>{failure}</Alert> : null;
+
+  let page;
+  if (step.page === 'add') {
+    const first = copy.title === 'Vela' && !brandingName;
+    page = <StepFrame align="low"
+      heading={first ? <WelcomeMark /> : undefined}
+      title={first ? undefined : brandingName && !flow.history.length ? brandingName : copy.title}
+      subtitle={copy.subtitle}
+      body={alert}
+      actions={<>
+        <Pill primary preferFocus={stage?.ready && !busy} label="Continue with Plex" testID="connect-plex" height={controlHeight} disabled={busy} onPress={startPlex}><PlexMark /></Pill>
+        <Pill label="Enter a server address" testID="connect-address-open" height={controlHeight} disabled={busy} onPress={() => send({type: 'address'})} />
+        {onDownloads ? <TextAction label="Open Downloads" testID="welcome-downloads" onPress={onDownloads} /> : null}
+      </>}
+    />;
+  } else if (step.page === 'address') {
+    page = <StepFrame title={copy.title} subtitle={copy.subtitle}
+      body={<AddressStep address={address} onAddress={setAddress} servers={[]} busy={busy} probe={url => actions.probe(url)} onAdd={add} onSelect={select} onRemove={id => void run(() => actions.remove(id))} error={error} />} />;
+  } else if (step.page === 'choose') {
+    page = <StepFrame title={copy.title} subtitle={copy.subtitle}
+      body={<><ServerList servers={servers} brandingName={brandingName} canRemoveSelected={auth?.phase !== 'signed-in'} busy={busy} onSelect={select} onRemove={id => void run(() => actions.remove(id))} />{alert}</>}
+      actions={<Pill label="Add a server" testID="auth-add" height={controlHeight} onPress={() => send({type: 'add'})} />} />;
+  } else if (step.page === 'server-plex') {
+    page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={auth?.plex ?? null} busy={busy} starting={busy && !auth?.plex} error={error || auth?.error || ''} onStart={() => void run(() => authActions!.startPlex())} onChoose={() => {}} onChooseProfile={(id, pin) => void run(() => authActions!.choosePlexProfile(id, pin))} backRef={pinBack} onCancel={back}
+      onPassword={auth?.passwordAvailable ? () => { setTyping(true); back(); } : undefined} />;
+  } else if (offline) {
+    page = <StepFrame title={savedOffline ? title : `Reconnecting to ${name}`}
+      body={<Reconnecting name={name} auth={auth!} busy={busy} onChooseServer={chooseServer} onDownloads={onDownloads} onRetry={() => void run(() => authActions?.retry?.() ?? Promise.resolve())} onSignInAgain={authActions?.signInAgain ? () => void run(() => authActions.signInAgain!()) : undefined} />} />;
+    if (titleLabel) page = <View accessibilityLabel={titleLabel} style={{ flexGrow: 1 }}>{page}</View>;
+  } else if (plexPage) {
+    page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={servers.plex} busy={busy} starting={busy && !servers.plex} error={error} onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => void run(() => actions.plexChooseProfile(id, pin))} backRef={pinBack} onCancel={back} />;
+  } else if (step.page === 'code') {
+    const ended = quick?.status === 'expired' || quick?.status === 'denied';
+    page = <StepFrame title={copy.title} align="centre" subtitle={quick?.code && !ended ? quick.verificationUrl ? 'Open the verification page in Silo and enter this code.' : 'Open Quick Connect on a signed-in device and enter this code.' : ''}
+      body={<View style={{ gap: layout?.gap ?? 16, alignItems: 'center' }}>
+        {ended ? null : <Rise index={2} style={{ width: '100%' }}>{quick?.code ? <CodeTiles code={quick.code} testID="connect-code" large /> : <Waiting>Requesting a code…</Waiting>}</Rise>}
+        {ended ? <Alert>{quick!.status === 'expired' ? 'This code expired before it was approved.' : 'This code was turned down on the server.'}</Alert> : quick?.code ? <Rise index={3}><Waiting>Waiting for approval…</Waiting></Rise> : null}
+        {quick?.verificationUrl && !ended ? <Pill label="Open verification page" onPress={() => void Linking.openURL(quick.verificationUrl!)} /> : null}
+        {quick?.expiresLabel && !ended ? <Words rows={{ 'font-size': '13px', color: '$ui.inkQuiet' }}>{`Code expires at ${quick.expiresLabel}.`}</Words> : null}
+      </View>} actions={ended ? <Pill primary preferFocus label="Get a new code" testID="connect-quick-again" height={controlHeight} disabled={busy}
+        onPress={() => void run(async () => { if (kind === 'ether' && authActions) { await authActions.cancelQuick(); await authActions.startQuick(); } else await actions.jellyfinQuickStart(target); })} /> : undefined} />;
+  } else if (connecting) {
+    page = <StepFrame title={copy.title} align="centre" body={<Rise index={1} style={{ alignItems: 'center' }}><Waiting>{auth!.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting></Rise>} />;
+  } else {
+    const own = target === auth?.serverId;
+    const option = savedRecord;
+    const identity = { name, kindLabel: kindLabel(kind, option?.kindLabel), address: serverAddress(option?.origin, option?.basePath) };
+    const plex = own && !!auth.plexAvailable, password = own ? auth.passwordAvailable : true, quickOffered = own ? auth.quickAvailable : true;
+    page = <ServerSignIn typing={typing} onTyping={() => setTyping(true)} server={identity} plex={plex} password={password} allowsEmptyPassword={option?.allowsEmptyPassword} quick={quickOffered} busy={busy} minimal={layout?.minimal}
+      error={failure || (!plex && !password && !quickOffered ? 'No sign-in methods are available. Use a different server.' : '')}
+      extras={extras}
+      onPlex={() => { send({type: 'server-plex'}); void run(() => authActions!.startPlex()); }}
+      onSignIn={(username, secret) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, secret) : actions.jellyfinSignIn(target, username, secret))}
+      onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })}
+      onChangeServer={chooseServer} />;
   }
-
-  return <Stage branding={branding} fitCard={step.page === 'choose'}><ConnectForm>
-    {layout => {
-      const serverPlex = step.page === 'signin' && target === auth?.serverId && auth.plexAvailable ? <Pill primary label="Sign in with Plex" testID="server-plex" height={layout?.tight ? 44 : 52} disabled={busy} onPress={() => { send({type: 'server-plex'}); void run(() => authActions!.startPlex()); }}><PlexMark /></Pill> : null;
-      return <View style={{ gap: layout?.gap ?? 20, minHeight: 0, flexShrink: 1 }}>
-        <View style={{ gap: layout?.tight ? 4 : 12 }}>
-          {flow.history.length || onClose ? <Pill label={flow.history.length ? 'Back' : 'Cancel'} height={44} align="flex-start" onPress={back} testID="auth-back" /> : null}
-          {!layout?.minimal ? <Heading title={displayTitle} accessibilityLabel={savedOffline ? title : undefined} /> : null}
-          {!!target && !offline ? <Pill {...chooseDifferentServer} height={44} disabled={busy} onPress={chooseServer} /> : null}
-        </View>
-        {step.page === 'choose' ? <>
-          <Pill label="Add a server" height={44} onPress={() => send({type: 'add'})} testID="auth-add" />
-          <ScrollView style={{ flexShrink: 1, minHeight: 0 }} contentContainerStyle={{ gap: 8 }} keyboardShouldPersistTaps="handled">
-            {servers.list.map(server => <ServerRow key={server.id} server={server.selected && brandingName ? { ...server, name: brandingName } : server} busy={busy} removable={!server.selected || (server.id !== 'ether' && auth?.phase !== 'signed-in')} onSelect={select} onRemove={id => void run(() => actions.remove(id))} />)}
-          </ScrollView>
-        </> : step.page === 'add' ? <AddressStep servers={[]} busy={busy} probe={url => actions.probe(url)} onAdd={add} onSelect={select} onRemove={id => void run(() => actions.remove(id))} onPlex={() => { send({type: 'plex'}); void run(() => actions.plexStart()); }} error="" />
-        : step.page === 'server-plex' ? <PlexStep link={auth?.plex ?? null} busy={busy} starting={busy && !auth?.plex} error={auth?.error ?? ''} onStart={() => void run(() => authActions!.startPlex())} onChoose={() => {}} onChooseProfile={(id, pin) => void run(() => authActions!.choosePlexProfile(id, pin))} onCancel={back} />
-        : offline ? <Reconnecting name={name} auth={auth} busy={busy} onChooseServer={chooseServer} onDownloads={onDownloads} onRetry={() => void run(() => authActions?.retry?.() ?? Promise.resolve())} onSignInAgain={authActions?.signInAgain ? () => void run(() => authActions.signInAgain!()) : undefined} />
-        : step.page === 'plex' || kind === 'plex' ? <PlexStep link={servers.plex} busy={busy} starting={busy && !servers.plex} error="" onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => void run(() => actions.plexChooseProfile(id, pin))} onCancel={back} />
-        : step.page === 'code' ? <View style={{ gap: layout?.gap ?? 18, alignItems: 'center' }}>
-          {quick?.code ? <CodeTiles code={quick.code} testID="connect-code" /> : <Waiting>Requesting a code…</Waiting>}
-          {quick?.status === 'expired' || quick?.status === 'denied' ? <Alert>{quick.status === 'expired' ? 'Code expired. Go back to request another.' : 'Code rejected. Try again.'}</Alert> : quick?.verificationUrl ? <>
-            <Waiting>Open the verification page in Silo and enter this code.</Waiting>
-            <Pill label="Open verification page" height={44} onPress={() => void Linking.openURL(quick.verificationUrl!)} />
-          </> : <Waiting>On a signed-in device, open Quick Connect and enter this code.</Waiting>}
-          {quick?.expiresLabel ? <Words rows={{ 'font-size': '12px', color: '$ui.inkQuiet' }}>{`Code expires at ${quick.expiresLabel}.`}</Words> : null}
-        </View> : auth?.phase === 'starting' || auth?.phase === 'redeeming' ? <Waiting>{auth.phase === 'redeeming' ? `Signing in to ${name}…` : `Connecting to ${name}…`}</Waiting>
-        : target === auth?.serverId && auth.plexAvailable && !auth.passwordAvailable && !auth.quickAvailable ? serverPlex
-        : <Credentials allowsEmptyPassword={savedRecord?.allowsEmptyPassword} secondary={serverPlex} busy={busy} canPassword={target === auth?.serverId ? auth.passwordAvailable : true} canQuick={target === auth?.serverId ? auth.quickAvailable : true} compact={layout?.landscape || layout?.minimal}
-          onSignIn={(username, password) => void run(() => kind === 'ether' && authActions ? authActions.signIn(username, password) : actions.jellyfinSignIn(target, username, password))}
-          onQuick={() => void run(async () => { if (kind === 'ether' && authActions) await authActions.startQuick(); else await actions.jellyfinQuickStart(target); send({type: 'code'}); })} />}
-
-        {/* Signed out after the server refused the session: the viewer's kept downloads still play. */}
-        {onDownloads && !offline && step.page === 'signin' ? <Pill label="Open Downloads" testID="signin-downloads" height={44} onPress={onDownloads} /> : null}
-        {auth?.secureOrigin && step.page === 'signin' ? <Pill label="Use secure connection" height={44} onPress={() => void run(async () => { const result = await authActions?.secureSwitch(); if (result?.error) return result; if (result?.url) { if (Platform.OS === 'web') window.location.assign(result.url); else await Linking.openURL(result.url); } })} /> : null}
-        {note && step.page === 'signin' ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{note}</Words> : null}
-        {error || (step.page === 'signin' && auth?.phase !== 'offline' && auth?.error) ? <ScrollView style={{maxHeight: layout?.tight ? 56 : 120, flexShrink: 1}}><Alert>{error || auth?.error || ''}</Alert></ScrollView> : null}
-      </View>;
-    }}
-  </ConnectForm></Stage>;
+  return <Steps id={key} direction={depth.current.direction}>{page}</Steps>;
 }
 
-function ConnectForm({ children }: { children(layout: ReturnType<typeof useAuthLayout>): React.ReactNode }) {
-  return children(useAuthLayout());
+/** The first screen's heading: "vela", written in after the sail has drawn. */
+function WelcomeMark() {
+  const stage = useStage();
+  const look = useLook();
+  const height = stage?.layout.compact ? 44 : 52;
+  return <View accessible accessibilityRole="header" accessibilityLabel="Vela" style={{ height, width: height * WORDMARK_ASPECT }}>
+    {stage?.ready !== false ? <Wordmark height={height} write={!look.still && !stage?.plan.split} delay={stage?.first ? SAIL_DRAWN_MS - 700 : 120} colour={look.ui.ink} /> : null}
+  </View>;
 }
 
-/** Plex's familiar gold chevron, decorative because the button already has a complete label. */
-function PlexMark() {
-  return <Svg width={17} height={22} viewBox="0 0 17 22">
-    <Path fill="#E5A00D" d="M0 0h6.2L17 11 6.2 22H0l10.8-11z" />
-  </Svg>;
+function ServerList({ servers, brandingName, canRemoveSelected, busy, onSelect, onRemove }: { servers: ServersView; brandingName?: string; canRemoveSelected: boolean; busy: boolean; onSelect(id: string): void; onRemove(id: string): void }) {
+  const from = useStepIndex();
+  return <View style={{ gap: 10 }}>
+    {servers.list.map((server, i) => (
+      <Rise key={server.id} index={from + i}>
+        <ServerRow server={server.selected && brandingName ? { ...server, name: brandingName } : server} busy={busy} removable={!server.selected || (server.id !== 'ether' && canRemoveSelected)} onSelect={onSelect} onRemove={onRemove} />
+      </Rise>
+    ))}
+  </View>;
 }

@@ -6,6 +6,7 @@ const failureCopy = "Your library couldn't be reached. Check your server connect
 
 test('Home keeps the launch cover through two refused bootstrap reads and recovers', async ({ app, browser, screen }) => {
   await app.clearState();
+  await screen.getByRole('button', 'Sign in with a username instead').tap();
   await screen.getByRole('textbox', 'Username').fill('demo');
   await screen.getByRole('textbox', 'Password').fill('vela');
   await screen.getByRole('button', 'Sign in').press('Enter');

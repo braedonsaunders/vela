@@ -5,6 +5,7 @@ import { GRID_DRAWN } from '../../../grid-focus';
 import { Alert, APressable, Field, Glyph, Heading, Label, NO_RING, overlaid, Pill, useInteraction, Words } from '../../common/controls';
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
+import { useAuthLayout } from '../layout-context';
 import { nextProfilePin, profileGridColumns, profileInitials, tvProfileGrid, tvProfileNeighbor } from './plex-profile';
 
 interface ProfilePickerProps {
@@ -12,6 +13,7 @@ interface ProfilePickerProps {
   busy: boolean;
   currentProfileId?: string;
   tv?: boolean;
+  labelled?: boolean;
   textPin?: boolean;
   error?: string;
   backRef?: RefObject<(() => void) | null>;
@@ -19,7 +21,7 @@ interface ProfilePickerProps {
   onChoose(id: string, pin?: string): void;
 }
 
-export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = false, textPin = false, error, backRef, onBack, onChoose }: ProfilePickerProps) {
+export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = false, labelled = true, textPin = false, error, backRef, onBack, onChoose }: ProfilePickerProps) {
   const { width } = useWindowDimensions();
   const [stageWidth, setStageWidth] = useState(0);
   const [protectedId, setProtectedId] = useState('');
@@ -73,7 +75,7 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
   if (keypad) return keypad;
   const columns = profileGridColumns(width);
   return <View style={{ gap: 12, flexShrink: 1, minHeight: 0 }}>
-    <Label>WHO’S WATCHING?</Label>
+    {labelled ? <Label>WHO’S WATCHING?</Label> : null}
     <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 10 }} keyboardShouldPersistTaps="handled">
       {profiles.map(profile => <ProfileCard key={profile.id} profile={profile} size={columns === 2 ? 82 : 76} width={`${Math.floor(100 / columns) - 2}%`}
         disabled={busy} current={profile.id === currentProfileId} preferred={profile.id === currentProfileId} onPress={() => choose(profile)} />)}
@@ -175,21 +177,24 @@ const PIN_KEY_SIZE = { width: '78px', height: '48px' };
 function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onSubmit, onBack }: { profile: Profile; pin: string; busy: boolean; tv: boolean; onDigit(value: string): void; onDelete(): void; onSubmit(): void; onBack(): void }) {
   const look = useLook();
   const { height } = useWindowDimensions();
+  const landscape = !!useAuthLayout()?.landscape;
   const tvGap = Math.round(Math.min(48, height * 32 / 720));
-  return <View style={{ gap: 12, alignItems: 'stretch' }}>
-    <View style={{ alignItems: 'center', gap: tv ? tvGap : 12 }}>
+  const keyHeight = landscape ? '44px' : PIN_KEY_SIZE.height;
+  const keyGap = landscape ? 6 : 8;
+  return <View style={{ gap: landscape ? 8 : 12, alignItems: 'stretch' }}>
+    <View style={{ alignItems: 'center', gap: tv ? tvGap : landscape ? 6 : 12 }}>
       <View style={{ alignItems: 'center', gap: tv ? tvGap : 8 }}>
         {tv ? <Heading title={`Enter ${profile.name}’s PIN`} /> : <Label>{`ENTER ${profile.name.toUpperCase()}’S PLEX HOME PIN`}</Label>}
         <View style={{ flexDirection: 'row', gap: 12 }} accessibilityLabel={`${pin.length} of 4 PIN digits entered`} accessibilityLiveRegion="polite">
           {[0, 1, 2, 3].map(index => <View key={index} style={look.box({ width: '16px', height: '16px', 'border-radius': '8px', border: '2px solid $ui.accent', 'background-color': index < pin.length ? '$ui.accent' : '#00000000' })} />)}
         </View>
       </View>
-      <View style={{ gap: 8 }}>
-        {PIN_ROWS.map(row => <View key={row[1]} style={{ flexDirection: 'row', gap: 8 }}>
+      <View style={{ gap: keyGap }}>
+        {PIN_ROWS.map(row => <View key={row[1]} style={{ flexDirection: 'row', gap: keyGap }}>
           {row.map(key => {
-            if (!key) return <View key="empty" style={look.box(PIN_KEY_SIZE)} />;
+            if (!key) return <View key="empty" style={look.box({ ...PIN_KEY_SIZE, height: keyHeight })} />;
             const deleting = key === '⌫';
-            return <PinKey key={key} label={key} preferred={tv && key === '1'}
+            return <PinKey key={key} label={key} height={keyHeight} preferred={tv && key === '1'}
               accessibilityLabel={deleting ? 'Delete PIN digit' : undefined}
               disabled={!tv && (busy || (deleting ? !pin : pin.length >= 4))}
               onPress={() => { if (!busy) deleting ? onDelete() : onDigit(key); }} />;
@@ -197,17 +202,19 @@ function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onSubmit, onBack }:
         </View>)}
       </View>
     </View>
-    <Pill primary label="Continue" disabled={busy || pin.length !== 4} busy={busy} onPress={onSubmit} testID="plex-profile-continue" />
-    {!tv ? <Pill label="Choose another profile" disabled={busy} onPress={onBack} testID="plex-profile-back" /> : null}
+    <View style={{ flexDirection: landscape ? 'row' : 'column', justifyContent: 'center', gap: 8 }}>
+      <Pill primary label="Continue" height={landscape ? 44 : undefined} disabled={busy || pin.length !== 4} busy={busy} onPress={onSubmit} testID="plex-profile-continue" />
+      {!tv ? <Pill label="Choose another profile" height={landscape ? 44 : undefined} disabled={busy} onPress={onBack} testID="plex-profile-back" /> : null}
+    </View>
   </View>;
 }
 
-function PinKey({ label, accessibilityLabel, disabled, preferred, onPress }: {
-  label: string; accessibilityLabel?: string; disabled: boolean; preferred?: boolean; onPress(): void;
+function PinKey({ label, height, accessibilityLabel, disabled, preferred, onPress }: {
+  label: string; height: string; accessibilityLabel?: string; disabled: boolean; preferred?: boolean; onPress(): void;
 }) {
   const look = useLook();
   const { state, handlers } = useInteraction();
-  const rows = overlaid({ ...PIN_KEY_SIZE, 'border-radius': '14px', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge' }, state, {
+  const rows = overlaid({ ...PIN_KEY_SIZE, height, 'border-radius': '14px', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge' }, state, {
     hover: { 'background-color': '$ui.controlHover' }, focus: { border: '2px solid $ui.accent', 'background-color': '$ui.controlHover' },
   }, disabled);
   const claim = useFocusClaim(preferred);

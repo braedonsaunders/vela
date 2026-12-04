@@ -4,6 +4,7 @@ import { runningBrowserPage } from '../muted-browser';
 
 test('owner switches remove and restore Favorite and playlist controls in the same session', async ({ app, browser, screen }) => {
   await app.clearState();
+  await screen.getByRole('button', { name: 'Sign in with a username instead', exact: true }).tap();
   await screen.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
   await screen.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
   await screen.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');

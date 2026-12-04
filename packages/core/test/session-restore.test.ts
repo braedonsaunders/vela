@@ -73,6 +73,48 @@ test('a server that stops answering keeps the version it last stated (the About 
   expect(h.state()).toMatchObject({ phase: 'offline', serverName: 'Saved server', serverVersion: '1.40.2' });
 });
 
+test('a signed-out 503 keeps known sign-in methods and Retry reads the selected server again', async () => {
+  const unavailable = new VelaError({
+    class: 'capacity', code: 'service_unavailable', message: 'Server returned 503', retry: { allowed: true },
+  }, 503);
+  let down = false;
+  let descriptions = 0;
+  const adapter = {
+    async describe() {
+      descriptions++;
+      if (down) throw unavailable;
+      return {
+        server: { name: 'Saved Ether', version: '1' },
+        features: { passwordSignIn: { available: true }, quickConnect: { available: true } },
+        plexAccountSignIn: true,
+        secureOrigins: [],
+      };
+    },
+    async signInWithPassword() { throw unavailable; },
+    async startQuickConnect() {},
+    async pollQuickConnect() {},
+  };
+  const connection = { record: { id: 'saved', kind: 'ether', name: 'Saved Ether' }, adapter };
+  const session = {
+    epoch: 0, names: new Map(), key: () => 'test', selected: () => connection,
+    onReset: () => {}, hasServer: () => true, servers: { standalone: true }, tokens: async () => null,
+  };
+  const box = new StateBox({ auth: { ...initialAuth } } as VelaState);
+  const auth = new Auth(box, session as unknown as Session, {} as VelaPlatform);
+  await auth.refresh();
+  const methods = { passwordAvailable: true, plexAvailable: true, quickAvailable: true };
+  expect(box.get().auth).toMatchObject(methods);
+  down = true;
+  expect(await auth.signIn('demo', 'vela')).toBe(false);
+  expect(box.get().auth).toMatchObject({ ...methods, serverId: 'saved', phase: 'signed-out' });
+  expect(box.get().auth.error).not.toContain('503');
+  expect(box.get().auth.retryAt).toBeGreaterThan(0);
+  down = false;
+  await auth.retry();
+  expect(descriptions).toBe(3);
+  expect(box.get().auth).toMatchObject({ ...methods, error: '', retryAt: 0 });
+});
+
 test('retry revalidates a timed-out session and coalesces repeated attempts', async () => {
   const h = harness('validation');
   const starting = h.auth.start();
