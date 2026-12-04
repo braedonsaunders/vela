@@ -9,6 +9,11 @@ const SECONDARY_MIN = 14;
 /** The secondary step under body text (Cinematic: 15px secondary under a 17px field). */
 const SECONDARY_STEP = 0.88;
 
+/** Keep the minimum control height and leave room for the scaled input and its vertical padding. */
+export function searchFieldHeight(minimum: number, fontSize: number, fontScale: number): number {
+  return Math.max(minimum, Math.ceil(fontSize * fontScale * 1.3 + 16));
+}
+
 /** The placeholder's size for a field whose text is `typed` px: never larger than the typed text. */
 export function placeholderSize(typed: number): number {
   return Math.min(typed, Math.max(SECONDARY_MIN, Math.round(typed * SECONDARY_STEP)));

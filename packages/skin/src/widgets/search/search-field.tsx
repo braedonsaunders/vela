@@ -23,7 +23,7 @@ import { RevealContext } from '../../tv-reveal';
 import { measure, useHost, type WidgetProps } from '../../host';
 import { SYMBOLS } from '../../icons';
 import { fontSizeOf, textStyle } from '../../translate';
-import { placeholderRows } from './placeholder-text';
+import { placeholderRows, searchFieldHeight } from './placeholder-text';
 import { openSystemSearch, systemSearch } from './system-search';
 import { liteRender, liteShadow } from '../../device-tier';
 import { luminance } from '../../screen/colour';
@@ -57,9 +57,10 @@ export function SearchField({ ctx }: WidgetProps) {
   const compact = !!host.env.small && !Platform.isTV;
   // Taller rather than clipped when the viewer's text size (Dynamic Type) outgrows 44pt.
   const fontScale = useWindowDimensions().fontScale;
-  const size = useMemo(() => compact
-    ? { ...COMPACT, height: Math.max(COMPACT.height, Math.ceil(COMPACT.font * fontScale * 1.3 + 16)) }
-    : REGULAR, [compact, fontScale]);
+  const size = useMemo(() => {
+    const field = compact ? COMPACT : REGULAR;
+    return { ...field, height: searchFieldHeight(field.height, field.font, fontScale) };
+  }, [compact, fontScale]);
   const { text, quiet } = useMemo(() => {
     const rows = { 'font-family': ui.font, 'font-size': `${size.font}px`, color: ui.ink };
     const m = measure(host.viewport, size.font);
@@ -137,6 +138,9 @@ export function SearchField({ ctx }: WidgetProps) {
   const placeholder = host.env.home?.descriptiveAvailable
     ? msg('ui.searchPlaceholderDescriptive')
     : msg('ui.searchPlaceholder');
+  const hintColor = lightGlass ? ui.inkSecondary : ui.inkQuiet;
+  // Let the field lay out its own placeholder and keep Safari's focused input at 16pt or more.
+  const fieldText = query.text === '' ? { ...quiet, fontSize: Math.max(16, quiet.fontSize ?? 16) } : text;
   const clearOnEscape = Platform.OS === 'web' ? { onKeyPress: (event: { nativeEvent: { key: string }; preventDefault?(): void }) => {
     if (event.nativeEvent.key !== 'Escape' || query.text === '') return;
     event.preventDefault?.();
@@ -185,13 +189,13 @@ export function SearchField({ ctx }: WidgetProps) {
       {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <View style={styles.edit}>
+        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : (
           <TextField
             ref={input}
             value={query.text}
             onChangeText={query.change}
             placeholder={placeholder}
-            placeholderTextColor="transparent"
+            placeholderTextColor={hintColor}
             accessibilityLabel={msg('ui.searchYourLibrary')}
             autoCorrect={false}
             autoCapitalize="none"
@@ -203,15 +207,9 @@ export function SearchField({ ctx }: WidgetProps) {
             {...clearOnEscape}
             onFocus={() => focus(true)}
             onBlur={() => focus(false)}
-            style={[text, styles.input] as TextStyle[]}
+            style={[fieldText, styles.input] as TextStyle[]}
           />
-          {query.text === '' && (
-            <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
-              style={styles.placeholder}>
-              <Text numberOfLines={1} style={[quiet, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>
-            </View>
-          )}
-        </View>}
+        )}
       </Frame>
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {!system && query.text !== '' ? (
@@ -293,18 +291,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 14,
   },
-  edit: {
+  input: {
     flex: 1,
     minWidth: 0,
     alignSelf: 'stretch',
-  },
-  // Keep the native input's full hit area. The same line layout centers the prompt on every host.
-  placeholder: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: 'center',
-  },
-  input: {
-    ...StyleSheet.absoluteFillObject,
     padding: 0,
     textAlignVertical: 'center',
     backgroundColor: 'transparent',

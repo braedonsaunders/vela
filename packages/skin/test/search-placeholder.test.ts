@@ -24,6 +24,14 @@ test('an unknown placeholder colour token is rejected like a style token', () =>
   expect(() => placeholder('$missing')).toThrow('Unknown token $missing');
 });
 
+test('the search field grows above its minimum height when text scales', async () => {
+  const { searchFieldHeight } = await import('../src/widgets/search/placeholder-text');
+  expect(searchFieldHeight(44, 16, 1)).toBe(44);
+  expect(searchFieldHeight(44, 16, 2)).toBe(58);
+  expect(searchFieldHeight(60, 17, 1)).toBe(60);
+  expect(searchFieldHeight(60, 17, 2)).toBe(61);
+});
+
 test('a search placeholder is regular secondary text a step under the typed text', async () => {
   const { placeholderRows, placeholderSize } = await import('../src/widgets/search/placeholder-text');
   expect(placeholderSize(17)).toBe(15);
