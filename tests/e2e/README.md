@@ -37,3 +37,22 @@ VELA_E2E_STATIC_ROOT="$export_dir" VELA_MOCK_MEDIA_ROOT="$silent_media_dir" \
 ```
 
 The default mock CI export uses browser-native playback and skips this case.
+
+## Official plugin cartridge smoke
+
+The mock gates cover the client-launch bridge with the Interactive Counter.
+The cartridge smoke uses Ether directly, so the official plugin supplies the
+player, runtime assets and scoped storage. Use a fresh isolated Ether with the
+web export under test, the official Games 1.1.0 package verified against its
+published release SHA-256, and a disposable viewer. Grant the plugin a folder
+containing the licensed 2048gb fixture and scan it before starting the test.
+Use that viewer in the existing test credentials. The smoke writes slot 1 and
+the viewer's automatic checkpoint.
+
+```sh
+VELA_E2E_OFFICIAL_GAMES_URL="$ether_url/vela/screen/games?tab=systems" \
+  npx --no-install e2e run --strict-cache --config e2e.config.ts \
+  --target chromium --workers 1 tests/e2e/specs/official-games.e2e.ts
+```
+
+Run the same command with `--target webkit` after Chromium completes.

@@ -27,7 +27,6 @@ import { admitTile, createGroup, endGroup, initSports, liveEventOnChannel, place
 import { screensAdmin, screensApi, screensBootstrap } from './screens';
 import { embedStub, servedExtras, trailerEmbed, trailerEmbedAdmin, trailerEmbedFeature } from './trailer-embed';
 import { counterTitle, counterTitleFor, launchCounter, mockCounterResource, resetCounter } from './client-launch';
-import { gameLibrary, gameSystem, gameTitle, gbaTitle, mockGameLaunch, mockGameResource, resetMockGames } from './games';
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
 const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
 const channels = scaleFixture?.channels ?? defaultChannels;
@@ -173,15 +172,13 @@ if (mediaEnabled && process.env.VELA_MOCK_GALLERY_PARITY === '1') {
 const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnabled ? { ...library, experience: library.kind === 'live' ? 'live' : 'watch' } : library),
   ...(mediaEnabled ? mediaLibraries.map(({ experience, ...library }) => experiencesEnabled ? { ...library, experience } : library).map(library => levelsEnabled ? library
     : { ...library, tabs: library.tabs?.filter(tab => !(tab.kind === 'recommended' && tab.card)) }) : [])];
-let gamesEnabled = false;
 let counterEnabled = false;
 let counterResume = false;
 let refuseCounterLaunch = false;
 let counterSource: 'local' | 'warmup' | 'raced' = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
-const libraryEntries = (id: string, level?: string): V.RowEntry[] => id === gameLibrary.id
-  ? [{ id: gameSystem.id, kind: 'title', title: gameSystem, receiptToken: '' }] : isMedia(id) ? mediaLibraryEntries(id, level) ?? []
+const libraryEntries = (id: string, level?: string): V.RowEntry[] => isMedia(id) ? mediaLibraryEntries(id, level) ?? []
   : [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
     ...((labPreset ? id === '1' : id === 'movies') ? discEntries : []),
@@ -777,24 +774,6 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     }
     return json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
   }
-  const game = gamesEnabled ? [gameTitle, gbaTitle].find(title => path === `/titles/${title.id}` || path === `/titles/${title.id}/launch`) : undefined;
-  if (game && path.endsWith('/launch') && method === 'POST') {
-    const parentOrigin = body?.parentOrigin ?? '';
-    if (parentOrigin && (parentOrigin !== origin || parentOrigin !== req.headers.get('Origin'))) {
-      fail('request', 'invalid_parent', 'Invalid game parent origin');
-    }
-    return mockGameLaunch(origin, g.viewer.id, parentOrigin, game.id);
-  }
-  if (game && path === `/titles/${game.id}` && method === 'GET') {
-    return cached(req, { title: game, canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
-  }
-  if (gamesEnabled && path === `/titles/${gameSystem.id}` && method === 'GET') {
-    return cached(req, { title: gameSystem, seasons: [gameTitle], canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
-  }
-  if (gamesEnabled && path === `/titles/${gameSystem.id}/children` && method === 'GET') {
-    const items = url.searchParams.get('level') === gameTitle.level ? [gameTitle] : [];
-    return cached(req, { items, continuation: 'exhausted' } satisfies V.ChildrenPage, g.id);
-  }
   if (method === 'GET' && path === '/calendar') {
     if (!calendarFeature()?.available) fail('not-found', 'feature_unavailable', 'Calendar is unavailable');
     const answer = calendarResponse(url.searchParams, g.viewer.id, title => present(g, title));
@@ -1370,7 +1349,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const within = (id: string): void => { if (!libraryIds || libraryIds.has(id)) return; libraryIds.add(id); if (mediaScope) for (const child of mediaChildren(id)) within(child.id); };
     if (body.library) for (const entry of libraryEntries(body.library)) if (entry.kind === 'title') within(entry.title.id);
     const terms = body.query.toLowerCase().split(/\s+/).filter(Boolean);
-    const searchable = [...(gamesEnabled ? [gameTitle] : []), ...titles.map(title => present(g, title)), ...(mediaEnabled ? [...mediaGroups.artists, ...mediaGroups.albums, ...(levelsEnabled ? mediaGroups.concerts : []), ...mediaGroups.series, ...mediaGroups.books, ...mediaGroups.audiobooks, ...mediaGroups.shows, ...(mediaScope ? [...mediaGroups.tracks, ...mediaGroups.parts, ...mediaGroups.episodes] : [])].filter(t => !isHiddenDuplicateTitle(g.viewer.id, t.id)).map(t => present(g, t)) : [])];
+    const searchable = [...titles.map(title => present(g, title)), ...(mediaEnabled ? [...mediaGroups.artists, ...mediaGroups.albums, ...(levelsEnabled ? mediaGroups.concerts : []), ...mediaGroups.series, ...mediaGroups.books, ...mediaGroups.audiobooks, ...mediaGroups.shows, ...(mediaScope ? [...mediaGroups.tracks, ...mediaGroups.parts, ...mediaGroups.episodes] : [])].filter(t => !isHiddenDuplicateTitle(g.viewer.id, t.id)).map(t => present(g, t)) : [])];
     // Within a media library a title is found by the people it credits too (an artist's songs, an author's books).
     const named = (t: V.Title) => mediaScope ? `${t.name} ${(t.media?.credits ?? []).map(credit => credit.name).join(' ')} ${(t.media?.parents ?? []).filter(parent => parent.role === 'artist').map(parent => parent.name).join(' ')}` : t.name;
     const found = (byName: boolean) => searchable.filter(t => (!libraryIds || libraryIds.has(t.id)) && (!body.kind || t.kind === body.kind) && terms.every((term: string) => (byName ? named(t) : `${t.name} ${t.summary} ${t.genres.join(' ')}`).toLowerCase().includes(term)));
@@ -1638,23 +1617,6 @@ async function dispatch(req: Request): Promise<Response> {
     if (!counterEnabled) resetCounter();
     return new Response(null, { status: 204 });
   }
-  if (url.pathname.startsWith('/vela/v0/launch/')) return mockGameResource(req, origin);
-  if (url.pathname === '/__admin/games' && ['POST', 'DELETE'].includes(req.method) && experiencesEnabled) {
-    const enabled = req.method === 'POST';
-    if (enabled !== gamesEnabled) {
-      gamesEnabled = enabled;
-      const experiences = capabilities.features.libraryExperiences?.experiences;
-      if (enabled) {
-        visibleLibraries.push(gameLibrary);
-        experiences?.push('games');
-      } else {
-        visibleLibraries.splice(visibleLibraries.indexOf(gameLibrary), 1);
-        if (experiences) experiences.splice(experiences.indexOf('games'), 1);
-      }
-    }
-    if (!enabled) resetMockGames();
-    return new Response(null, { status: 204 });
-  }
   if (req.method === 'OPTIONS') return new Response(null, { status: 204 });
   if (req.method === 'GET' && url.pathname.startsWith('/embed/')) return embedStub(url);
   if (url.pathname.startsWith('/__admin/')) {
@@ -1876,7 +1838,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (req.method !== 'POST' && req.method !== 'DELETE' && req.method !== 'PATCH' && req.method !== 'PUT') return api(req, url, undefined);
   let raw: string, body: any; try { raw = await req.text(); if (raw.length > 262144) fail('request', 'body_too_large', 'Body exceeds 256KiB'); if (!raw && req.method === 'DELETE' && /^\/vela\/v0\/disc-sessions\/[^/]+$/.test(url.pathname)) return api(req, url, undefined);
     body = JSON.parse(raw); } catch (e) { if (e instanceof Response) throw e; fail('request', 'invalid_json', 'JSON object required'); }
-  if ([gameTitle.id, gbaTitle.id, counterTitle.id].some(id => url.pathname === `/vela/v0/titles/${id}/launch`) && req.method === 'POST') return api(req, url, body);
+  if (url.pathname === `/vela/v0/titles/${counterTitle.id}/launch` && req.method === 'POST') return api(req, url, body);
   if (url.pathname === '/vela/v0/live/guide/window') {
     if (!body || typeof body !== 'object' || Array.isArray(body)) fail('request', 'invalid_json', 'JSON object required');
     return api(req, url, body);
