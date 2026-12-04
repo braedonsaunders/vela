@@ -175,6 +175,7 @@ const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnab
 let counterEnabled = false;
 let counterResume = false;
 let refuseCounterLaunch = false;
+let prepareCounterLaunch = false;
 let counterSource: 'local' | 'warmup' | 'raced' = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
@@ -768,6 +769,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return cached(req, { title: counterTitleFor(g.viewer.id), canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
   }
   if (counterEnabled && path === `/titles/${counterTitle.id}/launch` && method === 'POST') {
+    if (prepareCounterLaunch && body?.intent !== 'prefetch') {
+      prepareCounterLaunch = false;
+      return Response.json({ error: { class: 'transient', code: 'preparing', message: 'Preparing', retry: { allowed: true } } } satisfies V.ErrorResponse,
+        { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '2' } });
+    }
     if (refuseCounterLaunch && body?.intent !== 'prefetch') {
       refuseCounterLaunch = false;
       fail('source', 'asset_unavailable', 'The selected file could not be read. Choose another source.');
@@ -1612,6 +1618,7 @@ async function dispatch(req: Request): Promise<Response> {
     counterEnabled = req.method === 'POST';
     counterResume = counterEnabled && url.searchParams.get('resume') === '1';
     refuseCounterLaunch = counterEnabled && url.searchParams.get('refuseLaunch') === '1';
+    prepareCounterLaunch = counterEnabled && url.searchParams.get('prepareLaunch') === '1';
     const mode = url.searchParams.get('source');
     counterSource = counterEnabled && (mode === 'warmup' || mode === 'raced') ? mode : 'local';
     if (!counterEnabled) resetCounter();

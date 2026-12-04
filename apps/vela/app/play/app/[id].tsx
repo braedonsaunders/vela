@@ -2,7 +2,7 @@ import { useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-rout
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, StyleSheet, View, type LayoutRectangle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, VelaError, type ClientLaunch, type ClientLaunchAction } from '@vela/core';
+import { msg, type ClientLaunch, type ClientLaunchAction } from '@vela/core';
 import { canLaunchPluginApp, canListenForCompanions, VelaEmbedView } from '@vela/player';
 import { InteractiveAppControls } from '@vela/skin';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
@@ -11,9 +11,9 @@ import { aboutApp, clientLaunchParentOrigin } from '../../../src/data/platform';
 import { readCompanionBundle, useCompanions } from '../../../src/interactive/companions';
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
-import { clientLaunchFailure } from '../../../src/interactive/launch-failure';
+import { clientLaunchFailure, clientLaunchRetryDelay } from '../../../src/interactive/launch-failure';
 import { startClientAppRenewal } from '../../../src/interactive/renewal';
-import { router } from '../../../src/router';
+import { backToOrigin } from '../../../src/router';
 import { useVela } from '../../../src/vela';
 
 const protocol = 'ether.clientLaunch';
@@ -170,10 +170,11 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
         }, 20_000);
       } catch (error) {
         if (signal.aborted) return;
-        if (error instanceof VelaError && error.status === 503 && error.detail.code === 'preparing' && attempts++ < 30) {
+        const delay = clientLaunchRetryDelay(error, attempts);
+        if (delay !== undefined) {
+          attempts++;
           setMessage('Preparing the app…');
-          const seconds = Number(error.retryAfter) || 2;
-          retry = setTimeout(start, 1000 * Math.min(10, Math.max(1, seconds)));
+          retry = setTimeout(start, delay);
           return;
         }
         setFailed(true);
@@ -219,10 +220,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
     return () => { controller.abort(); stop(); };
   }, [id, launch, parentOrigin, ready, refreshTicket, send, store]);
 
-  const back = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace({ pathname: '/title/[id]', params: { id } });
-  }, [id]);
+  const back = useCallback(() => backToOrigin(() => ({ pathname: '/title/[id]', params: { id } })), [id]);
   const close = useCallback((navigate: () => void) => {
     if (exit.current) return;
     clear();
