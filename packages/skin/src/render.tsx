@@ -5,6 +5,7 @@ import { paintBackground } from './background-paint';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
+import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerState, pagerStep, readsPager, reportPager, subscribePager } from './pager-book';
 export { ScreenActive } from './screen-active';
 import { sameRouteHost } from './route-host';
@@ -177,6 +178,7 @@ function scrollListeners(): ScrollListeners {
 interface RouteLayoutValue {
   grid(): void;
   drawn(): void;
+  revealHomeSecondary(): void;
   /** The route scrolled: grids drawing ahead of the viewer hear of it. */
   scrolled(): void;
   onScroll(listener: () => void): () => void;
@@ -375,6 +377,11 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
+  const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
+  const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
+    && host.env.route === 'home' && host.env.load === 'ready'
+    && !host.env.query && !!host.env.home?.hero.length && hasHomeHero(node);
+  const showHomeSecondary = !stageHome || homeSecondaryReady;
   if (section && host.env.load === 'loading') loading.current = host;
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
@@ -385,7 +392,16 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
       loading.current = null;
       reveal(value => value + 1);
     },
+    revealHomeSecondary() {
+      startTransition(() => setHomeSecondaryReady(true));
+    },
   }), []);
+  useEffect(() => {
+    if (showHomeSecondary) return;
+    // A custom hero may have no primary action, or the viewer may move focus elsewhere.
+    const fallback = setTimeout(layout.revealHomeSecondary, 2000);
+    return () => clearTimeout(fallback);
+  }, [showHomeSecondary, layout]);
   useLayoutEffect(() => {
     if (host.env.load !== 'ready' || !loading.current) return;
     // Non-grid routes (including empty libraries) need a committed layout too.
@@ -416,7 +432,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
   const content = (
     <>
-      <TrackedHost host={host}><NavFit.Provider value={null}>
+      <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
@@ -428,12 +444,12 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
             </InstantContent.Provider>
           </RouteLead.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
-      </NavFit.Provider></TrackedHost>
+      </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {cover || leaving ? (
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+      {liteRender() && active && showHomeSecondary && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
         ? <HomeWarmup host={host} onScroll={layout.onScroll} /> : null}
       {host.env.route === 'home' && host.env.homeSlow ? (
         <View style={StyleSheet.absoluteFill}>
@@ -627,6 +643,9 @@ function SkinNodeView({ node, ctx: given, route, after, hero, changed }: { node:
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
   const horizontal = useContext(RowScroll) !== null;
+  // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
+  if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
+    && !use(HomeSecondaryContent)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
   if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
@@ -1633,6 +1652,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     const press = node.press;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
+    const openingHero = heroButton && env.route === 'home' && !use(HomeSecondaryContent) ? use(RouteLayout) : null;
     // A static Home hero is already in its final position at the first native layout.
     const primaryHomeLayout = guidedTV && usesStaticDocumentMotion() && heroButton && env.route === 'home'
       && press?.action === 'play' && node.testId === 'hero-primary' && !env.query
@@ -1762,7 +1782,10 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
               parentHomeFocus.focus(drawnAs(ctx.row), ctx.card.id, buttonRef.current);
             } else leaveHomeCard();
           }
-          if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, true);
+          if (heroButton && buttonRef.current) {
+            buttonCarry?.focused(buttonRef.current, true);
+            openingHero?.revealHomeSecondary();
+          }
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);

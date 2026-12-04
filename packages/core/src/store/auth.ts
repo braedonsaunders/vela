@@ -388,7 +388,11 @@ export class Auth {
       if (stored) {
         knownViewerId = stored.viewer.id;
         this.restoringViewer = { viewer: stored.viewer.name, viewerId: stored.viewer.id };
-        await this.session.validate(connection, stored);
+        const validation = this.session.validate(connection, stored);
+        // Ether's public description carries no viewer credentials. Start the shared adapter
+        // read now so refresh can reuse it after validation and the generation checks.
+        if (connection.adapter instanceof EtherAdapter) void connection.adapter.describe().catch(() => {});
+        await validation;
       }
       if (generation !== this.linkGeneration || epoch !== this.session.epoch) return;
       await this.refresh('', undefined, signal);
