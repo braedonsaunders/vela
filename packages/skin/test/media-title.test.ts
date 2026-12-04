@@ -4,7 +4,7 @@ import { expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { resolveDocument, type RNode } from '../src/resolve';
-import { inlineMediaTitleCloseTargets, mediaTitleTree, TITLE_SCROLL_ID, withInlineMediaTitleActions } from '../src/resolve/media-title';
+import { inlineMediaTitleCloseTargets, mediaTitleTree, pluginPageTree, TITLE_SCROLL_ID, withInlineMediaTitleActions } from '../src/resolve/media-title';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '../../protocol/skin';
 
@@ -85,9 +85,38 @@ test('Gallery actions share the close row without changing other media frames', 
     expect(actionRows.length, name).toBeGreaterThan(0);
     for (const row of actionRows) {
       expect(row.base.style['flex-direction'], name).toBe('row');
+      expect(row.base.style['pointer-events'], name).toBe('auto');
       expect(row.kind === 'box' && row.children.some(child => ['detail-close', 'detail-back'].includes(testId(child))), name).toBe(true);
     }
     expect(inlineMediaTitleCloseTargets(augmented), name).toEqual(inlineMediaTitleCloseTargets(frame));
     expect(find(frame, node => node.kind === 'slot' && node.slot === 'mediaTitleActions'), name).toEqual([]);
   }
+});
+
+test('plugin pages inherit the active detail geometry and close controls and own their scrolling', () => {
+  for (const [name, doc] of documents) for (const width of [390, 1440]) {
+    const resolved = resolveDocument(doc, width);
+    const plugin = resolved.pluginPage;
+    const title = resolved.routes.title!;
+    for (const id of ['detail-route', 'detail-frame', 'detail-close', 'detail-back']) {
+      const layers = (tree: RNode) => find(tree, node => testId(node) === id)
+        .map(({ base, states, motion, when }) => ({ base, states, motion, when }));
+      expect(layers(plugin), name).toEqual(layers(title));
+    }
+    const outlets = find(plugin, node => node.kind === 'slot' && node.slot === 'children');
+    expect(outlets, name).toHaveLength(1);
+    expect(outlets[0].base.style.flex, name).toBe('1');
+    expect(find(plugin, node => node.kind === 'widget' && node.widget === 'titleActions'), name).toEqual([]);
+  }
+});
+
+test('a title frame without a close control gives the plugin page the same bare frame', () => {
+  const title: Node = { type: 'box', testId: 'detail-route', children: [
+    { type: 'box', testId: 'detail-frame', children: [{ type: 'text', text: 'Title contents' }] },
+  ] };
+  const page = pluginPageTree(title);
+  expect(page?.type === 'box' && page.children?.[0]).toMatchObject({
+    testId: 'detail-frame', children: [{ type: 'slot', slot: 'children' }],
+  });
+  expect(JSON.stringify(page)).not.toContain('detail-close');
 });

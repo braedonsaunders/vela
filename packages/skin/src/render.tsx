@@ -336,6 +336,10 @@ function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: numbe
   );
 }
 
+function detailRoute(host: SkinHost, node: RNode): boolean {
+  return host.env.route === 'title' || host.env.route === 'person' || node.testId === 'detail-route';
+}
+
 /** A route tree: its root's children scroll in the route's own vertical ScrollView. `after` is a
  * tree drawn in the same view after the route's own nodes (search, in home's view, while a query is
  * open); `lead` is the host's own element drawn first in that scroll (Apple TV search's Back). */
@@ -428,7 +432,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
       ) : null}
     </>
   );
-  return host.env.route === 'title' || host.env.route === 'person'
+  return detailRoute(host, node)
     ? <PaintBoundary>{content}</PaintBoundary>
     : <View style={{ flex: 1 }}>{content}</View>;
 }
@@ -1350,7 +1354,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   // Detail routes start at their artwork, even though native focus engines try to pull Play or
   // Resume toward the centre. Both the route and a skin's nested title scroller receive the reset.
   // A route can clip its own frame and delegate scrolling to an inner region.
-  const modalRoot = route && (env.route === 'title' || env.route === 'person');
+  const modalRoot = route && detailRoute(host, node);
   const clipsModal = modalRoot && (own['overflow-y'] === 'hidden' || own['overflow-y'] === 'clip');
   const routeScroll = !!route && !clipsModal;
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));

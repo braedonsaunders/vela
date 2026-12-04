@@ -161,7 +161,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   // Place that edge below the shell bar so focus stays visible on the way back up.
   const viewportTop = guidedTV && !embedded && !isPage ? look.barTop : 0;
   const bottomPad = embedded ? content.bottom ?? 0 : px(isPage ? 48 : 64) + (isPage ? 0 : gap);
-  // The surrounding route or PageFrame has already applied the horizontal safe area.
+  // The surrounding route has already applied the horizontal safe area.
   // Pre-27 plugin pages keep their own insets on child sections (including Sports).
   const measure = { viewport: host.viewport, fontSize: parentText.fontSize, axis: 'x' as const };
   const rootPadding = !embedded && node.pageGutter

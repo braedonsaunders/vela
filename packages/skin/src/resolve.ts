@@ -7,7 +7,7 @@ import { withRowLinks } from './resolve/row-links';
 import { isRowCardFrame, rowCardAspect } from './resolve/row-presentation';
 import { withLibraryPresentation } from './resolve/library-presentation';
 import { withHeroArtwork } from './resolve/hero-artwork';
-import { inlineMediaTitleTree, mediaTitleTree } from './resolve/media-title';
+import { inlineMediaTitleTree, mediaTitleTree, pluginPageTree } from './resolve/media-title';
 // A skin document resolved for the React renderer: inherited over the Vela base, templates
 // inlined, viewport variants applied for the current width class, tokens substituted, client
 // and document strings filled, templates and conditions compiled to accessors. Done once per
@@ -162,6 +162,8 @@ export interface ResolvedDocument {
   mediaTitle?: RNode;
   /** The same frame with its scroll region hosting an inline built-in document. */
   mediaTitleSlot?: RNode;
+  /** The active title frame with an outlet for a plugin page. */
+  pluginPage: RNode;
   motion: Record<string, Motion>;
   keyframes: ReturnType<typeof documentKeyframes>;
   /** Rows the style matrix refuses, named once per document. */
@@ -1011,6 +1013,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
   const homeTree = home && withHeroArtwork(home);
   const libraryViews = { type: 'use', template: 'velaLibraryViews' } as const;
   const mediaTree = mediaTitleTree(doc.routes?.title);
+  const pluginTree = pluginPageTree(doc.routes?.title) ?? pluginPageTree(velaBase.routes!.title!)!;
   return width => resolveWidth({ doc, ui, strings, width, count: 0, unsupported: new Set(), nodeCache, styleCache });
 
   function resolveWidth(r: Context): ResolvedDocument {
@@ -1038,6 +1041,11 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       get seriesTitle() {
         const tree = series();
         Object.defineProperty(this, 'seriesTitle', { value: tree });
+        return tree;
+      },
+      get pluginPage() {
+        const tree = convert(pluginTree, 1, { ...r, count: 0 });
+        Object.defineProperty(this, 'pluginPage', { value: tree });
         return tree;
       },
       id: doc.id,

@@ -4,33 +4,21 @@ import { retainedHost } from './retained-host';
 // that fails to resolve says so; nothing half-draws. A route with a page model of its own (a
 // library, a collection) adds it to the host with `page`.
 import { useIsFocused, usePathname } from 'expo-router';
-import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { useCallback, useContext, useDeferredValue, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Animated, Platform, Text, View } from 'react-native';
-import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
-import { viewerScrolledSince } from '@vela/skin/src/opening-scroll';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
 import { SectionShellHostContext, useSectionFocus } from './section-focus';
 import { SectionScene, sectionSlide } from './section-scene';
-import Reanimated from 'react-native-reanimated';
-import { MODAL_ENTER_KEYFRAMES, MODAL_ENTER_MS, MODAL_TEST_ID } from './modal-motion';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from './section-motion';
-import { navigatorPadsSystemBars } from './screen-insets';
+import { ModalRouteFrame } from './modal-route';
 
-const modalSideEdges: Edge[] = Platform.isTV ? [] : ['left', 'right'];
-const modalSystemBarEdges: Edge[] = ['top', 'bottom'];
-
-/** Title and person screens consume the existing navigator clearance on the native layout pass. */
-export function DetailSystemBars({ children }: { children: ReactNode }) {
-  return navigatorPadsSystemBars
-    ? <SafeAreaView edges={modalSystemBarEdges} style={{ flex: 1 }}>{children}</SafeAreaView>
-    : children;
-}
+export { DetailSystemBars } from './modal-route';
 
 interface Props {
   route: RouteName;
@@ -111,27 +99,6 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     if (timer === undefined) frame = requestAnimationFrame(focus);
     return () => { clearTimeout(timer); cancelAnimationFrame(frame); };
   }, [route, isCurrent, focusSearch, setFlag]);
-  const modalRef = useRef<ComponentRef<typeof View>>(null);
-  const webFocusedEntry = useRef('');
-  useEffect(() => {
-    if (webFocusedEntry.current === entry) return;
-    if (Platform.OS !== 'web' || !isCurrent || (route !== 'title' && route !== 'person') || host?.env.load !== 'ready') return;
-    const opened = Date.now();
-    viewerScrolledSince(opened);
-    let frame = 0, attempts = 0;
-    const focus = () => {
-      // Close supplies initial focus only while this modal has no selected control.
-      const modal = modalRef.current as unknown as HTMLElement | null;
-      if (modal?.contains(document.activeElement) || viewerScrolledSince(opened)) {
-        webFocusedEntry.current = entry;
-        return;
-      }
-      if (focusElement('detail-close')) webFocusedEntry.current = entry;
-      else if (++attempts < 120) frame = requestAnimationFrame(focus);
-    };
-    frame = requestAnimationFrame(focus);
-    return () => cancelAnimationFrame(frame);
-  }, [route, isCurrent, host?.env.load, entry]);
   const focusedEntry = useRef('');
   useEffect(() => {
     if (!Platform.isTV || !initialTVFocus?.length || !isCurrent || host?.env.load !== 'ready' || focusedEntry.current === entry) return;
@@ -166,19 +133,10 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   // The transparent navigator modal fills the viewport, including the section shell's header.
   // Keep the scrim outside the skin's scrolling/frame geometry on web and native hosts alike.
   if (modal) return (
-    <ScreenActive.Provider value={isCurrent}>
-      {/* The web's scrim dissolves in as the frame rises (modal-motion.ts); native hosts fade
-          the whole modal in with the navigator. */}
-      <ModalView still={host.env.still} modalRef={modalRef}>
-        {/* On TV the title page is presented in the app's root view, so it stays in the tree under
-            the player: while covered it must take no focus (no interaction, which the focus engine
-            honours), or the remote's arrows move focus into it and never reach the player. */}
-        <FocusBoundary active={isCurrent} enterWhenReady={host.env.load === 'ready' && !initialTVFocus?.length} style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.75)' }} accessibilityViewIsModal>
-          {/* Draw against the native side insets while the window is resizing, before JS receives them. */}
-          <SafeAreaView edges={modalSideEdges} style={{ flex: 1 }}>{content}</SafeAreaView>
-        </FocusBoundary>
-      </ModalView>
-    </ScreenActive.Provider>
+    <ModalRouteFrame active={isCurrent} still={host.env.still} entry={entry} ready={host.env.load === 'ready'}
+      enterWhenReady={!initialTVFocus?.length}>
+      {content}
+    </ModalRouteFrame>
   );
   // Activity reaches the page's moving parts (motion, in-view checks, Escape scopes) in the same
   // deferred render: telling a whole retained section at once held the switch's first frame.
@@ -191,19 +149,6 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
         {shell ? <SkinRoot host={{ ...host, children: main }} node={shell} /> : main}
       </FocusBoundary>
     </ScreenActive.Provider>
-  );
-}
-
-/** The title or person modal's own view: on the web, the scrim's dissolve in and the element
- * closeModal fades out. */
-function ModalView({ still, children, modalRef }: { still: boolean; children: ReactNode; modalRef: RefObject<ComponentRef<typeof View> | null> }) {
-  if (Platform.OS !== 'web') return <>{children}</>;
-  return (
-    <Reanimated.View ref={modalRef} testID={MODAL_TEST_ID} style={{ flex: 1, ...(still ? {} : {
-      animationName: MODAL_ENTER_KEYFRAMES, animationDuration: MODAL_ENTER_MS, animationTimingFunction: 'ease-out', animationFillMode: 'both',
-    }) }}>
-      {children}
-    </Reanimated.View>
   );
 }
 

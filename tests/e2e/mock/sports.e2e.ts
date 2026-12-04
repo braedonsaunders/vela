@@ -169,7 +169,7 @@ describe('Sports deterministic release gate', () => {
 
     await screen.getByTestId('sports-hero-details').tap();
     await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
-    const back = screen.getByTestId('screen-page-back');
+    const back = screen.getByTestId('detail-close');
     await expect(back).toBeVisible();
     await back.tap();
     await expect(back).toBeHidden();
@@ -181,6 +181,81 @@ describe('Sports deterministic release gate', () => {
     await home.tap();
     await expect(screen.getByTestId('section-home:home')).toBeVisible();
     expect(await browser.evaluate(() => location.pathname)).toBe('/vela/');
+  });
+
+  test('a plugin page and a title share the same detail frame and outside dismissal', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
+    await app.open('/vela/screen/sports');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const documentPath = '**/vela/v0/screens/sports/pages/game/document*';
+    await page.route(documentPath, async route => {
+      const source = await route.fetch();
+      const document = await source.json();
+      document.tree.children.unshift({
+        type: 'box', label: 'Open fixture title', testId: 'fixture-title-from-plugin',
+        press: { action: 'navigate', args: { route: 'title', id: 'title-1-1' } },
+        style: { height: '44px', width: '160px' },
+        children: [{ type: 'text', text: 'Open fixture title' }],
+      });
+      await route.fulfill({ response: source, json: document });
+    });
+    const modals = page.getByTestId('detail-modal');
+    const modal = modals.last();
+    const frame = modal.getByTestId('detail-route').getByTestId('detail-frame');
+    const close = frame.getByTestId('detail-close');
+    const geometry = async () => {
+      await frame.waitFor({ state: 'visible' });
+      await close.waitFor({ state: 'visible' });
+      await expect.poll(() => frame.evaluate(element => [element, element.closest('[data-testid="detail-modal"]')!]
+        .every(layer => getComputedStyle(layer).opacity === '1'))).toBe(true);
+      return { frame: await frame.boundingBox(), close: await close.boundingBox() };
+    };
+    // Sample the visible Home navigation through the scrim, above the detail frame.
+    const navPixels = async () => {
+      const screenshot = await page.screenshot({ clip: { x: 161, y: 15, width: 52, height: 28 } });
+      return page.evaluate(async encoded => {
+        const picture = new Image();
+        picture.src = 'data:image/png;base64,' + encoded;
+        await picture.decode();
+        const canvas = document.createElement('canvas');
+        canvas.width = picture.width;
+        canvas.height = picture.height;
+        const context = canvas.getContext('2d')!;
+        context.drawImage(picture, 0, 0);
+        return Array.from(context.getImageData(0, 0, picture.width, picture.height).data);
+      }, screenshot.toString('base64'));
+    };
+    const peak = (pixels: number[]) => Math.max(...pixels.filter((_, position) => position % 4 !== 3));
+    await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
+    const naked = await navPixels();
+    const dismissOutside = async (remaining: number) => {
+      const bounds = await frame.boundingBox();
+      expect(bounds?.x).toBeGreaterThan(2);
+      await page.mouse.click(2, 450);
+      await expect.poll(() => modals.count()).toBe(remaining);
+    };
+
+    await screen.getByTestId('sports-hero-details').tap();
+    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
+    const plugin = await geometry();
+    expect(await frame.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
+    await page.mouse.click(plugin.frame!.x + 8, plugin.frame!.y + plugin.frame!.height / 2);
+    expect(await modal.isVisible()).toBe(true);
+    await app.screenshot('sports-detail-modal');
+    const single = await navPixels();
+    expect(peak(naked)).toBeGreaterThan(peak(single));
+    await page.getByTestId('fixture-title-from-plugin').click();
+    await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
+    expect(await geometry()).toEqual(plugin);
+    await app.screenshot('title-detail-modal');
+    // Chromium can round separate compositing layers by two levels.
+    await expect.poll(async () => (await navPixels()).every((value, index) => Math.abs(value - single[index]!) <= 2)).toBe(true);
+    await dismissOutside(1);
+    await expect.poll(async () => (await navPixels()).every((value, index) => Math.abs(value - single[index]!) <= 2)).toBe(true);
+    await dismissOutside(0);
+    await expect(screen.getByTestId('sports-hero-details')).toBeVisible();
+    await page.unroute(documentPath);
   });
 
   test('a game external link opens its authorized URL in a new tab', async ({ app, browser, screen }) => {

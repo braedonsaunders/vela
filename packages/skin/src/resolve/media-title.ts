@@ -14,9 +14,7 @@ function closes(node: Node): boolean {
   return node.type === 'box' && !!node.children?.some(closes);
 }
 
-/** The title page with its scroll region holding the media page, or undefined when the page has
- * no such region (the app then draws the media page on a page of its own). */
-export function mediaTitleTree(title: Node | undefined): Node | undefined {
+function replaceTitleContent(title: Node | undefined, content: Node, ownsScroll: boolean): Node | undefined {
   if (!title) return undefined;
   let found = false;
   const walk = (node: Node): Node => {
@@ -25,12 +23,42 @@ export function mediaTitleTree(title: Node | undefined): Node | undefined {
       found = true;
       // The page's loading and failure states are the media page's own (it says so and retries).
       const kept = node.children.filter(child => closes(child) && !child.when?.some(condition => condition.test === 'env.load'));
-      return { ...node, children: [{ type: 'widget', widget: 'mediaPage', style: { 'flex-shrink': '0' } }, ...kept] };
+      const style = ownsScroll
+        ? { ...node.style, position: 'relative', 'overflow-y': 'hidden', 'padding-bottom': '0px', gap: '0px' } as const
+        : node.style;
+      return { ...node, style, children: [content, ...kept] };
     }
     return { ...node, children: node.children.map(walk) };
   };
   const tree = walk(title);
   return found ? tree : undefined;
+}
+
+/** The title frame with its scroll region holding the media page. */
+export function mediaTitleTree(title: Node | undefined): Node | undefined {
+  return replaceTitleContent(title, { type: 'widget', widget: 'mediaPage', style: { 'flex-shrink': '0' } }, false);
+}
+
+/** A plugin page supplies its own scrolling root; the title frame only hosts it. */
+export function pluginPageTree(title: Node | undefined): Node | undefined {
+  const outlet: Node = {
+    type: 'slot', slot: 'children', style: { flex: '1', 'min-height': '0px' }, inner: { flex: '1', 'min-height': '0px' },
+  };
+  const slotted = replaceTitleContent(title, outlet, true);
+  if (slotted || title?.type !== 'box') return slotted;
+  // A skin can use a bare frame without a separate scrolling region.
+  const fillFrame = (root: Extract<Node, { type: 'box' }>, explicit: boolean): Node | undefined => {
+    if (!explicit || root.testId === 'detail-frame') {
+      return { ...root, children: [outlet, ...(root.children ?? []).filter(closes)] };
+    }
+    for (const child of root.children ?? []) {
+      if (child.type !== 'box') continue;
+      const frame = fillFrame(child, true);
+      if (frame) return { ...root, children: (root.children ?? []).map(node => node === child ? frame : node) };
+    }
+    return undefined;
+  };
+  return fillFrame(title, true) ?? fillFrame(title, false);
 }
 
 /** Reuse the resolved title frame and host a built-in page in its media slot. */
@@ -69,10 +97,11 @@ export function withInlineMediaTitleActions(node: RNode): RNode {
   const pinned = position === 'absolute';
   const slot: RNode = { kind: 'slot', slot: 'mediaTitleActions', base: { style: {} }, when: [], states: [], group: false, order: 0 };
   const close = pinned ? { ...node, base: { ...node.base, style } } : node;
+  // The title's structural close strip is click-through. Both controls own this compact row.
   return {
     kind: 'box', group: false, order: node.order, states: [], controlStates: false, when: node.when,
     base: { style: {
-      'flex-direction': 'row', 'align-items': 'center', gap: '8px',
+      'flex-direction': 'row', 'align-items': 'center', gap: '8px', 'pointer-events': 'auto',
       ...(pinned ? { position, ...(top ? { top } : {}), ...(left ? { left } : {}), ...(right ? { right } : {}),
         ...(bottom ? { bottom } : {}), ...(zIndex ? { 'z-index': zIndex } : {}) } : {}),
     } },

@@ -108,7 +108,7 @@ function Screens() {
         name="screen/[id]/[page]"
         options={{
           presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal',
-          contentStyle: { ...bars, backgroundColor: 'transparent' },
+          contentStyle: { backgroundColor: 'transparent' },
         }}
       />
       <Stack.Screen name="person" options={{ presentation: Platform.isTV ? 'containedTransparentModal' : 'transparentModal', contentStyle: { backgroundColor: 'transparent' } }} />

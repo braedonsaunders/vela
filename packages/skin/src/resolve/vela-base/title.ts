@@ -1104,7 +1104,7 @@ const closeStrip: BoxNode = {
     'flex-direction': 'row',
     'justify-content': 'flex-end',
     padding: '20px',
-    'pointer-events': 'box-none',
+    'pointer-events': 'none',
   },
   // On a phone the page is full-bleed under the shell's bar and tabs: the button sits below them.
   small: { 'padding-top': 'calc(56px + env(safe-area-inset-top))', 'padding-right': '16px' },
@@ -1115,6 +1115,7 @@ const closeStrip: BoxNode = {
       label: '{t:ui.close}',
       testId: 'detail-close',
       style: {
+        'pointer-events': 'auto',
         width: '44px',
         height: '44px',
         'box-sizing': 'border-box',

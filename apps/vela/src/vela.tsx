@@ -97,7 +97,7 @@ export interface Vela {
   /** The core store, for its actions (`vela.store.auth.signIn`, …). */
   store: Store;
   /** The host a route draws with once a document and the initial fonts are ready. */
-  host(route: RouteName, entry: string, library?: string): SkinHost | null;
+  host(route: RouteName, entry: string, library?: string, options?: { modal?: boolean }): SkinHost | null;
   doc: ResolvedDocument | null;
   docError: string | null;
   safeArea: typeof NO_INSETS;
@@ -653,9 +653,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   }, [store]);
   const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
     [readEnvironment]);
-  const host = useCallback((route: RouteName, entry: string, library?: string): SkinHost | null => {
+  const host = useCallback((route: RouteName, entry: string, library?: string, options?: { modal?: boolean }): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
-    const key = `${route}:${entry}:${library ?? ''}`;
+    const modalViewport = options?.modal ? contentViewport : undefined;
+    const key = `${route}:${entry}:${library ?? ''}${options?.modal ? ':modal' : ''}`;
     const previous = hosts.get(key);
     const routeViewport = route === 'auth' ? authViewport : route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const env = readEnvironment({
@@ -665,16 +666,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       route,
       entry,
       library,
-      width: routeViewport.width,
-      height: routeViewport.height,
+      width: modalViewport?.width ?? routeViewport.width,
+      height: modalViewport?.height ?? routeViewport.height,
       skinCount: documents.length,
       skinName: resolved.doc.name,
       app: ABOUT_APP,
       canVisualize: visualizes,
       confirmExit: rootBackLeavesApp ? confirmExit : undefined,
     });
+    const documentViewport = modalViewport ?? routeViewport;
     const playerPointer = hasPlayerPointer();
-    const inputs = [resolved.doc, env, routeViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
+    const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
     const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
@@ -682,7 +684,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       doc: resolved.doc,
       fontRevision: nativeFontRevision,
       env,
-      viewport: routeViewport,
+      viewport: documentViewport,
       playerPointer,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
