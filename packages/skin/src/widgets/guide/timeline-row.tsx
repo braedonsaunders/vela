@@ -52,8 +52,9 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const selectedChannel = Boolean(focused) || props.selectedChannel;
   const selectedMinute = focused?.minute ?? props.selectedMinute;
   const slots = useRef(new ProgrammeSlots()).current;
+  // The focused press target must survive a paint-window change.
   const near = useMemo(() => channel.listingsUnavailable ? []
-    : channel.programmes.filter(p => p.at + p.span > window.from && p.at < window.to), [channel, window.from, window.to]);
+    : channel.programmes.filter(p => p.id === props.selectedProgramme || p.at + p.span > window.from && p.at < window.to), [channel, props.selectedProgramme, window.from, window.to]);
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable

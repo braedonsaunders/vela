@@ -24,17 +24,19 @@ export interface GuideSelection {
 
 /** Move one programme or one known gap. Crossing the timeline asks for more coverage. */
 export function guideTimeStep(channel: GuideChannel, programme: GuideProgramme | null, minute: number, direction: -1 | 1, minutes: number) {
-  if (!programme && (channel.listingsUnavailable || !channel.listingsLoaded)) return null;
   const programmes = channel.programmes;
-  const next = programme ? programmes[programmes.indexOf(programme) + direction]
+  const selected = programme ? programmes.findIndex(p => p.id === programme.id) : -1;
+  const current = programmes[selected];
+  if (!current && (channel.listingsUnavailable || !channel.listingsLoaded)) return null;
+  const next = current ? programmes[selected + direction]
     : direction > 0 ? programmes.find(p => p.at >= minute) : programmes.findLast(p => p.at + p.span <= minute);
   if (next) return {
     minute: direction > 0 ? next.at : programmeMinute(next, next.at + next.span),
     programme: next,
   };
-  const boundary = programme ? direction > 0 ? programme.at + programme.span : programme.at - 0.01
+  const boundary = current ? direction > 0 ? current.at + current.span : current.at - 0.01
     : gapStep(minute, direction, minutes);
-  return { minute: boundary, programme: null, after: programme?.id, extend: boundary < 0 || boundary >= minutes };
+  return { minute: boundary, programme: null, after: current?.id, extend: boundary < 0 || boundary >= minutes };
 }
 
 /** Resolve against the current listings before publishing any part of the focus. */

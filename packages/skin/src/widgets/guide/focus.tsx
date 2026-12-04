@@ -77,11 +77,15 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
     };
     const navigation: Navigation = {
       register(id, entry) {
-        if (!entry) { entries.delete(id); return; }
+        if (!entry) {
+          entries.delete(id);
+          // A viewport commit may replace the host for the same programme.
+          // Keep its logical focus until a different target actually takes it.
+          if (!pending && gridOwned && (current === id || blurredFrom === id)) pending = id;
+          return;
+        }
         entries.set(id, entry);
-        if (pending === id) requestAnimationFrame(() => {
-          if (pending === id && entries.get(id) === entry) { pending = ''; move(entry); }
-        });
+        if (enabled.current && pending === id) { pending = ''; move(entry); }
       },
       focused(id) {
         if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') (globalThis as typeof globalThis & { __velaGuideFocus?: string }).__velaGuideFocus = id;
@@ -95,7 +99,7 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
         pending = '';
         // The TV anchor already owns native focus while logical programme focus moves.
         // Re-requesting UIKit focus on every remote repeat scans the whole mounted grid.
-        if (current === id) return;
+        if (current === id && entries.has(id)) return;
         pending = id;
         const entry = entries.get(id);
         if (entry) { pending = ''; move(entry); }

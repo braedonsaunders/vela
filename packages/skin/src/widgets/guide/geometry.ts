@@ -34,6 +34,24 @@ export function leftFor(minute: number, visibleMinutes: number, dayMinutes: numb
   return Math.max(0, Math.min(dayMinutes - visibleMinutes, minute - visibleMinutes / 3));
 }
 
+/** Quantize painting to half-hours without moving the scroll position. */
+export function guideColumn(offset: number, scale: number): number {
+  'worklet';
+  return Math.max(0, Math.floor(offset / scale / 30));
+}
+
+/** The mounted time window follows the landing or the current viewport across a timeline rebase. */
+export function guideColumnMinute(column: number, openingMinute: number, originShift: number): number {
+  const minute = column < 0 ? openingMinute : column * 30 + originShift;
+  return guideColumn(minute, 1) * 30;
+}
+
+/** Reveal a chip with the smallest scroll that fits it inside the strip. */
+export function dayChipOffset(start: number, size: number, offset: number, width: number, content: number): number {
+  const nearest = size >= width ? start : Math.min(start, Math.max(offset, start + size - width));
+  return Math.max(0, Math.min(content - width, nearest));
+}
+
 /** The programme under `minute` in a row, else the next one, else the last. */
 export function programmeAt(channel: GuideChannel, minute: number): GuideProgramme | undefined {
   const list = channel.programmes;

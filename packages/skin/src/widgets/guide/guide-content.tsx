@@ -120,6 +120,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const [mode, setMode] = useState<'now' | 'guide'>('now');
   const [zoom, setZoom] = useState<Zoom>(1);
   const [expanded, setExpanded] = useState(false);
+  const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && !view.tile.fullscreen;
@@ -180,10 +181,12 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
   const pickDay = (day: number) => {
     controller.chooseDay(day);
     grid.current?.jumpDay(day);
+    setDayReveal(value => value + 1);
   };
   const jumpNow = () => {
     controller.chooseDay(0);
     grid.current?.jumpNow();
+    setDayReveal(value => value + 1);
   };
   // Back to the first channel at now; Back, Menu or Escape also hands focus to the top bar.
   const liveLibraries = (env.libraries ?? []).filter(library => library.kind === 'live').map(library => library.id);
@@ -310,7 +313,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           </View>
           {showGrid ? (
             <View style={{ paddingBottom: 8 }}>
-              <DayChips look={look} model={model} onPick={pickDay} side={side} compact />
+              <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} compact />
             </View>
           ) : null}
         </View>
@@ -327,7 +330,7 @@ function GuidePage({ look, model, view, controller, focus, layout, active }: Pag
           }}
         >
           <View style={{ flexShrink: 1, minWidth: 0, marginLeft: -side }}>
-            <DayChips look={look} model={model} onPick={pickDay} side={side} fadeEdges={landscape} />
+            <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges={landscape} />
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} />

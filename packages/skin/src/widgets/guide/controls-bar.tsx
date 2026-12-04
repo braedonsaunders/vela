@@ -1,8 +1,8 @@
 // The guide's controls: chips, pills and the pieces of its toolbar (days, the time stepper,
 // "Now", zoom, full guide, favourites, the channel filter and the owner's named Guides).
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, ScrollView, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, ScrollView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -12,7 +12,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { msg, type GuideModel } from '@vela/core';
-import type { ChannelFilter } from './geometry';
+import { dayChipOffset, type ChannelFilter } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press, type Interaction } from './parts';
 import { holdBack } from '../../menu-key';
@@ -30,6 +30,7 @@ export function Chip({
   label,
   on,
   onPress,
+  onLayout,
   children,
   height = 44,
   nativeID,
@@ -39,6 +40,7 @@ export function Chip({
   label: string;
   on?: boolean;
   onPress(): void;
+  onLayout?(event: LayoutChangeEvent): void;
   children: React.ReactNode;
   height?: number;
   nativeID?: string;
@@ -53,6 +55,7 @@ export function Chip({
       label={label}
       selected={on}
       onPress={onPress}
+      onLayout={onLayout}
       hitSlop={compact ? COMPACT.slop : undefined}
       style={({ hovered, focused, pressed }: Interaction) => ({
         flexDirection: 'row',
@@ -124,6 +127,7 @@ export function DayChips({
   model,
   onPick,
   side,
+  reveal,
   compact = false,
   fadeEdges = false,
 }: {
@@ -131,35 +135,70 @@ export function DayChips({
   model: GuideModel;
   onPick(day: number): void;
   side: number;
+  reveal: number;
   compact?: boolean;
   fadeEdges?: boolean;
 }) {
+  const strip = useRef<ScrollView>(null);
   const metrics = useRef({ offset: 0, width: 0, content: 0 });
+  const layouts = useRef(new Map<number, { x: number; width: number }>());
+  const pendingReveal = useRef(true);
   const [edges, setEdges] = useState({ left: false, right: false });
-  const updateEdges = (change: Partial<typeof metrics.current>) => {
-    const { offset, width, content } = Object.assign(metrics.current, change);
+  const revealSelected = () => {
+    const chip = layouts.current.get(model.day);
+    const view = strip.current;
+    const metricsNow = metrics.current;
+    if (!pendingReveal.current || !chip || !view || !metricsNow.width || !metricsNow.content) return;
+    pendingReveal.current = false;
+    const x = dayChipOffset(chip.x, chip.width, metricsNow.offset, metricsNow.width, metricsNow.content);
+    if (Math.abs(x - metricsNow.offset) < 0.5) return;
+    metricsNow.offset = x;
+    view.scrollTo({ x, animated: false });
+  };
+  const updateMetrics = (change: Partial<typeof metrics.current>) => {
+    const prior = metrics.current;
+    if (change.width !== undefined && change.width !== prior.width ||
+        change.content !== undefined && change.content !== prior.content) pendingReveal.current = true;
+    Object.assign(prior, change);
+    if (change.offset === undefined) revealSelected();
+    if (!fadeEdges) return;
+    const { offset, width, content } = prior;
     const left = offset > 1;
     const right = content - width - offset > 1;
     setEdges(old => old.left === left && old.right === right ? old : { left, right });
   };
+  useLayoutEffect(() => {
+    pendingReveal.current = true;
+    revealSelected();
+  }, [model.day, reveal]);
   const chips = (
     <ScrollView
+      ref={strip}
       horizontal
       scrollsToTop={false}
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0, flexShrink: 1 }}
       // A compact chip's touch reaches past its edge: the strip holds that reach, so it is not clipped.
       contentContainerStyle={{ gap: 6, alignItems: 'center', paddingHorizontal: side, paddingVertical: compact ? COMPACT.slop.top : 0 }}
-      onLayout={fadeEdges ? e => updateEdges({ width: e.nativeEvent.layout.width }) : undefined}
-      onContentSizeChange={fadeEdges ? content => updateEdges({ content }) : undefined}
-      onScroll={fadeEdges ? e => updateEdges({ offset: e.nativeEvent.contentOffset.x }) : undefined}
-      scrollEventThrottle={fadeEdges ? 16 : undefined}
+      onLayout={e => updateMetrics({ width: e.nativeEvent.layout.width })}
+      onContentSizeChange={content => updateMetrics({ content })}
+      onScroll={e => updateMetrics({ offset: e.nativeEvent.contentOffset.x })}
+      scrollEventThrottle={16}
       accessibilityLabel={msg('live.day')}
     >
       {model.days.map(d => {
         const on = d.offset === model.day;
         return (
-          <Chip key={d.offset} look={look} label={`${d.label} ${d.date}`} on={on} onPress={() => onPick(d.offset)} compact={compact}>
+          <Chip key={d.offset} look={look} label={`${d.label} ${d.date}`} on={on} onPress={() => onPick(d.offset)} compact={compact}
+            onLayout={event => {
+              const { x, width } = event.nativeEvent.layout;
+              const previous = layouts.current.get(d.offset);
+              layouts.current.set(d.offset, { x, width });
+              if (on && (previous?.x !== x || previous.width !== width)) {
+                pendingReveal.current = true;
+                revealSelected();
+              }
+            }}>
             <Line look={look} size={13} weight={650} color={on ? look.inkInverse : look.ink}>
               {d.label}
             </Line>

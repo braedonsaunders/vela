@@ -1,5 +1,29 @@
 import { expect, test } from 'bun:test';
-import { railWidth, rowHeight, nowPillOffset, programmeFocusFrame, rulerLabelVisible } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, leftFor, railWidth, rowHeight, nowPillOffset, programmeFocusFrame, rulerLabelVisible } from '../src/widgets/guide/geometry';
+
+test('a day chip is brought fully into a narrow strip and stays put when already visible', () => {
+  expect(dayChipOffset(216, 70, 0, 104, 880)).toBe(182);
+  expect(dayChipOffset(216, 70, 260, 104, 880)).toBe(216);
+  expect(dayChipOffset(216, 70, 205, 104, 880)).toBe(205);
+  expect(dayChipOffset(216, 70, 0, 900, 880)).toBe(0);
+  expect(dayChipOffset(216, 70, 0, 45, 880)).toBe(216);
+});
+
+test('opening in the evening paints the landing viewport before the first scroll notification', () => {
+  const evening = 19 * 60 + 15;
+  const width = 230;
+  const opening = leftFor(evening, width, 1440);
+  expect(guideColumnMinute(-1, opening, 0)).toBe(1050);
+  expect(guideColumnMinute(guideColumn(opening * 6, 6), opening, 0)).toBe(1050);
+  expect(guideColumn(-8, 6)).toBe(0);
+});
+
+test('the first frame of a prepended day keeps the current programme inside the paint window', () => {
+  const before = guideColumnMinute(36, 1080, 0);
+  const after = guideColumnMinute(36, 2520, 1440);
+  expect(after - before).toBe(1440);
+  expect(guideColumnMinute(guideColumn((1080 + 1440) * 6, 6), 2520, 0)).toBe(after);
+});
 
 test('TV guide gives channels more room without changing desktop or phone geometry', () => {
   expect(rowHeight(false, true)).toBeGreaterThan(rowHeight(false));

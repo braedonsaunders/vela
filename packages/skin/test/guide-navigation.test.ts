@@ -104,6 +104,17 @@ test('programme focus IDs remain distinct across channels and delimiter characte
   expect(cellId('a|b', 'c')).not.toBe(cellId('b', 'c|a'));
 });
 
+test('Right advances from a focused programme whose listing was replaced while it held focus', async () => {
+  const { guideTimeStep } = await import('../src/widgets/guide/focus-selection');
+  const previous = { id: 'current', at: 30, span: 30 } as import('@vela/core').GuideProgramme;
+  const next = { id: 'next', at: 1500, span: 30 } as import('@vela/core').GuideProgramme;
+  const channel = {
+    listingsLoaded: true,
+    programmes: [{ ...previous, at: 1470 }, next],
+  } as import('@vela/core').GuideChannel;
+  expect(guideTimeStep(channel, previous, 1470, 1, 2880)).toEqual({ minute: next.at, programme: next });
+});
+
 test('retained adjacent windows cover a target but a missing interval needs data', () => {
   expect(coversRange([{ from: 180, to: 360 }, { from: 0, to: 180 }], 90, 300)).toBe(true);
   expect(coversRange([{ from: 0, to: 120 }, { from: 180, to: 360 }], 90, 300)).toBe(false);

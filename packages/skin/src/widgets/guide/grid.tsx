@@ -12,7 +12,7 @@ import { memo, startTransition, useCallback, useDeferredValue, useEffect, useImp
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
-import { cellId, leftFor, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type Zoom } from './geometry';
+import { cellId, guideColumn, guideColumnMinute, leftFor, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { prependOffset } from './timeline';
 import { Press } from './parts';
@@ -106,6 +106,9 @@ function SharedGuideGrid(props: GridProps) {
   const [body, setBody] = useState({ width: 0, height: 0 });
   const [canvasWidth, setCanvasWidth] = useState(0);
   const visibleMinutes = Math.max(30, (body.width - rail) / scale);
+  const openingMinute = leftFor(landing.minute, visibleMinutes, model.minutes);
+  const openingOffset = useRef<{ x: number; y: number } | undefined>(undefined);
+  if (body.width > 0 && !openingOffset.current) openingOffset.current = { x: openingMinute * scale, y: 0 };
 
   const scrollX = useSharedValue(0);
   const scrollY = useSharedValue(0);
@@ -117,9 +120,15 @@ function SharedGuideGrid(props: GridProps) {
   const [rowFocus] = useState(() => guideRowFocus({ ...selected, minute: -1 }, Math.max(0, focusRow - 1) * row));
   const tvOffset = useSyncExternalStore(rowFocus.watchOffset, rowFocus.offset, rowFocus.offset);
   const rowSlots = useRef(new ProgrammeSlots()).current;
-  const lastColumn = useSharedValue(-1);
   const lastRowBucket = useSharedValue(-1);
   const [column, setColumn] = useState(-1);
+  const paintScale = useRef(scale);
+  paintScale.current = scale;
+  const syncColumn = useCallback(() => {
+    // A queued notification can outlive an instant jump or a model rebase.
+    // Paint the current offset instead of applying the notification's old bucket.
+    setColumn(guideColumn(scrollX.value, paintScale.current));
+  }, [scrollX]);
   const [listRowBase, setRowBase] = useState(() => Math.max(0, focusRow - 1));
   const rowBase = Platform.isTV ? Math.floor(tvOffset / row / 4) * 4 : listRowBase;
   const previousRow = useRef(rowBase);
@@ -184,6 +193,7 @@ function SharedGuideGrid(props: GridProps) {
   const initialFocus = useRef(false);
   const previousStarts = useRef(model.dayStarts ?? {});
   const previousOrigin = useRef(model.startsAt);
+  const originShift = prependOffset(previousStarts.current, model.dayStarts ?? {}, previousOrigin.current, model.startsAt);
 
   const nativeReady = Platform.isTV && body.width > 0;
   useLayoutEffect(() => {
@@ -192,17 +202,22 @@ function SharedGuideGrid(props: GridProps) {
     });
   }, [nativeReady, rowFocus, selected.channel, selected.programme]);
   useAnimatedReaction(() => [nativeReady && canvasWidth > 0 ? targetX.value : -1, canvasWidth], (next, previous) => {
-    if (next[0]! >= 0 && (next[0] !== previous?.[0] || next[1] !== previous?.[1])) scrollNative(timeline, next[0]!, 0, false);
+    const x = next[0]!;
+    if (x >= 0 && (x !== previous?.[0] || next[1] !== previous?.[1])) {
+      scrollNative(timeline, x, 0, false);
+      scrollX.value = x;
+    }
   }, [nativeReady, canvasWidth]);
+  useAnimatedReaction(() => guideColumn(scrollX.value, scale), (next, previous) => {
+    if (previous !== null && next !== previous) runOnJS(syncColumn)();
+  }, [scale, syncColumn]);
   const onTimeline = useAnimatedScrollHandler(
     {
       onScroll: e => {
-        scrollX.value = e.contentOffset.x;
-        const next = Math.floor(e.contentOffset.x / scale / 30);
-        if (next !== lastColumn.value) { lastColumn.value = next; runOnJS(setColumn)(next); }
+        if (!nativeReady) scrollX.value = e.contentOffset.x;
       },
     },
-    [scale],
+    [nativeReady],
   );
   const onRows = useAnimatedScrollHandler(
     {
@@ -223,22 +238,22 @@ function SharedGuideGrid(props: GridProps) {
       else timeline.current?.scrollTo({ x, animated: animated && !still });
       if (!animated || still) {
         scrollX.value = x;
-        setColumn(Math.floor(x / scale / 30));
+        setColumn(guideColumn(x, scale));
       }
     },
     [width, body.width, rail, scale, still, scrollX],
   );
 
   // Open with the landing time a third of the way across, so the past reads to its left.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (landed.current || body.width === 0) return;
     landed.current = true;
     if (Platform.isTV && focusRow > 1) {
       position.current.y = (focusRow - 1) * row;
       rowFocus.setOffset(position.current.y);
     }
-    scrollTo(leftFor(landing.minute, visibleMinutes, model.minutes), false);
-  }, [body.width, landing.minute, visibleMinutes, model.minutes, scrollTo]);
+    scrollTo(openingMinute, false);
+  }, [body.width, openingMinute, scrollTo]);
 
   // Zooming keeps the time at the panel's left edge where it was.
   useLayoutEffect(() => {
@@ -249,9 +264,8 @@ function SharedGuideGrid(props: GridProps) {
   }, [scale, scrollTo, scrollX]);
 
   useLayoutEffect(() => {
-    const next = model.dayStarts ?? {};
-    const added = prependOffset(previousStarts.current, next, previousOrigin.current, model.startsAt);
-    previousStarts.current = next;
+    const added = originShift;
+    previousStarts.current = model.dayStarts ?? {};
     previousOrigin.current = model.startsAt;
     if (added) {
       if (focusMinute.current >= 0) focusMinute.current += added;
@@ -268,7 +282,7 @@ function SharedGuideGrid(props: GridProps) {
       if (focused.minute >= 0) rowFocus.set({ ...focused, minute: focused.minute + added });
       scrollTo(currentX() / scale + added, false);
     }
-  }, [model.dayStarts, model.startsAt, scale, scrollTo, scrollX]);
+  }, [model.dayStarts, model.startsAt, originShift, scale, scrollTo]);
 
   const enterGrid = (channelId?: string) => {
     clearDirection();
@@ -355,7 +369,7 @@ function SharedGuideGrid(props: GridProps) {
     },
   }), [model, rows, selected, visibleMinutes, scale, scrollTo, scrollX, props.active, body.width, canvasWidth]);
 
-  const leftMinute = Math.max(0, column) * 30;
+  const leftMinute = guideColumnMinute(column, openingMinute, originShift);
   const window = useMemo(() => ({ from: leftMinute - MARGIN, to: leftMinute + visibleMinutes + MARGIN, left: leftMinute }), [leftMinute, visibleMinutes]);
   /** Web keyboard: move focus through the grid, bringing the target into view first. */
   const onKey = (channel: GuideChannel, p: GuideProgramme | null, key: string, prevent: () => void, sequence?: number, presentWhileMoving = false) => {
@@ -365,8 +379,10 @@ function SharedGuideGrid(props: GridProps) {
       return;
     }
     const previous = nativeReady ? cursor.current : null;
+    const index = rows.findIndex(row => row.id === (previous?.channel ?? channel.id));
+    // A memoized focused cell can still hold the channel from before a listings update.
+    channel = rows[index] ?? channel;
     if (previous) {
-      channel = rows.find(row => row.id === previous.channel) ?? channel;
       p = guideFocusSelection(channel, previous.minute, previous.programme).programme;
       focusMinute.current = previous.minute;
     }
@@ -392,7 +408,6 @@ function SharedGuideGrid(props: GridProps) {
       if (pending.current.key === key) { prevent(); return; }
       pending.current = null;
     }
-    const index = rows.findIndex(row => row.id === channel.id);
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       prevent();
       const minute = focusMinute.current >= 0 ? focusMinute.current : landing.minute;
@@ -703,8 +718,8 @@ function SharedGuideGrid(props: GridProps) {
   const { start: firstRow, end: lastRow } = rowWindow(rowBase, rows.length, Math.ceil(body.height / row));
   const listHeight = Math.max(0, body.height - RULER);
   useEffect(() => {
-    if (!simplifyRows && !pending.current) props.onRange(window.from - 120, window.to + 120);
-  }, [simplifyRows, window.from, window.to, props.onRange]);
+    if (body.width > rail && !simplifyRows && !pending.current) props.onRange(window.from - 120, window.to + 120);
+  }, [body.width, rail, simplifyRows, window.from, window.to, props.onRange]);
   useEffect(() => {
     if (simplifyRows || pending.current) return;
     const range = prefetchRows(rowBase, rows.length, Math.ceil(body.height / row), rowDirection.current);
@@ -767,6 +782,7 @@ function SharedGuideGrid(props: GridProps) {
           <Animated.ScrollView
             ref={timeline}
             horizontal
+            contentOffset={openingOffset.current}
             scrollEnabled={!Platform.isTV}
             // iOS scrolls to the top on a status-bar tap only when one scroller on screen asks to:
             // the channel list, not the sideways timeline.
