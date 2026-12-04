@@ -2547,7 +2547,7 @@ export class Playback {
 
   private releaseDuration(plan: V.PlaybackPlan): number | undefined {
     const runtime = this.held.get(plan.sessionId)?.runtime;
-    return runtime?.sourceGeneration === plan.sourceGeneration ? runtime.seconds : undefined;
+    return runtime && runtime.sourceGeneration === plan.sourceGeneration ? runtime.seconds : undefined;
   }
 
   /** A held session's newer plan (its generations, or the server ending it) replaces the one held. */

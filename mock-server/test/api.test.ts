@@ -335,7 +335,10 @@ describe('mock server: catalogue and live', () => {
     const warm = await get<V.TitleVersions>('/titles/title-1-1/versions');
     expect(warm.versions[0]?.label).toBe('Auto');
     expect(warm.versions.some(version => version.availability === 'fetch')).toBe(true);
-    expect(warm.versions.some(version => version.availability === 'unavailable' && !!version.note)).toBe(true);
+    expect(warm.versions).toContainEqual(expect.objectContaining({
+      availability: 'unavailable', sourceAvailability: 'cached', deliveryEligibility: 'ineligible',
+      unavailableReason: 'no_compatible_path',
+    }));
     expect(warm.versions.find(version => version.remembered)?.label).toContain('Dolby Vision');
     const cold = await get<V.TitleVersions>('/titles/title-1-3/versions');
     expect(cold.versions.map(version => version.label)).toEqual(['Auto', '4K Remux', '1080p WEB-DL']);
