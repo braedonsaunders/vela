@@ -3,9 +3,9 @@
 // tracks its own hover, focus and pressed states, so the same look works by pointer, keyboard,
 // the tvOS focus engine and a D-pad.
 import { FocusPressable as Pressable } from '../../focus';
-import type { Focusable } from '../../escape';
+import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type ComponentRef } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type Ref, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
@@ -363,85 +363,54 @@ export function Field(props: FieldProps) {
   return usesOwnTvKeyboard() ? <KeyboardField {...props} /> : <SystemField {...props} />;
 }
 
-/** Android TV: the field is a button showing the text; selecting it opens Vela's keyboard
- * (tv-keyboard.tsx). `inputRef`'s focus() opens it too (a username's Next opens the password's). */
-function KeyboardField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef, doneLabel, preferred, bare }: FieldProps) {
-  const placeholder = hint ?? (bare ? label : undefined);
-  const look = useLook();
-  const { state, handlers } = useInteraction();
-  const layout = useAuthLayout();
+/** Keep a real editor in the form while offering a D-pad keyboard beside it. */
+function KeyboardField({ inputRef, onSubmit, ...props }: FieldProps) {
   const [typing, setTyping] = useState(false);
-  // The field takes focus back as its keyboard closes (Done or Back): Android otherwise restores
-  // whatever its window held before the sheet, or nothing.
-  const field = useRef<Focusable | null>(null);
-  // A step that appears with nothing focused (the address on launch, the sign-in after the address's
-  // Done closed its keyboard) puts focus on its field: Android TV gives a new page none.
-  const claim = useFocusClaim(preferred);
-  // Asked again once a keyboard that closed as the step appeared has handed focus back to the page.
+  const field = useRef<ComponentRef<typeof TextField>>(null);
+  const move = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const attach = useCallback((input: ComponentRef<typeof TextField> | null) => {
+    field.current = input;
+    if (typeof inputRef === 'function') inputRef(input);
+    else if (inputRef) inputRef.current = input;
+  }, [inputRef]);
+  const { preferred, label, kind = 'username', value, onChangeText, placeholder: hint, testID, doneLabel, bare } = props;
+  const placeholder = hint ?? (bare ? label : undefined);
   useEffect(() => {
-    if (!preferred || !isTvFocus()) return;
-    const timer = setTimeout(() => field.current?.requestTVFocus?.(), RETURN_FOCUS_MS + 50);
+    if (!preferred) return;
+    const timer = setTimeout(() => field.current?.focus(), RETURN_FOCUS_MS + 50);
     return () => clearTimeout(timer);
-  }, []);
-  useImperativeHandle(inputRef, () => ({ focus: () => setTyping(true) }) as unknown as ComponentRef<typeof TextField>, []);
-  const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
-    hover: { 'border-color': '$ui.glassEdgeStrong' },
-    focus: { 'border-color': '$ui.accent', 'box-shadow': '0px 0px 0px 4px $ui.focusHalo' },
-  });
-  const size = rows['font-size'] ?? '16px';
-  const shown = kind === 'password' ? '\u2022'.repeat([...value].length) : value;
-  return (
-    <View style={{ gap: layout?.tight ? 4 : 8 }}>
-      {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
-      <Pressable
-        ref={field as never}
-        focusable
-        hasTVPreferredFocus={claim}
-        accessibilityRole="button"
-        accessibilityLabel={label}
-        accessibilityValue={kind === 'password' ? undefined : { text: value }}
-        testID={testID}
-        onPress={() => setTyping(true)}
-        onFocus={handlers.onFocus}
-        onBlur={handlers.onBlur}
-        style={[look.box(rows), { justifyContent: 'center' }, state.focus && { transform: [{ scale: 1.025 }] }]}
-      >
-        <Text
-          numberOfLines={1}
-          // The end of a long address is what was just typed.
-          ellipsizeMode="head"
-          style={look.text({ 'font-size': size, color: value ? (rows.color ?? '$ui.ink') : '$ui.inkQuiet' })}
-        >
-          {shown || placeholder || ''}
-        </Text>
-      </Pressable>
-      {typing ? (
-        <TvKeyboard
-          kind={kind}
-          label={label}
-          value={value}
-          onChangeText={onChangeText}
-          placeholder={placeholder}
-          doneLabel={doneLabel ?? (kind === 'username' ? 'Next' : 'Done')}
-          onDone={() => {
-            setTyping(false);
-            onSubmit?.();
-          }}
-          onClose={() => setTyping(false)}
-          returnFocus={field}
-          testID={testID ? `${testID}-keyboard` : undefined}
-        />
-      ) : null}
-    </View>
-  );
+  }, [preferred]);
+  useEffect(() => () => clearTimeout(move.current), []);
+
+  return <>
+    <SystemField {...props} inputRef={attach} onSubmit={onSubmit} openKeyboard={() => setTyping(true)} />
+    {typing ? (
+      <TvKeyboard
+        kind={kind}
+        label={label}
+        value={value}
+        onChangeText={onChangeText}
+        placeholder={placeholder}
+        doneLabel={doneLabel ?? (kind === 'username' ? 'Next' : 'Done')}
+        onDone={() => {
+          setTyping(false);
+          // Let the dialog restore focus to the activity before Next moves to another editor.
+          if (onSubmit) move.current = setTimeout(onSubmit, RETURN_FOCUS_MS + 50);
+        }}
+        onClose={() => setTyping(false)}
+        returnFocus={field}
+        testID={testID ? `${testID}-keyboard` : undefined}
+      />
+    ) : null}
+  </>;
 }
 
-function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef, preferred, bare }: FieldProps) {
+function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', placeholder: hint, testID, inputRef,
+  preferred, bare, openKeyboard }: FieldProps & { openKeyboard?: () => void }) {
   const placeholder = hint ?? (bare ? label : undefined);
   const look = useLook();
   const { state, handlers } = useInteraction();
   const layout = useAuthLayout();
-  const claim = useFocusClaim(preferred);
   const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
     hover: { 'border-color': '$ui.glassEdgeStrong' },
     focus: { 'border-color': '$ui.accent', 'box-shadow': '0px 0px 0px 4px $ui.focusHalo' },
@@ -449,19 +418,21 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const box = look.box(rows);
   const ink = look.text({ 'font-size': rows['font-size'] ?? '16px', color: rows.color ?? '$ui.ink' });
   const traits = KINDS[kind];
+  const claim = useFocusClaim(preferred);
   return (
     <View style={{ gap: layout?.tight ? 4 : 8 }}>
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
-      <Animated.View style={[box, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
+      <Animated.View style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         <TextField
           ref={inputRef}
           hasTVPreferredFocus={claim}
+          focusable={openKeyboard ? true : undefined}
+          showSoftInputOnFocus={openKeyboard ? false : undefined}
           value={value}
           onChangeText={onChangeText}
           onSubmitEditing={onSubmit}
           selectionColor={look.ui.accent}
           secureTextEntry={kind === 'password'}
-          disableFullscreenUI
           autoComplete={traits.autoComplete}
           textContentType={traits.content}
           keyboardType={traits.keyboard}
@@ -471,13 +442,19 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
           spellCheck={false}
           placeholder={placeholder}
           placeholderTextColor={look.ui.inkQuiet}
-          maxFontSizeMultiplier={1.3}
           accessibilityLabel={label}
           testID={testID}
           onFocus={handlers.onFocus}
           onBlur={handlers.onBlur}
           style={[ink, { flex: 1, alignSelf: 'stretch', minWidth: 0, padding: 0 }, NO_RING as TextStyle]}
         />
+        {openKeyboard ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={msg('ui.velaSearchKeyboard')} accessibilityHint={label}
+            onPress={openKeyboard} testID={testID ? `${testID}-open-keyboard` : undefined}
+            style={{ paddingHorizontal: 10, paddingVertical: 8 }}>
+            <Text style={look.text({ 'font-size': '13px', color: '$ui.inkSecondary' })}>{msg('ui.velaSearchKeyboard')}</Text>
+          </Pressable>
+        ) : null}
       </Animated.View>
     </View>
   );

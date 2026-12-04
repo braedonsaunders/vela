@@ -9,7 +9,7 @@ import { Animated, Platform, Text, View } from 'react-native';
 import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, focusElement, useReturnFocus, type RouteName, type SkinHost } from '@vela/skin';
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
-import { guidedTvFocus } from '@vela/skin/src/tv-focus';
+import { guidedTvFocus, usesOwnTvKeyboard } from '@vela/skin/src/tv-focus';
 import { useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -89,8 +89,11 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     if (route !== 'home' || !isCurrent || !focusSearch || !setFlag) return;
     let frame = 0, attempts = 0;
     const focus = () => {
-      if (focusElement('vela-search')) setFlag('focus-search-on-home', false);
-      else if (++attempts < 120) frame = requestAnimationFrame(focus);
+      if (focusElement('vela-search')) {
+        // Keep Home folded between requesting native focus and receiving the input's focus event.
+        if (!usesOwnTvKeyboard()) setFlag('search-focused', true);
+        setFlag('focus-search-on-home', false);
+      } else if (++attempts < 120) frame = requestAnimationFrame(focus);
     };
     // Android can focus an input during a native slide without opening its keyboard.
     const timer = Platform.OS === 'android' && !Platform.isTV

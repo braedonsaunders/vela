@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import { useMemo } from 'react';
+import { KeyboardFrameProvider, KeyboardViewport } from '@vela/skin/src/keyboard-viewport';
 import { StatusBar } from 'expo-status-bar';
 import { Platform, processColor } from 'react-native';
 import { useSideInsets, useVela, VelaProvider } from '../src/vela';
@@ -16,17 +17,21 @@ appRenderTier();
 
 export default function Layout() {
   return (
-    <VelaProvider>
-      <SurfaceProvider>
-        <VisualizerProvider>
-          <SystemBar />
-          <AudioDock>
-            <Screens />
-          </AudioDock>
-          <SurfaceToasts />
-        </VisualizerProvider>
-      </SurfaceProvider>
-    </VelaProvider>
+    <KeyboardFrameProvider>
+      <KeyboardViewport style={{ backgroundColor: '#090b0e' }}>
+        <VelaProvider>
+          <SurfaceProvider>
+            <VisualizerProvider>
+              <SystemBar />
+              <AudioDock>
+                <Screens />
+              </AudioDock>
+              <SurfaceToasts />
+            </VisualizerProvider>
+          </SurfaceProvider>
+        </VelaProvider>
+      </KeyboardViewport>
+    </KeyboardFrameProvider>
   );
 }
 

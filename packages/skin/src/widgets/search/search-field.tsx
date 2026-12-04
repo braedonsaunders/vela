@@ -6,7 +6,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { TvKeyboard } from '../common/tv-keyboard';
@@ -91,11 +91,12 @@ export function SearchField({ ctx }: WidgetProps) {
   const routeFocus = useRouteFocusContext();
   const reveal = useContext(RevealContext);
   const frame = useRef<Focusable | null>(null);
+  const fieldBounds = useRef<ComponentRef<typeof View>>(null);
   const onTvFocus = () => {
     routeFocus?.focused();
     if (reveal && frame.current) reveal(frame.current);
   };
-  const focus = (on: boolean, editing = !offersVelaSearchKeyboard) => {
+  const focus = (on: boolean, editing = !offersVelaSearchKeyboard()) => {
     setFocused(on);
     // Directional focus may pass through the text field on its way to a shelf.
     if (!on || editing) host.setFlag('search-focused', on);
@@ -181,7 +182,7 @@ export function SearchField({ ctx }: WidgetProps) {
 
   return (
     <>
-    <View style={[styles.field, field, ring]}>
+    <View ref={fieldBounds} style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
       {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
@@ -189,10 +190,11 @@ export function SearchField({ ctx }: WidgetProps) {
         {system ? <Text numberOfLines={1} style={[quiet, lineBox]}>{placeholder}</Text> : <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
           <TextField
             ref={input}
+            focusBounds={fieldBounds}
             value={query.text}
             onChangeText={query.change}
             placeholder={placeholder}
-            placeholderTextColor="transparent"
+            placeholderTextColor={focused ? (lightGlass ? ui.inkSecondary : ui.inkQuiet) : 'transparent'}
             accessibilityLabel={msg('ui.searchYourLibrary')}
             autoCorrect={false}
             autoCapitalize="none"
@@ -206,7 +208,7 @@ export function SearchField({ ctx }: WidgetProps) {
             onBlur={() => focus(false)}
             style={[text, styles.input, lineBox]}
           />
-          {query.text === '' && (
+          {!focused && query.text === '' && (
             <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
               style={styles.placeholder}>
               <Text numberOfLines={1} style={[quiet, lineBox, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>

@@ -1,5 +1,6 @@
+import { TextField } from '@vela/skin/src/widgets/common/text-field';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Platform, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { router } from '../router';
 import { useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
@@ -24,7 +25,7 @@ export function PlaylistsScreen() {
   if (!available) return <View style={styles.page}><Text style={styles.title}>Playlists aren’t available on this server.</Text><Pressable onPress={() => router.back()} style={styles.button}><Text style={styles.buttonText}>Back</Text></Pressable></View>;
   const heading = <><Pressable accessibilityRole="button" accessibilityLabel="Back" onPress={() => router.back()} style={styles.round}><Text style={styles.roundText}>‹</Text></Pressable>
     <View style={{ flex: 1 }}><Text style={styles.eyebrow}>YOUR LIBRARY</Text><Text style={styles.title}>Playlists</Text></View></>;
-  const create = <><TextInput accessibilityLabel="New playlist name" value={name} onChangeText={setName} placeholder="New playlist" placeholderTextColor="#878d98" style={[styles.input, stacked && styles.field]}
+  const create = <><TextField accessibilityLabel="New playlist name" value={name} onChangeText={setName} placeholder="New playlist" placeholderTextColor="#878d98" style={[styles.input, stacked && styles.field]}
       onSubmitEditing={() => { const value = name; setName(''); void store.playlists.create(value); }} />
     <Pressable accessibilityRole="button" disabled={!name.trim()} onPress={() => { const value = name; setName(''); void store.playlists.create(value); }} style={[styles.button, !name.trim() && { opacity: .45 }]}><Text style={styles.buttonText}>New</Text></Pressable></>;
   return <View style={[styles.page, { paddingHorizontal: gutter }]}>

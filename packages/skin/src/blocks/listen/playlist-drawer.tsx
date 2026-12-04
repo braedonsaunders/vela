@@ -1,7 +1,8 @@
+import { TextField } from '../../widgets/common/text-field';
 // Create a playlist, or edit one's name and description: a drawer from the right on wide layouts,
 // a sheet from the bottom on phones, centred on a TV. Delete lives here too, behind a confirm.
 import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, View } from 'react-native';
 import { msg } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../../focus';
@@ -26,7 +27,7 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
   const [summary, setSummary] = useState('');
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const first = useRef<ComponentRef<typeof TextInput>>(null);
+  const first = useRef<ComponentRef<typeof TextField>>(null);
   useEffect(() => {
     if (!request) return;
     setName(request.mode === 'edit' ? request.name : '');
@@ -67,13 +68,13 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
             <Text accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '30px', color: '$ui.ink' })}>{editing ? msg('music.editDetails') : msg('music.newPlaylist')}</Text>
             <View style={{ gap: 8 }}>
               <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('music.playlistName')}</Text>
-              <TextInput ref={first} testID="playlist-drawer-name" value={name} onChangeText={setName} maxLength={200} placeholder={msg('music.playlistNamePlaceholder')} placeholderTextColor={m.ui.inkQuiet}
+              <TextField ref={first} testID="playlist-drawer-name" value={name} onChangeText={setName} maxLength={200} placeholder={msg('music.playlistNamePlaceholder')} placeholderTextColor={m.ui.inkQuiet}
                 onSubmitEditing={() => void save()} returnKeyType="done" accessibilityLabel={msg('music.playlistName')}
                 style={[field({}), { minHeight: 50, borderRadius: 12, paddingHorizontal: 14, backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: 1, borderColor: m.ui.glassEdge }, NO_RING]} />
             </View>
             <View style={{ gap: 8 }}>
               <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('music.playlistDescription')}</Text>
-              <TextInput testID="playlist-drawer-summary" value={summary} onChangeText={setSummary} maxLength={1000} multiline placeholder={msg('music.playlistDescriptionPlaceholder')} placeholderTextColor={m.ui.inkQuiet}
+              <TextField testID="playlist-drawer-summary" value={summary} onChangeText={setSummary} maxLength={1000} multiline placeholder={msg('music.playlistDescriptionPlaceholder')} placeholderTextColor={m.ui.inkQuiet}
                 accessibilityLabel={msg('music.playlistDescription')}
                 style={[field({ 'line-height': '1.4' }), { minHeight: 110, borderRadius: 12, padding: 14, textAlignVertical: 'top', backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: 1, borderColor: m.ui.glassEdge }, NO_RING]} />
             </View>

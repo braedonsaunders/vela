@@ -1,3 +1,4 @@
+import { TextField } from '../widgets/common/text-field';
 // Self-contained rich block for B7 Playlist import (`packages/skin/src/blocks/import.tsx`).
 import { importTruncatedNote } from './import-note';
 import { importFileModeLabel, importFileTextLabel, importFormatName, importRefusalMessage, importSampleLinks, importUrlPlaceholder, SAMPLE_LINKS } from './import-copy';
@@ -6,7 +7,7 @@ import { importFileModeLabel, importFileTextLabel, importFormatName, importRefus
 // with inline release picker for ambiguous songs, and playlist save action over `@vela/core`'s
 // `store.music` playlist import engine, independent of page code.
 import { useEffect, useState } from 'react';
-import { Platform, Text, TextInput, View, type ViewStyle } from 'react-native';
+import { Platform, Text, View, type ViewStyle } from 'react-native';
 import {
   clock,
   msg,
@@ -240,7 +241,7 @@ export function PlaylistImportBlock({
             <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>
               {msg('music.import.urlLabel')}
             </Text>
-            <TextInput
+            <TextField
               testID="music-import-url-input"
               value={url}
               onChangeText={setUrl}
@@ -266,7 +267,7 @@ export function PlaylistImportBlock({
                 <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>
                   {msg('music.import.fileNameLabel')}
                 </Text>
-                <TextInput
+                <TextField
                   testID="music-import-file-name"
                   value={fileName}
                   onChangeText={setFileName}
@@ -290,7 +291,7 @@ export function PlaylistImportBlock({
               <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>
                 {importFileTextLabel(sources)}
               </Text>
-              <TextInput
+              <TextField
                 testID="music-import-file-text"
                 value={fileText}
                 onChangeText={setFileText}
@@ -406,7 +407,7 @@ export function ImportResultView({
           <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>
             {msg('music.playlistName')}
           </Text>
-          <TextInput
+          <TextField
             testID="music-import-save-name"
             value={playlistName}
             onChangeText={onPlaylistName}

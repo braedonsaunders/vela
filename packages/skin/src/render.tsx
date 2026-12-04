@@ -1,3 +1,4 @@
+import { KeyboardScrollRegion } from './keyboard-viewport';
 import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
 import { rowCardAspect } from './resolve/row-presentation';
 import { paintBackground } from './background-paint';
@@ -210,6 +211,7 @@ const Measuring = createContext(false);
 interface Scroller {
   scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
   getNativeScrollRef?(): HostInstance | null;
+  getInnerViewRef?(): unknown;
 }
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
 /** The masked-view package's class types predate React 19's JSX types. */
@@ -1602,7 +1604,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
-    element = (
+    const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
@@ -1614,6 +1616,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         {content}
       </AScroll>
     );
+    element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;

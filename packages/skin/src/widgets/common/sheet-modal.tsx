@@ -2,6 +2,7 @@
 // sheet rises a little and settles, and both leave the same way, quicker, before the modal closes.
 // The shared motion of presence.tsx; under reduced motion it simply appears and goes.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { KeyboardViewport } from '../../keyboard-viewport';
 import { Modal, Pressable, StyleSheet } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { MOTION, presenceStyle, usePresence } from '../../presence';
@@ -87,7 +88,7 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
       {open && dismissOnBackdrop ? <Pressable testID="sheet-backdrop" accessible={false} focusable={false}
         onPress={onRequestClose} style={StyleSheet.absoluteFill} /> : null}
       <Animated.View pointerEvents={open ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, presenceStyle(visible, { opacity: open && initialFocus ? 1 : 0, y: 24, scale: 0.98 }, quiet)]}>
-        <SheetEntry.Provider value={{ pending: pendingEntry, landed: landEntry }}>{children}</SheetEntry.Provider>
+        <KeyboardViewport><SheetEntry.Provider value={{ pending: pendingEntry, landed: landEntry }}>{children}</SheetEntry.Provider></KeyboardViewport>
       </Animated.View>
     </Modal>
   );

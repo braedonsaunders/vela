@@ -1,3 +1,4 @@
+import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage } from '@vela/core';
 import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
@@ -338,7 +339,8 @@ interface AppHostProps {
 
 /** The active document and the hosts routes draw with. Inside LiveProvider, so env.live reads it. */
 function AppHost({ store, state, live, children }: AppHostProps) {
-  const { width: windowWidth, height, safeArea, headerTop } = useViewportFrame();
+  const { width: windowWidth, height: windowHeight, safeArea, headerTop } = useViewportFrame();
+  const height = Math.max(0, windowHeight - useKeyboardInset());
   // Screens are padded by the side insets (useSideInsets): a document lays out in the width between
   // them, and its env(safe-area-inset-left/right) is then zero. A phone's notch in landscape, or the
   // Dynamic Island on the right edge of an unfolded iPhone, never covers a control.
