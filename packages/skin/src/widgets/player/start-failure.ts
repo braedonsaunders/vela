@@ -20,6 +20,7 @@ export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorCla
   const capacity = refusal.errorClass === 'capacity';
   const reason = refusal.message.trim();
   if (refusal.code === 'title_unreleased') return { capacity: false, message: reason, unreleased: true };
+  if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true };
   if (refusal.code === 'plex_streaming_cap') return { capacity, message: reason, streamingCap: true };
   // A programme from the archive: the catch-up refusals have the viewer's own words (spec C6).
   if (target?.kind === 'programme') return { capacity, message: catchUpErrorMessage(refusal.code) || reason || msg('catchUp.unavailable') };

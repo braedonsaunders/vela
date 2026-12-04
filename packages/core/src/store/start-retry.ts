@@ -103,6 +103,17 @@ export function codeOnlyMessage(message: string, code: string): boolean {
   return !spelt(message) || (!!code && spelt(message) === spelt(code));
 }
 
+export function versionUnavailableReason(reason: string | undefined): string {
+  switch (reason) {
+    case 'video_transcoding_disabled':
+    case 'no_compatible_path':
+    case 'encoder_unavailable':
+    case 'encoder_tonemap_capacity':
+      return msg(`player.version.reason.${reason}`);
+    default: return '';
+  }
+}
+
 /** Whether a refused start means the server has no copy of this title it can play: none in the
  * library and none found (`not_available`), not a playable item, or no source it could reach
  * (Ether's 502 `source_unavailable`, its answer once preparing found nothing). Another item of a
@@ -115,7 +126,8 @@ export function startRefusal(error: unknown, fallback = '', airDate?: string): S
   if (error instanceof VelaError) {
     const { code, class: errorClass } = error.detail;
     const own = codeOnlyMessage(error.message, code) ? '' : error.message;
-    const message = code === 'title_unreleased' ? unreleasedMessage(airDate) : catchUpErrorMessage(code) || refusalWords(code) || own || fallback;
+    const versionReason = code === 'version_unavailable' ? versionUnavailableReason(error.detail.reason) : '';
+    const message = code === 'title_unreleased' ? unreleasedMessage(airDate) : versionReason || catchUpErrorMessage(code) || refusalWords(code) || own || fallback;
     return { message, code, errorClass };
   }
   return { message: error instanceof Error && error.message ? error.message : fallback, code: '', errorClass: '' };

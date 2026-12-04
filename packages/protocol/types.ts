@@ -396,6 +396,7 @@ export interface QualityTarget { width: number; height: number;
   /** Intended output, not proof of decoded source colour characteristics. */
   dynamicRange?: 'sdr' | 'hdr10' | 'hlg' | 'dv' }
 export interface Quality extends QualityTarget { id: ID; videoCodec: string; audioCodec?: string; url: string; audioGroupId?: ID }
+export type VersionAvailability = 'instant' | 'cached' | 'fetch' | 'unavailable';
 export interface VersionItem {
   id: ID; label: string; recommended: boolean; remembered?: true; pinned?: true;
   disc?: Omit<TitleDisc, 'versionId'>;
@@ -408,7 +409,11 @@ export interface VersionItem {
   /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.
    * Sent to signed-in viewers. Never a server path, URL or token. */
   releaseName?: string;
-  availability: 'instant' | 'cached' | 'fetch' | 'unavailable'; note?: string;
+  availability: VersionAvailability; note?: string;
+  /** Source state is distinct from the delivery decision for this viewer's client. */
+  sourceAvailability?: VersionAvailability;
+  deliveryEligibility?: 'eligible' | 'unknown' | 'ineligible';
+  unavailableReason?: string;
 }
 export interface RememberedVersionChoice { scope: 'title' | 'show'; active: boolean; label: string }
 /** Why Auto picked what it picked (Ether 0.3.25): `connection_estimate` (recent client throughput favoured a lower
@@ -554,6 +559,7 @@ export type SessionEvent = { cursor: Cursor; revision: number; sessionId: ID } &
   { type: 'error'; error: ProtocolError } | { type: 'ended'; reason: string });
 export interface ProtocolError { class: 'auth' | 'policy' | 'not-found' | 'source' | 'decoder' | 'playback' | 'capacity' | 'transient' | 'request' | 'conflict';
   code: string; message: string; retry: { allowed: boolean; afterSeconds?: number; maxAttempts?: number };
+  /** Delivery eligibility reason when the server refuses an explicit version. */ reason?: string;
   requestId?: ID; currentGenerations?: Generations;
   /** Archive and rewind bounds included with section C6 playback refusals. */
   archiveDays?: number; earliestAt?: Timestamp; windowStartSeconds?: number; liveEdgeSeconds?: number;

@@ -14,6 +14,7 @@ export type CommandInput = WithoutId<Command>;
 export interface StartFailure {
   streamingCap?: boolean;
   unreleased?: boolean;
+  versionUnavailable?: boolean;
   capacity: boolean;
   message: string;
 }
