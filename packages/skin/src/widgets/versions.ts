@@ -83,7 +83,7 @@ export function titleVersionArg(titleId: string, version: VersionItem | undefine
   if (action === 'openDiscMenu') return version.disc && version.disc.menus !== 'none' ? `${id}|${version.id}` : arg;
   if (action !== 'play' || explicit) return arg;
   // Auto is a server choice, so Play leaves the version unspecified for this row.
-  if (version.label === 'Auto' || version.label === 'Auto (best available)' || version.label.startsWith('Auto · ')) return arg;
+  if (isAutomaticVersion(version)) return arg;
   return `${id}||${audio ?? ''}|${start ?? ''}|${version.id}`;
 }
 
@@ -100,14 +100,22 @@ export function versionMenuChips(version: VersionItem): string[] {
 }
 
 export function versionAvailability(version: VersionItem): string {
-  if (version.availability === 'fetch') return 'May take a moment to prepare';
-  if (version.availability === 'unavailable') return version.note || 'Unavailable';
-  return version.availability === 'cached' ? 'Ready · cached' : 'Ready';
+  if (version.availability === 'unavailable') return version.note || msg('player.version.sourceUnavailable');
+  if (version.note) return version.note;
+  if (version.availability === 'fetch') return msg('player.version.sourcePreparing');
+  return msg(version.availability === 'cached' ? 'player.version.sourceCached' : 'player.version.sourceAvailable');
 }
 
-export function preparingRetry(code: string | undefined, retry: { afterSeconds?: number; maxAttempts?: number } | undefined, attempt: number): number | null {
-  if (code !== 'version_preparing' || attempt >= Math.min(3, retry?.maxAttempts ?? 3)) return null;
-  return Math.max(1, retry?.afterSeconds ?? 1);
+export const VERSION_SWITCH_LIMIT_MS = 8_000;
+
+export function preparingRetry(code: string | undefined, retry: { allowed?: boolean; afterSeconds?: number; maxAttempts?: number } | undefined, attempt: number, remainingMs: number): number | null {
+  if (code !== 'version_preparing' || retry?.allowed === false || attempt >= Math.min(2, retry?.maxAttempts ?? 2)) return null;
+  const seconds = Math.max(1, Math.ceil(retry?.afterSeconds ?? 1));
+  return (seconds + 1) * 1000 <= remainingMs ? seconds : null;
+}
+
+export function isAutomaticVersion(version: VersionItem): boolean {
+  return version.label === 'Auto' || version.label === 'Auto (best available)' || version.label.startsWith('Auto · ');
 }
 
 export function versionMenuGroups<T>(versions: VersionItem[] | undefined, converted: T[]) {
@@ -139,7 +147,7 @@ export function convertedFrom(versions: VersionItem[] | undefined, selectedVersi
  * under Auto is another row than the one chosen), then the row's availability. */
 export function versionRowStatus(version: VersionItem, playingVersionId: string | null | undefined): string {
   const availability = versionAvailability(version);
-  return version.id === playingVersionId ? `${msg('player.version.playing')} · ${availability}` : availability;
+  return version.id === playingVersionId ? msg('player.version.playing') : availability;
 }
 
 /** The release playing when no row of the menu is it (Auto resolving to a release it does not

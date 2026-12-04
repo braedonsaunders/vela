@@ -1508,6 +1508,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         const version = s.plan.versions.find(version => version.id === body.versionId);
         if (!version) fail('request', 'invalid_version', 'Unknown version');
         if (version.availability === 'unavailable') fail('source', 'version_unavailable', version.note || 'Version unavailable', {}, 409);
+        if (faults.versionSwitchStallMs > 0) {
+          await Bun.sleep(faults.versionSwitchStallMs);
+          fail('source', 'version_preparing', 'Version is preparing', { retry: { allowed: true, afterSeconds: 2, maxAttempts: 3 } }, 503);
+        }
         if (faults.failVersionSwitchOnce) {
           faults.failVersionSwitchOnce = false;
           s.plan.state = 'ended';

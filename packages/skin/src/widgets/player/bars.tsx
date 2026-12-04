@@ -331,6 +331,7 @@ function Controls(props: BottomProps) {
         return qualityMenuRows({
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
+          useAutomaticVersion: state.useAutomaticVersion,
           pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
         });
       case 'speed':

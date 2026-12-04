@@ -3,16 +3,19 @@
 // detail. The server's next read replaces these with its own.
 import type { Card, DetailModel, HeroAction, HomeModel, Row } from '../models';
 import { clock, duration as timeLeft, msg, percent } from '../i18n';
+import { withPlaybackDuration } from './models';
 
 /** Where the viewer left a title: a position, or finished. */
 export interface Watched {
   titleId: string;
   positionSeconds: number;
   finished: boolean;
+  durationSeconds?: number;
 }
 
 function card(value: Card, watched: Watched): Card {
   if (value.id !== watched.titleId) return value;
+  value = withPlaybackDuration(value, watched.durationSeconds);
   const position = watched.finished ? 0 : watched.positionSeconds;
   const duration = value.durationSeconds;
   return {

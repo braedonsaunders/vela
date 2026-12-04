@@ -51,7 +51,7 @@ function airDateLabel(value?: string): string {
 const year = (value: number) => number(value, { useGrouping: false });
 
 export function card(title: Title, receipt = '', images?: Images, artWidth = 2560, backdropWidth = artWidth): Card {
-  const duration = title.durationSeconds;
+  const duration = knownPlaybackDuration(title.watch?.durationSeconds) ?? title.durationSeconds;
   const position = title.watch?.positionSeconds ?? 0;
   const durationLabel = duration ? minute(Math.round(duration / 60)) : '';
   const seasonYear = title.kind === 'season' && /^\d{4}-/.test(title.airDate ?? '') ? Number(title.airDate!.slice(0, 4)) : 0;
@@ -157,6 +157,21 @@ export function displayRating(value: string | undefined, country?: string, regio
 export function factsLine([date, rating, length]: [string, string, string]): string {
   const whole = (part: string) => part.replace(/ /g, '\u00a0');
   return [date, whole(rating), whole(length)].filter(Boolean).join(' · ');
+}
+
+export function knownPlaybackDuration(seconds: number | undefined): number | undefined {
+  return seconds !== undefined && Number.isFinite(seconds) && seconds > 0 ? seconds : undefined;
+}
+
+/** Reproject the time and progress of a card when its release supplies a running time. */
+export function withPlaybackDuration(value: Card, seconds: number | undefined): Card {
+  const duration = knownPlaybackDuration(seconds);
+  if (duration === undefined || duration === value.durationSeconds) return value;
+  const durationLabel = minute(Math.round(duration / 60));
+  const date = value.kind === 'episode' && value.yearLabel !== value.airDate
+    ? airDateLabel(value.airDate) || value.yearLabel : value.yearLabel;
+  return { ...value, durationSeconds: duration, durationLabel, facts: factsLine([date, value.rating, durationLabel]),
+    progressLabel: percent(Math.min(1, Math.max(0, value.progressSeconds / duration))) };
 }
 
 /** One shared library date rule for every card surface. Invalid/missing full dates fall back to year. */

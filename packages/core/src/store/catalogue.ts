@@ -15,7 +15,7 @@ import { hasLibraryFacets, hasLibraryJumpIndex, supportsLibraryBrowse, hasLibrar
 import { personDates } from '../discovery/person-date';
 import { adoptRows } from '../discovery/progress';
 import { artworkURL, type Images } from '../discovery/artwork';
-import { detailModel, entry, feedRow, libraryLiveCard, withDateDisplay } from '../discovery/models';
+import { detailModel, entry, feedRow, knownPlaybackDuration, libraryLiveCard, withDateDisplay } from '../discovery/models';
 import { detailCard, detailWatched, recorded, type Watched } from '../discovery/progress';
 import type { Card, Choice, CollectionModel, CollectionRowsModel, DetailModel, LibraryJumpBucket, LibraryLiveModel, LibraryModel, Row } from '../models';
 import type { Connection } from '../adapter/connection';
@@ -93,6 +93,15 @@ interface HeldPart<T = unknown> {
 const collectionRowsKey = (id: string, row: string) => `rows\u0000${JSON.stringify(['collection', id, row])}`;
 
 export class Catalogue {
+  private playbackDurations = new Map<string, number>();
+  private playbackDurationsEpoch = -1;
+
+  private titleWithPlaybackDuration(title: V.Title): V.Title {
+    if (knownPlaybackDuration(title.watch?.durationSeconds) !== undefined || this.playbackDurationsEpoch !== this.session.epoch) return title;
+    const seconds = this.playbackDurations.get(title.id);
+    return seconds === undefined ? title : { ...title, durationSeconds: seconds };
+  }
+
   async titleVersions(id: string): Promise<V.TitleVersions | null> {
     const connection = await this.session.ready();
     const capabilities = await capabilitiesOf(connection.adapter);
@@ -333,6 +342,7 @@ export class Catalogue {
       this.libraryReads.clear();
       this.librarySnapshots.clear();
       this.collectionReads.clear();
+      this.playbackDurations.clear();
       this.parts.update('held', () => new Map());
       this.pending.clear();
       this.box.update('titleFeedback', () => ({ hidden: new Set(), revision: 0 }));
@@ -432,7 +442,9 @@ export class Catalogue {
     const images = await connection.images();
     const features = capabilities.features;
     const model = detailModel(
-      answer,
+      { ...answer, title: this.titleWithPlaybackDuration(answer.title),
+        episodes: answer.episodes?.map(title => this.titleWithPlaybackDuration(title)),
+        nextUp: answer.nextUp ? this.titleWithPlaybackDuration(answer.nextUp) : answer.nextUp },
       images,
       this.artWidth(),
       features.extraPlayback?.available === true,
@@ -452,6 +464,14 @@ export class Catalogue {
 
   /** Where the viewer left a title, applied at once to every title page drawn that shows it. */
   watched(watched: Watched): void {
+    const seconds = knownPlaybackDuration(watched.durationSeconds);
+    if (seconds !== undefined) {
+      if (this.playbackDurationsEpoch !== this.session.epoch) {
+        this.playbackDurations.clear();
+        this.playbackDurationsEpoch = this.session.epoch;
+      }
+      this.playbackDurations.set(watched.titleId, seconds);
+    }
     this.box.update('titles', titles => {
       let changed = false;
       const next: typeof titles = {};

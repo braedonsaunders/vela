@@ -218,11 +218,12 @@ interface QualityProps extends Props {
   pendingVersionId?: string;
   versionMessage: string;
   switchVersion(id: string): void;
+  useAutomaticVersion?(): void;
   info: boolean;
   onInfo(): void;
 }
 
-export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, info, onInfo, pendingQualityId, streaming, autoplay }: QualityProps): ReactNode[] {
+export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay }: QualityProps): ReactNode[] {
   const groups = versionMenuGroups(plan?.versions, view.qualities);
   const selectedVersionId = plan?.selectedVersionId;
   const hasVersions = groups.versions.length > 1;
@@ -279,6 +280,8 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   return [
     view.qualityExplanation ? <MenuHeading key="playing-quality-explanation" look={look} text={view.qualityExplanation} /> : null,
     autoReason ? <MenuHeading key="source-selection-reason" look={look} text={autoReason} /> : null,
+    useAutomaticVersion ? <ChoiceRow key="use-auto-version" look={look} name={msg('player.version.useAutomatic')}
+      selected={false} enabled={!blocked && !pendingVersionId} onChoose={useAutomaticVersion} testID="player-use-automatic-version" /> : null,
     hasVersions ? <MenuSection key="versions" look={look} title={msg('player.versions')}>
       {groups.versions.map(version => {
         const unavailable = version.availability === 'unavailable';

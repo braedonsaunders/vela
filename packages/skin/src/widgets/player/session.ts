@@ -16,7 +16,7 @@ import { nativeDeliveryObservation } from './session-delivery';
 import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
 import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
-import { preparingRetry } from '../versions';
+import { preparingRetry, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { failedVersionSwitch, versionSwitchOrigin } from './version-switch';
 
 export interface PlaybackSession {
@@ -96,6 +96,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const [pendingVersionId, setPendingVersionId] = useState<string>();
   const [versionMessage, setVersionMessage] = useState('');
   const [rollbackMessage, setRollbackMessage] = useState('');
+  const [offerAutomatic, setOfferAutomatic] = useState(false);
   useEffect(() => {
     if (!rollbackMessage) return;
     const timer = setTimeout(() => setRollbackMessage(''), 6000);
@@ -105,6 +106,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const offeredSourceFailure = useRef('');
   const versionAttempt = useRef(0);
   const versionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const versionDeadline = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const versionRequest = useRef<AbortController | undefined>(undefined);
   const position = useRef(0);
   const paused = useRef(false);
   /** Delivery evidence for an automatic step down (delivery.ts), when it was last weighed, and the session the
@@ -143,7 +146,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [external, playback.plan, playback.sessionId, ownedId, id]);
 
   const begin = useCallback(
-    (positionSeconds?: number, versionId?: string) => {
+    (positionSeconds?: number, versionId?: string | null) => {
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -160,7 +163,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // A start at the item's own position (a new request for it) is not where the last session presented.
       if (positionSeconds === undefined) presented.current = false;
       const from = (kind === 'title' || kind === 'programme') && positionSeconds !== undefined ? { positionSeconds } : {};
-      const version = kind === 'title' && versionId ? { versionId } : {};
+      const version = kind === 'title' && versionId === null
+        ? { versionId: undefined, mediaSourceId: undefined, audioTrackId: undefined }
+        : kind === 'title' && versionId ? { versionId } : {};
       void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
     },
     [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
@@ -330,32 +335,53 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setOfferVersions(value => value + 1);
   }, [sessionId, plan?.revision, plan?.sourceFailure]);
   useEffect(() => {
+    setOfferAutomatic(false);
+  }, [kind, id]);
+  useEffect(() => {
     versionAttempt.current++;
-    if (versionTimer.current) clearTimeout(versionTimer.current);
     setPendingVersionId(undefined); setVersionMessage('');
     pendingAudio.current = null;
     pendingSubtitle.current = null;
-    return () => { versionAttempt.current++; if (versionTimer.current) clearTimeout(versionTimer.current); };
+    return () => {
+      versionAttempt.current++;
+      clearTimeout(versionTimer.current);
+      clearTimeout(versionDeadline.current);
+      versionRequest.current?.abort();
+      versionRequest.current = undefined;
+    };
   }, [sessionId]);
   const switchVersion = useCallback((versionId: string) => {
-    if (!sessionId || pendingVersionId) return;
+    if (!sessionId || versionRequest.current) return;
     const starting = vela.getState().playback.plan;
     if (!starting || starting.sessionId !== sessionId) return;
     const origin = versionSwitchOrigin(starting, latest.current, viewerPaused.current);
     const token = ++versionAttempt.current;
+    const request = new AbortController();
+    versionRequest.current = request;
+    const deadline = Date.now() + VERSION_SWITCH_LIMIT_MS;
     const commandAtStart = nextId.current;
     automated.current = null;
     delivery.current = deliveryWatch();
     setRollbackMessage('');
+    setOfferAutomatic(false);
     setPendingVersionId(versionId); setVersionMessage(msg('player.version.preparing'));
-    const fail = (code?: string) => {
+    const finish = () => {
+      versionAttempt.current++;
+      clearTimeout(versionTimer.current);
+      clearTimeout(versionDeadline.current);
+      versionRequest.current = undefined;
+      setPendingVersionId(undefined);
+      setVersionMessage('');
+    };
+    const fail = (code?: string, offerAuto = false) => {
       const paused = nextId.current === commandAtStart ? origin.paused : viewerPaused.current;
       const rollback = failedVersionSwitch(origin, vela.getState().playback.plan, latest.current,
         paused, code === 'feature_unavailable');
-      setPendingVersionId(undefined);
-      setVersionMessage('');
+      finish();
       if (rollback.kind === 'superseded') return;
-      const notice = code === 'version_unavailable' ? msg('player.version.unavailable')
+      if (offerAuto && !external) setOfferAutomatic(true);
+      const notice = offerAuto && !external ? msg('player.version.tryAuto')
+        : code === 'version_unavailable' ? msg('player.version.unavailable')
         : code === 'feature_unavailable' ? msg('player.version.cannotSwitch') : msg('player.version.failed');
       setRollbackMessage(notice);
       if (rollback.kind === 'restart' && !external) {
@@ -363,29 +389,40 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         begin(rollback.position, rollback.versionId);
       }
     };
+    versionDeadline.current = setTimeout(() => {
+      request.abort();
+      fail(undefined, true);
+    }, VERSION_SWITCH_LIMIT_MS);
     const attempt = async (number: number) => {
       try {
-        const next = await vela.playback.switchVersion(sessionId, versionId, latest.current?.seekTarget ?? position.current);
+        const next = await vela.playback.switchVersion(sessionId, versionId, latest.current?.seekTarget ?? position.current, request.signal);
         if (versionAttempt.current !== token) return;
         if (next.sourceFailure === 'version_unavailable') {
-          fail(next.sourceFailure);
+          fail(next.sourceFailure, true);
           return;
         }
-        setPendingVersionId(undefined); setVersionMessage('');
+        finish();
       } catch (error) {
         if (versionAttempt.current !== token) return;
         const detail = error instanceof VelaError ? error.detail : undefined;
-        const seconds = preparingRetry(detail?.code, detail?.retry, number);
+        const seconds = preparingRetry(detail?.code, detail?.retry, number, deadline - Date.now());
         if (seconds !== null) {
           setVersionMessage(msg('player.version.retrying', { seconds }));
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }
-        fail(detail?.code);
+        fail(detail?.code, detail?.code === 'version_preparing' || detail?.code === 'version_unavailable');
       }
     };
     void attempt(1);
-  }, [vela, sessionId, pendingVersionId, begin, external]);
+  }, [vela, sessionId, begin, external]);
+  const useAutomaticVersion = useCallback(() => {
+    setOfferAutomatic(false);
+    setRollbackMessage('');
+    resumePaused.current = viewerPaused.current;
+    const current = vela.getState().playback.plan;
+    begin(current ? versionSwitchOrigin(current, latest.current, viewerPaused.current).position : position.current, null);
+  }, [begin, vela]);
   // The quality menu opening re-reads the session's version list (a plan answered before the
   // title's release search finished offers placeholders). The chrome shows the refreshed list;
   // the engine keeps the plan it has, so playback never reloads for it.
@@ -619,6 +656,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingQualityId,
       pendingVersionId,
       versionMessage: rollbackMessage || versionMessage,
+      useAutomaticVersion: offerAutomatic ? useAutomaticVersion : undefined,
       offerVersions,
       chromeQuiet,
       latestSnapshot,

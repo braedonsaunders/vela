@@ -819,8 +819,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.sessionCommand(sessionId, command);
   }
 
-  switchVersion(sessionId: string, command: Extract<V.SessionCommand, { kind: 'version' }>) {
-    return this.sessionCommand(sessionId, command);
+  switchVersion(sessionId: string, command: Extract<V.SessionCommand, { kind: 'version' }>, signal?: AbortSignal) {
+    return this.sessionCommand(sessionId, command, signal);
   }
 
   goLive(sessionId: string, command: Extract<V.SessionCommand, { kind: 'goLive' }>) {
@@ -977,8 +977,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return request ? [request] : [];
   }
 
-  private sessionCommand(sessionId: string, command: V.SessionCommand) {
-    return this.http.request<V.PlaybackPlan>('POST', `/sessions/${segment(sessionId)}/commands`, command);
+  private sessionCommand(sessionId: string, command: V.SessionCommand, signal?: AbortSignal) {
+    return this.http.request<V.PlaybackPlan>('POST', `/sessions/${segment(sessionId)}/commands`, command, { signal });
   }
 }
 
