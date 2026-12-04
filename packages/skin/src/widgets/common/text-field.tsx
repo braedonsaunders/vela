@@ -33,6 +33,7 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     onFocus={event => { props.onFocus?.(event); if (input.current) reveal?.(input.current, focusBounds?.current); }}
     onLayout={reveal ? event => { props.onLayout?.(event); if (input.current?.isFocused()) reveal(input.current, focusBounds?.current); } : props.onLayout}
     disableFullscreenUI={props.disableFullscreenUI ?? true}
+    submitBehavior={props.submitBehavior ?? (props.returnKeyType === 'next' ? 'submit' : undefined)}
     underlineColorAndroid={props.underlineColorAndroid ?? 'transparent'}
     style={[props.style, Platform.isTV && { backgroundColor: 'transparent', borderWidth: 0, borderRadius: 0 }]} ref={attach} />;
 }) as unknown as typeof TextInput & React.ForwardRefExoticComponent<FieldProps & React.RefAttributes<Input>>;

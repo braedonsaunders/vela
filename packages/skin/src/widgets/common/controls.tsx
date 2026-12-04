@@ -428,7 +428,6 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
           hasTVPreferredFocus={claim}
           focusable={openKeyboard ? true : undefined}
           showSoftInputOnFocus={openKeyboard ? false : undefined}
-          submitBehavior={openKeyboard && kind === 'username' ? 'submit' : undefined}
           value={value}
           onChangeText={onChangeText}
           onSubmitEditing={onSubmit}
