@@ -165,7 +165,7 @@ function useReturnFocusOnClose(target: { current: Focusable | null } | undefined
   }, []);
 }
 
-function focusOn(target: Focusable | null): void {
+export function focusOn(target: Focusable | null): void {
   if (!target) return;
   if (target.requestTVFocus) target.requestTVFocus();
   else target.focus?.();

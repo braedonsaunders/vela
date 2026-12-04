@@ -107,6 +107,14 @@ function Preview({ state }: { state: string }) {
 /** A deterministic address-to-methods transition for the native D-pad gate. */
 function FocusFlow({ host }: { host: SkinHost }) {
   const [selected, setSelected] = useState(false);
+  const [error, setError] = useState('');
+  const focusActions = useMemo<AuthActions>(() => ({
+    ...authActions,
+    signIn: async () => {
+      setError('Incorrect username or password.');
+      return false;
+    },
+  }), []);
   const server = { ...SERVERS[0]!, status: 'signed-out' as const, viewer: '' };
   const serverActions: ServerActions = {
     ...actions,
@@ -122,6 +130,6 @@ function FocusFlow({ host }: { host: SkinHost }) {
   };
   return <HostContext.Provider value={host}>
     <Connect servers={{ list: selected ? [server] : [], selectedId: selected ? server.id : '', plex: null, jellyfinQuick: null }}
-      actions={serverActions} auth={AUTH} authActions={authActions} />
+      actions={serverActions} auth={{ ...AUTH, error }} authActions={focusActions} />
   </HostContext.Provider>;
 }

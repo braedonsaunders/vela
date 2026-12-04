@@ -1,15 +1,16 @@
 // The same password form for Ether, Jellyfin and Emby. Codes live in the flow's code step.
-import { useRef, useState, type ReactNode, type ComponentRef } from 'react';
-import { View, type TextInput } from 'react-native';
+import { useRef, useState, type ReactNode } from 'react';
+import { View } from 'react-native';
 import { msg } from '@vela/core';
-import { Alert, Field, Pill, Words } from '../../common/controls';
+import { usesOwnTvKeyboard } from '../../../tv-focus';
+import { Alert, Field, Pill, Words, type FieldHandle } from '../../common/controls';
 import { useLook } from '../../common/look';
 import { credentialsReady } from './model';
 import { useAuthLayout } from '../layout-context';
 
 export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQuick = true, compact = false, secondary, allowsEmptyPassword = false, error = '' }: {
   secondary?: ReactNode;
-  /** Why the last sign-in failed, shown under the button that tried. */
+  /** Why the last sign-in failed. */
   error?: string;
   busy: boolean;
   canPassword?: boolean;
@@ -20,7 +21,7 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
   onQuick(): void;
 }) {
   const layout = useAuthLayout();
-  const passwordInput = useRef<ComponentRef<typeof TextInput>>(null);
+  const passwordInput = useRef<FieldHandle>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const ready = canPassword && !busy && credentialsReady(username, password, allowsEmptyPassword);
@@ -31,7 +32,7 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
     try {
       if (!await onSignIn(username.trim(), password)) {
         setPassword('');
-        passwordInput.current?.focus();
+        passwordInput.current?.restoreFocus();
       }
     } finally {
       submitting.current = false;
@@ -40,6 +41,8 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
   const inline = layout?.inlineCredentials;
   const field = inline ? { flex: 1, minWidth: 0 } : undefined;
   const formGap = layout?.minimal ? 6 : 8;
+  const tvKeyboard = usesOwnTvKeyboard();
+  const feedback = error ? <Alert>{error}</Alert> : null;
   return (
     <View style={{ gap: layout?.tight ? 8 : 14 }}>
       {canPassword ? <View style={{ gap: formGap }}>
@@ -53,9 +56,10 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
               inputRef={passwordInput} kind="password" testID="connect-password" doneLabel={msg('ui.signIn')} bare />
           </View>
         </View>
+        {tvKeyboard ? feedback : null}
         <Pill primary height={layout?.controlHeight ?? 56} label={msg('ui.signIn')} onPress={submit}
           disabled={!ready} busy={busy} testID="connect-sign-in" />
-        {error ? <Alert>{error}</Alert> : null}
+        {!tvKeyboard ? feedback : null}
       </View> : null}
       {canPassword && (secondary || canQuick) && !compact ? <Or /> : null}
       {/* Typing in the smallest space (a landscape phone's keyboard up): the fields and Sign in only. */}

@@ -10,7 +10,7 @@ import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
 import { TextField } from './text-field';
-import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { focusOn, RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import { isTvFocus, usesOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -330,12 +330,19 @@ export function Pill({
   );
 }
 
+export interface FieldHandle {
+  /** Move to the field and start editing. */
+  focus(): void;
+  /** Return to the field after a failed submission, without opening a modal keyboard. */
+  restoreFocus(): void;
+}
+
 interface FieldProps {
   label: string;
   value: string;
   onChangeText(value: string): void;
   onSubmit?(): void;
-  inputRef?: Ref<ComponentRef<typeof TextField>>;
+  inputRef?: Ref<FieldHandle>;
   secure?: boolean;
   kind?: 'url' | 'username' | 'password';
   placeholder?: string;
@@ -379,7 +386,10 @@ function KeyboardField({ label, value, onChangeText, onSubmit, kind = 'username'
     const timer = setTimeout(() => field.current?.requestTVFocus?.(), RETURN_FOCUS_MS + 50);
     return () => clearTimeout(timer);
   }, []);
-  useImperativeHandle(inputRef, () => ({ focus: () => setTyping(true) }) as unknown as ComponentRef<typeof TextField>, []);
+  useImperativeHandle(inputRef, () => ({
+    focus: () => setTyping(true),
+    restoreFocus: () => focusOn(field.current),
+  }), []);
   const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
     hover: { 'border-color': '$ui.glassEdgeStrong' },
     focus: { 'border-color': '$ui.accent', 'box-shadow': '0px 0px 0px 4px $ui.focusHalo' },
@@ -437,7 +447,19 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const look = useLook();
   const { state, handlers } = useInteraction();
   const layout = useAuthLayout();
-  const claim = useFocusClaim(preferred);
+  const [restore, setRestore] = useState(false);
+  const claim = useFocusClaim(preferred || restore);
+  const input = useRef<ComponentRef<typeof TextField>>(null);
+  useEffect(() => {
+    if (restore) setRestore(false);
+  }, [restore]);
+  useImperativeHandle(inputRef, () => ({
+    focus: () => input.current?.focus(),
+    restoreFocus: () => {
+      if (isTvFocus()) setRestore(true);
+      else input.current?.focus();
+    },
+  }), []);
   const rows = overlaid({ ...fieldRows, ...(layout?.tight ? { height: '44px' } : {}) } as Css, state, {
     hover: { 'border-color': '$ui.glassEdgeStrong' },
     focus: { 'border-color': '$ui.accent', 'box-shadow': '0px 0px 0px 4px $ui.focusHalo' },
@@ -450,7 +472,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
       <Animated.View style={[box, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         <TextField
-          ref={inputRef}
+          ref={input}
           hasTVPreferredFocus={claim}
           value={value}
           onChangeText={onChangeText}
