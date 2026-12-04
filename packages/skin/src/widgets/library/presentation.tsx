@@ -6,7 +6,7 @@
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
 import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
@@ -147,7 +147,7 @@ function useFacetLabels() {
 }
 
 /** The library's own search, sent once typing pauses. */
-function LibrarySearch({ grow = false }: { grow?: boolean }) {
+function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; expanded?: boolean }) {
   const host = useHost();
   const look = useLook();
   const model = host.env.library?.model;
@@ -158,8 +158,10 @@ function LibrarySearch({ grow = false }: { grow?: boolean }) {
     return () => clearTimeout(timer);
   }, [search, model?.query, host.dispatch]);
   if (!model?.canSearch) return null;
-  return <TextField accessibilityLabel={msg('library.search')} placeholder={msg('library.search')} placeholderTextColor={look.ui.inkSecondary} value={search} onChangeText={setSearch}
-    style={[look.text(controlText), look.box({ ...control, width: grow ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }), grow ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : { flexShrink: 1, minWidth: 140 }, Platform.OS === 'web' && { fontSize: 16 }]} />;
+  return <TextField accessibilityLabel={msg('library.search')} placeholder={msg('library.search')} placeholderTextColor={look.ui.inkSecondary} value={search} onChangeText={setSearch} autoFocus={expanded}
+    style={[look.text(controlText), look.box({ ...control, width: grow || expanded ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }),
+      expanded ? { height: 'auto', minHeight: 44, paddingVertical: 8 } : grow ? { flexGrow: 1, flexShrink: 1, minWidth: 84 } : { flexShrink: 1, minWidth: 140 },
+      Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
 
 type Open = { panel: 'filters' | 'sort' | 'jump'; anchor?: Anchor } | undefined;
@@ -179,6 +181,9 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const page = host.env.library;
   const model = page?.model;
   const [open, setOpen] = useState<Open>();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const { fontScale } = useWindowDimensions();
+  const iconSearch = compact && (host.viewport.width < 360 || fontScale >= 1.5);
   const filtersButton = useRef<ComponentRef<typeof Button>>(null);
   const sortButton = useRef<ComponentRef<typeof Button>>(null);
   const jumpButton = useRef<ComponentRef<typeof Button>>(null);
@@ -196,8 +201,11 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const filtersLabel = active ? msg('library.filtersActive', { count: active }) : msg('library.filters');
   const jumpBuckets = page?.jumpBuckets;
   const activeJump = activeJumpBucket(jumpBuckets, page?.jumpStart);
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0, flexShrink: grow ? 1 : 0, flexGrow: grow ? 1 : 0 }}>
-    <LibrarySearch grow={grow} />
+  return <View style={{ gap: 8, minWidth: 0, flexShrink: grow ? 1 : 0, flexGrow: grow ? 1 : 0 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}>
+    {iconSearch && model.canSearch
+      ? <Button testID="library-search-toggle" icon="search" iconOnly label={msg('library.search')} expanded={searchOpen} onPress={() => setSearchOpen(value => !value)} />
+      : <LibrarySearch grow={grow} />}
     {hasFilterControls(model, locked) && <Button ref={filtersButton} testID="library-filters" icon="filter" iconOnly={compact} label={msg('library.filters')} accessibilityLabel={filtersLabel}
       badge={active || undefined} selected={active > 0} expanded={open?.panel === 'filters'} onPress={() => anchorOf(filtersButton.current as never, anchor => setOpen({ panel: 'filters', anchor }))} />}
     {model.sorts.length > 1 && <Button ref={sortButton} testID="library-sort" icon="sort" iconOnly={compact} label={sortLabel} accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
@@ -206,7 +214,9 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
       accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
       selected={!!activeJump} expanded={open?.panel === 'jump'}
       onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />}
-    {!!total && <Text accessibilityLiveRegion="polite" numberOfLines={1} style={[look.text({ color: '$ui.inkSecondary', 'font-size': compact ? '13px' : '$ui.controlFontSize', 'font-weight': '500' }), { flexShrink: 0, marginLeft: 4 }]}>{total}</Text>}
+    {!!total && <Text accessibilityLiveRegion="polite" numberOfLines={1} ellipsizeMode="tail" style={[look.text({ color: '$ui.inkSecondary', 'font-size': compact ? '13px' : '$ui.controlFontSize', 'font-weight': '500' }), { flexShrink: 1, minWidth: 0, marginLeft: 4 }]}>{total}</Text>}
+    </View>
+    {iconSearch && searchOpen && <LibrarySearch expanded />}
     {open?.panel === 'filters' && <FiltersPanel ctx={ctx} anchor={open.anchor} labels={labels} onLabels={onLabels} onClose={() => setOpen(undefined)} />}
     {open?.panel === 'sort' && <SortPanel anchor={open.anchor} onClose={() => setOpen(undefined)} />}
     {open?.panel === 'jump' && <JumpPanel anchor={open.anchor} onClose={() => setOpen(undefined)} onJump={jumpFocus.focusAfterJump} />}

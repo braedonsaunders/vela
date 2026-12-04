@@ -43,6 +43,23 @@ test('the built-in documents are found', () => {
   expect(new Set(ids).size).toBe(ids.length);
 });
 
+test('title routes get one loading branch and keep an authored replacement', () => {
+  const load = { test: 'env.load', is: 'eq', value: 'loading' } as const;
+  const legacy = (children: Node[]): SkinDocument => ({ ...cinematicDoc, routes: { ...cinematicDoc.routes, title: { type: 'box', children } } });
+  const find = (node: RNode, ready: boolean): RNode[] => {
+    const ctx = { index: 0 };
+    const env = { route: 'title', load: ready ? 'ready' : 'loading' } as Env;
+    if (!holds(node.when, ctx, env)) return [];
+    if (node.testId === 'title-loading-skeleton' || node.testId === 'custom-title-loading') return [node];
+    return node.kind === 'box' ? node.children.flatMap(child => find(child, ready)) : [];
+  };
+  const fallback = resolveDocument(legacy([]), 1280).routes.title!;
+  const custom = resolveDocument(legacy([{ type: 'box', when: [load], testId: 'custom-title-loading' }]), 1280).routes.title!;
+  expect(find(fallback, false).map(node => node.testId)).toEqual(['title-loading-skeleton']);
+  expect(find(custom, false).map(node => node.testId)).toEqual(['custom-title-loading']);
+  expect(find(fallback, true)).toEqual([]);
+});
+
 test('every built-in person route reuses its title close and library card', () => {
   const walk = (node: RNode, predicate: (node: RNode) => boolean): boolean => predicate(node)
     || node.kind === 'box' && node.children.some(child => walk(child, predicate))
@@ -376,11 +393,10 @@ test('legacy summary bindings expand too, and shared parts retain caller typogra
   }
 });
 
-test('every skin has one full-row play target per episode and no separate up-next panel', () => {
+test('every skin opens episode details from the row artwork or title, with a separate Play target', () => {
   for (const [, doc] of documents) {
     const title = resolveDocument(doc, 1920, 'en').routes.title;
     let episodes = 0;
-    const presses = (n: RNode): number => (n.kind === 'box' ? (n.press ? 1 : 0) + n.children.reduce((sum, c) => sum + presses(c), 0) : n.kind === 'repeat' ? presses(n.item) : 0);
     const walk = (n: RNode) => {
       if (n.kind === 'repeat') {
         expect(n.over).not.toBe('detail.upNext');
@@ -388,9 +404,13 @@ test('every skin has one full-row play target per episode and no separate up-nex
           episodes++;
           expect(n.item.kind).toBe('box');
           if (n.item.kind === 'box') {
-            expect(n.item.press?.action).toBe('play');
+            expect(n.item.press).toBeUndefined();
             expect(n.item.motion).toBeUndefined();
-            expect(presses(n.item), doc.id).toBe(1);
+            const controls = n.item.children.filter(child => child.kind === 'box' && child.press);
+            expect(controls.filter(child => child.kind === 'box' && child.press?.action === 'select').length, doc.id).toBeGreaterThan(0);
+            const plays = controls.filter(child => child.kind === 'box' && child.press?.action === 'play');
+            expect(plays.length, doc.id).toBe(1);
+            expect(plays[0]?.base.style.width).toBe('44px');
             expect(n.item.base.style.width).toBe('100%');
             expect(n.item.base.style['padding-left']).toBe('16px');
             expect(n.item.base.style['padding-right']).toBe('16px');
@@ -679,7 +699,7 @@ test('built-in title action rows expose one capability-gated Disc menu beside Pl
   }
 });
 
-test('Vela base lays out Play, Disc menu, Versions and trailer before the round actions', () => {
+test('Vela base adds Versions after the trailer and all stable actions', () => {
   const find = (node: RNode): RNode[] | undefined => {
     if (node.kind !== 'box' && node.kind !== 'sections') return;
     if (node.children.some(child => child.kind === 'box' && child.testId === 'detail-trailer')) return node.children;
@@ -687,9 +707,10 @@ test('Vela base lays out Play, Disc menu, Versions and trailer before the round 
   };
   for (const width of WIDTHS) {
     const row = find(resolveDocument(cinematicDoc, width).routes.title!)!;
-    expect(row.slice(0, 6).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
-      'detail-play', 'detail-client-restart', 'detail-disc-menu', 'detail-versions', 'detail-trailer', 'titleActions',
+    expect(row.slice(0, 5).map(node => node.kind === 'box' ? node.testId : node.kind === 'widget' ? node.widget : '')).toEqual([
+      'detail-play', 'detail-client-restart', 'detail-disc-menu', 'detail-trailer', 'titleActions',
     ]);
+    expect(row.at(-1)?.testId).toBe('detail-versions');
   }
 });
 
@@ -725,7 +746,7 @@ test('built-in title actions offer at most one trailer, even with several ready 
   }
 });
 
-test('older title documents get Versions after their Disc menu or alongside their Play', () => {
+test('Versions is placed after stable title actions so arriving versions cannot move the trailer', () => {
   const play: Node = { type: 'box', press: { action: 'play', arg: '{detail.id}' } };
   const disc: Node = { type: 'box', press: { action: 'openDiscMenu', arg: '{detail.id}' } };
   const versions: Node = { type: 'box', press: { action: 'openVersions' } };
@@ -733,9 +754,9 @@ test('older title documents get Versions after their Disc menu or alongside thei
   const actions = (children: Node[]) => {
     const doc: SkinDocument = { ...cinematicDoc, id: 'older-skin', routes: { title: { type: 'box', children } } };
     const tree = resolveDocument(doc, 390).routes.title!;
-    return tree.kind === 'box' ? tree.children.map(child => child.kind === 'box' ? child.press?.action : '') : [];
+    return tree.kind === 'box' ? tree.children.flatMap(child => child.kind === 'box' && child.press ? [child.press.action] : []) : [];
   };
-  expect(actions([play, anchor])).toEqual(['play', 'openDiscMenu', 'openVersions', 'playExtra']);
+  expect(actions([play, anchor])).toEqual(['play', 'openDiscMenu', 'playExtra', 'openVersions']);
   expect(actions([play, anchor, disc])).toEqual(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
-  expect(actions([versions, play, disc])).toEqual(['openVersions', 'play', 'openDiscMenu']);
+  expect(actions([versions, play, disc])).toEqual(['play', 'openDiscMenu', 'openVersions']);
 });

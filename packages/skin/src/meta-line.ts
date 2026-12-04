@@ -18,3 +18,9 @@ export function cardFacts(parts: readonly (string | null | undefined)[], rating 
     return /^\p{Nd}+ (?:min|h(?: \p{Nd}+ min)?)$/u.test(plain) ? glue(fact) : fact;
   }).join('\u00a0· ');
 }
+
+/** Let a facts line wrap after each separator. Keep multi-word and hyphenated genres intact. */
+export function mediaFactsLine(facts: readonly string[], genres: readonly string[], rating: string): string {
+  const wholeGenres = genres.filter(Boolean).slice(0, 3).map(genre => genre.replace(/ /g, '\u00a0').replace(/-/g, '-\u2060'));
+  return [cardFacts(facts, rating), ...wholeGenres].filter(Boolean).join('\u00a0· ');
+}

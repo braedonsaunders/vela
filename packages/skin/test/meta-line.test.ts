@@ -59,3 +59,11 @@ test('card facts keep only running times and the certificate whole', async () =>
   expect(cardFacts(['2025-01-02 · PG-13 · 90 min'], 'PG-13')).toBe('2025-01-02 · PG-⁠13 · 90 min');
   expect(cardFacts(['2025-01-02 · 90 min'])).toBe('2025-01-02 · 90 min');
 });
+test('hero metadata can break after each separator and keeps genre names together', async () => {
+  const { mediaFactsLine } = await import('../src/meta-line');
+  const { VOCABULARY } = await import('../src/vocabulary');
+  const hero = { facts: '2026 · PG-13 · 102 min', rating: 'PG-13', genres: ['Adventure', 'Science Fiction', 'Thriller', 'Drama'] };
+  const line = VOCABULARY['hero.factsLine']!({ index: 0, hero } as never, {} as never);
+  expect(line.split(' ')).toEqual(['2026\u00a0·', 'PG-\u206013\u00a0·', '102\u00a0min\u00a0·', 'Adventure\u00a0·', 'Science\u00a0Fiction\u00a0·', 'Thriller']);
+  expect(mediaFactsLine([''], ['', 'Adventure'], '')).toBe('Adventure');
+});

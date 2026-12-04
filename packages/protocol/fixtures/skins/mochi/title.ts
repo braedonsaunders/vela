@@ -15,11 +15,9 @@ import {
   fredoka,
   icon,
   inset0,
-  is,
   Label,
   lift,
   liftStill,
-  loader,
   mod,
   not,
   Pixel,
@@ -193,15 +191,9 @@ export const posterSticker = (
 export const titleActions: Node = {
   type: 'box',
   motion: 'hop260',
-  style: { ...col, gap: '20px', ...side, 'padding-top': '24px', 'max-width': '56rem' },
+  style: { ...col, gap: '20px', ...side, 'padding-top': 'clamp(10px, calc(8vh - 33px), 24px)', 'max-width': '56rem' },
   small: { gap: '16px', ...sideSmall(20), 'padding-top': '16px' },
   children: [
-    {
-      type: 'use', template: 'velaSummary',
-      when: [set('detail.summary')],
-      style: { 'font-size': '17px', 'line-height': '1.6', color: '$ink-soft' },
-      small: { 'font-size': '15px' },
-    },
     {
       type: 'box',
       style: { ...row, gap: '14px', 'align-items': 'center', 'flex-wrap': 'wrap' },
@@ -228,8 +220,18 @@ export const titleActions: Node = {
       ...candyBar('{detail.resumePct}', '{s:watchProgress}', { width: '320px' }, { width: '70%' }),
       when: [set('detail.canPlay'), set('detail.hasResume')],
     } as Node,
+    {
+      type: 'use', template: 'velaSummary',
+      when: [set('detail.summary')],
+      style: { 'font-size': '17px', 'line-height': '1.6', color: '$ink-soft' },
+      small: { 'font-size': '15px' },
+    },
   ],
 };
+
+// Scale the artwork together on short screens so the poster still straddles the banner
+// and the actions clear the bottom of the opening viewport.
+const posterOverlap = 'clamp(62px, calc(30vh - 100px), 130px)';
 
 export const titleHead: Node = {
   type: 'box',
@@ -247,7 +249,7 @@ export const titleHead: Node = {
             ...col,
             position: 'relative',
             margin: '22px 22px 0px',
-            height: 'calc(clamp(190px, 46vh, 480px) + 6px)',
+            height: 'min(calc(clamp(190px, 46vh, 480px) + 6px), max(120px, calc(68vh - 250px)))',
             'box-sizing': 'border-box',
             border: '3px solid $ink',
             'border-radius': '30px',
@@ -319,7 +321,7 @@ export const titleHead: Node = {
         position: 'relative',
         gap: '36px',
         ...side,
-        'margin-top': '-130px',
+        'margin-top': `calc(-1 * ${posterOverlap})`,
         'align-items': 'flex-start',
       },
       small: {
@@ -333,7 +335,7 @@ export const titleHead: Node = {
         {
           ...posterSticker(
             '{detail.poster}',
-            'clamp(170px, 15vw, 230px)',
+            'min(clamp(170px, 15vw, 230px), clamp(96px, calc(40vh - 105px), 230px))',
             '128px',
             '-3',
             '7px 8px 0px $shadow-pink',
@@ -353,7 +355,7 @@ export const titleHead: Node = {
           type: 'box',
           motion: 'hop160',
           // Only the poster straddles the artwork. Dark title ink stays on the paper below it.
-          style: { ...col, gap: '14px', flex: '1', 'min-width': '0px', 'padding-top': '146px', 'padding-bottom': '6px' },
+          style: { ...col, gap: '14px', flex: '1', 'min-width': '0px', 'padding-top': `calc(${posterOverlap} + 16px)`, 'padding-bottom': '6px' },
           small: { gap: '12px', 'padding-top': '0px', 'padding-bottom': '0px' },
           children: [
             {
@@ -1072,39 +1074,7 @@ export const title: Node = {
               },
               small: { gap: '34px' },
               children: [
-                // Opening: Mochi hopping where the page will be; failed: a sad Mochi.
-                {
-                  type: 'box',
-                  when: [is('env.load', 'loading')],
-                  role: 'status',
-                  label: '{s:openingTitle}',
-                  motion: 'statusIn',
-                  style: { ...col, gap: '34px' },
-                  small: { gap: '26px' },
-                  children: [
-                    {
-                      type: 'box',
-                      style: {
-                        ...col,
-                        position: 'relative',
-                        height: '70vh',
-                        'border-radius': '34px',
-                        'align-items': 'center',
-                        'justify-content': 'center',
-                        'box-sizing': 'border-box',
-                      },
-                      small: { 'border-radius': '26px' },
-                      children: [
-                        { ...loader('{s:openingTitle}', 80), small: { display: 'none' } } as Node,
-                        {
-                          ...loader('{s:openingTitle}', 64),
-                          style: { display: 'none' },
-                          small: { ...col, 'align-items': 'center', gap: '14px' },
-                        } as Node,
-                      ],
-                    },
-                  ],
-                },
+                { type: 'use', template: 'velaTitleLoading' },
                 failed('{env.loadMessage}'),
                 titleHead,
                 episodesSection([set('detail.hasEpisodes')]),

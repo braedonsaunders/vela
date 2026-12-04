@@ -2,7 +2,7 @@
 // over the binding context (the repeated item a node sits in) and the environment (the app's
 // view state). The semantics are those of the Contract renderer's table (tools/renderer.ts),
 // key for key. A template calls only the accessors it names.
-import { cardFacts, joinMeta } from './meta-line';
+import { cardFacts, joinMeta, mediaFactsLine } from './meta-line';
 import { identityKeys } from './identity-keys';
 import { pagerBinding, pagerState } from './pager-book';
 import { drawnAs, duration, isUnreleased, msg, number, plural, releaseLabel, videoRoleLabel } from '@vela/core';
@@ -189,7 +189,7 @@ function cardName(x: Card): string {
   const progress = x.played ? t('ui.watched') : x.progressSeconds > 0 && x.durationSeconds > 0 ? t('ui.progressComplete', { progress: x.progressLabel }) : '';
   return t('ui.openTitleYearProgress', { title: x.name, year: x.year > 0 ? t('ui.year', { year: x.yearLabel }) : '', progress });
 }
-const factsLine = (x: Card) => joinMeta([x.facts, ...x.genres.slice(0, 3)]);
+const factsLine = (x: Card) => mediaFactsLine([x.facts], x.genres, x.rating);
 const kindId = (x: Card) => `${x.id}|${x.kind}|${x.receipt}`;
 
 /** A title's kind as the page names it. A media class (music, books, audiobooks) names it by its
@@ -523,7 +523,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.factsLine': title((card, detail) => {
     const next = detail.nextUp?.[0] ?? detail.episodes.find(episode => !episode.played);
     const release = releaseLabel(card.airDate) || (!detail.canPlay ? releaseLabel(next?.airDate) : '');
-    return joinMeta([release, factsLine(card)]);
+    return mediaFactsLine([release, card.facts], card.genres, card.rating);
   }),
   'detail.resumePct': detail(d => {
     const card = detailPlaybackCard(d);
