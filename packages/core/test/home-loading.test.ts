@@ -33,25 +33,41 @@ test('home shares concurrent reads and stays cached until explicit refresh or a 
   session.epoch++; reset(); await home.ensure(); expect(calls).toBe(3);
 });
 
-test('independent Home fetch starts during declaration and publishes after acceptance', async () => {
+test('independent Home retries a conflict and publishes screen navigation after declaration', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const declaration = Promise.withResolvers<void>();
   const bootstrapRead = Promise.withResolvers<void>();
+  const document = { href: '/vela/v0/screens/fixture/pages/index/document', renderer: 19 };
+  const navigation: NonNullable<Bootstrap['navigation']> = [{
+    kind: 'screen', id: 'fixture', title: 'Fixture', icon: '', page: 'index',
+    document,
+  }];
+  let reads = 0;
   const api = {
     independentHomeBootstrap: true,
     declareClient: () => declaration.promise,
-    home: async () => { bootstrapRead.resolve(); return bootstrap; },
+    home: async () => {
+      if (++reads === 1) throw new VelaError({
+        class: 'conflict', code: 'bootstrap_changed', message: 'Home changed while loading',
+        retry: { allowed: true, maxAttempts: 3 },
+      }, 409);
+      bootstrapRead.resolve();
+      return { ...bootstrap, navigation };
+    },
   };
   const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: api.declareClient,
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
-  const home = new Home(box, session as unknown as Session, () => 640);
+  const home = new Home(box, session as unknown as Session, () => 640, undefined, undefined, undefined, async () => {});
 
   const reading = home.ensure();
   await bootstrapRead.promise;
   expect(box.get().home.load).toBe('loading');
+  expect(box.get().home.value?.screens).toBeUndefined();
   declaration.resolve();
   await reading;
   expect(box.get().home.load).toBe('ready');
+  expect(box.get().home.value?.screens[0]?.document).toEqual(document);
+  expect(reads).toBe(2);
 });
 
 test('a refused declaration cancels its parallel Home fetch and surfaces the refusal', async () => {
