@@ -16,9 +16,12 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
     try {
       await app.open('/vela/live');
       const title = await page.getByRole('region', { name: 'Selected programme' }).getByRole('heading').innerText();
-      const first = page.getByRole('button', { name: title })
-        .and(page.locator('[data-testid^="guide-programme-"]')).first();
-      await first.waitFor({ state: 'visible' });
+      const programmes = page.getByRole('button')
+        .and(page.locator('[data-testid^="guide-programme-"]')).filter({ visible: true });
+      await programmes.first().waitFor();
+      // The clock can land in a schedule gap, where the heading is a channel name.
+      const selected = programmes.and(page.getByRole('button', { name: title }));
+      const first = await selected.count() ? selected.first() : programmes.first();
       await first.evaluate((cell: HTMLElement) => cell.focus({ preventScroll: true }));
       const initial = await activeCell();
       expect(guideCell.test(initial)).toBe(true);
