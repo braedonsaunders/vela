@@ -6,7 +6,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Keyboard, Platform, StyleSheet, Text, View, useWindowDimensions, type TextStyle, type ViewStyle } from 'react-native';
 import { TextField } from '../common/text-field';
 import { TvKeyboard } from '../common/tv-keyboard';
@@ -124,6 +124,8 @@ export function SearchField({ ctx }: WidgetProps) {
     submit();
   };
   const input = useSearchFocus();
+  const fieldBounds = useRef<ComponentRef<typeof View>>(null);
+  const lineHeight = Math.ceil((text.fontSize ?? size.font) * 1.3);
 
   useEffect(() => {
     if (!ownSearchKeyboard || !focused || typing) return;
@@ -178,14 +180,15 @@ export function SearchField({ ctx }: WidgetProps) {
 
   return (
     <>
-    <View style={[styles.field, field, ring]}>
+    <View ref={fieldBounds} style={[styles.field, field, ring]}>
       {/* Android has no blur target here; its dark fallback tint hides light skins' glass. */}
       {Platform.OS !== 'android' && <BlurView intensity={65} tint="dark" style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <View style={styles.edit}>
+        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
           <TextField
             ref={input}
+            focusBounds={fieldBounds}
             value={query.text}
             onChangeText={query.change}
             placeholder={placeholder}
@@ -201,7 +204,7 @@ export function SearchField({ ctx }: WidgetProps) {
             {...clearOnEscape}
             onFocus={() => focus(true)}
             onBlur={() => focus(false)}
-            style={[text, styles.input] as TextStyle[]}
+            style={[text, styles.input, { lineHeight, height: Math.ceil(lineHeight * fontScale) }]}
           />
           {query.text === '' && (
             <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -209,7 +212,7 @@ export function SearchField({ ctx }: WidgetProps) {
               <Text numberOfLines={1} style={[quiet, { color: ui.inkQuiet }]}>{placeholder}</Text>
             </View>
           )}
-        </View>}
+        </PlainPressable>}
       </Frame>
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {!system && query.text !== '' ? (
@@ -295,16 +298,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     alignSelf: 'stretch',
+    justifyContent: 'center',
   },
-  // Keep the native input's full hit area. The same line layout centers the prompt on every host.
+  // The pressable keeps the full hit area. Both lines sit in the centre of it.
   placeholder: {
     ...StyleSheet.absoluteFill,
     justifyContent: 'center',
   },
   input: {
-    ...StyleSheet.absoluteFill,
     padding: 0,
-    textAlignVertical: 'center',
     backgroundColor: 'transparent',
     // The field draws its own focus (the halo); the browser's ring would sit inside it.
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}),

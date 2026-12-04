@@ -7,7 +7,9 @@ const KeyboardFrame = createContext<KeyboardRect | undefined>(undefined);
 const KeyboardInset = createContext(0);
 
 type KeyboardField = ComponentRef<typeof TextInput>;
-type Reveal = (target: KeyboardField) => void;
+export type KeyboardFieldBounds = Pick<ComponentRef<typeof View>, 'measureInWindow' | 'measureLayout'>;
+type FocusTarget = { input: KeyboardField; bounds: KeyboardFieldBounds };
+type Reveal = (input: KeyboardField, bounds?: KeyboardFieldBounds | null) => void;
 const RevealField = createContext<Reveal | undefined>(undefined);
 export const useRevealKeyboardField = () => useContext(RevealField);
 
@@ -38,16 +40,16 @@ export function KeyboardViewport({ children, style }: { children: ReactNode; sty
   };
   useLayoutEffect(measure, [keyboard]);
   const [pan, setPan] = useState(0);
-  const field = useRef<KeyboardField | null>(null);
+  const field = useRef<FocusTarget | null>(null);
   const pending = useRef(0);
   const bottom = surface ? keyboardInset(surface, keyboard) : 0;
   const reveal = () => {
     const target = field.current;
-    if (!keyboard || !surface || !target || !target.isFocused()) return;
+    if (!keyboard || !surface || !target || !target.input.isFocused()) return;
     cancelAnimationFrame(pending.current);
     pending.current = requestAnimationFrame(() => {
-      target.measureInWindow((_x, top, _width, height) => {
-        if (!target.isFocused() || !height) return;
+      target.bounds.measureInWindow((_x, top, _width, height) => {
+        if (!target.input.isFocused() || !height) return;
         setPan(keyboardScrollDelta(top + pan, height, surface.y, surface.y + surface.height - bottom));
       });
     });
@@ -60,7 +62,7 @@ export function KeyboardViewport({ children, style }: { children: ReactNode; sty
   return <View ref={view} collapsable={false} pointerEvents="box-none" style={[styles.fill, style]} onLayout={measure}>
     <View pointerEvents="box-none" style={[styles.fill, bottom > 0 && { marginBottom: bottom }, keyboard && pan !== 0 && { transform: [{ translateY: -pan }] }]}>
       <KeyboardInset.Provider value={bottom}>
-        <RevealField.Provider value={target => { field.current = target; reveal(); }}>{children}</RevealField.Provider>
+        <RevealField.Provider value={(input, bounds) => { field.current = { input, bounds: bounds ?? input }; reveal(); }}>{children}</RevealField.Provider>
       </KeyboardInset.Provider>
     </View>
   </View>;
@@ -77,20 +79,20 @@ export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: 
   const keyboard = useContext(KeyboardFrame);
   const pending = useRef(0);
   const previousHeight = useRef(0);
-  const field = useRef<KeyboardField | null>(null);
+  const field = useRef<FocusTarget | null>(null);
   const reveal = (layoutShrank = false) => {
     const target = field.current;
-    if ((!keyboard && !layoutShrank) || !target?.isFocused()) return;
+    if ((!keyboard && !layoutShrank) || !target?.input.isFocused()) return;
     cancelAnimationFrame(pending.current);
     pending.current = requestAnimationFrame(() => {
       const scroller = scroll.current;
       const content = scroller?.getInnerViewRef?.();
       if (!target || !scroller || !content) return;
       // measureLayout also ensures the focused input belongs to this scroll region.
-      target.measureLayout(content as never, (_x, y) => {
+      target.bounds.measureLayout(content as never, (_x, y) => {
         scroller.getNativeScrollRef?.()?.measureInWindow?.((left, top, width, height) => {
-          target.measureInWindow((_x, fieldTop, _width, fieldHeight) => {
-            if (!target.isFocused() || !fieldHeight || !height) return;
+          target.bounds.measureInWindow((_x, fieldTop, _width, fieldHeight) => {
+            if (!target.input.isFocused() || !fieldHeight || !height) return;
             const surface = { x: left, y: top, width, height };
             const delta = keyboardScrollDelta(fieldTop, fieldHeight, top, top + height - keyboardInset(surface, keyboard));
             if (Math.abs(delta) >= 1) scroller.scrollTo({ y: Math.max(0, y + top - fieldTop + delta), animated: false });
@@ -103,7 +105,7 @@ export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: 
     reveal();
     return () => cancelAnimationFrame(pending.current);
   }, [keyboard]);
-  return <RevealField.Provider value={target => { field.current = target; reveal(); }}>
+  return <RevealField.Provider value={(input, bounds) => { field.current = { input, bounds: bounds ?? input }; reveal(); }}>
     {cloneElement(children, {
       onLayout: event => {
         children.props.onLayout?.(event);
