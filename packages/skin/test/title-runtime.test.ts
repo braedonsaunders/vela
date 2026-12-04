@@ -6,7 +6,7 @@ import { accessor, type Env } from '../src/vocabulary';
 
 test('the runtime and remaining time use the selected or last-played release', () => {
   const title: TitleDetail = {
-    title: { id: 'bunny', kind: 'movie', name: 'Big Buck Bunny', year: 2008, genres: [],
+    title: { id: 'bunny', kind: 'movie', name: 'Big Buck Bunny', summary: '', year: 2008, genres: [],
       durationSeconds: 480, artwork: [],
       watch: { positionSeconds: 69, played: false, favorite: false, watchlisted: false } },
     canPlay: true, extras: [], chapters: [], cast: [],
