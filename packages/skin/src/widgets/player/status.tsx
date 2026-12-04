@@ -12,13 +12,10 @@ import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { Spinner } from './spinner';
 import { useFocusClaim } from '../common/focus-claim';
+import type { StartFailure } from './context';
 
-export interface Failed {
-  unreleased?: boolean;
+export interface Failed extends StartFailure {
   slowStart?: boolean;
-  message: string;
-  /** All of the server's streams are in use: trying again later may work. */
-  capacity: boolean;
 }
 
 interface Props {
