@@ -2,12 +2,12 @@
 // opens over the page it came from: framed on desktop, web and tablets, the whole screen on a TV and
 // a phone. Back, Menu and Escape close it; on the web so does a click on the dimmed page around it.
 import { Redirect, useFocusEffect, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { router } from '../../../src/router';
+import { backToOrigin, router } from '../../../src/router';
 import { useCallback, useMemo } from 'react';
 import { BackHandler, Platform, View } from 'react-native';
 import { screenDocumentHref } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
-import { ScreenActive } from '@vela/skin';
+import { ScreenActive, useReturnFocus } from '@vela/skin';
 import { HostContext } from '@vela/skin/src/host';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { systemTvFocus } from '@vela/skin/src/tv-focus';
@@ -26,6 +26,7 @@ export default function ScreenPage() {
   const vela = useVela();
   const host = vela.host('screen', id);
   const focused = useIsFocused();
+  useReturnFocus(focused);
   const entry = useVelaState(state => state.home.value?.screens.find(screen => screen.id === id));
   const previewing = Boolean(previewToken() || previewDocUrl());
   const href = entry
@@ -38,11 +39,9 @@ export default function ScreenPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [JSON.stringify(rest)]);
   const landing = screenLandingHref(entry, page, rest);
-  const back = useCallback(() => closeModal(() => {
-    if (router.canGoBack()) router.back();
-    else if (entry) router.replace({ pathname: '/screen/[id]', params: { id: entry.id } });
-    else router.replace('/');
-  }), [entry]);
+  const back = useCallback(() => closeModal(() => backToOrigin(entry
+    ? { pathname: '/screen/[id]', params: { id: entry.id } }
+    : '/')), [entry]);
   const setParams = useCallback((next: Record<string, string>) => {
     router.setParams({ ...Object.fromEntries(Object.keys(params).map(name => [name, undefined])), ...next });
   }, [params]);

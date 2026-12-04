@@ -2,6 +2,7 @@
 export interface PlexPin { id: number; code: string; expiresAt: string; authToken?: string }
 export interface PlexResource { name: string; clientIdentifier: string; accessToken: string; owned: boolean;
   connections: { uri: string; local: boolean; relay: boolean; protocol: string }[] }
+import { VelaError } from '../errors';
 import type { Device } from '../../wire';
 import { fetchBounded, readJsonBody } from '../../protocol/timeout';
 
@@ -44,15 +45,23 @@ export class PlexAccountRefused extends Error {
   constructor() { super('Plex no longer accepts this sign-in. Link Plex again.'); this.name = 'PlexAccountRefused'; }
 }
 interface CloudOptions { timeoutMs?: number; signal?: AbortSignal }
-async function cloud<T>(path: string, device: PlexDevice, method = 'GET', accountToken?: string, refused?: string, options?: CloudOptions): Promise<T> {
+async function cloud<T>(path: string, device: PlexDevice, method = 'GET', accountToken?: string, refused?: { code: string; message: string }, options?: CloudOptions): Promise<T> {
   const url = new URL(path, 'https://plex.tv');
   if (url.origin !== 'https://plex.tv' || !url.pathname.startsWith('/api/v2/')) throw new Error('Invalid Plex account endpoint');
   const init: RequestInit = { method, cache: 'no-store', redirect: 'error', credentials: 'omit',
     headers: { ...plexHeaders(device), ...(accountToken ? { 'X-Plex-Token': accountToken } : {}) } };
   const handle = async (response: Response, onCancel?: (cancel: () => void) => void): Promise<T> => {
     if (!response.ok && response.status === 401 && accountToken && !refused) throw new PlexAccountRefused();
-    if (!response.ok) throw new Error(response.status === 429 ? 'Too many Plex sign-in attempts. Wait before trying again.'
-      : refused && [401, 403, 422].includes(response.status) ? refused : 'Plex is temporarily unavailable. Wait before trying again.');
+    if (!response.ok) {
+      const pinError = refused && [401, 403, 422].includes(response.status) ? refused : undefined;
+      const expired = response.status === 404 && path.startsWith('/api/v2/pins/');
+      throw new VelaError({
+        class: pinError ? 'auth' : 'transient',
+        code: pinError?.code ?? (expired ? 'plex_pin_expired' : 'plex_http_error'),
+        message: pinError?.message ?? 'Plex is temporarily unavailable. Wait before trying again.',
+        retry: { allowed: response.status === 429 || response.status >= 500 },
+      }, response.status, response.headers.get('retry-after'));
+    }
     return (await readJsonBody(response, onCancel)) as T;
   };
   if (options?.timeoutMs !== undefined || options?.signal !== undefined) {
@@ -95,7 +104,8 @@ export async function plexHomeUsers(device: PlexDevice, accountToken: string): P
 export async function switchPlexHomeUser(device: PlexDevice, accountToken: string, uuid: string, pin?: string): Promise<PlexAccount & { authToken: string }> {
   const query = pin ? `?pin=${encodeURIComponent(pin)}` : '';
   const user = await cloud<PlexAccount & { authToken?: string; authenticationToken?: string }>(`/api/v2/home/users/${encodeURIComponent(uuid)}/switch${query}`, device, 'POST', accountToken,
-    pin ? 'That Plex Home PIN was not accepted.' : 'This Plex Home profile needs its PIN.');
+    pin ? { code: 'invalid_pin', message: 'That Plex Home PIN was not accepted.' }
+      : { code: 'pin_required', message: 'This Plex Home profile needs its PIN.' });
   const authToken = user.authToken ?? user.authenticationToken;
   if (typeof authToken !== 'string' || !authToken) throw new Error('Plex did not switch to this profile');
   return { ...user, authToken };

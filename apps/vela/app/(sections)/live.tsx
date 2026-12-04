@@ -6,6 +6,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useEffect, useMemo } from 'react';
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
+import { useReturnFocus } from '@vela/skin';
 import { Guide, useLiveContext, useLiveSurface, useLiveView, type GuideFocus } from '@vela/skin/src/widgets/guide';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
@@ -15,6 +16,7 @@ export default function Live() {
   const vela = useVela();
   const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
+  useReturnFocus(active);
   useLiveSurface('guide', active && !!host, host?.env.landscapePhone !== true);
   const focus = useHandOff(ch, prog, at);
   if (!host) return <View style={{ flex: 1 }} />;

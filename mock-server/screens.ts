@@ -37,6 +37,7 @@ interface SurfaceSpec { id: string; file: string; contribution: Omit<V.SurfaceCo
 const PAGES: Page[] = [
   { screen: 'sports', page: 'index', file: 'sports/index.json' },
   { screen: 'sports', page: 'game', file: 'sports/game.json' },
+  { screen: 'sports', page: 'detail-return', file: 'sports/detail-return.json' },
   { screen: 'counter', page: 'index', file: 'counter/index.json' },
 ];
 const newsEnabled = process.env.VELA_MOCK_NEWS === '1';
@@ -1015,7 +1016,10 @@ export async function screensApi(req: Request, url: URL, method: string, path: s
     const page = PAGES.find(p => p.screen === id && p.page === pageName);
     const doc = page && load(page.file, preview);
     if (!page || !doc || method !== 'GET') fail('not-found', 'screen_not_found', 'Screen not found');
-    if (screen[3] === 'document') return serveDocument(req, url, doc, fail);
+    if (screen[3] === 'document') {
+      if (faults.screenDocumentDelayMs > 0) await Bun.sleep(Math.min(faults.screenDocumentDelayMs, 10_000));
+      return serveDocument(req, url, doc, fail);
+    }
     return serveData(req, url, { kind: 'screen', screen: id, page: pageName, doc }, viewerId, fail);
   }
   const surface = /^\/surfaces\/([^/]+)\/(document|data|setting|actions\/([^/]+))$/.exec(path);

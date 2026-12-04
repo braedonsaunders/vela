@@ -16,7 +16,7 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
   allowsEmptyPassword?: boolean;
   canQuick?: boolean;
   compact?: boolean;
-  onSignIn(username: string, password: string): void;
+  onSignIn(username: string, password: string): Promise<boolean>;
   onQuick(): void;
 }) {
   const layout = useAuthLayout();
@@ -24,7 +24,19 @@ export function Credentials({ busy, onSignIn, onQuick, canPassword = true, canQu
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const ready = canPassword && !busy && credentialsReady(username, password, allowsEmptyPassword);
-  const submit = () => { if (ready) onSignIn(username.trim(), password); };
+  const submitting = useRef(false);
+  const submit = async () => {
+    if (!ready || submitting.current) return;
+    submitting.current = true;
+    try {
+      if (!await onSignIn(username.trim(), password)) {
+        setPassword('');
+        passwordInput.current?.focus();
+      }
+    } finally {
+      submitting.current = false;
+    }
+  };
   const inline = layout?.inlineCredentials;
   const field = inline ? { flex: 1, minWidth: 0 } : undefined;
   const formGap = layout?.minimal ? 6 : 8;

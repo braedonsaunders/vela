@@ -7,7 +7,6 @@ import { cardsOf } from '@vela/skin/src/blocks/listen/props';
 import { photoImage, type PhotoNavigation } from '@vela/skin/src/blocks/gallery/viewer-nav';
 import { FIT_VIEWER, galleryOriginKey, galleryOriginParam, photoFullscreen, photoNeighbours, type PhotoDirection } from '@vela/skin/src/blocks/gallery/viewer-nav-model';
 import { orderTimelinePhotos } from '@vela/skin/src/blocks/gallery/timeline-layout';
-import { noteTitleNavigation } from '../title-origin';
 
 const galleryPages = {
   'vela:gallery/timeline': { page: 'timeline', source: 'photos' },
@@ -50,7 +49,6 @@ async function loadPhoto(store: Vela, id: string, signal: AbortSignal): Promise<
 }
 
 export function openGalleryPhoto(id: string, library: string, pageKey: string): void {
-  noteTitleNavigation(id);
   router.push({ pathname: '/title/[id]', params: { id, library, media: 'photo', galleryFrom: galleryOriginParam(pageKey) } });
 }
 

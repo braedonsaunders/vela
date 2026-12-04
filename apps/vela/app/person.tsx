@@ -1,5 +1,5 @@
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { router } from '../src/router';
+import { backToOrigin } from '../src/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
@@ -58,7 +58,7 @@ function PersonContent() {
     return () => { active = false; };
   }, [store, person?.id, person?.canOpen]);
   useFocusEffect(useCallback(() => {
-    const back = () => closeModal(() => { if (router.canGoBack()) router.back(); else router.replace('/'); });
+    const back = () => closeModal(backToOrigin);
     if (Platform.OS !== 'web') {
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
       return () => subscription.remove();

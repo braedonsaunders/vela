@@ -49,7 +49,7 @@ export function ServerSignIn({ server, plex, password, allowsEmptyPassword, quic
   typing: boolean;
   onTyping(): void;
   onPlex(): void;
-  onSignIn(username: string, password: string): void;
+  onSignIn(username: string, password: string): Promise<boolean>;
   onQuick(): void;
   /** Choose another saved server or add one. */
   onChangeServer?(): void;

@@ -1,5 +1,5 @@
 import { useFocusEffect, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
-import { router } from '../../src/router';
+import { backToOrigin } from '../../src/router';
 import { useCallback, useEffect, useRef } from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
@@ -7,7 +7,6 @@ import { useTitleToastChrome } from '../../src/surfaces';
 import { backFromNavigation, useBackHeld } from '@vela/skin/src/menu-key';
 import { DetailSystemBars, DocumentScreen } from '../../src/screen';
 import { useVela } from '../../src/vela';
-import { clearTitleNavigation, isTitleNavigation } from '../../src/title-origin';
 import { useVelaState } from '@vela/core/react';
 import { useRefreshOwnerFeaturesOnOpen } from '@vela/skin/src/owner-features';
 import { opensMediaPage } from '@vela/core';
@@ -44,16 +43,12 @@ export default function Title() {
       ? { ...host, env: { ...host.env, detail: { ...detail!, title: [{ ...title, poster: parentPoster }] } } }
       : host;
   }, [parentPoster]);
-  const openedInApp = isTitleNavigation(id);
   // tvOS Menu also reaches the native stack. Close an open description/menu first.
   usePreventRemove(useBackHeld(), backFromNavigation);
   useEffect(() => (id ? openTitle(id) : undefined), [id, openTitle, revision]);
-  useEffect(() => () => clearTitleNavigation(id), [id]);
-  const back = useCallback(() => closeModal(() => {
-    if (openedInApp && router.canGoBack()) router.back();
-    else if (library) router.replace({ pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } });
-    else router.replace('/');
-  }), [store, library, openedInApp]);
+  const back = useCallback(() => closeModal(() => backToOrigin(() => library
+    ? { pathname: '/library/[id]', params: { id: library, ...libraryOpenParams(store, library) } }
+    : '/')), [store, library]);
   const focused = useIsFocused();
   const launchable = useVelaState(state => {
     const detail = state.titles[id ?? '']?.value;

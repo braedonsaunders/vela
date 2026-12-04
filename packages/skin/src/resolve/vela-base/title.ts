@@ -96,7 +96,10 @@ export const cardContext: Node = {
   ],
 };
 
+// Leave the actions above the fold on short viewports, even at desktop widths.
+const compactTitle = { test: 'env.compactTitle' } as const;
 const titleSupplement: Node[] = [
+  titleRatings('$ui.ink'),
   {
     type: 'box',
     when: [{ test: 'detail.hasMediaFacts' }],
@@ -263,7 +266,7 @@ export const band: Node = {
     'overflow-y': 'hidden',
   },
   small: { 'min-height': '600px' },
-  states: [{ when: [shortLandscape], style: { 'min-height': '0px' } }],
+  states: [{ when: [compactTitle], style: { 'min-height': '0px' } }],
   children: [
     {
       type: 'box',
@@ -366,7 +369,10 @@ export const band: Node = {
         'max-width': '58rem',
       },
       small: { gap: '14px', 'padding-top': '96px', 'padding-bottom': '8px', ...sideSmall },
-      states: [{ when: [shortLandscape, { ...small, not: true }], style: { gap: '10px', 'padding-top': '20px' } }],
+      states: [
+        { when: [compactTitle], style: { gap: '10px' } },
+        { when: [compactTitle, { ...small, not: true }], style: { 'padding-top': '20px' } },
+      ],
       children: [
         {
           type: 'box',
@@ -422,7 +428,7 @@ export const band: Node = {
                 'align-self': 'flex-start',
               },
               small: { height: '80px', 'max-width': '80%' },
-              states: [{ when: [shortLandscape], style: { height: '64px' } }],
+              states: [{ when: [compactTitle], style: { height: '64px' } }],
             },
             {
               type: 'text',
@@ -433,7 +439,10 @@ export const band: Node = {
               motion: enter(200),
               style: { ...display, 'font-size': '84px', 'line-height': '1.04', 'text-shadow': '0px 4px 40px $ui.shadow' },
               small: { 'font-size': '40px' },
-              states: [{ when: [shortLandscape], style: { 'font-size': '44px', 'line-clamp': '2' } }],
+              states: [
+                { when: [compactTitle], style: { 'line-clamp': '2' } },
+                { when: [compactTitle, { ...small, not: true }], style: { 'font-size': '44px' } },
+              ],
             },
           ],
         },
@@ -444,8 +453,7 @@ export const band: Node = {
           motion: enter(260),
           style: { 'font-size': '14px', color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
         },
-        titleRatings('$ui.ink'),
-        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...shortLandscape, not: true }] })),
+        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...compactTitle, not: true }] })),
         {
           type: 'box',
           motion: enter(400),
@@ -459,7 +467,7 @@ export const band: Node = {
           },
           // On phones Play spans the row, including Restart when present. The other actions wrap below.
           small: { 'margin-top': '6px', 'flex-wrap': 'wrap', gap: '10px 8px' },
-          states: [{ when: [shortLandscape], style: { 'margin-top': '0px' } }],
+          states: [{ when: [compactTitle], style: { 'margin-top': '0px' } }],
           children: [
             detailPlay,
             clientRestart,
@@ -481,7 +489,7 @@ export const band: Node = {
           ],
         },
         clientResume,
-        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), shortLandscape] })),
+        ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), compactTitle] })),
       ],
     },
   ],

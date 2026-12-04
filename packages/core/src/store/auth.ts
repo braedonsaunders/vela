@@ -2,7 +2,7 @@
 // the web's sign-in link (a one-time code redeemed at start), the hand-off to the server's
 // secure origin, and sign-out. Quick Connect polling runs here, at the server's interval.
 import { createPlexPin, plexAuthUrl, pollPlexPin, plexHomeUsers, PlexAccountRefused } from '../adapter/plex/auth';
-import { plexServerProfiles, switchPlexServerProfile } from '../adapter/plex/home';
+import { PlexProfileRefusedByServer, PlexProfileWithoutServer, plexServerProfiles, switchPlexServerProfile } from '../adapter/plex/home';
 import { beginPlexHomeSignIn, exchangePlexAccount, selectPlexHomeProfile } from '../adapter/ether/plex';
 import type * as V from '../wire';
 import type { Connection } from '../adapter/connection';
@@ -45,6 +45,7 @@ export interface QuickCode {
   expiresAt: string;
   expiresLabel: string;
   status: 'pending' | 'expired' | 'denied';
+  error?: string;
 }
 
 export interface AuthState {
@@ -426,9 +427,9 @@ export class Auth {
       // The 200 redemption proves this fresh session; option discovery cannot undo it.
       await this.refresh('', 'signed-in');
       return generation === this.linkGeneration;
-    } catch {
+    } catch (error) {
       if (generation !== this.linkGeneration) return false;
-      this.linkError = msg('server.webLinkExpired');
+      this.linkError = signInFailure(error, 'web-link');
       this.session.resetSession();
       await this.refresh(this.linkError, 'signed-out');
       return false;
@@ -515,7 +516,7 @@ export class Auth {
     const attempt = this.reconnect?.attempt ?? 0;
     this.cancelReconnect();
     const reconnecting = settled === 'offline' || ((!reachable || signInUnavailable) && !tokens && settled === 'signed-out');
-    if (reconnecting) error ||= msg('server.unreachable');
+    if (reconnecting) error ||= optionsError ? signInFailure(optionsError, 'connection') : msg('server.unreachable');
     const viewerAdapter = settled === 'signed-in' && tokens && options.plexHomeSignIn && connection.adapter instanceof EtherAdapter
       ? connection.adapter : undefined;
     this.patch({
@@ -711,7 +712,7 @@ export class Auth {
           this.patch({ plexHomeAvailable: false, plexHomeProfileEnroll: false });
           return false;
         }
-        this.patch({ plexSwitching: true, plexRelink: error instanceof PlexAccountRefused, error: this.profileSwitchMessage(error), plex: null });
+        this.patch({ plexSwitching: true, plexRelink: error instanceof PlexAccountRefused, error: signInFailure(error, 'plex-switch'), plex: null });
       }
     }
     return true;
@@ -764,10 +765,15 @@ export class Auth {
             this.cancelPlex();
             await this.finishSignIn();
           } else if (Date.parse(pin.expiresAt) <= Date.now()) {
+            this.cancelPlex();
             this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
           } else this.plexTimer = setTimeout(() => void poll(), 2000);
         } catch (error) {
-          if (current()) this.patch({ plex: null, error: message(error, 'Plex is temporarily unavailable. Try again.') });
+          if (!current()) return;
+          this.cancelPlex();
+          if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') {
+            this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
+          } else this.patch({ error: signInFailure(error, 'plex') });
         }
       };
       this.plexTimer = setTimeout(() => void poll(), 2000);
@@ -775,7 +781,7 @@ export class Auth {
       if (current()) {
         authorization?.close();
         if (this.plexAuthorization === authorization) this.plexAuthorization = undefined;
-        this.patch({ error: message(error, 'Plex is temporarily unavailable. Try again.') });
+        this.patch({ error: signInFailure(error, 'plex') });
       }
     }
   }
@@ -786,7 +792,7 @@ export class Auth {
     if (!selection || selection.serverId !== connection.record.id || Date.parse(selection.expiresAt) <= Date.now()) {
       const switching = selection?.switching === true;
       this.cancelPlex();
-      this.patch({ plexSwitching: switching, error: switching ? 'This profile selection expired. Start again.' : 'Plex profile selection expired. Sign in with Plex again.' });
+      this.patch({ plexSwitching: switching, error: msg(switching ? 'server.plex.switchExpired' : 'server.plex.selectionEnded') });
       return;
     }
     try {
@@ -832,19 +838,9 @@ export class Auth {
       if (ended) this.plexSelection = undefined;
       const refused = error instanceof PlexAccountRefused;
       if (refused) this.plexSelection = undefined;
-      this.patch({ error: selection.switching ? this.profileSwitchMessage(error) : message(error, 'Could not select this Plex profile. Try again.'),
+      this.patch({ error: selection.switching ? signInFailure(error, 'plex-switch') : signInFailure(error, 'plex-profile'),
         plex: ended || refused ? null : this.box.get().auth.plex, ...(refused ? { plexRelink: true } : {}) });
     }
-  }
-
-  private profileSwitchMessage(error: unknown): string {
-    if (error instanceof VelaError) {
-      if (error.detail.code === 'invalid_pin') return 'That Plex Home PIN was not accepted.';
-      if (error.detail.code === 'profile_ineligible') return 'This Plex Home profile is not available on this server.';
-      if (error.detail.code === 'selection_consumed') return 'This profile selection was already used. Start again.';
-      if (error.detail.code === 'selection_expired') return 'This profile selection expired. Start again.';
-    }
-    return message(error, 'Could not switch Plex Home profile. Try again.');
   }
 
   async signIn(username: string, password: string): Promise<boolean> {
@@ -854,6 +850,7 @@ export class Auth {
     const epoch = this.session.epoch;
     const generation = this.linkGeneration;
     const current = () => epoch === this.session.epoch && generation === this.linkGeneration && connection === this.session.selected();
+    this.patch({ error: '' });
     try {
       if (!hasPasswordSignIn(adapter)) throw new Error('Password sign-in is not offered by this server');
       const tokens = await adapter.signInWithPassword({
@@ -869,9 +866,8 @@ export class Auth {
     } catch (error) {
       if (!current()) return false;
       const unavailable = error instanceof VelaError && error.status >= 500;
-      const text = unavailable ? msg('server.unreachable')
-        : connection.record.kind === 'ether' ? message(error, 'Sign in failed') : signInFailure(error, 'Sign in failed');
-      await this.refresh(text, undefined, undefined, unavailable);
+      if (unavailable) await this.refresh(msg('server.unreachable'), undefined, undefined, true);
+      else this.patch({ error: signInFailure(error, 'password') });
       return false;
     }
   }
@@ -898,7 +894,7 @@ export class Auth {
       this.patch({ quick: code, error: '' });
       this.schedulePoll(current, grant.pollIntervalSeconds);
     } catch (error) {
-      if (generation === this.quickGeneration) this.patch({ quick: null, error: message(error, 'Quick Connect failed') });
+      if (generation === this.quickGeneration && connection === this.session.selected()) this.patch({ quick: null, error: signInFailure(error, 'code') });
     }
   }
 
@@ -918,6 +914,13 @@ export class Auth {
     const connection = this.session.selected();
     const adapter = connection.adapter;
     if (this.quick !== current || current.serverId !== connection.record.id || !hasQuickConnectSignIn(adapter)) return;
+    const quick = this.box.get().auth.quick;
+    if (!quick) return;
+    if (Date.now() >= Date.parse(quick.expiresAt)) {
+      this.quick = undefined;
+      this.patch({ quick: { ...quick, status: 'expired', error: undefined } });
+      return;
+    }
     let result: V.GrantPoll;
     try {
       result = await adapter.pollQuickConnect({
@@ -925,13 +928,21 @@ export class Auth {
         device: this.session.device,
         idempotencyKey: this.session.key(),
       });
-    } catch {
-      // A missed poll is retried at the next interval.
-      if (this.quick === current) this.schedulePoll(current, seconds);
+    } catch (error) {
+      if (this.quick !== current) return;
+      const failure = signInFailure(error, 'code');
+      if (error instanceof VelaError && error.status >= 400 && error.status < 500 && error.status !== 408 && error.status !== 429) {
+        this.quick = undefined;
+        this.patch({ quick: { ...quick, status: 'denied', error: failure } });
+        return;
+      }
+      this.patch({ quick: { ...quick, error: failure } });
+      this.schedulePoll(current, Math.max(seconds, serverWait(error) / 1000));
       return;
     }
     if (this.quick !== current) return;
     if (result.status === 'pending') {
+      if (quick.error) this.patch({ quick: { ...quick, error: undefined } });
       this.schedulePoll(current, seconds);
       return;
     }
@@ -942,8 +953,7 @@ export class Auth {
       await this.finishSignIn();
       return;
     }
-    const quick = this.box.get().auth.quick;
-    if (quick) this.patch({ quick: { ...quick, status: result.status } });
+    this.patch({ quick: { ...quick, status: result.status, error: undefined } });
   }
 
   /** Hand this http: page's session to the server's HTTPS origin; the URL opens there signed in. */
@@ -963,7 +973,7 @@ export class Auth {
       if (epoch !== this.session.epoch || !valid) throw new Error('Invalid secure connection handoff');
       return { url: `${origin}/vela/#code=${encodeURIComponent(issued.code)}`, error: '' };
     } catch (error) {
-      return { url: '', error: message(error, 'Secure connection unavailable') };
+      return { url: '', error: signInFailure(error, 'secure') };
     }
   }
 
@@ -1002,7 +1012,7 @@ export class Auth {
     const selectedViewer = connection.credentials instanceof ServerCredentials && connection.credentials.viewerSelection;
     if (selectedViewer) {
       try { await this.removeSavedViewer(connection.record.id, selectedViewer); }
-      catch (error) { await this.refresh(signInFailure(error, 'Sign out failed')); }
+      catch (error) { await this.refresh(signOutFailure(error)); }
       return;
     }
     const epoch = this.session.epoch;
@@ -1016,7 +1026,7 @@ export class Auth {
         this.session.resetSession();
       }
     } catch (error) {
-      await this.refresh(signInFailure(error, 'Sign out failed'));
+      await this.refresh(signOutFailure(error));
     }
   }
 
@@ -1039,10 +1049,50 @@ export async function endSession(connection: Connection, session: Session): Prom
   if (latest?.accessToken === tokens.accessToken) await connection.credentials.set(null);
 }
 
-/** A rejection by the server reads as such; anything else keeps its own message. */
-export function signInFailure(error: unknown, fallback: string): string {
+export function signOutFailure(error: unknown): string {
   if (error instanceof VelaError && (error.status === 401 || error.detail.class === 'auth')) return msg('server.rejected');
-  return message(error, fallback);
+  return message(error, 'Sign out failed');
+}
+
+const signInFallback = {
+  password: 'server.signInFailed',
+  plex: 'server.plex.signInFailed',
+  'plex-profile': 'server.plex.profileFailed',
+  'plex-switch': 'server.plex.switchFailed',
+  'plex-link': 'server.plex.again',
+  code: 'server.codeFailed',
+  'web-link': 'server.webLinkFailed',
+  secure: 'server.secureFailed',
+  connection: 'server.unreachable',
+} as const;
+
+/** Present authentication failures without exposing server or fetch diagnostics. */
+export function signInFailure(error: unknown, method: keyof typeof signInFallback): string {
+  if (error instanceof VelaError) {
+    if (error.status === 429) return msg('server.signInRateLimited');
+    const code = error.detail.code;
+    const rejected = error.status === 401 || error.detail.class === 'auth';
+    if (method === 'password' && (rejected || code === 'invalid_credentials')) return msg('server.incorrectCredentials');
+    if (method === 'web-link' && (rejected || error.status === 410)) return msg('server.webLinkExpired');
+    if (method === 'code' && (error.status === 410 || code === 'expired_token')) return msg('server.codeExpired');
+    if (code === 'plex_account_refused') return msg('server.plex.accountRefused');
+    if (code === 'plex_account_ineligible') return msg('server.plex.accountIneligible');
+    if (code === 'plex_server_unreachable') return msg('server.signInConnectionFailed');
+    if (method === 'plex-profile' || method === 'plex-link' || method === 'plex-switch') {
+      if (code === 'invalid_pin') return msg('server.plex.invalidPin');
+      if (code === 'pin_required') return msg('server.plex.pinRequired');
+      if (code === 'profile_ineligible') return msg('server.plex.profileIneligible');
+      if (code === 'selection_expired') return msg(method === 'plex-switch' ? 'server.plex.switchExpired' : 'server.plex.selectionEnded');
+      if (code === 'selection_consumed') return msg(method === 'plex-switch' ? 'server.plex.switchConsumed' : 'server.plex.selectionEnded');
+    }
+  }
+  if (error instanceof PlexAccountRefused) return msg('server.plex.relink');
+  if (error instanceof PlexProfileRefusedByServer) return msg('server.plex.profileRefused');
+  if (error instanceof PlexProfileWithoutServer) return msg('server.plex.profileWithoutServer');
+  if (error instanceof TypeError || (error instanceof Error && error.message === 'Request timed out')) {
+    return msg('server.signInConnectionFailed');
+  }
+  return msg(signInFallback[method]);
 }
 
 /** The HTTPS origin an http: page may hand its session to: one the server advertises, bare. */

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "kind": "screen",
+  "renderer": 19,
+  "screen": "sports",
+  "page": "detail-return",
+  "version": "1.0.0",
+  "presentation": "page",
+  "title": "Sports feature",
+  "requires": ["sections"],
+  "sources": {},
+  "tree": {
+    "type": "sections",
+    "children": [
+      {
+        "type": "box",
+        "style": { "min-height": "780px", "padding": "24px" },
+        "children": [{ "type": "text", "text": "Sports feature" }]
+      },
+      {
+        "type": "box",
+        "testId": "sports-series-detail",
+        "role": "button",
+        "label": "Meridian Station details",
+        "press": { "action": "navigate", "args": { "route": "title", "id": "show-meridian" } },
+        "style": { "padding": "16px" },
+        "children": [{ "type": "text", "text": "Meridian Station details" }]
+      }
+    ]
+  }
+}

@@ -13,7 +13,7 @@ const idle = async () => ({ id: '', error: '' });
 const actions: ServerActions = {
   probe: async url => ({ url, state: 'checking', kind: '', kindLabel: '', name: '', version: '', normalizedUrl: '', message: '' }),
   add: idle, select: idle, remove: idle, plexStart: async () => {}, plexChoose: idle, plexChooseProfile: idle,
-  plexCancel: () => {}, jellyfinSignIn: idle, jellyfinQuickStart: async () => {}, jellyfinQuickCancel: () => {},
+  plexCancel: () => {}, jellyfinSignIn: idle, jellyfinQuickStart: idle, jellyfinQuickCancel: () => {},
 };
 const authActions: AuthActions = {
   retry: async () => {}, signInAgain: async () => {}, signIn: async () => ({}), startPlex: async () => {}, cancelPlex: () => {},

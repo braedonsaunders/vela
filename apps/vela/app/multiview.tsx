@@ -3,7 +3,7 @@
 // whole screen (a deep link, and how a device check opens a known screen); `&full=1` shows that
 // tile full screen and `&full=-1` returns to the grid.
 import { useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove } from 'expo-router';
-import { router } from '../src/router';
+import { backToOrigin } from '../src/router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, StyleSheet, View } from 'react-native';
 import { VelaPlayerView } from '@vela/player';
@@ -47,8 +47,7 @@ export default function Multiview() {
   }, [multiview, add, listed, layout, focus, full]);
 
   const leave = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
+    backToOrigin();
   }, []);
 
   const skin = host('watch', 'multiview');

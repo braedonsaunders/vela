@@ -16,7 +16,7 @@ import { DiscTouchRemote } from '../../src/disc/remote';
 import { DiscOpening, DiscScene, type DiscSceneHandle } from '@vela/skin';
 import { renderDiscBackdrop } from '../../src/disc/background';
 import { useDiscInput } from '../../src/disc/use-disc-input';
-import { router } from '../../src/router';
+import { backToOrigin, router } from '../../src/router';
 import { useVela } from '../../src/vela';
 
 type Playing = Extract<DiscState, { mode: 'play' }>;
@@ -92,8 +92,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     void dispose();
     allowClose();
     if (destination === 'play') router.replace({ pathname: '/watch/[id]', params: { id, versionId } });
-    else if (router.canGoBack()) router.back();
-    else router.replace({ pathname: '/title/[id]', params: { id } });
+    else backToOrigin({ pathname: '/title/[id]', params: { id } });
   }, [allowClose, dispose, id, versionId]);
   const close = useCallback(() => leave('back'), [leave]);
   const back = useCallback(() => {

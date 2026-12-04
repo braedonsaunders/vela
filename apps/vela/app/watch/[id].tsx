@@ -4,7 +4,7 @@ import { useVelaState } from '@vela/core/react';
 // playback slice starts, follows and stops the session; this route is the trusted host that hands
 // the server's media authorization to the player.
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
-import { router } from '../../src/router';
+import { backToOrigin, router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -79,10 +79,7 @@ function ExtraWatch({ id }: { id: string }) {
   const title = extra && extraWatchTitle(extra, info?.title);
   const [served, setServed] = useState('');
   useWatchLaunchReady(!!extra?.embed && served !== id);
-  const close = useCallback(() => {
-    if (router.canGoBack()) router.back();
-    else router.replace('/');
-  }, []);
+  const close = useCallback(() => backToOrigin(), []);
   const fallback = useCallback(() => setServed(id), [id]);
   if (!extra?.embed || served === id) return <WatchPlayer extraTitle={title} />;
   const surface = <TrailerEmbedWatch extra={{ ...extra, embed: extra.embed }} close={close} onFallback={fallback} />;
@@ -202,8 +199,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     setClosing(true);
     allowClose();
     stop();
-    if (router.canGoBack()) router.back();
-    else router.replace(offline || local ? '/downloads' : '/');
+    backToOrigin(offline || local ? '/downloads' : '/');
   }, [allowClose, stop, offline, local]);
 
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');

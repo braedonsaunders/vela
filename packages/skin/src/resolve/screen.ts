@@ -20,6 +20,7 @@ import { mixColours } from './colour-mix';
 import { fold } from './screen-style';
 import { resolveUi, withUi } from './ui';
 import type { UiTokens } from './ui-defaults';
+import { rowSkeleton } from './vela-base/look';
 
 export interface ScreenViewport {
   /** The slot's width in CSS px (the window's for a section or page). */
@@ -338,6 +339,13 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
 /** Every node of a resolved screen (for the budget and symbol checks). */
 export function screenTrees(resolved: ResolvedScreen): [string, RNode][] {
   return [['tree', resolved.tree], ['loading', resolved.loading], ['failure', resolved.failure]];
+}
+
+/** The shared library shelf placeholder can draw before a plugin document arrives. */
+export function resolveScreenLoadingShelf(skin: SkinDocument, width: number): RNode {
+  return convertNode(rowSkeleton, {
+    doc: skin, ui: resolveUi(skin.ui), strings: {}, width, count: 0, unsupported: new Set(),
+  });
 }
 
 const bar = (width: string, height: string): Node => ({ type: 'use', template: 'vela:placeholder', with: { width, height } });

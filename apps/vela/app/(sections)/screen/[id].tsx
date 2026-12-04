@@ -6,6 +6,7 @@ import { router } from '../../../src/router';
 import { useCallback, useMemo } from 'react';
 import { View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
+import { useReturnFocus } from '@vela/skin';
 import { HostContext } from '@vela/skin/src/host';
 import { ScreenView } from '@vela/skin/src/screen/host';
 import { useVela } from '../../../src/vela';
@@ -20,6 +21,7 @@ export default function PluginScreen() {
   const vela = useVela();
   const host = vela.host('screen', id);
   const active = useSectionFocus() ?? false;
+  useReturnFocus(active);
   const entry = useVelaState(state => state.home.value?.screens.find(screen => screen.id === id));
   const previewing = Boolean(previewToken() || previewDocUrl());
   const page = entry?.page || 'index';
@@ -36,7 +38,7 @@ export default function PluginScreen() {
   if (!host || !id || !href) return <View style={{ flex: 1 }} />;
   return (
     <HostContext.Provider value={host}>
-      <ScreenView target={{ kind: 'screen', id, page }} href={href} params={params} host={host} active={active} actions={actions} />
+      <ScreenView target={{ kind: 'screen', id, page }} href={href} params={params} host={host} active={active} actions={actions} section />
     </HostContext.Provider>
   );
 }

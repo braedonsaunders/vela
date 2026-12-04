@@ -4,6 +4,7 @@
 import type * as V from '../packages/protocol/types';
 import type { SkinDocument } from '../packages/protocol/skin';
 import { cinematicDoc } from '../packages/protocol/fixtures/skins/cinematic';
+import { shell } from '../packages/skin/src/resolve/vela-base/shell';
 import { existsSync, readdirSync } from 'node:fs';
 
 const harbor: V.SkinPack = {
@@ -27,6 +28,33 @@ for (const entry of readdirSync(skinsDir, { withFileTypes: true }).sort((a, b) =
     packaged.push({ doc: (await import(new URL(`${entry.name}/document.ts`, skinsDir).href)).default as SkinDocument, assets: new URL(`${entry.name}/assets/`, skinsDir) });
 packaged.push({ doc: { ...cinematicDoc, id: 'harbor-document', name: 'Harbor Document', tagline: 'An owner-installed full skin.', ui: { accent: '#7fd6cb', page: '#06121a' }, preview: '/vela/v0/appearance/packs/harbor/1.0.0/preview.svg' } });
 const docUrl = (d: SkinDocument) => `/vela/v0/appearance/skins/${d.id}/${d.version}.json`;
+// A named series opener in the Live shell for navigation tests. Real guide programmes play or
+// show their listings; they need not have a matching catalogue title.
+const liveDetailDoc: SkinDocument = {
+  ...cinematicDoc,
+  id: 'detail-return-live',
+  name: 'Detail Return',
+  slots: {
+    ...cinematicDoc.slots,
+    shell: {
+      type: 'box',
+      style: { flex: '1' },
+      children: [
+        JSON.parse(JSON.stringify(shell).replace('"assets/brand/vela-lockup.svg"', JSON.stringify(harbor.images!.wordmark))),
+        {
+          type: 'box', testId: 'guide-series-detail', label: 'Meridian Station details',
+          when: [{ test: 'env.route', is: 'eq', value: 'live' }],
+          press: { action: 'select', arg: 'show-meridian|show' },
+          style: { position: 'absolute', right: '24px', top: '90px', padding: '8px 14px', 'z-index': '10', 'background-color': '$ui.raised' },
+          children: [{ type: 'text', text: 'Meridian Station details' }],
+        },
+      ],
+    },
+  },
+};
+const liveDetailRef: V.SkinDocumentRef = {
+  id: liveDetailDoc.id, name: liveDetailDoc.name, version: liveDetailDoc.version, url: docUrl(liveDetailDoc), swatches: [],
+};
 const documents: V.SkinDocumentRef[] = packaged.map(({ doc }) => ({ id: doc.id, name: doc.name, version: doc.version, tagline: doc.tagline, url: docUrl(doc), preview: doc.preview, swatches: doc.swatches }));
 // `VELA_MOCK_SKIN=<id>` starts the mock with that engine, pack or document as the server default.
 const startSkin = process.env.VELA_MOCK_SKIN ?? 'cinematic';
@@ -41,9 +69,11 @@ export const appearance = () => state;
 /** The owner's change (Ether: the Apps card). Every connected viewer hears it at once. */
 export function setAppearance(change: { defaultSkinId?: unknown; force?: unknown }): V.Appearance {
   const id = typeof change.defaultSkinId === 'string' ? change.defaultSkinId : state.defaultSkinId;
-  const pack = packs.find(p => p.id === id), doc = documents.find(d => d.id === id);
+  const pack = packs.find(p => p.id === id), doc = id === liveDetailDoc.id ? liveDetailRef : documents.find(d => d.id === id);
   if (!pack && !doc && !engines.includes(id)) throw Response.json({ error: { class: 'request', code: 'unknown_skin', message: 'Not an installed engine or pack', retry: { allowed: false } } }, { status: 400 });
-  state = { ...state, revision: state.revision + 1, defaultSkinId: id, defaultEngineId: pack ? pack.engine : doc ? 'doc' : id, force: typeof change.force === 'boolean' ? change.force : state.force };
+  state = { ...state, revision: state.revision + 1, defaultSkinId: id, defaultEngineId: pack ? pack.engine : doc ? 'doc' : id,
+    documents: id === liveDetailDoc.id ? [...documents, liveDetailRef] : documents,
+    force: typeof change.force === 'boolean' ? change.force : state.force };
   const frame = encode(state);
   for (const c of listeners) try { c.enqueue(frame); } catch { listeners.delete(c); }
   return state;
@@ -69,6 +99,7 @@ const sea = `<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offs
 /** Pack and skin-document assets: immutable per version, public like the appearance itself. */
 export async function packAsset(path: string): Promise<Response | undefined> {
   const immutable = (body: BodyInit, type: string) => new Response(body, { headers: { 'Content-Type': type, 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
+  if (path === liveDetailRef.url) return immutable(JSON.stringify(liveDetailDoc), 'application/json');
   const json = packaged.find(p => docUrl(p.doc) === path);
   if (json) return immutable(JSON.stringify(json.doc), 'application/json');
   const file = /^\/vela\/v0\/appearance\/skins\/([a-z0-9-]+)\/([0-9.]+)\/([a-z0-9-]+\.(svg|png|jpg|webp|woff2|ttf|otf))$/.exec(path);

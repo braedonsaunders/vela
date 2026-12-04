@@ -15,6 +15,26 @@ const paints = (locator: Locator) => locator.evaluate(element => {
 });
 
 describe('Sports deterministic release gate', () => {
+  test('opening Sports paints a shelf while its screen document is pending', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const delay = (screenDocumentDelayMs: number) => browser.evaluate(async screenDocumentDelayMs => {
+      const response = await fetch('/__admin/faults', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ screenDocumentDelayMs }),
+      });
+      return response.status;
+    }, screenDocumentDelayMs);
+    expect(await delay(7_000)).toBe(200);
+    try {
+      await screen.getByRole('link', 'Sports', { exact: true }).press('Enter');
+      await expect(screen.getByTestId('screen-document-loading')).toBeVisible({ timeout: 4_000 });
+      await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('screen-document-loading')).toHaveCount(0);
+    } finally {
+      expect(await delay(0)).toBe(200);
+    }
+  });
+
   test('leaving a live preview keeps guide artwork off Sports and its controls clickable', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1891, height: 950 });

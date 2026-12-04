@@ -53,6 +53,7 @@ export interface PlexLink {
   linkUrl: string;
   state: 'waiting' | 'linked' | 'expired' | 'failed' | 'profiles';
   choices: PlexChoice[];
+  error?: string;
   profiles?: { id: string; name: string; protected: boolean; avatarUrl?: string; restricted?: boolean }[];
 }
 
@@ -63,6 +64,7 @@ export interface QuickCode {
   code: string;
   expiresLabel: string;
   status: 'pending' | 'expired' | 'denied';
+  error?: string;
 }
 
 export interface ServersView {
@@ -90,6 +92,6 @@ export interface ServerActions {
   plexChooseProfile(id: string, pin?: string): Promise<Outcome>;
   plexCancel(): void;
   jellyfinSignIn(id: string, username: string, password: string): Promise<Outcome>;
-  jellyfinQuickStart(id: string): Promise<unknown>;
+  jellyfinQuickStart(id: string): Promise<{ error: string }>;
   jellyfinQuickCancel(): void;
 }

@@ -21,6 +21,15 @@ async function linked(options: { ether?: boolean; advertised?: boolean; identity
   return { link, seen };
 }
 const signIn = { device, idempotencyKey: 'exchange-key' };
+test('a code Plex has forgotten is expired even before the local deadline', async () => {
+  routeFetch({
+    'POST /api/v2/pins': { id: 1, code: '123', expiresAt: '2099-01-01' },
+    'GET /api/v2/pins/1': new Response('not_found', { status: 404 }),
+  });
+  const link = new PlexLink(device);
+  await link.start();
+  expect(await link.poll('123', Date.now())).toBe('expired');
+});
 test('Ether exchanges the account token and returns only Vela credentials', async () => {
   const { link, seen } = await linked();
   const chosen = await link.choose('123', 'machine', true, signIn);

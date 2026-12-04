@@ -1,7 +1,7 @@
 // What a document's presses do. Navigation goes through expo-router; data goes through the core
 // store; view state through the view-state hook. An action this app does not carry out yet is
 // logged, never silently swallowed.
-import { router } from './router';
+import { backToOrigin, router } from './router';
 import { isLiveDestination } from './navigation';
 import { useCallback, useMemo } from 'react';
 import { msg, opensMediaPage, type Vela as Store } from '@vela/core';
@@ -14,7 +14,6 @@ import type { ViewState } from './view-state';
 
 import { playParams } from './play-action';
 import { openMediaTitle } from './media/actions';
-import { isTitleNavigation, noteTitleNavigation } from './title-origin';
 import { closeModal } from './modal-motion';
 import { seasonByKey } from './detail-season';
 import { systemSearch } from '@vela/skin/src/widgets/search/system-search';
@@ -71,7 +70,6 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
     if (receipt) void store.receipts.record(receipt, 'selected');
     const library = place.route === 'library' ? place.entry : place.library ?? '';
     const openTitle = (target: string, parent = '') => {
-      noteTitleNavigation(target);
       router.push({ pathname: '/title/[id]', params: { id: target, library, ...(parent ? { parent } : {}) } });
     };
     if (kind === 'season' && id) {
@@ -139,14 +137,10 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       case 'close':
         if (action === 'close' && arg) return actions.setFlag(arg, false);
         // A title or person page leaves with its modal's exit motion (modal-motion.ts).
-        return (place.route === 'title' || place.route === 'person' ? closeModal : run)(() => {
-          if (place.route === 'title' && !isTitleNavigation(place.entry)) {
-            if (place.library) return router.replace({ pathname: '/library/[id]', params: { id: place.library, ...libraryOpenParams(store, place.library) } });
-            return router.replace('/');
-          }
-          if (router.canGoBack()) router.back();
-          else router.replace('/');
-        });
+        return (place.route === 'title' || place.route === 'person' ? closeModal : run)(() =>
+          backToOrigin(() => place.route === 'title' && place.library
+            ? { pathname: '/library/[id]', params: { id: place.library, ...libraryOpenParams(store, place.library) } }
+            : '/'));
       case 'toggle':
         if (arg === 'trailer-previews') return store.playerSettings.setTrailerPreviews(!store.getState().playerSettings.trailerPreviews);
         return actions.toggleFlag(arg);

@@ -3,12 +3,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RENDERER_VERSION, fill, holds, type RNode } from '../src/resolve';
-import { checkScreenDocument, heldColours, resolveScreenDocument } from '../src/resolve/screen';
+import { RENDERER_VERSION, fill, holds, resolveDocument, type RNode } from '../src/resolve';
+import { checkScreenDocument, heldColours, resolveScreenDocument, resolveScreenLoadingShelf } from '../src/resolve/screen';
 import { fold, styleHole } from '../src/resolve/screen-style';
 import { itemKey, items, screenRoot } from '../src/screen/items';
 import type { ScreenDocument } from '../../protocol/screen';
 import type { Node } from '../../protocol/skin';
+import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
 
@@ -27,6 +28,17 @@ const root = (sources: Record<string, unknown>, extra: Partial<ScreenPageState> 
 const box = (n: RNode) => n as Extract<RNode, { kind: 'box' }>;
 const textOf = (n: RNode, c: Ctx) => fill((n as Extract<RNode, { kind: 'text' }>).text, c, env);
 const style = (n: RNode, row: string, c: Ctx = root({})) => fill(n.base.style[row], c, env);
+
+test('the screen loading shelf uses library cover placeholders at narrow and wide widths', () => {
+  const skin = resolveDocument(cinematicDoc, 1440, 'en', undefined, { lazy: true }).document;
+  const desktop = resolveScreenLoadingShelf(skin, 1440);
+  const phone = resolveScreenLoadingShelf(skin, 390);
+  const covers = (shelf: RNode) => box(box(shelf).children[1]!).children;
+  expect(covers(desktop)).toHaveLength(8);
+  expect(covers(phone)).toHaveLength(8);
+  expect(style(box(covers(desktop)[0]!).children[0]!, 'width')).toBe('clamp(150px, 12.4vw, 232px)');
+  expect(style(box(covers(phone)[0]!).children[0]!, 'width')).toBe('132px');
+});
 
 describe('refusals', () => {
   test('a document over this renderer is refused on its version, never half-drawn', () => {

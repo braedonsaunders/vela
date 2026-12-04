@@ -9,7 +9,6 @@ import type { ScreenAppActions, ScreenDestination } from '@vela/skin/src/screen/
 import type { SkinHost } from '@vela/skin';
 import { useMultiview } from './multiview-registry';
 import { screenItemRoute } from './screen-playback';
-import { noteTitleNavigation } from './title-origin';
 
 /** A record key's id (`channel:ch-1` -> `ch-1`); an id as it is. */
 const bare = (value: string) => value.replace(/^(channel|item|event|entity|detail):/, '');
@@ -21,7 +20,6 @@ export function screenPagePath(screen: string, page: string): string {
 
 function openTitle(id: string) {
   if (!id) return;
-  noteTitleNavigation(id);
   router.push({ pathname: '/title/[id]', params: { id } });
 }
 

@@ -1,7 +1,7 @@
 // Reading a book (docs/media-kinds.md): the reader full screen, its document asked of the server
 // when it opens, the viewer's place saved as they read and when they leave.
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { router } from '../../src/router';
+import { backToOrigin } from '../../src/router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -62,7 +62,7 @@ export default function Read() {
   }, [store, id]);
   const close = useCallback(() => {
     flush();
-    if (router.canGoBack()) router.back(); else router.replace({ pathname: '/title/[id]', params: { id, library: library ?? '' } });
+    backToOrigin({ pathname: '/title/[id]', params: { id, library: library ?? '' } });
   }, [flush, id, library]);
   const session = useMemo(() => ({
     open, engine, settings, onSettings: changeSettings, onLocation, onClose: close, origin,

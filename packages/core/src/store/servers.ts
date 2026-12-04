@@ -12,7 +12,7 @@ import { msg, time } from '../i18n';
 import type { Downloads } from './downloads';
 import { pageSecure, type VelaPlatform } from './platform';
 import type { Session } from './session';
-import { endSession, signInFailure, type QuickCode } from './auth';
+import { endSession, signInFailure, signOutFailure, type QuickCode } from './auth';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
 import { etherAliasMerges } from './ether-aliases';
@@ -61,6 +61,7 @@ export interface PlexLinkView {
   choices: PlexChoiceOption[];
   /** A Plex Home's members, to choose who signs in (state 'profiles'). */
   profiles?: PlexProfileChoice[];
+  error?: string;
 }
 
 export interface ServersState {
@@ -402,7 +403,7 @@ export class Servers {
       }
       return { id, error: '' };
     } catch (error) {
-      return { id: '', error: signInFailure(error, 'Sign out failed') };
+      return { id: '', error: signOutFailure(error) };
     }
   }
 
@@ -417,8 +418,8 @@ export class Servers {
       if (this.plexLink !== link) return;
       this.patch({ plex: { code: pin.code, linkUrl: PLEX_LINK_URL, state: 'waiting', choices: [] } });
       this.schedulePlexPoll(link, pin.code);
-    } catch {
-      if (this.plexLink === link) this.patch({ plex: { code: '', linkUrl: PLEX_LINK_URL, state: 'failed', choices: [] } });
+    } catch (error) {
+      if (this.plexLink === link) this.patch({ plex: { code: '', linkUrl: PLEX_LINK_URL, state: 'failed', choices: [], error: signInFailure(error, 'plex') } });
     }
   }
 
@@ -429,13 +430,15 @@ export class Servers {
   private async plexPoll(link: PlexLink, code: string): Promise<void> {
     if (this.plexLink !== link) return;
     let state: PlexLinkState;
+    let failure: string | undefined;
     try {
       if (this.plexDiscoveryAttempt) {
         try { await link.refreshServers(code); } catch { /* Keep the linked choices during a transient cloud failure. */ }
       }
       state = await link.poll(code, Date.now());
-    } catch {
+    } catch (error) {
       state = 'failed';
+      failure = signInFailure(error, 'plex');
     }
     if (this.plexLink !== link) return;
     if (state === 'waiting') {
@@ -457,6 +460,7 @@ export class Servers {
       plex: {
         code,
         linkUrl: PLEX_LINK_URL,
+        error: failure,
         state: retryDelay && !choices.length ? 'waiting' : state,
         choices: choices.map(c => ({
           id: c.id,
@@ -482,7 +486,7 @@ export class Servers {
       await this.plexPoll(link, code);
       return { id: '', error: '' };
     } catch (error) {
-      return { id: '', error: signInFailure(error, msg('server.plex.again')) };
+      return { id: '', error: signInFailure(error, 'plex-link') };
     }
   }
 
@@ -538,7 +542,7 @@ export class Servers {
       await this.session.onViewerSignedIn?.();
       return { id: record.id, error: '' };
     } catch (error) {
-      return { id: '', error: signInFailure(error, msg('server.plex.again')) };
+      return { id: '', error: signInFailure(error, 'plex-link') };
     }
   }
 
@@ -574,7 +578,7 @@ export class Servers {
       await this.signedIn(connection, tokens);
       return { id, error: '' };
     } catch (error) {
-      return { id: '', error: signInFailure(error, 'Sign in failed') };
+      return { id: '', error: signInFailure(error, 'password') };
     }
   }
 
@@ -603,7 +607,7 @@ export class Servers {
       this.scheduleJellyfinPoll(current, grant.pollIntervalSeconds);
       return { id, error: '' };
     } catch (error) {
-      return { id: '', error: signInFailure(error, 'Quick Connect failed') };
+      return { id: '', error: signInFailure(error, 'code') };
     }
   }
 
@@ -637,15 +641,15 @@ export class Servers {
       this.jellyfin = undefined;
       this.patch({ jellyfinQuick: null });
       await this.signedIn(connection, result.tokens);
-    } catch {
-      if (this.jellyfin === current) this.jellyfinFinished(current, 'denied');
+    } catch (error) {
+      if (this.jellyfin === current) this.jellyfinFinished(current, 'denied', signInFailure(error, 'code'));
     }
   }
 
-  private jellyfinFinished(current: NonNullable<Servers['jellyfin']>, status: 'expired' | 'denied'): void {
+  private jellyfinFinished(current: NonNullable<Servers['jellyfin']>, status: 'expired' | 'denied', error?: string): void {
     this.jellyfin = undefined;
     const quick = this.box.get().servers.jellyfinQuick;
-    if (quick && quick.serverId === current.serverId) this.patch({ jellyfinQuick: { ...quick, status } });
+    if (quick && quick.serverId === current.serverId) this.patch({ jellyfinQuick: { ...quick, status, error } });
   }
 
   jellyfinQuickCancel(): void {

@@ -4,10 +4,8 @@
 import { router } from '../router';
 import { useMemo } from 'react';
 import type { MediaActions } from '@vela/skin/src/widgets/media';
-import { noteTitleNavigation } from '../title-origin';
 
 export function openMediaTitle(id: string, kind: string, library?: string): void {
-  noteTitleNavigation(id);
   router.push({ pathname: '/title/[id]', params: { id, library: library ?? '', media: kind } });
 }
 
