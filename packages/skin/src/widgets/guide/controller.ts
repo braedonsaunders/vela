@@ -136,7 +136,12 @@ export class LiveController {
     entry.count++;
     if (preview) entry.previews++;
     this.surfaces.set(surface, entry);
-    this.sync();
+    if (surface === 'guide' && entry.count === 1 && this.active && this.timer !== undefined &&
+        this.load === 'failed' && !this.backoff.remaining(this.timing.now())) {
+      // Home can keep the controller active after its preview read fails.
+      // The first explicit visit to Live TV still needs its own read.
+      this.retry();
+    } else this.sync();
     return () => {
       entry.count--;
       if (preview) entry.previews--;
@@ -445,6 +450,7 @@ export class LiveController {
     const read = this.pendingRead;
     const lookahead = this.guideLookahead;
     const previousGuide = this.guide;
+    const readingGuide = this.surfaces.has('guide');
     const channels = this.guide?.channels ?? [];
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
@@ -522,6 +528,11 @@ export class LiveController {
         if (generation !== this.loadGeneration) return;
         guideFailure(error);
         console.warn('Vela could not load the guide', error);
+        if (!this.guide && !readingGuide && this.surfaces.has('guide') && this.active
+            && !this.backoff.remaining(this.timing.now())) {
+          this.retry();
+          return;
+        }
         if (!this.guide) this.load = 'failed';
         this.emit();
       },

@@ -140,6 +140,66 @@ test('permanent refusals do not schedule a transient retry', async () => {
   } finally { s.controller.dispose(); }
 });
 
+test('entering Live TV makes a fresh read after the Home preview could not load listings', async () => {
+  const s = setup();
+  s.permanent();
+  const closeHome = s.controller.open('home');
+  try {
+    await s.time.settle();
+    expect(s.controller.view().load).toBe('failed');
+    s.fail(false);
+    const closeGuide = s.open();
+    try {
+      await s.time.settle();
+      expect(s.reads()).toBe(2);
+      expect(s.controller.view().load).toBe('ready');
+    } finally { closeGuide(); }
+  } finally { closeHome(); s.controller.dispose(); }
+});
+
+test('entering Live TV preserves Retry-After from a failed Home read', async () => {
+  const s = setup('60');
+  const closeHome = s.controller.open('home');
+  try {
+    await s.time.settle();
+    s.fail(false);
+    const closeGuide = s.open();
+    try {
+      await s.time.advance(59999);
+      expect(s.reads()).toBe(1);
+      await s.time.advance(1);
+      expect(s.reads()).toBe(2);
+      expect(s.controller.view().load).toBe('ready');
+    } finally { closeGuide(); }
+  } finally { closeHome(); s.controller.dispose(); }
+});
+
+test('Live TV replaces a failing Home read that was still in flight during navigation', async () => {
+  const time = clock();
+  let reads = 0;
+  let rejectHome!: (error: Error) => void;
+  const homeRead = new Promise<never>((_, reject) => { rejectHome = reject; });
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-home-handoff-${++sequence}`, memory: { get: () => null, set: () => {} },
+    openWatch: () => {},
+    source: {
+      channels: async () => ++reads === 1 ? homeRead : { items: [], continuation: 'exhausted' },
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); },
+      stop: async () => {},
+    },
+  });
+  const closeHome = controller.open('home');
+  const closeGuide = controller.open('guide');
+  try {
+    expect(reads).toBe(1);
+    rejectHome(new VelaError({ class: 'policy', code: 'forbidden', message: 'Forbidden', retry: { allowed: false } }, 403));
+    await time.settle();
+    expect(reads).toBe(2);
+    expect(controller.view().load).toBe('ready');
+  } finally { closeGuide(); closeHome(); controller.dispose(); }
+});
+
 test('a failure from an obsolete viewport still gates the next viewport request', async () => {
   const time = clock(); let reads = 0, reject!: (error: unknown) => void;
   const pending = new Promise<never>((_, fail) => { reject = fail; });
