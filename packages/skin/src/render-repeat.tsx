@@ -3,8 +3,9 @@ import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey }
 import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentWindow } from './grid-intent';
 import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
+import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactElement } from 'react';
-import { DeviceEventEmitter, Dimensions, Platform, View, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { DeviceEventEmitter, Dimensions, Platform, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { markSearchRenderEvent } from './widgets/search/paint';
 import { guidedTvFocus } from './tv-focus';
 import { type Effects } from './translate';
@@ -246,7 +247,8 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
   // so the scroll extent and what follows the grid (its next-page sentinel) stay where they are.
   const [drawn, setDrawn] = useState(search ? 0 : GRID_FIRST);
   const gap = grid.gap;
-  const count = grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap)));
+  const { fontScale } = useWindowDimensions();
+  const count = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap))), fontScale);
   const budget = search ? Math.max(count, drawn) : drawn;
   const batch = search ? count : GRID_BATCH;
   const [rowHeight, setRowHeight] = useState(0);

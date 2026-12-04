@@ -13,7 +13,7 @@ export function Select(props: WidgetProps) {
   const option: CSSProperties = { backgroundColor: ui.popover, color: ui.ink };
   const style: CSSProperties = {
     width: '100%',
-    height: '100%',
+    flexGrow: 1,
     minWidth: 0,
     margin: 0,
     padding: 0,
@@ -26,6 +26,7 @@ export function Select(props: WidgetProps) {
     color: drawn.color as string | undefined,
     fontFamily: drawn.fontFamily,
     fontSize: drawn.fontSize,
+    lineHeight: drawn.lineHeight ? `${drawn.lineHeight}px` : 'normal',
     fontWeight: drawn.fontWeight as CSSProperties['fontWeight'],
     letterSpacing: drawn.letterSpacing,
     cursor: 'pointer',

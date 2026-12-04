@@ -1,3 +1,4 @@
+import { controlHeight } from '../../control-height';
 // The music app's pieces in the document's `ui` look: tiles with a play button that rises on
 // hover, shelves, the heart, the big play button, a byline whose names open their pages.
 import { joinMeta } from '../../meta-line';
@@ -357,7 +358,7 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }}
-      style={[NO_RING, { height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
+      style={[NO_RING, { ...controlHeight(32), paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         // A hairline keeps an unchosen chip visible where the control tone is the surface's own (a light document's white).
         borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge }, transition('background-color', 120)]}>
       <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>

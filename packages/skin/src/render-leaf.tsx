@@ -1,5 +1,7 @@
 // Draw text, images, icons, slots and widgets with inherited document styles.
 import { paintBackground } from './background-paint';
+import { controlHeight } from './control-height';
+import { FittedTitle } from './fitted-title';
 import { heroResumeDetail } from './restart-action';
 import { ScreenActive } from './screen-active';
 import { EpisodeNavigation } from './episode-navigation';
@@ -59,6 +61,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const host = useHost();
   const { env } = host;
   const { own, text, style, fx } = useLeafStyle(node, ctx);
+  const parentDirection = useContext(Direction);
   const labelContent = useContext(PressLabelContent);
   const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
   const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !resumeDetail;
@@ -82,26 +85,35 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   // paints its box (an initial in a gradient disc) draws as that box with the text centred inside.
   // A viewer badge with a picture draws the same way, the picture clipped to the badge over its initial.
   const avatar = viewerAvatarFor(node.avatar, own, node.avatar ? env.viewerAvatar : undefined);
-  if (avatar || (!web && (style.backgroundImage || style.boxShadow))) {
-    return (
-      <Frame style={(avatar ? { ...style, overflow: 'hidden' } : style) as ViewStyle} {...a11yProps(node, ctx, env)} {...presentation}>
-        {paintBackground(style.backgroundImage, style as ViewStyle)}
-        <Text style={[drawn.style, centredLine(own, text.rows)]} {...lines}>{value}</Text>
-        {avatar ? <ViewerAvatar src={avatar} /> : null}
-      </Frame>
-    );
-  }
+  const paintedBox = avatar || (!web && (style.backgroundImage || style.boxShadow));
   // Renderer 20: inline runs, each a nested text with its own rows over the line's.
   const spans = node.spans?.filter(span => holds(span.when, ctx, env)).map((span, i) => {
     const rows = filled(span.style, ctx, env, false);
     return <Text key={i} style={selectViewport(host, `span:${i}`, textTranslation({ ...text.rows, ...rows }, text.fontSize)).style}>{fill(span.text, ctx, env)}</Text>;
   });
-  return (
+  const a11y = a11yProps(node, ctx, env);
+  const placed = paintedBox ? (
+    <Frame style={(avatar ? { ...style, overflow: 'hidden' } : style) as ViewStyle} {...a11y} {...presentation}>
+      {paintBackground(style.backgroundImage, style as ViewStyle)}
+      <Text style={[drawn.style, centredLine(own, text.rows)]} {...lines}>{value}</Text>
+      {avatar ? <ViewerAvatar src={avatar} /> : null}
+    </Frame>
+  ) : (
     <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize),
-      (actionLabel || resumeDetail) && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
+      (actionLabel || resumeDetail) && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11y} {...presentation}>
       {value}{spans}
     </Line>
   );
+  if (!node.titleText || avatar || actionLabel || resumeDetail || spans?.length) return placed;
+  return <FittedTitle kind={node.titleText} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
+    height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
+    wrap={content => <Frame style={[style as ViewStyle, parentDirection === 'column'
+      ? { alignSelf: 'stretch', minWidth: 0, flexShrink: 1 } : { flexGrow: 1, flexShrink: 1, minWidth: 0 }]}>
+      {paintedBox ? paintBackground(style.backgroundImage, style as ViewStyle) : null}
+      <View>{content}</View>
+    </Frame>}
+    render={({ style: fitted, ...props }, visible) => <Line {...a11y} {...presentation} {...props}
+      accessibilityLabel={a11y.accessibilityLabel ?? props.accessibilityLabel} style={[drawn.style, centredLine(own, text.rows), fitted]}>{visible}</Line>} />;
 }
 
 /** A text drawn as a centring flex box (a badge, an initial in a circle) centres its line. */
@@ -309,10 +321,12 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
   // A focused drop-down always shows it: in its document's focus look, else the shared ring (as a
   // press box without a look of its own), since the widget draws no focus of its own.
   const ring = ui.focus && RINGED_WIDGETS.has(node.widget) && !focusLook(node) ? focusStyle(style.transform, still) : undefined;
+  const selectHeight = node.widget === 'select' && typeof style.height === 'number'
+    ? { ...controlHeight(Math.max(style.height, Number(style.minHeight) || 0)), height: undefined } : undefined;
   return (
     <Inherited.Provider value={text}>
       <WidgetInteractionContext.Provider value={interaction}>
-        <Frame style={{ ...style, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} /></Frame>
+        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} /></Frame>
       </WidgetInteractionContext.Provider>
     </Inherited.Provider>
   );

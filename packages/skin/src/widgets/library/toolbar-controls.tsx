@@ -7,6 +7,7 @@ import { InheritedContext, useHost } from '../../host';
 import { Glyph } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { useLook } from '../common/look';
+import { controlHeightRows } from '../../control-height';
 
 export const control = { height: '$ui.controlHeight', padding: '0px 12px', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'justify-content': 'center', 'flex-shrink': '0' };
 export const controlText = { color: '$ui.ink', 'font-size': '$ui.controlFontSize', 'font-weight': '500' };
@@ -58,9 +59,10 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
   const text = look.text({ ...controlText, color: tab && selected ? '$ui.onAccent' : quiet ? '$ui.inkSecondary' : '$ui.ink', 'font-weight': tab && selected ? '700' : '500' });
   const glyphSize = Math.round((Number(text.fontSize) || 15) * 1.15);
   const pill = [look.box({ ...control, position: 'relative',
+    ...(!iconOnly ? { height: 'auto', ...controlHeightRows(compact ? `${COMPACT_CHIP}px` : control.height) } : {}),
     'background-color': tab && selected ? '$ui.accent' : focused || selected ? '$ui.controlHover' : '$ui.control',
     'border-color': focused && tab && selected ? '$ui.ink' : focused ? '$ui.accent' : checked && selected ? '$ui.ink' : '$ui.glassEdge' }),
-  compact ? { height: 'auto' as const, minHeight: COMPACT_CHIP } : null,
+  compact && iconOnly ? { height: COMPACT_CHIP } : null,
   disabled ? { opacity: 0.5 } : null,
   iconOnly ? { paddingLeft: 0, paddingRight: 0, aspectRatio: 1, alignItems: 'center' as const } : null];
   const content = <>

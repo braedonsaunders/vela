@@ -25,6 +25,7 @@ import { mixColours } from './resolve/colour-mix';
 import { withClientStrings } from './resolve/client-strings';
 import { documentKeyframes, type Motion } from './keyframes';
 import { accessor, type Accessor, type Ctx, type Env } from './vocabulary';
+import { titleTextKind } from './title-text';
 import { compileTemplate, holeValue, makeArg, pathField, singleHole, type Arg, type HoleScope, type Value } from './screen/holes';
 import { text as valueText } from './screen/scope';
 import type { Items } from './screen/items';
@@ -106,6 +107,7 @@ export type RNode = Common & (
     /** Screens: a reading stop only while these hold (`vela:panel` with a bound `focusable`). */
     readingStopWhen?: Test[]; controlStates: boolean }
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
+    titleText?: 'hero' | 'card';
     /** Renderer 20: inline runs after the text, each with its own text rows. */
     spans?: { text: Template; style: CssT; when: Test[] }[] }
   | { kind: 'image'; src: Template; alt?: Template; fade: boolean; detailBackdrop?: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
@@ -209,6 +211,8 @@ export interface ScreenMode {
   kit: Record<string, Node>;
   /** `$palette.<name>` values. */
   palette: Record<string, string>;
+  pageTitle?: string;
+  gridAlias?: string;
   /** Children of the `use` whose template is being resolved: they draw at its `children` slot. */
   slot?: RNode[];
   /** Problems that do not refuse the document: an unknown kit template, a refused literal colour. */
@@ -588,6 +592,7 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
     // A text that is the viewer's initial is their badge: the renderer draws their avatar over it,
     // in whatever shape the skin gives the badge, so every document's profile control shows it.
     case 'text': return { ...common, kind: 'text', text: compile(node.text, r)!, summary: ['{detail.summary}', '{personPage.biography}'].includes(node.text.trim()),
+      titleText: titleTextKind(node.text.trim(), r.screen && common.role, common.level, r.screen?.pageTitle, r.screen?.gridAlias),
       avatar: node.text.trim() === '{env.viewerInitial}',
       ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
     case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, alt: compile(node.alt, r), fade: node.fade === true,
@@ -674,11 +679,16 @@ function screenSymbol(symbol: string | undefined, r: Context): string | undefine
 }
 
 /** Run with an item alias in scope (a repeat's or block's `as`). */
-function withAlias<T>(r: Context, as: string, run: () => T): T {
+function withAlias<T>(r: Context, as: string, run: () => T, grid = false): T {
   const screen = r.screen!;
   const saved = screen.scope;
+  const gridAlias = screen.gridAlias;
   screen.scope = { ...saved, aliases: new Set([...saved.aliases, as]) };
-  try { return run(); } finally { screen.scope = saved; }
+  if (grid) screen.gridAlias = as;
+  try { return run(); } finally {
+    screen.scope = saved;
+    screen.gridAlias = gridAlias;
+  }
 }
 
 const ROOTS = new Set(['src', 'param', 'state', 'context', 'env', 'arg', '$index', '$tab']);
@@ -739,7 +749,7 @@ function blockNode(node: Node, common: Common, depth: number, r: Context): RNode
       if (paging && node.limit === undefined) items.limit = Number.MAX_SAFE_INTEGER;
       const columns = Number(perClass(node.columns, r) ?? 1);
       if (!Number.isInteger(columns) || columns < 1 || columns > 12) throw new Error(`A grid has 1 to 12 columns (${columns})`);
-      return { ...common, kind: 'grid', items, item: withAlias(r, items.as, () => convert(node.item, depth + 1, r)), columns,
+      return { ...common, kind: 'grid', items, item: withAlias(r, items.as, () => convert(node.item, depth + 1, r), true), columns,
         gap: lengthField(node.gap, r), ...(paging ? { paging } : {}) };
     }
     case 'marquee': {

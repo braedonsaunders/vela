@@ -36,7 +36,7 @@ export function Select(props: WidgetProps) {
         accessibilityValue={{ text: current?.label }}
         accessibilityState={{ expanded: open }}
         testID={props.params.testId}
-        style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}
+        style={{ flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: 8, minWidth: 0 }}
       >
         <Text style={[drawn.style, { flexShrink: 1 }]} numberOfLines={1}>
           {current?.label ?? ''}

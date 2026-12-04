@@ -7,6 +7,7 @@
 import { msg } from '@vela/core';
 import type { MotionPreset, Node, Style } from '@vela/protocol/skin';
 import type { UiTokens } from '../resolve/ui-defaults';
+import { controlHeightRows } from '../control-height';
 import { luminance, parseColour, hexColour } from './colour';
 
 export const KIT_NAMES = ['vela:pill', 'vela:chip', 'vela:tab', 'vela:heading', 'vela:panel', 'vela:crest', 'vela:liveBadge',
@@ -57,7 +58,8 @@ export function kitTemplates(ui: UiTokens, scale = 1): Record<string, Node> {
   };
   const inks: Record<Tone, string> = { quiet: '$ui.ink', primary: '$ui.inkInverse', onColor: '#ffffff' };
   const pill = (tone: Tone, small: boolean): Style => ({
-    'flex-direction': 'row', 'align-items': 'center', gap: '8px', height: small ? '34px' : '42px', padding: small ? '0 14px' : '0 18px',
+    'flex-direction': 'row', 'align-items': 'center', gap: '8px', padding: small ? '0 14px' : '0 18px',
+    ...controlHeightRows(small ? '34px' : '42px'),
     'border-radius': small ? '17px' : '21px', 'background-color': fills[tone][0], transition: 'scale 160ms, background-color 160ms',
   });
   const pillHover = (tone: Tone): Style => ({ scale: '1.06', 'background-color': fills[tone][1] });
@@ -74,18 +76,19 @@ export function kitTemplates(ui: UiTokens, scale = 1): Record<string, Node> {
     ...(small ? on('small') : []),
   ];
   const chip = (lit: boolean, small: boolean): Style => ({
-    'flex-direction': 'row', 'align-items': 'center', gap: '8px', height: small ? '32px' : '40px', padding: small ? '0 13px' : '0 16px',
+    'flex-direction': 'row', 'align-items': 'center', gap: '8px', padding: small ? '0 13px' : '0 16px',
+    ...controlHeightRows(small ? '32px' : '40px'),
     'border-radius': small ? '16px' : '20px', 'background-color': lit ? '$ui.accent' : '$ui.control',
     border: lit ? '0px solid transparent' : '1px solid $ui.glassEdge', transition: 'scale 160ms, background-color 160ms',
   });
   const chipLabel = (lit: boolean, small: boolean): Style =>
     text(small ? 12.5 : 14, lit ? 700 : 500, lit ? '$ui.onAccent' : small ? '$ui.inkSecondary' : '$ui.ink', { 'line-clamp': '1' });
   const tab = (lit: boolean): Style => ({
-    height: '$ui.controlHeight', padding: '0px 12px', 'border-radius': '$ui.radiusControl', 'background-color': lit ? '$ui.accent' : '$ui.control',
+    padding: '0px 12px', ...controlHeightRows('$ui.controlHeight'), 'border-radius': '$ui.radiusControl', 'background-color': lit ? '$ui.accent' : '$ui.control',
     border: `${scaledHairline} solid $ui.glassEdge`, 'justify-content': 'center', 'flex-shrink': '0',
   });
   const switchBox = (lit: boolean): Style => ({
-    'flex-direction': 'row', 'align-items': 'center', gap: '9px', height: '36px', 'padding-left': '14px', 'padding-right': '10px', 'margin-left': '10px',
+    'flex-direction': 'row', 'align-items': 'center', gap: '9px', ...controlHeightRows('36px'), 'padding-left': '14px', 'padding-right': '10px', 'margin-left': '10px',
     'border-radius': '18px', 'background-color': lit ? 'color-mix(in srgb, $ui.accent 18%, transparent)' : 'color-mix(in srgb, $ui.ink 8%, transparent)',
     transition: 'scale 160ms, background-color 160ms',
   });

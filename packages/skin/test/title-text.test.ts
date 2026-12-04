@@ -1,0 +1,50 @@
+import { expect, test } from 'bun:test';
+import { resolveScreenDocument } from '../src/resolve/screen';
+import { fitTitle, titleGridColumns, TITLE_SCALE_FLOOR } from '../src/title-text';
+
+const fit = (value: string, width: number, lines = 2, height?: number) => {
+  const words = value.split(' ');
+  return fitTitle({ words, widths: words.map(word => word.length * 10), space: 5, ellipsis: 10,
+    width, lines, lineHeight: 20, height });
+};
+
+test('a heading uses both lines before reducing its font size', () => {
+  expect(fit('Game Boy', 45)).toEqual({ text: 'Game\nBoy', scale: 1 });
+  const title = fit('The Hunchback, Soul of Paris', 105);
+  expect(title.text).toBe('The Hunchback,\nSoul of Paris');
+  expect(title.scale).toBeGreaterThan(TITLE_SCALE_FLOOR);
+  expect(title.scale).toBeLessThan(1);
+});
+
+test('a title uses the common floor before truncating at a whole word', () => {
+  expect(fit('First EnormouslyLongWord', 55)).toEqual({ text: 'First…', scale: TITLE_SCALE_FLOOR });
+  expect(fit('Game Boy', 70, 2, 16).scale).toBeLessThan(1);
+});
+
+test('large card text gets more room and keeps identifying words', () => {
+  expect(titleGridColumns(2, 1)).toBe(2);
+  expect(titleGridColumns(2, 2)).toBe(1);
+  expect(titleGridColumns(1, 2)).toBe(1);
+  for (const volume of ['Vol. 1', 'Vol. 2']) {
+    const label = fit(`4 in 1 Fun Pak ${volume}`, 79, 3);
+    expect(label.text).toEndWith(volume);
+  }
+});
+
+test('plugin pages use the shared rule for the page heading and item titles', () => {
+  const title = '{src.system.name}';
+  const { tree } = resolveScreenDocument({
+    schema: 1, kind: 'screen', renderer: 19, screen: 'games', page: 'system', version: '1', title, presentation: 'page',
+    sources: { system: { from: 'plugin', route: 'system' } },
+    tree: { type: 'sections', children: [
+      { type: 'text', text: title, style: { 'line-clamp': '1' } },
+      { type: 'grid', as: 'game', over: 'src.system.games', columns: 2, item: { type: 'box', children: [
+        { type: 'text', text: '{game.title}' }, { type: 'text', text: '{game.year}' },
+      ] } },
+    ] },
+  }, { width: 390 }, 'en', {});
+  expect(tree).toMatchObject({ kind: 'sections', children: [
+    { kind: 'text', titleText: 'hero' },
+    { kind: 'grid', item: { kind: 'box', children: [{ titleText: 'card' }, { titleText: undefined }] } },
+  ] });
+});

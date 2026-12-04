@@ -1,4 +1,5 @@
 import type { Condition, Node, Style } from '@vela/protocol/skin';
+import { controlHeightRows } from '../../control-height';
 
 export const gutter: Style = { 'padding-left': 'max(28px, 4vw)', 'padding-right': 'max(28px, 4vw)' } as Style;
 export const gutterSmall = { 'padding-left': '18px', 'padding-right': '18px' } as Style;
@@ -38,7 +39,7 @@ export const pill = (primary: boolean, height = 56): Style =>
     'align-items': 'center',
     'justify-content': 'center',
     'box-sizing': 'border-box',
-    height: `${primary ? height : height + 2}px`,
+    ...controlHeightRows(`${primary ? height : height + 2}px`),
     'border-radius': '$ui.radiusControl',
     'padding-left': primary ? '28px' : '24px',
     'padding-right': primary ? '32px' : '26px',
@@ -60,9 +61,7 @@ export const belowBar = (extra = 0): string => `calc(${phone.bar + extra}px + en
 export const pillSmall = (primary: boolean): Style =>
   ({
     height: 'auto',
-    'min-height': `${phone.button}px`,
-    'padding-top': '5px',
-    'padding-bottom': '5px',
+    ...controlHeightRows(`${phone.button}px`),
     'padding-left': primary ? '18px' : '16px',
     'padding-right': primary ? '20px' : '18px',
     'justify-content': 'center',

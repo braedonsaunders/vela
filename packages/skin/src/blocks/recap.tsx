@@ -1,3 +1,4 @@
+import { controlHeight } from '../control-height';
 // Self-contained rich block for B6 Listening recap ("Rewind").
 // Exposes the recap charts, headline stats, period switcher, ranked top entries, and shareable
 // summary card modal over `@vela/core`'s `store.music.recap` engine.
@@ -430,7 +431,7 @@ export function RecapPeriodChip({ label, on, onPress }: { label: string; on: boo
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label}
-      style={[NO_RING, { height: 34, paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center',
+      style={[NO_RING, { ...controlHeight(34), paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center',
         backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         borderWidth: m.tv ? 2 : 0, borderColor: m.tv && state.focus ? m.ui.accent : 'transparent' },
         transition('background-color', 120)]}>
@@ -445,7 +446,7 @@ export function RecapActionPill({ symbol, label, onPress, testID }: { symbol: st
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="button" accessibilityLabel={label}
-      style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: 8, height: 36, paddingHorizontal: 16, borderRadius: 18,
+      style={[NO_RING, { flexDirection: 'row', alignItems: 'center', gap: 8, ...controlHeight(36), paddingHorizontal: 16, borderRadius: 18,
         backgroundColor: lit ? m.ui.accent : alpha(m.ui.accent, 0.18), borderWidth: 1, borderColor: m.ui.accent }, transition('background-color', 120)]}>
       <Glyph symbol={symbol} size={16} color={lit ? m.ui.onAccent : m.ui.ink} />
       <Text style={m.text({ 'font-size': '13px', 'font-weight': '700', color: lit ? m.ui.onAccent : '$ui.ink' })}>{label}</Text>

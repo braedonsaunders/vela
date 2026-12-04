@@ -1,6 +1,7 @@
 import { castPerson } from './person-tile';
 import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
 import { gridCard, titleGrid } from './cards';
+import { controlHeightRows } from '../../control-height';
 import {
   bone,
   display,
@@ -27,8 +28,8 @@ export const libChip = (on: Condition[], arg: string, label: string): BoxNode =>
     display: 'flex',
     'flex-direction': 'row',
     'align-items': 'center',
-    height: '44px',
     padding: '0px 14px',
+    ...controlHeightRows('44px'),
     'border-radius': '$ui.radiusControl',
     'background-color': veil(0),
     color: '$ui.inkSecondary',
@@ -68,8 +69,8 @@ export const chipGroup = (label: string, children: Node[], when?: Condition[]): 
 });
 export const glassSelect: Style = {
   'box-sizing': 'border-box',
-  height: '44px',
   padding: '0px 14px',
+  ...controlHeightRows('44px'),
   border: '1px solid $ui.glassEdge',
   'border-radius': '$ui.radiusControl',
   'background-color': '$ui.control',

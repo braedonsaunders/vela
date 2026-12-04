@@ -1,3 +1,4 @@
+import { controlHeight } from '../../control-height';
 import { focusTarget } from '../../escape';
 // The pieces media pages are built from (docs/media-kinds.md): covers in their shapes (a square
 // sleeve, a round portrait, a bound book with its spine and page edges), pill buttons, tracklist
@@ -107,7 +108,7 @@ export function PillButton({ label, icon, primary = false, onPress, testID, nati
     <Pressable {...handlers} ref={preferred && !disabled ? focusTarget(nativeID) : undefined} hasTVPreferredFocus={claim} onPress={disabled ? undefined : onPress} disabled={disabled} testID={testID} nativeID={nativeID}
       accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled }}
       style={[NO_RING, {
-        height, paddingHorizontal: compact ? 16 : 24, borderRadius: Math.min(Number(ui.radiusControl) || 999, height / 2), flexDirection: 'row', alignItems: 'center', gap: 9,
+        ...controlHeight(height), paddingHorizontal: compact ? 16 : 24, borderRadius: Math.min(Number(ui.radiusControl) || 999, height / 2), flexDirection: 'row', alignItems: 'center', gap: 9,
         backgroundColor: primary ? (lit ? ui.inkHover : ui.accent) : lit ? ui.controlHover : ui.control,
         opacity: disabled ? 0.45 : 1, transform: [{ scale: state.pressed ? 0.97 : 1 }],
       }, state.focus ? box({ 'box-shadow': `0px 0px 0px 3px ${ui.focusHalo}, 0px 0px 0px 1.5px ${primary ? ui.accent : ui.ink}` }) : {},
@@ -250,7 +251,7 @@ function Segment({ label, selected, onPress, testID }: { label: string; selected
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} testID={testID} accessibilityRole="tab" accessibilityLabel={label} accessibilityState={{ selected }}
-      style={[NO_RING, { height: tv ? 44 : 38, paddingHorizontal: tv ? 26 : 20, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
+      style={[NO_RING, { ...controlHeight(tv ? 44 : 38), paddingHorizontal: tv ? 26 : 20, borderRadius: 999, alignItems: 'center', justifyContent: 'center',
         backgroundColor: selected ? ui.ink : lit ? ui.controlHover : 'transparent', transform: [{ scale: state.pressed ? 0.97 : 1 }] },
         state.focus ? box({ 'box-shadow': `0px 0px 0px 3px ${ui.focusHalo}, 0px 0px 0px 1.5px ${selected ? ui.accent : ui.ink}` }) : {},
         web ? ({ transitionProperty: 'background-color, transform', transitionDuration: '160ms' } as ViewStyle) : {}]}>

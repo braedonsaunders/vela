@@ -1,3 +1,4 @@
+import { controlHeight } from '../../control-height';
 // The Sound block's own controls (switch, chip, slider, round icon button, focus group), so the block
 // is self-contained: the music widgets today and the Listen documents later draw it unchanged. They
 // take the active document's `ui` look.
@@ -72,7 +73,7 @@ export function Chip({ label, on, onPress }: { label: string; on: boolean; onPre
   const lit = state.hover || state.focus;
   return (
     <Pressable {...handlers} onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} {...(web ? { 'aria-checked': on } : {})}
-      style={[NO_RING, { height: 32, paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
+      style={[NO_RING, { ...controlHeight(32), paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         // A hairline keeps an unchosen chip visible where the control tone is the surface's own.
         borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge }, state.focus ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {}, transition('background-color', 120)]}>
       <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>

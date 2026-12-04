@@ -307,6 +307,7 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
     doc: pseudo, ui: tokens, strings, width: viewport.width, tv: viewport.tv === true, fold: viewport.fold === true, platform: viewport.platform,
     count: 0, unsupported: new Set(),
     screen: { scope: { strings, args: {}, aliases: new Set(), page: String(tokens.page), ...(doc.owner === 'vela' ? { fallback: velaString } : {}) }, kit: kitTemplates(tokens, viewport.scale ?? 1), palette, warnings, scale: viewport.scale ?? 1, step: viewport.step ?? 0.5,
+      pageTitle: doc.presentation === 'page' ? doc.title.trim() : undefined,
       parts: { doc: heldTree(doc.parts ?? {}, warn, true) as Record<string, PartStyle>, skin: override?.parts ?? {} },
       paging: new Map(Object.entries(doc.sources ?? {}).flatMap(([source, { paging }]) =>
         paging ? [[`src.${source}.${paging.itemsKey}`, { source, spec: paging }]] : [])),

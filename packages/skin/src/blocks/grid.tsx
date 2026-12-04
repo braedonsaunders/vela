@@ -1,7 +1,7 @@
 // The `grid` layout block (`docs/plugin-screens.md` §6): wrapping grid of `columns` per class,
 // arranged in aligned rows. Each cell reads its own records.
 import { useMemo } from 'react';
-import { View, type ViewStyle } from 'react-native';
+import { View, useWindowDimensions, type ViewStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { sourcePageCursor } from '../../../core/src/screens/paging';
 import { measure, useHost } from '../host';
@@ -15,6 +15,7 @@ import { useScreenBlockRuntime, type GridBlockNode } from './types';
 import { PillButton } from './media/parts';
 import { ContentLoader } from '../widgets/common/loading';
 import { ScrollSentinel } from '../widgets/common/sentinel';
+import { titleGridColumns } from '../title-text';
 
 function translateOwnStyle(node: RNode, ctx: Ctx, env: Env, host: ReturnType<typeof useHost>): ViewStyle {
   const raw: Record<string, string> = {};
@@ -30,7 +31,8 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
   const runtime = useScreenBlockRuntime();
   const { px } = look;
 
-  const columns = Math.max(1, Math.floor(node.columns) || 1);
+  const { fontScale } = useWindowDimensions();
+  const columns = titleGridColumns(node.columns, fontScale);
   const gap = parsePoints(node.gap, px, px(14));
 
   const rawItems = runtime ? runtime.evalItems(node, ctx, host.env) : [];
