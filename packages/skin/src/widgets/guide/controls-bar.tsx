@@ -139,7 +139,7 @@ export function DayChips({
   compact?: boolean;
   fadeEdges?: boolean;
 }) {
-  const strip = useRef<ScrollView>(null);
+  const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const metrics = useRef({ offset: 0, width: 0, content: 0 });
   const layouts = useRef(new Map<number, { x: number; width: number }>());
   const pendingReveal = useRef(true);
