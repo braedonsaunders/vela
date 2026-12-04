@@ -176,6 +176,7 @@ const libraries: V.Library[] = [...videoLibraries.map(library => experiencesEnab
 let gamesEnabled = false;
 let counterEnabled = false;
 let counterResume = false;
+let refuseCounterLaunch = false;
 let counterSource: 'local' | 'warmup' | 'raced' = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
@@ -770,6 +771,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     return cached(req, { title: counterTitleFor(g.viewer.id), canPlay: false, extras: [], cast: [], chapters: [] } satisfies V.TitleDetail, g.id);
   }
   if (counterEnabled && path === `/titles/${counterTitle.id}/launch` && method === 'POST') {
+    if (refuseCounterLaunch && body?.intent !== 'prefetch') {
+      refuseCounterLaunch = false;
+      fail('source', 'asset_unavailable', 'The selected file could not be read. Choose another source.');
+    }
     return json(launchCounter(origin, body ?? {}, g.viewer.id, counterResume, counterSource));
   }
   const game = gamesEnabled ? [gameTitle, gbaTitle].find(title => path === `/titles/${title.id}` || path === `/titles/${title.id}/launch`) : undefined;
@@ -1627,6 +1632,7 @@ async function dispatch(req: Request): Promise<Response> {
   if (url.pathname === '/__admin/counter' && ['POST', 'DELETE'].includes(req.method)) {
     counterEnabled = req.method === 'POST';
     counterResume = counterEnabled && url.searchParams.get('resume') === '1';
+    refuseCounterLaunch = counterEnabled && url.searchParams.get('refuseLaunch') === '1';
     const mode = url.searchParams.get('source');
     counterSource = counterEnabled && (mode === 'warmup' || mode === 'raced') ? mode : 'local';
     if (!counterEnabled) resetCounter();

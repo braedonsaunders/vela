@@ -4,6 +4,28 @@ import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Interactive plugin apps', () => {
+  test('a refused launch gives its reason and can retry in place', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const fixture = new URL('/__admin/counter?refuseLaunch=1', origin);
+    expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
+    try {
+      await signInMockViewer(app, screen);
+      await app.open('/vela/screen/counter');
+      await screen.getByRole('button', 'Play counter directly').tap();
+      await expect(screen.getByTestId('interactive-status')).toHaveText('The selected file could not be read. Choose another source.');
+      await expect(screen.getByRole('button', 'Back')).toBeVisible();
+      await screen.getByRole('button', 'Retry').tap();
+      await expect(screen.getByRole('button', 'App menu')).toBeVisible();
+      expect(new URL(await browser.url()).pathname).toBe('/vela/play/app/mock-interactive-counter');
+      await screen.getByRole('button', 'App menu').tap();
+      await screen.getByRole('button', 'Quit app').tap();
+      await expect(screen.getByRole('button', 'Play counter directly')).toBeVisible();
+    } finally {
+      await fetch(fixture, { method: 'DELETE' });
+    }
+  });
+
   for (const source of ['warmup', 'raced'] as const) {
     test(`opens a ${source} app with a fresh Play ticket`, async ({ app, browser, screen }) => {
       await app.open('/vela/');

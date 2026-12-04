@@ -11,6 +11,7 @@ import { aboutApp, clientLaunchParentOrigin } from '../../../src/data/platform';
 import { readCompanionBundle, useCompanions } from '../../../src/interactive/companions';
 import { readKeyboardHints } from '../../../src/interactive/keyboard';
 import { interactiveLayout } from '../../../src/interactive/layout';
+import { clientLaunchFailure } from '../../../src/interactive/launch-failure';
 import { startClientAppRenewal } from '../../../src/interactive/renewal';
 import { router } from '../../../src/router';
 import { useVela } from '../../../src/vela';
@@ -176,7 +177,7 @@ function InteractiveAppSurface({ id, restart }: { id: string; restart: boolean }
           return;
         }
         setFailed(true);
-        setMessage('This app could not be started.');
+        setMessage(clientLaunchFailure(error));
       }
     };
     void start();
