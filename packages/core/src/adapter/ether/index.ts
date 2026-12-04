@@ -1,4 +1,5 @@
 import { parseClientLaunch } from '../../client-launch';
+import { queryString } from '../../query-string';
 import { decadeValues, facetPage, yearValues, selectedYears, yearRange, yearRangeFacet } from '../library-facets';
 import { etherCatalogueFacets, etherCatalogueFacetValues } from './facets';
 import type * as V from '../../wire';
@@ -961,8 +962,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     for (const [name, value] of Object.entries(read.context ?? {})) params.set(`p.${name}`, value);
     for (const [name, value] of Object.entries(read.params)) params.set(`p.${name}`, value);
     if (read.tz) params.set('tz', read.tz);
-    const search = params.size ? `?${params}` : '';
-    return this.http.request<V.ScreenData>('GET', `${screenBase(target)}/data${search}`, undefined, { signal, headers: this.screenHeaders });
+    return this.http.request<V.ScreenData>('GET', `${screenBase(target)}/data${queryString(params)}`, undefined, { signal, headers: this.screenHeaders });
   }
 
   screenAction(target: ScreenTarget, action: string, request: V.ScreenActionRequest, mutation: V.Mutation): Promise<V.ScreenActionAnswer> {
@@ -1005,7 +1005,7 @@ export function libraryBrowseQuery(browse: V.LibraryBrowseQuery): string {
   const { facets, ...rest } = browse;
   const params = new URLSearchParams(query(rest).slice(1));
   for (const [field, values] of Object.entries(facets ?? {})) for (const value of new Set(values)) params.append(`facet.${field}`, value);
-  return params.size ? `?${params}` : '';
+  return queryString(params);
 }
 
 const segment = encodeURIComponent;

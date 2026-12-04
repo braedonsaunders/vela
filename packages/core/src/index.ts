@@ -15,6 +15,7 @@ export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';
 export { consoleURL, pageServerOrigin, parseWebHandoff } from './session/web-handoff';
 export { randomId } from './protocol/id';
+export { queryString } from './query-string';
 export * from './models';
 export { acceptClientPlayback, acceptEmbedOriginOverride, EMBED_ENDED, EMBED_LISTENING, EMBED_START_TIMEOUT_MS, embedFrameUrl, embedOutcome, embedPlayerUrl, extraPlayback, hiddenExtra, isYoutubeVideoId, nativeEmbedHostOrigin, nativeEmbedPage, nextEmbedPhase, parseEmbedMessage, platformEmbedsTrailers, serverAllowsTrailerEmbed, serverPlaysExtra, trailerEmbedAllowed, YOUTUBE_EMBED_ORIGIN, youtubeEmbedUrl, type EmbedOutcome, type EmbedPhase, type EmbedSignal, type ExtraPlayback, type TrailerEmbed } from './trailer-embed';
 export { createVela, type Vela, type VelaOptions, type VelaState } from './store';

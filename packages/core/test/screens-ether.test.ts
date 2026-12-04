@@ -48,6 +48,22 @@ test('data reads: sources, params and context as p.<name>, the time zone; surfac
   expect(seen.every(r => !!r.headers.get('x-vela-language'))).toBe(true);
 });
 
+test('screen data keeps its query on runtimes without URLSearchParams.size', async () => {
+  const path = '/vela/v0/screens/games/pages/system/data';
+  const seen = routeFetch({ ['GET ' + path]: { rev: 1, sources: {}, records: {} } });
+  const descriptor = Object.getOwnPropertyDescriptor(URLSearchParams.prototype, 'size')!;
+  Reflect.deleteProperty(URLSearchParams.prototype, 'size');
+  try {
+    await adapter().screenData({ kind: 'screen', id: 'games', page: 'system' }, {
+      sources: ['system'], params: { system: 'Game Boy' }, tz: 'UTC',
+    });
+  } finally {
+    Object.defineProperty(URLSearchParams.prototype, 'size', descriptor);
+  }
+  expect(seen[0]?.url.search).toBe('?sources=system&p.system=Game+Boy&tz=UTC');
+  expect(seen[0]?.headers.get('x-vela-screen-renderer')).toBe('19');
+});
+
 test('actions post {page, params, args} with an idempotency key; settings put {enabled}', async () => {
   const seen = routeFetch({
     'POST /vela/v0/screens/sports/actions/ether.favorite': { records: { 'entity:x': { rev: 2, value: { favourite: true } } }, refresh: ['yours'] },

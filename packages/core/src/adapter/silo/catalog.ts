@@ -3,13 +3,14 @@ import { siloFacetGroups, siloFacets, siloFacetValues, type SiloFilters } from '
 import type { CatalogueSearch, Credentials, Home, ServerDescription } from '..';
 import type * as V from '../../wire';
 import { VelaError } from '../errors';
+import { queryString } from '../../query-string';
 import { SiloClient, siloError } from './client';
 
 export const segment = encodeURIComponent;
 export function query(path: string, values: Record<string, string | number | undefined>): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) if (value !== undefined) params.set(key, String(value));
-  return params.size ? path + '?' + params : path;
+  return path + queryString(params);
 }
 
 interface NativePage<T> { items: T[]; page?: { has_more?: boolean; next_cursor?: string }; total?: number }
