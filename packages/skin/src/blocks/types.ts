@@ -55,6 +55,7 @@ export interface ScreenBlockRuntime {
   bindTabCtx(ctx: Ctx, itemCtx: Ctx | undefined, tab: { label: string; count: string; on: boolean }, as?: string): Ctx;
   /** Requests lazy sources (`needs`) for the current screen page (W2's `vela.screens.need(pageKey, sources)`). */
   requestNeeds?(sources: readonly string[]): void;
+  loadNextPage?(source: string): void;
   /** Looks up an `item:` record or converts it to a `Card` for `titleCard`. */
   resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
   /** Optional title for the hidden web `<h1>` of standalone `sections` pages. */
@@ -80,6 +81,7 @@ export function createScreenBlockRuntime(
   renderNode: (node: unknown, ctx: Ctx) => ReactElement | null,
   options: {
     requestNeeds?(sources: readonly string[]): void;
+    loadNextPage?(source: string): void;
     resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
     pageTitle?: string;
     focusInitial?: string;

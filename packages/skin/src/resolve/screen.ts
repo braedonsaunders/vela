@@ -11,6 +11,7 @@ import { RICH_BLOCKS } from '../../../protocol/rich-blocks';
 import { VELA_ACTIONS, VELA_SOURCES } from '../../../protocol/vela-sources';
 import { twoPanes } from '../widgets/media/window-layout';
 import { msg } from '../../../core/src/i18n';
+import { screenPagingProblem } from '../../../core/src/screens/paging';
 import { BLOCK_KINDS, RENDERER_VERSION, convertNode, type Context, type RNode, type Template } from '../resolve';
 import type { Keyframes, Motion } from '../keyframes';
 import { compileTemplate } from '../screen/holes';
@@ -182,6 +183,8 @@ export function checkScreenDocument(doc: ScreenDocument): void {
   const name = `${doc.screen}/${doc.page}`;
   if (typeof doc.renderer !== 'number' || doc.renderer < 19) throw new Error(`${name}: a screen document needs renderer 19 or more`);
   if (doc.renderer > RENDERER_VERSION) throw new Error(`${name} needs renderer ${doc.renderer}; this client draws ${RENDERER_VERSION}`);
+  const pagingProblem = screenPagingProblem(doc);
+  if (pagingProblem) throw new Error(`${name}: ${pagingProblem}`);
   for (const needed of doc.requires ?? []) {
     if (!SCREEN_CAPABILITIES.has(needed)) throw new Error(`${name} needs ${needed}, which this client does not draw`);
   }
@@ -308,6 +311,8 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
     count: 0, unsupported: new Set(),
     screen: { scope: { strings, args: {}, aliases: new Set(), page: String(tokens.page), ...(doc.owner === 'vela' ? { fallback: velaString } : {}) }, kit: kitTemplates(tokens, viewport.scale ?? 1), palette, warnings, scale: viewport.scale ?? 1, step: viewport.step ?? 0.5,
       parts: { doc: held(doc.parts ?? {}) as Record<string, PartStyle>, skin: override?.parts ?? {} },
+      paging: new Map(Object.entries(doc.sources ?? {}).flatMap(([source, { paging }]) =>
+        paging ? [[`src.${source}.${paging.itemsKey}`, { source, spec: paging }]] : [])),
       partTemplates: { doc: Object.fromEntries(Object.entries(docTemplates).filter(([name]) => PART_TEMPLATES.has(name))),
         skin: Object.fromEntries(skinTemplates.filter(([name]) => PART_TEMPLATES.has(name))) } },
   };

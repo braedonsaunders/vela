@@ -1,0 +1,10 @@
+{
+  "rev": 1,
+  "sources": {
+    "directory": {
+      "entries": [{ "id": "orchard", "name": "Orchard" }],
+      "nextCursor": "second"
+    }
+  },
+  "records": {}
+}

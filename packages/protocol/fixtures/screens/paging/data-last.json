@@ -1,0 +1,9 @@
+{
+  "rev": 2,
+  "sources": {
+    "directory": {
+      "entries": [{ "id": "orchard", "name": "Orchard" }, { "id": "river", "name": "River" }]
+    }
+  },
+  "records": {}
+}

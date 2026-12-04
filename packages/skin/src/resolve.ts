@@ -15,7 +15,7 @@ import { inlineMediaTitleTree, mediaTitleTree, pluginPageTree } from './resolve/
 import type { Action, BoxNode, Condition, Node, PartLayers, PartStyle, PerClass, Platform, PlayerNode, RichNode, SkinDocument, SlotNode, Style, TabsNode, UseNode, VisualizerNode } from '../../protocol/skin';
 import { slotSpec } from '../../protocol/experiences';
 import { RICH_BLOCKS, type RichBlockName, type RichBlockSpec } from '../../protocol/rich-blocks';
-import { SCREEN_LIMITS } from '../../protocol/screen';
+import { SCREEN_LIMITS, type ScreenSourcePaging } from '../../protocol/screen';
 import { kitDefaults } from './screen/kit';
 import { velaBase } from './resolve/base';
 import { discMenuAction, versionsAction } from './resolve/vela-base/title';
@@ -119,7 +119,7 @@ export type RNode = Common & (
   // picked for the viewport; `Value`s read raw data (record references followed).
   | { kind: 'sections'; children: RNode[]; gap?: string; pageGutter?: true }
   | { kind: 'shelf'; items: Items; item: RNode; itemWidth?: string; gap?: string; stableOrder: boolean; empty?: RNode }
-  | { kind: 'grid'; items: Items; item: RNode; columns: number; gap?: string }
+  | { kind: 'grid'; items: Items; item: RNode; columns: number; gap?: string; paging?: { source: string; spec: ScreenSourcePaging } }
   | { kind: 'marquee'; items: Items; item: RNode; gap?: string; speed?: number }
   | { kind: 'tabs'; items: Items; value: Template; label: Template; count?: Template; bind: { param?: string; state?: string; clear?: string[] };
     default?: Template; all?: Template; /** The chip each option is drawn with (a box, its args bound to `{$tab.*}`). */ chip: RNode; small: boolean;
@@ -221,6 +221,7 @@ export interface ScreenMode {
    * over a block's own). */
   parts?: { doc: Record<string, PartStyle>; skin: Record<string, PartStyle> };
   partTemplates?: { doc: Record<string, Node>; skin: Record<string, Node> };
+  paging?: ReadonlyMap<string, { source: string; spec: ScreenSourcePaging }>;
 }
 
 interface WidthRange { min: number; max: number }
@@ -731,9 +732,12 @@ function blockNode(node: Node, common: Common, depth: number, r: Context): RNode
     }
     case 'grid': {
       const items = itemsOf(node, r);
+      const paging = r.screen!.paging?.get(items.path);
+      if (paging && node.limit === undefined) items.limit = Number.MAX_SAFE_INTEGER;
       const columns = Number(perClass(node.columns, r) ?? 1);
       if (!Number.isInteger(columns) || columns < 1 || columns > 12) throw new Error(`A grid has 1 to 12 columns (${columns})`);
-      return { ...common, kind: 'grid', items, item: withAlias(r, items.as, () => convert(node.item, depth + 1, r)), columns, gap: lengthField(node.gap, r) };
+      return { ...common, kind: 'grid', items, item: withAlias(r, items.as, () => convert(node.item, depth + 1, r)), columns,
+        gap: lengthField(node.gap, r), ...(paging ? { paging } : {}) };
     }
     case 'marquee': {
       const items = itemsOf(node, r);

@@ -12,6 +12,10 @@ import { VelaError } from '../src/adapter/errors';
 import type { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
+import pagingDocument from '../../protocol/fixtures/screens/paging/index.json';
+import firstPage from '../../protocol/fixtures/screens/paging/data-first.json';
+import lastPage from '../../protocol/fixtures/screens/paging/data-last.json';
+import retryPage from '../../protocol/fixtures/screens/paging/data-retry.json';
 
 const INDEX: ScreenTarget = { kind: 'screen', id: 'sports', page: 'index' };
 const HREF = '/vela/v0/screens/sports/pages/index/document?v=1&r=19&l=en';
@@ -71,7 +75,7 @@ class FakeApi implements PluginScreens {
   }
 }
 
-function harness() {
+function harness(renderer = 19) {
   const api = new FakeApi();
   const box = new StateBox<VelaState>({ screens: initialScreens } as VelaState);
   const resets = new Set<() => void>();
@@ -80,7 +84,7 @@ function harness() {
     epoch: 0, hasServer: () => true, selected: () => ({ adapter: api }), ready: async () => ({ adapter: api }),
     key: () => `key-${++keys}`, onReset: (listener: () => void) => { resets.add(listener); return () => resets.delete(listener); },
   } as unknown as Session;
-  const screens = new Screens(box, session, 19, () => 5, [20, 40, 80]);
+  const screens = new Screens(box, session, renderer, () => 5, [20, 40, 80]);
   const reset = () => { (session as { epoch: number }).epoch++; for (const listener of resets) listener(); };
   return { api, box, screens, reset, page: (key: string) => box.get().screens.pages[key]! };
 }
@@ -95,6 +99,39 @@ function open(h: ReturnType<typeof harness>, params: Record<string, string> = {}
   opened.push(handle);
   return handle;
 }
+
+test('source continuation keeps the page mounted, retries the same cursor and stops at the end', async () => {
+  const h = harness(28);
+  h.api.document = pagingDocument as V.ScreenDocument;
+  const handle = h.screens.open({ target: { kind: 'screen', id: 'directory', page: 'index' },
+    href: '/vela/v0/screens/directory/pages/index/document', params: {} });
+  opened.push(handle);
+  const { key } = handle;
+  await flush();
+  h.api.calls[0]!.resolve(firstPage);
+  await flush();
+  const first = h.page(key);
+  const failed = h.screens.nextSourcePage(key, 'directory');
+  await h.screens.nextSourcePage(key, 'directory');
+  await flush();
+  expect(h.api.calls).toHaveLength(2);
+  expect(h.api.calls[1]!.read).toEqual({ sources: ['directory'], params: { after: 'second' }, context: {}, tz: expect.any(String) });
+  h.api.calls[1]!.resolve(retryPage);
+  await failed;
+  expect(h.page(key).sources).toBe(first.sources);
+  expect(h.page(key).continuations?.directory).toBe('failed');
+
+  const retried = h.screens.nextSourcePage(key, 'directory');
+  await flush();
+  expect(h.api.calls[2]!.read).toEqual(h.api.calls[1]!.read);
+  h.api.calls[2]!.resolve(lastPage);
+  await retried;
+  expect(h.page(key).params).toBe(first.params);
+  expect(h.page(key).sources.directory).toEqual({ entries: lastPage.sources.directory.entries, nextCursor: '' });
+  expect(h.page(key).continuations?.directory).toBeUndefined();
+  await h.screens.nextSourcePage(key, 'directory');
+  expect(h.api.calls).toHaveLength(3);
+});
 
 test('a first read asks for every eager source, then the page is ready with its records, rev and topic', async () => {
   const h = harness();

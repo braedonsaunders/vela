@@ -12,6 +12,7 @@ import type { Node } from '../../protocol/skin';
 import { cinematicDoc } from '../../protocol/fixtures/skins/cinematic';
 import type { ScreenPageState } from '../../core/src/screens/types';
 import type { Ctx, Env } from '../src/vocabulary';
+import pagingDocument from '../../protocol/fixtures/screens/paging/index.json';
 
 const env = { small: false, tv: false, still: false, width: 1440 } as Env;
 const doc = (tree: Node, extra: Partial<ScreenDocument> = {}): ScreenDocument =>
@@ -64,6 +65,16 @@ describe('refusals', () => {
     expect(() => resolve({ ...doc({ type: 'box' }), schema: 2 } as unknown as ScreenDocument)).toThrow('schema 2');
     expect(() => resolve({ ...doc({ type: 'box' }), kind: 'skin' } as unknown as ScreenDocument)).toThrow('Not a screen document');
   });
+});
+
+test('renderer-28 paging binds only the grid over the declared plugin collection', () => {
+  const source = pagingDocument as ScreenDocument;
+  const resolved = resolve(source).tree as Extract<RNode, { kind: 'sections' }>;
+  const grid = resolved.children[1] as Extract<RNode, { kind: 'grid' }>;
+  expect(grid.paging).toEqual({ source: 'directory', spec: { cursorParam: 'after', itemsKey: 'entries', nextKey: 'nextCursor' } });
+  expect(grid.items.limit).toBeGreaterThan(500);
+  expect(() => resolve({ ...source, renderer: 27 })).toThrow('Source paging needs renderer 28');
+  expect(() => resolve({ ...source, params: {} })).toThrow('Invalid paging declaration for source "directory"');
 });
 
 describe('colours and tokens', () => {

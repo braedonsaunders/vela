@@ -12,6 +12,7 @@ import { eagerSources, isLazy, sourcesToReread } from '../screens/deps';
 import { changedParams, cleanParams, pageKey, sameTarget, serverContext, type PageRequest, type ScreenTarget } from '../screens/keys';
 import { linkHrefs, recordRefs, RecordStore, sameJSON, setPath } from '../screens/records';
 import { LocalSources, type LocalServer, type LocalStores } from '../screens/local';
+import { appendScreenSourcePage, screenPagingProblem, sourcePageCursor } from '../screens/paging';
 import { sourceArgs, sourceDependencies, type LocalScope } from '../screens/local-records';
 import { chooseTopics, connectionKey, emptyQuery, readScreenMessage, streamQuery, type ScreenStreamQuery } from '../screens/stream';
 import type { ScreenPageState } from '../screens/types';
@@ -88,6 +89,7 @@ interface Entry {
    *  local source was last read with (a dependency's new value re-reads it only if they change). */
   waiting: Set<string>;
   argsRead: Map<string, string>;
+  continuations?: Map<string, { first: unknown; seen: Set<string> }>;
 }
 
 /** A built-in page document's href: `vela:<experience>/<page>` (bundled, never fetched). */
@@ -584,6 +586,46 @@ export class Screens {
     for (const [key, entry] of this.entries) if (keys.some(changed => entry.refs.has(changed))) this.track(key);
   }
 
+  /** Read a continuation without changing the screen key, URL or any other source. */
+  async nextSourcePage(key: string, source: string): Promise<void> {
+    const entry = this.entries.get(key);
+    const page = this.page(key);
+    if (!entry?.opened || !page || page.pending[source] || page.continuations?.[source] === 'loading') return;
+    const paging = this.documentOf(entry)?.sources[source]?.paging;
+    if (!paging) return;
+    const value = page.sources[source];
+    const cursor = sourcePageCursor(value, paging);
+    if (!cursor) return;
+    const epoch = this.session.epoch;
+    const history = entry.continuations?.get(source);
+    const seen = new Set(history?.seen);
+    seen.add(cursor);
+    const isCurrent = () => epoch === this.session.epoch && this.entries.get(key) === entry;
+    this.setPage(key, page => ({ ...page, continuations: { ...page.continuations, [source]: 'loading' } }));
+    try {
+      const response = await (await this.api()).screenData(entry.request.target, {
+        sources: [source], params: { ...entry.request.params, [paging.cursorParam]: cursor },
+        context: serverContext(entry.request.context), tz: localeContext().timeZone,
+      });
+      if (!isCurrent()) return;
+      const answer = appendScreenSourcePage(value, response.sources?.[source], paging, seen);
+      if (!answer || response.errors?.[source]) throw new Error('The next page could not be read');
+      if (this.page(key)?.sources[source] === value) {
+        this.records.merge(response.records);
+        (entry.continuations ??= new Map()).set(source, { first: history?.first ?? value, seen });
+        this.setPage(key, page => ({ ...page, sources: { ...page.sources, [source]: answer },
+          continuations: { ...page.continuations, [source]: undefined } }));
+        this.track(key);
+      } else {
+        this.setPage(key, page => ({ ...page, continuations: { ...page.continuations, [source]: undefined } }));
+      }
+    } catch (error) {
+      if (previewExpired(error)) this.expirePreview();
+      if (isCurrent()) this.setPage(key, page => ({ ...page,
+        continuations: { ...page.continuations, [source]: page.sources[source] === value ? 'failed' : undefined } }));
+    }
+  }
+
   /** Ether's half of a read. */
   private async readRemote(key: string, sources?: readonly string[]): Promise<void> {
     const entry = this.entries.get(key);
@@ -629,10 +671,16 @@ export class Screens {
       for (const name of Object.keys(answered)) if (current(name)) entry.timeouts.delete(name);
       this.setPage(key, page => {
         const values = { ...page.sources }, pending = { ...page.pending }, failures = { ...page.errors };
+        let continuations = page.continuations;
         for (const [name, value] of Object.entries(answered)) {
           if (!current(name)) continue;
           // An unchanged answer keeps the value's identity, so nothing reading it draws again.
-          if (!sameJSON(values[name], value)) values[name] = value;
+          const first = entry.continuations?.get(name);
+          if (!(first && sameJSON(first.first, value)) && !sameJSON(values[name], value)) {
+            values[name] = value;
+            entry.continuations?.delete(name);
+            if (continuations?.[name] === 'failed') continuations = { ...continuations, [name]: undefined };
+          }
           delete failures[name];
           entry.revs.set(name, Math.max(entry.revs.get(name) ?? 0, rev));
         }
@@ -643,7 +691,7 @@ export class Screens {
         for (const name of [...marked, ...Object.keys(answered), ...Object.keys(errors)]) if (current(name)) delete pending[name];
         for (const name of retrying) pending[name] = true;
         const topic = typeof data?.live?.topic === 'string' && data.live.topic ? data.live.topic : page.topic;
-        return { ...page, sources: values, pending, errors: failures, load: 'ready', rev: Math.max(page.rev, rev), ...(topic ? { topic } : {}) };
+        return { ...page, sources: values, pending, errors: failures, continuations, load: 'ready', rev: Math.max(page.rev, rev), ...(topic ? { topic } : {}) };
       });
       this.track(key);
       this.schedule();
@@ -994,7 +1042,7 @@ export class Screens {
     const preview = this.box.get().screens.preview;
     this.box.update('screens', () => ({ ...initialScreens, preview }));
     for (const [key, entry] of open) {
-      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, lazy: new Set(), revs: new Map(), refs: new Set(), timer: undefined, timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map() };
+      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, lazy: new Set(), revs: new Map(), refs: new Set(), timer: undefined, timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map(), continuations: undefined };
       this.entries.set(key, fresh);
       if (isBuiltInHref(entry.request.href)) this.builtIn(entry.request.href);
       this.fresh(key, fresh);
@@ -1022,7 +1070,7 @@ export function documentProblem(document: unknown, rendererVersion: number): str
     return 'The server sent an unreadable screen document.';
   if (typeof doc.renderer !== 'number' || !Number.isFinite(doc.renderer)) return 'The screen document names no renderer.';
   if (doc.renderer > rendererVersion) return `This screen needs renderer ${doc.renderer}; this app draws ${rendererVersion}. Update the app.`;
-  return '';
+  return screenPagingProblem(doc as V.ScreenDocument);
 }
 
 /** Ether's code for a failed read: `update_required` (no variant for this renderer: "update the

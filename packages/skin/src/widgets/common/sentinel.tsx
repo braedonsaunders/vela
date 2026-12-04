@@ -22,7 +22,6 @@ const MORE: Record<string, Action> = {
 
 export function Sentinel({ params, ctx }: WidgetProps) {
   const host = useHost();
-  const ref = useRef<HostInstance>(null);
   const on = params.on ?? 'row';
   const reach = on === 'row' ? ROW_REACH : PAGE_REACH;
   // A home sentinel asks for home's next rows (moreRow with no row); a row's names its row.
@@ -38,7 +37,14 @@ export function Sentinel({ params, ctx }: WidgetProps) {
     : on === 'row' ? ctx.row?.nextCursor
     : on === 'collection' ? host.env.collection?.model?.items.length
     : host.env.library?.extras?.collectionCursor;
-  useInView(ref, reach, ask, revision);
+  return <ScrollSentinel onReach={ask} revision={revision} reach={reach} horizontal={on === 'row'} />;
+}
+
+export function ScrollSentinel({ onReach, revision, reach = PAGE_REACH, horizontal = false }: {
+  onReach(): void; revision?: string | number; reach?: Reach; horizontal?: boolean;
+}) {
+  const ref = useRef<HostInstance>(null);
+  useInView(ref, reach, onReach, revision);
   return (
     <View
       ref={ref}
@@ -46,7 +52,7 @@ export function Sentinel({ params, ctx }: WidgetProps) {
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={
-        on === 'row'
+        horizontal
           ? { alignSelf: 'stretch', minWidth: 1, flexGrow: 1 }
           : { alignSelf: 'stretch', minHeight: 1, flexGrow: 1 }
       }

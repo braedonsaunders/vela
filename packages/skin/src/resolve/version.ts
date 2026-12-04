@@ -9,5 +9,6 @@
  * binding env.canDownloads and the press actions downloads and addServer; renderer 23 adds the title ratings repeat and test. Renderer 24 adds
  * the Home library tiles collection and count. Renderer 25 adds full-colour multi-layer rating source
  * marks and the `$ui.rating*` sizing tokens. Renderer 26 adds disc menu and Versions title actions and bindings.
- * Renderer 27 adds the shared horizontal gutter on the root sections of standalone plugin pages. */
-export const RENDERER_VERSION = 27;
+ * Renderer 27 adds the shared horizontal gutter on the root sections of standalone plugin pages.
+ * Renderer 28 adds continuous paging for plugin source grids. */
+export const RENDERER_VERSION = 28;

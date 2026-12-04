@@ -3,6 +3,8 @@
 // in `ScopedRecordNode` so live record pushes only re-render the affected cell.
 import { useMemo } from 'react';
 import { View, type ViewStyle } from 'react-native';
+import { msg } from '@vela/core';
+import { sourcePageCursor } from '../../../core/src/screens/paging';
 import { measure, useHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { boxStyle } from '../translate';
@@ -12,6 +14,9 @@ import { chunkGridRows, parsePoints } from './layout-math';
 import { useBlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type GridBlockNode } from './types';
+import { PillButton } from './media/parts';
+import { ContentLoader } from '../widgets/common/loading';
+import { ScrollSentinel } from '../widgets/common/sentinel';
 
 function translateOwnStyle(node: RNode, ctx: Ctx, env: Env, host: ReturnType<typeof useHost>): ViewStyle {
   const raw: Record<string, string> = {};
@@ -40,7 +45,14 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
     return chunkGridRows(keyed, columns);
   }, [runtime, node, rawItems, columns, host.env]);
 
-  if (!runtime || !rows.length) return null;
+  if (!runtime) return null;
+  const paging = node.paging;
+  const page = ctx.screen?.page;
+  const cursor = paging && !page?.pending[paging.source] && rawItems.length < node.items.limit
+    ? sourcePageCursor(page?.sources[paging.source], paging.spec) : undefined;
+  const continuation = paging ? page?.continuations?.[paging.source] : undefined;
+  const loadMore = () => { if (paging) runtime.loadNextPage?.(paging.source); };
+  if (!rows.length && !cursor) return null;
 
   const ownStyle = translateOwnStyle(node, ctx, host.env, host);
   const hasOwnPadding =
@@ -74,6 +86,11 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
           </View>
         </FocusBand>
       ))}
+      {cursor && (continuation === 'failed'
+        ? <View style={{ alignItems: 'center' }}><PillButton compact label={msg('ui.tryAgain')} testID="screen-grid-retry" onPress={loadMore} /></View>
+        : continuation === 'loading'
+          ? <ContentLoader inline />
+          : <ScrollSentinel onReach={loadMore} revision={cursor} />)}
     </View>
   );
 }

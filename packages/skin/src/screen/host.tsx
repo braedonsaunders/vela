@@ -295,13 +295,14 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     (node, at) => <SkinNodeFor node={node as RNode} ctx={at} />,
     {
       requestNeeds: sources => { if (pageKey) void vela.screens.need(pageKey, sources); },
+      loadNextPage: source => { if (pageKey && active) void vela.screens.nextSourcePage(pageKey, source); },
       pageTitle: title,
       presentation: doc?.presentation === 'page' ? 'page' : 'section',
       ...(scrollKey ? { scrollKey } : {}),
       // Blocks that hold the named element make it the preferred focus from their first frame.
       ...(firstFocus ? { focusInitial: firstFocus } : {}),
     },
-  ), [pageKey, vela, title, doc?.presentation, scrollKey, firstFocus]);
+  ), [pageKey, vela, active, title, doc?.presentation, scrollKey, firstFocus]);
 
   // The element the document names first (focus.initial) takes focus once the page draws; without
   // it (a final game has no Watch button) route focus gives the first control or reading stop.

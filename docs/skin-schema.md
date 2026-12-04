@@ -141,6 +141,12 @@ page gutter inside the host’s safe area and 22 logical pixels below the naviga
 frame’s Back strip. Root padding declarations can override these. Earlier
 documents, embedded experiences and plugin surfaces keep their previous layout.
 
+## Renderer 28
+
+Plugin source grids can page in place through [the screen source paging
+declaration](plugin-screens.md#versioning-and-capabilities). Earlier document variants keep their authored
+navigation and layout.
+
 ## Profile menu
 
 The profile menu's entries belong to the app, not to the skin. They live in

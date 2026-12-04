@@ -76,6 +76,7 @@ export function samePageWithoutRev(
     a.params === b.params &&
     a.pending === b.pending &&
     a.errors === b.errors &&
+    a.continuations === b.continuations &&
     a.context === b.context
   );
 }

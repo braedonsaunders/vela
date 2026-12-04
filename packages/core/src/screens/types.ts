@@ -14,6 +14,8 @@ export interface ScreenPageState {
   /** Sources re-reading now (their previous value stays) and sources that failed (error code). */
   pending: Record<string, boolean>;
   errors: Record<string, string>;
+  /** Later pages are separate from initial source loading and never discard the mounted grid. */
+  continuations?: Record<string, 'loading' | 'failed' | undefined>;
   /** The first read: loading until it answers, failed when it could not. */
   load: 'loading' | 'ready' | 'failed';
   /** Why the first read failed: a message, and Ether's code (`not_found` for a 404, which hosts

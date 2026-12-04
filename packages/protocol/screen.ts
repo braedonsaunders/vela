@@ -21,12 +21,20 @@ export interface ParamSpec {
   enum?: string[];
 }
 
-/** Ether-owned: a named data source. Vela reads only `lazy` and the served `deps`. */
+/** Renderer 28: append pages of a plugin source by changing only its declared cursor parameter. */
+export interface ScreenSourcePaging {
+  cursorParam: string;
+  itemsKey: string;
+  nextKey: string;
+}
+
+/** Ether-owned: a named data source and optional renderer hints. */
 export interface SourceSpec {
   from: string;
   lazy?: boolean;
   /** Served by Ether: the page params this source's arguments read (a change re-reads it). */
   deps?: string[];
+  paging?: ScreenSourcePaging;
   [argument: string]: unknown;
 }
 

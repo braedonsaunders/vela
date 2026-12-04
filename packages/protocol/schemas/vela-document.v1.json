@@ -3470,7 +3470,7 @@
       "type": "object"
     },
     "Renderer": {
-      "const": 27,
+      "const": 28,
       "description": "The RENDERER_VERSION this schema describes."
     },
     "RepeatNode": {
@@ -5690,6 +5690,27 @@
       ],
       "type": "object"
     },
+    "ScreenSourcePaging": {
+      "additionalProperties": false,
+      "description": "Renderer 28: append pages of a plugin source by changing only its declared cursor parameter.",
+      "properties": {
+        "cursorParam": {
+          "type": "string"
+        },
+        "itemsKey": {
+          "type": "string"
+        },
+        "nextKey": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cursorParam",
+        "itemsKey",
+        "nextKey"
+      ],
+      "type": "object"
+    },
     "SectionsNode": {
       "additionalProperties": false,
       "description": "Renderer 19 blocks (docs/plugin-screens.md: Building blocks).",
@@ -7658,7 +7679,7 @@
     },
     "SourceSpec": {
       "additionalProperties": {},
-      "description": "Ether-owned: a named data source. Vela reads only `lazy` and the served `deps`.",
+      "description": "Ether-owned: a named data source and optional renderer hints.",
       "properties": {
         "deps": {
           "description": "Served by Ether: the page params this source's arguments read (a change re-reads it).",
@@ -7672,6 +7693,9 @@
         },
         "lazy": {
           "type": "boolean"
+        },
+        "paging": {
+          "$ref": "#/$defs/ScreenSourcePaging"
         }
       },
       "required": [

@@ -1,0 +1,33 @@
+{
+  "schema": 1,
+  "kind": "screen",
+  "renderer": 28,
+  "screen": "directory",
+  "page": "index",
+  "version": "1",
+  "title": "Directory",
+  "presentation": "section",
+  "params": { "after": { "type": "string", "max": 512 } },
+  "sources": {
+    "directory": {
+      "from": "plugin",
+      "route": "directory",
+      "args": { "after": "{param.after}" },
+      "deps": ["after"],
+      "paging": { "cursorParam": "after", "itemsKey": "entries", "nextKey": "nextCursor" }
+    }
+  },
+  "tree": {
+    "type": "sections",
+    "children": [
+      { "type": "text", "text": "Directory" },
+      {
+        "type": "grid",
+        "over": "src.directory.entries",
+        "as": "entry",
+        "columns": 2,
+        "item": { "type": "text", "text": "{entry.name}" }
+      }
+    ]
+  }
+}
