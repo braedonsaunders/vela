@@ -53,8 +53,8 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const selectedMinute = focused?.minute ?? props.selectedMinute;
   const slots = useRef(new ProgrammeSlots()).current;
   // The focused press target must survive a paint-window change.
-  const near = useMemo(() => channel.listingsUnavailable ? []
-    : channel.programmes.filter(p => p.id === props.selectedProgramme || p.at + p.span > window.from && p.at < window.to), [channel, props.selectedProgramme, window.from, window.to]);
+  const near = useMemo(() =>
+    channel.programmes.filter(p => p.id === props.selectedProgramme || p.at + p.span > window.from && p.at < window.to), [channel, props.selectedProgramme, window.from, window.to]);
   const drawing = useMemo(() => { if (!Drawing) return; guideRender('drawing'); return rowDrawing(channel, near, scale, row, window, props.nowMinute, look, props.small); },
     [Drawing, channel, scale, row, window, look, props.small]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
@@ -63,7 +63,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   return (
     <View style={{ width, height: row, borderBottomWidth: 1, borderBottomColor: look.hairline }}>
       {!channel.listingsLoaded && !channel.listingsUnavailable ? <View pointerEvents="none" style={{ position: 'absolute', left: Math.max(0, window.from) * scale, width: Math.max(0, window.to - Math.max(0, window.from)) * scale, top: 5, height: row - 11, backgroundColor: look.cell, opacity: 0.5 }} /> : null}
-      {channel.listingsUnavailable || channel.listingsLoaded && !channel.listed ? <NoListings {...props} selectedChannel={selectedChannel} /> : null}
+      {(channel.listingsUnavailable && !near.length) || channel.listingsLoaded && !channel.listed ? <WatchChannelCell {...props} selectedChannel={selectedChannel} /> : null}
       {gap ? <GapCell {...props} gap={gap} /> : null}
       {Drawing && drawing ? <Drawing drawing={drawing} selected={selectedProgramme}
         style={{ position: 'absolute', left: drawing.originX, top: 0, width: drawing.width, height: row }}
@@ -101,7 +101,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch
   && rowContentKey(a.channel) === rowContentKey(b.channel));
 
-function NoListings({ look, channel, row, visibleWidth, scrollX, onWatch, onFocus, onKey, selectedChannel }: RowProps) {
+function WatchChannelCell({ look, channel, row, visibleWidth, scrollX, onWatch, onFocus, onKey, selectedChannel }: RowProps) {
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: scrollX.value }] }));
   return (
     <Animated.View
@@ -131,12 +131,10 @@ function NoListings({ look, channel, row, visibleWidth, scrollX, onWatch, onFocu
           boxShadow: focused || Platform.isTV && selectedChannel ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
         })}
       >
-        <Line look={look} size={13} color={look.inkQuiet}>
-          {channel.listingsUnavailable ? msg('ui.theGuideCouldnTBeLoadedCheckYourConnection') : msg('live.noListings')}
-        </Line>
-        <Line look={look} size={13} color={look.inkQuiet}>
-          ·
-        </Line>
+        {!channel.listingsUnavailable && <>
+          <Line look={look} size={13} color={look.inkQuiet}>{msg('live.noListings')}</Line>
+          <Line look={look} size={13} color={look.inkQuiet}>·</Line>
+        </>}
         <Line look={look} size={13} weight={600} color={look.inkSecondary}>
           {msg('live.watch')}
         </Line>

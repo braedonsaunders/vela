@@ -176,7 +176,9 @@ function listings(api: GuideApi, scope: string, from: number, until: number, now
         const value = page.then(rows => {
           const answer = rows.get(id);
           if (!answer) throw new Error('Missing channel in guide window');
-          return answer.ready ? answer : { ...answer, programmes: previous?.lastReady ?? [] };
+          if (answer.ready || !previous?.lastReady?.length) return answer;
+          const programmes = new Map([...previous.lastReady, ...answer.programmes].map(p => [guideProgrammeKey(p), p]));
+          return { ...answer, programmes: [...programmes.values()].sort(byStart) };
         });
         const entry: ListingEntry = { at: now, expires: now + FRESH, lastReady: previous?.lastReady, read, value };
         entries.set(id, entry);

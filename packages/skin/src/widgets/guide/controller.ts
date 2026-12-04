@@ -509,6 +509,15 @@ export class LiveController {
         this.timing.clear(this.unavailableTimer);
         this.updateTile();
         if (!base.length && models[0]?.channels.length) this.scheduleFetch();
+        this.unavailableTimer = undefined;
+        const retryAt = Math.min(...models.map(model => model.retryAt ?? Infinity));
+        if (Number.isFinite(retryAt) && this.active) {
+          this.unavailableTimer = this.timing.set(() => {
+            this.unavailableTimer = undefined;
+            this.now = this.timing.now();
+            this.fetch();
+          }, Math.max(1000, retryAt - this.timing.now()));
+        }
         if (lookahead && this.guideLookahead === lookahead) {
           const added = prependOffset(previousGuide?.dayStarts ?? {}, guide.dayStarts,
             previousGuide?.startsAt, guide.startsAt);

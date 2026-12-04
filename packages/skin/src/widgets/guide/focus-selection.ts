@@ -41,9 +41,8 @@ export function guideTimeStep(channel: GuideChannel, programme: GuideProgramme |
 
 /** Resolve against the current listings before publishing any part of the focus. */
 export function guideFocusSelection(channel: GuideChannel, minute: number, preferred?: string) {
-  const programme = channel.listingsUnavailable ? null
-    : channel.programmes.find(p => p.id === preferred && p.at <= minute && p.at + p.span > minute)
-      ?? programmeOverlapping(channel, minute) ?? null;
+  const programme = channel.programmes.find(p => p.id === preferred && p.at <= minute && p.at + p.span > minute)
+    ?? programmeOverlapping(channel, minute) ?? null;
   return {
     focus: { channel: channel.id, programme: programme?.id ?? '', minute },
     channel,

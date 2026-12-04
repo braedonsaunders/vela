@@ -447,7 +447,6 @@ function SharedGuideGrid(props: GridProps) {
       return;
     }
     if (nativeReady) programme = guideFocusSelection(targetChannel, minute, programme?.id).programme;
-    else if (targetChannel.listingsUnavailable) programme = null;
     if (cursor.current?.channel === targetChannel.id && cursor.current.minute === minute) {
       cursor.current.programme = programme?.id;
     }
@@ -521,7 +520,10 @@ function SharedGuideGrid(props: GridProps) {
       const chosen = nativeReady ? rowFocus.current() : selected;
       const index = rows.findIndex(c => c.id === chosen.channel);
       const channel = rows[index];
-      if (chosen.programme && channel?.listingsUnavailable) { reveal(index, null, channel); return; }
+      if (chosen.programme && channel?.listingsUnavailable && !channel.programmes.some(p => p.id === chosen.programme)) {
+        reveal(index, programmeOverlapping(channel, focusMinute.current) ?? null, channel);
+        return;
+      }
       if (!chosen.programme && channel?.listingsLoaded) {
         const programme = programmeOverlapping(channel, focusMinute.current);
         if (programme) reveal(index, programme, channel);

@@ -140,6 +140,48 @@ test('permanent refusals do not schedule a transient retry', async () => {
   } finally { s.controller.dispose(); }
 });
 
+test('retries an unavailable row when its window expires without rereading ready neighbors', async () => {
+  const time = clock();
+  const requestIds: string[][] = [];
+  let unavailableRow = true;
+  const retryAt = time.timing.now() + 5000;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-partial-retry-${++sequence}`,
+    memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({
+        items: ['one', 'two'].map(id => ({ id, name: id, number: id, kind: 'tv', favorite: false, artwork: [] })),
+        continuation: 'exhausted',
+      }),
+      guide: async () => { throw new Error('Unexpected legacy request'); },
+      guideWindow: async request => {
+        requestIds.push(request.channelIds);
+        return {
+          from: request.from, until: request.until, revision: 'window', validUntil: new Date(retryAt).toISOString(),
+          channels: request.channelIds.map(channelId => ({
+            channelId, state: channelId === 'two' && unavailableRow ? 'unavailable' : 'ready', programmes: [],
+          })),
+        };
+      },
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  controller.setGuideChannels(['one', 'two']);
+  controller.setGuideRange(720, 760);
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(4999);
+    expect(controller.view().guide?.channels).toMatchObject([
+      { id: 'one', listingsLoaded: true }, { id: 'two', listingsLoaded: false, listingsUnavailable: true },
+    ]);
+    expect(requestIds).toEqual([['one', 'two']]);
+    unavailableRow = false;
+    await time.advance(1);
+    expect(requestIds).toEqual([['one', 'two'], ['two']]);
+    expect(controller.view().guide?.channels[1]).toMatchObject({ id: 'two', listingsLoaded: true, listingsUnavailable: false });
+  } finally { close(); controller.dispose(); }
+});
+
 test('a freshly opened guide stays loading through a preparing response and recovers automatically', async () => {
   const time = clock();
   let guideReads = 0;
