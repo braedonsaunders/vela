@@ -11,11 +11,16 @@ internal static class UiSmoke
     internal static async Task CaptureAsync(CoreWebView2 view, string browserVersion, string output)
     {
         const string setupPage = """
-            window.__VELA_WINDOWS__?.version === 1 &&
-            !document.querySelector('[data-testid="launch-ident"]') &&
-            document.querySelector('[data-testid="connect-address"]')?.getBoundingClientRect().height > 0
-                ? document.querySelector('#root')?.innerText.trim()
-                : null
+            (() => {
+                if (window.__VELA_WINDOWS__?.version !== 1 ||
+                    document.querySelector('[data-testid="launch-ident"]')) return null;
+                const address = document.querySelector('[data-testid="connect-address"]');
+                if (address?.getBoundingClientRect().height > 0)
+                    return document.querySelector('#root')?.innerText.trim() ?? null;
+                const openAddress = document.querySelector('[data-testid="connect-address-open"]');
+                if (openAddress?.getBoundingClientRect().height > 0) openAddress.click();
+                return null;
+            })()
             """;
         string? text = null;
         for (int attempt = 0; attempt < 60; attempt++)
