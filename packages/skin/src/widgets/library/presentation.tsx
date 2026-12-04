@@ -90,7 +90,7 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   activeId?: string;
   select(id: string): void;
 }) {
-  const compact = useHost().viewport.width < 1200;
+  const compact = useHost().viewport.width <= 1280;
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const reveal = (id: string, animated: boolean) => {
     const position = positions.current[id];
