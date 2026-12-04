@@ -27,13 +27,16 @@ test('TV sign-in gives the remote focus after the address keyboard and across au
     await focus('connect-address-open');
     await remote('select');
     await focus('connect-address');
-    await remote('select');
-    if (target === 'android-tv') await remote('select');
-    await screen.getByRole('textbox').first().fill('http://den.example.net');
     if (target === 'android-tv') {
+      await remote('right');
+      await focus('connect-address-open-keyboard');
+      await remote('select');
+      await screen.getByTestId('connect-address-keyboard-line').fill('http://den.example.net');
       await device.dismissKeyboard();
       await screen.getByTestId('connect-address-keyboard-done').tap();
     } else {
+      await remote('select');
+      await screen.getByRole('textbox').first().fill('http://den.example.net');
       await client.command.keyboard({ action: 'enter' });
     }
     const confirmAddress = screen.getByTestId('connect-continue');

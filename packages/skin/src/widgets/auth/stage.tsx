@@ -1,7 +1,7 @@
 // The stage every signed-out page stands on (sign-in, Connect a server), on every platform: the
 // full-screen horizon scene, and the current step in a centred column on the water below it. The
 // step reports how tall it is; the stage puts the horizon as low as that allows (horizonPlan) and
-// glides it there. A keyboard lifts the horizon in time with itself. The Back control floats in
+// glides it there. The shared viewport limits the space available when typing. Back floats in
 // the top corner, outside the step, so it never moves as steps change.
 // Styled from the active document's `ui`.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -50,9 +50,10 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const tv = isTvFocus();
   const mouse = useAndroidMouse();
   const touch = Platform.OS === 'web' ? typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches : !mouse;
-  const [height, setHeight] = useState(viewport.height);
+  const [measuredHeight, setHeight] = useState(viewport.height);
   const [width, setWidth] = useState(viewport.width);
   const inset = useKeyboardInset();
+  const height = inset > 0 ? Math.min(measuredHeight, viewport.height) : measuredHeight;
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [content, setContent] = useState(0);
   const [waiting, setWaiting] = useState(false);
