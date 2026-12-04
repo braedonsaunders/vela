@@ -1573,7 +1573,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
-    element = (
+    const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
@@ -1585,7 +1585,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
         {content}
       </AScroll>
     );
-    if (!horizontal) element = <KeyboardScrollRegion scroll={scrollRef}>{element}</KeyboardScrollRegion>;
+    element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;

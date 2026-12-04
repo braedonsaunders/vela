@@ -1,5 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { StyleSheet, View, type TextInput, type ViewStyle } from 'react-native';
+import { cloneElement, createContext, useContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactElement, type ReactNode } from 'react';
+import { StyleSheet, View, type LayoutChangeEvent, type TextInput, type ViewStyle } from 'react-native';
 import { subscribeKeyboardFrame } from './keyboard-frame';
 import { keyboardInset, keyboardScrollDelta, type KeyboardRect } from './keyboard-inset';
 
@@ -73,13 +73,14 @@ interface KeyboardScroller {
 }
 
 /** Text fields in a scroll region can remain visible when the content is taller than the viewport. */
-export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: KeyboardScroller | null }; children: ReactNode }) {
+export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: KeyboardScroller | null }; children: ReactElement<{ onLayout?: (event: LayoutChangeEvent) => void }> }) {
   const keyboard = useContext(KeyboardFrame);
   const pending = useRef(0);
+  const previousHeight = useRef(0);
   const field = useRef<KeyboardField | null>(null);
-  const reveal = () => {
+  const reveal = (layoutShrank = false) => {
     const target = field.current;
-    if (!keyboard || !target || !target.isFocused()) return;
+    if ((!keyboard && !layoutShrank) || !target?.isFocused()) return;
     cancelAnimationFrame(pending.current);
     pending.current = requestAnimationFrame(() => {
       const scroller = scroll.current;
@@ -102,7 +103,17 @@ export function KeyboardScrollRegion({ scroll, children }: { scroll: { current: 
     reveal();
     return () => cancelAnimationFrame(pending.current);
   }, [keyboard]);
-  return <RevealField.Provider value={target => { field.current = target; reveal(); }}>{children}</RevealField.Provider>;
+  return <RevealField.Provider value={target => { field.current = target; reveal(); }}>
+    {cloneElement(children, {
+      onLayout: event => {
+        children.props.onLayout?.(event);
+        const { height } = event.nativeEvent.layout;
+        const shrank = height > 0 && height < previousHeight.current;
+        previousHeight.current = height;
+        reveal(shrank);
+      },
+    })}
+  </RevealField.Provider>;
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });

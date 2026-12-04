@@ -298,11 +298,11 @@ const styles = StyleSheet.create({
   },
   // Keep the native input's full hit area. The same line layout centers the prompt on every host.
   placeholder: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
   },
   input: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     padding: 0,
     textAlignVertical: 'center',
     backgroundColor: 'transparent',

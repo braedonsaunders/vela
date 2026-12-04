@@ -4,7 +4,7 @@
 // glides it there. A keyboard lifts the horizon in time with itself. The Back control floats in
 // the top corner, outside the step, so it never moves as steps change.
 // Styled from the active document's `ui`.
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, StyleSheet, TVFocusGuideView, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useAndroidMouse } from '../../android-pointer';
@@ -53,7 +53,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const [height, setHeight] = useState(viewport.height);
   const [width, setWidth] = useState(viewport.width);
   const inset = useKeyboardInset();
-  const scroll = useRef<ScrollView>(null);
+  const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [content, setContent] = useState(0);
   const [waiting, setWaiting] = useState(false);
   const [back, setBack] = useState<{ label: string; onPress(): void } | null>(null);
@@ -107,22 +107,24 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
         style={StyleSheet.absoluteFill} pointerEvents="box-none"
       >
       <Animated.View style={immersive ? [StyleSheet.absoluteFill, { paddingTop: viewport.insets.top, paddingBottom: viewport.insets.bottom }] : [column, glide]}>
-        <KeyboardScrollRegion scroll={scroll}><ScrollView
-          ref={scroll}
-          testID="auth-stage-scroll"
-          style={{ flex: 1 }}
-          scrollEnabled={!immersive}
-          contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingVertical: splitPadding, paddingBottom: plan.split ? splitPadding : 4 }}
-          keyboardDismissMode="on-drag"
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <View testID="auth-card" style={immersive ? { flex: 1 } : { width: layout.contentWidth, flexGrow: plan.split ? 0 : 1 }}>
-            <StageContext.Provider value={api}>
-              <AuthLayoutContext.Provider value={layout}>{children}</AuthLayoutContext.Provider>
-            </StageContext.Provider>
-          </View>
-        </ScrollView></KeyboardScrollRegion>
+        <KeyboardScrollRegion scroll={scroll}>
+          <ScrollView
+            ref={scroll}
+            testID="auth-stage-scroll"
+            style={{ flex: 1 }}
+            scrollEnabled={!immersive}
+            contentContainerStyle={immersive ? { flex: 1 } : { flexGrow: 1, alignItems: 'center', justifyContent: plan.split ? 'center' : undefined, paddingVertical: splitPadding, paddingBottom: plan.split ? splitPadding : 4 }}
+            keyboardDismissMode="on-drag"
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <View testID="auth-card" style={immersive ? { flex: 1 } : { width: layout.contentWidth, flexGrow: plan.split ? 0 : 1 }}>
+              <StageContext.Provider value={api}>
+                <AuthLayoutContext.Provider value={layout}>{children}</AuthLayoutContext.Provider>
+              </StageContext.Provider>
+            </View>
+          </ScrollView>
+        </KeyboardScrollRegion>
       </Animated.View>
       {/* Align Back with the control column so the remote can move between them vertically. */}
       {back && !immersive ? <BackButton label={back.label} onPress={back.onPress} preferred={waiting}
