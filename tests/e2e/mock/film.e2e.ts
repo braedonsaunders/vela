@@ -65,13 +65,24 @@ describe('Film deterministic release gate', () => {
       await screen.getByTestId('detail-play').tap();
       await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const observed = page.waitForResponse(response => {
+        const request = response.request();
+        if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;
+        const sample = request.postDataJSON();
+        return response.ok() && sample.state === 'playing' && sample.positionSeconds >= 65;
+      });
       await browser.mouse.move(720, 440);
       await seekFraction(scrubber, 0.4);
       await expect.poll(() => position(scrubber)).toBeGreaterThan(65);
+      await observed;
       await screen.getByRole('button', 'Close player').tap();
       await expect(screen.getByTestId('detail-play')).toHaveAttribute('aria-label', 'Resume · 2 min left');
       await expect(screen.getByText(/\b3\s+min\b/).first()).toBeVisible();
       await app.screenshot('film-title-played-runtime');
+    } catch (error) {
+      await app.screenshot('film-title-runtime-failure');
+      throw error;
     } finally {
       await app.open('/vela/');
       await restore();
