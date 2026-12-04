@@ -663,9 +663,9 @@ const plexProfiles: V.PlexHomeProfile[] = [
   { id: 'kids', name: 'Kids', protected: false, restricted: true, avatarUrl: '/vela/v0/images/plexavatar-kids' },
 ];
 if (process.env.VELA_MOCK_PLEX_HOME === 'large') {
-  const names = ['Alex Chen', 'Maya Flores', 'Jordan Lee', 'Riley Singh', 'Casey Taylor', 'Robin Kim', 'Morgan Garcia',
+  const names = ['samplelonghandle', 'Quinn Alexander Montgomery', 'Jordan Lee', 'Riley Singh', 'Casey Taylor', 'Robin Kim', 'Morgan Garcia',
     'Sam Rivera', 'Taylor Brooks', 'Jamie Patel', 'Sasha Wilson', 'Quinn Park', 'Avery Martin', 'Cameron Reyes',
-    'Devon Ellis', 'Drew Ortega', 'Emery Wang', 'Hayden Rossi', 'Ren Diaz', 'Skyler Brown'];
+    'Devon Ellis', 'Drew Ortega', 'Emery Wang', 'Hayden Rossi', 'Ren Diaz', 'unbrokenhandle'.repeat(5)];
   plexProfiles.push(...names.map((name, index) => ({ id: `guest-${index + 1}`, name, protected: false })));
 }
 
