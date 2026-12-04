@@ -29,8 +29,8 @@ import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
 
-interface PendingFocus { index: number; minute: number; after?: string; key?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
-interface GuideDestination { channel: string; programme?: string; minute: number; after?: string; key: string }
+interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
+interface GuideDestination { channel: string; programme?: string; minute: number; after?: string }
 
 export interface GridHandle {
   /** Enter the grid at the selected channel and visible time. */
@@ -391,7 +391,7 @@ function SharedGuideGrid(props: GridProps) {
         const presented = rowFocus.current();
         if (presentWhileMoving && target.id === presented.channel && focusMinute.current === presented.minute &&
             (programme?.id ?? '') === presented.programme) return;
-        const destination = { channel: target.id, programme: programme?.id, minute: focusMinute.current, after, key };
+        const destination = { channel: target.id, programme: programme?.id, minute: focusMinute.current, after };
         cursor.current = destination;
         previewPaused.current = true;
         cancelAnimationFrame(previewFrame.current);
@@ -401,13 +401,12 @@ function SharedGuideGrid(props: GridProps) {
         } else directionBurst.request(destination, sequence);
       } else {
         reveal(index, programme, target);
-        if (pending.current) { pending.current.after = after; pending.current.key = key; }
+        if (pending.current) pending.current.after = after;
       }
     };
-    if (!nativeReady && pending.current) {
-      if (pending.current.key === key) { prevent(); return; }
-      pending.current = null;
-    }
+    // A fresh keyboard event starts at the mounted focus target. The pending
+    // listing request is still shared, but its last destination may be stale.
+    if (!nativeReady) pending.current = null;
     if (key === 'ArrowLeft' || key === 'ArrowRight') {
       prevent();
       const minute = focusMinute.current >= 0 ? focusMinute.current : landing.minute;
@@ -495,7 +494,7 @@ function SharedGuideGrid(props: GridProps) {
     focusMinute.current = target.minute;
     const programme = channel.programmes.find(programme => programme.id === target.programme) ?? null;
     reveal(index, programme, channel, true, true, true);
-    if (pending.current) { pending.current.after = target.after; pending.current.key = target.key; }
+    if (pending.current) pending.current.after = target.after;
   };
 
   useEffect(() => {
@@ -703,6 +702,11 @@ function SharedGuideGrid(props: GridProps) {
   }, [rowFocus]);
   const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => events.current.onKey(channel, programme, key, prevent), []);
   const focusHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
+    if (pending.current && !nativeReady) {
+      // Keep the details on the actual focused cell while another destination loads.
+      events.current.select(channel, programme);
+      return;
+    }
     if (!pending.current) {
       if (programme) focusMinute.current = programmeMinute(programme, focusMinute.current);
       events.current.select(channel, programme);

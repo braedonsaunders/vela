@@ -21,7 +21,14 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       await first.evaluate((cell: HTMLElement) => cell.focus({ preventScroll: true }));
       const initial = await activeCell();
       expect(guideCell.test(initial)).toBe(true);
-      const positions = new Set([initial]);
+      if (direction === 'ArrowDown') {
+        await page.keyboard.press(direction);
+        await expect.poll(async () => {
+          const focused = await activeCell();
+          return guideCell.test(focused) && focused !== initial;
+        }).toBe(true);
+      }
+      const positions = new Set([await activeCell()]);
       try {
         const started = performance.now();
         for (let step = 0; step * 75 < 5000; step++) {
