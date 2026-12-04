@@ -1,7 +1,7 @@
 // The `grid` layout block (`docs/plugin-screens.md` §6): wrapping grid of `columns` per class,
 // arranged in aligned rows. Each cell reads its own records.
-import { useMemo } from 'react';
-import { View, useWindowDimensions, type ViewStyle } from 'react-native';
+import { useMemo, useState } from 'react';
+import { View, useWindowDimensions, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { sourcePageCursor } from '../../../core/src/screens/paging';
 import { measure, useHost } from '../host';
@@ -15,7 +15,7 @@ import { useScreenBlockRuntime, type GridBlockNode } from './types';
 import { PillButton } from './media/parts';
 import { ContentLoader } from '../widgets/common/loading';
 import { ScrollSentinel } from '../widgets/common/sentinel';
-import { titleGridColumns } from '../title-text';
+import { LARGE_CARD_TEXT_SCALE, titleGridColumns } from '../title-text';
 
 function translateOwnStyle(node: RNode, ctx: Ctx, env: Env, host: ReturnType<typeof useHost>): ViewStyle {
   const raw: Record<string, string> = {};
@@ -32,8 +32,10 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
   const { px } = look;
 
   const { fontScale } = useWindowDimensions();
-  const columns = titleGridColumns(node.columns, fontScale);
   const gap = parsePoints(node.gap, px, px(14));
+  const [width, setWidth] = useState(host.viewport.width - look.gutter * 2);
+  const measureRow = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
+  const columns = titleGridColumns(node.columns, fontScale, width, gap);
 
   const rawItems = runtime ? runtime.evalItems(node, ctx, host.env) : [];
   const rows = useMemo(() => {
@@ -73,7 +75,8 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
       {rows.map((row, rIdx) => (
         // A row-level focus guide sends vertical moves to its remembered or first child.
         // Plain rows let the TV focus engine follow the aligned cells across rows.
-        <View key={row[0]?.key ?? `row-${rIdx}`} style={{ flexDirection: 'row', gap }}>
+        <View key={row[0]?.key ?? `row-${rIdx}`} style={{ flexDirection: 'row', gap }}
+          onLayout={rIdx === 0 && fontScale >= LARGE_CARD_TEXT_SCALE ? measureRow : undefined}>
           {row.map(cell => (
             <View key={cell.key} style={{ flex: 1 }}>
               <ScopedRecordNode node={node.item} ctx={cell.ctx} renderNode={runtime.renderNode} />

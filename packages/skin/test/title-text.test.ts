@@ -27,9 +27,12 @@ test('a title uses the common floor before truncating at a whole word', () => {
 });
 
 test('large card text gets more room and keeps identifying words', () => {
-  expect(titleGridColumns(2, 1)).toBe(2);
-  expect(titleGridColumns(2, 2)).toBe(1);
-  expect(titleGridColumns(1, 2)).toBe(1);
+  expect(titleGridColumns(2, 1, 390, 14)).toBe(2);
+  expect(titleGridColumns(2, 2, 390, 14)).toBe(1);
+  expect(titleGridColumns(1, 2, 390, 14)).toBe(1);
+  expect(titleGridColumns(4, 2, 390, 14)).toBe(2);
+  expect(titleGridColumns(4, 2, 600, 14)).toBe(3);
+  expect(titleGridColumns(4, 3.1, 390, 14)).toBe(1);
   for (const volume of ['Vol. 1', 'Vol. 2']) {
     const label = fit(`4 in 1 Fun Pak ${volume}`, 79, 3);
     expect(label.text).toEndWith(volume);

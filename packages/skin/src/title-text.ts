@@ -24,8 +24,12 @@ export function titleTextKind(value: string, role?: string, level?: number, page
   if (value === '{card.name}' || (gridAlias && (value === `{${gridAlias}.title}` || value === `{${gridAlias}.name}`))) return 'card';
 }
 
-export function titleGridColumns(columns: number, textScale: number): number {
-  return textScale >= LARGE_CARD_TEXT_SCALE ? Math.max(1, columns - 1) : columns;
+export function titleGridColumns(columns: number, textScale: number, width: number, gap: number): number {
+  if (textScale < LARGE_CARD_TEXT_SCALE) return columns;
+  // At accessibility sizes a fixed column count can still leave each caption narrower than a word.
+  const minimum = 80 * textScale;
+  const available = Math.floor((width + gap) / (minimum + gap));
+  return Math.max(1, Math.min(columns - 1, available));
 }
 
 interface TitleFit {

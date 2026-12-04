@@ -248,7 +248,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
   const [drawn, setDrawn] = useState(search ? 0 : GRID_FIRST);
   const gap = grid.gap;
   const { fontScale } = useWindowDimensions();
-  const count = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap))), fontScale);
+  const count = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + gap) / ((grid.min ?? 160) + gap))), fontScale, width, gap);
   const budget = search ? Math.max(count, drawn) : drawn;
   const batch = search ? count : GRID_BATCH;
   const [rowHeight, setRowHeight] = useState(0);

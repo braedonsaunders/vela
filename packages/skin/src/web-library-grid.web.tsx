@@ -41,7 +41,7 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
   const [pinned, setPinned] = useState(-1);
   const [measurements, setMeasurements] = useState<{ width: number; heights: ReadonlyMap<number, number> }>({ width: 0, heights: new Map() });
   const { fontScale } = useWindowDimensions();
-  const columns = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + grid.gap) / ((grid.min ?? 160) + grid.gap))), fontScale);
+  const columns = titleGridColumns(grid.count ?? Math.max(1, Math.floor((width + grid.gap) / ((grid.min ?? 160) + grid.gap))), fontScale, width, grid.gap);
   const cell = Math.max(0, Math.floor(((width - 1 - grid.gap * (columns - 1)) / columns) * 100) / 100);
   const rowCount = Math.ceil(length / columns);
   const offsets = useMemo(() => {
