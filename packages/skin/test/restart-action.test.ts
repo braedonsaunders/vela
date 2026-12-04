@@ -1,6 +1,8 @@
 import { expect, test } from 'bun:test';
-import { heroResumeLayout, restartAction, secondaryPlayAction } from '../src/restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction } from '../src/restart-action';
 import type { RNode } from '../src/resolve';
+import type { Css } from '../src/translate';
+import { accessor } from '../src/vocabulary';
 
 const secondary: Extract<RNode, { kind: 'box' }> = { kind: 'box', when: [], states: [], group: false, order: 0, controlStates: true,
   base: { style: { height: '58px', 'border-radius': '30px', border: '1px solid white' }, hover: { opacity: '0.8' } },
@@ -58,4 +60,23 @@ test('a phone hero keeps Resume its own width beside the Restart mark, in a colu
   // In a row (Late Night's hero buttons) the pair takes the line's spare room; a column already spans it.
   expect(heroResumeLayout('row').pair).toMatchObject({ flexGrow: 1, flexShrink: 1, minWidth: 0 });
   expect(heroResumeLayout('column').pair.flexGrow).toBeUndefined();
+});
+
+test('a Resume sublabel can grow inside the original pill minimum and the progress track yields space first', () => {
+  const detail = { ...secondary.children[0], kind: 'text' as const, text: { parts: [accessor('heroAct.actionDetail')!] } };
+  const labelColumn: typeof secondary = { ...secondary, press: undefined, children: [detail] };
+  const track: typeof secondary = { ...secondary, press: undefined,
+    when: [{ read: accessor('heroAct.hasProgress')!, is: 'set', value: '', not: false }], children: [] };
+  expect(hasHeroResumeDetail(labelColumn)).toBe(true);
+  expect(hasHeroResumeDetail({ ...labelColumn, base: { style: { display: 'none' } } })).toBe(false);
+  const rows: Css = { height: '56px', padding: '3px 20px 9px' };
+  growHeroResume(rows);
+  expect(rows).toEqual({ 'min-height': '56px', padding: '3px 20px 9px' });
+  expect(heroResumePadding({ paddingTop: 3, paddingBottom: 9 })).toEqual({ paddingTop: 6, paddingBottom: 9 });
+  const labelRows = { 'flex-shrink': '0' };
+  const trackRows = { 'flex-shrink': '0', width: '32px' };
+  fitHeroResumePart(labelColumn, labelRows);
+  fitHeroResumePart(track, trackRows);
+  expect(labelRows).toMatchObject({ 'flex-shrink': '1', 'min-width': '0px' });
+  expect(trackRows).toMatchObject({ 'flex-shrink': '2', 'min-width': '0px', width: '32px' });
 });

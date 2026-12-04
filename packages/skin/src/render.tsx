@@ -12,7 +12,7 @@ import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type Gr
 import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, scrollAudience, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { drawnAs, msg } from '@vela/core';
-import { heroResumeLayout, restartAction, secondaryPlayAction } from './restart-action';
+import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeDetail, heroResumeLayout, heroResumePadding, restartAction, secondaryPlayAction } from './restart-action';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
@@ -140,7 +140,7 @@ export interface SurfaceSlotViews {
 }
 export const SurfaceSlots = createContext<SurfaceSlotViews | null>(null);
 /** Visible content inside a labelled press target is presentation; the overlay button names it. */
-const PressLabelContent = createContext<false | 'press' | 'action'>(false);
+const PressLabelContent = createContext<false | 'press' | 'action' | 'resume'>(false);
 const labelledActions = new Set(['play', 'playExtra', 'openDiscMenu', 'openVersions']);
 function wrapActionRow(node: Extract<RNode, { kind: 'box' }>, rows: Css) {
   if (!node.press && rows['flex-direction'] === 'row' && node.children.some(child => child.kind === 'box' && child.press && labelledActions.has(child.press.action))) {
@@ -1012,6 +1012,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const parentDirection = useContext(Direction);
   const parentPointer = useContext(PointerInheritance);
   const band = useContext(Band);
+  const resume = useContext(PressLabelContent) === 'resume';
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
   if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
@@ -1020,6 +1021,7 @@ function PlainBox({ node, ctx }: { node: Extract<RNode, { kind: 'box' }>; ctx: C
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
   const rows = rowsFor(node, ctx, env, IDLE, parentGroup, disabled);
   wrapActionRow(node, rows);
+  if (resume) fitHeroResumePart(node, rows);
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v));
   const pageBottom = usePageTopForRows(own, host);
@@ -1089,6 +1091,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   const host = useHost();
   const measuring = useContext(Measuring);
   const reportNav = useContext(NavFit);
+  const inResume = useContext(PressLabelContent) === 'resume';
   const lead = useContext(RouteLead);
   const { env } = host;
   const titleControl = node.testId === 'detail-close' || node.testId === 'detail-back' ? node.testId : undefined;
@@ -1275,8 +1278,11 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
   });
   const rows = rowsFor(node, ctx, env, cardUi, parentGroup, disabled);
   const actionLabel = heroAction || (!!node.press && labelledActions.has(node.press.action));
+  const resume = heroAction && node.press?.action === 'play' && !!ctx.heroAct?.actionDetail && hasHeroResumeDetail(node);
   if (actionLabel) rows['max-width'] ??= '100%';
   wrapActionRow(node, rows);
+  if (resume) growHeroResume(rows);
+  if (inResume) fitHeroResumePart(node, rows);
   // A fitted overflow menu opens out of the header's hit-test bounds. Keep its authored gap
   // below the trigger and give it a viewport-sized overlay rather than the tab row's box.
   const anchoredNavMenu = inHeader && node.role === 'navigation' && node.escape?.includes('more') && !!rows.top?.includes('100%');
@@ -1310,6 +1316,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
     : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  if (resume) style = { ...style, ...heroResumePadding(style as ViewStyle) };
   if (headerTop !== undefined) {
     const padding = style.paddingTop ?? style.paddingVertical ?? style.padding;
     const clearance = headerTopClearance(headerTop, style.top, padding);
@@ -1472,7 +1479,7 @@ function Box({ node, ctx, route, after, hero, measure, cardExpansion }: { node: 
       </Inherited.Provider>
     );
   }
-  if (node.press) content = <PressLabelContent.Provider value={actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
+  if (node.press) content = <PressLabelContent.Provider value={resume ? 'resume' : actionLabel ? 'action' : 'press'}>{content}</PressLabelContent.Provider>;
   if (hero) content = <HeroInteraction.Provider value={ownTVHero ?? true}>{content}</HeroInteraction.Provider>;
   const scrimTail = 32;
   const scrimBarHeight = header?.height || 80;
@@ -2484,10 +2491,12 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   const { env } = host;
   const { own, text, style, fx } = useLeafStyle(node, ctx);
   const labelContent = useContext(PressLabelContent);
-  const actionLabel = labelContent === 'action' && !node.role;
+  const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
+  const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !resumeDetail;
   const drawn = selectViewport(host, 'text-style', textTranslation({
     ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
     ...(actionLabel ? { 'line-clamp': '1', 'text-overflow': 'ellipsis' } : {}),
+    ...(resumeDetail ? { 'white-space': 'normal', 'line-clamp': '0', 'text-overflow': 'clip', 'line-height': 'normal' } : {}),
   }, text.fontSize));
   const Frame = frameFor(node);
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
@@ -2520,7 +2529,7 @@ function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>; ctx: 
   });
   return (
     <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize),
-      actionLabel && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
+      (actionLabel || resumeDetail) && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11yProps(node, ctx, env)} {...presentation}>
       {value}{spans}
     </Line>
   );

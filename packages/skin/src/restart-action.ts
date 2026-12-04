@@ -1,7 +1,44 @@
 import type { ViewStyle } from 'react-native';
 import type { RNode } from './resolve';
+import type { Css } from './translate';
+import { accessor } from './vocabulary';
 
 type Box = Extract<RNode, { kind: 'box' }>;
+
+const actionDetail = accessor('heroAct.actionDetail');
+const hasProgress = accessor('heroAct.hasProgress');
+
+export function heroResumeDetail(node: Extract<RNode, { kind: 'text' }>): boolean {
+  return !!actionDetail && typeof node.text !== 'string' && node.text.parts.includes(actionDetail);
+}
+
+export function hasHeroResumeDetail(node: RNode): boolean {
+  if (node.base.style.display === 'none') return false;
+  if (node.kind === 'text') return heroResumeDetail(node);
+  return node.kind === 'box' && node.children.some(hasHeroResumeDetail);
+}
+
+/** Treat the authored height as a minimum so the scaled lines and their padding fit together. */
+export function growHeroResume(rows: Css): void {
+  if (rows.height && rows.height !== 'auto') {
+    rows['min-height'] = rows['min-height'] ? `max(${rows['min-height']}, ${rows.height})` : rows.height;
+    delete rows.height;
+  }
+}
+
+export function heroResumePadding(style: ViewStyle): ViewStyle {
+  const vertical = (padding: ViewStyle['paddingTop']) => Math.max(6, typeof padding === 'number' ? padding : 0);
+  return { paddingTop: vertical(style.paddingTop), paddingBottom: vertical(style.paddingBottom) };
+}
+
+/** Time remaining may wrap, and a decorative track can shrink beside it. */
+export function fitHeroResumePart(node: Box, rows: Css): void {
+  const track = node.when.some(test => test.read === hasProgress && test.is === 'set' && !test.not);
+  if (track || hasHeroResumeDetail(node)) {
+    rows['flex-shrink'] = track ? '2' : '1';
+    rows['min-width'] = '0px';
+  }
+}
 
 /** A phone hero's Resume beside Restart's 44px mark: `pair` holds the two, `resume` holds Resume.
  * Resume keeps its own width (a basis of 0 collapsed it to nothing wherever the pair sized to its
