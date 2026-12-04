@@ -9,11 +9,12 @@ test('live labels choose the higher-contrast ink from the skin palette', () => {
 });
 
 test('Mochi programme names and details read on past, current, and focused cells', () => {
-  const palette = guideProgrammeColours(resolveUi(mochi.ui));
+  const ui = resolveUi(mochi.ui);
+  const palette = guideProgrammeColours(ui);
   for (const pair of palette.pairs) {
     for (const background of pair.backgrounds) expect(guideTextContrast(pair.ink, background)).toBeGreaterThanOrEqual(4.5);
   }
-  expect(palette.programmeLiveInk).not.toBe(mochi.ui.accent);
+  expect(palette.programmeLiveInk).not.toBe(ui.accent);
   expect(guideTextContrast(palette.previewInk, '#ffffff')).toBeLessThan(4.5);
   expect(guideTextContrast(palette.previewInk, '#3d3d3d')).toBeGreaterThanOrEqual(4.5);
 });
