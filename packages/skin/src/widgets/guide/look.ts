@@ -99,7 +99,6 @@ export interface GuideLook {
   live: string;
   liveFill: string;
   liveEdge: string;
-  past: string;
   hour: string;
   half: string;
   hairline: string;
@@ -148,7 +147,6 @@ export function guideLook(ui: UiTokens): GuideLook {
     rail: page,
     logoTile: mix(page, ui.ink, 0.065),
     liveEdge: alpha(ui.accent, 0.35),
-    past: alpha(page, 0.4),
     hour: alpha(ui.ink, 0.08),
     half: alpha(ui.ink, 0.03),
     hairline: alpha(ui.ink, 0.06),

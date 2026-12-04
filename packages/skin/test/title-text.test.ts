@@ -20,6 +20,9 @@ test('a heading uses both lines before reducing its font size', () => {
 test('a title uses the common floor before truncating at a whole word', () => {
   expect(fit('First EnormouslyLongWord', 55)).toEqual({ text: 'First…', scale: TITLE_SCALE_FLOOR });
   expect(fit('Game Boy', 70, 2, 16).scale).toBeLessThan(1);
+  const heading = fit('The Hunchback, Soul of Paris', 93);
+  expect(heading.text).toBe('The Hunchback,\nSoul of Paris');
+  expect(heading.scale).toBeGreaterThanOrEqual(TITLE_SCALE_FLOOR);
 });
 
 test('large card text gets more room and keeps identifying words', () => {

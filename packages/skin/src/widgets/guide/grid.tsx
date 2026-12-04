@@ -1,5 +1,5 @@
 // The EPG grid: one panel that scrolls on both axes, with a time ruler that follows it sideways,
-// a channel rail that follows it down, half-hour lines, the past dimmed and a now line. Rows are
+// a channel rail that follows it down, half-hour lines, and a now line. Rows are
 // virtualized and each row draws only the programmes near the visible time, so a lineup of
 // hundreds over a whole day scrolls as smoothly as a dozen. On the web, arrow keys walk the grid
 // (Enter watches what is airing). TV uses one focus anchor so recycling cannot displace focus.
@@ -899,7 +899,7 @@ const GuideAnchor = memo(function GuideAnchor({ focus, rows, onKey, onDirectionQ
   ><View /></Press>;
 });
 
-/** Half-hour and hour lines under every row, and the past dimmed: drawn once for the whole panel. */
+/** Half-hour and hour lines under every row, drawn once for the whole panel. */
 const TimeLines = memo(function TimeLines({ look, model, scale, window }: { look: GuideLook; model: GuideModel; scale: number; window: { from: number; to: number } }) {
   return (
     <View
@@ -928,7 +928,7 @@ const NowLine = memo(function NowLine({ look, model, scale }: { look: GuideLook;
   const minute = useGuideMinute(model.nowMinute);
   const counts = guideRender('marker');
   if (minute < 0) return null;
-  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: minute * scale, backgroundColor: look.past }}>
+  return <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: minute * scale }}>
     <View style={{ position: 'absolute', right: -0.5, top: 0, bottom: 0, width: 1, backgroundColor: look.now, boxShadow: `0px 0px 14px ${look.nowGlow}` }} />
     {counts ? <Text style={{ position: 'absolute', right: 8, top: 4, color: '#ffff00', backgroundColor: '#000000', fontSize: 14 }}>{counts}</Text> : null}
   </View>;

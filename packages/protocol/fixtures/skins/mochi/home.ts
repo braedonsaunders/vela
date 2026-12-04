@@ -60,7 +60,7 @@ export const banner: Node = {
         'background-color': '$lavender-soft',
         'box-shadow': '10px 11px 0px $lavender',
       },
-      small: { height: '446px', 'border-radius': '26px', 'box-shadow': '6px 7px 0px $lavender' },
+      small: { height: 'auto', 'min-height': '446px', 'border-radius': '26px', 'box-shadow': '6px 7px 0px $lavender' },
       children: [
         {
           type: 'image',
@@ -113,7 +113,7 @@ export const banner: Node = {
             gap: '14px',
             color: '$night-ink',
           },
-          small: { padding: '0px 20px 22px', 'max-width': 'none', gap: '10px' },
+          small: { position: 'relative', 'margin-top': 'auto', padding: '20px 20px 22px', 'max-width': 'none', gap: '10px' },
           children: [
             {
               type: 'box',

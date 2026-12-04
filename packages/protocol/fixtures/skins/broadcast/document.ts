@@ -9,7 +9,7 @@ type Press = NonNullable<BoxNode['press']>;
 
 // Asset URLs carry the document's own version: a release rebases them to /vela/skins/<id>/<version>/,
 // and only that version's files are published and bundled.
-const id = 'broadcast', version = '1.0.12';
+const id = 'broadcast', version = '1.0.13';
 const ASSETS = `/vela/v0/appearance/skins/${id}/${version}`;
 const display = '"Barlow Condensed", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow", sans-serif';
 const sans = 'system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, sans-serif';
@@ -144,11 +144,11 @@ const ident: Node = { type: 'box', style: { ...row('8px'), height: '34px', paddi
 /** The two-tier lower-third: number tab and programme on the white bar, time and next on the dark one. */
 const lowerThird: Node = { type: 'box', when: [{ test: 'tile.channelId' }, { test: 'tile.zapping', not: true }], motion: 'wipe', style: { position: 'absolute', left: '24px', right: '24px', bottom: '22px', ...col('0px'), 'align-items': 'flex-start', 'pointer-events': 'none', 'max-width': '760px' } as Style,
   small: { left: '10px', right: '10px', bottom: '10px' }, children: [
-    { type: 'box', style: { ...row('0px', { 'align-items': 'stretch' }), 'max-width': '100%', 'box-shadow': '0px 10px 30px rgba(0, 0, 0, 0.4)' }, children: [
+    { type: 'box', style: { ...row('0px', { 'align-items': 'stretch' }), 'max-width': '100%', 'box-shadow': '0px 10px 30px rgba(0, 0, 0, 0.4)' }, small: { width: '100%' }, children: [
       { type: 'box', style: { ...row('0px'), 'justify-content': 'center', 'min-width': '64px', padding: '0px 12px', 'background-color': '$signal' }, small: { 'min-width': '48px', padding: '0px 8px' }, children: [
         { type: 'text', text: '{tile.channelNumber}', style: { 'font-family': display, 'font-size': '30px', 'font-weight': '700', 'font-variant-numeric': 'tabular-nums', color: '$ink', 'line-height': '1' }, small: { 'font-size': '20px' } },
       ] },
-      { type: 'box', style: { ...col('2px'), 'min-width': '0px', padding: '9px 18px 8px 16px', 'background-color': '$paper', color: '$paper-ink' }, small: { padding: '6px 10px 5px 10px' }, children: [
+      { type: 'box', style: { ...col('2px'), 'min-width': '0px', padding: '9px 18px 8px 16px', 'background-color': '$paper', color: '$paper-ink' }, small: { flex: '1', padding: '6px 10px 5px 10px' }, children: [
         { type: 'text', when: [{ test: 'tile.now', not: true }], text: '{tile.channelName}', role: 'heading', level: 2, style: { 'font-family': display, 'font-size': '30px', 'font-weight': '700', 'line-height': '1.05', 'line-clamp': '1', 'letter-spacing': '0.005em' }, small: { 'font-size': '19px' } },
         { type: 'text', when: [{ test: 'tile.now' }], text: '{tile.now}', role: 'heading', level: 2, style: { 'font-family': display, 'font-size': '30px', 'font-weight': '700', 'line-height': '1.05', 'line-clamp': '1', 'letter-spacing': '0.005em' }, small: { 'font-size': '19px' } },
         { type: 'text', when: [{ test: 'tile.nowEpisode' }], text: '{tile.nowEpisode}', style: { 'font-size': '14px', 'font-weight': '600', 'line-clamp': '1', color: '$paper-ink2' }, small: { display: 'none' } },

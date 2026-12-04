@@ -1,4 +1,5 @@
-export const TITLE_SCALE_FLOOR = 0.72;
+// At the hero's scale ceiling, the minimum is still its authored display size.
+export const TITLE_SCALE_FLOOR = 2 / 3;
 export const HERO_TEXT_SCALE_LIMIT = 1.5;
 export const LARGE_CARD_TEXT_SCALE = 1.5;
 

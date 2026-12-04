@@ -66,7 +66,7 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
   const versionsLabel = labelContent === 'versions';
   const multilineLabel = resumeDetail || versionsLabel;
-  const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !resumeDetail;
+  const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !node.titleText && !resumeDetail;
   const drawn = selectViewport(host, 'text-style', textTranslation({
     ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
     ...(actionLabel ? { 'line-clamp': '1', 'text-overflow': 'ellipsis' } : {}),
