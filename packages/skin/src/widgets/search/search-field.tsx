@@ -126,6 +126,7 @@ export function SearchField({ ctx }: WidgetProps) {
     submit();
   };
   const input = useSearchFocus();
+  const lineHeight = Math.ceil((text.fontSize ?? size.font) * 1.3);
 
   useEffect(() => {
     if (!ownSearchKeyboard || !focused || typing) return;
@@ -185,7 +186,7 @@ export function SearchField({ ctx }: WidgetProps) {
       {Platform.OS !== 'android' && <BlurView intensity={65} tint={lightGlass ? 'light' : 'dark'} style={StyleSheet.absoluteFill} />}
       <Frame ref={frame as never} style={styles.entry} {...(system ? { testID: `search-${ctx.index}` } : {})} {...tvProps}>
         <Glyph symbol="search" size={size.glyph} color={focused ? ui.ink : ui.inkSecondary} />
-        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <View style={styles.edit}>
+        {system ? <Text numberOfLines={1} style={quiet}>{placeholder}</Text> : <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()} style={styles.edit}>
           <TextField
             ref={input}
             value={query.text}
@@ -203,7 +204,7 @@ export function SearchField({ ctx }: WidgetProps) {
             {...clearOnEscape}
             onFocus={() => focus(true)}
             onBlur={() => focus(false)}
-            style={[text, styles.input] as TextStyle[]}
+            style={[text, styles.input, { lineHeight, height: Math.ceil(lineHeight * fontScale) }]}
           />
           {query.text === '' && (
             <View pointerEvents="none" aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants"
@@ -211,7 +212,7 @@ export function SearchField({ ctx }: WidgetProps) {
               <Text numberOfLines={1} style={[quiet, { color: lightGlass ? ui.inkSecondary : ui.inkQuiet }]}>{placeholder}</Text>
             </View>
           )}
-        </View>}
+        </PlainPressable>}
       </Frame>
       {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
       {!system && query.text !== '' ? (
@@ -297,16 +298,15 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
     alignSelf: 'stretch',
+    justifyContent: 'center',
   },
-  // Keep the native input's full hit area. The same line layout centers the prompt on every host.
+  // The pressable keeps the full hit area. Both lines sit in the centre of it.
   placeholder: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     justifyContent: 'center',
   },
   input: {
-    ...StyleSheet.absoluteFillObject,
     padding: 0,
-    textAlignVertical: 'center',
     backgroundColor: 'transparent',
     // The field draws its own focus (the halo); the browser's ring would sit inside it.
     ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as unknown as TextStyle) : {}),
