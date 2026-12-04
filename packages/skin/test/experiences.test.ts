@@ -34,7 +34,7 @@ const children = (n: RNode) => (n as Extract<RNode, { kind: 'box' }>).children;
 const rich = (n: RNode) => n as Extract<RNode, { kind: 'rich' }>;
 
 describe('renderer 20 and the renderer-bump rule', () => {
-  test('the renderer is 26', () => expect(RENDERER_VERSION).toBe(26));
+  test('the renderer is 27', () => expect(RENDERER_VERSION).toBe(27));
   test('a document requiring a newer renderer is refused whole', () => {
     const fixture = JSON.parse(readFileSync(join(import.meta.dir, 'fixtures/renderer-25-page.json'), 'utf8')) as ScreenDocument;
     const over = { ...fixture, renderer: RENDERER_VERSION + 1 };
@@ -55,6 +55,29 @@ describe('renderer 20 and the renderer-bump rule', () => {
         expect(resolved.warnings.filter(w => /Unknown node type|no prop|no part/.test(w))).toEqual([]);
       }
     }
+  });
+});
+
+describe('renderer 27 plugin page gutters', () => {
+  const sections: Node = { type: 'sections', children: [] };
+  const resolved = (extra: Partial<ScreenDocument>) => resolveScreenDocument(plugin(sections, extra), at()).tree;
+
+  test('opts in only the root sections of standalone renderer-27 plugin pages', () => {
+    expect(resolved({ renderer: 27 })).toMatchObject({ pageGutter: true });
+    expect(resolved({ renderer: 27, presentation: 'page' })).toMatchObject({ pageGutter: true });
+    expect(resolved({ renderer: 26 })).not.toHaveProperty('pageGutter');
+    expect(resolved({ renderer: 27, presentation: 'homeRow' })).not.toHaveProperty('pageGutter');
+    expect(resolved({ renderer: 27, tree: { type: 'box', children: [sections] } })).not.toHaveProperty('pageGutter');
+    expect(resolveScreenDocument(builtIn(sections, { renderer: 27 }), at()).tree).not.toHaveProperty('pageGutter');
+  });
+
+  test('passes declared horizontal sides and shorthand to the shared layout translator', async () => {
+    const { sectionsPagePadding } = await import('../src/blocks/sections-padding');
+    const node = resolved({ renderer: 27, tree: { ...sections, style: { padding: '0px max(28px, 4vw)', 'padding-bottom': '5px' },
+      states: [{ when: [{ test: 'env.tv' }], style: { 'padding-left': '0px', 'padding-top': '20px' } }] } });
+    expect(sectionsPagePadding(node, root(), env)).toEqual({ padding: '0px max(28px, 4vw)' });
+    expect(sectionsPagePadding(node, root(), { ...env, tv: true })).toEqual({ padding: '0px max(28px, 4vw)', 'padding-left': '0px', 'padding-top': '20px' });
+    expect(sectionsPagePadding(resolved({ renderer: 27 }), root(), env)).toEqual({});
   });
 });
 

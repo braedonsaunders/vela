@@ -2,6 +2,7 @@
 // renderer header, the idempotency key, a stale document's 301 and the stream's topics.
 import { afterEach, expect, test } from 'bun:test';
 import { EtherAdapter } from '../src/adapter/ether';
+import { EtherTransport } from '../src/adapter/ether/transport';
 import { FakeCredentials, restoreFetch, routeFetch } from './helpers';
 
 afterEach(restoreFetch);
@@ -86,6 +87,28 @@ test('bootstrap carries the renderer header', async () => {
   // A client that does not say its renderer gets no screens (Ether's hard cut), and sends no header.
   await new EtherAdapter(ORIGIN, new FakeCredentials(), '').home(true);
   expect(seen[1]!.headers.has('x-vela-screen-renderer')).toBe(false);
+});
+
+test('all library pages carry the renderer while clients without one send no header', async () => {
+  const seen = routeFetch({ 'GET /vela/v0/libraries': { items: [], continuation: 'done' } });
+  const api = new EtherAdapter(ORIGIN, new FakeCredentials(), '', undefined, 27);
+  await api.libraries({ limit: 25 });
+  await api.libraries({ limit: 25, cursor: 'next' });
+  await new EtherAdapter(ORIGIN, new FakeCredentials(), '').libraries({});
+  expect(seen.map(r => r.headers.get('x-vela-screen-renderer'))).toEqual(['27', '27', null]);
+  expect(seen.map(r => r.url.searchParams.get('cursor'))).toEqual([null, 'next', null]);
+});
+
+test('an ETag from another renderer does not revalidate the current library projection', async () => {
+  const seen = routeFetch({
+    'GET /vela/v0/libraries': ({ headers }: { headers: Headers }) => Response.json({ items: [], continuation: 'done' },
+      { headers: { ETag: `"${headers.get('x-vela-screen-renderer')}"` } }),
+  });
+  const transport = new EtherTransport(ORIGIN, new FakeCredentials(), '');
+  for (const renderer of ['19', '27', '27']) {
+    await transport.request('GET', '/libraries', undefined, { cacheable: true, headers: { 'X-Vela-Screen-Renderer': renderer } });
+  }
+  expect(seen.map(r => r.headers.get('if-none-match'))).toEqual([null, null, '"27"']);
 });
 
 test('while previewing, X-Vela-Screen-Preview rides on bootstrap and screen calls, and documents are not cached', async () => {

@@ -12,11 +12,24 @@ public final class VelaEmbedModule: Module {
         Name("VelaEmbed")
         #if os(iOS)
         View(VelaEmbedView.self) {
-            Events("onEmbedMessage", "onEmbedFailure")
+            Events("onEmbedMessage", "onEmbedFailure", "onMenuRequest")
             Prop("page") { (view: VelaEmbedView, value: String?) in view.page = value ?? "" }
             Prop("pageOrigin") { (view: VelaEmbedView, value: String?) in view.pageOrigin = value ?? "" }
             Prop("frameUrl") { (view: VelaEmbedView, value: String?) in view.frameUrl = value ?? "" }
-            OnViewDidUpdateProps { (view: VelaEmbedView) in view.load() }
+            Prop("interactiveUrl") { (view: VelaEmbedView, value: String?) in view.interactiveUrl = value ?? "" }
+            Prop("companionBundle") { (view: VelaEmbedView, value: String?) in view.companionBundle = value ?? "" }
+            Prop("command") { (view: VelaEmbedView, value: String?) in view.command = value ?? "" }
+            Prop("layoutKey") { (view: VelaEmbedView, value: String?) in view.layoutKey = value ?? "" }
+            Prop("layoutMessage") { (view: VelaEmbedView, value: String?) in view.layoutMessage = value ?? "" }
+            Prop("bridgeScript") { (view: VelaEmbedView, value: String?) in view.bridgeScript = value ?? "" }
+            Prop("inputActive") { (view: VelaEmbedView, value: Bool?) in view.inputActive = value ?? false }
+            Prop("suspended") { (view: VelaEmbedView, value: Bool?) in view.suspended = value ?? false }
+            OnViewDidUpdateProps { (view: VelaEmbedView) in
+                view.load()
+                view.deliverCommand()
+                view.deliverLayout()
+                view.updateInput()
+            }
         }
         #endif
     }
@@ -64,9 +77,25 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     static let handlerName = "velaEmbed"
     let onEmbedMessage = EventDispatcher()
     let onEmbedFailure = EventDispatcher()
+    let onMenuRequest = EventDispatcher()
     var page = ""
     var pageOrigin = ""
     var frameUrl = ""
+    var interactiveUrl = ""
+    var command = ""
+    var layoutKey = ""
+    var layoutMessage = ""
+    var companionBundle = ""
+    var bridgeScript = ""
+    var inputActive = false
+    var suspended = false
+    private var inputForwarder: StandardInputForwarder?
+    private var phones: CompanionControllers?
+    private var openingPhones = false
+    private var deliveredCommand = ""
+    private var deliveredLayoutKey = ""
+    private var launchNonce = ""
+    private lazy var playbackHost = UIKitPlaybackHost(view: self)
     private var loaded: [String]?
     private var host: EmbedFrameRule?
     private var player: EmbedFrameRule?
@@ -110,8 +139,37 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
     }
 
     func load() {
-        let next = [page, pageOrigin, frameUrl]
+        let next = [page, pageOrigin, frameUrl, interactiveUrl]
         if loaded == next { return }
+        closeCompanions()
+        web.configuration.userContentController.removeAllUserScripts()
+        if !interactiveUrl.isEmpty {
+            guard let url = URL(string: interactiveUrl), let launchDocument = EmbedFrameRule(url),
+                  launchDocument.path.range(of: "/vela/v0/launch/[A-Za-z0-9._~-]+/player/$", options: .regularExpression) != nil else {
+                fail("invalid")
+                return
+            }
+            loaded = next
+            player = launchDocument
+            deliveredCommand = ""
+            deliveredLayoutKey = ""
+            launchNonce = ""
+            if !bridgeScript.isEmpty {
+                web.configuration.userContentController.addUserScript(WKUserScript(
+                    source: bridgeScript, injectionTime: .atDocumentStart, forMainFrameOnly: true
+                ))
+            }
+            failed = false
+            awaitingHostPage = true
+            if web.superview !== self {
+                web.frame = bounds
+                addSubview(web)
+            }
+            updateIdleTimer()
+            updateGamePad()
+            web.load(URLRequest(url: url))
+            return
+        }
         guard !page.isEmpty, let host = EmbedFrameRule(URL(string: pageOrigin)), host.path.isEmpty || host.path == "/",
               let player = EmbedFrameRule(URL(string: frameUrl)), player.path.hasPrefix("/embed/"),
               let base = URL(string: "\(host.scheme)://\(host.host)\(host.port.map { ":\($0)" } ?? "")/") else {
@@ -130,6 +188,115 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
         web.loadHTMLString(page, baseURL: base)
     }
 
+    func deliverCommand() {
+        guard !interactiveUrl.isEmpty, !command.isEmpty, command != deliveredCommand else { return }
+        deliveredCommand = command
+        let raw = command
+        let fallback = { [weak self] in self?.postToPlayer(raw) }
+        if !handleCompanionCommand(raw, fallback: { fallback() }) { fallback() }
+    }
+
+    func deliverLayout() {
+        guard !interactiveUrl.isEmpty, !layoutMessage.isEmpty, layoutKey != deliveredLayoutKey else { return }
+        deliveredLayoutKey = layoutKey
+        postToPlayer(layoutMessage)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateIdleTimer()
+        updateGamePad()
+        if window == nil { closeCompanions() }
+    }
+
+    private func handleCompanionCommand(_ raw: String, fallback: @escaping () -> Void) -> Bool {
+        guard let message = (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any],
+              let type = message["type"] as? String, let nonce = message["nonce"] as? String,
+              nonce.range(of: "^[a-f0-9]{32}$", options: .regularExpression) != nil else { return false }
+        launchNonce = nonce
+        let payload = message["payload"] as? [String: Any]
+        if type == "quit" || type == "suspend" || (type == "pause" && payload?["background"] as? Bool == true) { closeCompanions() }
+        guard type == "reserveController" || type == "revokeController", let slot = payload?["slot"] as? Int,
+              let id = message["id"] as? String else { return false }
+        let send: (String, [String: Any]) -> Void = { [weak self] type, fields in
+            let value = fields.merging(["type": type, "nonce": nonce, "version": 1, "protocol": "ether.clientLaunch"]) { first, _ in first }
+            if let data = try? JSONSerialization.data(withJSONObject: value), let packet = String(data: data, encoding: .utf8) {
+                self?.onEmbedMessage(["data": packet])
+            }
+        }
+        if type == "revokeController", let phones {
+            phones.revoke(slot)
+            send("ack", ["id": id])
+            return true
+        }
+        guard type == "reserveController" else { return false }
+        let reserve: (CompanionControllers) -> Void = { server in
+            server.reserve(slot) { url in
+                guard let url else { fallback(); return }
+                send("controllerReserved", ["payload": ["slot": slot, "url": url, "transport": "lan"]])
+                send("ack", ["id": id])
+            }
+        }
+        if let phones, !openingPhones { reserve(phones); return true }
+        guard !openingPhones,
+              let hints = (try? JSONSerialization.jsonObject(with: Data(companionBundle.utf8))) as? [String: Any] else { return false }
+        openingPhones = true
+        phones = CompanionControllers(hints: hints, ready: { [weak self] ready in
+            guard let self, self.openingPhones else { return }
+            self.openingPhones = false
+            guard ready, let phones = self.phones else { self.closeCompanions(); fallback(); return }
+            reserve(phones)
+        }, emit: { [weak self] input in
+            self?.controller(input)
+        })
+        if phones == nil { openingPhones = false; return false }
+        return true
+    }
+
+    private func controller(_ input: [String: Any]) {
+        guard !launchNonce.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: [
+                  "protocol": "ether.clientLaunch", "version": 1, "type": "controllerInput",
+                  "nonce": launchNonce, "payload": input,
+              ]), let message = String(data: data, encoding: .utf8) else { return }
+        postToPlayer(message)
+    }
+
+    private func postToPlayer(_ message: String) {
+        guard let quoted = try? JSONSerialization.data(withJSONObject: message, options: .fragmentsAllowed),
+              let argument = String(data: quoted, encoding: .utf8) else { return }
+        web.evaluateJavaScript("window.postMessage(\(argument), '*')")
+    }
+
+    func updateInput() {
+        if suspended { closeCompanions() }
+        inputForwarder?.active = inputActive && !suspended
+    }
+
+    private func closeCompanions() {
+        openingPhones = false
+        phones?.close()
+        phones = nil
+    }
+
+    private func updateGamePad() {
+        if window != nil && !interactiveUrl.isEmpty {
+            if inputForwarder == nil {
+                inputForwarder = StandardInputForwarder(emit: { [weak self] in self?.controller($0) }, menu: { [weak self] in
+                    if let self, !self.suspended { self.onMenuRequest([:]) }
+                })
+            }
+            updateInput()
+        } else {
+            inputForwarder?.close()
+            inputForwarder = nil
+        }
+    }
+
+    private func updateIdleTimer() {
+        playbackHost.keepAwake(window != nil && !interactiveUrl.isEmpty)
+    }
+
     private func fail(_ reason: String) {
         if failed { return }
         failed = true
@@ -142,6 +309,11 @@ final class VelaEmbedView: ExpoView, WKNavigationDelegate, WKUIDelegate {
         guard let target = action.targetFrame else { return .cancel } // a new window
         let url = action.request.url
         let blank = url?.scheme?.lowercased() == "about"
+        if !interactiveUrl.isEmpty {
+            guard target.isMainFrame, awaitingHostPage, url?.absoluteString == interactiveUrl else { return .cancel }
+            awaitingHostPage = false
+            return .allow
+        }
         if target.isMainFrame {
             // The host page's own load (reported under its base URL, or about:blank first), and nothing after.
             guard awaitingHostPage else { return .cancel }

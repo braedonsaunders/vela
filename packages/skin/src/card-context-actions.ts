@@ -99,14 +99,15 @@ function musicActions(card: Card, primary: CardPress, management: TitleActions |
   } else {
     actions.push(dispatch('open', msg('cardMenu.open'), primary.action, primary.arg, 'info', 'details'));
   }
-  if (context.favoritesAllowed !== false && (management?.favorite || context.liked !== undefined)) {
+  if (context.favoritesAllowed !== false && (card.viewerActions?.includes('favorite') ?? true)
+    && (management?.favorite || context.liked !== undefined)) {
     const on = musicLiked(context.liked, management);
     const label = role === 'artist' ? (on ? 'cardMenu.unfollow' : 'cardMenu.follow')
       : role === 'track' ? (on ? 'cardMenu.unlikeSong' : 'cardMenu.likeSong')
       : (on ? 'cardMenu.removeFromLibrary' : 'cardMenu.saveToLibrary');
     actions.push({ id: 'favorite', label: msg(label), icon: on ? 'heart-filled' : 'heart', group: 'watch', command: { kind: 'watch', change: { favorite: !on } } });
   }
-  if (context.playlists && role !== 'artist') {
+  if (context.playlists && role !== 'artist' && (card.viewerActions?.includes('playlist') ?? true)) {
     actions.push(dispatch('playlist', msg('cardMenu.addToPlaylist'), 'addToPlaylist', `${card.id}|${role}`, 'playlist-add', 'watch'));
   }
   if (context.playlistEntry) {
@@ -191,7 +192,7 @@ export function cardContextActions(card: Card, primary: CardPress, management?: 
     group: 'watch',
     command: { kind: 'watch', change: { thumbsUp: !management.watch.thumbsUp } },
   });
-  if (context.playlists && TITLE_KINDS.has(card.kind)) {
+  if (context.playlists && TITLE_KINDS.has(card.kind) && (card.viewerActions?.includes('playlist') ?? true)) {
     actions.push(dispatch('playlist', msg('cardMenu.addToPlaylist'), 'addToPlaylist', `${card.id}|${card.kind}`, 'playlist-add', 'watch'));
   }
   if (context.continueWatching && management?.removeFromContinue) actions.push({

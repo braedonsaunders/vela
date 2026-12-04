@@ -8,5 +8,6 @@
  * profile menu primitive (the `profileMenu` node and the document's `profileMenus` looks), the
  * binding env.canDownloads and the press actions downloads and addServer; renderer 23 adds the title ratings repeat and test. Renderer 24 adds
  * the Home library tiles collection and count. Renderer 25 adds full-colour multi-layer rating source
- * marks and the `$ui.rating*` sizing tokens. Renderer 26 adds disc menu and Versions title actions and bindings. */
-export const RENDERER_VERSION = 26;
+ * marks and the `$ui.rating*` sizing tokens. Renderer 26 adds disc menu and Versions title actions and bindings.
+ * Renderer 27 adds the shared horizontal gutter on the root sections of standalone plugin pages. */
+export const RENDERER_VERSION = 27;

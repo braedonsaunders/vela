@@ -3,6 +3,8 @@
 // request alone is given the app's identity, as YouTube asks web-view clients to do; nothing else is touched.
 const EMBED_FRAMES = ['https://www.youtube-nocookie.com/embed/*'];
 const APP_REFERRER = 'https://app.ether.vela/';
+const LAUNCH_REQUESTS = ['http://*/vela/v0/titles/*/launch', 'https://*/vela/v0/titles/*/launch'];
+const APP_ORIGIN = 'vela-app://app';
 
 function withEmbedReferrer(details) {
   const headers = { ...details.requestHeaders };
@@ -11,10 +13,23 @@ function withEmbedReferrer(details) {
   return headers;
 }
 
-function attachEmbedReferrer(session) {
-  session.webRequest.onBeforeSendHeaders({ urls: EMBED_FRAMES }, (details, callback) => {
-    callback({ requestHeaders: withEmbedReferrer(details) });
+// Electron leaves Origin out of these fetches when webSecurity is disabled. Ether still
+// needs the exact parent origin, so provide it for an authenticated fetch from our main frame.
+function clientLaunchHeaders({ url, method, resourceType, frame, requestHeaders }) {
+  if (method !== 'POST' || resourceType !== 'xhr' || !frame || frame.parent ||
+      !frame.url.startsWith(APP_ORIGIN + '/vela/') ||
+      !/^https?:\/\/[^/]+\/vela\/v0\/titles\/[^/]+\/launch$/.test(url)) return requestHeaders;
+  const headers = Object.fromEntries(Object.entries(requestHeaders).map(([name, value]) => [name.toLowerCase(), value]));
+  if ('origin' in headers || !headers.authorization) return requestHeaders;
+  return { ...requestHeaders, Origin: APP_ORIGIN };
+}
+
+function attachRequestHeaders(session) {
+  session.webRequest.onBeforeSendHeaders({ urls: [...EMBED_FRAMES, ...LAUNCH_REQUESTS] }, (details, callback) => {
+    const requestHeaders = details.url.startsWith('https://www.youtube-nocookie.com/embed/')
+      ? withEmbedReferrer(details) : clientLaunchHeaders(details);
+    callback({ requestHeaders });
   });
 }
 
-module.exports = { APP_REFERRER, attachEmbedReferrer, withEmbedReferrer };
+module.exports = { APP_REFERRER, attachRequestHeaders, withEmbedReferrer };

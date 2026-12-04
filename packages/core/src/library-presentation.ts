@@ -54,9 +54,9 @@ export function libraryBrowseFacets(facets: LibraryFacet[] | undefined) {
     });
 }
 
-/** Landscape art follows Ether's declared preference; poster/square retain poster art. */
+/** A level's own art choice takes precedence over the library-wide default. */
 export function libraryCardArtwork(card: Card, shape: unknown): Card {
-  return libraryCard(shape) === 'landscape'
+  return !card.cardShape && libraryCard(shape) === 'landscape'
     ? { ...card, poster: card.thumbnail || card.backdrop || card.poster }
     : card;
 }

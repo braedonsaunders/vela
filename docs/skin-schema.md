@@ -133,6 +133,14 @@ within each repeated item:
 `detail.rating` continues to hold the title's content classification, such as PG-13.
 Documents that use the ratings repeat or its bindings declare `renderer: 23`. Renderer 25 adds full-colour multi-layer rating symbols (`rating-popcorn-spilled`, `rating-imdb`, `rating-metacritic-*`, `rating-letterboxd`, `rating-tmdb`) and the `$ui.rating*` sizing tokens.
 
+
+## Renderer 27
+
+The root `sections` block of a standalone plugin section or page gets the built-in horizontal
+page gutter inside the host’s safe area and 22 logical pixels below the navigation or page
+frame’s Back strip. Root padding declarations can override these. Earlier
+documents, embedded experiences and plugin surfaces keep their previous layout.
+
 ## Profile menu
 
 The profile menu's entries belong to the app, not to the skin. They live in

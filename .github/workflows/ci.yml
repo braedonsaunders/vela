@@ -71,6 +71,10 @@ jobs:
           key: nuget-${{ runner.os }}-${{ hashFiles('apps/vela-windows/*.csproj') }}
           restore-keys: nuget-${{ runner.os }}-
 
+      - name: Check WebView2 recovery destinations
+        if: matrix.rid == 'win-x64'
+        run: dotnet run --project apps/vela-windows/test/webview-recovery/WebViewRecovery.Tests.csproj -c Release
+
       # Compiles the host only. Its runtime inputs (libmpv-2.dll and the bundled web UI in
       # ui/) are delivery artifacts built outside the repository.
       - name: Publish
@@ -105,6 +109,35 @@ jobs:
       - name: Install pinned browsers
         run: npx --no-install e2e-web install chromium webkit --with-deps
 
+      - name: Read the pinned mock Games runtime digest
+        id: games-runtime
+        run: echo "digest=$(bun mock-server/games.ts --digest)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache/restore@v4
+        id: games-runtime-cache
+        with:
+          path: ${{ runner.temp }}/vela-games-runtime
+          key: vela-games-runtime-${{ steps.games-runtime.outputs.digest }}-${{ hashFiles('mock-server/games.ts') }}
+
+      - name: Prepare the mock Games runtime on a cache miss
+        if: steps.games-runtime-cache.outputs.cache-hit != 'true'
+        run: |
+          if ! command -v 7zz >/dev/null && ! command -v 7z >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq p7zip-full
+          fi
+          for attempt in 1 2 3; do
+            if bun mock-server/games.ts "$RUNNER_TEMP/vela-games-runtime"; then exit 0; fi
+            sleep "$((attempt * 3))"
+          done
+          exit 1
+
+      - uses: actions/cache/save@v4
+        if: steps.games-runtime-cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/vela-games-runtime
+          key: ${{ steps.games-runtime-cache.outputs.cache-primary-key }}
+
       - name: Export Vela web
         env:
           # Deterministic suites use browser-native mock media. The proxy serves this test-only
@@ -131,6 +164,7 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_GC: 1
           VELA_E2E_STATIC_ROOT: apps/vela/dist
+          VELA_MOCK_GAMES_RUNTIME: ${{ runner.temp }}/vela-games-runtime
           VELA_MOCK_MEDIA_ROOT: ${{ runner.temp }}/vela-media
           VELA_MOCK_MUSIC_ROOT: ${{ runner.temp }}/vela-music
           VELA_MOCK_BOOKS_ROOT: ${{ runner.temp }}/vela-books

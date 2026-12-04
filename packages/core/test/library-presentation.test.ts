@@ -48,6 +48,27 @@ test('unknown presentation safely uses posters', () => {
   expect(libraryCardRatio('square')).toBe('1 / 1');
 });
 
+test('a concert level keeps its artwork shape and ordered facts across card and detail projections', async () => {
+  const { card, detailModel } = await import('../src/discovery/models');
+  const artwork = (kind: 'poster' | 'thumb') => ({
+    kind, id: kind, tag: kind, sizes: [{ width: 640, height: 360, url: `https://example.test/${kind}.jpg` }],
+  });
+  const title = {
+    id: 'summer-show', kind: 'movie' as const, name: 'Summer Show', summary: '', genres: [],
+    artwork: [artwork('poster'), artwork('thumb')], libraryId: 'music', level: 'concert',
+    presentation: {
+      cardShape: 'landscape' as const, viewerActions: [],
+      detailFacts: [{ field: 'venue', label: 'Venue', value: 'Harbour Hall' }, { field: 'tour', label: 'Tour', value: 'Summer Tour' }],
+    },
+  };
+  const display = card(title);
+  expect(display).toMatchObject({ cardShape: 'landscape', poster: 'https://example.test/poster.jpg', viewerActions: [] });
+  expect(card({ ...title, artwork: [artwork('thumb')] }).poster).toBe('https://example.test/thumb.jpg');
+  const portrait = card({ ...title, presentation: { cardShape: 'poster' } });
+  expect(libraryCardArtwork(portrait, 'landscape').poster).toBe('https://example.test/poster.jpg');
+  expect(detailModel({ title, extras: [], cast: [], chapters: [] }).mediaFacts).toEqual(['Venue: Harbour Hall', 'Tour: Summer Tour']);
+});
+
 test('library search and facets require an adapter operation and a server declaration', async () => {
   const { supportsLibraryBrowse } = await import('../src/adapter/capabilities');
   const { libraries } = await import('../../protocol/fixtures/libraries');

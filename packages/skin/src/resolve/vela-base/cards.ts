@@ -108,6 +108,7 @@ const cardPreview: Node = {
   style: { position: 'absolute', inset: '0px', 'pointer-events': 'none' },
 };
 const aspectOf = (shape: CardShape) => `${shape.aspect[0]} / ${shape.aspect[1]}`;
+const declaredArtwork = { test: 'card.artworkShape' } as const;
 const posterCard = (season: boolean): BoxNode => ({
   type: 'box',
   group: true,
@@ -512,7 +513,12 @@ function shaped(width: string, shape: CardShape, landscape: boolean): Node {
   const f = frame as BoxNode;
   const [poster, backdrop, ...art] = f.children ?? [];
   const pictures = landscape
-    ? [{ ...(backdrop as Node), when: [{ test: 'card.backdrop' }] }, { ...(poster as Node), when: [{ test: 'card.backdrop', not: true }, { test: 'card.poster' }] }]
+    ? [
+      { ...(backdrop as Node), when: [{ ...declaredArtwork, not: true }, { test: 'card.backdrop' }] },
+      { ...(poster as Node), when: [{ ...declaredArtwork, not: true }, { test: 'card.backdrop', not: true }, { test: 'card.poster' }] },
+      { ...(poster as Node), when: [declaredArtwork, { test: 'card.poster' }] },
+      { ...(backdrop as Node), when: [declaredArtwork, { test: 'card.poster', not: true }, { test: 'card.backdrop' }] },
+    ]
     : [poster as Node, backdrop as Node];
   const preview = { ...cardPreview, params: { artHeightPerWidth: String(shape.aspect[1] / shape.aspect[0]) } } as Node;
   return {

@@ -175,7 +175,7 @@ export const versionsAction: BoxNode = {
 const detailPlay: Node = {
   type: 'box',
   when: [{ test: 'detail.canPlay' }],
-  press: { action: 'play', arg: '{detail.id}' },
+  press: { action: 'play', arg: '{detail.playTarget}' },
   label: '{detail.playLabel}',
   testId: 'detail-play',
   style: {
@@ -222,6 +222,28 @@ const detailPlay: Node = {
         },
       ],
     },
+  ],
+};
+
+const clientRestart: Node = {
+  ...titlePill,
+  when: [{ test: 'detail.clientResumeLabel' }],
+  press: { action: 'play', arg: '{detail.playTarget}|restart' },
+  label: '{t:ui.startOver}',
+  testId: 'detail-client-restart',
+  children: [{ type: 'text', text: '{t:ui.startOver}', style: { 'font-size': '15px' } }],
+};
+
+const clientResume: Node = {
+  type: 'box',
+  when: [{ test: 'detail.clientResumeLabel' }],
+  style: { display: 'flex', 'flex-direction': 'row', 'align-items': 'center', gap: '12px' },
+  children: [
+    {
+      type: 'image', when: [{ test: 'detail.clientResumeThumbnail' }], src: '{detail.clientResumeThumbnail}', alt: '',
+      style: { width: '96px', 'aspect-ratio': '16 / 9', 'object-fit': 'contain', 'border-radius': '$ui.radiusCard' },
+    },
+    { type: 'text', text: '{detail.clientResumeLabel}', style: { color: '$ui.inkSecondary', 'font-size': '14px' } },
   ],
 };
 
@@ -440,6 +462,7 @@ export const band: Node = {
           states: [{ when: [shortLandscape], style: { 'margin-top': '0px' } }],
           children: [
             detailPlay,
+            clientRestart,
             discMenuAction,
             versionsAction,
             {
@@ -457,6 +480,7 @@ export const band: Node = {
             pendingStatus('detail.trailerPending', '{t:jellytwin.trailer}'),
           ],
         },
+        clientResume,
         ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), shortLandscape] })),
       ],
     },
@@ -708,6 +732,8 @@ const seasonHeader: Node = {
           style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
         },
         { ...detailPlay, style: { ...detailPlay.style, 'align-self': 'flex-start' } },
+        clientRestart,
+        clientResume,
       ],
     },
   ],

@@ -1,5 +1,5 @@
 // The shell's navigation (env.navigation): the server's libraries in the viewer's order without
-// the ones they hid, with plugin screens after Live TV. Guide-only servers get a Live TV
+// the ones they hid, with plugin screens in their library's slot or after Live TV. Guide-only servers get a Live TV
 // destination in the same ordered list.
 import { arrangeLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, msg, viewerLibraryOrder, type Destination, type VelaState } from '@vela/core';
 import { calendarOffered } from '@vela/core';
@@ -15,14 +15,15 @@ export function canManageLibraries(auth: Pick<VelaState['auth'], 'phase' | 'view
 export const CALENDAR_DESTINATION = '@vela/calendar';
 
 export function navigationOf(state: VelaState): Destination[] {
-  const navigation = arrangeLibraries(manageableLibraries(state), viewerLibraryOrder(state));
+  const libraries = manageableLibraries(state);
+  const navigation = arrangeLibraries(libraries, viewerLibraryOrder(state));
   const screens = state.home.value?.screens;
-  if (!calendarOffered(state)) return withScreens(navigation, screens);
+  if (!calendarOffered(state)) return withScreens(navigation, screens, libraries);
   const after = Math.min(2, navigation.length);
   const destination: Destination = {
     id: CALENDAR_DESTINATION, kind: 'calendar', name: msg('calendar.title'), dateDisplay: 'date', backdrop: '',
   };
-  return withScreens([...navigation.slice(0, after), destination, ...navigation.slice(after)], screens);
+  return withScreens([...navigation.slice(0, after), destination, ...navigation.slice(after)], screens, libraries);
 }
 
 export function isLiveDestination(libraries: Destination[] | undefined, id: string): boolean {

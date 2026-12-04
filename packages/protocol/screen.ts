@@ -199,4 +199,13 @@ export interface AlertFrame { id: ID; kind: string; title: string; body: string;
 export interface SurfaceRow { kind: 'surface'; id: ID; name: string; plugin: string; surface: ID; library?: ID; purpose?: string }
 
 /** The navigation entry of a plugin screen (bootstrap `navigation`). */
-export interface ScreenNavigationEntry { kind: 'screen'; id: ID; title: string; icon?: string; page: ID; document: ScreenDocumentRef }
+export interface ScreenNavigationEntry {
+  kind: 'screen';
+  id: ID;
+  title: string;
+  icon?: string;
+  page: ID;
+  /** Replace this library in the viewer’s navigation when the library is available. */
+  library?: ID;
+  document: ScreenDocumentRef;
+}

@@ -3470,7 +3470,7 @@
       "type": "object"
     },
     "Renderer": {
-      "const": 26,
+      "const": 27,
       "description": "The RENDERER_VERSION this schema describes."
     },
     "RepeatNode": {
@@ -5669,6 +5669,10 @@
         },
         "kind": {
           "const": "screen"
+        },
+        "library": {
+          "description": "Replace this library in the viewer’s navigation when the library is available.",
+          "type": "string"
         },
         "page": {
           "type": "string"

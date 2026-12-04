@@ -168,7 +168,7 @@ export interface QuickConnect { secret: string; code: string; expiresAt: Timesta
 export interface QuickPollRequest extends Mutation { secret: string; device: Device }
 export interface QuickApproveRequest extends Mutation { code: string }
 export interface ArtworkRef {
-  id: ID; kind: 'poster' | 'backdrop' | 'thumb' | 'logo' | 'still' | 'person' | 'channel'; tag: string;
+  id: ID; kind: 'poster' | 'backdrop' | 'thumb' | 'logo' | 'still' | 'person' | 'channel' | 'resume'; tag: string;
   /** Positive dimensions describe delivered pixels; 0/0 means an unmeasured source. */
   sizes: { width: number; height: number; url: string }[]; blurHash?: string; thumbHash?: string; color?: string;
 }
@@ -219,6 +219,19 @@ export interface WatchState { positionSeconds: number; played: boolean; favorite
 export interface TitleRating { source: string; kind: 'critic' | 'audience'; value: number; scale: number; state?: string; votes?: number; url?: string }
 export interface ThemeMusic { url: string; expiresAt: Timestamp; durationSeconds?: number;
   /** Measured integrated loudness in LUFS; omitted when unmeasured. */ loudness?: number }
+export type TitleViewerAction = 'watched' | 'favorite' | 'watchlist' | 'rating' | 'resume' | 'playlist' | 'download';
+export interface TitlePresentation {
+  cardShape?: LibraryCard;
+  /** An explicit empty list suppresses all viewer actions. Omission keeps the normal defaults. */
+  viewerActions?: TitleViewerAction[];
+  detailFacts?: { field: string; label: string; value: string }[];
+}
+/** Metadata for the last committed viewer checkpoint. The state itself travels only through the ticket. */
+export interface ClientLaunchResume {
+  savedAt: Timestamp;
+  deviceName?: string;
+  thumbnail?: ArtworkRef;
+}
 export interface Title {
   /** A disc image whose menus can run (features.discMenus). */ disc?: TitleDisc;
   id: ID; kind: TitleKind; name: string; summary: string; year?: number; /** Original air/release date, YYYY-MM-DD. */ airDate?: string; dateDisplay?: 'date'; genres: string[];
@@ -228,6 +241,11 @@ export interface Title {
   showId?: ID; showName?: string; seasonId?: ID; seasonNumber?: number; episodeNumber?: number;
   /** Total episodes in a video season, when the provider supplies it. */ episodeCount?: number;
   /** Media class, role and relations; omitted for video by servers that predate it. */ media?: TitleMedia;
+  /** For a plugin item, its owning library and declared level. */
+  libraryId?: ID;
+  level?: string;
+  presentation?: TitlePresentation;
+  clientLaunch?: { version: 1; resume?: ClientLaunchResume };
 }
 /** Where an extra comes from, when the server knows: `youtube` (a TMDB trailer). Omitted otherwise. */
 export type ExtraSource = 'youtube';
@@ -272,6 +290,30 @@ export interface CalendarResponse { events: CalendarEvent[] }
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
   /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
+/** A plugin-defined action displayed in the shared player controls. */
+export interface ClientLaunchAction {
+  id: string;
+  label: string;
+  successLabel?: string;
+  parameter?: { label: string; min: number; max: number; default: number };
+}
+export interface ClientLaunchRequest {
+  parentOrigin?: string;
+  intent?: 'play' | 'prefetch';
+}
+/** Scoped client-launch grant. The runtime payload belongs exclusively to the plugin. */
+export interface ClientLaunch {
+  version: 1;
+  titleId: ID;
+  expiresAt: Timestamp;
+  playerUrl: string;
+  supportsSuspend?: true;
+  /** This ticket may warm local assets. It cannot be used to play the item. */
+  prefetchOnly?: true;
+  companion?: { firstSlot: number; lastSlot: number; pageUrl: string; assets: string[]; configuration?: unknown };
+  menuActions?: ClientLaunchAction[];
+  payload: unknown;
+}
 /** A visible person facet, including metadata already cached by the server. */
 export interface PersonDetail { id: ID; name: string; photo: ArtworkRef | null; roles: string[]; knownFor: string; biography?: string; birthday?: string; deathday?: string; deathDate?: string }
 /** A facet-backed collections tab returns direct collection metadata. */
@@ -686,7 +728,12 @@ export interface LibraryBrowseOptions {
   /** Boolean fields declare support; kind lists supported values. */
   filters: { facets?: LibraryFacet[]; kind?: TitleKind[]; genre?: boolean; genres?: string[]; year?: boolean; played?: boolean; favorite?: boolean; collectionId?: boolean };
 }
+export interface LibraryLevel {
+  key: string; label: string; parent?: string; media?: MediaClass; role?: string;
+  presentation?: Omit<TitlePresentation, 'detailFacts'> & { detailFacts?: { field: string; label: string }[] };
+}
 export interface Library { /** Omitted: 'video'. */ media?: MediaClass;
+  levels?: LibraryLevel[];
   /** How the library opens (features.libraryExperiences); omitted: chosen by `media` and `kind`. */ experience?: LibraryExperience;
   presentation?: { card: LibraryCard }; dateDisplay?: 'year' | 'date'; tabs?: LibraryTab[]; id: ID; name: string; kind: 'movies' | 'shows' | 'live' | 'mixed'; artwork: ArtworkRef[]; browse: LibraryBrowseOptions }
 export interface LibrariesQuery { cursor?: Cursor; limit?: number }

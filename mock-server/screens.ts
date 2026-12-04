@@ -37,6 +37,7 @@ interface SurfaceSpec { id: string; file: string; contribution: Omit<V.SurfaceCo
 const PAGES: Page[] = [
   { screen: 'sports', page: 'index', file: 'sports/index.json' },
   { screen: 'sports', page: 'game', file: 'sports/game.json' },
+  { screen: 'counter', page: 'index', file: 'counter/index.json' },
 ];
 const newsEnabled = process.env.VELA_MOCK_NEWS === '1';
 if (newsEnabled) PAGES.push({ screen: 'news', page: 'index', file: 'news/index.json' });
@@ -125,13 +126,14 @@ const surfaceSettings = new Map<string, Map<string, boolean>>();
 const settingOf = (viewerId: string, spec: SurfaceSpec) => surfaceSettings.get(viewerId)?.get(spec.id) ?? spec.contribution.setting?.default ?? true;
 
 /** Bootstrap's navigation, surfaces and the surface Home row, for a client that draws screens. */
-export function screensBootstrap(req: Request, viewerId: string): { navigation?: V.ScreenNavigationEntry[]; surfaces?: V.SurfaceContribution[]; homeRows: V.SurfaceRow[] } {
+export function screensBootstrap(req: Request, viewerId: string, counter = false): { navigation?: V.ScreenNavigationEntry[]; surfaces?: V.SurfaceContribution[]; homeRows: V.SurfaceRow[] } {
   const renderer = rendererOf(req);
   if (!sportsEnabled || !renderer) return { homeRows: [] };
   const language = languageOf(req);
   // A live preview token lists the drafts (an expired one is ignored here: bootstrap still answers).
   const draft = req.headers.get('x-vela-screen-preview') === PREVIEW_TOKEN;
-  const navigation = NAVIGATION.flatMap(entry => {
+  const entries = counter ? [...NAVIGATION, { id: 'counter', title: 'Counter', icon: '', page: 'index', library: 'documentaries' }] : NAVIGATION;
+  const navigation = entries.flatMap(entry => {
     const page = PAGES.find(p => p.screen === entry.id && p.page === entry.page)!;
     const doc = load(page.file, draft);
     return doc && !hidden.has(entry.id) && doc.document.renderer <= renderer ? [{ kind: 'screen' as const, ...entry, document: { href: pageHref(page, doc, language), renderer: doc.document.renderer } }] : [];

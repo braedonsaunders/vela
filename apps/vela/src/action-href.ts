@@ -31,8 +31,9 @@ export function actionHref(place: Place, action: Action, arg: string, library: R
       return id ? path(`/disc/${encodeURIComponent(id)}`, { versionId }) : undefined;
     }
     case 'play': {
-      const [id = '', second = ''] = arg.split('|');
+      const [id = '', second = '', third] = arg.split('|');
       if (!id) return undefined;
+      if (second === 'app') return third === 'restart' ? undefined : path(`/play/app/${encodeURIComponent(id)}`);
       if (PLAY_KINDS.includes(second)) return path(`/watch/${encodeURIComponent(id)}`, { kind: second });
       // The same parameters the press navigates with: Restart (`|||0`) is its own address.
       const { id: _, ...params } = playParams(arg);

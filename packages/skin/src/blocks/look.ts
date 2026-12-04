@@ -2,7 +2,7 @@
 // Reads the active skin document's `ui` tokens (`resolveUi(host.doc.document.ui)`) and floating shell
 // bar offset (`barOffset`) so blocks match the active skin, measured as the built-in Sports screen
 // was (pixel parity).
-import { useMemo } from 'react';
+import { createContext, useContext, useMemo } from 'react';
 import { Platform, useWindowDimensions, type TextStyle } from 'react-native';
 import { PX } from '../css';
 import { fontFace } from '../fonts';
@@ -82,11 +82,15 @@ export function createScalePx(width: number, height: number, isTV = Platform.isT
   return (n: number) => Math.round(n * scale * 2) / 2;
 }
 
+/** The width inside a standalone page root that has already applied its gutter. */
+export const PageContentWidth = createContext<number | undefined>(undefined);
+
 export function useBlockLook(): BlockLook {
   const host = useOptionalHost();
   const window = useWindowDimensions();
   const block = host?.doc.document.ui;
   const width = host?.viewport.width ?? window.width;
+  const contentWidth = useContext(PageContentWidth);
   const height = host?.viewport.height ?? window.height;
   const still = host?.env.still ?? false;
   const small = width < 640;
@@ -108,17 +112,17 @@ export function useBlockLook(): BlockLook {
       small,
       tv,
       still,
-      width,
+      width: contentWidth ?? width,
       height,
       line: alpha(ui.ink, 0.08),
       cardFill: mix(ui.page, ui.raised, 0.92),
       cardEdge: ui.glassEdge,
       chipFill: alpha(ui.ink, 0.07),
       live: ui.live,
-      gutter: small ? px(18) : Math.max(px(28), width * 0.04),
+      gutter: contentWidth === undefined ? (small ? px(18) : Math.max(px(28), width * 0.04)) : 0,
       barTop,
       px,
       face: (weight = 400, display = false) => fontFace(display ? ui.fontDisplay : ui.font, String(weight), false),
     };
-  }, [block, width, height, small, still, barTop]);
+  }, [block, width, height, small, still, barTop, contentWidth]);
 }

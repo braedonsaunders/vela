@@ -75,7 +75,7 @@ final class VelaPlayerView: ExpoView {
 }
 
 @MainActor
-private final class UIKitPlaybackHost: PlaybackHost {
+final class UIKitPlaybackHost: PlaybackHost {
     private weak var view: UIView?
     init(view: UIView) { self.view = view }
     var attached: Bool { view?.window != nil }

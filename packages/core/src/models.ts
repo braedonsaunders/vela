@@ -59,6 +59,8 @@ export interface Card {
   media?: CardMedia;
   /** The card's own cover shape ('' or absent: the row's or library's). */
   shape?: CardShape;
+  cardShape?: V.LibraryCard;
+  viewerActions?: V.TitleViewerAction[];
   /** A plugin's video child's own role (a concert; features.pluginLevels); absent for other titles. */
   videoRole?: string;
 }
@@ -139,7 +141,7 @@ export interface HomeModel {
   aiAvailable: boolean;
   descriptiveAvailable: boolean;
   trailerPreviewAvailable: boolean;
-  /** Plugin screens from bootstrap navigation (Sports), as top-level sections after Live TV. */
+  /** Plugin screens from bootstrap navigation (Sports), as navigation destinations. */
   screens: ScreenNav[];
   /** Plugin surfaces this client may show (player overlays, toasts, Home rows, title panels). */
   surfaces: V.SurfaceContribution[];
@@ -149,7 +151,7 @@ export interface HomeModel {
 }
 
 /** A plugin screen the viewer may open (bootstrap `navigation`): its landing page's document. */
-export interface ScreenNav { id: string; title: string; icon: string; page: string; document: { href: string; renderer: number } }
+export interface ScreenNav { id: string; title: string; icon: string; page: string; library?: string; document: { href: string; renderer: number } }
 
 export interface Rating {
   /** `rt-critics`, `rt-audience`, or the wire source (`imdb`, `tmdb`, …). */
@@ -196,6 +198,9 @@ export interface DetailModel {
   crew: string[];
   crewPeople: Person[];
   canPlay: boolean;
+  /** An optional player-specific target for the shared Play action. */
+  playTarget?: string;
+  clientResume?: { label: string; thumbnail: string };
   resumeSeconds: number;
   seasons: Card[];
   episodes: Card[];

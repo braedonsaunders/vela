@@ -20,6 +20,8 @@ test('navigation lists each plugin screen once, with its document, and skips wha
     { kind: 'other' as 'screen', id: 'x', title: 'X' } as never])).toEqual([{ id: 'sports', title: 'Sports', icon: 'sports', page: 'index', document }]);
   // Hard cut: an entry without a document (an Ether before plugin screens) is not offered.
   expect(screenNavigation([{ kind: 'screen', id: 'sports', title: 'Sports', icon: 'sports' } as never])).toEqual([]);
+  expect(screenNavigation([{ kind: 'screen', id: 'archive', title: 'Archive', page: 'index', library: '42', document }]))
+    .toEqual([{ id: 'archive', title: 'Archive', icon: '', page: 'index', library: '42', document }]);
   expect(screenNavigation(undefined)).toEqual([]);
 });
 

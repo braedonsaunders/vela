@@ -315,6 +315,8 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
   const pageOverride: PageOverride | undefined = page && typeof page === 'object' ? ('type' in page ? { tree: page as Node } : page as PageOverride) : undefined;
   const skinShell = doc.page === 'shell' ? formChain(viewport).map(form => override?.shell?.[form]).find(Boolean) : undefined;
   const tree = convertNode(skinShell ?? (pageOverride ? pickTree(pageOverride, viewport) : held(pickTree(doc, viewport))), r);
+  if (tree.kind === 'sections' && doc.renderer >= 27 && doc.owner !== 'vela' &&
+    (doc.presentation === 'section' || doc.presentation === 'page')) tree.pageGutter = true;
   const ownLoading = pageOverride?.loading ?? (doc.loading && held(doc.loading));
   const ownFailure = pageOverride?.failure ?? (doc.failure && held(doc.failure));
   // Without its own, a page draws a generic skeleton while loading and the kit's failure.

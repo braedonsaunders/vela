@@ -6,7 +6,7 @@ type Titles = Pick<VelaState, 'libraries' | 'titles' | 'collections' | 'rows'> &
 
 /** The route's own part of the title, or '' for Home. */
 function pagePart(pathname: string, query: URLSearchParams, state: Titles): string {
-  const [, first = '', id = ''] = pathname.split('/').map(part => { try { return decodeURIComponent(part); } catch { return part; } });
+  const [, first = '', id = '', playedId = ''] = pathname.split('/').map(part => { try { return decodeURIComponent(part); } catch { return part; } });
   // Home's search keeps its query in the store (and the address once typing pauses).
   const searching = state.search?.query.trim() || query.get('q') || '';
   switch (first) {
@@ -16,6 +16,7 @@ function pagePart(pathname: string, query: URLSearchParams, state: Titles): stri
     case 'read':
     case 'disc':
     case 'watch': return state.titles[id]?.value?.title[0]?.name ?? '';
+    case 'play': return id === 'app' ? state.titles[playedId]?.value?.title[0]?.name ?? '' : msg('page.notFound');
     case 'collection': return state.collections[id]?.value?.name ?? '';
     case 'row': return state.rows[id]?.value?.name ?? '';
     case 'person': return query.get('name') ?? '';

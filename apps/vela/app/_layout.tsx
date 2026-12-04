@@ -80,6 +80,7 @@ function Screens() {
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}
       <Stack.Screen name="watch/[id]" options={playbackPresentation} />
+      <Stack.Screen name="play/app/[id]" options={playbackPresentation} />
       <Stack.Screen name="disc/[id]" options={playbackPresentation} />
       {/* The reader grows out of the book's cover over the page it opened from, so that page stays
           drawn beneath it (blocks/read/reader.tsx). Like playback it presents above the title modal, and

@@ -194,8 +194,10 @@ export function TitleActions() {
   const canFavorite = host.env.favoritesAllowed && actions?.favorite;
   const hasWatchActions = !!actions && (actions.watched || canFavorite || actions.watchlist || actions.notInterested);
   const supportsDownloads = useVelaState(state => state.downloads.supported);
-  const downloadTitle = supportsDownloads && (title?.kind === 'movie' || title?.kind === 'episode');
-  if (!title || (!hasWatchActions && !host.env.canPlaylists && !downloadTitle)) return null;
+  const downloadTitle = supportsDownloads && (title?.viewerActions?.includes('download') ?? true)
+    && (title?.kind === 'movie' || title?.kind === 'episode');
+  const addToPlaylist = host.env.canPlaylists && (title?.viewerActions?.includes('playlist') ?? true);
+  if (!title || (!hasWatchActions && !addToPlaylist && !downloadTitle)) return null;
 
   const change = async (value: Omit<WatchRequest, 'idempotencyKey'>) => {
     if (busy) return;
@@ -237,7 +239,7 @@ export function TitleActions() {
           icon="thumbs-up" active={!!title.thumbsUp}
           label={msg(title.thumbsUp ? 'cardMenu.clearThumbsUp' : 'cardMenu.thumbsUp')}
           run={() => void change({ thumbsUp: !title.thumbsUp })} /> : null}
-        {host.env.canPlaylists ? <ActionButton testID="detail-add-playlist" disabled={busy}
+        {addToPlaylist ? <ActionButton testID="detail-add-playlist" disabled={busy}
           icon="playlist-add" active={false} label={msg('cardMenu.addToPlaylist')}
           run={() => host.dispatch('addToPlaylist', `${id}|${title.kind}`)} /> : null}
         {downloadTitle ? <TitleDownload key={id} id={id} kind={title.kind} name={title.name} onError={setError} onNote={setNote} /> : null}

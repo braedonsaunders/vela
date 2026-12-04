@@ -7,6 +7,7 @@ import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Ra
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
+import { dateText } from '../i18n/date';
 import { pluginLevelsOf } from '../plugin-levels';
 import { extraPlayback, hiddenExtra } from '../trailer-embed';
 import { cardMedia, mediaCardKind, mediaFacts as mediaCardFacts, videoParents, videoRole } from '../media';
@@ -62,8 +63,13 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   // A plugin's video title (a concert) names its container (the artist): its byline, and a link back.
   const container = media ? undefined : videoParents(title)[0];
   const role = media ? '' : videoRole(title);
+  const shape = title.presentation?.cardShape;
+  const actions = title.presentation?.viewerActions;
+  const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
+    ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
+    ...(Array.isArray(actions) ? { viewerActions: actions } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),
     ...(title.kind === 'season' && title.episodeCount !== undefined ? { itemCount: title.episodeCount } : {}),
     id: title.id,
@@ -104,7 +110,8 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     seasonNumberLabel: title.seasonNumber ? number(title.seasonNumber) : '',
     episodeNumberLabel: title.episodeNumber ? number(title.episodeNumber) : '',
     facts: factsLine([title.kind === 'episode' ? airDateLabel(title.airDate) || yearLabel : yearLabel, rating, durationLabel]),
-    ...pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media),
+    ...artwork,
+    ...(shape === 'landscape' ? { poster: artwork.poster || artwork.thumbnail || artwork.backdrop } : {}),
     receipt,
   }, title.dateDisplay), media, title), container);
 }
@@ -379,7 +386,7 @@ export function screenNavigation(navigation: Bootstrap['navigation']): HomeModel
     seen.add(entry.id);
     const page = typeof (entry as Partial<ScreenNavigationEntry>).page === 'string' && (entry as ScreenNavigationEntry).page ? (entry as ScreenNavigationEntry).page : 'index';
     return [{ id: entry.id, title: typeof entry.title === 'string' && entry.title ? entry.title : entry.id, icon: typeof entry.icon === 'string' ? entry.icon : '',
-      page, document: { href: document.href, renderer: document.renderer } }];
+      page, ...(text(entry.library) ? { library: text(entry.library) } : {}), document: { href: document.href, renderer: document.renderer } }];
   });
 }
 
@@ -566,9 +573,29 @@ export function detailModel(
     return card({ ...episode, seasonId }, '', images, artWidth, rowBackdropWidth);
   };
   const titleCard = card(data.title, '', images, artWidth);
+  const declaredFacts = data.title.presentation?.detailFacts;
+  const facts = Array.isArray(declaredFacts) ? declaredFacts
+    .filter(fact => typeof fact?.label === 'string' && fact.label.trim() && typeof fact.value === 'string' && fact.value.trim())
+    .map(fact => msg('detail.labelledFact', { label: fact.label, value: fact.value })) : [];
   // Title pages use the background; shelves and episode rows keep their landscape still.
   const backdrop = art(data.title.artwork, 'backdrop', artWidth, Math.ceil(artWidth * 9 / 16), images) || titleCard.backdrop;
   const posterColor = data.title.artwork.find(item => item.kind === 'poster' && item.color)?.color;
+  const resume = data.title.clientLaunch?.resume;
+  const savedAt = typeof resume?.savedAt === 'string' ? Date.parse(resume.savedAt) : NaN;
+  let clientResume: DetailModel['clientResume'];
+  if (resume && Number.isFinite(savedAt)) {
+    const { formatLocale, timeZone } = localeContext();
+    const date = dateText(formatLocale, { dateStyle: 'medium', timeStyle: 'short', timeZone }, savedAt, 'minute');
+    const device = typeof resume.deviceName === 'string' ? Array.from(resume.deviceName).slice(0, 80).join('').trim() : '';
+    let thumbnail = '';
+    try {
+      if (resume.thumbnail?.kind === 'resume') thumbnail = artworkURL(resume.thumbnail, 256, 144, images) ?? '';
+    } catch { /* A malformed optional thumbnail cannot hide the checkpoint. */ }
+    clientResume = {
+      label: device ? msg('detail.clientResumeDevice', { date, device }) : msg('detail.clientResumeSaved', { date }),
+      thumbnail,
+    };
+  }
   return {
     title: [{ ...titleCard, backdrop }],
     ...(data.title.disc ? { disc: data.title.disc } : {}),
@@ -579,11 +606,12 @@ export function detailModel(
     themeMusicUrl: theme.url,
     themeMusicExpiresAt: theme.expiresAt,
     related: [],
-    mediaFacts: mediaFacts(data),
+    mediaFacts: [...facts, ...mediaFacts(data)],
     resumePosition: clock(position),
     crew: (data.crew ?? []).map(credit),
     crewPeople: (data.crew ?? []).map(person),
     canPlay: data.canPlay ?? false,
+    ...(clientResume ? { clientResume } : {}),
     resumeSeconds: position,
     seasons: seasons.map(t => {
       const season = card(t, '', images, artWidth, rowBackdropWidth);

@@ -1,3 +1,4 @@
+import { parseClientLaunch } from '../../client-launch';
 import { decadeValues, facetPage, yearValues, selectedYears, yearRange, yearRangeFacet } from '../library-facets';
 import { etherCatalogueFacets, etherCatalogueFacetValues } from './facets';
 import type * as V from '../../wire';
@@ -151,21 +152,30 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }) };
   }
   async libraryGenres(id: string): Promise<{ id: string; label: string }[]> {
+    const library = await this.findLibrary(id);
+    return (library?.browse.filters.genres ?? []).map(name => ({ id: name, label: name }));
+  }
+
+  async libraryLevels(id: string): Promise<V.LibraryLevel[]> {
+    const library = this.declaredLibraries.get(id) ?? await this.findLibrary(id);
+    return library?.levels ?? [];
+  }
+
+  private async findLibrary(id: string): Promise<V.Library | undefined> {
     let cursor: string | undefined;
     const seen = new Set<string>();
     for (let n = 0; n < 100; n++) {
       const page = await this.libraries({ cursor, limit: 100 });
       const library = page.items.find(item => item.id === id);
-      if (library) return (library.browse.filters.genres ?? []).map(name => ({ id: name, label: name }));
+      if (library) return library;
       if (page.continuation !== 'more') break;
       if (!page.nextCursor || seen.has(page.nextCursor)) throw new Error('Invalid library continuation');
       cursor = page.nextCursor; seen.add(cursor);
     }
-    return [];
+    return undefined;
   }
 
-  /** `rendererVersion`: the skin renderer this client draws (RENDERER_VERSION), sent as
-   * X-Vela-Screen-Renderer on bootstrap and every screen call. Without it Ether lists no screens. */
+  /** `rendererVersion`: the renderer advertised on bootstrap, library pages and screen calls. */
   constructor(private readonly origin: string, credentials: Credentials, capabilityContext: string, onSessionRejected?: () => void, private readonly rendererVersion?: number,
     /** The Studio live preview token while previewing (sent as X-Vela-Screen-Preview: drafts instead of published documents). */
     private readonly screenPreview: () => string | undefined = () => undefined) {
@@ -179,7 +189,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     if (!this.rendererVersion) return {};
     const language = localeContext().locale;
     const preview = this.screenPreview();
-    return { 'X-Vela-Screen-Renderer': String(this.rendererVersion), ...(language ? { 'X-Vela-Language': language } : {}), ...(preview ? { 'X-Vela-Screen-Preview': preview } : {}) };
+    return { ...this.rendererHeader, ...(language ? { 'X-Vela-Language': language } : {}), ...(preview ? { 'X-Vela-Screen-Preview': preview } : {}) };
+  }
+
+  private get rendererHeader(): Record<string, string> {
+    return this.rendererVersion ? { 'X-Vela-Screen-Renderer': String(this.rendererVersion) } : {};
   }
 
   setCapabilityContext(context: string): void {
@@ -292,11 +306,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async titleActions(id: string): Promise<TitleActions> {
     const [detail, capabilities] = await Promise.all([this.detail(id, true), this.describe()]);
     const feedback = capabilities.features.notInterested;
+    const actions = detail.title.presentation?.viewerActions;
+    const allows = (action: V.TitleViewerAction) => !Array.isArray(actions) || actions.includes(action);
     return {
-      watched: true, favorite: true, watchlist: true,
-      removeFromContinue: capabilities.features.removeFromContinue?.available === true,
-      notInterested: feedback?.available === true,
-      thumbsUp: feedback?.available === true && feedback.thumbsUp === true,
+      watched: allows('watched'), favorite: allows('favorite'), watchlist: allows('watchlist'),
+      removeFromContinue: allows('resume') && capabilities.features.removeFromContinue?.available === true,
+      notInterested: allows('rating') && feedback?.available === true,
+      thumbsUp: allows('rating') && feedback?.available === true && feedback.thumbsUp === true,
       watch: detail.title.watch ?? { positionSeconds: 0, played: false, favorite: false, watchlisted: false },
       versions: [],
     };
@@ -417,7 +433,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async libraries(librariesQuery: V.LibrariesQuery) {
-    const page = await this.http.request<V.Page<V.Library>>('GET', `/libraries${query(librariesQuery)}`, undefined, CACHED);
+    const page = await this.http.request<V.Page<V.Library>>('GET', `/libraries${query(librariesQuery)}`, undefined,
+      { ...CACHED, headers: this.rendererHeader });
     for (const library of page.items) {
       this.declaredLibraries.set(library.id, library);
       if (library.tabs?.some(tab => tab.kind === 'people')) { this.personSupport = 'yes'; this.supportsPersonFilmography = true; }
@@ -659,8 +676,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** `role` reads one child level (features.pluginLevels.childRoles); the caller sends it only then. */
-  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal, fresh = false) {
-    return this.http.request<V.ChildrenPage>('GET', `/titles/${segment(id)}/children${query({ role: role || undefined, cursor, limit: limit === undefined ? undefined : String(limit) })}`, undefined, { ...CACHED, signal, fresh });
+  children(id: string, cursor?: string, limit?: number, role?: string, signal?: AbortSignal, fresh = false, level?: string) {
+    return this.http.request<V.ChildrenPage>('GET', `/titles/${segment(id)}/children${query({ role: role || undefined, level, cursor, limit: limit === undefined ? undefined : String(limit) })}`, undefined, { ...CACHED, signal, fresh });
+  }
+
+  async launchClientApp(id: string, request: V.ClientLaunchRequest, signal?: AbortSignal): Promise<V.ClientLaunch> {
+    const result = await this.http.request<unknown>('POST', `/titles/${segment(id)}/launch`, request, { signal });
+    return parseClientLaunch(result, this.origin, id);
   }
 
   openReading(id: string, request: V.ReadingRequest) {

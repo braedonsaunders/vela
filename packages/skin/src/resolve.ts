@@ -108,7 +108,7 @@ export type RNode = Common & (
   | { kind: 'text'; text: Template; summary?: boolean; avatar?: boolean;
     /** Renderer 20: inline runs after the text, each with its own text rows. */
     spans?: { text: Template; style: CssT; when: Test[] }[] }
-  | { kind: 'image'; src: Template; alt?: Template; fade: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
+  | { kind: 'image'; src: Template; alt?: Template; fade: boolean; detailBackdrop?: boolean; /** Replaces missing or failed artwork. Absolute fallbacks in screens also show during loading. */ fallback?: RNode }
   | { kind: 'icon'; symbol?: string; paths?: string[]; viewBox?: string; fillRule?: 'nonzero' | 'evenodd' }
   | { kind: 'repeat'; over: string; limit: number; implicitLimit?: boolean; item: RNode; /** Screens: a data collection (screen/items.ts). */ items?: Items }
   | { kind: 'slot'; slot: SlotNode['slot'] | 'mediaTitleActions'; inner?: CssT;
@@ -117,7 +117,7 @@ export type RNode = Common & (
   | { kind: 'widget'; widget: string; params: Record<string, string> }
   // Renderer 19 blocks (docs/plugin-screens.md), drawn by ./blocks. Per-class values are already
   // picked for the viewport; `Value`s read raw data (record references followed).
-  | { kind: 'sections'; children: RNode[]; gap?: string }
+  | { kind: 'sections'; children: RNode[]; gap?: string; pageGutter?: true }
   | { kind: 'shelf'; items: Items; item: RNode; itemWidth?: string; gap?: string; stableOrder: boolean; empty?: RNode }
   | { kind: 'grid'; items: Items; item: RNode; columns: number; gap?: string }
   | { kind: 'marquee'; items: Items; item: RNode; gap?: string; speed?: number }
@@ -447,6 +447,8 @@ function statesOf(node: Node): NonNullable<Node['states']> {
 }
 
 const readRowCardAspect = flagBinding((c: Ctx) => rowCardAspect(c.row?.card) ?? '', null);
+const readItemCardAspect = flagBinding((c: Ctx) => rowCardAspect(c.card?.cardShape) ?? '', null);
+const readItemArtworkFit = flagBinding((c: Ctx) => c.card?.cardShape === 'landscape' ? 'cover' : '', null);
 
 function convert(node: Node, depth: number, r: Context, rowItem = false): RNode {
   if (!r.nodeCache) return convertUncached(node, depth, r, rowItem);
@@ -513,12 +515,17 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
   if (!r.screen) node = skinRewrites(node, r);
   const n = node as Node & { below?: Record<string, Style>; above?: Record<string, Style> };
   const style = variant(n, r, node.style);
-  const rowCardFrame = rowItem && node.type === 'box' && isRowCardFrame(node, style);
+  const cardFrame = !r.screen && node.type === 'box' && isRowCardFrame(node, style);
+  const cardArtwork = !r.screen && node.type === 'image' && (node.src === '{card.poster}' || node.src === '{card.backdrop}');
   const layer = (s: Style, extra: { hover?: Style; focus?: Style; groupHover?: Style; groupFocus?: Style; label?: string }): Layer => {
     const rows = css(s, r);
     const aspect = rows['aspect-ratio'];
-    if (rowCardFrame && aspect !== undefined) {
-      rows['aspect-ratio'] = { parts: [readRowCardAspect], fallback: aspect };
+    if (cardFrame && aspect !== undefined) {
+      const fallback = rowItem ? { parts: [readRowCardAspect], fallback: aspect } : aspect;
+      rows['aspect-ratio'] = { parts: [readItemCardAspect], fallback };
+    }
+    if (cardArtwork && rows['object-fit'] !== undefined) {
+      rows['object-fit'] = { parts: [readItemArtworkFit], fallback: rows['object-fit'] };
     }
     return { style: rows, hover: extra.hover && css(extra.hover, r), focus: extra.focus && css(extra.focus, r),
       groupHover: extra.groupHover && css(extra.groupHover, r), groupFocus: extra.groupFocus && css(extra.groupFocus, r),
@@ -578,6 +585,7 @@ function convertUncached(node: Node, depth: number, r: Context, rowItem: boolean
       avatar: node.text.trim() === '{env.viewerInitial}',
       ...(node.spans?.length ? { spans: node.spans.map(span => ({ text: compile(span.text, r)!, style: css(span.style, r), when: tests(span.when, r) })) } : {}) };
     case 'image': return { ...common, kind: 'image', src: compile(node.src, r, true)!, alt: compile(node.alt, r), fade: node.fade === true,
+      detailBackdrop: !r.screen && node.src === '{detail.backdrop}' || undefined,
       ...(node.fallback ? { fallback: convert(node.fallback, depth + 1, r) } : {}) };
     case 'icon': return { ...common, kind: 'icon', symbol: r.screen ? screenSymbol(node.symbol, r) : node.symbol, paths: node.paths, viewBox: node.viewBox, fillRule: node.fillRule };
     case 'repeat': {

@@ -92,7 +92,8 @@ export class EtherTransport {
     let tokens = auth ? await abortable(this.credentials.get(), signal) : null;
     if (auth && !tokens) throw new Error('Sign in required');
     // Only a cacheable request has a cache identity: a player's observation every second needs none.
-    const identity = cacheable ? (method === 'GET' ? path : JSON.stringify([method, path, body])) : '';
+    const renderer = options.headers?.['X-Vela-Screen-Renderer'];
+    const identity = cacheable ? (method === 'GET' && !renderer ? path : JSON.stringify([method, path, body, renderer])) : '';
     const key = cacheable ? this.cacheKey(tokens, identity) : '';
     const cached = cacheable && !fresh ? this.cache.get(key) ?? (persistent ? persistentRead(key) : undefined) : undefined;
     if (cached && !this.cache.has(key)) this.cache.set(key, cached);

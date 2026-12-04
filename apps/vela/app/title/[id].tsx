@@ -1,6 +1,6 @@
 import { useFocusEffect, useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { router } from '../../src/router';
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { BackHandler, Platform } from 'react-native';
 import { TitleChromeLayout } from '@vela/skin/src/blocks/media/viewport';
 import { useTitleToastChrome } from '../../src/surfaces';
@@ -16,6 +16,7 @@ import { ReadTitleScreen } from '../../src/experiences/read-title';
 import { GalleryTitleScreen } from '../../src/experiences/gallery-title';
 import { closeModal } from '../../src/modal-motion';
 import { libraryOpenParams } from '../../src/browse/library-query';
+import { clientLaunchParentOrigin } from '../../src/data/platform';
 import type { SkinHost } from '@vela/skin';
 
 export default function Title() {
@@ -54,6 +55,23 @@ export default function Title() {
     else router.replace('/');
   }), [store, library, openedInApp]);
   const focused = useIsFocused();
+  const launchable = useVelaState(state => {
+    const detail = state.titles[id ?? '']?.value;
+    return detail?.canPlay && detail.playTarget === `${id}|app`;
+  });
+  const prepared = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (!focused || !id || !launchable) return;
+    const visit = JSON.stringify([revision, id]);
+    if (prepared.current === visit) return;
+    prepared.current = visit;
+    let discard: (() => void) | undefined;
+    const dwell = setTimeout(() => { discard = store.catalogue.prepareClientApp(id, clientLaunchParentOrigin()); }, 500);
+    return () => {
+      clearTimeout(dwell);
+      discard?.();
+    };
+  }, [focused, id, launchable, revision, store]);
   useRefreshOwnerFeaturesOnOpen(focused ? id : undefined);
   const reportChrome = useTitleToastChrome(focused);
   useFocusEffect(useCallback(() => {

@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "kind": "screen",
+  "renderer": 19,
+  "screen": "counter",
+  "page": "index",
+  "version": "1",
+  "title": "Counter",
+  "presentation": "section",
+  "sources": {},
+  "tree": {
+    "type": "box",
+    "style": { "padding": "24px", "padding-top": "110px", "gap": "16px" },
+    "children": [
+      {
+        "type": "box",
+        "role": "button",
+        "label": "Open counter title",
+        "press": { "action": "navigate", "args": { "route": "title", "id": "mock-interactive-counter" } },
+        "children": [{ "type": "text", "text": "Open counter title" }]
+      },
+      {
+        "type": "box",
+        "role": "button",
+        "label": "Play counter directly",
+        "press": { "action": "play", "args": { "item": "mock-interactive-counter" } },
+        "children": [{ "type": "text", "text": "Play counter directly" }]
+      }
+    ]
+  }
+}

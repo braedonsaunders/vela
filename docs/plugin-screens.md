@@ -115,8 +115,12 @@ Who owns which part of the contract:
 ## Endpoints (Ether design sections 6 and 7, summarised)
 
 - Bootstrap `navigation` entries:
-  `{ kind: "screen", id, title, icon, page: "index", document: { href, renderer } }`. First paint
-  needs one bootstrap round trip plus one data read.
+  `{ kind: "screen", id, title, icon, page: "index", document: { href, renderer }, library? }`.
+  An optional `library` is the viewer’s published library ID. The screen takes that library’s
+  navigation slot and follows its viewer-defined order and hidden setting. The library remains
+  available to search, catalogue reads and title navigation. A screen with an omitted or absent
+  library uses the ordinary screen position. First paint needs one bootstrap round trip plus one
+  data read.
 - `GET /vela/v0/screens/{id}/pages/{page}/document?v=<hash>&r=<variant>&l=<locale>` returns the
   compiled, localised document with `deps` on each source. It is immutable and carries an ETag.
   A stale `v` answers 301 with the fresh `href`.
@@ -317,12 +321,48 @@ before anything happens.
 | `navigate` | `page`, `screen?` (defaults to this screen), any `params` | Opens a page of a plugin screen, presented as that page declares. Built-in targets are a fixed list: `title` (an `item:`), `live`, `guide`, `search`, `home`, `library` (an id). |
 | `setParam` | `name`, `value` | Changes a page parameter and re-reads the dependent sources. The URL updates (web history replaces). |
 | `toggle` / `only` / `open` / `close` | flag | Local state, as in skins |
-| `play` | `channel` or `programme` + `channel` + `from: start` or `item` | The app's own playback routes (today's `watch` and `watchFromStart`) |
+| `play` | `channel` or `programme` + `channel` + `from: start` or `item` | The app's playback route. An `item` whose title declares `clientLaunch` opens the interactive player on a capable host and its title details on other hosts. |
 | `multiview` | `channel` | Adds the channel as a multiview tile. The action exists only while multiview is available (`env.canMultiview`). |
 | `plugin` | `name` (an action the plugin manifest declares, or Ether's own: `ether.favorite {ref, on}`, `ether.reveal {event}`, `ether.spoilerFree {on}`), `args`, optional `optimistic: { record \| source, path, value }` | POST to Ether with `{page, params, args}` and an idempotency key. The answer's `records` and `sources` patch the store, `refresh` re-reads the named sources (Ether has already resolved them), `toast` shows a line of at most 200 characters, and `navigate` is a `navigate` action (`#/$defs/NavigateAction` in the generated schema). The optimistic patch is client-only and is dropped when the answer lands or fails. The pressed control is busy until then. When the manifest gives the action a `confirm` text (served in `actions`), Vela asks first. |
 | `openLink` | `href` | Only an `href` that reached this page inside an Ether `$link` envelope (`{href, host}`). A literal URL in a document is refused. The link opens outside the app, after the platform's confirmation. Never on TV: the node is hidden there. |
 | `back` | | Closes a page, or follows the section's ordinary Back |
 | `retry` | | Re-reads what failed |
+
+### Interactive player layout
+
+The `ether.clientLaunch` v1 host can include `reserved` in the `init` payload. It is a list of
+`{ x, y, width, height }` rectangles in CSS pixels relative to the player's top-left corner.
+Vela reports the parts of the safe area and host toolbar that intersect the frame. The player
+lays out its own interactive controls outside these rectangles.
+
+When the measured frame position or size, the toolbar, or the safe-area insets change, the
+host sends a nonce-bound `layout` message with `payload: { reserved }`. The new list replaces
+the previous list in full. An empty list clears the old reservation. The message has no
+request ID and needs no acknowledgement. The field and message are optional for v1 players.
+
+### Automatic resume for client launches
+
+Ether's Client launch contract defines the optional `Title.clientLaunch.resume` checkpoint and
+`supportsSuspend: true` launch capability. Vela shows Resume with the saved time, device and
+any authenticated resume thumbnail in the existing title presentation. Confirming Start over
+sends `resumeMode: "restart"` in `init`. Ordinary launches use `resumeMode: "resume"`. Init
+can also supply a device name.
+
+An opted-in player receives a nonce-bound `suspend` with `{ reason, close }`. Quit and Back set
+`close: true`. Vela leaves after acknowledgement or 1.5 seconds. Native backgrounding and browser
+tab hiding set `close: false`. Browser pagehide sends a best-effort notification to the embedded
+player, which can also observe its own pagehide. Pagehide may commit a pending generation. Full
+checkpoint uploads take place while mounted. Ether and the plugin manage compatibility, storage
+and atomic publication. Nonce-bound `notice` events surface incompatible resume and failed
+checkpoints without interrupting input.
+
+Client launch POSTs use `intent: "prefetch"` only after the title detail dwell. The player can
+start with that ticket when Ether omits `prefetchOnly`. A warmup-only reply has
+`prefetchOnly: true`, so Play or Resume sends a fresh `intent: "play"` POST before mounting.
+If content becomes unavailable between prefetch and playback, a player reports the scoped
+`409 play_required` during initialization as a nonce-bound command error with
+`payload.code: "play_required"`. Vela silently remounts once with a fresh Play ticket.
+Renewals send the mounted ticket's original intent.
 
 ## TV focus
 
@@ -387,6 +427,14 @@ which today means a quarter larger on TV and Android TV's pixel scale. This is t
   and the screens-only live routes in the same release that ships plugin screens. Vela deletes the
   hard-coded Sports, the score bug, the ticker and the alerts code in the same release. Builds
   that predate plugin screens show no Sports screen.
+- Renderer 27 gives the root `sections` of a standalone plugin `section` or `page` the same
+  horizontal gutter as the built-in pages. A root `padding`, `padding-left` or `padding-right`
+  declaration may override either side. The root also leaves 22 logical pixels after the shell
+  header or page frame’s Back strip. A root `padding-top` can set that space directly. The
+  route already supplies the safe-area inset.
+  Documents declaring renderer 26 or earlier keep their existing layout, including Sports’
+  child insets. Nested blocks use the root gutter and keep explicit child padding. Remove
+  matching child gutters when opting into renderer 27.
 - A schema change is additive within a renderer version. Anything else bumps the version.
   Ether's `plugin-screen.v1.json` is generated from `packages/protocol/screen.ts` by a tool in
   this repository (`tools/screen-schema.ts`, phase 0), and its digest is recorded beside

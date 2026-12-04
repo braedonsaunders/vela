@@ -3,6 +3,7 @@
 // keeps the window, opens links in the browser and checks Vela's own releases for updates.
 // It is standalone: the page is told so, and connects to any Ether, Jellyfin, Emby or Plex server.
 'use strict';
+const { createCompanionControllers } = require('./companion-controllers');
 const { app, BrowserWindow, Menu, dialog, ipcMain, net, protocol, screen, session, shell } = require('electron');
 const { loadNativeHost, attachNativePlayer } = require('./native-player');
 const { attachFullscreen } = require('./fullscreen');
@@ -10,7 +11,7 @@ const { attachLoadGuard } = require('./load-guard');
 const { bundleServer } = require('./bundle-server');
 const { Downloads, dispatch: downloadsCall } = require('./downloads');
 const { downloadsRoot, downloadsRoute } = require('./downloads-paths');
-const { attachEmbedReferrer } = require('./embed-referrer');
+const { attachRequestHeaders } = require('./embed-referrer');
 const nativeAdapter = loadNativeHost();
 const fs = require('node:fs');
 const path = require('node:path');
@@ -286,6 +287,38 @@ if (!app.requestSingleInstanceLock()) {
       contents.once('destroyed', () => downloadSubscribers.delete(contents));
       downloadsEngine();
     });
+    const companionServers = new Map();
+    function closeCompanions(contents) {
+      const server = companionServers.get(contents);
+      companionServers.delete(contents);
+      if (server) void server.then(value => value?.close());
+    }
+    ipcMain.handle('vela:companion-controllers', async (event, method, slot, hints) => {
+      if (!trusted(event)) return null;
+      const contents = event.sender;
+      if (method === 'close') { closeCompanions(contents); return null; }
+      if (method !== 'reserve' && method !== 'revoke') return null;
+      let opened = companionServers.get(contents);
+      if (!opened && method === 'reserve') {
+        opened = createCompanionControllers(hints, input => {
+          if (!contents.isDestroyed()) contents.send('vela:companion-controllers-input', input);
+        }).catch(() => null);
+        companionServers.set(contents, opened);
+        const close = () => closeCompanions(contents);
+        contents.once('destroyed', close);
+        contents.once('did-start-navigation', (_event, _url, isInPlace, isMainFrame) => {
+          if (!isInPlace && isMainFrame) close();
+        });
+      }
+      if (!opened) return null;
+      const server = await opened;
+      if (companionServers.get(contents) !== opened) return null;
+      if (!server) { companionServers.delete(contents); return null; }
+      if (method === 'revoke') { server.revoke(slot); return true; }
+      return server.reserve(slot);
+    });
+    app.on('before-quit', () => { for (const contents of companionServers.keys()) closeCompanions(contents); });
+
     ipcMain.on('vela:native-message', (event, message) => {
       if (!trusted(event) || !nativeAdapter) return;
       const window = BrowserWindow.fromWebContents(event.sender);
@@ -306,7 +339,7 @@ if (!app.requestSingleInstanceLock()) {
       }
     });
     // Only fullscreen, and keeping the screen awake while a film plays, are ever granted to the page.
-    attachEmbedReferrer(session.defaultSession);
+    attachRequestHeaders(session.defaultSession);
     session.defaultSession.setPermissionRequestHandler((_contents, permission, callback) => callback(permission === 'fullscreen' || permission === 'screen-wake-lock'));
     Menu.setApplicationMenu(menu());
     // A packaged app carries its icon; a development run would otherwise show Electron's.

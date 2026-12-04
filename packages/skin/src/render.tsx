@@ -36,6 +36,7 @@ import {
 import MaskedView from '@react-native-masked-view/masked-view';
 import { BlurView } from 'expo-blur';
 import { Image } from 'expo-image';
+import { BackdropImage } from './widgets/common/backdrop-image';
 import type { ComponentRef, ComponentType } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, memo, cloneElement, startTransition, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
@@ -2550,13 +2551,15 @@ function ImageNode({ node, ctx }: { node: Extract<RNode, { kind: 'image' }>; ctx
   const hidden = labelContent || !alt;
   const probe = ctx.searchTitle && ctx.index === 0 && ctx.card && src === ctx.card.poster
     ? profileSearchImage(src) : undefined;
+  const Picture = node.detailBackdrop ? BackdropImage : Image;
   // The box carries the node's style and motion; the image fills it.
   const image = (
     <Frame style={style as ViewStyle} pointerEvents="none" accessible={!replacement && !hidden} accessibilityLabel={replacement || hidden ? undefined : alt} accessibilityRole={!replacement && !hidden ? 'image' : undefined}
       accessibilityElementsHidden={hidden && !replacement || undefined} importantForAccessibility={hidden && !replacement ? 'no-hide-descendants' : undefined}
       {...(web && hidden && !replacement ? { 'aria-hidden': true } : {})}>
       {replacement ? <SkinNode node={replacement} ctx={ctx} /> : source ? (
-        <Image
+        <Picture
+          key={Picture === BackdropImage ? src : undefined}
           source={source}
           style={StyleSheet.absoluteFill}
           contentFit={fx.contentFit ?? 'fill'}

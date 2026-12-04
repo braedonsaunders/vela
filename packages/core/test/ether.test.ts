@@ -16,6 +16,43 @@ const ether = (credentials = new FakeCredentials(), onRejected?: () => void) => 
 const searchAnswer = { query: 'heat', generation: 1, items: [], continuation: 'exhausted' };
 
 describe('EtherAdapter', () => {
+  test('plugin level actions narrow the viewer policy while omitted declarations retain defaults', async () => {
+    routeFetch({
+      'GET /vela/v0/capabilities': { features: { notInterested: { available: true, thumbsUp: true }, removeFromContinue: { available: true } } },
+      'GET /vela/v0/titles/concert': { title: { id: 'concert', presentation: { viewerActions: ['favorite', 'rating'] } } },
+      'GET /vela/v0/titles/festival': { title: { id: 'festival', presentation: { viewerActions: [] } } },
+      'GET /vela/v0/titles/film': { title: { id: 'film' } },
+    });
+    const adapter = ether();
+    expect(await adapter.titleActions('concert')).toMatchObject({
+      watched: false, favorite: true, watchlist: false, notInterested: true, thumbsUp: true, removeFromContinue: false,
+    });
+    expect(await adapter.titleActions('festival')).toMatchObject({
+      watched: false, favorite: false, watchlist: false, notInterested: false, thumbsUp: false, removeFromContinue: false,
+    });
+    expect(await adapter.titleActions('film')).toMatchObject({
+      watched: true, favorite: true, watchlist: true, notInterested: true, thumbsUp: true, removeFromContinue: true,
+    });
+  });
+
+  test('a declared library level supplies child rows independently of the projected media role', async () => {
+    const levels = [
+      { key: 'festival', label: 'Festivals' },
+      { key: 'concert', label: 'Concerts', parent: 'festival', role: 'show' },
+    ];
+    const calls = routeFetch({
+      'GET /vela/v0/libraries': { items: [{ id: 'live-music', levels }], continuation: 'exhausted' },
+      'GET /vela/v0/titles/summer/children': { items: [], continuation: 'exhausted' },
+    });
+    const adapter = ether();
+    expect(await adapter.libraryLevels('live-music')).toEqual(levels);
+    expect(await adapter.libraryLevels('live-music')).toEqual(levels);
+    await adapter.children('summer', undefined, 100, undefined, undefined, false, 'concert');
+    expect(calls.map(call => call.url.pathname + call.url.search)).toEqual([
+      '/vela/v0/libraries?limit=100', '/vela/v0/titles/summer/children?level=concert&limit=100',
+    ]);
+  });
+
   test('reports progress every sample while mpv has no valid throughput measurement', async () => {
     const seen = routeFetch({ 'POST /vela/v0/sessions/watch/observations': { accepted: true } });
     const adapter = ether();

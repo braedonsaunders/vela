@@ -256,6 +256,14 @@ function from(field: 'card' | 'hero', read: (x: Card) => string): Accessor {
     return x ? read(x) : '';
   };
 }
+
+function cardContextParts(c: Ctx, e: Env): Card['contextParts'] {
+  const parts = c.card?.contextParts ?? [];
+  const page = e.detail?.title[0];
+  if (!page || page.id === c.card?.id) return parts;
+  const title = page.name.trim();
+  return parts.filter(part => part.label.trim() !== title);
+}
 function title(read: (x: Card, d: DetailModel) => string, none = ''): Accessor {
   return (_, e) => {
     const x = e.detail?.title[0];
@@ -287,9 +295,9 @@ export const VOCABULARY: Record<string, Accessor> = {
   'personPage.loading': (_, e) => yes(!!e.personPage?.loading),
   'context.label': c => c.contextPart?.label ?? '',
   'context.select': c => c.contextPart?.select ?? '',
-  'card.hasContext': from('card', x => yes(x.contextParts.length > 0)),
+  'card.hasContext': (c, e) => yes(cardContextParts(c, e).length > 0),
   /** The context parts as one line (series · season · episode), for a card too narrow for the links. */
-  'card.contextLine': from('card', x => joinMeta(x.contextParts.map(part => part.label))),
+  'card.contextLine': (c, e) => joinMeta(cardContextParts(c, e).map(part => part.label)),
   ...Object.fromEntries(CARD_FIELDS.flatMap(f => [[`card.${f}`, from('card', x => String(x[f]))], [`hero.${f}`, from('hero', x => String(x[f]))]])),
   'card.name': c => c.seasonLabel ?? c.card?.name ?? '',
   'card.played': from('card', x => yes(watchedMark(x))),
@@ -298,6 +306,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.progressPct': from('card', x => reading(x) > 0 ? pct(reading(x), 1) : pct(x.progressSeconds, x.durationSeconds)),
   /** Music, book and audiobook cards (docs/media-kinds.md): the cover shape ('' follows the row or library), role and byline. */
   'card.shape': from('card', x => x.shape ?? ''),
+  'card.artworkShape': from('card', x => x.cardShape ?? ''),
   'card.role': from('card', x => x.media?.role ?? ''),
   'card.byline': from('card', x => x.media?.byline ?? ''),
   'card.hasProgress': from('card', x => yes(hasProgress(x))),
@@ -535,10 +544,17 @@ export const VOCABULARY: Record<string, Accessor> = {
   'detail.hasVersions': (_, e) => yes(e.hasVersions === true),
   'detail.versionLabel': (_, e) => e.versionLabel ?? '',
   'detail.canOpenDiscMenu': detail(d => yes(d.canOpenDiscMenu === true), 'false'),
+  'detail.playTarget': detail(d => {
+    const card = detailPlaybackCard(d);
+    return card ? d.playTarget ?? card.id : '';
+  }),
   'detail.canPlay': detail(d => yes(!!detailPlaybackCard(d)), 'false'),
+  'detail.clientResumeLabel': detail(d => d.canPlay ? d.clientResume?.label ?? '' : ''),
+  'detail.clientResumeThumbnail': detail(d => d.canPlay ? d.clientResume?.thumbnail ?? '' : ''),
   'detail.playLabel': detail(d => {
     const card = detailPlaybackCard(d);
     if (!card) return t('ui.play');
+    if (d.canPlay && d.clientResume) return t('hero.action.resume');
     if (card.kind === 'episode' && card.seasonNumber > 0 && card.episodeNumber > 0) {
       return t(`hero.action.${hasProgress(card) ? 'resumeEpisode' : 'playEpisode'}`, {
         season: card.seasonNumberLabel,
@@ -594,7 +610,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
     case 'personPage.movies': return at((e.personPage?.items ?? []).filter(card => card.kind === 'movie'), card => ({ card }));
     case 'personPage.tv': return at((e.personPage?.items ?? []).filter(card => card.kind !== 'movie'), card => ({ card }));
     case 'detail.contextParts': return at(d?.title[0]?.contextParts ?? [], contextPart => ({ contextPart }));
-    case 'card.contextParts': return at(c.card?.contextParts ?? [], contextPart => ({ contextPart }));
+    case 'card.contextParts': return at(cardContextParts(c, e), contextPart => ({ contextPart }));
     case 'home.rows': {
       const rows = e.home?.rows ?? [];
       // A row re-read with a new id draws as it was (drawnAs): only what changed in it draws again.

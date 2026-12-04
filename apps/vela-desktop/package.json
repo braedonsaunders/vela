@@ -26,6 +26,7 @@
     },
     "files": [
       "main.js",
+      "companion-controllers.js",
       "preload.js",
       "package.json",
       "build/icon.png",
@@ -40,6 +41,7 @@
       "linux/**/*.js"
     ],
     "extraResources": [
+
       {
         "from": "ui",
         "to": "ui"
