@@ -2,7 +2,7 @@
 // home and search routes read as env.query (held by the field, useQueryText). Its text takes the
 // node's inherited text rows; while it is empty, its placeholder draws them as secondary text.
 import { useContext, useMemo, useRef, useState } from 'react';
-import { Keyboard, Platform, Text, View, type TextStyle } from 'react-native';
+import { Keyboard, Platform, Pressable as PlainPressable, Text, View, useWindowDimensions, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../focus';
 import { TextField } from './common/text-field';
@@ -16,6 +16,7 @@ import { useSearchDoneFocus } from './search/done-focus';
 import type { Focusable } from '../escape';
 import { openSystemSearch, systemSearch } from './search/system-search';
 import { placeholderRows } from './search/placeholder-text';
+import { searchLineBox } from './search/line-box';
 import { fontSizeOf, textStyle } from '../translate';
 import { InheritedContext, measure, useHost, useInheritedText, useWidgetInteraction, type WidgetProps } from '../host';
 
@@ -45,6 +46,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     const hint = placeholderRows(inherited.rows, inherited.fontSize, fontSizeOf('100px', inherited.fontSize, m) / 100);
     return textStyle(hint.rows, measure(host.viewport, hint.fontSize)).style;
   }, [inherited, host.viewport]);
+  const lineBox = searchLineBox(drawn.style.fontSize ?? inherited.fontSize, useWindowDimensions().fontScale, inherited.maxFontSizeMultiplier);
   const interaction = useWidgetInteraction();
   const placeholder = params.placeholder ? withClientStrings(params.placeholder) : undefined;
   const label = params.label ? withClientStrings(params.label) : placeholder;
@@ -66,19 +68,22 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         onBlur={() => interaction.report('focus', false)}
         style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}
       >
-        <Text maxFontSizeMultiplier={inherited.maxFontSizeMultiplier} numberOfLines={1} style={quiet}>{placeholder || ''}</Text>
+        <Text maxFontSizeMultiplier={inherited.maxFontSizeMultiplier} numberOfLines={1} style={[quiet, lineBox]}>{placeholder || ''}</Text>
       </Pressable>
     );
   }
   const field = (
-    <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
-      maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
-      placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
-      onSubmitEditing={submit} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
-      {...clearOnEscape}
-      onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
-      onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
-      style={[query.text === '' ? quiet : drawn.style, { flexGrow: 1, flexShrink: 1, minWidth: 0, padding: 0, textAlignVertical: 'center', ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle]} />
+    <PlainPressable focusable={false} accessible={false} onPress={() => input.current?.focus()}
+      style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}>
+      <TextField ref={input} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
+        maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
+        placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
+        onSubmitEditing={submit} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"
+        {...clearOnEscape}
+        onFocus={() => { host.setFlag('search-focused', true); interaction.report('focus', true); }}
+        onBlur={() => { host.setFlag('search-focused', false); interaction.report('focus', false); }}
+        style={[query.text === '' ? quiet : drawn.style, { padding: 0, minWidth: 0, ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}) } as TextStyle, lineBox]} />
+    </PlainPressable>
   );
   if (!offersVelaSearchKeyboard()) return field;
   return (
