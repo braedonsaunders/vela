@@ -85,7 +85,7 @@ export function TitleVersionsScope({ id, host, children }: {
   </>;
 }
 
-function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose, onAutomatic }: {
+export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose, onAutomatic }: {
   id: string; data: TitleVersions; open: boolean; currentId?: string;
   onClose(): void; onClosed(): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
 }) {

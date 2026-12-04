@@ -173,3 +173,19 @@ test('the create request still times out at 90 seconds', async () => {
     jest.useRealTimers();
   }
 });
+
+test('a disc VM that ends without a reason gives a useful error and can be reopened', async () => {
+  let starts = 0;
+  const h = harness(async () => ++starts === 1
+    ? { ...dvd, state: { mode: 'ended', reason: 'error' } }
+    : dvd);
+  try {
+    await h.open();
+    expect(h.box.get().disc).toEqual({ status: 'error', error: 'The server ended the disc menu session unexpectedly.' });
+    await h.open();
+    expect(h.box.get().disc).toMatchObject({ status: 'active', session: dvd });
+    expect(h.deleted).toEqual(['dvd-session']);
+  } finally {
+    await h.disc.close();
+  }
+});

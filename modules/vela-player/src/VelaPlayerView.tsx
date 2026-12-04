@@ -56,6 +56,7 @@ interface NativeViewProps {
   active?: boolean;
   metadata?: PlayerMetadata;
   command?: Command;
+  sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
   systemMediaControls?: boolean;
   tile?: number;
@@ -252,6 +253,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     active: props.active,
     metadata: props.metadata,
     command: sent.current,
+    sound: props.sound,
     ambient: props.ambient,
     systemMediaControls: props.systemMediaControls,
     tile: props.tile,

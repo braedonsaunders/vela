@@ -482,6 +482,8 @@ export interface PlaybackPathBase { originalVideo?: OriginalVideo; original?: bo
    * (`transcoding_disabled`, `shared_audio_unavailable`, `no_compatible_rungs`, a limit's reason), and in the viewer's
    * language (Ether 0.3.25). */
   adaptiveUnavailable?: AdaptiveUnavailable | string; adaptiveUnavailableMessage?: string;
+  /** Ether's reason for choosing this delivery path, when the server reports one. */
+  decisionReason?: string;
   mimeType: string; sourceId?: ID; timelineId?: ID; edition?: string;
   timelineOriginSeconds?: number; initialRenditionId?: ID; audioRenditions?: AudioRendition[];
   /** Release title for indexer, debrid and Usenet sources, file basename for local sources, or plugin title.

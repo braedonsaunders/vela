@@ -5,7 +5,7 @@ import { useVelaState } from '@vela/core/react';
 // the server's media authorization to the player.
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { router } from '../../src/router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { msg, type PlaybackTarget } from '@vela/core';
@@ -59,11 +59,22 @@ export default function Watch() {
   return <WatchPlayer />;
 }
 
+function useWatchLaunchReady(ready: boolean) {
+  const { setWatchReady } = useVela();
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    if (!focused || !ready) return;
+    setWatchReady(true);
+    return () => setWatchReady(false);
+  }, [focused, ready, setWatchReady]);
+}
+
 /** An extra: in YouTube's privacy-enhanced embed when its title offers one on this device (never on a TV),
  * else, or once the embed fails, the server-played extra as before. */
 function ExtraWatch({ id }: { id: string }) {
   const extra = useVelaState(state => embeddedExtra(state.titles, id));
   const [served, setServed] = useState('');
+  useWatchLaunchReady(!!extra?.embed && served !== id);
   const close = useCallback(() => {
     if (router.canGoBack()) router.back();
     else router.replace('/');
@@ -86,6 +97,7 @@ function WatchPlayer() {
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
   const owned = target.kind === 'channel' && live ? {
     plan: tile?.plan ?? null,
+    initialSound: tile && (tile.plan || tile.command) ? { muted: tile.muted } : undefined,
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,
     snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value),
@@ -99,10 +111,12 @@ function WatchPlayer() {
   // The desktop shells draw their native video beneath the page while it plays.
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);
-  const useAutomatic = target.kind === 'title' && target.versionId
-    ? () => router.setParams({ versionId: undefined, audioTrackId: undefined, mediaSourceId: undefined })
-    : undefined;
+  const selectVersion = (versionId?: string) => router.setParams({ versionId, audioTrackId: undefined, mediaSourceId: undefined });
+  const startVersion = target.kind === 'title' ? { selected: target.versionId, choose: selectVersion } : undefined;
+  const useAutomatic = startVersion?.selected ? () => selectVersion() : undefined;
   const skin = host('watch', id);
+  // The chrome can show startup, Retry and Close before a media plan or frame arrives.
+  useWatchLaunchReady(!!skin);
   const sessionId = session.view.plan?.sessionId ?? '';
   const channels = liveView.guide?.channels;
   const focused = useIsFocused();
@@ -203,7 +217,7 @@ function WatchPlayer() {
   const metadata = useMemo(() => ({ title, ...(poster ? { artworkUrl: poster } : {}) }), [title, poster]);
   if (!skin) return <View style={styles.stage} />;
   return (
-    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, title, close, nextEpisode, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+    <RouteSurface host={skin} videoBeneathPage={videoBeneathPage} state={{ ...session.chrome, title, close, nextEpisode, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
       {captionInsets => session.view.plan || episodeHandoff !== null ? (
         <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
           <VelaPlayerView {...session.view} onSnapshot={onSnapshot} onObservation={onObservation} metadata={metadata} captionInsets={captionInsets} style={StyleSheet.absoluteFill} />

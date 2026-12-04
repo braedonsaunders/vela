@@ -61,7 +61,14 @@ export interface CaptionInsets {
   bottom: number;
 }
 
+export interface PlaybackSound {
+  muted?: boolean;
+  volume?: number;
+}
+
 export interface VelaPlayerProps {
+  /** Viewer-owned sound settings, applied before starting each new player view. */
+  sound?: PlaybackSound;
   captionInsets?: CaptionInsets;
   /** The session to play. A newer revision or generation of the same session replaces it. */
   session?: PlaybackSession;

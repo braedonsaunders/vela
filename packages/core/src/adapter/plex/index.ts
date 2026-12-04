@@ -1218,7 +1218,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
     }, true);
   }
 
-  changeTracks(id: string, r: TrackCommand): Promise<V.PlaybackPlan> {
+  changeTracks(id: string, r: TrackCommand, cursor?: import('../capabilities').TrackCursor): Promise<V.PlaybackPlan> {
     return this.mutate(id, r, async (s, signal) => {
       const audio = r.audioTrackId ?? s.plan.selectedAudioTrackId;
       const subtitle = r.subtitleTrackId === undefined ? s.plan.selectedSubtitleTrackId : r.subtitleTrackId;
@@ -1238,15 +1238,16 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
         // the query's, and very likely takes the audio from the part too, so the whole new selection is written
         // first, once; when the stream is refused, what was selected before is put back (best-effort).
         if (r.audioTrackId !== undefined || r.subtitleTrackId !== undefined) await select();
+        const position = cursor?.positionSeconds ?? s.plan.positionSeconds;
         try {
           if (s.stack) {
-            const at = partAt(s.stack.parts, s.plan.positionSeconds);
+            const at = partAt(s.stack.parts, position);
             await this.playPart(s, at.index, at.inPart, { subtitleStreamID: subtitle ?? '0', subtitles: burn ? 'burn' : 'auto', ...(audio !== undefined ? { audioStreamID: audio } : {}) });
           } else {
             const transcodeId = `${id}-${s.plan.sourceGeneration + 1}`;
             // The running stream's request, or the one deferred at the start.
             const query = hls.url ? Object.fromEntries(new URL(hls.url).searchParams) : s.deferred!;
-            const stream = await this.serverStream({ ...query, session: transcodeId, offset: String(s.plan.positionSeconds), subtitleStreamID: subtitle ?? '0', subtitles: burn ? 'burn' : 'auto',
+            const stream = await this.serverStream({ ...query, session: transcodeId, offset: String(position), subtitleStreamID: subtitle ?? '0', subtitles: burn ? 'burn' : 'auto',
               ...(audio !== undefined ? { audioStreamID: audio } : {}) }, s.request!.client, false, signal);
             signal.throwIfAborted();
             if (!stream) fail('Plex will not stream the selected tracks', 'playback');
@@ -1256,7 +1257,7 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
             s.plan.paths = s.plan.paths.map(p => {
               if (p.id !== hls.id) return p;
               const { quality: _, ...rest } = p;
-              return { ...rest, readiness: 'ready' as const, ...stream.path, timelineOriginSeconds: s.plan.positionSeconds };
+              return { ...rest, readiness: 'ready' as const, ...stream.path, timelineOriginSeconds: position };
             });
             this.videoTracks(stream.streams, s.request!.client, s.plan);
             s.plan.selectedPathId = hls.id;
@@ -1266,6 +1267,8 @@ export class PlexAdapter implements ServerAdapter, PathSwitching, LiveTv, TrackC
             // The new stream is accepted, selected and published: the old one is retired best-effort, not waited for.
             if (old) void this.stopTranscode(old, false, signal).catch(() => undefined);
           }
+          s.plan.positionSeconds = position;
+          if (cursor) s.plan.state = cursor.paused ? 'paused' : 'playing';
         } catch (error) {
           signal.throwIfAborted();
           return this.unselect(s, r, part, error);

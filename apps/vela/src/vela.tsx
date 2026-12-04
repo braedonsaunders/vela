@@ -98,6 +98,7 @@ export interface Vela {
   doc: ResolvedDocument | null;
   docError: string | null;
   safeArea: typeof NO_INSETS;
+  setWatchReady(ready: boolean): void;
   /** A title's page is on screen (a title or watch route): its details are read and kept current
    * while partial. Call the returned function when it leaves. */
   openTitle(id: string): () => void;
@@ -336,6 +337,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
   const [picked, setPicked] = useState(() => DOCUMENTS[initialDocument()]?.id !== DOCUMENTS[0]?.id);
   const [fontRevision, updateFontLoad] = useReducer(fontLoadRevision, 0);
+  const [watchReady, setWatchReady] = useState(false);
   const fontsReady = fontRevision > 0;
   const nativeFontRevision = Platform.OS === 'web' ? undefined : fontRevision;
   const origin = state.servers.list.find(s => s.selected)?.origin ?? '';
@@ -694,7 +696,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     [state.appearance.value, state.home.value?.defaultSkinId, choice, raw.id],
   );
   const value = useMemo<Vela>(
-    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art, safeArea }),
+    () => ({ store, host, doc: resolved.doc, docError: resolved.error, openTitle, authArt: art, safeArea, setWatchReady }),
     [store, host, resolved, openTitle, art, safeArea],
   );
   const profiles = state.auth.localProfiles;
@@ -703,7 +705,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     <VelaContext.Provider value={value}>
       {Platform.OS === 'web' && <DocumentTitle pathname={pathname} />}
       <LaunchGate ready={launchReady(state.auth.phase, state.home.load, fontsReady, offlineAccess(state, pathname), !!resolved.error, state.home.slow,
-        Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim())}
+        Platform.OS === 'web' && (pathname === '/' || pathname === '/search') && !!state.search.query.trim(),
+        pathname.startsWith('/watch/') && watchReady)}
         brandingReady={state.appearance.load === 'ready' || state.appearance.load === 'failed'} branding={appearance?.branding}>
         <Previews store={store} state={state} onHome={pathname === '/' && !pickerOpen} heroIndex={view.heroIndex} still={view.still} searchFocused={view.flags.includes('search-focused')} menuOpen={view.flags.includes('menu')}>
           <SearchHistoryProvider><WatchFeedbackProvider inTitle={pathname.startsWith('/title/')}>{children}</WatchFeedbackProvider></SearchHistoryProvider>

@@ -20,7 +20,11 @@ export function bindMedia(context: HostContext, token: Generation) {
     waitingPosition = undefined;
     context.playback.status = 'playing';
     context.playback.failure = null;
-    if (context.session.pendingSeek?.authorized) context.session.pendingSeek = undefined;
+    if (seekLanded()) context.session.pendingSeek = undefined;
+  };
+  const seekLanded = () => {
+    const seek = context.session.pendingSeek;
+    return seek?.authorized && !video.seeking && Math.abs(readPosition(context) - seek.position) < 1;
   };
   for (const [name, handler] of Object.entries({
     volumechange: () => {
@@ -35,7 +39,7 @@ export function bindMedia(context: HostContext, token: Generation) {
     seeked: () => {
       if (context.playback.status === 'buffering') waitingPosition = video.currentTime;
       if (
-        context.session.pendingSeek?.authorized &&
+        seekLanded() &&
         !context.playback.wantsPlay &&
         context.surface.video.readyState >= 2
       )
@@ -88,6 +92,8 @@ export function bindMedia(context: HostContext, token: Generation) {
         return;
       const kind = e.code === 2 ? 'network' : e.code === 3 ? 'decoder' : 'source';
       const generation = context.session.controller.token();
+      // WebKit can clear currentTime or roll it back before the HTTP probe finishes.
+      const recoveryPosition = context.session.pendingSeek?.position ?? readPosition(context);
       void (async () => {
         let message = e.message || `Media error ${e.code}`;
         let failureKind: 'network' | 'source' | 'decoder' = kind;
@@ -102,7 +108,7 @@ export function bindMedia(context: HostContext, token: Generation) {
             if (originalLostResponse(response) && context.session.current) {
               context.playback.status = 'loading';
               emitHostEvent(context, { type: 'session-refresh', sessionId: context.session.current.id,
-                reason: 'original_lost', positionSeconds: readPosition(context), sourceGeneration: generation.source });
+                reason: 'original_lost', positionSeconds: recoveryPosition, sourceGeneration: generation.source });
               publishHostState(context, true);
               return;
             }

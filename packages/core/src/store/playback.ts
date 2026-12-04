@@ -114,6 +114,7 @@ interface SentOn { sessionId: string; sourceGeneration: number | undefined; vers
   plan: V.PlaybackPlan | undefined; tracks: TracksCommand | undefined }
 
 type TracksCommand = Extract<V.SessionCommand, { kind: 'tracks' }>;
+type TrackCursor = import('../adapter/capabilities').TrackCursor;
 
 /** What each kind showed before a track command: the choice then, what the plan showed and (subtitles) what the player last reported,
  * on the source generation it was sent from; and whether the player has reported the command's choice of a kind since. */
@@ -1218,7 +1219,7 @@ export class Playback {
    * command gets viewer copy, and one that lost to a newer generation, or that the engine sent
    * on its own, is dropped silently (the engine plans again from the newer plan).
    */
-  async command(sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer'): Promise<boolean> {
+  async command(sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer', trackCursor?: TrackCursor): Promise<boolean> {
     const current = this.box.get().playback;
     if (sessionId.startsWith('local-')) {
       const plan = current.sessionId === sessionId ? current.plan : null;
@@ -1306,7 +1307,7 @@ export class Playback {
       if (pick) pick.waiting = false;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, trackCursor })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1405,7 +1406,8 @@ export class Playback {
         const newer = behind ? held : undefined;
         // A reply naming the version a switch still waits for brings it, as a published plan would; one behind the
         // newest plan heard is not shown and brings nothing (that version's next plan still may).
-        if (!behind && (took || this.tookVersion(nextPlan))) this.taken(nextPlan);
+        const tracksReopened = command.kind === 'tracks' && !!at && !!trackCursor && nextPlan.sourceGeneration > at.sourceGeneration;
+        if (!behind && (took || this.tookVersion(nextPlan) || tracksReopened)) this.taken(nextPlan);
         this.expire(plan.sourceGeneration);
         nextPlan = this.withLocalTracks(nextPlan);
         this.patch({ plan: newer ? this.withLocalTracks(newer) : nextPlan });
@@ -1671,9 +1673,9 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
     try {
-      return await sendCommand(api, sessionId, command);
+      return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
       // Absolute commands can race an authorized switch, Go live, or server-side recovery.
       // Each is retried once
@@ -1896,7 +1898,8 @@ export class Playback {
         this.open.clear();
         this.offer({ ...marks, rank: REPORTED, seconds });
         this.lastPosition = { sessionId, seconds, ended: false };
-        this.patch({ plan, phase: 'playing', versions: sessionVersionsOf(plan) ?? this.box.get().playback.versions });
+        this.patch({ plan: { ...plan, positionSeconds: seconds }, phase: 'playing',
+          versions: sessionVersionsOf(plan) ?? this.box.get().playback.versions });
         return 'version_unavailable';
       }
       if (plan.state === 'ended' || plan.sourceGeneration <= (failedSourceGeneration ?? before.sourceGeneration)) return 'gone';

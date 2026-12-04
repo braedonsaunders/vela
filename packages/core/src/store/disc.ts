@@ -23,8 +23,20 @@ export type DiscOpenOptions = Pick<DiscSessionRequest, 'start' | 'versionId' | '
   & Partial<Pick<DiscSessionRequest, 'viewport' | 'pointer'>>;
 type Intent<T = DiscInput> = T extends DiscInput ? Omit<T, 'idempotencyKey' | 'revision'> : never;
 
+type StreamInput = Extract<Intent, { action: 'key' | 'pointer' }>;
+type MenuStep = { scene: string; intent: Extract<Intent, { action: 'select' | 'activate' }> };
+interface MenuReturn { scene: string; button: string; steps: MenuStep[] }
+
 interface Run {
   connection: Connection;
+  options: DiscOpenOptions;
+  menuPaths: Map<string, MenuStep[]>;
+  menuReturn?: MenuReturn;
+  menuInput?: MenuStep;
+  streamInputs: StreamInput[];
+  lastStreamInput?: StreamInput;
+  streamReturn?: StreamInput[];
+  menuExitRequested?: boolean;
   abort: AbortController;
   api?: DiscMenus;
   id?: string;
@@ -44,6 +56,7 @@ interface StreamAttempt {
 }
 
 const menuReturnMs = 5000;
+const streamedMenuReturnMs = 25_000;
 
 export const initialDisc: DiscStoreState = { status: 'idle' };
 
@@ -66,7 +79,7 @@ export class Disc {
       this.fail('ui.discSignIn');
       return;
     }
-    const run: Run = { connection, abort: new AbortController(), writes: Promise.resolve() };
+    const run: Run = { connection, options, menuPaths: new Map(), streamInputs: [], abort: new AbortController(), writes: Promise.resolve() };
     this.run = run;
     const opening = previous.then(() => this.start(run, titleId, options));
     this.box.update('disc', () => ({ status: 'starting' }));
@@ -139,8 +152,14 @@ export class Disc {
     const current = this.box.get().disc.session;
     if (answer.id !== run.id || (current && answer.revision <= current.revision)) return;
     if (answer.state.mode === 'ended') {
+      const unexpected = current?.state.mode === 'stream' && !run.menuExitRequested;
       void this.close();
-      if (answer.state.reason === 'error') this.fail(discProblemKey(answer.state.error));
+      const message = answer.state.message?.trim();
+      if (answer.state.reason === 'error') {
+        const reason = discProblemKey(answer.state.error);
+        if (reason !== 'ui.discOpenFailed') this.fail(reason);
+        else this.failSessionEnd(message);
+      } else if (unexpected) this.failSessionEnd(message);
       return;
     }
     if (answer.state.preparing || answer.state.mode !== 'stream') {
@@ -153,14 +172,27 @@ export class Disc {
     }
     const state = resolveState(run.connection, answer.state);
     const scene = state.mode === 'scene' ? state.scene : undefined;
-    if (state.mode === 'play') run.playbackId = state.plan.sessionId;
+    if (state.mode === 'play') {
+      run.playbackId = state.plan.sessionId;
+      if (current?.state.mode === 'stream') {
+        // The last key or press started playback, possibly via a later VM poll.
+        const recorded = !!run.lastStreamInput && run.streamInputs.at(-1) === run.lastStreamInput;
+        run.streamReturn = recorded ? run.streamInputs.slice(0, -1) : run.streamInputs.slice();
+        // Touch can activate a chapter without a separate focus event. Restore the
+        // hotspot with a move so replay never starts the chapter a second time.
+        if (run.lastStreamInput?.action === 'pointer') {
+          run.streamReturn.push({ ...run.lastStreamInput, kind: 'move' });
+        }
+        run.lastStreamInput = undefined;
+      }
+    }
     else if (!scene?.overlay) run.playbackId = undefined;
     if (state.mode === 'stream') {
       const { plan } = state.stream;
       const url = plan.paths.find(path => path.id === plan.selectedPathId)?.url;
       const key = JSON.stringify([plan.sessionId, plan.sourceGeneration, plan.selectedPathId, url]);
       if (!url) {
-        this.failStream();
+        this.failStream('ui.discMenuNoStream');
       } else if (run.stream?.key !== key) {
         this.prepareStream(run, { ...answer, state }, url, key, false);
       } else {
@@ -168,11 +200,27 @@ export class Disc {
       }
       return;
     }
+    if (scene && !scene.overlay && run.menuPaths.size === 0) run.menuPaths.set(scene.id, []);
+    const input = run.menuInput;
+    if (input) {
+      const steps = run.menuPaths.get(input.scene);
+      if (state.mode === 'play') {
+        if (steps) run.menuReturn = { scene: input.scene, steps, button: input.intent.button };
+        run.menuInput = undefined;
+      } else if (scene && scene.id !== input.scene) {
+        if (steps && !scene.overlay && !run.menuPaths.has(scene.id)) run.menuPaths.set(scene.id, [...steps, input]);
+        run.menuInput = undefined;
+      }
+    }
     const pendingFocus = run.focus;
     const focus = pendingFocus && scene?.id === pendingFocus.scene
       && scene.buttons.some(button => button.id === pendingFocus.button && !button.disabled)
       ? pendingFocus.button : scene?.focus;
     this.box.update('disc', () => ({ status: 'active', session: { ...answer, state }, focus }));
+  }
+
+  private failSessionEnd(message?: string): void {
+    this.box.update('disc', () => ({ status: 'error', error: message || msg('ui.discMenuServerEnded') }));
   }
 
   private prepareStream(run: Run, session: DiscSession, url: string, key: string, retried: boolean): void {
@@ -184,19 +232,22 @@ export class Disc {
       if (this.run !== run || run.stream !== attempt) return;
       attempt.ready = true;
       this.box.update('disc', disc => ({ ...disc, status: 'active', streamAttempt: attempt.id }));
-    }, () => {
-      if (this.run === run && run.stream === attempt) this.failStream();
+    }, error => {
+      if (this.run === run && run.stream === attempt) {
+        this.failStream(error instanceof DOMException && error.name === 'TimeoutError'
+          ? 'ui.discOpenTimeout' : 'ui.discMenuStreamUnavailable');
+      }
     });
   }
 
-  streamFailed(id: number): void {
+  streamFailed(id: number, reason: 'playback' | 'timeout' = 'playback'): void {
     const run = this.run;
     const attempt = run?.stream;
     const { session } = this.box.get().disc;
     if (!run || !attempt?.ready || attempt.id !== id || session?.state.mode !== 'stream') return;
     const { plan } = session.state.stream;
     const url = plan.paths.find(path => path.id === plan.selectedPathId)?.url;
-    if (attempt.retried || !url) this.failStream();
+    if (attempt.retried || !url) this.failStream(reason === 'timeout' ? 'ui.discMenuNoPicture' : 'ui.discMenuCannotPlay');
     else this.prepareStream(run, session, url, attempt.key, true);
   }
 
@@ -211,9 +262,9 @@ export class Disc {
     });
   }
 
-  private failStream(): void {
+  private failStream(reason: string): void {
     void this.close();
-    this.fail('ui.discOpenFailed');
+    this.fail(reason);
   }
 
   select(button: string): void {
@@ -242,14 +293,70 @@ export class Disc {
     await this.send({ action: 'key', key });
   }
 
-  /** Ask the disc to open its menu and wait for a usable state, including changes delivered by polling. */
+  /** Restore a feature's originating scene. A disc's Top Menu key may be masked during playback
+   * or may take the VM to the root, so reopen at the root and replay confirmed menu navigation. */
+  get canReturnToMenu(): boolean { return !!this.run?.playbackId; }
+
+  menuReturnFailed(): void {
+    if (this.box.get().disc.status !== 'error') this.failStream('ui.discMenuReturnFailed');
+  }
+
   async returnToMenu(): Promise<boolean> {
     const run = this.run;
-    const state = this.box.get().disc.session?.state;
-    if (!run || state?.mode !== 'play' || state.preparing) return false;
+    const session = this.box.get().disc.session;
+    const state = session?.state;
+    if (!run?.playbackId || !session || !state || state.preparing) return false;
+    if (run.streamReturn) {
+      const steps = run.streamReturn.length <= 64 ? run.streamReturn : [];
+      const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
+      const reopened = this.run;
+      await opening;
+      // BD-J may publish a scene before its real menu stream has even started.
+      if (!reopened || !await this.waitForMenu(reopened, undefined, true)) return false;
+      const replayDeadline = Date.now() + streamedMenuReturnMs;
+      // The BD-J VM owns the rendered page and focus. Repeat only the accepted input
+      // that led to the chapter, stopping if the VM leaves its interactive stream.
+      for (const input of steps) {
+        if (this.run !== reopened || !reopened.stream?.ready ||
+          !await this.send(input, undefined, undefined, replayDeadline)) return false;
+      }
+      return this.run === reopened && this.box.get().disc.session?.state.mode === 'stream' && !!reopened.stream?.ready;
+    }
+    if (run.menuReturn) {
+      const { scene, button, steps } = run.menuReturn;
+      const opening = this.open(session.titleId, { ...run.options, start: 'topMenu' });
+      const reopened = this.run;
+      await opening;
+      if (!reopened || !await this.waitForMenu(reopened)) return false;
+      for (const [index, step] of steps.entries()) {
+        const next = this.box.get().disc.session?.state;
+        if (this.run !== reopened || next?.mode !== 'scene' || next.scene.id !== step.scene) break;
+        const destination = steps[index + 1]?.scene ?? scene;
+        if (!await this.send(step.intent) || !await this.waitForMenu(reopened, destination)) break;
+      }
+      const restored = this.box.get().disc.session?.state;
+      if (this.run !== reopened || !restored || restored.preparing) return false;
+      if (restored.mode === 'scene' && restored.scene.id === scene) {
+        const chosen = restored.scene.buttons.find(candidate => candidate.id === button && !candidate.disabled);
+        if (chosen?.autoActivate) {
+          // Highlighting an auto-action on return would start the chapter again.
+          this.box.update('disc', disc => ({ ...disc, focus: button }));
+        } else if (chosen) {
+          this.select(button);
+        }
+      }
+      return restored.mode === 'scene' && restored.scene.id === scene;
+    }
+
+    if (state.mode === 'scene' && state.scene.overlay) return true;
+    if (state.mode !== 'play') return false;
     const key = state.menus.top ? 'topMenu' : state.menus.popup ? 'popupMenu' : undefined;
     if (!key) return false;
     const accepted = await this.send({ action: 'key', key }, undefined, state);
+    return accepted && this.waitForMenu(run);
+  }
+
+  private waitForMenu(run: Run, scene?: string, streamOnly = false): Promise<boolean> {
     return new Promise(resolve => {
       const finish = (returned: boolean) => {
         unsubscribe();
@@ -260,11 +367,12 @@ export class Disc {
         const disc = this.box.get().disc;
         const next = disc.session?.state;
         if (this.run !== run || disc.status === 'error') finish(false);
-        else if (next && !next.preparing && (next.mode === 'scene' || next.mode === 'stream')) finish(true);
-        else if (!accepted) finish(false);
+        else if (disc.status === 'active' && next && !next.preparing &&
+          (next.mode === 'scene' && !streamOnly && (scene === undefined || next.scene.id === scene) ||
+           next.mode === 'stream' && scene === undefined)) finish(true);
       };
       const unsubscribe = this.box.subscribe(check);
-      const timer = setTimeout(() => finish(false), menuReturnMs);
+      const timer = setTimeout(() => finish(false), streamOnly ? streamedMenuReturnMs : menuReturnMs);
       check();
     });
   }
@@ -279,7 +387,7 @@ export class Disc {
     return this.send({ action: 'playback', event, positionSeconds });
   }
 
-  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state): Promise<boolean> {
+  private send(intent: Intent, focus?: Run['focus'], state = this.box.get().disc.session?.state, replayDeadline?: number): Promise<boolean> {
     const run = this.run;
     const { id, api } = run ?? {};
     if (!run || !state || !id || !api || (state.mode === 'stream' && !run.stream?.ready) || !applies(state, intent)) return Promise.resolve(false);
@@ -287,24 +395,46 @@ export class Disc {
     const buttonInput = intent.action === 'select' || intent.action === 'activate';
     const write = run.writes.then(async () => {
       try {
-        for (let attempt = 0; attempt < 2; attempt++) {
+        let staleRetries = 0;
+        while (replayDeadline === undefined || Date.now() < replayDeadline) {
           const current = this.box.get().disc.session;
           if (this.run !== run || !current || !applies(current.state, intent)) return false;
           if (current.state.mode === 'stream' && !run.stream?.ready) return false;
           // A popup and the feature beneath it are the same target for a playback event.
           if (intent.action === 'playback') {
             if (!playbackId || playbackId !== run.playbackId) return false;
-          } else if ((attempt === 0 || !buttonInput) && !samePage(state, current.state)) return false;
+          } else if ((staleRetries === 0 || !buttonInput) && !samePage(state, current.state)) return false;
           try {
+            run.menuInput = (intent.action === 'select' || intent.action === 'activate') &&
+              current.state.mode === 'scene' && !current.state.scene.overlay
+              ? { scene: current.state.scene.id, intent } : undefined;
+            const streamInput = current.state.mode === 'stream' &&
+              (intent.action === 'key' || (intent.action === 'pointer' && intent.kind === 'press')) ? intent : undefined;
+            if (streamInput) run.lastStreamInput = streamInput;
+            run.menuExitRequested = streamInput?.action === 'key' && ['back', 'stop'].includes(streamInput.key);
             const answer = await timed(signal => api.discSessionInput(id, {
               ...intent, revision: current.revision, idempotencyKey: this.session.key(),
             }, signal), 10_000, run.abort.signal);
-            if (this.run === run) this.accept(run, answer);
+            if (this.run === run) {
+              this.accept(run, answer);
+              if (streamInput && this.box.get().disc.session?.state.mode === 'stream' && run.streamInputs.length <= 64) {
+                run.streamInputs.push(streamInput);
+              }
+            }
             return true;
           } catch (error) {
             if (this.run !== run) return false;
+            run.menuInput = undefined;
+            run.lastStreamInput = undefined;
+            if (replayDeadline !== undefined && error instanceof VelaError && error.status === 425) {
+              // The VM explicitly refused the key before dispatch. It is safe to retry that key.
+              const delay = Math.max(250, serverWait(error));
+              if (Date.now() + delay >= replayDeadline) throw error;
+              await wait(delay, run.abort.signal);
+              continue;
+            }
             const latest = staleSession(error);
-            if (!latest || latest.id !== id) throw error;
+            if (!latest || latest.id !== id || staleRetries++ > 0) throw error;
             this.accept(run, latest);
             // A rejected operation was never applied. Re-check its target before retrying with a fresh key.
           }
@@ -367,6 +497,12 @@ function discErrorKey(error: unknown): string {
 function discProblemKey(problem?: ProtocolError, status?: number): string {
   if (status === 408 || status === 504 || (problem &&
     (/timeout|timed?[_ -]out|abort/i.test(problem.code) || /\baborted\b|\btimed out\b/i.test(problem.message)))) return 'ui.discOpenTimeout';
+  if (problem?.code === 'disc_session_capacity') return 'ui.discMenuBusy';
+  const detail = (problem as (ProtocolError & { detail?: { reason?: string } }) | undefined)?.detail;
+  if (problem?.code === 'feature_unavailable' && detail?.reason === 'menu_resources_missing') {
+    return 'ui.discMenuGraphicsMissing';
+  }
+  if (status === 503 || problem?.class === 'capacity') return 'ui.discMenuServerUnavailable';
   if (status === 401 || problem?.class === 'auth') return 'ui.discSignIn';
   if (status === 403 || problem?.class === 'policy') return 'ui.discForbidden';
   if (status === 404 || status === 410 || problem?.class === 'not-found') return 'ui.discUnavailable';

@@ -97,6 +97,7 @@ final class PlaybackClient {
     private var outputVolume: Float { muted || PlaybackSilence.on ? 0 : volume }
     private var muted: Bool
     private var audio: Int?
+    private var audioReloadPosition: Double?
     #if os(iOS) || os(tvOS)
     private var windowedSubtitles: WindowedSubtitles?
     private var subtitleSeek: UUID?
@@ -172,6 +173,23 @@ final class PlaybackClient {
             else { engine?.clearSubtitle(); emit("sid", nil) }
         default: break
         }
+    }
+
+    /// A paused audio pick can rebuild while the engine clock still reads the outgoing item.
+    /// Reopen with the watched position explicitly, including a seek that is still landing.
+    func selectAudio(_ index: Int64, resumingAt position: Double) {
+        guard let url, engineLoaded || audioReloadPosition != nil, !failed else {
+            set("aid", String(index))
+            return
+        }
+        loadTask?.cancel()
+        audio = Int(index)
+        start = position
+        audioReloadPosition = position
+        reloading = true
+        emit("aid", index)
+        reportPresentation()
+        load(url)
     }
     func set(_ name: String, flag: Bool) {
         if name == "pause" { paused = flag }
@@ -445,7 +463,12 @@ final class PlaybackClient {
                 self.rendering.configureLoad(options: &opts, preview: preview)
                 _ = try await engine.load(source: source, startPosition: self.start, options: opts,
                                           audioSourceStreamIndex: self.audio.map(Int32.init))
-                guard !self.dead, !self.failed else { return }
+                guard !Task.isCancelled, !self.dead, !self.failed else { return }
+                if let target = self.audioReloadPosition, abs(engine.clock.currentTime - target) > 2 {
+                    await engine.seek(to: target)
+                    guard !Task.isCancelled, !self.dead, !self.failed else { return }
+                }
+                self.audioReloadPosition = nil
                 self.reloading = false
                 self.engineLoaded = true
                 self.readHLSVariant()
@@ -777,7 +800,7 @@ final class PlaybackClient {
         if reloading || !engineLoaded || engine == nil {
             // Loading, or between loads: nothing plays yet, at the start or where the last load reached.
             starved = true
-            position = presentation.position ?? start
+            position = audioReloadPosition ?? presentation.position ?? start
         } else if let engine {
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,

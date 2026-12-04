@@ -125,26 +125,21 @@ describe('Manage libraries release gate', () => {
     await browser.setViewport({ width: 390, height: 844 });
     const offered = () => browser.evaluate(() => [...document.querySelectorAll('[data-testid^="home-library-"]')]
       .filter(item => item.getBoundingClientRect().width > 0).map(item => item.getAttribute('data-testid')!.slice('home-library-'.length)));
-    // Home's read is held past the point where it says it is still preparing.
-    const bootstrap = /\/vela\/v0\/bootstrap(\?|$)/;
-    let release = () => {};
-    const held = new Promise<void>(resolve => { release = resolve; });
+    const delayBootstrap = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ bootstrapDelayMs: value }),
+    }).then(reply => reply.ok), ms);
     try {
       await openManager(screen);
       await screen.getByRole('button', 'Move TV Shows up').tap();
       await screen.getByRole('button', 'Hide Our Living World').tap();
       await expect.poll(() => managerRows(browser)).toEqual(['shows', 'movies', 'documentaries (hidden)', ...later]);
-      await browser.route(bootstrap, async route => {
-        await held;
-        await route.continue().catch(() => { /* The page went on without it. */ });
-      });
+      expect(await delayBootstrap(20_000)).toBe(true);
       await app.open('/vela/');
       await expect(screen.getByTestId('home-still-loading')).toBeVisible({ timeout: 30_000 });
       // Live TV waits for the server's capability and channel check.
       await expect.poll(offered).toEqual(['shows', 'movies', ...later.slice(1)]);
     } finally {
-      release();
-      await browser.unroute(bootstrap);
+      expect(await delayBootstrap(0)).toBe(true);
       await clearPreference(browser);
     }
   });

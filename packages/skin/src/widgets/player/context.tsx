@@ -4,7 +4,7 @@
 // route to close or retry.
 import type { Sleep, SleepMode, StreamingSettings, TrickplayFrame } from '@vela/core';
 import { createContext, useContext } from 'react';
-import type { Command, Failure, PlaybackPlan, Snapshot } from '@vela/player-api';
+import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 
 type WithoutId<T> = T extends unknown ? Omit<T, 'id'> : never;
 /** A view command before the route numbers it. */
@@ -55,6 +55,8 @@ export interface PlayerChromeState {
   target?: ChromeTarget;
   plan: PlaybackPlan | null;
   snapshot: Snapshot | null;
+  /** The watch's sound intent remains available while the next player's snapshot is pending. */
+  sound?: PlaybackSound;
   startFailure: StartFailure | null;
   /** A refused start being asked again on the server's terms (never an endless wait). */
   retrying?: StartRetrying | null;
@@ -77,6 +79,8 @@ export interface PlayerChromeState {
   latestSnapshot?(): Snapshot | null;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
+  /** A title still waiting for a playback plan can start a new request with a different version. */
+  startVersion?: { selected?: string; choose(versionId: string): void };
   /** The quality menu opened: re-read the session's versions (the plan prop shows the result). */
   refreshVersions?(): void;
   close(): void;

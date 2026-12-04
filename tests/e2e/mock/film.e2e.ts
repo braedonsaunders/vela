@@ -38,23 +38,77 @@ const PRESSURE_DROP = 'episode-1-3';
 const A_DISTANT_LIGHT = 'episode-1-4';
 const EPISODES = [PRESSURE_DROP, A_DISTANT_LIGHT];
 
-async function restoreEpisodes(browser: Browser) {
+async function preserveWatchState(browser: Browser, titles: string[]) {
   const before = await browser.evaluate(async ids => Promise.all(ids.map(async id => {
     const response = await fetch('/__admin/download-watch/' + id);
     if (!response.ok) throw new Error('Reading mock watch state failed');
     return response.json();
-  })), EPISODES);
+  })), titles);
 
   return async () => {
     expect(await browser.evaluate(async ({ before, ids }) => Promise.all(ids.map(async (id, index) =>
       (await fetch('/__admin/download-watch/' + id, {
         method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(before[index]),
-      })).status)), { before, ids: EPISODES })).toEqual([200, 200]);
+      })).status)), { before, ids: titles })).toEqual(titles.map(() => 200));
   };
 }
 
 describe('Film deterministic release gate', () => {
   // Every case signs in afresh: an earlier case can rotate the server-side grant.
+  test('a slow first picture offers Retry and a different version', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    expect(await admin(browser, 'faults', { stallMs: 24_000, bootstrapDelayMs: 24_000 })).toBe(200);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await expect(screen.getByTestId('watch-stage')).toBeVisible({ timeout: 10_000 });
+      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 10_000 });
+      await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeVisible({ timeout: 25_000 });
+      await expect(screen.getByText('Waiting for the first picture from this stream.')).toBeVisible();
+      await expect(screen.getByRole('button', 'Try again')).toBeEnabled();
+      await app.screenshot('film-slow-first-picture');
+      await screen.getByRole('button', 'Play another version').tap();
+      await expect(screen.getByRole('radio', /4K HDR10 Blu-ray/)).toBeEnabled();
+      expect(await admin(browser, 'faults', { stallMs: 0, bootstrapDelayMs: 0 })).toBe(200);
+      await waitForVideoReady(browser, screen);
+      await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeHidden();
+    } finally {
+      expect(await admin(browser, 'faults', { stallMs: 0, bootstrapDelayMs: 0 })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
+  test('a slow playback request can start a different version before a session exists', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const firstVersion = `${title}-0000-4000-8000-000000000001`;
+    const secondVersion = `${title}-0000-4000-8000-000000000002`;
+    const requestFor = (versionId: string) => page.waitForRequest(request => request.method() === 'POST'
+      && new URL(request.url()).pathname.endsWith('/playback') && request.postDataJSON().versionId === versionId);
+    expect(await admin(browser, 'faults', { videoStartDelayOnceMs: 24_000 })).toBe(200);
+    try {
+      const first = requestFor(firstVersion);
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${firstVersion}`);
+      await first;
+      await expect(screen.getByText('Waiting for the server to start playback.')).toBeVisible({ timeout: 20_000 });
+      await expect(screen.getByRole('button', 'Try again')).toBeEnabled();
+      await app.screenshot('film-waiting-for-server');
+      await screen.getByRole('button', 'Play another version').tap();
+      const replacement = requestFor(secondVersion);
+      await screen.getByRole('radio', /1080p WEB-DL/).tap();
+      await replacement;
+      await waitForVideoReady(browser, screen);
+    } finally {
+      expect(await admin(browser, 'faults', { videoStartDelayOnceMs: 0 })).toBe(200);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
@@ -76,10 +130,29 @@ describe('Film deterministic release gate', () => {
     await screen.getByRole('button', 'Close player').tap();
   });
 
+  test('Quality explains the lower output when the selected 4K source is limited', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    expect(await admin(browser, 'faults', { limit4kDelivery: true })).toBe(200);
+    try {
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000001`);
+      await waitForVideoPlayback(browser, screen);
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-quality-button').tap();
+      await expect(screen.getByText(/Playing (?:720p|540p|360p): this device can’t play 4K from this version here\./)).toBeVisible();
+      await app.screenshot('film-limited-4k-quality');
+    } finally {
+      await app.open('/vela/');
+      await restore();
+      expect(await admin(browser, 'faults', { limit4kDelivery: false })).toBe(200);
+    }
+  });
+
   test('intro, credits, and final credits expose the right actions', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
-    const restore = await restoreEpisodes(browser);
+    const restore = await preserveWatchState(browser, EPISODES);
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
       await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
@@ -123,7 +196,7 @@ describe('Film deterministic release gate', () => {
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
-    const restore = await restoreEpisodes(browser);
+    const restore = await preserveWatchState(browser, EPISODES);
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=162');
       await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });

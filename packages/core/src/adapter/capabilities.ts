@@ -326,12 +326,13 @@ export interface AudioFallback {
 }
 
 export type TrackCommand = Extract<V.SessionCommand, { kind: 'tracks' }>;
+export interface TrackCursor { positionSeconds: number; paused: boolean }
 export type SwitchCommand = Extract<V.SessionCommand, { kind: 'switch' }>;
 export type FallbackCommand = Extract<V.SessionCommand, { kind: 'prepare-fallback' }>;
 
 /** Audio and subtitle changes inside a running session. */
 export interface TrackChanges {
-  changeTracks(sessionId: string, command: TrackCommand): Promise<V.PlaybackPlan>;
+  changeTracks(sessionId: string, command: TrackCommand, cursor?: TrackCursor): Promise<V.PlaybackPlan>;
 }
 
 /** Moving a running session to another of its plan's paths. */

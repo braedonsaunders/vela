@@ -148,6 +148,43 @@ test('return to menu sends topMenu and waits for an interactive scene after an a
   } finally { await f.disc.close(); }
 });
 
+test('Back reopens a masked chapter and restores its submenu and selected chapter', async () => {
+  const chapters = { ...scene, id: 'scenes' };
+  const writes: DiscInput[] = [];
+  let opened = 0;
+  const f = fixture({
+    openDiscSession: async request => {
+      opened++;
+      expect(request).toMatchObject({ start: 'topMenu', viewport: { width: 400, height: 225 }, pointer: true });
+      return { ...value(1), id: `disc-${opened}` };
+    },
+    discSessionInput: async (id, input) => {
+      writes.push(input);
+      const next = input.revision + 1;
+      const answer = input.action === 'activate' && input.button === 'b'
+        ? { ...playing({ top: false, popup: false }), revision: next }
+        : value(next, { ...chapters, focus: input.action === 'select' ? input.button : 'a' });
+      return { ...answer, id };
+    },
+  });
+  try {
+    await open(f.disc);
+    await f.disc.activate('a');
+    await f.disc.activate('b');
+    expect(f.state().session?.state.mode).toBe('play');
+    expect(await f.disc.returnToMenu()).toBe(true);
+    await eventually(() => writes.length === 4);
+    expect(writes).toMatchObject([
+      { action: 'activate', button: 'a' },
+      { action: 'activate', button: 'b' },
+      { action: 'activate', button: 'a' },
+      { action: 'select', button: 'b' },
+    ]);
+    expect(f.closed).toEqual(['disc-1']);
+    expect(f.state()).toMatchObject({ focus: 'b', session: { id: 'disc-2', state: { mode: 'scene', scene: { id: 'scenes' } } } });
+  } finally { await f.disc.close(); }
+});
+
 test('return to menu uses popupMenu when only a popup is available', async () => {
   const f = fixture({
     openDiscSession: async () => playing({ top: false, popup: true }),
@@ -383,7 +420,7 @@ test('a stream error remounts only after one fresh probe and the second error cl
     f.disc.streamFailed(first);
     expect(f.state().status).toBe('active');
     f.disc.streamFailed(second);
-    expect(f.state().status).toBe('error');
+    expect(f.state()).toMatchObject({ status: 'error', error: 'The player could not play the disc menu stream.' });
     expect(requests).toBe(2);
     await eventually(() => f.closed.length === 1);
   } finally {
@@ -393,7 +430,7 @@ test('a stream error remounts only after one fresh probe and the second error cl
   }
 });
 
-test('a newer BD-J state poll hands the chapter plan to playback while the input reply is pending', async () => {
+test.each(['feature', 'chapter'] as const)('Back restores a streamed BD-J menu after %s playback published before the input reply', async entry => {
   const media = Bun.serve({
     port: 0,
     hostname: '127.0.0.1',
@@ -414,27 +451,52 @@ test('a newer BD-J state poll hands the chapter plan to playback while the input
       plan: { ...chapterPlan, sessionId: 'rendered-menu', positionSeconds: 0, live: { mode: 'low-delay' } } } },
   };
   const inputReply = gate<DiscSession>();
-  let received: DiscInput | undefined;
+  const received: DiscInput[] = [];
+  let opens = 0;
+  let rejectedEarly = false;
   const f = fixture({
-    openDiscSession: async () => menu,
-    discSessionInput: async (_id, input) => { received = input; return inputReply.promise; },
+    openDiscSession: async () => ++opens === 1 ? menu : { ...value(1), format: 'bdj' },
+    discSessionInput: async (_id, input) => {
+      if (opens === 2 && !rejectedEarly) {
+        rejectedEarly = true;
+        throw new VelaError({ class: 'transient', code: 'disc_menu_not_ready', message: 'Navigation is opening', retry: { allowed: true } }, 425);
+      }
+      received.push(input);
+      return input.action === 'key' && input.key === 'ok' ? inputReply.promise : { ...menu, revision: input.revision + 1 };
+    },
   }, { ...feature, formats: ['bdj'] }, undefined, media.url.origin);
   try {
     await open(f.disc);
     await eventually(() => f.state().status === 'active');
+    if (entry === 'chapter') await f.disc.key('right');
     const input = f.disc.key('ok');
-    await eventually(() => received !== undefined);
-    expect(received).toMatchObject({ action: 'key', key: 'ok', revision: 1 });
-    f.poll[0]!.reply.resolve({ ...menu, revision: 3, state: {
+    await eventually(() => received.length === (entry === 'chapter' ? 2 : 1));
+    expect(received.at(-1)).toMatchObject({ action: 'key', key: 'ok' });
+    f.poll[0]!.reply.resolve({ ...menu, revision: 4, state: {
       mode: 'play', plan: chapterPlan, menus: { top: true, popup: false },
     } });
-    await eventually(() => f.state().session?.revision === 3);
-    inputReply.resolve({ ...menu, revision: 2 });
+    await eventually(() => f.state().session?.revision === 4);
+    inputReply.resolve({ ...menu, revision: 3 });
     await input;
     expect(f.state().streamAttempt).toBeUndefined();
     expect(f.state().session?.state).toMatchObject({
       mode: 'play', plan: { sessionId: 'feature', positionSeconds: 522, paths: [{ timelineOriginSeconds: 520 }] },
     });
+    const back = f.disc.returnToMenu();
+    await eventually(() => f.poll.length >= 3 && f.state().session?.state.mode === 'scene');
+    expect(received).toHaveLength(entry === 'chapter' ? 2 : 1);
+    const openingPoll = f.poll.at(-1)!;
+    openingPoll.reply.resolve({ ...menu, revision: 2 });
+    expect(await back).toBe(true);
+    expect(rejectedEarly).toBe(entry === 'chapter');
+    expect(f.state().session?.state.mode).toBe('stream');
+    expect(received).toMatchObject(entry === 'chapter' ? [
+      { action: 'key', key: 'right' }, { action: 'key', key: 'ok' }, { action: 'key', key: 'right' },
+    ] : [{ action: 'key', key: 'ok' }]);
+    await eventually(() => f.poll.at(-1) !== openingPoll);
+    f.poll.at(-1)!.reply.resolve({ ...menu, revision: 5, state: { mode: 'ended', reason: 'stopped', message: 'The disc runtime stopped.' } });
+    await eventually(() => f.state().status === 'error');
+    expect(f.state().error).toBe('The disc runtime stopped.');
   } finally {
     inputReply.resolve(menu);
     await f.disc.close();

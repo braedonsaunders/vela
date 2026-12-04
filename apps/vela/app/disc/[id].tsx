@@ -97,18 +97,18 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const close = useCallback(() => leave('back'), [leave]);
   const back = useCallback(() => {
     if (closed.current || menuReturnPending.current) return;
-    if (store.getState().disc.session?.state.mode !== 'play') {
+    if (!disc.canReturnToMenu) {
       close();
       return;
     }
     menuReturnPending.current = true;
     setReturningToMenu(true);
-    void disc.returnToMenu().then(returned => {
+    const finish = (returned: boolean) => {
+      if (!closed.current && !returned) disc.menuReturnFailed();
       menuReturnPending.current = false;
-      if (closed.current) return;
-      if (returned) setReturningToMenu(false);
-      else close();
-    });
+      if (!closed.current) setReturningToMenu(false);
+    };
+    void store.playback.flushObservation().then(() => !closed.current && disc.returnToMenu()).then(finish, () => finish(false));
   }, [close, disc, store]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { back(); return true; }) : undefined, [back, focused, closing]);
@@ -133,7 +133,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, [defaultDisc?.versionId, id, sessionFormat, signedIn, store, versionId]);
 
   useEffect(() => {
-    if (status === 'idle' && started.current && !closing && store.getState().disc.status === 'idle') close();
+    if (status === 'idle' && started.current && !closing && !menuReturnPending.current && store.getState().disc.status === 'idle') close();
   }, [status, closing, close, store]);
 
   useEffect(() => {
@@ -188,7 +188,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   ) : undefined;
   const opening = skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
     posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined} onPlay={() => leave('play')} onCancel={close} />;
+    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined}
+    failureReason={discError} onRetry={open} onPlay={() => leave('play')} onCancel={close} />;
   const exit = pointer && state && !(touch && state.mode === 'stream') && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
@@ -205,7 +206,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={returningToMenu ? opening : sceneView} focused={focused && !returningToMenu} />
         : returningToMenu ? opening : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
+          ? <Stream key={streamAttempt} onError={reason => disc.streamFailed(streamAttempt, reason)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
               remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
           : opening)}
       {!returningToMenu && (!play || scene?.overlay) && exit}
@@ -223,7 +224,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   viewport: { width: number; height: number };
   pointer: boolean;
   send(x: number, y: number, kind: 'move' | 'press'): Promise<void>;
-  onError(): void;
+  onError(reason: 'playback' | 'timeout'): void;
   remote?: { insets: DiscRemoteInsets; onKey(key: DiscKey): void; onBack(): void };
 }) {
   const frame = discFrame(viewport, stream);
@@ -231,6 +232,25 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   const idle = useIdleVisibility(!position?.overlapsPicture);
   const picturePressWasVisible = useRef(false);
   const picturePointer = pointer && stream.pointer;
+  const [presented, setPresented] = useState(false);
+  const failed = useRef(false);
+  const latestError = useRef(onError);
+  latestError.current = onError;
+  const fail = useCallback((reason: 'playback' | 'timeout') => {
+    if (failed.current) return;
+    failed.current = true;
+    latestError.current(reason);
+  }, []);
+  useEffect(() => {
+    if (presented) return;
+    // A playable playlist can still fail to produce a picture in the host.
+    const deadline = setTimeout(() => fail('timeout'), 20_000);
+    return () => clearTimeout(deadline);
+  }, [fail, presented]);
+  const onSnapshot = (snapshot: Snapshot) => {
+    if (snapshot.sessionId === stream.plan.sessionId &&
+      (snapshot.state === 'playing' || snapshot.state === 'paused')) setPresented(true);
+  };
   const latestMove = useRef<{ x: number; y: number } | undefined>(undefined);
   const moving = useRef(false);
   const mounted = useRef(true);
@@ -270,7 +290,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     <>
       {remote && <Pressable style={styles.layer} accessible={false} focusable={false} onPressIn={idle.wake} />}
       <View testID="disc-stream" style={[styles.frame, frame]}>
-        <DiscPicture plan={plan} systemMediaControls={false} onError={onError} onSessionRefresh={onError}
+        <DiscPicture plan={plan} systemMediaControls={false} onSnapshot={onSnapshot} onError={() => fail('playback')} onSessionRefresh={() => fail('playback')}
           ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
         {(picturePointer || remote) && <Pressable style={styles.layer} accessible={false} focusable={false}
           onPointerMove={picturePointer ? event => {
@@ -353,7 +373,7 @@ function DiscPicture(props: VelaPlayerProps) {
 
 const mute: Command = { id: 1, type: 'mute', muted: true };
 const styles = StyleSheet.create({
-  stage: { flex: 1 },
+  stage: { flex: 1, backgroundColor: '#000' },
   layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },

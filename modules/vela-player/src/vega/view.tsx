@@ -128,7 +128,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         bufferAheadSeconds: bufferedEnd === undefined ? null : bufferedEnd - at,
         throughputHistory: [], speed: 1, speeds: [1], pendingSubtitleTrackId: null, chapters: plan.chapters,
         subtitleError: subtitleError.current, subtitleStyle: defaultSubtitlePreferences, subtitleStyleAvailable: false, live,
-        seekTarget, waiting: state === 'buffering' || state === 'loading', volume: 0, muted: true,
+        seekTarget, waiting: state === 'buffering' || state === 'loading', volume: video.volume, muted: video.muted,
         preparation: state === 'loading' ? 'media-metadata' : null, position: at,
         duration: plan.live ? null : (plan.durationSeconds ?? (Number.isFinite(video.duration) ? titleTime(video.duration, origin) : null)),
         playable, throughputBps: bandwidth !== undefined && bandwidth > 0 ? bandwidth : null, droppedFrames: null, totalFrames: null,
@@ -385,6 +385,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       }
       if (disposed) return;
       ready = true;
+      if (!latest.current.ambient && latest.current.sound) {
+        video.volume = latest.current.sound.volume ?? 1;
+        video.muted = latest.current.sound.muted ?? false;
+      }
       if (queuedSeek) seek(queuedSeek.seconds, queuedSeek.id);
       if (pause.paused) {
         video.pause();
@@ -425,6 +429,12 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     commandId.current = command.id;
     engine.current.command(command);
   }, [surface, props.command]);
+
+  useEffect(() => {
+    if (!surface || props.ambient || !props.sound) return;
+    surface.volume = props.sound.volume ?? 1;
+    surface.muted = props.sound.muted ?? false;
+  }, [surface, props.ambient, props.sound]);
 
   return <View style={props.style}>{surface && (
     <>

@@ -3,7 +3,7 @@ import { VelaError, type PlaybackState } from '@vela/core';
 import type { PlaybackPlan } from '../../protocol/types';
 import { Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
-import { ownedStartFailure, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';
+import { ownedStartFailure, slowStartMessage, startFailure, startFailureOf, startRetrying } from '../src/widgets/player/start-failure';
 import { liveWatchOf } from '../src/widgets/player/target';
 
 const initialPlayback: PlaybackState = { phase: 'idle', target: null, plan: null, sessionId: '', error: '', errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, live: null, versions: null };
@@ -11,6 +11,17 @@ const providerDown = (retry: { allowed: boolean; afterSeconds?: number; maxAttem
   { class: 'source', code: 'network', message: 'The connection to the Live TV provider failed.', retry }, 503);
 const watching = { open: true, canPreview: true, quiet: false, order: ['shift', 'bbc'], remembered: '' };
 const settle = () => new Promise(r => setTimeout(r, 0));
+
+test('a slow first picture identifies the work on the selected delivery path', () => {
+  const plan = (kind: 'direct' | 'remux' | 'transcode') => ({
+    selectedPathId: 'selected',
+    paths: [{ id: 'unused', kind: 'direct' }, { id: 'selected', kind }],
+  }) as PlaybackPlan;
+  expect(slowStartMessage(null)).toBe('Waiting for the server to start playback.');
+  expect(slowStartMessage(plan('direct'))).toBe('Waiting for the first picture from this stream.');
+  expect(slowStartMessage(plan('remux'))).toBe('Waiting for the server to repackage the video.');
+  expect(slowStartMessage(plan('transcode'))).toBe('Waiting for the server to convert the video.');
+});
 
 test('a channel the server refuses as final gives up after one tune, with the server\'s reason', async () => {
   let tunes = 0;

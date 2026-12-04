@@ -228,6 +228,12 @@ internal class PlayerController(
     report.publish(state, null, force = true)
   }
 
+  fun setSound(sound: Map<String, Any?>) {
+    sound["muted"]?.let { perform(mapOf("type" to "mute", "muted" to it)) }
+    sound["volume"]?.let { perform(mapOf("type" to "volume", "value" to it)) }
+    report.publish(state, pendingSeek, force = true)
+  }
+
   /** Performs a command once; the result is the command event's payload. */
   fun setCommand(command: Map<String, Any?>?): Map<String, Any?>? {
     val id = command?.int("id") ?: return null

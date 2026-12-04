@@ -71,6 +71,7 @@ final class VelaPlayerView: ExpoView {
     func setPlan(_ object: [String: Any]?) { session.setPlan(object) }
     func setMediaAuthorization(_ result: [String: Any]?) { session.setMediaAuthorization(result) }
     func setServerError(_ failure: [String: Any]?) { session.setServerError(failure) }
+    func setSound(_ sound: [String: Any]?) { session.setSound(sound) }
     func setCommand(_ command: [String: Any]?) { session.setCommand(command) }
 }
 

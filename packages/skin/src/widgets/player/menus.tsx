@@ -8,7 +8,7 @@ import { useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
-import { adaptiveUnavailableNote, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
+import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, playingElsewhere, versionMenuChips, versionMenuGroups, versionRowStatus } from '../versions';
 
@@ -271,12 +271,14 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   ];
   const source = convertedFrom(groups.versions, selectedVersionId, view.playingLabel);
   const elsewhere = playingElsewhere(groups.versions, view.playingVersionId, view.playingLabel);
-  const autoReason = hasVersions && selectedVersionId && selectedVersionId === groups.versions[0]?.id ? plan?.autoSelectionReason?.message?.trim() ?? '' : '';
+  const autoReason = autoSelectionReasonText(plan?.autoSelectionReason);
   const adaptiveReason = adaptiveUnavailableNote(plan);
   const convertedTitle = source ? msg('player.quality.convertedFrom', { version: source }) : msg('player.quality.convertedFromCurrent');
   const hasConversions = view.qualityAuto || converted.length > 0 || !!serverStream;
   const showQuality = hasVersions && (hasConversions || originals.length > 0);
   return [
+    view.qualityExplanation ? <MenuHeading key="playing-quality-explanation" look={look} text={view.qualityExplanation} /> : null,
+    autoReason ? <MenuHeading key="source-selection-reason" look={look} text={autoReason} /> : null,
     hasVersions ? <MenuSection key="versions" look={look} title={msg('player.versions')}>
       {groups.versions.map(version => {
         const unavailable = version.availability === 'unavailable';
@@ -287,8 +289,6 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
           onChoose={() => { if (version.id !== selectedVersionId) switchVersion(version.id); }} />;
       })}
       {elsewhere ? <MenuHeading look={look} text={elsewhere} /> : null}
-      {/* Why Auto picked what plays (Ether 0.3.25: a recent connection estimate, the source's delivery, a resume). */}
-      {autoReason ? <MenuHeading look={look} text={autoReason} /> : null}
       {versionMessage ? <MenuHeading look={look} text={versionMessage} /> : null}
     </MenuSection> : null,
     showQuality ? <MenuRule key="quality-divider" look={look} /> : null,
