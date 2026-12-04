@@ -6,12 +6,18 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Published Vela web bundle version (x.y.z)
-        required: true
+        description: Published Vela web bundle version (x.y.z), used when no candidate is provided
         default: '0.2.90'
+      candidate_url:
+        description: HTTPS URL of a candidate .tar.gz or a same-repository Actions artifact containing it
+        type: string
+      candidate_sha256:
+        description: SHA-256 of the candidate .tar.gz
+        type: string
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   installer:
@@ -36,6 +42,7 @@ jobs:
           dotnet-version: 8.0.x
 
       - name: Download and verify the published web bundle
+        if: inputs.candidate_url == '' && inputs.candidate_sha256 == ''
         env:
           GH_TOKEN: ${{ github.token }}
         shell: pwsh
@@ -45,6 +52,7 @@ jobs:
           $asset = "vela-$env:VELA_VERSION.tar.gz"
           $release = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$tag" | ConvertFrom-Json
           if ($LASTEXITCODE -ne 0) { throw 'Could not read release metadata' }
+          if ($release.draft -or -not $release.published_at) { throw "Release $tag is not published" }
           $digest = ($release.assets | Where-Object name -eq $asset).digest
           if ($digest -notmatch '^sha256:[0-9a-f]{64}$') { throw "Missing digest for $asset" }
           gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern $asset --dir $env:RUNNER_TEMP
@@ -54,6 +62,57 @@ jobs:
           $ui = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'ui')
           tar -xzf $archive -C $ui.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Could not extract web bundle' }
+          "VELA_BUNDLE_LABEL=$env:VELA_VERSION" >> $env:GITHUB_ENV
+
+      - name: Download and verify the candidate web bundle
+        if: github.event_name == 'workflow_dispatch' && (inputs.candidate_url != '' || inputs.candidate_sha256 != '')
+        env:
+          CANDIDATE_URL: ${{ inputs.candidate_url }}
+          CANDIDATE_SHA256: ${{ inputs.candidate_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $url = $null
+          if (-not [Uri]::TryCreate($env:CANDIDATE_URL, [UriKind]::Absolute, [ref]$url) -or
+              $url.Scheme -ne 'https' -or $url.UserInfo -or $url.Fragment -or
+              $env:CANDIDATE_SHA256 -notmatch '^[0-9a-fA-F]{64}$') {
+            throw 'Provide a valid candidate HTTPS URL and a 64-character SHA-256'
+          }
+
+          $archive = Join-Path $env:RUNNER_TEMP 'candidate.tar.gz'
+          $apiPath = '^/repos/' + [regex]::Escape($env:GITHUB_REPOSITORY) + '/'
+          $headers = @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = 'application/octet-stream' }
+          if ($url.Host -eq 'api.github.com' -and $url.AbsolutePath -match ($apiPath + 'actions/artifacts/\d+/zip$')) {
+            $zipPath = Join-Path $env:RUNNER_TEMP 'candidate.zip'
+            Invoke-WebRequest -Uri $url -Headers $headers -OutFile $zipPath
+            $zip = [IO.Compression.ZipFile]::OpenRead($zipPath)
+            try {
+              $bundles = @($zip.Entries | Where-Object { $_.Name -like '*.tar.gz' })
+              if ($bundles.Count -ne 1) { throw 'Candidate artifact must contain one .tar.gz' }
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($bundles[0], $archive)
+            } finally {
+              $zip.Dispose()
+            }
+          } elseif ($url.Host -eq 'api.github.com' -and $url.AbsolutePath -match ($apiPath + 'releases/assets/\d+$')) {
+            Invoke-WebRequest -Uri $url -Headers $headers -OutFile $archive
+          } else {
+            curl.exe --proto '=https' --proto-redir '=https' --location --fail --silent --show-error `
+              --output $archive -- $url.AbsoluteUri
+            if ($LASTEXITCODE -ne 0) { throw 'Could not download candidate web bundle' }
+          }
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:CANDIDATE_SHA256) {
+            throw 'Candidate web bundle digest mismatch'
+          }
+          $ui = New-Item -ItemType Directory (Join-Path $env:RUNNER_TEMP 'ui')
+          tar -xzf $archive -C $ui.FullName
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract candidate web bundle' }
+
+          $bundleVersion = (Get-Content -Raw (Join-Path $ui.FullName 'app.version.json') | ConvertFrom-Json).version
+          if ($bundleVersion -notmatch '^(\d+\.\d+\.\d+)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$') {
+            throw 'Candidate has an invalid app version'
+          }
+          "VELA_VERSION=$($Matches[1])" >> $env:GITHUB_ENV
+          "VELA_BUNDLE_LABEL=candidate-$bundleVersion" >> $env:GITHUB_ENV
 
       - name: Build installer
         id: build
@@ -69,7 +128,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always() && steps.build.outcome == 'success'
         with:
-          name: Vela-Setup-${{ env.VELA_VERSION }}-${{ matrix.architecture }}
+          name: Vela-Setup-${{ env.VELA_BUNDLE_LABEL }}-${{ matrix.architecture }}
           path: ${{ runner.temp }}/installer/*
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
