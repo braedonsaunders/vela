@@ -1,7 +1,22 @@
+import type { Template } from './resolve';
+import { accessor } from './vocabulary';
+
 // At the hero's scale ceiling, the minimum is still its authored display size.
 export const TITLE_SCALE_FLOOR = 2 / 3;
 export const HERO_TEXT_SCALE_LIMIT = 1.5;
 export const LARGE_CARD_TEXT_SCALE = 1.5;
+
+/** Limit supporting copy in compact heroes while preserving its system text scale. */
+export function compactHeroText(binding: Template): { lines?: number; badge?: true } | undefined {
+  if (typeof binding === 'string') return;
+  const has = (key: string) => {
+    const read = accessor(key);
+    return read !== undefined && binding.parts.includes(read);
+  };
+  if (has('hero.summary')) return { lines: 1 };
+  if (has('hero.facts') || has('hero.factsLine')) return { lines: 2 };
+  if (has('heroAct.reasonLabel')) return { badge: true };
+}
 
 export function titleTextKind(value: string, role?: string, level?: number, pageTitle?: string, gridAlias?: string): 'hero' | 'card' | undefined {
   if (value === '{hero.name}' || value === '{detail.name}' || (role === 'heading'

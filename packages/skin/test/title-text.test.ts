@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { versionsAction } from '../src/resolve/vela-base/title';
-import { fitTitle, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
+import { compactHeroText, fitTitle, titleGridColumns, titleTextKind, TITLE_SCALE_FLOOR } from '../src/title-text';
+import { accessor } from '../src/vocabulary';
 
 const fit = (value: string, width: number, lines = 2, height?: number) => {
   const words = value.split(' ');
@@ -33,6 +34,14 @@ test('large card text gets more room and keeps identifying words', () => {
     const label = fit(`4 in 1 Fun Pak ${volume}`, 79, 3);
     expect(label.text).toEndWith(volume);
   }
+});
+
+test('compact hero supporting copy yields before the heading and primary action', () => {
+  const binding = (key: string) => ({ parts: [accessor(key)!] });
+  expect(compactHeroText(binding('hero.factsLine'))).toEqual({ lines: 2 });
+  expect(compactHeroText(binding('hero.summary'))).toEqual({ lines: 1 });
+  expect(compactHeroText(binding('heroAct.reasonLabel'))).toEqual({ badge: true });
+  expect(compactHeroText(binding('hero.name'))).toBeUndefined();
 });
 
 test('plugin pages use the shared rule for the page heading and item titles', () => {

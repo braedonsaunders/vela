@@ -9,7 +9,7 @@ import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
 import { createHeaderPaint, hasHomeHero, shellHeader } from './shell-header';
 import { memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
-import { Animated as RNAnimated, Platform, StyleSheet, View } from 'react-native';
+import { Animated as RNAnimated, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { useFocusStyles } from './focus';
@@ -31,6 +31,7 @@ import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './re
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, plainBoxes, screenPress, scrollListeners, type RouteLayoutValue, uiOf } from './render-shared';
+import { CompactHeroCopy } from './render-shared';
 
 export { ScreenActive } from './screen-active';
 export { page } from './render-box';
@@ -98,6 +99,8 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
 }) {
   useFocusStyles();
   useSearchPaint(host.env.search, 'settled');
+  const { fontScale } = useWindowDimensions();
+  const compactHero = host.env.route === 'home' && host.env.small && fontScale > 2;
   const opening = useRouteFocus(opensWithFocus(host.env.route, Platform.isTV, Platform.OS));
   const focus = openingFocus ? opening : null;
   const episodeNav = useMemo(episodeNavigation, []);
@@ -163,7 +166,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
     <>
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
-          <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}>
+          <RouteLayout.Provider value={layout}><RouteLead.Provider value={lead}><CompactHeroCopy.Provider value={compactHero}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load !== 'ready' ? (
@@ -171,7 +174,7 @@ function SkinRouteView({ host, node, after, lead = null, hideLibraryViews = fals
                 ) : <SkinNode node={node} ctx={rootCtx} route after={after} />}
               </HiddenLibraryNav.Provider>
             </InstantContent.Provider>
-          </RouteLead.Provider></RouteLayout.Provider>
+          </CompactHeroCopy.Provider></RouteLead.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
       </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {cover || leaving ? (

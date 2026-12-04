@@ -2,6 +2,7 @@
 import { paintBackground } from './background-paint';
 import { controlHeight } from './control-height';
 import { FittedTitle } from './fitted-title';
+import { compactHeroText } from './title-text';
 import { heroResumeDetail } from './restart-action';
 import { ScreenActive } from './screen-active';
 import { EpisodeNavigation } from './episode-navigation';
@@ -26,6 +27,7 @@ import { ViewerAvatar } from './widgets/common/viewer-avatar';
 import { SearchField } from './widgets/search/search-field';
 import { animation } from './motion';
 import { needsAnimatedFrame } from './animated-frame';
+import { CompactHeroCopy } from './render-shared';
 import { fill, holds, type RNode } from './resolve';
 import { textStyle, type Css } from './translate';
 import { type Ctx } from './vocabulary';
@@ -67,17 +69,22 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const versionsLabel = labelContent === 'versions';
   const multilineLabel = resumeDetail || versionsLabel;
   const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !node.titleText && !resumeDetail;
+  const compactHero = useContext(CompactHeroCopy) && !!ctx.hero;
+  const compactText = compactHero ? compactHeroText(node.text) : undefined;
+  const heroControl = compactHero && (actionLabel || resumeDetail || compactText?.badge);
   const drawn = selectViewport(host, 'text-style', textTranslation({
     ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
     ...(actionLabel ? { 'line-clamp': '1', 'text-overflow': 'ellipsis' } : {}),
     ...(multilineLabel ? { 'white-space': 'normal', 'line-clamp': '0', 'text-overflow': 'clip', 'line-height': 'normal' } : {}),
+    ...(compactText?.lines ? { 'line-clamp': String(compactText.lines) } : {}),
   }, text.fontSize));
   const Frame = frameFor(node);
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
   if (fx.hidden) return null;
   const value = fill(node.text, ctx, env);
   const presentation = labelContent && !node.role ? { accessibilityElementsHidden: true, importantForAccessibility: 'no-hide-descendants' as const, ...(web ? { 'aria-hidden': true } : {}) } : {};
-  const lines = { maxFontSizeMultiplier: text.maxFontSizeMultiplier, numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
+  const lines = { maxFontSizeMultiplier: heroControl ? Math.min(text.maxFontSizeMultiplier ?? 2, 2) : text.maxFontSizeMultiplier,
+    numberOfLines: drawn.numberOfLines, ellipsizeMode: drawn.ellipsize ? ('tail' as const) : undefined };
   if (node.summary && (env.route === 'title' || env.route === 'person')) {
     return <ExpandableSummary key={env.entry} value={value} lines={drawn.numberOfLines ?? 3}
       style={style as ViewStyle} textStyle={drawn.style} />;
