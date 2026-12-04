@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { nextProfilePin, profileGridColumns, profileInitials, tvProfileGrid, tvProfileNeighbor } from '../src/widgets/auth/connect/plex-profile';
+import { nextProfilePin, profileGridColumns, profileInitials, profileNameLines, tvProfileGrid, tvProfileNeighbor } from '../src/widgets/auth/connect/plex-profile';
 
 test('Plex Home profile grids grow from two to four columns with the viewport', () => {
   expect(profileGridColumns(390)).toBe(2);
@@ -36,6 +36,12 @@ test('TV preview arrows stay in a row and reach a short last row', () => {
   expect(tvProfileNeighbor(4, 4, 14, 'ArrowLeft')).toBeUndefined();
   expect(tvProfileNeighbor(4, 4, 14, 'ArrowRight')).toBe(5);
   expect(tvProfileNeighbor(11, 4, 14, 'ArrowDown')).toBe(13);
-  expect(tvProfileNeighbor(13, 4, 14, 'ArrowUp')).toBe(9);
+  expect(tvProfileNeighbor(13, 4, 14, 'ArrowUp')).toBe(10);
   expect(tvProfileNeighbor(13, 4, 14, 'ArrowDown')).toBeUndefined();
+});
+
+test('profile labels fit or ellipsize long handles on one line and split names at word boundaries', () => {
+  expect(profileNameLines('averylongunbrokenhandle', 110, 25)).toEqual(['averylongunbrokenhandle']);
+  expect(profileNameLines('Avery Long Profile Name', 125, 25)).toEqual(['Avery Long', 'Profile Name']);
+  expect(profileNameLines('Avery Lee', 230, 25)).toEqual(['Avery Lee']);
 });

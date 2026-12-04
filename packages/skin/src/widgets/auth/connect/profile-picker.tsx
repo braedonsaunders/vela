@@ -6,6 +6,8 @@ import { Alert, APressable, Field, Glyph, Heading, Label, NO_RING, overlaid, Pil
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
 import { useAuthLayout } from '../layout-context';
+import { ProfileName } from '../profile-name';
+import { tvControlScale } from '../../../tv-scale';
 import { nextProfilePin, profileGridColumns, profileInitials, tvProfileGrid, tvProfileNeighbor } from './plex-profile';
 
 interface ProfilePickerProps {
@@ -22,7 +24,8 @@ interface ProfilePickerProps {
 }
 
 export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = false, labelled = true, textPin = false, error, backRef, onBack, onChoose }: ProfilePickerProps) {
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const scale = tvControlScale(height);
   const [stageWidth, setStageWidth] = useState(0);
   const [protectedId, setProtectedId] = useState('');
   const [returnId, setReturnId] = useState('');
@@ -61,14 +64,14 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
     onDigit={digit => setPin(value => nextProfilePin(value, digit))}
     onDelete={() => setPin(value => nextProfilePin(value, 'delete'))} onSubmit={submit} onBack={leavePin} /> : null;
   if (tv) return <View onLayout={event => setStageWidth(event.nativeEvent.layout.width)} style={{ flex: 1, minHeight: 0, paddingHorizontal: 32, paddingTop: 20, paddingBottom: 16, gap: 12 }}>
-    <Pill label="Back" align="flex-start" height={44} onPress={chosen ? leavePin : onBack ?? (() => {})} testID="auth-back" />
+    <Pill label="Back" align="flex-start" height={Math.round(52 * scale)} labelSize={Math.round(18 * scale)} onPress={chosen ? leavePin : onBack ?? (() => {})} testID="auth-back" />
     {chosen ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 8 }}>
       <View style={{ width: '100%', maxWidth: 420, alignSelf: 'center', gap: 12 }}>
         {keypad}
         {error ? <Alert>{error}</Alert> : null}
       </View>
     </ScrollView> : <>
-      <TVProfileGrid profiles={profiles} width={stageWidth || width} currentProfileId={currentProfileId} initialId={returnId || currentProfileId} onChoose={choose} />
+      <TVProfileGrid profiles={profiles} width={stageWidth || width} height={height} busy={busy} currentProfileId={currentProfileId} initialId={returnId || currentProfileId} onChoose={choose} />
       {error ? <Alert>{error}</Alert> : null}
     </>}
   </View>;
@@ -83,10 +86,10 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
   </View>;
 }
 
-function TVProfileGrid({ profiles, width, currentProfileId, initialId, onChoose }: {
-  profiles: Profile[]; width: number; currentProfileId: string; initialId: string; onChoose(profile: Profile): void;
+function TVProfileGrid({ profiles, width, height, busy, currentProfileId, initialId, onChoose }: {
+  profiles: Profile[]; width: number; height: number; busy: boolean; currentProfileId: string; initialId: string; onChoose(profile: Profile): void;
 }) {
-  const { columns, cardWidth, avatarSize, gap } = tvProfileGrid(width);
+  const { columns, cardWidth, avatarSize, gap } = tvProfileGrid(width, height);
   const refs = useRef(new Map<number, ComponentRef<typeof APressable>>());
   const initial = Math.max(0, profiles.findIndex(profile => profile.id === initialId));
   useEffect(() => {
@@ -104,10 +107,10 @@ function TVProfileGrid({ profiles, width, currentProfileId, initialId, onChoose 
     <View style={{ alignItems: 'center' }}><Heading title="Who’s watching?" /></View>
     <View nativeID={Platform.isTV ? GRID_DRAWN : undefined}
       style={{ alignSelf: 'center', width: Math.min(columns, profiles.length) * (cardWidth + gap) - (profiles.length ? gap : 0), gap }}>
-      {profiles.map((profile, index) => index % columns === 0 ? <View key={profile.id} style={{ flexDirection: 'row', gap }}>
+      {profiles.map((profile, index) => index % columns === 0 ? <View key={profile.id} style={{ flexDirection: 'row', justifyContent: 'center', gap }}>
         {profiles.slice(index, index + columns).map((item, column) => {
           const position = index + column;
-          return <ProfileCard key={item.id} profile={item} tv width={cardWidth} size={avatarSize} disabled={false}
+          return <ProfileCard key={item.id} profile={item} tv width={cardWidth} size={avatarSize} disabled={busy}
             preferred={position === initial} current={item.id === currentProfileId} onPress={() => onChoose(item)}
             buttonRef={button => { if (button) refs.current.set(position, button); else refs.current.delete(position); }}
             onKeyDown={Platform.OS === 'web' ? event => move(event, position) : undefined} />;
@@ -127,6 +130,8 @@ function ProfileCard({ profile, size, width, disabled, current, preferred, tv, b
 }) {
   const look = useLook();
   const { state, handlers } = useInteraction();
+  const { height } = useWindowDimensions();
+  const scale = tv ? tvControlScale(height) : 1;
   const claim = useFocusClaim(preferred);
   const [failed, setFailed] = useState(false);
   const rows = overlaid({ padding: '7px 4px', 'border-radius': '16px', 'align-items': 'center', gap: '7px' }, state, {
@@ -157,9 +162,9 @@ function ProfileCard({ profile, size, width, disabled, current, preferred, tv, b
       </View> : null}
     </View>
     <View style={{ alignItems: 'center', gap: 4, width: '100%' }}>
-      <Words rows={{ 'font-size': tv ? '19px' : '14px', 'font-weight': '650' }} lines={2} style={{ textAlign: 'center' }}>{profile.name}</Words>
+      <ProfileName name={profile.name} size={Math.round((tv ? 20 : 14) * scale)} />
       {markers.length > 0 ? <View style={!tv && look.box({ padding: '2px 7px', 'border-radius': '999px', 'background-color': '$ui.control' })}>
-        <Words rows={{ 'font-size': tv ? '13px' : '10px', 'font-weight': '650', color: '$ui.inkSecondary' }}
+        <Words rows={{ 'font-size': `${Math.round((tv ? 14 : 10) * scale)}px`, 'font-weight': '650', color: '$ui.inkSecondary' }}
           style={{ textAlign: 'center' }}>{tv ? markers.join(' · ') : markers.join(' · ').toUpperCase()}</Words>
       </View> : null}
     </View>

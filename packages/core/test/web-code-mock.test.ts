@@ -65,6 +65,29 @@ test('a live handoff replaces an already-running session and drops the previous 
   expect(store.getState().home.value).toBeUndefined();
 });
 
+test('a failed handoff signs out without removing a saved viewer from the picker', async () => {
+  const store = app(new MemoryStore(), await code());
+  await store.auth.start();
+  const saved = store.auth.savedViewers().find(server => server.id === 'ether')!.active!;
+  expect(await store.auth.signInWithWebCode(await code(true))).toBe(false);
+  expect(store.getState().auth.phase).toBe('signed-out');
+  expect(await store.auth.activateSavedViewer('ether', saved)).toBe('selected');
+  expect(store.getState().auth.viewerId).toBe('viewer-demo');
+});
+
+test('a successful handoff keeps the outgoing account signed in', async () => {
+  const store = app(new MemoryStore(), await code());
+  await store.auth.start();
+  await store.auth.beginAddViewer('ether');
+  await store.auth.signIn('second-viewer', 'vela');
+  const outgoing = store.auth.savedViewers().find(server => server.id === 'ether')!.active!;
+  expect(store.getState().auth.viewer).toBe('Second Viewer');
+  expect(await store.auth.signInWithWebCode(await code())).toBe(true);
+  expect(store.getState().auth.viewerId).toBe('viewer-demo');
+  expect(await store.auth.activateSavedViewer('ether', outgoing)).toBe('selected');
+  expect(store.getState().auth.viewer).toBe('Second Viewer');
+});
+
 
 test('a newer live link wins over a pending older handoff', async () => {
   const secret = new MemoryStore(), store = app(secret, await code());

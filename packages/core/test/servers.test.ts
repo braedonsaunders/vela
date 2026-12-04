@@ -251,6 +251,34 @@ describe('ServerCredentials', () => {
   });
 });
 
+test('adding a Jellyfin account completes the add-viewer flow and retains the first account', async () => {
+  const secrets = new MemoryStore();
+  const registry = new ServerRegistry(secrets);
+  const server = registry.add('jellyfin', 'Jellyfin', 'https://jellyfin.example');
+  registry.select(server.id);
+  const vela = createVela({ secrets, device, appVersion: 'test', rendererVersion: 1, artWidth: 390, media: {
+    containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hdr: [],
+    maxWidth: 1920, maxHeight: 1080, hls: false, mse: false,
+  } });
+  let user = { Id: 'first', Name: 'First' };
+  routeFetch({
+    'GET /System/Info/Public': { Id: 'jellyfin-mock', ServerName: 'Jellyfin', Version: 'mock' },
+    'GET /Users/Me': () => user,
+    'POST /Users/AuthenticateByName': () => ({ User: user, AccessToken: `token-${user.Id}` }),
+  });
+  try {
+    expect(await vela.servers.jellyfinSignIn(server.id, 'first', 'mock')).toEqual({ id: server.id, error: '' });
+    await vela.auth.beginAddViewer(server.id);
+    expect(vela.getState().auth.addingViewer).toBe(true);
+    user = { Id: 'second', Name: 'Second' };
+    expect(await vela.servers.jellyfinSignIn(server.id, 'second', 'mock')).toEqual({ id: server.id, error: '' });
+    expect(vela.getState().auth).toMatchObject({ addingViewer: false, viewer: 'Second' });
+    expect(vela.auth.savedViewers()[0]!.accounts.map(account => account.name)).toEqual(['First', 'Second']);
+  } finally {
+    restoreFetch();
+  }
+});
+
 test('removing the final standalone server clears the selected session and publishes an empty list', async () => {
   const store = new MemoryStore();
   const registry = new ServerRegistry(store);

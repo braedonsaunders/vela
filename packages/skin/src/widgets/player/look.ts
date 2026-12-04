@@ -10,6 +10,7 @@ import { fontFace } from '../../fonts';
 import { useHost } from '../../host';
 import { watchFrames, watchWidth } from './fold-layout';
 import { phoneControlLayout } from './phone-layout';
+import { tvControlScale } from '../../tv-scale';
 
 type Colours = {
   -readonly [K in keyof typeof uiDefaults as (typeof uiDefaults)[K] extends string ? K : never]: string;
@@ -41,8 +42,6 @@ const COLOUR_KEYS = Object.keys(uiDefaults).filter(
 ) as (keyof Colours)[];
 
 /** Design sizes on a 1080-line TV, against the 1440 px desktop they are written for. */
-const TV_SCALE = 1.4;
-const TV_HEIGHT = 1080;
 
 export function playerUsesHandheldGeometry(): boolean {
   return Platform.OS === 'ios' || Platform.OS === 'android'
@@ -68,7 +67,7 @@ export function usePlayerLook(): PlayerLook {
     Object.assign(colours, playerPalette(colours));
     // A television is a fixed canvas seen from across the room: the chrome takes the same share
     // of it at any resolution (tvOS lays out 1080 points; Android TV 540 dp at 1080p).
-    const scale = tv ? TV_SCALE * Math.min(1, viewport.height / TV_HEIGHT) : 1;
+    const scale = tv ? tvControlScale(viewport.height) : 1;
     const size = (px: number) => Math.round(px * scale);
     const text = (px: number, weight = 400, color = colours.ink): TextStyle => ({
       ...fontFace(ui.font, String(weight), false),

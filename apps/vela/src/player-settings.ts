@@ -1,33 +1,54 @@
-// The player's settings belong to this device (core store/player-settings.ts): read once, written
-// back whenever the viewer changes them, and told the network in use as the device moves between
-// Wi-Fi and mobile data, so the next start declares the streaming cap for that network.
-import { useEffect, useRef } from 'react';
-import type { Vela } from '@vela/core';
-import { useVelaState } from '@vela/core/react';
+// Viewer playback choices stay with the viewer across switches. Network metering is a host fact.
+import { useEffect } from 'react';
+import type { Vela, VelaState } from '@vela/core';
 import { onNetwork } from '@vela/player';
 import { preferences } from './data/preferences';
 
 const PLAYER_SETTINGS = 'player-settings';
+const MIGRATED = 'player-settings-migrated';
+
+const serialize = ({ streaming, picture, autoplayNext, trailerPreviews, stillWatchingAfter }: VelaState['playerSettings']) =>
+  JSON.stringify({ streaming, picture, autoplayNext, trailerPreviews, stillWatchingAfter });
 
 export function usePlayerSettings(store: Vela): void {
   useEffect(() => {
-    let stored: unknown = null;
-    try { stored = JSON.parse(preferences.get(PLAYER_SETTINGS) ?? 'null'); } catch { /* Unreadable: the defaults. */ }
-    store.playerSettings.load(stored);
-    return onNetwork(metered => store.playerSettings.setMetered(metered));
+    let scope = '';
+    let saved = '';
+    let restoring = false;
+    const update = () => {
+      if (restoring) return;
+      const { auth, playerSettings } = store.getState();
+      if (!auth.serverId || !auth.viewerId || auth.phase !== 'signed-in') {
+        scope = '';
+        return;
+      }
+      const key = `${PLAYER_SETTINGS}.${JSON.stringify([auth.serverId, auth.viewerId])}`;
+      if (scope !== key) {
+        scope = key;
+        restoring = true;
+        let stored: unknown = null;
+        try {
+          let raw = preferences.get(key);
+          if (preferences.get(MIGRATED) !== '1') {
+            raw ??= preferences.get(PLAYER_SETTINGS);
+            if (raw) preferences.set(key, raw);
+            preferences.set(MIGRATED, '1');
+          }
+          stored = raw ? JSON.parse(raw) : null;
+        } catch { /* Unreadable choices keep their defaults. */ }
+        store.playerSettings.load(stored);
+        saved = serialize(store.getState().playerSettings);
+        restoring = false;
+        return;
+      }
+      const next = serialize(playerSettings);
+      if (next === saved) return;
+      saved = next;
+      try { preferences.set(key, next); } catch { /* Keep this choice in memory for the current run. */ }
+    };
+    update();
+    const unsubscribe = store.subscribe(update);
+    const stopNetwork = onNetwork(metered => store.playerSettings.setMetered(metered));
+    return () => { unsubscribe(); stopNetwork(); };
   }, [store]);
-  const streaming = useVelaState(state => state.playerSettings.streaming);
-  const picture = useVelaState(state => state.playerSettings.picture);
-  const autoplayNext = useVelaState(state => state.playerSettings.autoplayNext);
-  const trailerPreviews = useVelaState(state => state.playerSettings.trailerPreviews);
-  const stillWatchingAfter = useVelaState(state => state.playerSettings.stillWatchingAfter);
-  const saved = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    const value = JSON.stringify({ streaming, picture, autoplayNext, trailerPreviews, stillWatchingAfter });
-    // The first value is the one just read (or the defaults): nothing to write yet.
-    if (saved.current === undefined) { saved.current = value; return; }
-    if (saved.current === value) return;
-    saved.current = value;
-    try { preferences.set(PLAYER_SETTINGS, value); } catch { /* Kept for this run only. */ }
-  }, [streaming, picture, autoplayNext, trailerPreviews, stillWatchingAfter]);
 }

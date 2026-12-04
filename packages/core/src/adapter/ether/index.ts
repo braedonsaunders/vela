@@ -250,17 +250,32 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.GrantPoll>('POST', '/auth/quick-connect/poll', request, PUBLIC);
   }
 
+  private plexEnrollment?: { selectionToken: string; tokens: V.Tokens };
+
   async startPlexProfileSwitch(request: V.PlexHomeChallengeRequest): Promise<V.PlexHomeSelection> {
-    const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profiles/challenge', request, { retryAuth: false });
-    return plexHomeSelection(this.origin, answer, 1);
+    const boundTokens = await this.credentials.get();
+    if (!boundTokens) throw new Error('Sign in required');
+    const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profiles/challenge', request, { retryAuth: false, boundTokens });
+    const selection = plexHomeSelection(this.origin, answer, 1);
+    this.plexEnrollment = { selectionToken: selection.selectionToken, tokens: boundTokens };
+    return selection;
+  }
+
+  async enrollPlexProfile(request: V.PlexHomeSignInRequest): Promise<V.Tokens> {
+    const challenge = this.plexEnrollment;
+    if (!challenge || challenge.selectionToken !== request.selectionToken) throw new Error('Start a new profile selection.');
+    const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profile/enroll',
+      request, { retryAuth: false, boundTokens: challenge.tokens });
+    if (this.plexEnrollment === challenge) this.plexEnrollment = undefined;
+    return plexTokens(answer);
   }
 
   /** Completion revokes the bearer used to create the challenge; save its replacement atomically. */
-  completePlexProfileSwitch(request: V.PlexHomeSignInRequest): Promise<V.Tokens> {
+  completePlexProfileSwitch(request: V.PlexHomeSignInRequest, save = (tokens: V.Tokens) => this.credentials.set(tokens)): Promise<V.Tokens> {
     return this.http.replaceSession(async () => {
       const answer = await this.http.request<V.PlexAccountSignIn>('POST', '/auth/plex/profile', request, { auth: false });
       const tokens = plexTokens(answer);
-      await this.credentials.set(tokens);
+      await save(tokens);
       return tokens;
     });
   }
@@ -285,9 +300,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async viewerLiveFeatures(): Promise<V.ServerCapabilities['features']> {
+    return (await this.viewerCapabilities()).features;
+  }
+
+  async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
     this.guideWindowLimits = answer.liveGuideWindow;
-    return answer.features;
+    return answer;
   }
 
   async declareClient(request: V.NegotiateRequest): Promise<void> {

@@ -38,10 +38,12 @@ const NOT_OFFERED: V.Feature = { available: false, reason: 'Not offered by this 
  * disagree. A feature that describes core answers (extras, theme music) is the server's statement.
  */
 export function advertise(adapter: ServerAdapter, description: ServerDescription): V.ServerCapabilities {
+  const { plexHomeProfileEnroll, ...server } = description;
   const stated = (name: FeatureName): V.Feature => description.features[name] ?? NOT_OFFERED;
   const operation = (name: FeatureName, implemented: boolean): V.Feature => implemented ? stated(name) : NOT_OFFERED;
   return {
-    ...description,
+    ...server,
+    ...(plexHomeProfileEnroll === true ? { plexHomeProfileEnroll } : {}),
     features: {
       passwordSignIn: operation('passwordSignIn', hasPasswordSignIn(adapter)),
       deviceGrant: operation('deviceGrant', hasDeviceGrantSignIn(adapter)),

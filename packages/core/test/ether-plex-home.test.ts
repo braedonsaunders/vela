@@ -72,6 +72,28 @@ test('Plex Home avatars resolve on the server and never invalidate the profile l
   expect(profileAvatar('https://ether.example', undefined)).toBeUndefined();
 });
 
+test('enrollment authenticates with the challenge bearer and leaves the outgoing session alone', async () => {
+  const original = tokens('outgoing', 'owner');
+  const enrolled = tokens('enrolled', 'kids');
+  const credentials = new FakeCredentials(original);
+  const seen = routeFetch({
+    'POST /vela/v0/auth/plex/profiles/challenge': {
+      selectionToken: 'limited', expiresAt: '2099-01-01T00:00:00Z',
+      profiles: [{ id: 'kids', name: 'Kids', protected: true }],
+    },
+    'POST /vela/v0/auth/plex/profile/enroll': enrolled,
+  });
+  const adapter = new EtherAdapter(origin, credentials, '');
+  const challenge = await adapter.startPlexProfileSwitch({ device, idempotencyKey: 'challenge' });
+  const rotated = tokens('rotated', 'owner');
+  await credentials.set(rotated);
+  expect(await adapter.enrollPlexProfile({ selectionToken: challenge.selectionToken, profileId: 'kids',
+    pin: '0123', device, idempotencyKey: 'enroll' })).toEqual(enrolled);
+  expect(seen.map(call => call.headers.get('authorization'))).toEqual(['Bearer outgoing', 'Bearer outgoing']);
+  expect(seen[1]?.headers.get('x-vela-device-id')).toBe(device.id);
+  expect(await credentials.get()).toEqual(rotated);
+});
+
 test('Plex sign-in sends a same-origin auth proxy its cookie', async () => {
   // A tunnel or auth proxy in front of Ether admits requests by its own cookie and answers 401 without it.
   let credentials: RequestCredentials | undefined;

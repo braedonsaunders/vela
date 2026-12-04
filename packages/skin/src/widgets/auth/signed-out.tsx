@@ -1,5 +1,7 @@
 // Every signed-out host draws the same server chooser and sign-in flow in its active skin UI.
 import { HostContext, type SkinHost } from '../../host';
+import { View } from 'react-native';
+import { Pill } from '../common/controls';
 import type { RNode } from '../../resolve';
 import { Connect } from './connect/connect';
 import type { ServerActions, ServersView } from './connect/model';
@@ -50,11 +52,18 @@ export interface SignedOutProps {
   serverActions: ServerActions;
   /** A server pack's stage art (image paths), when the server offers one. */
   onDownloads?(): void;
+  onViewers?(): void;
   art?: { backdrop: string; wordmark: string; name?: string };
 }
 
-export function SignedOut({ host, auth, actions, servers, serverActions, art, onDownloads }: SignedOutProps) {
+export function SignedOut({ host, auth, actions, servers, serverActions, art, onDownloads, onViewers }: SignedOutProps) {
   return <HostContext.Provider value={host}>
-    <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} branding={art} standaloneSignIn onDownloads={onDownloads} />
+    <Connect serverId={auth.serverId} servers={servers} actions={serverActions} auth={auth} authActions={actions} branding={art}
+      standaloneSignIn onDownloads={onDownloads} />
+    {onViewers && !auth.plex && !auth.quick ? <View style={{
+      position: 'absolute', top: host.viewport.insets.top + 16, right: (host.viewport.sides?.right ?? 0) + 16,
+    }}>
+      <Pill label="Who's watching?" height={44} onPress={onViewers} testID="auth-viewer-picker" />
+    </View> : null}
   </HostContext.Provider>;
 }

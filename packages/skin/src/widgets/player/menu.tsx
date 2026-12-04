@@ -383,7 +383,8 @@ function Segment({
   return (
     <Pressable
       accessibilityRole="radio"
-      accessibilityState={{ checked: on, disabled: !enabled }}
+      accessibilityState={{ disabled: !enabled }}
+      aria-checked={on}
       accessibilityLabel={label}
       disabled={!enabled}
       onPress={onPress}
