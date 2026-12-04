@@ -15,7 +15,8 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
     const guideCell = /^guide-(programme|gap|empty)-/;
     try {
       await app.open('/vela/live');
-      const title = await page.getByRole('region', { name: 'Selected programme' }).getByRole('heading').innerText();
+      const details = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+      const title = await details.innerText();
       const programmes = page.getByRole('button')
         .and(page.locator('[data-testid^="guide-programme-"]')).filter({ visible: true });
       await programmes.first().waitFor();
@@ -79,16 +80,24 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       }
       expect(gaps).toEqual([]);
       expect(positions.size).toBeGreaterThan(2);
-      const afterHold = await activeCell();
-      expect(guideCell.test(afterHold)).toBe(true);
-      if (afterHold.startsWith('guide-programme-')) {
-        const focusedLabel = await page.getByTestId(afterHold).getAttribute('aria-label');
-        const details = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
-        await expect.poll(async () => {
-          const title = await details.textContent();
-          return Boolean(title && focusedLabel?.startsWith(`${title},`));
-        }).toBe(true);
-      }
+      let afterHold = '';
+      let stableSince = 0;
+      await expect.poll(async () => {
+        const { cell, label, title } = await details.evaluate(heading => {
+          const focused = document.activeElement;
+          return {
+            cell: focused?.getAttribute('data-testid') || focused?.id || '',
+            label: focused?.getAttribute('aria-label') || '',
+            title: heading.textContent?.trim() || '',
+          };
+        });
+        // A pending last repeat can land after key-up, including on a listings gap.
+        const matches = guideCell.test(cell) && title && (cell.startsWith('guide-programme-')
+          ? label.startsWith(`${title},`) : label.endsWith(`Watch ${title}`));
+        if (!matches) { afterHold = ''; return false; }
+        if (afterHold !== cell) { afterHold = cell; stableSince = Date.now(); }
+        return Date.now() - stableSince >= 250;
+      }).toBe(true);
       await page.keyboard.press(direction);
       await expect.poll(async () => {
         const focused = await activeCell();
