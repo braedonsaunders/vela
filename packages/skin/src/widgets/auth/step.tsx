@@ -125,7 +125,7 @@ export function StepFrame({ title, subtitle, heading, body, actions, align = 'sp
   const { leaving } = useContext(StepContext);
   const sizes = useRef({ top: 0, bottom: 0 });
   const gap = stage?.layout.gap ?? 16;
-  const between = stage?.layout.compact ? 28 : 36;
+  const between = stage?.layout.compressed ? gap : stage?.layout.compact ? 28 : 36;
   const report = () => {
     if (leaving || !stage) return;
     const { top, bottom } = sizes.current;

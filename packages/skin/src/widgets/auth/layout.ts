@@ -9,6 +9,7 @@ export function keyboardAvoidanceEnabled(tvFocusMode: TvFocusMode, isWeb: boolea
 
 const splitPhone = ({ width, height, handsetLandscape }: Viewport, tv: boolean) =>
   !tv && height < 600 && width <= 950 && (handsetLandscape ?? width > height * 1.35);
+const COMPRESSED_HEIGHT = 540;
 
 /** Sizes of the signed-out flow in the usable area (the stage less any keyboard). Height reduces
  * decoration; only a small touch viewport changes structure (the landscape split). Foldables,
@@ -20,6 +21,7 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
   const shortTv = tv && height < 500;
   const tight = shortTv || (!tv && height < 700);
   const short = !tv && height < 420;
+  const compressed = compact && height < COMPRESSED_HEIGHT;
   // The smallest keyboard area (a landscape phone typing): fields and the action, nothing else.
   const minimal = compact && height < 300;
   const gap = tv && !shortTv ? 24 : short || minimal ? 8 : tight ? 12 : 16;
@@ -31,6 +33,7 @@ export function authLayout(viewport: Viewport, availableHeight = viewport.height
     compact,
     landscape,
     tight,
+    compressed,
     minimal,
     gap,
     /** The content column's width: a thumb's reach on phones, a reading measure elsewhere. */
@@ -115,7 +118,9 @@ export function horizonPlan({ viewport, height, keyboard, content, tv = false, t
     return { horizon, sail: sailFor(horizon - top, maxSail), contentTop: Math.round(fold.division.y + fold.division.height), contentBottom: bottom, split: false, pane: 0 };
   }
   const hero = top + (usable - top) * (deep ? 0.27 : 0.5);
-  const highest = top + (keyboard > 0 ? 8 : 64);
+  // Hosts that resize the root for the keyboard already report the shorter stage height.
+  const compressed = compact && usable - top < COMPRESSED_HEIGHT;
+  const highest = top + (keyboard > 0 || compressed ? 8 : 64);
   const gapBelow = (sky: number) => Math.round(Math.min(48, Math.max(20, sailFor(sky, maxSail) * 0.22)));
   // Content sits below the horizon with a gap that scales with the sail: solve for the lowest
   // horizon whose content still fits (the gap grows with the sky, so try the hero line first).
@@ -126,7 +131,7 @@ export function horizonPlan({ viewport, height, keyboard, content, tv = false, t
     for (let round = 0; round < 4; round++) horizon = Math.min(hero, fit(Math.min(horizon, fit(horizon))));
   }
   horizon = Math.floor(Math.max(highest, horizon));
-  const sail = keyboard > 0 && horizon - top < 80 ? 0 : sailFor(horizon - top, maxSail);
+  const sail = (keyboard > 0 || compressed) && horizon - top < 80 ? 0 : sailFor(horizon - top, maxSail);
   return { horizon, sail, contentTop: horizon + gapBelow(horizon - top), contentBottom: bottom, split: false, pane: 0 };
 }
 

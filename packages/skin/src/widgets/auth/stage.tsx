@@ -110,7 +110,7 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   if (ready) placed.current = true;
   const reportContent = useCallback((h: number) => setContent(previous => (Math.abs(previous - h) < 1 ? previous : h)), []);
   const api = useMemo<StageApi>(() => ({ layout, plan, first, ready, immersive, setProfileMode, reportContent, setWaiting, setBack, setDeep }),
-    [layout.contentWidth, layout.headingSize, layout.gap, layout.compact, layout.minimal, layout.tight, layout.controlHeight, plan.horizon, plan.sail, plan.contentTop, plan.contentBottom, plan.split, plan.pane, first, ready, immersive, reportContent]);
+    [layout.contentWidth, layout.headingSize, layout.gap, layout.compact, layout.compressed, layout.minimal, layout.tight, layout.controlHeight, plan.horizon, plan.sail, plan.contentTop, plan.contentBottom, plan.split, plan.pane, first, ready, immersive, reportContent]);
   // The backdrop fills the window. Keep interactive controls within its safe areas.
   const sideLeft = viewport.insets.left;
   const sideRight = viewport.insets.right;
