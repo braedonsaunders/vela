@@ -15,6 +15,7 @@ import { useFocusClaim } from '../common/focus-claim';
 
 export interface Failed {
   unreleased?: boolean;
+  slowStart?: boolean;
   message: string;
   /** All of the server's streams are in use: trying again later may work. */
   capacity: boolean;
@@ -29,6 +30,7 @@ interface Props {
   /** A refused start being asked again: shown in words under the spinner. */
   retrying?: { seconds: number; message: string; preparing?: boolean } | null;
   onRetry(): void;
+  chooseVersion?: () => void;
   useOriginal?: () => void;
   useAutomatic?: () => void;
   onClose(): void;
@@ -38,11 +40,11 @@ interface Props {
   dial?: ReactNode;
 }
 
-export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry, useOriginal, useAutomatic, onClose, zap, dial }: Props) {
+export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry, chooseVersion, useOriginal, useAutomatic, onClose, zap, dial }: Props) {
   if (failed) {
     return (
       <View style={{ alignItems: 'center', gap: look.size(16) }} pointerEvents="box-none">
-        <FailureCard look={look} failed={failed} onRetry={onRetry} useOriginal={useOriginal} useAutomatic={useAutomatic} onClose={onClose} zap={zap} />
+        <FailureCard look={look} failed={failed} onRetry={onRetry} chooseVersion={chooseVersion} useOriginal={useOriginal} useAutomatic={useAutomatic} onClose={onClose} zap={zap} />
         {dial}
       </View>
     );
@@ -71,6 +73,7 @@ function FailureCard({
   look,
   failed,
   onRetry,
+  chooseVersion,
   useOriginal,
   useAutomatic,
   onClose,
@@ -79,6 +82,7 @@ function FailureCard({
   look: PlayerLook;
   failed: Failed;
   onRetry(): void;
+  chooseVersion?: () => void;
   useOriginal?: () => void;
   useAutomatic?: () => void;
   onClose(): void;
@@ -106,7 +110,7 @@ function FailureCard({
       <View style={[StyleSheet.absoluteFill, { backgroundColor: look.glass }]} />
       <PlayerIcon name={failed.unreleased ? 'clock' : 'alert'} size={look.size(26)} color={look.accent} />
       <Text accessibilityRole="header" style={[look.display(30), { textAlign: 'center' }]}>
-        {msg(failed.unreleased ? 'release.notOutYet' : 'ui.playbackInterrupted')}
+        {msg(failed.unreleased ? 'release.notOutYet' : failed.slowStart ? 'player.start.slow' : 'ui.playbackInterrupted')}
       </Text>
       {useAutomatic ? (
         <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
@@ -127,6 +131,7 @@ function FailureCard({
         }}
       >
         {failed.unreleased ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
+        {chooseVersion ? <Pill look={look} label={msg('player.start.chooseVersion')} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
         {useAutomatic ? <Pill look={look} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
         {useOriginal ? <Pill look={look} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
         <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.unreleased} onPress={onClose} testID="player-failure-close" />

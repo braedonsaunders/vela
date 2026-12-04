@@ -802,6 +802,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     await this.http.request('DELETE', `/disc-sessions/${segment(id)}`, { idempotencyKey }, { signal });
   }
 
+  unloadDiscSession(id: string, idempotencyKey: string): UnloadRequest | null {
+    return this.http.unloadRequest(`/disc-sessions/${segment(id)}`, { idempotencyKey }, 'DELETE');
+  }
+
   // Playback
 
   titleVersions(id: string) {

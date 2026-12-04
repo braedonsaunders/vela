@@ -286,7 +286,7 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
     session.native = plan;
   }
 
-  async changeTracks(id: string, command: TrackCommand): Promise<V.PlaybackPlan> {
+  async changeTracks(id: string, command: TrackCommand, cursor?: import('../capabilities').TrackCursor): Promise<V.PlaybackPlan> {
     const session = this.session(id);
     return this.mutation(session, command, async () => {
       const selected = { ...session.native.selected_tracks };
@@ -301,7 +301,8 @@ export class SiloAdapter extends SiloCatalogue implements ServerAdapter, Version
         if (command.subtitleTrackId !== null && !track) throw siloError(400, 'invalid_track', 'Unknown subtitle track');
         selected.subtitle = track ? { id: track.track_id, index } : undefined;
       }
-      await this.replan(session, command.idempotencyKey, 'track_change', session.plan.positionSeconds, selected);
+      await this.replan(session, command.idempotencyKey, 'track_change', cursor?.positionSeconds ?? session.plan.positionSeconds, selected);
+      if (cursor) session.plan.state = cursor.paused ? 'paused' : 'playing';
       return structuredClone(session.plan);
     });
   }

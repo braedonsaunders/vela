@@ -1104,7 +1104,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       faults.bootstrapChangedReads--;
       fail('conflict', 'bootstrap_changed', 'Home changed while loading', { retry: { allowed: true, afterSeconds: 1, maxAttempts: 3 } }, 409);
     }
-    if (bootstrapDelayMs) await Bun.sleep(bootstrapDelayMs);
+    const delay = faults.bootstrapDelayMs || bootstrapDelayMs;
+    if (delay) await Bun.sleep(delay);
     const heroes = featuredSources.map(({ rowId, ...hero }): V.Hero => ({ ...hero, title: present(g, hero.title), ...(longHeroes ? { title: { ...hero.title, name: `${hero.title.name}: The Long Way Round to the Edge of Everything` } } : {}), receiptToken: receipt(g, `hero:${hero.title.id}`), previewOnFocus: rows.find(row => row.id === rowId)?.previewOnFocus === true }));
     const firstPage = new URL(url); firstPage.search = '';
     // Plugin screens and surfaces, only for a client that says its renderer (screens.ts).
@@ -1432,8 +1433,14 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
     const channel = channels.find(c => c.id === body.channelId);
+    if (channel && faults.liveTuneDelayMs) await Bun.sleep(faults.liveTuneDelayMs);
     const title = videoChild ?? allTitles.find(t => t.id === body.titleId), extra = extras.find(e => e.id === body.extraId);
     if (!title && !extra && !channel) fail('not-found', 'title_not_found', 'Playback target not found');
+    if (title && faults.videoStartDelayOnceMs) {
+      const delay = faults.videoStartDelayOnceMs;
+      faults.videoStartDelayOnceMs = 0;
+      await Bun.sleep(delay);
+    }
     // VELA_MOCK_DOWN_CHANNELS (ids or numbers): channels whose provider is down, refused as final the way a lab's broken tuner is.
     if (channel && (process.env.VELA_MOCK_DOWN_CHANNELS ?? '').split(',').some(down => down && (down === channel.id || down === String(channel.number)))) fail('source', 'network', 'The connection to the Live TV provider failed.', {}, 503);
     if (title && !['movie', 'episode'].includes(title.kind)) fail('request', 'not_playable', 'Select an episode to play');
@@ -1532,6 +1539,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         const version = s.plan.versions.find(version => version.id === body.versionId);
         if (!version) fail('request', 'invalid_version', 'Unknown version');
         if (version.availability === 'unavailable') fail('source', 'version_unavailable', version.note || 'Version unavailable', {}, 409);
+        if (faults.failVersionSwitchOnce) {
+          faults.failVersionSwitchOnce = false;
+          s.plan.state = 'ended';
+          fail('playback', 'version_switch_failed', 'Replacement failed after the previous stream closed', {}, 409);
+        }
         const prepareKey = `${s.plan.sessionId}:${version.id}`;
         if (version.availability === 'fetch' && !preparedVersions.has(prepareKey)) {
           preparedVersions.add(prepareKey);

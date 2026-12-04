@@ -5,11 +5,11 @@ import type { UnloadRequest } from '../adapter/capabilities';
 type Fetch = (url: string, init: RequestInit) => Promise<unknown>;
 
 /** Fires one unload request without waiting for it: fetch with keepalive, so it outlives the page. */
-export function sendKeepalive(request: UnloadRequest, fetcher: Fetch = (url, init) => fetch(url, init)): void {
+export function sendKeepalive(request: UnloadRequest, fetcher: Fetch = (url, init) => fetch(url, init)): Promise<void> {
   try {
-    void fetcher(request.url, { method: request.method, ...(request.headers ? { headers: request.headers } : {}), ...(request.body !== undefined ? { body: request.body } : {}),
-      keepalive: true, credentials: 'omit', redirect: 'error', cache: 'no-store' }).catch(() => undefined);
-  } catch { /* Best-effort: the server's timeout ends the session. */ }
+    return fetcher(request.url, { method: request.method, ...(request.headers ? { headers: request.headers } : {}), ...(request.body !== undefined ? { body: request.body } : {}),
+      keepalive: true, credentials: 'omit', redirect: 'error', cache: 'no-store' }).then(() => undefined, () => undefined);
+  } catch { return Promise.resolve(); }
 }
 
 /**

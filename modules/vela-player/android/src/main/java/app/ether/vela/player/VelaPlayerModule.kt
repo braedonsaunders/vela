@@ -235,6 +235,9 @@ class VelaPlayerModule : Module() {
       Prop("active") { view: VelaPlayerView, active: Boolean? ->
         view.setActive(active ?: true)
       }
+      Prop("sound") { view: VelaPlayerView, sound: Map<String, Any?>? ->
+        view.setSound(sound)
+      }
       Prop("command") { view: VelaPlayerView, command: Map<String, Any?>? ->
         view.setCommand(command)
       }

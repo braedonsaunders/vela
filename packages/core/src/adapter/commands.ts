@@ -2,6 +2,7 @@ import type * as V from '../wire';
 import type { ServerAdapter } from './index';
 import { hasGoLive, hasPathSwitching, hasProactiveFallback, hasTileReplan, hasTrackChanges, hasVersions } from './capabilities';
 import { notOffered } from './errors';
+import type { TrackCursor } from './capabilities';
 
 /**
  * Send a player's session command to whichever operation carries it: transport control is core;
@@ -11,11 +12,12 @@ export async function sendCommand(
   adapter: ServerAdapter,
   sessionId: string,
   command: V.SessionCommand,
+  trackCursor?: TrackCursor,
 ): Promise<V.PlaybackPlan> {
   switch (command.kind) {
     case 'tracks':
       if (!hasTrackChanges(adapter)) throw notOffered('Changing tracks during playback');
-      return adapter.changeTracks(sessionId, command);
+      return adapter.changeTracks(sessionId, command, trackCursor);
     case 'switch':
       if (!hasPathSwitching(adapter)) throw notOffered('Switching playback paths');
       return adapter.switchPath(sessionId, command);

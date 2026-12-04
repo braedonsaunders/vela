@@ -22,6 +22,8 @@ interface OpeningProps {
   signedIn: boolean;
   failed: boolean;
   failureMessage?: string;
+  failureReason?: string;
+  onRetry?(): void;
   onPlay(): void;
   onCancel(): void;
 }
@@ -30,7 +32,7 @@ export function DiscOpening({ host, ...props }: OpeningProps & { host: SkinHost 
   return <HostContext.Provider value={host}><OpeningSurface {...props} /></HostContext.Provider>;
 }
 
-function OpeningSurface({ state, title, backdrop, posterColor, format, viewport, insets, signedIn, failed, failureMessage, onPlay, onCancel }: OpeningProps) {
+function OpeningSurface({ state, title, backdrop, posterColor, format, viewport, insets, signedIn, failed, failureMessage, failureReason, onRetry, onPlay, onCancel }: OpeningProps) {
   const { ui, text, box, still } = useLook();
   const { firstTime, progress } = openingProgress(state);
   const { gutter, titleSize, gap, statusSize, paddingY } = openingLayout(viewport.width, viewport.height);
@@ -56,10 +58,14 @@ function OpeningSurface({ state, title, backdrop, posterColor, format, viewport,
             'font-family': '$ui.fontDisplay', 'font-size': `${titleSize}px`, 'line-height': '1.07', 'letter-spacing': '-0.02em',
           })}>{title}</Text> : null}
           <Text accessibilityLiveRegion="polite" style={text({ color: '$ui.inkSecondary', 'font-size': `${statusSize}px` })}>{label}</Text>
+          {failed && failureReason && failureReason !== label ? (
+            <Text style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{failureReason}</Text>
+          ) : null}
           {opening ? <DiscProgress progress={progress} label={label} still={still} /> : null}
           {opening && firstTime ? <Text style={text({ color: '$ui.inkSecondary', 'font-size': '14px' })}>{msg('ui.discOpeningNextTime')}</Text> : null}
           <View style={[styles.actions, { marginTop: gap / 2 }]}>
-            {signedIn && failed ? <Pill label={msg('ui.discPlayFilm')} onPress={onPlay} height={ui.controlHeight} fillOnFocus preferFocus /> : null}
+            {signedIn && failed && onRetry ? <Pill label={msg('ui.tryAgain')} onPress={onRetry} height={ui.controlHeight} fillOnFocus preferFocus /> : null}
+            {signedIn && failed ? <Pill label={msg('ui.discPlayFilm')} onPress={onPlay} height={ui.controlHeight} fillOnFocus preferFocus={!onRetry} /> : null}
             <Pill label={msg(opening ? 'ui.cancel' : 'ui.back')} onPress={onCancel} height={ui.controlHeight} fillOnFocus preferFocus={opening || !signedIn} />
           </View>
         </View>

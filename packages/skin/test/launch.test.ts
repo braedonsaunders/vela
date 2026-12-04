@@ -26,6 +26,11 @@ test('a signed-in search can draw while the unrelated home feed is pending', () 
   expect(launchReady('starting', 'loading', true, false, false, false, true)).toBe(false);
   expect(launchReady('signed-in', 'loading', false, false, false, false, true)).toBe(false);
 });
+test('mounted watch chrome releases launch while Home and playback are pending', () => {
+  expect(launchReady('signed-in', 'loading', true, false, false, false, false, true)).toBe(true);
+  expect(launchReady('starting', 'loading', true, false, false, false, false, true)).toBe(false);
+  expect(launchReady('signed-in', 'loading', false, false, false, false, false, true)).toBe(false);
+});
 test('searchlight viewport and wordmark keep the approved phone and TV proportions', () => {
   const phone = searchlightGeometry(390, 844);
   expect(phone.markWidth).toBeCloseTo(163.8);

@@ -113,8 +113,16 @@ export interface DiscStream {
   plan: PlaybackPlan;
   width: number;
   height: number;
-  /** Pointer input is meaningful (BD-J menus that track the mouse). */
+  /** The viewer and disc runtime can exchange pointer input. */
   pointer: boolean;
+  /** The authored page's pointer support and most recent tap outcome, when the runtime knows them. */
+  touch?: {
+    planeWidth: number;
+    planeHeight: number;
+    targets?: Rect[];
+    pointerUnsupported: boolean;
+    lastTap?: { number: number; strategy: 'pointer' | 'focus-component' | 'focus-walk' | 'unsupported' };
+  };
 }
 
 export type DiscKey =

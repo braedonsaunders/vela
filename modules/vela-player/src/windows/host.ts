@@ -83,19 +83,42 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
       lift: Math.min(100, (insets?.bottom ?? 0) * 100 / height),
     } });
   };
+  // The desktop shells consume single commands. Give sound updates their own native IDs
+  // so the viewer's transport command can follow them in the same bridge update.
+  let nativeCommandId = 0;
+  let sentCommand: { original: number; native: number } | undefined;
+  let sentSound: VelaPlayerProps['sound'];
   const publish = (kind: 'mount' | 'update') => {
     const version = ++revision;
     const next = props;
+    const deliver = (attachment = {}) => {
+      const fields = { ...serializable(next, subtitles), ...attachment };
+      const { command } = fields;
+      const sendProps = (command: typeof fields.command) => {
+        send({ kind: mounted ? 'update' : kind, id, props: { ...fields, command } });
+        mounted = true;
+      };
+      if (next.plan && next.sound !== sentSound) {
+        sentSound = next.sound;
+        if (next.sound?.muted !== undefined) sendProps({ id: ++nativeCommandId, type: 'mute', muted: next.sound.muted });
+        if (next.sound?.volume !== undefined) sendProps({ id: ++nativeCommandId, type: 'volume', value: next.sound.volume });
+      }
+      if (command && command.id !== sentCommand?.original) {
+        nativeCommandId = Math.max(nativeCommandId + 1, command.id);
+        sentCommand = { original: command.id, native: nativeCommandId };
+        sendProps({ ...command, id: sentCommand.native });
+      } else {
+        sendProps(undefined);
+      }
+    };
     if (!isDesktopNativeHost()) {
-      send({ kind, id, props: serializable(next, subtitles) });
-      mounted = true;
+      deliver();
       publishCaptionInsets();
       return;
     }
     void desktopMediaAuthorization(next).then(attachment => {
       if (disposed || browser || version !== revision || !attachment) return;
-      send({ kind: mounted ? 'update' : 'mount', id, props: { ...serializable(next, subtitles), ...attachment } });
-      mounted = true;
+      deliver(attachment);
       bounds();
     });
   };
@@ -127,7 +150,11 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
         break;
       case 'snapshot': if (snapshotMatchesPlan(message.value, props)) props.onSnapshot?.(windowsSnapshot(message.value, props, subtitles)); break;
       case 'error': props.onError?.(message.value as Parameters<NonNullable<VelaPlayerProps['onError']>>[0]); break;
-      case 'command': props.onCommand?.(message.value as Parameters<NonNullable<VelaPlayerProps['onCommand']>>[0]); break;
+      case 'command': {
+        const result = message.value as Parameters<NonNullable<VelaPlayerProps['onCommand']>>[0];
+        if (sentCommand && result.id === sentCommand.native) props.onCommand?.({ ...result, id: sentCommand.original });
+        break;
+      }
       case 'observation': props.onObservation?.(message.value as Parameters<NonNullable<VelaPlayerProps['onObservation']>>[0]); break;
       case 'session-command': props.onSessionCommand?.(message.value as Parameters<NonNullable<VelaPlayerProps['onSessionCommand']>>[0]); break;
       case 'session-refresh': props.onSessionRefresh?.(message.value as Parameters<NonNullable<VelaPlayerProps['onSessionRefresh']>>[0]); break;
@@ -140,7 +167,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
     update(next) {
       const captionOnly = next.captionInsets !== props.captionInsets &&
         next.plan === props.plan && next.command === props.command &&
-        next.active === props.active && next.serverError === props.serverError && next.metadata === props.metadata;
+        next.sound === props.sound && next.active === props.active && next.serverError === props.serverError && next.metadata === props.metadata;
       props = next;
       if (browser) { browser.update(next); return; }
       if (captionOnly) { publishCaptionInsets(); return; }

@@ -123,7 +123,7 @@ export function hasPlayerPointer() {
 export function discInputCapabilities() {
   const mediaQueries = typeof matchMedia === 'function';
   return {
-    pointer: !mediaQueries || !matchMedia('(any-pointer: none)').matches,
+    pointer: !!desktopShell() || !mediaQueries || !matchMedia('(any-pointer: none)').matches,
     touch: (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0)
       || (mediaQueries && matchMedia('(any-pointer: coarse)').matches),
   };

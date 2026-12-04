@@ -323,10 +323,10 @@ export class EtherTransport {
    * A JSON request under /vela/v0 for a page being unloaded, authorised as the last request was
    * (`fetchBound`), since nothing can await credentials by then. Null before any authorised request.
    */
-  unloadRequest(path: string, body: unknown): UnloadRequest | null {
+  unloadRequest(path: string, body: unknown, method: 'POST' | 'DELETE' = 'POST'): UnloadRequest | null {
     const tokens = this.lastTokens;
     if (!tokens) return null;
-    return { url: this.boundURL(`/vela/v0${path}`), method: 'POST', body: JSON.stringify(body),
+    return { url: this.boundURL(`/vela/v0${path}`), method, body: JSON.stringify(body),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tokens.accessToken}`, 'X-Vela-Device-Id': this.credentials.device.id } };
   }
 

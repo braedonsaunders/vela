@@ -4,7 +4,7 @@
 // empty rather than estimated.
 import { languageLabel, msg, number, playingRelease, second } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
-import type { Command, PlaybackPlan, Snapshot } from '@vela/player-api';
+import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { selectedVersion, sizeChip } from '../versions';
 import { formatLines, type FormatLines } from './format';
 
@@ -109,6 +109,8 @@ export interface PlayerView {
   qualityId: string;
   /** The quality playing, in words ("1080p · 8 Mbps"). */
   quality: string;
+  /** Why the delivered picture falls below the source resolution, shown in the Quality menu. */
+  qualityExplanation?: string;
   path: string;
   /** The release the server says is playing ("1080p WEB-DL · DD+ 5.1 · 4.2 GB"), and its row in
    * the versions menu (null: not a row; undefined: the server does not say). */
@@ -530,14 +532,66 @@ function qualities(plan: PlaybackPlan | null, current: Path | undefined, snapsho
   return [...originals, ...[...byResolution.values()].sort((a, b) => order(b) - order(a))];
 }
 
-const QUALITY_REASONS = ['output_profile_unavailable', 'transcoding_disabled', 'quality_service_unavailable', 'owner_policy', 'decoder_profile_limit'];
+const QUALITY_REASONS = ['output_profile_unavailable', 'transcoding_disabled', 'quality_service_unavailable', 'owner_policy', 'decoder_profile_limit', 'bitrate_limit', 'display_hdr_undeclared', 'encoder_tonemap_capacity'];
+const DECODER_LIMITS = new Set(['resolution_limit', 'decoder_resolution_limit', 'decoder_profile_limit',
+  'decoder_level_unverified', 'decoder_unavailable', 'decoder_hevc_unavailable']);
+const CONVERSION_LIMITS = new Set(['encoder_tonemap_unavailable', 'encoder_dv5_tonemap_unavailable', 'encoder_hevc_hdr_unavailable']);
+const AUTO_SELECTION_REASONS = new Set(['connection_estimate', 'source_delivery', 'resume_source', 'source_selection', 'source_below_4k']);
 
 /** Ether's quality limitation codes as viewer text; an unknown code is never shown raw. */
-export function qualityLimitReason(code: string | undefined): string {
-  if (!code) return msg('player.qualityUnavailable');
+export function qualityLimitReason(code: string | undefined, fallback?: string): string {
+  if (!code) return fallback ?? msg('player.qualityUnavailable');
   if (QUALITY_REASONS.includes(code)) return msg(`player.qualityReason.${code}`);
+  if (DECODER_LIMITS.has(code)) return msg('player.qualityReason.decoder_profile_limit');
+  if (CONVERSION_LIMITS.has(code)) return msg('player.qualityReason.quality_service_unavailable');
   // A server may already send viewer text; a bare machine code it does not explain stays hidden.
-  return /^[a-z0-9_.-]+$/.test(code) ? msg('player.qualityReason.other') : code;
+  return /^[a-z0-9_.-]+$/i.test(code) ? fallback ?? msg('player.qualityReason.other') : code;
+}
+
+export function autoSelectionReasonText(reason: PlaybackPlan['autoSelectionReason']): string {
+  if (!reason) return '';
+  const message = reason.message?.trim();
+  if (message && !/^[a-z0-9_.-]+$/i.test(message)) return message;
+  return msg(`player.quality.autoReason.${AUTO_SELECTION_REASONS.has(reason.code) ? reason.code : 'other'}`);
+}
+
+function sourceHeight(resolution: string): number {
+  return resolution === '4K' ? 2160 : Number.parseInt(resolution, 10) || 0;
+}
+
+function qualityExplanation(plan: PlaybackPlan | null, path: Path | undefined, snapshot: Snapshot | null): string {
+  const video = snapshot?.video;
+  if (!plan || !path || !video || !video.width || !video.height || plan.sourceFailure) return '';
+  const version = selectedVersion(plan.versions, plan.selectedVersionId);
+  const release = playingRelease(plan);
+  const original = path.originalVideo ?? siblings(plan, path).find(candidate => candidate.originalVideo)?.originalVideo;
+  const originalSize = original?.width && original.height
+    ? resolutionOf({ width: original.width, height: original.height }) : '';
+  const requested = version?.resolution || labelResolution(version?.label ?? '') || labelResolution(release?.label ?? '') || originalSize;
+  const delivered = video.width >= 3800 ? '4K' : video.width >= 2500 ? '1440p'
+    : video.width >= 1900 ? '1080p' : resolutionOf(video);
+  if (sourceHeight(delivered) >= sourceHeight(requested) || widthIs(video.width, requested)) return '';
+  const sizes = { resolution: delivered, requested };
+  if (path.kind === 'direct') return msg('player.quality.playingLowerSource', sizes);
+  const limit = plan.qualityLimitations?.find(candidate => candidate.height === sourceHeight(requested));
+  const decision = path.decisionReason?.trim();
+  if (path.decisionReasonCode === 'encoder_tonemap_capacity' || limit?.reason === 'encoder_tonemap_capacity' ||
+    (decision && /tone.map output limited by server encoder capacity/i.test(decision))) {
+    return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.encoder_tonemap_capacity') });
+  }
+  if (decision && /tone.map output limited by client processing budget/i.test(decision)) {
+    return msg('player.quality.playingBecause', { resolution: delivered, reason: msg('player.qualityReason.tone_map_limit') });
+  }
+  const decoderLimit = (limit?.reason && DECODER_LIMITS.has(limit.reason)) || (!limit && decision
+    && /exceeds \d+p limit|exceeds \d+px width limit|video codec \S+ not supported|client lacks/i.test(decision));
+  if (decoderLimit) return msg('player.quality.playingDeviceLimit', sizes);
+  const reason = limit?.reason === 'output_profile_unavailable'
+    ? msg('player.qualityReason.higher_output_unavailable')
+    : (limit && qualityLimitReason(limit.reason, '')) ||
+      (decision && /\s/.test(decision) && !/^transcode;/i.test(decision) ? decision : '');
+  return reason && !/^not available[.!]?$/i.test(reason.trim())
+    ? msg('player.quality.playingBecause', { resolution: delivered, reason })
+    : msg('player.quality.playingLowerOutput', sizes);
 }
 
 /** The server's reason a plan has no adaptive path, in the viewer's words: its localized message, else its own
@@ -736,7 +790,7 @@ const subtitleLookOf = lastFor((available: boolean | undefined, style: Snapshot[
 const serverStreamOf = lastFor((choice: string, selected: boolean) => ({ choice, selected }));
 const NO_TRACKS: AnyTrack[] = [];
 
-export function present(plan: PlaybackPlan | null, own: Snapshot | null): PlayerView {
+export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?: PlaybackSound): PlayerView {
   const snapshot = belongs(own, plan) ? own : null;
   const position = snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
   const duration = snapshot?.duration ?? plan?.durationSeconds ?? 0;
@@ -796,8 +850,8 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
             end: Math.min(1, r.end / duration),
           }))
         : [],
-    volume: snapshot?.volume ?? 1,
-    muted: snapshot?.muted ?? false,
+    volume: sound?.volume ?? snapshot?.volume ?? 1,
+    muted: sound?.muted ?? snapshot?.muted ?? false,
     speed: snapshot?.speed ?? 1,
     speeds: snapshot?.speeds ?? [],
     audio: audioOptions(plan?.audioTracks ?? NO_TRACKS, snapshot?.audioTracks ?? NO_TRACKS),
@@ -818,6 +872,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null): Player
     qualityId,
     qualityCap: cap ? `≤ ${cap}` : undefined,
     quality: currentQuality,
+    qualityExplanation: qualityExplanation(plan, path, snapshot),
     path: snapshot?.strategy || path?.kind ? msg(`data.${snapshot?.strategy ?? path?.kind}`) : '',
     playingLabel: playing?.label ?? '',
     playingVersionId: playing ? playing.versionId : undefined,

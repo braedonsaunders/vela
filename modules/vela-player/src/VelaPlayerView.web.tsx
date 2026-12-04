@@ -84,9 +84,10 @@ const mountBrowserPlayback: Mount = (node, initial) => {
   };
 };
 
-// The Windows host draws one native player; multiview tiles play side by side in the browser engine.
+// The desktop host draws one watch player beneath the page. Disc menu video and
+// multiview belong inside their own composited surfaces.
 const mountPlayback: Mount = (node, props) =>
-  !props.ambient && props.tile === undefined && isWindowsHost()
+  !props.ambient && props.systemMediaControls !== false && props.tile === undefined && isWindowsHost()
     ? createWindowsPlayerHost(node, props, next => mountBrowserPlayback(node, next))
     : mountBrowserPlayback(node, props);
 

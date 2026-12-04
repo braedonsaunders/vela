@@ -6,6 +6,88 @@ import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-re
 import { signInMockViewer } from './sign-in';
 
 describe('Live TV catch-up release gate', () => {
+  test('a muted guide preview stays muted when Watch live opens fullscreen', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    const previewMute = screen.getByRole('button', 'Unmute preview');
+    await expect(previewMute).toBeVisible({ timeout: 25_000 });
+    await previewMute.tap();
+    await screen.getByRole('button', 'Mute preview').tap();
+    await expect(previewMute).toBeVisible();
+    const firstMuteLabel = await page.evaluateHandle(() => ({ label: new Promise<string>(resolve => {
+      const observer = new MutationObserver(() => {
+        const label = document.querySelector('[data-testid="player-mute"]')?.getAttribute('aria-label');
+        if (!label) return;
+        observer.disconnect();
+        resolve(label);
+      });
+      observer.observe(document.body, { subtree: true, attributes: true, childList: true });
+    }) }));
+    await screen.getByRole('button', /^Watch live$/).tap();
+    const mute = screen.getByTestId('player-mute');
+    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    expect(await firstMuteLabel.evaluate(result => result.label)).toBe('Unmute');
+    await firstMuteLabel.dispose();
+    // Either the native video surface or the canvas renderer can present this
+    // stream. The watch chrome reports the engine's position for both.
+    const scrubber = page.getByTestId('player-scrub');
+    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+    await expect(screen.getByTestId('player-scrub')).toBeEnabled();
+    const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
+    const start = await position();
+    await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+    await browser.mouse.move(720, 440);
+    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    await app.screenshot('guide-preview-muted-fullscreen');
+    await app.open('/vela/');
+  });
+
+  test('mute stays visible while Next and Previous channel are starting', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/watch/channel-1?kind=channel');
+    await waitForVideoPlayback(browser, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const playbackRoute = /\/vela\/v0\/playback$/;
+    const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
+    }).then(reply => reply.ok), ms);
+    const mute = screen.getByTestId('player-mute');
+    await browser.mouse.move(720, 440);
+    // The muted browser fixture starts muted without a viewer command.
+    await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+    expect(await delayTune(8_000)).toBe(true);
+    try {
+      for (const [button, channel, name] of [
+        ['player-channel-down', 'channel-2', 'next'],
+        ['player-channel-up', 'channel-1', 'previous'],
+      ] as const) {
+        if (name === 'previous') {
+          await mute.tap();
+          await expect(mute).toHaveAttribute('aria-label', 'Mute');
+          await mute.tap();
+          await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        }
+        const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
+          && request.method() === 'POST' && request.postDataJSON().channelId === channel);
+        await browser.mouse.move(730, 450);
+        await screen.getByTestId(button).tap();
+        await starting;
+        await expect(screen.getByTestId('player-status')).toBeVisible();
+        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
+        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        await app.screenshot(`live-mute-${name}-starting`);
+        await waitForVideoPlayback(browser, screen);
+        await browser.mouse.move(720, 440);
+        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+      }
+    } finally {
+      expect(await delayTune(0)).toBe(true);
+      await app.open('/vela/');
+    }
+  });
+
   test('Go live keeps the retuned session when a retiring archive observation returns 404', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const setFixture = (enabled: boolean) => browser.evaluate(value => fetch('/__admin/faults', {
@@ -32,10 +114,13 @@ describe('Live TV catch-up release gate', () => {
         heldObservation = true;
         oldObservation.resolve();
         await retireArchive.promise;
-        await route.fulfill({ status: 404, json: {
-          error: { class: 'not-found', code: 'not_found', message: 'Archive tune replaced', retry: { allowed: false } },
-        } });
-        archiveRetired.resolve();
+        try {
+          await route.fulfill({ status: 404, json: {
+            error: { class: 'not-found', code: 'not_found', message: 'Archive tune replaced', retry: { allowed: false } },
+          } });
+        } finally {
+          archiveRetired.resolve();
+        }
       });
       await page.route(commands, async route => {
         const command = route.request().postDataJSON() as typeof seen[number];
@@ -68,8 +153,7 @@ describe('Live TV catch-up release gate', () => {
       ]);
     } finally {
       retireArchive.resolve();
-      await page.unroute(observations);
-      await page.unroute(commands);
+      await page.unrouteAll({ behavior: 'wait' });
       await app.open('/vela/');
       expect(await setFixture(false)).toBe(true);
     }

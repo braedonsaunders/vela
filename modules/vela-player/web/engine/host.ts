@@ -17,6 +17,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
   let lastInput: VelaPlayerProps['plan'] | VelaPlayerProps['session'];
   let planSession = '';
   let planRevision = -1;
+  let lastSound: VelaPlayerProps['sound'];
   let lastServerError: VelaPlayerProps['serverError'];
   const ambient = props.ambient === true;
   const localPlan = (value: VelaPlayerProps) => value.plan?.sessionId.startsWith('local-') === true;
@@ -65,6 +66,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
       if (next.serverError) engine.rejectCommand(publicFailure(next.serverError).message);
     }
     if (next.serverError) return;
+    if (next.sound && next.sound !== lastSound) engine.setSound(next.sound);
+    lastSound = next.sound;
     const input = next.plan ?? next.session;
     if (!input && lastInput) {
       engine.retireMediaAuthorization();
@@ -112,7 +115,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
     engine.setCaptionInsets(next.captionInsets);
     const captionOnly = next.captionInsets !== props.captionInsets &&
       next.plan === props.plan && next.session === props.session && next.command === props.command &&
-      next.serverError === props.serverError && next.videoFill === props.videoFill;
+      next.serverError === props.serverError && next.sound === props.sound && next.videoFill === props.videoFill;
     props = next;
     if (captionOnly) return;
     const currentRevision = ++revision;

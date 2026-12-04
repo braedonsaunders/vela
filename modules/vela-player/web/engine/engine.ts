@@ -1,12 +1,13 @@
-import type { CaptionInsets } from '@vela/player-api';
+import type { CaptionInsets, PlaybackSound } from '@vela/player-api';
 import type { BrowserRuntimeServices } from './host/services';
 import type { Command, EngineEvent, PlaybackSession, Snapshot } from './model';
 import type { BrowserMediaAccess } from './media-auth';
 import type { HostContext, ExtendedVideo } from './host/state';
 import { retireMediaAuthorization, loadSession, updateSession } from './host/session';
 import { observationAllowed, snapshotHost } from './host/telemetry';
+import { publishHostState } from './host/events';
 import { rejectCommand } from './host/authorizations';
-import { executeCommand } from './host/commands';
+import { executeCommand, applyPlaybackSound } from './host/commands';
 import { disposeHost } from './host/lifecycle';
 import { createHostContext } from './host/context';
 /** Framework-independent browser host facade; React and native-view adapters share this seam. */
@@ -25,6 +26,10 @@ export class PlaybackEngine {
   }
   setCaptionInsets(insets: CaptionInsets | undefined) {
     this.context.surface.captionInsets = insets;
+  }
+  setSound(sound: PlaybackSound) {
+    applyPlaybackSound(this.context, sound);
+    publishHostState(this.context);
   }
   get video() {
     return this.context.surface.video;

@@ -95,6 +95,14 @@ test('the Versions sheet preserves the server label with each size fact shown on
   expect(versionLabel(top)).toBe(top.label);
 });
 
+test('same-quality version slots show published technical facts in both pickers', () => {
+  const placeholder = { ...version, label: 'Same-quality version 1' };
+  expect(versionLabel(placeholder)).toBe('4K Dolby Vision Remux · TrueHD 7.1');
+  expect(versionSheetFacts(placeholder).name).toBe('4K Dolby Vision Remux · TrueHD 7.1');
+  expect(versionLabel({ ...placeholder, dynamicRange: undefined, audio: undefined, source: undefined }))
+    .toBe('4K · Alternative 1');
+});
+
 test('title rows keep version labels and fill in missing technical facts and release names', () => {
   const dvd = { ...top, label: 'DVD · SD · 9.4 GB · 9.4 GB', resolution: 'SD' as const, source: 'DVD' as const };
   expect(versionSheetFacts({ ...dvd, releaseName: 'Shrek.2.DVD' })).toEqual({

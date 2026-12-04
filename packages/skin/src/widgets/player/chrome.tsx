@@ -6,7 +6,7 @@
 import { FocusPressable as Pressable } from '../../focus';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
-import { clampSeek, stepLandsLive, msg, second } from '@vela/core';
+import { clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
 import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
@@ -30,11 +30,13 @@ import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
+import { slowStartMessage, START_WAIT_MS } from './start-failure';
 import { SkipButton, skipHere } from './skip';
 import { UpNextCard } from './up-next-card';
 import { useUpNext } from './up-next';
 import { END_WATCH_INITIAL, upNextEnded, upNextStart, watchEnd } from './up-next-model';
-import { useVelaState } from '@vela/core/react';
+import { useVela, useVelaState } from '@vela/core/react';
+import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
 import { guidedTvFocus, isTvFocus } from '../../tv-focus';
@@ -94,6 +96,7 @@ function waitingLabel(view: PlayerView): string {
 
 function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: ChromeProps & { state: PlayerChromeState }) {
   const look = usePlayerLook();
+  const vela = useVela();
   const { viewport, pointerEvents } = useHost();
   // A chrome that rested had its clock drawn only every few seconds (session.ts): back up, it shows the
   // engine's latest clock at once (the facts, unchanged, are the drawn report's).
@@ -102,9 +105,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
   const view = useMemo(() => {
-    const playback = present(state.plan, snapshot);
+    const playback = present(state.plan, snapshot, state.sound);
     return { ...playback, fullscreen: fullscreen.available || playback.fullscreen, fullscreenActive: fullscreen.active };
-  }, [state.plan, snapshot, fullscreen.available, fullscreen.active]);
+  }, [state.plan, snapshot, state.sound, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
@@ -156,7 +159,34 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     return () => clearTimeout(timer);
   }, [tapped]);
 
-  const failed = failureOf(state, view);
+  const sessionId = state.plan?.sessionId ?? '';
+  const watching = `${state.target?.kind}:${state.target?.id}:${sessionId}`;
+  const [retryCount, setRetryCount] = useState(0);
+  // A watchdog can replace the session before a picture ever arrives. It is still the same wait.
+  const startAttempt = `${state.target?.kind}:${state.target?.id}:${retryCount}:${state.startVersion?.selected ?? ''}`;
+  const playedSession = useRef('');
+  const presentedAttempt = useRef('');
+  if ((view.playing || view.state === 'paused') && !view.waiting && sessionId) {
+    playedSession.current = watching;
+    presentedAttempt.current = startAttempt;
+  }
+  const [slowAttempt, setSlowAttempt] = useState('');
+  const [startVersions, setStartVersions] = useState<{
+    attempt: string; loading?: boolean; data?: TitleVersions; open?: boolean; message?: string;
+  }>();
+  const failure = failureOf(state, view);
+  const awaitingStart = presentedAttempt.current !== startAttempt && !failure && !state.retrying
+    && !state.pendingVersionId && !state.plan?.sourceFailure && (!state.plan || view.waiting);
+  useEffect(() => {
+    if (!awaitingStart) return;
+    const timer = setTimeout(() => setSlowAttempt(startAttempt), START_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [awaitingStart, startAttempt]);
+  const slowStart = awaitingStart && slowAttempt === startAttempt;
+  const currentStartVersions = startVersions?.attempt === startAttempt ? startVersions : undefined;
+  const failed = failure ?? (slowStart && opened !== 'quality' ? {
+    slowStart: true, message: currentStartVersions?.message || slowStartMessage(state.plan), capacity: false,
+  } : null);
   const blocked = !state.plan || view.ended || !!failed;
   const [liveSeek, setLiveSeek] = useState<{ sessionId: string; generation: number; seconds?: number } | null>(null);
   const seeking = liveSeek != null && liveSeek.sessionId === state.plan?.sessionId && !failed;
@@ -172,7 +202,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     const timer = setTimeout(() => setLiveSeek(null), 12_000);
     return () => clearTimeout(timer);
   }, [liveSeek]);
-  const waiting = !failed && !seeking && (!state.plan || view.waiting);
+  const waiting = !failed && !slowStart && !seeking && (!state.plan || view.waiting);
   const sendLive = (command: CommandInput) => {
     const plan = state.plan;
     if (command.type === 'catchUp' && (plan?.live?.timeshift || plan?.live?.mode === 'startOver'))
@@ -191,22 +221,35 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [returnedLive]);
   // Plugin overlays and toasts (docs/plugin-screens.md: Surfaces), where the app draws them.
   const liveEvent = useVelaState(s => s.playback.liveEvent);
-  // The session that has played, so a later wait in it reads as a stall rather than a start.
-  const playedSession = useRef('');
-  const sessionId = state.plan?.sessionId ?? '';
   // Next episode keeps this chrome: no run of taps, its badge or a quick step's target carries into
   // another title or session.
-  const watching = `${state.target?.kind}:${state.target?.id}:${sessionId}`;
   useEffect(() => {
     interrupt();
     lastStep.current = null;
     setTapped(null);
   }, [watching]);
-  if (view.playing && sessionId) playedSession.current = sessionId;
   const idle = useIdle(holdsChrome({
-    state: view.state, started: !!sessionId && playedSession.current === sessionId,
+    state: view.state, started: playedSession.current === watching,
     menuOpen: opened !== null, active, failed: !!failed,
   }));
+  const requestStartVersions = (id: string) => {
+    if (currentStartVersions?.loading) return;
+    setStartVersions({ attempt: startAttempt, loading: true, message: msg('player.start.loadingVersions') });
+    void vela.catalogue.titleVersions(id).then(data => {
+      setStartVersions(previous => previous?.attempt !== startAttempt ? previous : data && data.versions.length > 1
+        ? { attempt: startAttempt, data, open: true }
+        : { attempt: startAttempt, message: msg('player.start.noVersions') });
+    }).catch(() => {
+      setStartVersions(previous => previous?.attempt !== startAttempt ? previous
+        : { attempt: startAttempt, message: msg('player.start.versionsUnavailable') });
+    });
+  };
+  const chooseStartVersion = !failed?.slowStart ? undefined : (state.plan?.versions?.length ?? 0) > 1 ? () => {
+    state.refreshVersions?.();
+    setOpened('quality');
+    idle.wake();
+  } : !state.plan && state.target && state.startVersion
+    ? () => requestStartVersions(state.target!.id) : undefined;
   useEffect(() => {
     if (!state.offerVersions) return;
     state.refreshVersions?.();
@@ -630,8 +673,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           waiting={waiting}
           waitingLabel={waitingLabel(view)}
           retrying={failed ? null : state.retrying ?? null}
-          onRetry={state.retry}
-          useAutomatic={failed && !failed.capacity && !failed.unreleased ? state.useAutomatic : undefined}
+          onRetry={() => {
+            setRetryCount(count => count + 1);
+            state.retry();
+          }}
+          chooseVersion={chooseStartVersion}
+          useAutomatic={failed && !failed.slowStart && !failed.capacity && !failed.unreleased ? state.useAutomatic : undefined}
           useOriginal={state.startFailure?.streamingCap && state.streaming ? () => {
             const streaming = state.streaming!;
             streaming.set({ [streaming.metered ? 'mobile' : 'wifi']: 'original' });
@@ -642,6 +689,17 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           dial={failed && live.canZap ? <LiveDial channelId={live.channelId} small={look.small} still={look.still} /> : null}
         />
       </View>
+      {currentStartVersions?.data && state.target ? <VersionsSheet id={state.target.id}
+        data={currentStartVersions.data} open={!!currentStartVersions.open}
+        currentId={state.startVersion?.selected ?? currentStartVersions.data.selectedVersionId ?? undefined}
+        onClose={() => setStartVersions({ ...currentStartVersions, open: false })}
+        onClosed={() => setStartVersions(undefined)}
+        onChoose={version => {
+          setStartVersions(undefined);
+          setRetryCount(count => count + 1);
+          if (state.startVersion?.selected !== version.id) state.startVersion?.choose(version.id);
+        }}
+        onAutomatic={data => setStartVersions({ ...currentStartVersions, data })} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} /> : null}
       {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
         <View pointerEvents="none" accessibilityLiveRegion="polite"

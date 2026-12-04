@@ -53,6 +53,76 @@ function discResponse(page: ReturnType<typeof runningBrowserPage>, method: strin
 }
 
 describe('Disc menus deterministic release gate', () => {
+  test('capacity retry respects Retry-After and pagehide deletes the live disc session', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const faults = (data: { discViewerLimit?: boolean; discCapacityFailures?: number }) =>
+      page.request.post(new URL('/__admin/faults', page.url()).href, { data });
+    const creation = (status: number) => page.waitForResponse(response => response.status() === status &&
+      response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/disc-sessions'));
+    try {
+      expect((await faults({ discViewerLimit: true })).status()).toBe(200);
+      const blocked = creation(409);
+      await openDisc(app, screen, page, 'disc-dvd');
+      expect(await (await blocked).json()).toMatchObject({ error: { code: 'disc_session_viewer_limit' } });
+      await expect(screen.getByText('You already have the maximum number of disc menus open on other devices. Close one to open this disc.', { exact: true })).toBeVisible();
+      await expect(screen.getByRole('button', 'Try again')).toHaveCount(0);
+      await screen.getByRole('button', 'Back').tap();
+
+      expect((await faults({ discViewerLimit: false, discCapacityFailures: 1 })).status()).toBe(200);
+      const full = creation(503);
+      const admitted = creation(200);
+      await openDisc(app, screen, page, 'disc-dvd');
+      expect((await full).headers()['retry-after']).toBe('5');
+      const session = await (await admitted).json();
+      await expect(screen.getByTestId('disc-scene')).toBeVisible();
+      const [deleted] = await Promise.all([
+        discResponse(page, 'DELETE', '/' + session.id),
+        page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide'))),
+      ]);
+      expect(deleted.status()).toBe(204);
+    } finally {
+      await faults({ discViewerLimit: false, discCapacityFailures: 0 });
+    }
+  });
+
+  test('desktop disc exit accepts a mouse and a window close waits for session deletion', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/title/disc-dvd');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    await page.evaluate(() => {
+      Reflect.set(window, '__VELA_DESKTOP__', { platform: 'windows', version: 1 });
+      const matchMedia = window.matchMedia.bind(window);
+      window.matchMedia = query => query === '(any-pointer: none)'
+        ? new Proxy(matchMedia(query), { get: (target, key) => key === 'matches' ? true : Reflect.get(target, key, target) })
+        : matchMedia(query);
+    });
+    const menu = screen.getByTestId('detail-disc-menu');
+    await menu.tap();
+    const exit = screen.getByTestId('disc-exit');
+    await expect(exit).toBeVisible();
+    const deleted = discResponse(page, 'DELETE');
+    await exit.tap();
+    expect((await deleted).status()).toBe(204);
+
+    await menu.tap();
+    await expect(exit).toBeVisible();
+    const [closed, sent] = await Promise.all([
+      discResponse(page, 'DELETE'),
+      page.evaluate(async () => {
+        const requests: Promise<void>[] = [];
+        window.dispatchEvent(new CustomEvent('vela-window-closing', {
+          detail: { waitUntil: (request: Promise<void>) => requests.push(request) },
+        }));
+        await Promise.all(requests);
+        return requests.length;
+      }),
+    ]);
+    expect(sent).toBe(1);
+    expect(closed.status()).toBe(204);
+  });
+
   test('title actions put Versions after Disc menu and the sheet dismisses from backdrop or Escape', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/disc-dvd');
@@ -165,9 +235,8 @@ describe('Disc menus deterministic release gate', () => {
         await menu.press('Enter');
         await expect(screen.getByText("This disc's menu can't be opened right now", { exact: true })).toBeVisible();
         await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
-        await screen.getByRole('button', 'Back').tap();
-        await expect(menu).toBeVisible();
-        await menu.press('Enter');
+        await expect(screen.getByRole('button', 'Back')).toBeVisible();
+        await screen.getByRole('button', 'Try again').tap();
         await expect(screen.getByRole('button', 'Scene Selection')).toBeVisible();
         const deleted = discResponse(page, 'DELETE');
         await screen.getByTestId('disc-stage').press('Escape');
@@ -323,7 +392,7 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
-  test('Blu-ray chapter starts on its title clock and Back returns to the disc', async ({ app, browser, screen }) => {
+  test('Blu-ray chapter starts on its title clock and one Back restores Scenes with the chosen chapter focused', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-hdmv', async () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -342,7 +411,7 @@ describe('Disc menus deterministic release gate', () => {
       const response = await activation;
       expect(response.request().postDataJSON()).toMatchObject({ action: 'activate', button: 'chapter-2' });
       expect((await response.json()).state).toMatchObject({
-        mode: 'play', plan: { positionSeconds: 24, durationSeconds: 32, playingVersionId: 'disc-hdmv-bluray',
+        mode: 'play', menus: { top: false, popup: false }, plan: { positionSeconds: 24, durationSeconds: 32, playingVersionId: 'disc-hdmv-bluray',
           paths: [{ transport: 'hls', timelineOriginSeconds: 24 }] },
       });
       const reported = (await firstPlaying).postDataJSON().positionSeconds;
@@ -350,29 +419,20 @@ describe('Disc menus deterministic release gate', () => {
       expect(reported).toBeLessThanOrEqual(25);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
       await app.screenshot('disc-chapter-playing');
-      const input = '**/disc-sessions/*/input';
-      let releaseMenu!: () => void;
-      const pending = new Promise<void>(resolve => { releaseMenu = resolve; });
-      await page.route(input, async route => {
-        await pending;
-        await route.continue();
-      });
-      try {
-        const menu = discResponse(page, 'POST', '/input');
-        await screen.getByTestId('disc-stage').press('Escape');
-        await expect(screen.getByTestId('disc-opening')).toBeVisible();
-        await expect(screen.getByTestId('player-chrome')).toBeHidden();
-        releaseMenu();
-        expect((await menu).request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
-        await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
-        const deletion = discResponse(page, 'DELETE');
-        await scene.press('Escape');
-        expect((await deletion).status()).toBe(204);
-        await expect(screen.getByTestId('disc-stage')).toBeHidden();
-      } finally {
-        releaseMenu();
-        await page.unroute(input);
-      }
+      const retired = discResponse(page, 'DELETE');
+      const reopened = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/disc-sessions');
+      await screen.getByTestId('disc-stage').press('Escape');
+      expect((await retired).status()).toBe(204);
+      expect((await (await reopened).json()).id).not.toBe((await response.json()).id);
+      await expect(screen.getByTestId('disc-play')).toHaveCount(0);
+      await expect(screen.getByRole('button', 'Chapter 2')).toHaveAttribute('data-disc-state', 'selected');
+      await expect(screen.getByRole('button', 'Play Movie')).toHaveCount(0);
+      await app.screenshot('disc-chapter-back-focus');
+      const deletion = discResponse(page, 'DELETE');
+      await scene.press('Escape');
+      expect((await deletion).status()).toBe(204);
+      await expect(screen.getByTestId('disc-stage')).toBeHidden();
     });
   });
 
@@ -476,6 +536,32 @@ describe('Disc menus deterministic release gate', () => {
     });
   }
 
+  test('a BD-J menu that rejects pointer input explains how to navigate', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await withWatchState(browser, 'disc-bdj', async () => {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      const fault = (discPointerUnsupported: boolean) => page.request.post(
+        new URL('/__admin/faults', page.url()).href, { data: { discPointerUnsupported } });
+      expect((await fault(true)).status()).toBe(200);
+      try {
+        await openDisc(app, screen, page, 'disc-bdj');
+        await expect(screen.getByText('Use the remote for this menu.', { exact: true })).toBeVisible();
+        await app.screenshot('disc-use-remote');
+        const [answered] = await Promise.all([
+          discResponse(page, 'POST', '/input'),
+          screen.getByTestId('disc-stage').press('ArrowRight'),
+        ]);
+        expect(answered.request().postDataJSON()).toMatchObject({ action: 'key', key: 'right' });
+        expect(answered.status()).toBe(200);
+        const deleted = discResponse(page, 'DELETE');
+        await screen.getByTestId('disc-stage').press('Escape');
+        expect((await deleted).status()).toBe(204);
+      } finally {
+        expect((await fault(false)).status()).toBe(200);
+      }
+    });
+  });
+
   test('BD-J renders a stream without chrome and forwards a normalized pointer press', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-bdj', async () => {
@@ -505,17 +591,69 @@ describe('Disc menus deterministic release gate', () => {
       expect(pressed.x).toBeCloseTo(0.25, 2);
       expect(pressed.y).toBeCloseTo(0.5, 2);
       await expect(screen.getByTestId('disc-play')).toBeVisible();
-      const menu = discResponse(page, 'POST', '/input');
+      const warm = discResponse(page, 'POST', '/input');
       await screen.getByTestId('disc-stage').press('Escape');
-      const report = await menu;
-      expect(report.status()).toBe(200);
-      expect(report.request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
+      const resumed = await warm;
+      expect(resumed.status()).toBe(200);
+      expect(resumed.request().postDataJSON()).toMatchObject({ action: 'key', key: 'topMenu' });
+      expect((await resumed.json()).id).toBe((await response.json()).id);
       await expect(stream).toBeVisible();
+      await app.screenshot('disc-bdj-top-menu-after-feature');
       const deletion = discResponse(page, 'DELETE');
       await screen.getByTestId('disc-stage').press('Escape');
       expect((await deletion).status()).toBe(204);
     });
   });
+
+  for (const method of ['d-pad', 'touch'] as const) {
+    test(`BD-J ${method} chapter plays and one Back resumes the authored menu state`, async ({ app, browser, screen }) => {
+      await signInMockViewer(app, screen);
+      await withWatchState(browser, 'disc-bdj', async () => {
+        const page = runningBrowserPage(new URL(await browser.url()).origin);
+        const stream = page.getByTestId('disc-stream');
+        await openDisc(app, screen, page, 'disc-bdj');
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        const stage = screen.getByTestId('disc-stage');
+        const press = async () => {
+          const frame = await stream.boundingBox();
+          expect(frame).not.toBeNull();
+          await page.mouse.click(frame!.x + frame!.width * 0.25, frame!.y + frame!.height * 0.72);
+        };
+        const send = async (action: () => Promise<void>) => {
+          const reply = page.waitForResponse(response => response.request().method() === 'POST' &&
+            new URL(response.url()).pathname.endsWith('/input') && response.request().postDataJSON().kind !== 'move');
+          await action();
+          const response = await reply;
+          expect(response.status()).toBe(200);
+          return response.json();
+        };
+        if (method === 'd-pad') {
+          for (const key of ['ArrowRight', 'Enter', 'ArrowRight']) await send(() => stage.press(key));
+        } else await send(press);
+        const firstPlaying = page.waitForRequest(request => request.method() === 'POST' &&
+          new URL(request.url()).pathname.endsWith('/observations') && request.postDataJSON().state === 'playing');
+        const chapter = await send(method === 'd-pad' ? () => stage.press('Enter') : press);
+        expect(chapter).toMatchObject({ state: { mode: 'play', plan: { positionSeconds: 24 } } });
+        await expect(screen.getByTestId('disc-play')).toBeVisible();
+        const position = (await firstPlaying).postDataJSON().positionSeconds;
+        expect(position).toBeGreaterThanOrEqual(24);
+        expect(position).toBeLessThanOrEqual(25);
+        const resumed = await send(() => stage.press('Escape'));
+        expect(resumed).toMatchObject({ id: chapter.id, state: { mode: 'stream' } });
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByTestId('disc-play')).toHaveCount(0);
+        await app.screenshot(`disc-bdj-${method}-chapter-return`);
+        // Activation without further navigation proves restoration highlighted the chapter.
+        const replay = await send(() => stage.press('Enter'));
+        expect(replay).toMatchObject({ state: { mode: 'play', plan: { positionSeconds: 24 } } });
+        await stage.press('Escape');
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        const deleted = discResponse(page, 'DELETE');
+        await stage.press('Escape');
+        expect((await deleted).status()).toBe(204);
+      });
+    });
+  }
 
   test('Stop pressed again after a failed Stop reaches the disc and returns to the menu', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);

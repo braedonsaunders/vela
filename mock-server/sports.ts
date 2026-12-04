@@ -178,7 +178,9 @@ function seedFixtures(): void {
     ...(sportsFrozen && process.env.VELA_MOCK_DELAYED_SCORE === '1' ? { plays: [
       { at: new Date(now0 - 60_000).toISOString(), period: 3, clock: '3:02', text: 'Jump shot', emphasis: 'score',
         score: { 'nba-gsw': '66', 'nba-lal': '88' } },
-      { at: new Date(now0 - 826_000).toISOString(), period: 3, clock: '5:46', text: 'Timeout', emphasis: 'normal' },
+      // Put the unscored play just before the archive's first frame. The picture clock
+      // rounds down to a second, and the fixture's programme and sports clocks are sampled separately.
+      { at: new Date(now0 - 841_000).toISOString(), period: 3, clock: '5:46', text: 'Timeout', emphasis: 'normal' },
       { at: new Date(now0 - H).toISOString(), period: 1, clock: '12:00', text: 'Opening tip', emphasis: 'normal',
         score: { 'nba-gsw': '0', 'nba-lal': '0' } },
     ] } : {}) });

@@ -1,4 +1,4 @@
-import { fullscreenHost } from '@vela/player-api';
+import { fullscreenHost, type PlaybackSound } from '@vela/player-api';
 import { readRetries } from './recovery';
 import { seekFromCommand } from './command-seek';
 import { selectAudioFromCommand, selectSubtitleFromCommand } from './command-tracks';
@@ -12,6 +12,24 @@ import { readPosition, readDuration } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { catchUpTarget } from './live';
 import { saveVolume, pipAvailable, fullscreenAvailable } from './platform';
+export function applyPlaybackSound(context: HostContext, sound: PlaybackSound) {
+  const { video } = context.surface;
+  if (sound.muted === true) {
+    video.muted = true;
+    context.media.runtime?.setMuted(true);
+  }
+  if (sound.volume !== undefined) {
+    video.volume = sound.volume;
+    context.media.runtime?.setVolume(sound.volume);
+  }
+  if (sound.muted === false) {
+    video.muted = false;
+    context.media.runtime?.setMuted(false);
+  }
+  saveVolume(context);
+  context.telemetry.lastObservation = -Infinity;
+}
+
 export async function executeCommand(context: HostContext, command: Command) {
   if (context.lifecycle.disposed) {
     return { kind: 'action', message: 'Player is disposed', recoverable: false } satisfies Failure;
@@ -71,20 +89,12 @@ export async function executeCommand(context: HostContext, command: Command) {
         break;
       }
       case 'mute':
-        context.surface.video.muted = command.muted ?? !context.surface.video.muted;
-        context.media.runtime?.setMuted(context.surface.video.muted);
-        saveVolume(context);
-        context.telemetry.lastObservation = -Infinity;
+        applyPlaybackSound(context, { muted: command.muted ?? !context.surface.video.muted });
         break;
       case 'volume':
         if (!Number.isFinite(command.value) || command.value < 0 || command.value > 1)
           throw new Error('Volume outside 0–1');
-        context.surface.video.volume = command.value;
-        context.media.runtime?.setVolume(command.value);
-        if (command.value > 0) context.surface.video.muted = false;
-        context.media.runtime?.setMuted(context.surface.video.muted);
-        saveVolume(context);
-        context.telemetry.lastObservation = -Infinity;
+        applyPlaybackSound(context, { volume: command.value, ...(command.value > 0 ? { muted: false } : {}) });
         break;
       case 'speed':
         if (context.session.current?.live) throw new Error('Live playback speed is managed automatically');

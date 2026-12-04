@@ -76,6 +76,8 @@ describe('Trailer embed deterministic release gate', { session: 'mock-trailer-em
       await waitForVideoPlayback(browser, screen);
       await expect(screen.getByTestId('trailer-embed')).toBeHidden();
       expect((await lastPlayback(browser))?.extraId).toBe('extra-quiet-stars-trailer');
+      await expect(screen.getByText('A Map of Quiet Stars · Trailer', { exact: true })).toBeVisible();
+      await app.screenshot('trailer-server-title');
       expect(youtube).toEqual([]);
 
       await browser.mouse.move(120, 120);

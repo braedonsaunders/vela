@@ -5,6 +5,7 @@ import {
   capturesTvRemote,
   guidedTvFocus,
   isTvFocus,
+  remoteEventSource,
   setTvHostFacts,
   supportsImperativeNativeProps,
   systemTvFocus,
@@ -60,6 +61,19 @@ describe('host-supplied TV focus and keyboard facts', () => {
     setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, imperativeNativeProps: false });
     expect(guidedTvFocus()).toBe(true);
     expect(supportsImperativeNativeProps()).toBe(false);
+  });
+
+  test('Android hardware navigation uses the remote emitter without enabling TV features', () => {
+    expect(remoteEventSource()).toBe('none');
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false, androidHardwareNavigation: true });
+    expect(remoteEventSource()).toBe('android');
+    expect(isTvFocus()).toBe(false);
+    expect(capturesTvRemote()).toBe(false);
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, capturedRemote: true });
+    expect(remoteEventSource()).toBe('android');
+    expect(capturesTvRemote()).toBe(true);
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: false });
+    expect(remoteEventSource()).toBe('system');
   });
 
   test('opts into static document motion by host capability', () => {

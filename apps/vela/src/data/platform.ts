@@ -15,6 +15,7 @@ setTvHostFacts({
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
   tvKeyboard: Platform.isTV && Platform.OS === 'android',
   capturedRemote: Platform.isTV && Platform.OS === 'android',
+  androidHardwareNavigation: Platform.OS === 'android',
 });
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.

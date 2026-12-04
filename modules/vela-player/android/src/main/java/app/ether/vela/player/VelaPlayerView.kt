@@ -201,6 +201,10 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     previewDirty = true
   }
 
+  private var pendingSound: Map<String, Any?>? = null
+
+  fun setSound(sound: Map<String, Any?>?) { pendingSound = sound }
+
   fun applyProps() {
     controller.ambient = pendingAmbient
     controller.tile = pendingTile
@@ -211,7 +215,11 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
         preview.setPreview(pendingPreview)
       } else if (previewMode) usePreview(false)
     }
-    if (!previewMode) controller.setPlan(pendingPlan)
+    if (!previewMode) {
+      pendingSound?.let(controller::setSound)
+      controller.setPlan(pendingPlan)
+    }
+    pendingSound = null
     pendingCommand?.let { performCommand(it) }
     pendingCommand = null
   }

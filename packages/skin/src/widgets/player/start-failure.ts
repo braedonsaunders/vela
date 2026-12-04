@@ -1,8 +1,20 @@
 // A refused start in the viewer's words. A channel or live library that cannot start says so
 // with the server's reason. An unreleased title and a capacity refusal use dedicated copy.
 import { catchUpErrorMessage, msg, unreleasedMessage, type PlaybackState, type StartRefusal } from '@vela/core';
+import type { PlaybackPlan } from '@vela/player-api';
 import type { ChromeTarget, StartFailure, StartRetrying } from './context';
 import { isLiveTarget } from './target';
+
+export const START_WAIT_MS = 15_000;
+
+/** Explain the outstanding work without declaring the session dead. It can still start on its own. */
+export function slowStartMessage(plan: PlaybackPlan | null): string {
+  if (!plan) return msg('player.start.waitingForServer');
+  const path = plan.paths.find(candidate => candidate.id === plan.selectedPathId);
+  if (path?.kind === 'transcode') return msg('player.start.waitingForTranscode');
+  if (path?.kind === 'remux') return msg('player.start.waitingForRemux');
+  return msg('player.start.waitingForPicture');
+}
 
 export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorClass'> & { code?: string }, target: ChromeTarget | undefined): StartFailure {
   const capacity = refusal.errorClass === 'capacity';

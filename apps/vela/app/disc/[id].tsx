@@ -1,6 +1,6 @@
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { discTerminalReport, msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
@@ -29,7 +29,7 @@ export default function Disc() {
 function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const { store, openTitle, host } = useVela();
   const { disc } = store;
-  const { status, session, focus, streamAttempt, error: discError, featureFailure } = useVelaState(state => state.disc);
+  const { status, session, focus, streamAttempt, error: discError, featureFailure, retryAllowed } = useVelaState(state => state.disc);
   const signedIn = useVelaState(state => state.auth.phase === 'signed-in');
   const discState = session?.titleId === id ? session.state : undefined;
   const detail = useVelaState(state => state.titles[id]?.value);
@@ -47,6 +47,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const { pointer, touch } = discInputCapabilities();
   const focused = useIsFocused();
+  const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [closing, setClosing] = useState(false);
   const [returningToMenu, setReturningToMenu] = useState(false);
   const menuReturnPending = useRef(false);
@@ -97,18 +98,18 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   const close = useCallback(() => leave('back'), [leave]);
   const back = useCallback(() => {
     if (closed.current || menuReturnPending.current) return;
-    if (store.getState().disc.session?.state.mode !== 'play') {
+    if (!disc.canReturnToMenu) {
       close();
       return;
     }
     menuReturnPending.current = true;
     setReturningToMenu(true);
-    void disc.returnToMenu().then(returned => {
+    const finish = (returned: boolean) => {
+      if (started.current && !closed.current && !returned) disc.menuReturnFailed();
       menuReturnPending.current = false;
-      if (closed.current) return;
-      if (returned) setReturningToMenu(false);
-      else close();
-    });
+      if (!closed.current) setReturningToMenu(false);
+    };
+    void store.playback.flushObservation().then(() => !closed.current && disc.returnToMenu()).then(finish, () => finish(false));
   }, [close, disc, store]);
 
   useLayoutEffect(() => focused && !closing ? holdBack(() => { back(); return true; }) : undefined, [back, focused, closing]);
@@ -117,11 +118,28 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
     void disc.open(id, { start: 'topMenu', versionId, viewport, pointer });
   }, [disc, id, versionId, viewport, pointer]);
   useEffect(() => {
-    if (!signedIn || !viewport.width || !viewport.height || started.current || closing) return;
+    if (!focused) return;
+    const release = () => {
+      if (!started.current) return;
+      started.current = false;
+      void disc.close();
+    };
+    const subscription = AppState.addEventListener('change', next => {
+      if (next === 'background') {
+        release();
+        setForeground(false);
+      } else if (next === 'active') setForeground(true);
+    });
+    return () => {
+      release();
+      subscription.remove();
+    };
+  }, [disc, focused]);
+  useEffect(() => {
+    if (!focused || !foreground || !signedIn || !viewport.width || !viewport.height || started.current || closing) return;
     started.current = true;
     open();
-  }, [open, viewport, signedIn, closing]);
-  useEffect(() => () => { if (started.current) void dispose(); }, [dispose]);
+  }, [focused, foreground, open, viewport, signedIn, closing]);
   useEffect(() => signedIn ? openTitle(id) : undefined, [id, openTitle, signedIn]);
   useEffect(() => {
     if (!signedIn || !versionId || versionId === defaultDisc?.versionId || sessionFormat) return;
@@ -133,7 +151,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   }, [defaultDisc?.versionId, id, sessionFormat, signedIn, store, versionId]);
 
   useEffect(() => {
-    if (status === 'idle' && started.current && !closing && store.getState().disc.status === 'idle') close();
+    if (status === 'idle' && started.current && !closing && !menuReturnPending.current && store.getState().disc.status === 'idle') close();
   }, [status, closing, close, store]);
 
   useEffect(() => {
@@ -188,7 +206,8 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   ) : undefined;
   const opening = skin && <DiscOpening host={skin} state={discState} title={title?.name} backdrop={title?.backdrop}
     posterColor={detail?.posterColor} format={discFormat} viewport={viewport.width ? viewport : skin.viewport} insets={insets}
-    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure ? discError : undefined} onPlay={() => leave('play')} onCancel={close} />;
+    signedIn={signedIn} failed={status === 'error'} failureMessage={featureFailure || retryAllowed === false ? discError : undefined}
+    failureReason={discError} onRetry={retryAllowed === false ? undefined : open} onPlay={() => leave('play')} onCancel={close} />;
   const exit = pointer && state && !(touch && state.mode === 'stream') && (
     <Pressable accessibilityRole="button" onPress={close} testID="disc-exit"
       style={[styles.exit, { top: insets.top + 12, right: insets.right + 12 }]}>
@@ -197,7 +216,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
   );
   return (
     <View testID="disc-stage"
-      nativeID={androidTV && discInputActive && (scene || state?.mode === 'stream') ? 'vela-disc-transport' : undefined}
+      nativeID={Platform.OS === 'android' && discInputActive && (scene || state?.mode === 'stream') ? 'vela-disc-transport' : undefined}
       style={styles.stage} onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
       setViewport(previous => previous.width === width && previous.height === height ? previous : { width, height });
@@ -205,7 +224,7 @@ function DiscScreen({ id, versionId }: { id: string; versionId?: string }) {
       {play ? <DiscFeature key={play.plan.sessionId} id={id} play={play} onSnapshot={onSnapshot} onFailure={onFeatureFailure} onClose={back}
         sendKey={sendKey} stop={() => { void report('stopped'); }} overlay={returningToMenu ? opening : sceneView} focused={focused && !returningToMenu} />
         : returningToMenu ? opening : sceneView ?? (state?.mode === 'stream' && streamAttempt !== undefined
-          ? <Stream key={streamAttempt} onError={() => disc.streamFailed(streamAttempt)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
+          ? <Stream key={streamAttempt} onError={reason => disc.streamFailed(streamAttempt, reason)} stream={state.stream} viewport={viewport} pointer={pointer} send={(x, y, kind) => disc.pointer(x, y, kind)}
               remote={touch ? { insets, onKey: sendKey, onBack: close } : undefined} />
           : opening)}
       {!returningToMenu && (!play || scene?.overlay) && exit}
@@ -223,14 +242,34 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
   viewport: { width: number; height: number };
   pointer: boolean;
   send(x: number, y: number, kind: 'move' | 'press'): Promise<void>;
-  onError(): void;
+  onError(reason: 'playback' | 'timeout'): void;
   remote?: { insets: DiscRemoteInsets; onKey(key: DiscKey): void; onBack(): void };
 }) {
   const frame = discFrame(viewport, stream);
   const position = remote && discRemotePosition(frame.top, remote.insets);
   const idle = useIdleVisibility(!position?.overlapsPicture);
   const picturePressWasVisible = useRef(false);
-  const picturePointer = pointer && stream.pointer;
+  const needsRemote = pointer && stream.touch?.pointerUnsupported === true;
+  const picturePointer = pointer && stream.pointer && !needsRemote;
+  const [presented, setPresented] = useState(false);
+  const failed = useRef(false);
+  const latestError = useRef(onError);
+  latestError.current = onError;
+  const fail = useCallback((reason: 'playback' | 'timeout') => {
+    if (failed.current) return;
+    failed.current = true;
+    latestError.current(reason);
+  }, []);
+  useEffect(() => {
+    if (presented) return;
+    // A playable playlist can still fail to produce a picture in the host.
+    const deadline = setTimeout(() => fail('timeout'), 20_000);
+    return () => clearTimeout(deadline);
+  }, [fail, presented]);
+  const onSnapshot = (snapshot: Snapshot) => {
+    if (snapshot.sessionId === stream.plan.sessionId &&
+      (snapshot.state === 'playing' || snapshot.state === 'paused')) setPresented(true);
+  };
   const latestMove = useRef<{ x: number; y: number } | undefined>(undefined);
   const moving = useRef(false);
   const mounted = useRef(true);
@@ -270,7 +309,7 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
     <>
       {remote && <Pressable style={styles.layer} accessible={false} focusable={false} onPressIn={idle.wake} />}
       <View testID="disc-stream" style={[styles.frame, frame]}>
-        <DiscPicture plan={plan} systemMediaControls={false} onError={onError} onSessionRefresh={onError}
+        <DiscPicture plan={plan} systemMediaControls={false} onSnapshot={onSnapshot} onError={() => fail('playback')} onSessionRefresh={() => fail('playback')}
           ambient={quietPlayback()} command={quietPlayback() ? mute : undefined} />
         {(picturePointer || remote) && <Pressable style={styles.layer} accessible={false} focusable={false}
           onPointerMove={picturePointer ? event => {
@@ -290,6 +329,9 @@ function Stream({ stream, viewport, pointer, send, onError, remote }: {
             }
           } : undefined} />}
       </View>
+      {needsRemote && <View pointerEvents="none" style={[styles.hint, { top: (remote?.insets.top ?? 0) + 12 }]}>
+        <Text accessibilityLiveRegion="polite" style={styles.text}>{msg('ui.discMenuUseRemote')}</Text>
+      </View>}
       {remote && position && <DiscTouchRemote position={position} visible={idle.visible}
         onActivity={idle.wake} onKey={remote.onKey} onBack={remote.onBack} />}
     </>
@@ -353,9 +395,11 @@ function DiscPicture(props: VelaPlayerProps) {
 
 const mute: Command = { id: 1, type: 'mute', muted: true };
 const styles = StyleSheet.create({
-  stage: { flex: 1 },
+  stage: { flex: 1, backgroundColor: '#000' },
   layer: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
   frame: { position: 'absolute' },
   exit: { position: 'absolute', zIndex: 2, backgroundColor: '#252525', borderRadius: 24, paddingHorizontal: 16, minHeight: 44, justifyContent: 'center' },
+  hint: { position: 'absolute', zIndex: 1, alignSelf: 'center', maxWidth: '70%', backgroundColor: '#252525',
+    borderRadius: 16, paddingHorizontal: 14, paddingVertical: 9 },
   text: { color: '#fff', fontSize: 16 },
 });

@@ -17,6 +17,8 @@ export interface TvHostFacts {
   tvKeyboard: boolean;
   /** Whether the host reports each raw direction key-down, repeat, and release. */
   capturedRemote?: boolean;
+  /** Whether physical navigation keys arrive through the Android device event emitter. */
+  androidHardwareNavigation?: boolean;
   /** The host only renders the settled frame of a finite document motion preset. */
   staticDocumentMotion?: boolean;
   /** The host can update mounted native views with setNativeProps. */
@@ -58,6 +60,11 @@ export function usesOwnTvKeyboard(): boolean {
 /** Whether the host supplies captured remote events and direction quiet signals. */
 export function capturesTvRemote(): boolean {
   return facts.capturedRemote === true;
+}
+
+export function remoteEventSource(): 'android' | 'system' | 'none' {
+  if (facts.androidHardwareNavigation || capturesTvRemote()) return 'android';
+  return isTvFocus() ? 'system' : 'none';
 }
 
 export function usesStaticDocumentMotion(): boolean {

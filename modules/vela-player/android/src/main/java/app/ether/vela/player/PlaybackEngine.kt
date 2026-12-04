@@ -198,6 +198,23 @@ internal class Media3Engine(
       frameRelease = releaseTimeNs
     }
     if (!preview) player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
+        val source = plan ?: return
+        Log.d("vela-media3", "bandwidth session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
+          "seekGeneration=${source.seekGeneration} estimateBps=$bitrateEstimate bytes=$totalBytesLoaded " +
+          "sampleMs=$totalLoadTimeMs bufferMs=${eventTime.totalBufferedDurationMs}")
+      }
+      override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
+                                   mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData) {
+        if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
+        val source = plan ?: return
+        val format = mediaLoadData.trackFormat
+        Log.d("vela-media3", "video load session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
+          "seekGeneration=${source.seekGeneration} height=${format?.height} bitrate=${format?.bitrate} " +
+          "selectionReason=${mediaLoadData.trackSelectionReason} mediaStartMs=${mediaLoadData.mediaStartTimeMs} " +
+          "mediaEndMs=${mediaLoadData.mediaEndTimeMs} loadMs=${loadEventInfo.loadDurationMs} " +
+          "bytes=${loadEventInfo.bytesLoaded} bufferMs=${eventTime.totalBufferedDurationMs}")
+      }
       override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         Log.i("vela-media3", "audio decoder $decoderName")
         state.format.audioDecoder = decoderName

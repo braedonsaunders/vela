@@ -130,11 +130,21 @@ final class PlaybackSession {
 
     private var pendingPlan: [String: Any]?
     private var hasPendingPlan = false
+    private var pendingSound: [String: Any]?
+
+    func setSound(_ sound: [String: Any]?) { pendingSound = sound }
+
     private var pendingCommand: [String: Any]?
 
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
     func commitProps() {
+        if let sound = pendingSound {
+            pendingSound = nil
+            if let muted = sound["muted"] as? Bool { _ = perform(["type": "mute", "muted": muted]) }
+            if let volume = sound["volume"] as? NSNumber { _ = perform(["type": "volume", "value": volume]) }
+            report.publish(state, seekTarget: pendingSeek, force: true)
+        }
         if hasPendingPlan {
             hasPendingPlan = false
             let next = pendingPlan; pendingPlan = nil
@@ -868,7 +878,8 @@ final class PlaybackSession {
             return nil
         }
         report.chooseAudio(id)
-        player?.set("aid", String(trackId))
+        sidecar.forget()
+        player?.selectAudio(trackId, resumingAt: timeline.mediaTime(pendingSeek ?? state.position))
         return nil
     }
 

@@ -18,15 +18,6 @@ import { trailerEmbedOrigin } from './trailer-embed-origin';
 
 const BAR = 56;
 
-/** The extra a title page on hand offers with an embed, by id (any title read this session). */
-export function embeddedExtra(titles: Record<string, { value?: { extras: Extra[] } } | undefined>, id: string): Extra | undefined {
-  for (const known of Object.values(titles)) {
-    const extra = known?.value?.extras.find(item => item.id === id);
-    if (extra) return extra.embed ? extra : undefined;
-  }
-  return undefined;
-}
-
 /** The largest 16:9 box inside the area. */
 export function sixteenByNine(width: number, height: number): { width: number; height: number } {
   if (width <= 0 || height <= 0) return { width: 0, height: 0 };

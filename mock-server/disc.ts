@@ -36,6 +36,8 @@ interface Run {
   wake: Set<() => void>;
   menu: Session;
   movie?: Session;
+  bdjPage?: 'chapters';
+  bdjFocus?: 'scenes' | 'chapter-2';
 }
 const runs = new Map<string, Run>();
 const streamClocks = new Map<string, number>();
@@ -97,7 +99,8 @@ const layout = {
 
 function menu(run: Run, page: Page): DiscState {
   if (run.session.format === 'bdj') {
-    return { mode: 'stream', stream: { plan: run.menu.plan, width: 640, height: 360, pointer: run.pointer } };
+    return { mode: 'stream', stream: { plan: run.menu.plan, width: 640, height: 360, pointer: run.pointer,
+      ...(faults.discPointerUnsupported && { touch: { planeWidth: 640, planeHeight: 360, pointerUnsupported: true } }) } };
   }
   const dvd = run.session.format === 'dvd';
   const theme = dvd ? 'dvd' : 'hdmv';
@@ -165,13 +168,15 @@ function play(run: Run, position = 0): DiscState {
   return playing(run);
 }
 
-function playing(run: Run): DiscState {
-  return { mode: 'play', plan: run.movie!.plan, menus: { top: true, popup: run.session.format === 'hdmv' } };
+function playing(run: Run, menus = { top: true, popup: run.session.format === 'hdmv' }): DiscState {
+  return { mode: 'play', plan: run.movie!.plan, menus };
 }
 
 function top(run: Run): DiscState {
   if (run.movie) releaseMedia(run.movie);
   run.movie = undefined;
+  run.bdjPage = undefined;
+  run.bdjFocus = undefined;
   return menu(run, 'top');
 }
 
@@ -181,13 +186,14 @@ function activate(run: Run, id: string): DiscState {
     case 'chapter-1': return play(run);
     case 'bonus': return play(run, 4);
     case 'chapter-2': {
-      if (run.session.format !== 'hdmv') return play(run, 4);
+      if (run.session.format === 'dvd') return play(run, 4);
       if (run.movie) releaseMedia(run.movie);
       // A disc chapter with an HLS path already trimmed to the chapter's title position.
       run.movie = mediaSession(run.owner, run.session.titleId, 'chapter.m3u8', 32, 24);
-      run.movie.plan.playingVersionId = hdmvVersionId;
+      if (run.session.format === 'hdmv') run.movie.plan.playingVersionId = hdmvVersionId;
       run.movie.plan.chapters = [{ id: 'chapter-2', startSeconds: 24, endSeconds: 32, name: 'Arrival' }];
-      return playing(run);
+      // Authored chapter playback can mask both menu calls until the clip ends.
+      return playing(run, { top: false, popup: false });
     }
     case 'chapters': return menu(run, 'chapters');
     case 'back':
@@ -215,13 +221,28 @@ function input(run: Run, command: DiscInput): DiscState | undefined {
   if (command.action === 'pointer') {
     if (![command.x, command.y].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
         || !['move', 'press'].includes(command.kind)) return;
-    return state.mode === 'stream' && state.stream.pointer && command.kind === 'press'
-      && command.x >= 50 / 640 && command.x <= 270 / 640 && command.y >= 155 / 360 && command.y <= 209 / 360
-      ? play(run) : state;
+    if (state.mode !== 'stream' || !state.stream.pointer || command.x < 50 / 640 || command.x > 270 / 640) return state;
+    if (command.y >= 0.65 && command.y <= 0.8) {
+      if (run.bdjPage === 'chapters') {
+        run.bdjFocus = 'chapter-2';
+        return command.kind === 'press' ? activate(run, 'chapter-2') : state;
+      }
+      if (command.kind === 'press') {
+        run.bdjPage = 'chapters';
+        run.bdjFocus = undefined;
+      }
+    }
+    return command.kind === 'press' && command.y >= 155 / 360 && command.y <= 209 / 360 ? play(run) : state;
   }
   if (command.action !== 'key' || typeof command.key !== 'string') return;
+  if (run.session.format === 'bdj' && state.mode === 'play' && ['topMenu', 'back'].includes(command.key)) {
+    if (run.movie) releaseMedia(run.movie);
+    run.movie = undefined;
+    // The fixture's authored runtime preserves its own page and focus while the feature plays.
+    return menu(run, run.bdjPage ?? 'top');
+  }
   switch (command.key) {
-    case 'topMenu': return top(run);
+    case 'topMenu': return state.mode === 'play' && !state.menus.top ? state : top(run);
     case 'popupMenu':
       if (state.mode === 'play' && state.menus.popup) return menu(run, 'popup');
       return state.mode === 'scene' && state.scene.overlay ? playing(run) : state;
@@ -230,9 +251,19 @@ function input(run: Run, command: DiscInput): DiscState | undefined {
       if (state.mode === 'scene' && state.scene.id.endsWith('-chapters')) return top(run);
       return { mode: 'ended', reason: 'stopped' };
     case 'stop': return { mode: 'ended', reason: 'stopped' };
+    case 'right':
+      if (state.mode === 'stream') run.bdjFocus = run.bdjPage === 'chapters' ? 'chapter-2' : 'scenes';
+      return state;
     case 'play':
     case 'ok':
-      if (state.mode === 'stream') return play(run);
+      if (state.mode === 'stream') {
+        if (run.bdjFocus === 'scenes') {
+          run.bdjPage = 'chapters';
+          run.bdjFocus = undefined;
+          return state;
+        }
+        return run.bdjFocus === 'chapter-2' ? activate(run, 'chapter-2') : play(run);
+      }
       if (state.mode === 'scene' && state.scene.focus) return activate(run, state.scene.focus);
       return state;
     default: return state;
@@ -258,6 +289,16 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
     if (faults.discCreateTimeouts > 0) {
       faults.discCreateTimeouts--;
       return refusal(504, 'disc_start_timeout', 'signal is aborted without reason');
+    }
+    if (faults.discViewerLimit) {
+      return refusal(409, 'disc_session_viewer_limit',
+        'You already have the maximum number of disc menus open on other devices. Close one to open this disc.');
+    }
+    if (faults.discCapacityFailures > 0) {
+      faults.discCapacityFailures--;
+      return Response.json({ error: { class: 'capacity', code: 'disc_session_capacity',
+        message: 'The server is already running as many disc menus as it can.', retry: { allowed: true } } },
+        { status: 503, headers: { ...noStore, 'Retry-After': '5' } });
     }
     const id = crypto.randomUUID();
     const format = version?.disc?.format === 'dvd' ? 'dvd' : title.id.slice(5) as DiscFormat;

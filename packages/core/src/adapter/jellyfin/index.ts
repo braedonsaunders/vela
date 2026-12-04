@@ -1357,7 +1357,7 @@ export class JellyfinAdapter
             return result;
         });
     }
-    async changeTracks(id: string, r: TrackCommand): Promise<V.PlaybackPlan> {
+    async changeTracks(id: string, r: TrackCommand, cursor?: import('../capabilities').TrackCursor): Promise<V.PlaybackPlan> {
         const s = this.session(id);
         return this.serialize(s, async () => {
             const saved = s.mutations.get(r.idempotencyKey);
@@ -1370,9 +1370,10 @@ export class JellyfinAdapter
             if (subtitle != null && !s.plan.subtitleTracks.some(t => t.id === subtitle)) throw this.error('request', 'invalid_track', 'Unknown subtitle track');
             const path = s.plan.paths.find(p => p.id === s.plan.selectedPathId);
             if (path?.kind !== 'direct') {
+                const position = cursor?.positionSeconds ?? s.plan.positionSeconds;
                 const info = await this.request<{ PlaySessionId?: string; MediaSources: MediaSource[] }>('POST', `Items/${e(s.itemId)}/PlaybackInfo`, {
                     UserId: (await this.credentials.get())?.viewer.id, MediaSourceId: s.source.Id,
-                    DeviceProfile: this.profile(s.client), StartTimeTicks: ticks(s.plan.positionSeconds),
+                    DeviceProfile: this.profile(s.client), StartTimeTicks: ticks(position),
                     AudioStreamIndex: audio === undefined ? undefined : this.trackIndex(audio),
                     SubtitleStreamIndex: subtitle == null ? -1 : this.trackIndex(subtitle),
                     IsPlayback: true, EnableDirectPlay: false, EnableDirectStream: true, EnableTranscoding: true,
@@ -1389,7 +1390,9 @@ export class JellyfinAdapter
                 }
                 s.source = source;
                 s.playSessionId = info.PlaySessionId ?? s.playSessionId;
-                s.plan = { ...s.plan, paths: [{ ...path!, readiness: 'ready', url, mimeType: source.TranscodingUrl ? 'application/vnd.apple.mpegurl' : 'video/mp4', sourceId: source.Id, transport: source.TranscodingUrl ? 'hls' : 'file', kind: source.SupportsDirectStream ? 'remux' : 'transcode', timelineOriginSeconds: s.plan.positionSeconds }], sourceGeneration: s.plan.sourceGeneration + 1 };
+                s.plan = { ...s.plan, positionSeconds: position,
+                    state: cursor ? (cursor.paused ? 'paused' : 'playing') : s.plan.state,
+                    paths: [{ ...path!, readiness: 'ready', url, mimeType: source.TranscodingUrl ? 'application/vnd.apple.mpegurl' : 'video/mp4', sourceId: source.Id, transport: source.TranscodingUrl ? 'hls' : 'file', kind: source.SupportsDirectStream ? 'remux' : 'transcode', timelineOriginSeconds: position }], sourceGeneration: s.plan.sourceGeneration + 1 };
             }
             s.plan = { ...s.plan, selectedAudioTrackId: audio, selectedSubtitleTrackId: subtitle, revision: s.plan.revision + 1 };
             await this.report(s);

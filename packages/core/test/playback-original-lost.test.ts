@@ -42,11 +42,11 @@ test('original loss reopens the newer source generation at the plan position', a
 });
 
 test('a pinned lost original holds position and offers versions without ending', async () => {
-  const unavailable = plan(1, { revision: 2, positionSeconds: 46.5, sourceFailure: 'version_unavailable' });
+  const unavailable = plan(1, { revision: 2, positionSeconds: 42, sourceFailure: 'version_unavailable' });
   const h = harness(unavailable);
   await h.start();
   expect(await h.playback.originalLost('watch', 46.5)).toBe('version_unavailable');
-  expect(h.box.get().playback.plan?.sourceFailure).toBe('version_unavailable');
+  expect(h.box.get().playback.plan).toMatchObject({ sourceFailure: 'version_unavailable', positionSeconds: 46.5 });
   expect(h.box.get().playback.phase).toBe('playing');
   await h.playback.stop();
 });

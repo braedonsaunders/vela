@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import type { EngineEvent } from '../web/engine/model';
+import type { EngineEvent, Source } from '../web/engine/model';
 import { createHostContext } from '../web/engine/host/context';
 import { bindMedia, detachMedia } from '../web/engine/host/native-events';
 
@@ -53,6 +53,36 @@ test('native playback leaves buffering when the clock advances after a seek with
     emit('timeupdate');
     expect(host.playback.status).toBe('playing');
     expect(events.at(-1)).toMatchObject({ type: 'snapshot', snapshot: { state: 'playing', waiting: false, position: 99.25 } });
+  } finally {
+    detachMedia(host);
+    if (!hasDocument) delete page.document;
+  }
+});
+
+test.each(['file', 'hls'] as const)('native %s seek completion handles a rebased clock', delivery => {
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 2, error: null, muted: true, paused: false, readyState: 4, seeking: false, volume: 0,
+    buffered: { length: 0 }, duration: 120, videoWidth: 0,
+  });
+  const page = globalThis as Record<string, unknown>;
+  const hasDocument = 'document' in page;
+  if (!hasDocument) page.document = {};
+  const host = createHostContext(video as unknown as HTMLVideoElement, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  try {
+    host.media.backend = 'file';
+    host.media.source = { delivery, original: true } as Source;
+    host.playback.wantsPlay = true;
+    host.session.pendingSeek = { position: 80, authorized: true, startedAt: 0 };
+    bindMedia(host, host.session.controller.start('seek'));
+    video.dispatchEvent(new Event('playing'));
+    if (delivery === 'hls') expect(host.session.pendingSeek).toBeUndefined();
+    else {
+      expect(host.session.pendingSeek?.position).toBe(80);
+      video.currentTime = 80;
+      video.dispatchEvent(new Event('playing'));
+      expect(host.session.pendingSeek).toBeUndefined();
+    }
   } finally {
     detachMedia(host);
     if (!hasDocument) delete page.document;

@@ -347,6 +347,9 @@ public final class VelaPlayerModule: Module {
             Prop("mediaAuthorization") { (view: VelaPlayerView, result: [String: Any]?) in
                 view.setMediaAuthorization(result)
             }
+            Prop("sound") { (view: VelaPlayerView, sound: [String: Any]?) in
+                view.setSound(sound)
+            }
             Prop("command") { (view: VelaPlayerView, command: [String: Any]?) in
                 view.setCommand(command)
             }

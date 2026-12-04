@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { libraryExperience } from '../src/library-presentation';
 import { JellyfinAdapter, bookFraction } from '../src/adapter/jellyfin';
+import { sendCommand } from '../src/adapter/commands';
 import { foldAudiobooks, readingFormat, titleProjection } from '../src/adapter/jellyfin/media';
 import type { Item } from '../src/adapter/jellyfin/types';
 import { FakeCredentials, restoreFetch, routeFetch, tokens } from './helpers';
@@ -140,6 +141,29 @@ describe('Jellyfin media libraries', () => {
 
 describe('Jellyfin audio and reading', () => {
   const client = { device: { id: 'd', name: 'd', platform: 'web', appVersion: '1' }, containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: [], hls: true, mse: true };
+  test('an audio-only replacement carries the pending seek and pause through the shared track command', async () => {
+    const movie: Item = { Id: 'm1', Name: 'Feature', Type: 'Movie', RunTimeTicks: 7_200_000_000 };
+    const source = { Id: 'm1', Container: 'mkv', TranscodingUrl: '/jf/Videos/m1/master.m3u8',
+      MediaStreams: [{ Type: 'Audio', Index: 1, Codec: 'truehd' }, { Type: 'Audio', Index: 2, Codec: 'ac3' }] };
+    const seen = routeFetch({ ...JELLYFIN,
+      'GET /jf/Users/viewer-1/Items/m1': movie,
+      'POST /jf/Items/m1/PlaybackInfo': { PlaySessionId: 'ps', MediaSources: [source] },
+      'DELETE /jf/Videos/ActiveEncodings': {},
+      'POST /jf/Sessions/Playing': {},
+      'POST /jf/Sessions/Playing/Progress': {},
+    });
+    const adapter = new JellyfinAdapter(BASE, new FakeCredentials());
+    const plan = await adapter.startPlayback({ titleId: 'm1', client, idempotencyKey: 'start' } as never);
+    // No progress observation arrived for the seek before the viewer picked the track.
+    const next = await sendCommand(adapter, plan.sessionId, { kind: 'tracks', audioTrackId: '2',
+      sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration, idempotencyKey: 'pick' },
+    { positionSeconds: 469, paused: true });
+    expect(next).toMatchObject({ positionSeconds: 469, state: 'paused', selectedAudioTrackId: '2',
+      sourceGeneration: plan.sourceGeneration + 1, paths: [{ timelineOriginSeconds: 469 }] });
+    expect(seen.filter(r => r.url.pathname.endsWith('/PlaybackInfo')).at(-1)?.body)
+      .toMatchObject({ StartTimeTicks: 4_690_000_000, AudioStreamIndex: 2 });
+    expect(seen.at(-1)?.body).toMatchObject({ PositionTicks: 4_690_000_000, IsPaused: true, AudioStreamIndex: 2 });
+  });
   test('a track plays as its file when every player decodes it, else as the server\'s MP3 transcode', async () => {
     let container = 'mp3';
     const seen = routeFetch({ ...JELLYFIN,

@@ -11,6 +11,14 @@ const versionSize = /^(\d+(?:[.,]\d+)?)\s*(bytes?|[kmgt]i?b)$/i;
 
 /** Some server labels contain the same size in more than one fact. Keep its first occurrence. */
 export function versionLabel(version: VersionItem): string {
+  const alternative = /^Same-quality version (\d+)$/i.exec(version.label);
+  if (alternative) {
+    const picture = [version.resolution, ranges[version.dynamicRange ?? ''], version.source].filter(Boolean).join(' ');
+    const audio = [codec(version.audio?.codec), version.audio?.channels].filter(Boolean).join(' ');
+    const facts = [picture || codec(version.videoCodec), audio].filter(Boolean).join(' · ');
+    return facts && (version.source || audio || version.dynamicRange)
+      ? facts : msg('player.version.alternative', { facts: facts ? `${facts} · ` : '', number: alternative[1]! });
+  }
   const sizes = new Set<string>();
   return version.label.split(' · ').filter(fact => {
     const size = fact.match(versionSize);

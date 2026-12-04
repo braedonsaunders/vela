@@ -297,8 +297,36 @@ ${navigationTrace}
     return true
   }
 
+  private val velaNavigationPresses = android.util.SparseLongArray()
+
+  private fun dispatchVelaNavigationKey(event: android.view.KeyEvent, type: String): Boolean {
+    val context = reactHost?.currentReactContext ?: return false
+    val key = event.keyCode
+    val finder = com.facebook.react.uimanager.util.ReactFindViewUtil
+    val captures = hasWindowFocus() && finder.findView(window.decorView, "vela-disc-transport") != null
+    val down = event.action == android.view.KeyEvent.ACTION_DOWN
+    if (down && event.repeatCount == 0) {
+      velaNavigationPresses.delete(key)
+      if (captures) velaNavigationPresses.put(key, event.downTime)
+    }
+    val consumed = velaNavigationPresses.get(key, -1L) == event.downTime
+    if (!down) velaNavigationPresses.delete(key)
+    // A route that became active halfway through a press must not receive its release.
+    if (!event.isCanceled && hasWindowFocus() && (!captures || consumed)) {
+      val data = com.facebook.react.bridge.Arguments.createMap().apply {
+        putString("eventType", type)
+        putInt("eventKeyAction", event.action)
+        putInt("repeatCount", event.repeatCount)
+        val focused = currentFocus
+        putString("focus", if (focused == null) "none" else (focused.getTag(com.facebook.react.R.id.react_test_id) as? String) ?: "")
+      }
+      context.emitDeviceEvent("velaAndroidTVKey", data)
+    }
+    return consumed
+  }
+
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
-    if (isVelaTelevision() && (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP)) {
+    if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
       val type = when (event.keyCode) {
         android.view.KeyEvent.KEYCODE_DPAD_UP -> "up"
         android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "down"
@@ -325,6 +353,13 @@ ${navigationTrace}
         android.view.KeyEvent.KEYCODE_CHANNEL_UP -> "channelUp"
         android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> "channelDown"
         else -> null
+      }
+      if (!isVelaTelevision()) {
+        when (type) {
+          "up", "down", "left", "right", "select" ->
+            return dispatchVelaNavigationKey(event, type) || super.dispatchKeyEvent(event)
+        }
+        return super.dispatchKeyEvent(event)
       }
       if (type != null) {${traceNavigation ? `
         if (type == "up" || type == "down" || type == "left" || type == "right") velaRecordNavigation(event, type)` : ''}

@@ -27,6 +27,12 @@ export function useIdle(hold: boolean): Idle {
     };
     // A finger on the picture is left to the picture's own tap (picture-tap.ts).
     const onPointer = (event: PointerEvent) => {
+      // Showing the controls moves Skip above the bottom bar. A press on the
+      // floating button must finish before it can move away from the pointer.
+      if (event.target instanceof Element && event.target.closest('[data-testid="player-skip"]')) {
+        stir();
+        return;
+      }
       if (!pictureTouch(event)) onActivity();
     };
     window.addEventListener('pointermove', onPointer);
@@ -37,7 +43,7 @@ export function useIdle(hold: boolean): Idle {
       window.removeEventListener('pointerdown', onPointer);
       window.removeEventListener('keydown', onActivity);
     };
-  }, [wake]);
+  }, [wake, stir]);
 
   // TV: any remote press or swipe the app sees. Presses that move focus along the chrome are taken
   // by the focus engine and never arrive here (nor, on the new architecture, do focus changes):

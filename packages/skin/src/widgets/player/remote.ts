@@ -1,7 +1,6 @@
-// TV remote events (react-native-tvos): the Siri Remote and Android TV D-pad. Off TV the hook
-// does nothing, and the web build never reaches the TV module.
+// Physical navigation events from the Android activity or the host TV event handler.
 import { useEffect, useRef } from 'react';
-import { capturesTvRemote, isTvFocus } from '../../tv-focus';
+import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
 import { DeviceEventEmitter, useTVEventHandler, type TVRemoteEvent } from 'react-native';
 
 /** Android TV adds what had native focus as the press arrived (android-tv-keys.js): a testID,
@@ -21,7 +20,8 @@ function useAndroidRemote(handler: (event: RemoteEvent) => void) {
 
 /** Android activity capture survives native focus consumption; tvOS uses its navigation emitter. */
 export function useRemote(handler: (event: RemoteEvent) => void) {
-  const useHostRemote = capturesTvRemote() ? useAndroidRemote : isTvFocus() ? useTVEventHandler : none;
+  const source = remoteEventSource();
+  const useHostRemote = source === 'android' ? useAndroidRemote : source === 'system' ? useTVEventHandler : none;
   useHostRemote(handler);
 }
 

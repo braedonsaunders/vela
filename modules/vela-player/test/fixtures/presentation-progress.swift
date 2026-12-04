@@ -8,6 +8,13 @@ func reading(_ clock: Double, at now: Double, frame: Double? = nil, playing: Boo
 
 @main struct Probe {
     static func main() {
+        let audioReload = AudioReloadCursor(position: 719)
+        precondition(!audioReload.landed(clock: 0, picture: 719, seeking: false))
+        precondition(!audioReload.landed(clock: 719, picture: 0, seeking: false))
+        precondition(!audioReload.landed(clock: 719, picture: 719, seeking: true))
+        precondition(audioReload.position == 719)
+        precondition(audioReload.landed(clock: 719.25, picture: 719, seeking: false))
+
         // Healthy: frames ahead of a moving clock; the clock is the position.
         var healthy = PresentationProgress()
         for step in 0..<20 {

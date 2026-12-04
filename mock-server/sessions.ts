@@ -166,6 +166,13 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       qualities: [], boundaries: adaptive.boundaries });
   }
   if (plan.versions?.length) setPlaying(plan);
+  const selectedVersion = plan.versions?.find(version => version.id === plan.selectedVersionId);
+  const converted = plan.paths.find(path => path.id === 'transcode');
+  if (faults.limit4kDelivery && selectedVersion?.resolution === '4K' && converted) {
+    plan.selectedPathId = converted.id;
+    converted.decisionReason = 'transcode; 2160p exceeds 720p limit';
+    plan.qualityLimitations = [{ height: 2160, reason: 'decoder_profile_limit' }];
+  }
   if (!request.channelId && available && request.client.mse && request.allowTranscode !== false && !faults.fallbackUnavailable) {
     const mse = await mseFixture(base);
     if (mse) plan.paths.push({ id: 'transcode-mse', kind: 'transcode', transport: 'hls', mimeType: 'application/vnd.apple.mpegurl',

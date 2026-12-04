@@ -192,6 +192,16 @@ enum LiveTimeline {
     }
 }
 
+/// A track change can replace the item before the new item's clock is valid.
+struct AudioReloadCursor {
+    let position: Double
+
+    func landed(clock: Double, picture: Double?, seeking: Bool) -> Bool {
+        guard !seeking, abs(clock - position) < 2 else { return false }
+        return picture.map { abs($0 - position) < 2 } ?? true
+    }
+}
+
 /// Whether what the engine calls playing is moving on screen, and the position to report. The engine's
 /// clock is not proof: the software route's synchronizer keeps its rate through a starved queue, so the
 /// clock runs on over a frozen picture (a 40 kbit/s start reported 12 s → 67 s over a picture stuck at

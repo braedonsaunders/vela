@@ -89,7 +89,7 @@ test('a version-specific disc session uses the requested disc even when Blu-ray 
   }
 });
 
-test('HDMV animates its selected button, auto-activates, and preserves playback under a popup', async () => {
+test('HDMV animates its selected button, auto-activates, and masks menu calls for a chapter', async () => {
   const hdmv = await start('hdmv');
   try {
     expect(hdmv.state).toMatchObject({ mode: 'scene', scene: {
@@ -105,7 +105,15 @@ test('HDMV animates its selected button, auto-activates, and preserves playback 
     const chapters = await send(hdmv, { action: 'select', button: 'chapters' });
     expect(chapters.state).toMatchObject({ mode: 'scene', scene: { id: 'hdmv-chapters' } });
     const play = await send(chapters, { action: 'activate', button: 'chapter-2' });
-    expect(play.state).toMatchObject({ mode: 'play', plan: { positionSeconds: 24, durationSeconds: 32, paths: [{ transport: 'hls', timelineOriginSeconds: 24 }] }, menus: { popup: true } });
+    expect(play.state).toMatchObject({ mode: 'play', plan: { positionSeconds: 24, durationSeconds: 32, paths: [{ transport: 'hls', timelineOriginSeconds: 24 }] }, menus: { top: false, popup: false } });
+    expect((await send(play, { action: 'key', key: 'topMenu' })).state).toEqual(play.state);
+  } finally { await api.closeDiscSession(hdmv.id, crypto.randomUUID()); }
+});
+
+test('HDMV preserves feature playback under a popup', async () => {
+  const hdmv = await start('hdmv');
+  try {
+    const play = await send(hdmv, { action: 'activate', button: 'play' });
     const popup = await send(play, { action: 'key', key: 'popupMenu' });
     expect(popup.state).toMatchObject({ mode: 'scene', scene: { overlay: true, id: 'hdmv-popup' } });
     const resumed = await send(popup, { action: 'key', key: 'back' });

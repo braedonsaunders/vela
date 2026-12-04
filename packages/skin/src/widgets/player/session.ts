@@ -8,14 +8,16 @@ import { AppState, Platform } from 'react-native';
 import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '../../../../protocol/types';
-import type { Command, Failure, Snapshot, VelaPlayerProps } from '@vela/player-api';
+import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, viewCommand, type PendingPick } from './present';
+import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
+import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry } from '../versions';
+import { failedVersionSwitch, versionSwitchOrigin } from './version-switch';
 
 export interface PlaybackSession {
   chrome: Omit<PlayerChromeState, 'title' | 'close'>;
@@ -29,6 +31,8 @@ export interface PlaybackSession {
 export interface LiveSessionOwner {
   kind?: 'disc';
   plan: PlaybackPlan | null;
+  /** Sound of the guide preview when it passes its session to the fullscreen view. */
+  initialSound?: PlaybackSound;
   /** Why the owner could not start the channel, once it gave up. */
   failure: StartRefusal | null;
   /** The owner is asking again on the server's terms. */
@@ -72,10 +76,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const latestSnapshot = useCallback(() => latest.current, []);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
-  // A quiet (lab or development) build starts muted: the view takes this as its first command.
-  // The latest command and the session it was sent on, set together so no render pairs one with the other's successor.
-  const [sent, setSent] = useState<{ command: Command | undefined; on: string }>(() => ({ command: quietPlayback() ? { id: 1, type: 'mute', muted: true } as Command : undefined, on: '' }));
-  const nextId = useRef(quietPlayback() ? 1 : 0);
+  const [sound, setSound] = useState<PlaybackSound | undefined>(() => {
+    const previewSound = owner?.initialSound;
+    return forcedMute() || (previewSound?.muted === undefined && quietPlayback())
+      ? { ...previewSound, muted: true } : previewSound;
+  });
+  // A transport command belongs to the session it was sent on.
+  const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
+  const nextId = useRef(0);
   const pendingQuality = useRef(0);
   const pendingQualitySource = useRef<number | undefined>(undefined);
   const [pendingQualityId, setPendingQualityId] = useState<string>();
@@ -87,6 +95,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const pendingSubtitle = useRef<(PendingPick & { commandId: number }) | null>(null);
   const [pendingVersionId, setPendingVersionId] = useState<string>();
   const [versionMessage, setVersionMessage] = useState('');
+  const [rollbackMessage, setRollbackMessage] = useState('');
+  useEffect(() => {
+    if (!rollbackMessage) return;
+    const timer = setTimeout(() => setRollbackMessage(''), 6000);
+    return () => clearTimeout(timer);
+  }, [rollbackMessage]);
   const [offerVersions, setOfferVersions] = useState(0);
   const offeredSourceFailure = useRef('');
   const versionAttempt = useRef(0);
@@ -227,7 +241,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   const send = useCallback((input: CommandInput) => {
     // A Studio preview keeps the sound off (quiet-playback.ts forcedMute).
-    if (input.type === 'mute' && !input.muted && forcedMute()) return;
+    if (input.type === 'mute' || input.type === 'volume') {
+      if (input.type === 'mute' && !input.muted && forcedMute()) return;
+      const muted = latest.current?.muted ?? false;
+      setSound(previous => playbackSound(previous, input, muted));
+      return;
+    }
     const current = vela.getState().playback.plan;
     if (input.type === 'quality' && current?.sessionId === sessionIdRef.current && current
       && !external && cappedAutomaticSelected(current, input.renditionId)) {
@@ -320,14 +339,38 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [sessionId]);
   const switchVersion = useCallback((versionId: string) => {
     if (!sessionId || pendingVersionId) return;
+    const starting = vela.getState().playback.plan;
+    if (!starting || starting.sessionId !== sessionId) return;
+    const origin = versionSwitchOrigin(starting, latest.current, viewerPaused.current);
     const token = ++versionAttempt.current;
+    const commandAtStart = nextId.current;
     automated.current = null;
     delivery.current = deliveryWatch();
+    setRollbackMessage('');
     setPendingVersionId(versionId); setVersionMessage(msg('player.version.preparing'));
+    const fail = (code?: string) => {
+      const paused = nextId.current === commandAtStart ? origin.paused : viewerPaused.current;
+      const rollback = failedVersionSwitch(origin, vela.getState().playback.plan, latest.current,
+        paused, code === 'feature_unavailable');
+      setPendingVersionId(undefined);
+      setVersionMessage('');
+      if (rollback.kind === 'superseded') return;
+      const notice = code === 'version_unavailable' ? msg('player.version.unavailable')
+        : code === 'feature_unavailable' ? msg('player.version.cannotSwitch') : msg('player.version.failed');
+      setRollbackMessage(notice);
+      if (rollback.kind === 'restart' && !external) {
+        resumePaused.current = rollback.paused;
+        begin(rollback.position, rollback.versionId);
+      }
+    };
     const attempt = async (number: number) => {
       try {
-        await vela.playback.switchVersion(sessionId, versionId, position.current);
+        const next = await vela.playback.switchVersion(sessionId, versionId, latest.current?.seekTarget ?? position.current);
         if (versionAttempt.current !== token) return;
+        if (next.sourceFailure === 'version_unavailable') {
+          fail(next.sourceFailure);
+          return;
+        }
         setPendingVersionId(undefined); setVersionMessage('');
       } catch (error) {
         if (versionAttempt.current !== token) return;
@@ -338,15 +381,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }
-        setPendingVersionId(undefined);
-        setVersionMessage(detail?.code === 'version_unavailable' ? msg('player.version.unavailable')
-          : detail?.code === 'feature_unavailable' ? msg('player.version.cannotSwitch') : msg('player.version.failed'));
-        // The notice stays long enough to read, then clears itself.
-        versionTimer.current = setTimeout(() => { if (versionAttempt.current === token) setVersionMessage(''); }, 6000);
+        fail(detail?.code);
       }
     };
     void attempt(1);
-  }, [vela, sessionId, pendingVersionId]);
+  }, [vela, sessionId, pendingVersionId, begin, external]);
   // The quality menu opening re-reads the session's version list (a plan answered before the
   // title's release search finished offers placeholders). The chrome shows the refreshed list;
   // the engine keeps the plan it has, so playback never reloads for it.
@@ -435,7 +474,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const liveRecoveryNotice = Platform.OS === 'android' && actionError === msg('catchUp.recoveredLive') ? actionError : '';
   const view: VelaPlayerProps = {
     plan: enginePlan,
-    command: viewCommand(sent.command, sent.on, sessionId),
+    ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {
       if (ownerRef.current?.kind === 'disc') {
@@ -459,8 +498,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (belongs(next, plan)) {
         presented.current = presentedAfter(presented.current, reported.current, next);
+        if ((sound?.muted === undefined || sound.volume === undefined) && (next.state === 'playing' || next.state === 'paused')) {
+          setSound(previous => reportedPlaybackSound(previous, next));
+        }
         reported.current = next;
-        position.current = next.position;
+        if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
         for (const [track, pending] of [['audio', pendingAudio], ['subtitle', pendingSubtitle]] as const) {
           const chosen = pending.current;
@@ -509,7 +551,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       // stale; the viewer's pending quality pick is sent again at the newer generations.
       if (event.sessionId !== sessionId) return;
       if (event.command.kind === 'seek') presented.current = false;
-      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current));
+      const current = latest.current;
+      const positionSeconds = belongs(current, plan) ? current.seekTarget ?? current.position : undefined;
+      const cursor = event.command.kind === 'tracks' && positionSeconds !== undefined && Number.isFinite(positionSeconds)
+        ? { positionSeconds, paused: viewerPaused.current || current?.state === 'paused' } : undefined;
+      void vela.playback.command(event.sessionId, event.command, commandOrigin(event.command, qualityPick.current), cursor);
     },
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.
@@ -555,7 +601,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,
-      snapshot: playback.phase === 'preparing' ? null : snapshot,
+      sound,
+      snapshot: playback.phase === 'preparing' ? null
+        : snapshot && plan?.sourceFailure === 'version_unavailable'
+          ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }
+          : snapshot,
       startFailure: owner
         ? ownedStartFailure(owned?.failure ?? null, playback, chromeTarget)
         : startFailure(playback, chromeTarget, airDate),
@@ -568,7 +618,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       qualityNotice,
       pendingQualityId,
       pendingVersionId,
-      versionMessage,
+      versionMessage: rollbackMessage || versionMessage,
       offerVersions,
       chromeQuiet,
       latestSnapshot,
