@@ -129,8 +129,13 @@ export function Press(props: PressProps) {
   const generatedId = useId();
   const id = nativeID ?? generatedId;
   const [node, setNode] = useState<number | undefined>();
-  const callbacks = useRef({ onKey, onDirectionQuiet });
-  callbacks.current = { onKey, onDirectionQuiet };
+  const [focused, setFocused] = useState(false);
+  const callbacks = useRef({ onKey, onDirectionQuiet, onFocus });
+  callbacks.current = { onKey, onDirectionQuiet, onFocus };
+  const focusChanged = useCallback((focused: boolean) => {
+    setFocused(focused);
+    if (focused) callbacks.current.onFocus?.();
+  }, []);
   const handlesKeys = Boolean(onKey);
   const handlesQuiet = Boolean(onDirectionQuiet);
   const { focusable } = props;
@@ -141,11 +146,11 @@ export function Press(props: PressProps) {
       key: handlesKeys ? (...args) => callbacks.current.onKey?.(...args) : undefined,
       quiet: handlesQuiet ? sequence => callbacks.current.onDirectionQuiet?.(sequence) : undefined,
       toolbar: region === 'toolbar',
+      focusChanged,
     } : null);
     if (target && Platform.isTV && focusable !== false) setNode(findNodeHandle(target) ?? undefined);
-  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable]);
+  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged]);
   const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [pressed, setPressed] = useState(false);
   const state = { hovered, focused, pressed };
   const still = useReducedMotion();
@@ -190,10 +195,9 @@ export function Press(props: PressProps) {
       onPressOut={() => setPressed(false)}
       onFocus={() => {
         navigation?.focused(id);
-        setFocused(true);
-        onFocus?.();
+        focusChanged(true);
       }}
-      onBlur={() => { navigation?.blurred(id); setFocused(false); }}
+      onBlur={() => { navigation?.blurred(id); focusChanged(false); }}
       accessibilityRole={role === 'tab' ? 'tab' : 'button'}
       accessibilityLabel={label}
       accessibilityState={selected === undefined && toggled === undefined ? undefined : { selected }}

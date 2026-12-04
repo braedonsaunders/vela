@@ -77,6 +77,15 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       expect(gaps).toEqual([]);
       expect(positions.size).toBeGreaterThan(2);
       const afterHold = await activeCell();
+      expect(guideCell.test(afterHold)).toBe(true);
+      if (afterHold.startsWith('guide-programme-')) {
+        const focusedLabel = await page.getByTestId(afterHold).getAttribute('aria-label');
+        const details = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+        await expect.poll(async () => {
+          const title = await details.textContent();
+          return Boolean(title && focusedLabel?.startsWith(`${title},`));
+        }).toBe(true);
+      }
       await page.keyboard.press(direction);
       await expect.poll(async () => {
         const focused = await activeCell();

@@ -9,12 +9,20 @@ import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
 
 type Key = (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
-interface Entry { target: Focusable; key?: Key; quiet?: (sequence: number) => void; toolbar?: boolean; nativeGrid?: boolean }
+interface Entry {
+  target: Focusable;
+  key?: Key;
+  quiet?: (sequence: number) => void;
+  toolbar?: boolean;
+  nativeGrid?: boolean;
+  focusChanged?(focused: boolean): void;
+}
 interface Navigation {
   register(id: string, entry: Entry | null): void;
   focused(id: string): void;
   blurred(id: string): void;
-  request(id: string): void;
+  /** True when the target already owns focus or has acknowledged this request. */
+  request(id: string): boolean;
   toolbar(): void;
   enter(): void;
   inGrid(): boolean;
@@ -71,9 +79,21 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
   const state = useMemo(() => {
     const entries = new Map<string, Entry>();
     let current = '', blurredFrom = '', pending = '', toolbar = '', gridOwned = false;
-    const move = (entry: Entry) => {
-      if (entry.target.requestTVFocus) entry.target.requestTVFocus();
-      else (entry.target as { focus?(options: { preventScroll: boolean }): void }).focus?.({ preventScroll: true });
+    const move = (id: string, entry: Entry) => {
+      if (entry.target.requestTVFocus) {
+        entry.target.requestTVFocus();
+        return;
+      }
+      const target = entry.target as HTMLElement;
+      target.focus?.({ preventScroll: true });
+      // A host can accept focus while React is replacing the old cell, without
+      // delivering its React focus callback. Read the host's focus before
+      // publishing the new programme or moving on to another step.
+      if (target.ownerDocument?.activeElement === target && current !== id) {
+        entries.get(current || blurredFrom)?.focusChanged?.(false);
+        navigation.focused(id);
+        entry.focusChanged?.(true);
+      }
     };
     const navigation: Navigation = {
       register(id, entry) {
@@ -85,7 +105,7 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
           return;
         }
         entries.set(id, entry);
-        if (enabled.current && pending === id) { pending = ''; move(entry); }
+        if (enabled.current && pending === id) { pending = ''; move(id, entry); }
       },
       focused(id) {
         if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1') (globalThis as typeof globalThis & { __velaGuideFocus?: string }).__velaGuideFocus = id;
@@ -99,10 +119,11 @@ export function GuideFocusScope({ children, enter, leave, escape, top, rewind, a
         pending = '';
         // The TV anchor already owns native focus while logical programme focus moves.
         // Re-requesting UIKit focus on every remote repeat scans the whole mounted grid.
-        if (current === id && entries.has(id)) return;
+        if (current === id && entries.has(id)) return true;
         pending = id;
         const entry = entries.get(id);
-        if (entry) { pending = ''; move(entry); }
+        if (entry) { pending = ''; move(id, entry); }
+        return current === id && Boolean(entry);
       },
       toolbar() { navigation.request(entries.has(toolbar) ? toolbar : 'guide-toolbar-now'); },
       enter() { latest.current(); },

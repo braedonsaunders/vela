@@ -391,6 +391,9 @@ function SharedGuideGrid(props: GridProps) {
     if (previous) {
       p = guideFocusSelection(channel, previous.minute, previous.programme).programme;
       focusMinute.current = previous.minute;
+    } else if (!nativeReady && p) {
+      const activated = channel.programmes.find(programme => programme.id === p?.id) ?? p;
+      focusMinute.current = programmeMinute(activated, focusMinute.current);
     }
     const move = (index: number, programme: GuideProgramme | null, target: GuideChannel = rows[index]!, after?: string) => {
       if (nativeReady && target) {
@@ -418,7 +421,13 @@ function SharedGuideGrid(props: GridProps) {
       const minute = focusMinute.current >= 0 ? focusMinute.current : landing.minute;
       const step = guideTimeStep(channel, p, minute, key === 'ArrowRight' ? 1 : -1, model.minutes);
       if (!step) return;
-      if (step.extend) { props.onRange(step.minute - 180, step.minute + 180); return; }
+      if (step.extend) {
+        // A single press at the end of a loaded day still owns its destination.
+        // The next response must finish the move even if the key has come up.
+        if (!nativeReady) pending.current = { index, minute: step.minute, after: step.after };
+        props.onRange(step.minute - 180, step.minute + 180);
+        return;
+      }
       focusMinute.current = step.minute;
       move(index, step.programme, channel, step.after);
       return;
@@ -462,7 +471,7 @@ function SharedGuideGrid(props: GridProps) {
     const id = programme ? cellId(programme.id, targetChannel.id) : gap ? gapId(targetChannel.id, gap.at) : `guide-empty-${targetChannel.id}`;
     // Transfer focus while both cells are mounted. The viewport update below
     // can recycle the previous row before the browser paints again.
-    if (takeFocus && !nativeReady) navigation?.request(id);
+    const focused = takeFocus && !nativeReady && navigation?.request(id);
     const visibleHeight = body.height - RULER;
     const offset = bandOffset(index * row, row, currentY(), visibleHeight, rows.length * row);
     if (offset !== currentY()) {
@@ -492,7 +501,7 @@ function SharedGuideGrid(props: GridProps) {
       }, offset);
       if (deferDetails) schedulePreview();
       else props.onSelect(targetChannel, programme);
-    } else if (Platform.isTV || !takeFocus || !programme) props.onSelect(targetChannel, programme);
+    } else if (Platform.isTV || !takeFocus || !programme || focused) props.onSelect(targetChannel, programme);
     if (takeFocus && nativeReady) navigation?.request('guide-grid-focus');
   };
 
