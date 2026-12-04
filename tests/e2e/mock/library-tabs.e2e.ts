@@ -3,6 +3,34 @@ import { describe, test } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 
 describe('Library tab strip layout release gate', () => {
+  test('the filtered Movies library keeps all three tabs clear on compact TV', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 960, height: 540 });
+    await app.open('/vela/library/movies');
+    await screen.getByRole('tab', 'Library').first().tap();
+    await screen.getByTestId('library-filters').first().tap();
+    await screen.getByRole('checkbox', /Favou?rites/).tap();
+    await screen.getByRole('button', 'Done').tap();
+
+    try {
+      await expect(screen.getByRole('button', 'Filters, 1 active')).toBeVisible();
+      await expect.poll(() => browser.evaluate(() => {
+        const strip = document.querySelector('[data-testid="library-toolbar"] [role="tablist"]');
+        const filters = strip?.closest('[role="toolbar"]')?.querySelector('[data-testid="library-filters"]');
+        if (!strip || !filters) return [];
+        const bounds = strip.getBoundingClientRect();
+        if (Math.abs(filters.getBoundingClientRect().top - bounds.top) > 10) return [];
+        return [...strip.querySelectorAll('[role="tab"]')].filter(tab => {
+          const rect = tab.getBoundingClientRect();
+          return rect.width > 0 && rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+        }).map(tab => tab.getAttribute('aria-label'));
+      })).toEqual(['Recommendations', 'Library', 'Collections']);
+      await expect(screen.getByRole('button', /^(Previous|Next) tabs$/)).toHaveCount(0);
+    } finally {
+      await screen.getByRole('button', /Remove Favou?rites/).tap();
+    }
+  });
+
   test('a collections tab gives the tabs their own row on a phone and keeps one row from 820 px up', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const geometry = () => browser.evaluate(() => {

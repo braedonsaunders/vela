@@ -1,7 +1,7 @@
 // The library toolbar's controls: pill buttons (tabs, filter chips, Filters and Sort), and the
 // field frame its search and year inputs sit in. Skins own their dimensions, shape, font and colours.
 import { forwardRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Platform, Text, View, type LayoutChangeEvent } from 'react-native';
 import { FocusPressable } from '../../focus';
 import { InheritedContext, useHost } from '../../host';
 import { Glyph } from '../common/controls';
@@ -24,6 +24,8 @@ export const CENTRED = { textAlign: 'center', includeFontPadding: false, textAli
 export interface ButtonProps {
   onLayout?(event: LayoutChangeEvent): void;
   onFocus?(): void;
+  /** Keep the touch target height while fitting more tabs across a compact toolbar. */
+  compactTab?: boolean;
   id?: string;
   testID?: string;
   label: string;
@@ -47,7 +49,7 @@ export interface ButtonProps {
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, compactTab = false, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded,
 }, ref) {
   const look = useLook();
   const compact = useCompactControls();
@@ -56,25 +58,19 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
   const tab = role === 'tab';
   const checked = role === 'checkbox' || role === 'radio';
   const ink = tab && selected ? look.ui.onAccent : quiet ? look.ui.inkSecondary : look.ui.ink;
-  const text = look.text({ ...controlText, color: tab && selected ? '$ui.onAccent' : quiet ? '$ui.inkSecondary' : '$ui.ink', 'font-weight': tab && selected ? '700' : '500' });
+  // Selection changes the colors, so the visible tab label can size the pill in both states.
+  const text = look.text({ ...controlText, color: tab && selected ? '$ui.onAccent' : quiet ? '$ui.inkSecondary' : '$ui.ink', 'font-weight': tab ? '600' : '500' });
   const glyphSize = Math.round((Number(text.fontSize) || 15) * 1.15);
-  const pill = [look.box({ ...control, position: 'relative',
+  const padding = compactTab ? '0px 8px' : control.padding;
+  const pill = [look.box({ ...control, padding, position: 'relative',
     ...(!iconOnly ? { height: 'auto', ...controlHeightRows(compact ? `${COMPACT_CHIP}px` : control.height) } : {}),
     'background-color': tab && selected ? '$ui.accent' : focused || selected ? '$ui.controlHover' : '$ui.control',
     'border-color': focused && tab && selected ? '$ui.ink' : focused ? '$ui.accent' : checked && selected ? '$ui.ink' : '$ui.glassEdge' }),
   compact && iconOnly ? { height: COMPACT_CHIP } : null,
   disabled ? { opacity: 0.5 } : null,
   iconOnly ? { paddingLeft: 0, paddingRight: 0, aspectRatio: 1, alignItems: 'center' as const } : null];
-  const content = <>
-    {/* A tab's bold selected label must not resize the strip while its scenes are moving. */}
-    {tab && <Text accessible={false} numberOfLines={1} style={[look.text({ ...controlText, 'font-weight': '700' }), CENTRED,
-      Platform.OS === 'web' ? { visibility: 'hidden' } as never : { opacity: 0 }]}>{label}</Text>}
-    {tab
-      // The label lies over the sizing copy, centred in the pill's inner box by layout rather than
-      // a line height: a TV draws the control's px larger, and fonts place a line's glyphs differently.
-      ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, look.box({ padding: control.padding, 'justify-content': 'center' })]}>
-        <Text accessible={false} numberOfLines={1} style={[text, CENTRED]}>{label}</Text>
-      </View>
+  const content = tab
+      ? <Text accessible={false} numberOfLines={1} style={[text, CENTRED]}>{label}</Text>
       : <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
         {checked && selected && <Glyph symbol="checkmark" size={glyphSize} color={ink} />}
         {icon && <Glyph symbol={icon} size={glyphSize} color={ink} />}
@@ -84,8 +80,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
           <Text accessible={false} style={[look.text({ color: '$ui.onAccent', 'font-size': '12px', 'font-weight': '700' }), CENTRED]}>{badge}</Text>
         </View>}
         {trailing && <Glyph symbol={trailing} size={Math.round(glyphSize * 0.8)} color={look.ui.inkSecondary} />}
-      </View>}
-  </>;
+      </View>;
   return <FocusPressable ref={ref} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
     disabled={disabled} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded } : {})}

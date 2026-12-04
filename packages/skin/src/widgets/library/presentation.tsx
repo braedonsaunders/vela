@@ -6,6 +6,7 @@
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
 import { useEffect, useRef, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, Pressable, ScrollView, Text, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
@@ -57,7 +58,10 @@ function useOverflowStrip(names: { before: string; after: string }, resized?: ()
   const edge = (side: 'before' | 'after') => <Pressable key={side} onPress={() => page(side === 'before' ? -1 : 1)} focusable={false}
     accessibilityRole="button" accessibilityLabel={names[side]} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})}
     style={{ position: 'absolute', top: 0, bottom: 0, [side === 'before' ? 'left' : 'right']: 0, width: 40, alignItems: 'center', justifyContent: 'center', backgroundColor: look.ui.page,
-      ...(Platform.OS === 'web' ? { boxShadow: `${side === 'before' ? 12 : -12}px 0px 12px ${look.ui.page}`, cursor: 'pointer' } as object : {}) }}>
+      ...(Platform.OS === 'web' ? { cursor: 'pointer' } as object : {}) }}>
+    <LinearGradient pointerEvents="none" colors={[look.ui.page, 'transparent']}
+      start={{ x: side === 'before' ? 0 : 1, y: 0 }} end={{ x: side === 'before' ? 1 : 0, y: 0 }}
+      style={{ position: 'absolute', top: 0, bottom: 0, width: 26, [side === 'before' ? 'left' : 'right']: 40 }} />
     <View style={look.box({ width: '30px', height: '30px', 'border-radius': '15px', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'align-items': 'center', 'justify-content': 'center' })}>
       <Text accessible={false} style={[look.text({ color: '$ui.ink', 'font-size': '20px', 'font-weight': '700' }), { lineHeight: 22, marginTop: -2 }]}>{side === 'before' ? '‹' : '›'}</Text>
     </View>
@@ -86,6 +90,7 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   activeId?: string;
   select(id: string): void;
 }) {
+  const compact = useHost().viewport.width < 1200;
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const reveal = (id: string, animated: boolean) => {
     const position = positions.current[id];
@@ -101,8 +106,8 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   }, [activeId]);
   return <View style={[{ position: 'relative', minWidth: 0, flexShrink: 1 }, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>
     <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
-      {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 8, padding: 3 }}>
-      {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
+      {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: compact ? 6 : 8, padding: 3 }}>
+      {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label} compactTab={compact}
         onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
         onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
     </ScrollView>
@@ -158,8 +163,10 @@ function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; exp
     return () => clearTimeout(timer);
   }, [search, model?.query, host.dispatch]);
   if (!model?.canSearch) return null;
+  const width = host.viewport.width;
+  const fieldWidth = width >= 1200 ? '220px' : width >= 900 ? '164px' : '180px';
   return <TextField accessibilityLabel={msg('library.search')} placeholder={msg('library.search')} placeholderTextColor={look.ui.inkSecondary} value={search} onChangeText={setSearch} autoFocus={expanded}
-    style={[look.text(controlText), look.box({ ...control, width: grow || expanded ? 'auto' : host.viewport.width >= 1200 || Platform.isTV ? '220px' : '180px' }),
+    style={[look.text(controlText), look.box({ ...control, width: grow || expanded ? 'auto' : fieldWidth }),
       expanded ? { height: 'auto', minHeight: 44, paddingVertical: 8 } : grow ? { flexGrow: 1, flexShrink: 1, minWidth: 84 } : { flexShrink: 1, minWidth: 140 },
       Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
@@ -264,12 +271,11 @@ export function LibraryToolbar(props: WidgetProps) {
     </View>;
   }
   const controls = (grow: boolean) => <BrowseControls key={`${page?.model?.id}:${page?.tabId}`} ctx={props.ctx} compact={layout === 'phone'} grow={grow} labels={labels} onLabels={addLabels} />;
-  // Browsing: one row where the width allows, the tabs taking what the controls leave and
-  // scrolling inside it; otherwise the tabs over the controls. Chips only while filters are in force.
+  // Keep the whole strip on the first row when the browse controls need more space.
   return <View testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
     {layout === 'row' || !lead
-      ? <View style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
-        {lead && <View style={{ flexShrink: 1, flexGrow: 1, minWidth: 0, flexDirection: 'row' }}>{lead}</View>}
+      ? <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
+        {lead && <View style={{ flexShrink: 0, flexGrow: 1, minWidth: 0, maxWidth: '100%', flexDirection: 'row' }}>{lead}</View>}
         {controls(!lead)}
       </View>
       : <>
