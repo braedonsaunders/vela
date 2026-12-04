@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { resolveScreenDocument } from '../src/resolve/screen';
+import { versionsAction } from '../src/resolve/vela-base/title';
 import { fitTitle, titleGridColumns, TITLE_SCALE_FLOOR } from '../src/title-text';
 
 const fit = (value: string, width: number, lines = 2, height?: number) => {
@@ -47,4 +48,12 @@ test('plugin pages use the shared rule for the page heading and item titles', ()
     { kind: 'text', titleText: 'hero' },
     { kind: 'grid', item: { kind: 'box', children: [{ titleText: 'card' }, { titleText: undefined }] } },
   ] });
+});
+
+test('the Versions pill can grow and wrap the complete version label', () => {
+  expect(versionsAction.style).toMatchObject({ 'min-height': '58px', 'flex-wrap': 'wrap' });
+  expect(versionsAction.style?.height).toBeUndefined();
+  const detail = versionsAction.children?.find(node => node.type === 'text' && node.text === '{detail.versionLabel}');
+  expect(detail?.style).toMatchObject({ 'max-width': '100%', 'white-space': 'normal' });
+  expect(detail?.style?.['line-clamp']).toBeUndefined();
 });

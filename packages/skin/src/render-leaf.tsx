@@ -64,11 +64,13 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
   const parentDirection = useContext(Direction);
   const labelContent = useContext(PressLabelContent);
   const resumeDetail = labelContent === 'resume' && heroResumeDetail(node);
+  const versionsLabel = labelContent === 'versions';
+  const multilineLabel = resumeDetail || versionsLabel;
   const actionLabel = (labelContent === 'action' || labelContent === 'resume') && !node.role && !resumeDetail;
   const drawn = selectViewport(host, 'text-style', textTranslation({
     ...text.rows, ...pick(own, ['text-overflow', 'line-clamp']),
     ...(actionLabel ? { 'line-clamp': '1', 'text-overflow': 'ellipsis' } : {}),
-    ...(resumeDetail ? { 'white-space': 'normal', 'line-clamp': '0', 'text-overflow': 'clip', 'line-height': 'normal' } : {}),
+    ...(multilineLabel ? { 'white-space': 'normal', 'line-clamp': '0', 'text-overflow': 'clip', 'line-height': 'normal' } : {}),
   }, text.fontSize));
   const Frame = frameFor(node);
   const Line = web || needsAnimatedFrame(node) ? AText : Text;
@@ -100,11 +102,11 @@ export function TextNode({ node, ctx }: { node: Extract<RNode, { kind: 'text' }>
     </Frame>
   ) : (
     <Line style={[drawn.style, style as TextStyle, centredBox(own, text.rows, style), tightLine(drawn.style, style, text.fontSize),
-      (actionLabel || resumeDetail) && { flexShrink: 1, minWidth: 0 }]} {...lines} {...a11y} {...presentation}>
+      (actionLabel || multilineLabel) && { flexShrink: 1, minWidth: 0 }, versionsLabel && { maxWidth: '100%' }]} {...lines} {...a11y} {...presentation}>
       {value}{spans}
     </Line>
   );
-  if (!node.titleText || avatar || actionLabel || resumeDetail || spans?.length) return placed;
+  if (!node.titleText || avatar || actionLabel || multilineLabel || spans?.length) return placed;
   return <FittedTitle kind={node.titleText} value={value} type={{ ...drawn.style, fontSize: text.fontSize }} frame={placed} fontRevision={host.fontRevision}
     height={ctx.hero && env.route === 'home' && env.small ? Math.max(60, host.viewport.height * 0.2) : undefined}
     wrap={content => <Frame style={[style as ViewStyle, parentDirection === 'column'

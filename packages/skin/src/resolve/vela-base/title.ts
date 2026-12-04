@@ -1,5 +1,6 @@
 import { titleRatings } from '@vela/protocol/fixtures/skins/title-ratings';
 import type { BoxNode, Node, Style } from '@vela/protocol/skin';
+import { controlHeightRows } from '../../control-height';
 import { card, playedBadge, seasonPoster } from './cards';
 import {
   bone,
@@ -144,7 +145,7 @@ const titleSupplement: Node[] = [
 const titlePill = {
   type: 'box',
   style: {
-    ...ghost, display: 'flex', 'flex-direction': 'row', gap: '8px', height: '58px',
+    ...ghost, display: 'flex', 'flex-direction': 'row', gap: '8px', ...controlHeightRows('58px'),
     'padding-left': '22px', 'padding-right': '22px', 'align-items': 'center',
     'justify-content': 'center', 'flex-shrink': '0', 'max-width': '100%',
   },
@@ -164,14 +165,15 @@ export const discMenuAction: BoxNode = {
 
 export const versionsAction: BoxNode = {
   ...titlePill,
+  style: { ...titlePill.style, 'flex-wrap': 'wrap' },
   when: [{ test: 'detail.hasVersions' }],
   press: { action: 'openVersions' },
   label: '{t:ui.versions}',
   testId: 'detail-versions',
   children: [
-    { type: 'text', text: '{t:ui.versions}', style: { 'font-size': '15px', 'white-space': 'nowrap' } },
+    { type: 'text', text: '{t:ui.versions}', style: { 'font-size': '15px', 'white-space': 'normal', 'flex-shrink': '1', 'max-width': '100%' } },
     { type: 'text', text: '{detail.versionLabel}', when: [{ test: 'detail.versionLabel' }],
-      style: { 'font-size': '13px', color: '$ui.inkSecondary', 'line-clamp': '1', 'flex-shrink': '1', 'max-width': '100px' } },
+      style: { 'font-size': '13px', color: '$ui.inkSecondary', 'white-space': 'normal', 'flex-shrink': '1', 'max-width': '100%' } },
   ],
 };
 
