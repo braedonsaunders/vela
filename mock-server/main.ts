@@ -616,7 +616,8 @@ function versionsFor(titleId: string, owner: string): V.TitleVersions {
     { id: versionId(titleId, '1'), label: '4K Dolby Vision Remux · TrueHD Atmos 7.1', recommended: true, ...(remembered ? { remembered: true as const } : {}), ...(pinned ? { pinned: true as const } : {}), resolution: '4K', dynamicRange: 'dv', videoCodec: 'hevc', audio: { codec: 'truehd', channels: '7.1', atmos: true }, source: 'Remux', edition: 'Theatrical', sizeBytes: 67_800_000_000, languages: ['English'], availability: 'instant' },
     { id: versionId(titleId, '2'), label: '1080p WEB-DL · DD+ 5.1', recommended: false, resolution: '1080p', dynamicRange: 'sdr', videoCodec: 'h264', audio: { codec: 'eac3', channels: '5.1' }, source: 'WEB-DL', sizeBytes: 8_400_000_000, languages: ['English', 'French'], availability: 'cached' },
     { id: versionId(titleId, '3'), label: '4K HDR10 Blu-ray · DTS-HD MA 5.1', recommended: false, resolution: '4K', dynamicRange: 'hdr10', videoCodec: 'hevc', audio: { codec: 'dts', channels: '5.1' }, source: 'Blu-ray', sizeBytes: 43_200_000_000, availability: 'fetch', note: 'Stored in the archive' },
-    { id: versionId(titleId, '4'), label: 'Director’s Cut · 1080p', recommended: false, resolution: '1080p', source: 'Local', edition: 'Director’s Cut', availability: 'unavailable', note: 'The source drive is offline' },
+    { id: versionId(titleId, '4'), label: 'Director’s Cut · 1080p', recommended: false, resolution: '1080p', source: 'Local', edition: 'Director’s Cut', availability: 'unavailable',
+      sourceAvailability: 'cached', deliveryEligibility: 'ineligible', unavailableReason: 'no_compatible_path' },
   ];
   const selected = remembered || pinned ? full[1]!.id : auto.id;
   return { titleId, selectedVersionId: selected, ...(remembered ? { rememberedChoice: { scope: title.kind === 'episode' ? 'show' as const : 'title' as const, active: true, label: full[1]!.label } } : {}), versions: full };
@@ -1473,7 +1474,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const versionData = title && !videoChild ? versionsFor(title.id, g.id) : undefined;
     const requestedVersion = body.versionId ? versionData?.versions.find(version => version.id === body.versionId) : undefined;
     if (body.versionId && !requestedVersion) fail('request', 'invalid_version', 'Unknown version');
-    if (requestedVersion?.availability === 'unavailable') fail('source', 'version_unavailable', requestedVersion.note || 'Version unavailable', {}, 409);
+    if (requestedVersion?.availability === 'unavailable') {
+      fail('source', 'version_unavailable', requestedVersion.note || 'Version unavailable', { reason: requestedVersion.unavailableReason }, 409);
+    }
     if (body.multiview !== undefined) admitTile(g.id, body.multiview, channel?.id, id => { const s = sessions.get(id); return !!s && s.plan.state !== 'ended'; }, fail);
     if (faults.capacityExhausted) fail('capacity', 'capacity_exhausted', 'Mock capacity exhausted');
     if (title?.disc && !channel && !extra) {
@@ -1558,7 +1561,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         if (!s.plan.titleId || !s.plan.versions) fail('policy', 'feature_unavailable', 'Versions are unavailable for this session');
         const version = s.plan.versions.find(version => version.id === body.versionId);
         if (!version) fail('request', 'invalid_version', 'Unknown version');
-        if (version.availability === 'unavailable') fail('source', 'version_unavailable', version.note || 'Version unavailable', {}, 409);
+        if (version.availability === 'unavailable') {
+          fail('source', 'version_unavailable', version.note || 'Version unavailable', { reason: version.unavailableReason }, 409);
+        }
         if (faults.versionSwitchStallMs > 0) {
           await Bun.sleep(faults.versionSwitchStallMs);
           fail('source', 'version_preparing', 'Version is preparing', { retry: { allowed: true, afterSeconds: 2, maxAttempts: 3 } }, 503);

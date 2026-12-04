@@ -163,6 +163,28 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('an ineligible cached version shows its delivery reason and can play with Auto', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const reason = 'This server has no way to play this version on this device.';
+    try {
+      await app.open(`/vela/title/${title}`);
+      await screen.getByRole('button', 'Versions').tap();
+      await expect(screen.getByRole('radio', /Director’s Cut.*no way to play/)).toBeDisabled();
+      await expect(screen.getByText(reason, { exact: true })).toBeVisible();
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000004`);
+      await expect(screen.getByText(reason, { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('player-retry')).toBeHidden();
+      await app.screenshot('film-version-ineligible-reason');
+      await screen.getByTestId('player-use-automatic').tap();
+      await waitForVideoPlayback(browser, screen);
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('an unresponsive version switch offers Auto from the current position', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';

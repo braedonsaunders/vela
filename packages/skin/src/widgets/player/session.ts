@@ -5,7 +5,7 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '../../../../protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
@@ -373,7 +373,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       setPendingVersionId(undefined);
       setVersionMessage('');
     };
-    const fail = (code?: string, offerAuto = false) => {
+    const fail = (code?: string, offerAuto = false, reason?: string) => {
       const paused = nextId.current === commandAtStart ? origin.paused : viewerPaused.current;
       const rollback = failedVersionSwitch(origin, vela.getState().playback.plan, latest.current,
         paused, code === 'feature_unavailable');
@@ -383,7 +383,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const notice = offerAuto && !external ? msg('player.version.tryAuto')
         : code === 'version_unavailable' ? msg('player.version.unavailable')
         : code === 'feature_unavailable' ? msg('player.version.cannotSwitch') : msg('player.version.failed');
-      setRollbackMessage(notice);
+      setRollbackMessage([versionUnavailableReason(reason), notice].filter(Boolean).join(' '));
       if (rollback.kind === 'restart' && !external) {
         resumePaused.current = rollback.paused;
         begin(rollback.position, rollback.versionId);
@@ -411,7 +411,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
           versionTimer.current = setTimeout(() => void attempt(number + 1), seconds * 1000);
           return;
         }
-        fail(detail?.code, detail?.code === 'version_preparing' || detail?.code === 'version_unavailable');
+        fail(detail?.code, detail?.code === 'version_preparing' || detail?.code === 'version_unavailable', detail?.reason);
       }
     };
     void attempt(1);

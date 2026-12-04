@@ -1,4 +1,4 @@
-import { msg, type VersionItem } from '@vela/core';
+import { msg, versionUnavailableReason, type VersionItem } from '@vela/core';
 
 export function versionBadge(version: VersionItem): string {
   return version.remembered ? 'Your choice' : version.pinned ? 'Pinned by owner' : version.recommended ? 'Recommended' : '';
@@ -100,7 +100,15 @@ export function versionMenuChips(version: VersionItem): string[] {
 }
 
 export function versionAvailability(version: VersionItem): string {
-  if (version.availability === 'unavailable') return version.note || msg('player.version.sourceUnavailable');
+  if (version.availability === 'unavailable' || version.deliveryEligibility === 'ineligible') {
+    return versionUnavailableReason(version.unavailableReason) || version.note || msg('player.version.sourceUnavailable');
+  }
+  const source = version.sourceAvailability ?? version.availability;
+  if (version.deliveryEligibility === 'eligible' && (source === 'cached' || source === 'instant')) return msg('player.version.deliveryReady');
+  if (version.deliveryEligibility === 'unknown' && (source === 'cached' || source === 'instant')) {
+    return [msg(source === 'cached' ? 'player.version.sourceCached' : 'player.version.sourceAvailable'),
+      msg('player.version.deliveryUnverified')].join(' · ');
+  }
   if (version.note) return version.note;
   if (version.availability === 'fetch') return msg('player.version.sourcePreparing');
   return msg(version.availability === 'cached' ? 'player.version.sourceCached' : 'player.version.sourceAvailable');

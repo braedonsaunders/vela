@@ -67,6 +67,11 @@ test('the release playing is marked on its row, also when Auto is the choice', (
   expect(versionRowStatus(auto, 'v4k')).toBe('Source available');
   expect(versionRowStatus(web, undefined)).toBe('Source cached');
   expect(versionAvailability({ ...top, availability: 'unavailable', note: 'This device cannot play this version.' })).toBe('This device cannot play this version.');
+  expect(versionAvailability({ ...web, sourceAvailability: 'cached', availability: 'fetch', deliveryEligibility: 'unknown' }))
+    .toBe('Source cached · Playback unverified on this device');
+  expect(versionAvailability({ ...top, deliveryEligibility: 'eligible' })).toBe('Ready');
+  expect(versionAvailability({ ...top, availability: 'unavailable', deliveryEligibility: 'ineligible', unavailableReason: 'no_compatible_path' }))
+    .toBe('This server has no way to play this version on this device.');
 });
 
 test('a playing release the menu does not list is named under the rows', () => {

@@ -114,7 +114,7 @@ function FailureCard({
       </Text>
       {useAutomatic ? (
         <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
-          {msg('player.version.cannotPlay')}
+          {failed.versionUnavailable && failed.message ? failed.message : msg('player.version.cannotPlay')}
         </Text>
       ) : failed.message ? (
         <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
@@ -130,7 +130,7 @@ function FailureCard({
           marginTop: look.size(6),
         }}
       >
-        {failed.unreleased ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
+        {failed.unreleased || failed.versionUnavailable ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
         {chooseVersion ? <Pill look={look} label={msg('player.start.chooseVersion')} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
         {useAutomatic ? <Pill look={look} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
         {useOriginal ? <Pill look={look} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
