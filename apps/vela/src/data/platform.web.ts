@@ -99,6 +99,9 @@ export function platform(): VelaPlatform {
       // WebView desktop shells hand a requested window to the system browser. Ordinary browsers
       // must create the popup during the press, before the PIN request awaits the network.
       if (desktop) return { navigate: url => { window.open(url, '_blank', 'noopener'); }, close: () => {} };
+      // Single-window TV webviews (tv-nav.js sets __velaTvNav): window.open navigates this
+      // window, killing the app context that polls for PIN approval. Show the code in-app.
+      if ((window as unknown as { __velaTvNav?: unknown }).__velaTvNav) return undefined;
       const popup = window.open('', 'vela-plex-auth', 'popup,width=720,height=760');
       return {
         navigate: url => {
