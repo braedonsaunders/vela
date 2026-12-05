@@ -29,6 +29,7 @@ describe('document action links', () => {
   test('the profile menu screens have their own addresses', () => {
     expect(actionHref({ route: 'home', entry: 'home' }, 'playlists', '')).toBe('/playlists');
     expect(actionHref({ route: 'library', entry: 'films' }, 'manageLibraries', '')).toBe('/libraries');
+    expect(actionHref({ route: 'home', entry: 'home' }, 'settings', '')).toBe('/settings');
   });
 });
 

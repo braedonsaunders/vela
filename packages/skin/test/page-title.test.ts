@@ -19,6 +19,7 @@ test('each route names what is on show, then the server', () => {
   expect(pageTitle('/', '', { ...(state as object), search: { query: 'comet' } } as never, 'Vela Studio')).toBe('Search: comet – Vela Studio');
   expect(pageTitle('/multiview', '', state, 'Vela Studio')).toBe('Multiview – Vela Studio');
   expect(pageTitle('/libraries', '', state, 'Vela Studio')).toBe('Manage libraries – Vela Studio');
+  expect(pageTitle('/settings', '', state, 'Vela Studio')).toBe('Settings – Vela Studio');
   expect(pageTitle('/disc/film-1', '', state, 'Vela Studio')).toBe('The Last Observatory – Vela Studio');
   expect(pageTitle('/read/film-1', '', state, 'Vela Studio')).toBe('The Last Observatory – Vela Studio');
   expect(pageTitle('/game/nhl-1', '', state, 'Vela Studio')).toBe('Vela Studio');

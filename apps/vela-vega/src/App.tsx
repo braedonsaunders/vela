@@ -20,6 +20,7 @@ import PluginPage from '../../vela/app/screen/[id]/[page]';
 import Game from '../../vela/app/game/[id]';
 import Playlists from '../../vela/app/playlists';
 import Libraries from '../../vela/app/libraries';
+import Settings from '../../vela/app/settings';
 import Multiview from '../../vela/app/multiview';
 import { config } from './config';
 import { reportMediaProbe } from './media-probe';
@@ -63,6 +64,7 @@ export function App() {
               <Stack.Screen name="/game/[id]" component={Game} />
               <Stack.Screen name="/playlists" component={Playlists} />
               <Stack.Screen name="/libraries" component={Libraries} />
+              <Stack.Screen name="/settings" component={Settings} />
               <Stack.Screen name="/multiview" component={Multiview} />
             </Stack.Navigator>
             <SurfaceToasts />

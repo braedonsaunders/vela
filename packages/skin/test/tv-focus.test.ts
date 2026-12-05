@@ -12,6 +12,7 @@ import {
   tvFocus,
   usesOwnTvKeyboard,
   usesStaticDocumentMotion,
+  tvFocusOutline,
 } from '../src/tv-focus';
 
 const SKIN_SRC = join(import.meta.dir, '..', 'src');
@@ -29,6 +30,13 @@ function walkTs(dir: string): string[] {
 describe('host-supplied TV focus and keyboard facts', () => {
   afterEach(() => {
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  });
+
+  test('a TV marks the focused control with an outline outside it, which needs no shadow', () => {
+    expect(tvFocusOutline(true, '#fff')).toBeNull();
+    setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true });
+    expect(tvFocusOutline(true, '#fff')).toEqual({ outlineColor: '#fff', outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 3 });
+    expect(tvFocusOutline(false, '#fff')).toBeNull();
   });
 
   test('defaults to non-TV with no built-in TV keyboard', () => {

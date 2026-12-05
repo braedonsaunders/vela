@@ -57,6 +57,8 @@ export const PROFILE_MENU_ENTRIES: readonly ProfileMenuEntry[] = [
     when: [{ test: 'env.canDownloads' }], testId: 'server-downloads', section: 'you' },
   { id: 'manageLibraries', kind: 'row', label: '{t:ui.manageLibraries}', icon: 'library', press: { action: 'manageLibraries' },
     when: [{ test: 'env.canManageLibraries' }], testId: 'manage-libraries', section: 'you' },
+  // A descriptive id, as later entries have, so a skin's own `settings` extra keeps its row.
+  { id: 'playbackSettings', kind: 'row', label: '{t:ui.settings}', icon: 'sliders', press: { action: 'settings' }, when: [], testId: 'profile-settings', section: 'you' },
   { id: 'appearance', kind: 'row', part: 'picker', label: '{t:ui.appearance}', detail: '{env.skinName}', icon: 'sparkles', press: { action: 'openPicker' },
     when: [], testId: 'skin-picker', a11y: { haspopup: 'dialog' }, section: 'you' },
   { id: 'trailerPreviews', kind: 'row', part: 'picker', label: '{t:ui.trailerPreviews}', detail: '{env.trailerPreviews}', icon: 'play',

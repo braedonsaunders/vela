@@ -24,6 +24,7 @@ export function actionHref(place: Place, action: Action, arg: string, library: R
     case 'playlists': return '/playlists';
     case 'manageLibraries': return '/libraries';
     case 'downloads': return '/downloads';
+    case 'settings': return '/settings';
     case 'person': return place.entry && arg
       ? path('/person', { title: place.entry, name: arg, library: place.library }) : undefined;
     case 'openDiscMenu': {

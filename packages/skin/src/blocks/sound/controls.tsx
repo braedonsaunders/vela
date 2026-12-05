@@ -8,6 +8,8 @@ import Svg, { Path } from 'react-native-svg';
 import { FocusPressable as Pressable } from '../../focus';
 import { useHost } from '../../host';
 import { NO_RING, useInteraction } from '../../widgets/common/controls';
+import { useFocusClaim } from '../../widgets/common/focus-claim';
+import { tvFocusOutline } from '../../tv-focus';
 import { useLook, type Look } from '../../widgets/common/look';
 
 const web = Platform.OS === 'web';
@@ -66,16 +68,20 @@ export function RoundIcon({ name, label, onPress, size = 36, iconSize = 16, tv: 
   );
 }
 
-/** One choice of several (a radio). */
-export function Chip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
+/** One choice of several (a radio). `height` is its least height (a phone's comfortable touch target);
+ * `preferFocus` gives it a TV's focus once. */
+export function Chip({ label, on, onPress, disabled = false, height = 32, preferFocus }: { label: string; on: boolean; onPress(): void; disabled?: boolean; height?: number; preferFocus?: boolean }) {
   const m = useSoundLook();
   const { state, handlers } = useInteraction();
-  const lit = state.hover || state.focus;
+  const claim = useFocusClaim(preferFocus && !disabled);
+  const lit = !disabled && (state.hover || state.focus);
   return (
-    <Pressable {...handlers} onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} {...(web ? { 'aria-checked': on } : {})}
-      style={[NO_RING, { ...controlHeight(32), paddingHorizontal: 14, borderRadius: 16, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
+    <Pressable {...handlers} onPress={onPress} disabled={disabled} focusable={!disabled} hasTVPreferredFocus={claim}
+      accessibilityRole="radio" accessibilityState={{ checked: on, disabled }} {...(web ? { 'aria-checked': on } : {})}
+      style={[NO_RING, { ...controlHeight(height), paddingHorizontal: 14, borderRadius: height / 2, justifyContent: 'center', backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         // A hairline keeps an unchosen chip visible where the control tone is the surface's own.
-        borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge }, state.focus ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {}, transition('background-color', 120)]}>
+        borderWidth: 1, borderColor: on ? m.ui.ink : m.ui.glassEdge, opacity: disabled ? 0.42 : 1 }, state.focus && !disabled ? m.box({ 'box-shadow': `0px 0px 0px 3px ${m.ui.focusHalo}` }) : {},
+        tvFocusOutline(state.focus && !disabled, m.ui.ink), transition('background-color', 120)]}>
       <Text style={m.text({ 'font-size': '13px', 'font-weight': '650', color: on ? m.ui.inkInverse : m.ui.ink })}>{label}</Text>
     </Pressable>
   );

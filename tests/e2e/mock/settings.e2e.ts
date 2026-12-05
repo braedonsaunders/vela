@@ -1,0 +1,157 @@
+import { expect, type Screen } from 'e2e';
+import { describe, test, type Browser } from '@e2e-dev/web';
+import { signInMockViewer } from './sign-in';
+
+type Capture = { titleId?: string; client?: { maxWidth?: number; maxHeight?: number; maxBitrate?: number } };
+
+// The browser's network as the app reads it (navigator.connection): mobile data while the page's
+// session says so, else unmetered. A change event tells the app it moved.
+function simulatedNetwork() {
+  const connection = new EventTarget();
+  Object.defineProperty(connection, 'type', { get: () => sessionStorage.getItem('vela-e2e-network') ?? undefined });
+  Object.defineProperty(navigator, 'connection', { configurable: true, get: () => connection });
+}
+const setNetwork = (browser: Browser, type: string) => browser.evaluate(value => {
+  sessionStorage.setItem('vela-e2e-network', value);
+  (navigator as unknown as { connection: EventTarget }).connection.dispatchEvent(new Event('change'));
+  return null;
+}, type);
+const stored = (browser: Browser, viewer: string) => browser.evaluate(id => {
+  const saved = JSON.parse(localStorage.getItem('vela.pref.player-settings.' + JSON.stringify(['ether', id])) ?? 'null');
+  return saved?.streaming ?? null;
+}, viewer);
+// Reload through the browser's navigation; done once the page on show is a new document.
+const reload = async (browser: Browser) => {
+  await browser.evaluate(() => { (window as unknown as { beforeReload?: boolean }).beforeReload = true; return null; });
+  await browser.reload();
+  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 30_000 }).toBe(false);
+};
+const openSettings = async (screen: Screen) => {
+  await screen.getByTestId('profile-menu').tap();
+  await screen.getByTestId('profile-settings').tap();
+  await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 30_000 });
+};
+const leaveSettings = async (screen: Screen) => {
+  await screen.getByTestId('settings-back').tap();
+  await expect(screen.getByRole('heading', 'Settings')).toBeHidden();
+};
+const chosen = (screen: Screen, group: string, label: string) => screen.getByRole('radiogroup', group).getByRole('radio', label);
+const expectChosen = async (screen: Screen, wifi: string, mobile: string) => {
+  await expect(chosen(screen, 'On Wi-Fi', wifi)).toHaveAttribute('aria-checked', 'true');
+  await expect(chosen(screen, 'On mobile data', mobile)).toHaveAttribute('aria-checked', 'true');
+};
+const switchViewer = async (screen: Screen) => {
+  await screen.getByTestId('profile-menu').tap();
+  await screen.getByTestId('switch-profile').first().click();
+  await expect(screen.getByRole('dialog', "Who's watching?")).toBeVisible();
+};
+// The next title's playback request, as the mock receives it.
+const clearPlayback = async (browser: Browser) =>
+  expect(await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status)).toBe(204);
+const lastPlayback = (browser: Browser) => browser.evaluate(async () => {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const response = await fetch('/__e2e/last-playback');
+    if (response.ok) return response.json();
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  throw new Error('playback request was not captured within 15 seconds');
+}) as Promise<Capture>;
+
+// The title played here, and its watch state on the mock: playing it writes a position there.
+const TITLE = 'title-4-2';
+const watchPath = `/__admin/download-watch/${TITLE}`;
+
+describe('Settings deterministic release gate', () => {
+  test('streaming quality chosen in Settings stays with the viewer and caps the next playback', async ({ app, browser, screen }) => {
+    await browser.addInitScript(simulatedNetwork);
+    await signInMockViewer(app, screen);
+    const savedWatch = await browser.evaluate(async path => {
+      const response = await fetch(path);
+      if (!response.ok) throw new Error('Reading mock watch state failed');
+      return response.json();
+    }, watchPath);
+    try {
+      // Chosen before anything plays.
+      await openSettings(screen);
+      await expectChosen(screen, 'Original', '720p');
+      await chosen(screen, 'On Wi-Fi', '720p').tap();
+      await chosen(screen, 'On mobile data', '480p').press('Enter');
+      await expectChosen(screen, '720p', '480p');
+      await expect.poll(() => stored(browser, 'viewer-demo')).toEqual({ wifi: '720p', mobile: '480p' });
+      // The still-watching prompt follows autoplay.
+      await chosen(screen, 'Autoplay next episode', 'Off').tap();
+      await expect(chosen(screen, 'Are you still watching?', 'After 3 episodes')).toBeDisabled();
+      await chosen(screen, 'Autoplay next episode', 'On').tap();
+      await expect(chosen(screen, 'Are you still watching?', 'After 3 episodes')).toBeEnabled();
+
+      await reload(browser);
+      await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 30_000 });
+      await expectChosen(screen, '720p', '480p');
+      await leaveSettings(screen);
+
+      // Another viewer has their own choices, and coming back restores the first viewer's.
+      await switchViewer(screen);
+      await screen.getByTestId('viewer-add-ether').click();
+      await screen.getByRole('button', 'Sign in with a username instead').tap();
+      await screen.getByRole('textbox', 'Username').fill('second-viewer');
+      await screen.getByRole('textbox', 'Password').fill('vela');
+      await screen.getByRole('button', 'Sign in').press('Enter');
+      await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 30_000 });
+      await openSettings(screen);
+      await expectChosen(screen, 'Original', '720p');
+      await leaveSettings(screen);
+      await switchViewer(screen);
+      await screen.getByRole('button', 'Demo Viewer · 1 profile').click();
+      await expect(screen.getByRole('dialog', "Who's watching?")).not.toBeVisible();
+      await openSettings(screen);
+      await expectChosen(screen, '720p', '480p');
+      await leaveSettings(screen);
+      await switchViewer(screen);
+      await screen.getByRole('button', 'Remove Second Viewer').click();
+      await screen.getByTestId('viewer-remove-confirm').click();
+      await expect(screen.getByRole('button', 'Second Viewer · 1 profile')).not.toBeVisible();
+      await screen.getByRole('button', 'Demo Viewer · 1 profile ✓').click();
+      await expect(screen.getByRole('dialog', "Who's watching?")).not.toBeVisible();
+
+      // On Wi-Fi the next playback asks for 720p at most, and the player's menu shows the same choice.
+      await clearPlayback(browser);
+      await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
+      await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+      expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
+      // The menu is the player's own: what it shows needs no picture to have arrived.
+      await screen.getByTestId('player-quality-button').tap();
+      await expect(chosen(screen, 'On Wi-Fi', '720p')).toHaveAttribute('aria-checked', 'true');
+      // A choice made in the player shows in Settings.
+      await chosen(screen, 'On Wi-Fi', '1080p').press('Enter');
+      await expect.poll(() => stored(browser, 'viewer-demo')).toEqual({ wifi: '1080p', mobile: '480p' });
+      await screen.getByTestId('player-quality-button').tap();
+      await screen.getByTestId('player-close').tap();
+      await openSettings(screen);
+      await expectChosen(screen, '1080p', '480p');
+
+      // On mobile data the next playback asks for 480p at most.
+      await setNetwork(browser, 'cellular');
+      await expect(screen.getByText('On mobile data now · from the next title')).toBeVisible();
+      await leaveSettings(screen);
+      await clearPlayback(browser);
+      await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
+      await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+      expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 } });
+      await screen.getByTestId('player-close').tap();
+    } finally {
+      // Leaves any player open, then puts the title's watch state back.
+      await app.open('/vela/');
+      expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+      })).status, { path: watchPath, saved: savedWatch })).toBe(200);
+      await browser.evaluate(() => {
+        try {
+          sessionStorage.removeItem('vela-e2e-network');
+          for (const key of Object.keys(localStorage)) if (key.startsWith('vela.pref.player-settings')) localStorage.removeItem(key);
+        } catch { /* No page to clear. */ }
+        return null;
+      }).catch(() => {});
+    }
+  });
+});

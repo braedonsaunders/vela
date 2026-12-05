@@ -222,6 +222,9 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
       case 'downloads':
         actions.resetFlags();
         return router.push('/downloads');
+      case 'settings':
+        actions.resetFlags();
+        return router.push('/settings');
       case 'addServer':
         actions.resetFlags();
         return router.push('/connect');

@@ -56,6 +56,12 @@ export function isTvFocus(): boolean {
   return facts.tvFocus !== 'none';
 }
 
+/** On a TV, a focused control's outline, drawn outside it so a filled control still shows it; Android
+ * TV draws no box shadows. Null elsewhere, and when not focused. */
+export function tvFocusOutline(focused: boolean, color: string) {
+  return isTvFocus() && focused ? { outlineColor: color, outlineWidth: 2, outlineStyle: 'solid' as const, outlineOffset: 3 } : null;
+}
+
 /** True when the host uses Vela's built-in D-pad TV keyboard. */
 export function usesOwnTvKeyboard(): boolean {
   return facts.tvKeyboard;

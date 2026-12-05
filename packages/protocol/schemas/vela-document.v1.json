@@ -58,6 +58,7 @@
         "searchSort",
         "select",
         "setParam",
+        "settings",
         "signIn",
         "signOut",
         "startQuick",
@@ -3116,6 +3117,9 @@
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "manageLibraries": {
+              "$ref": "#/$defs/ProfileMenuEntryLook"
+            },
+            "playbackSettings": {
               "$ref": "#/$defs/ProfileMenuEntryLook"
             },
             "playlists": {

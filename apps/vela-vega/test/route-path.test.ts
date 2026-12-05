@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { formatVegaPathname, resolveVegaHref, routeVisibility } from '../src/route-path';
+import { formatVegaPathname, resolveVegaHref, routeVisibility, vegaRoutes } from '../src/route-path';
 
 describe('resolveVegaHref & formatVegaPathname', () => {
   test('decodes colon-bearing title IDs and formats pathname like Expo Router', () => {
@@ -13,6 +13,10 @@ describe('resolveVegaHref & formatVegaPathname', () => {
     expect(resolveVegaHref('/live')).toEqual({ name: '/live', params: {} });
     expect(resolveVegaHref('/screen/sports')).toEqual({ name: '/screen/[id]', params: { id: 'sports' } });
     expect(formatVegaPathname('/screen/[id]', { id: 'sports' })).toBe('/screen/sports');
+  });
+
+  test('offers Settings from the profile menu', () => {
+    expect(vegaRoutes).toContain('/settings');
   });
 });
 

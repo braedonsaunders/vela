@@ -65,6 +65,8 @@ export type Action =
   | 'manageLibraries'
   /** Renderer 22: open this device's downloads (`env.canDownloads`); open Connect to add a server. */
   | 'downloads' | 'addServer'
+  /** Open Settings, the viewer's playback choices that the player menus also offer. */
+  | 'settings'
   /** A failed route asks again for what failed (`env.canRetry`). */
   | 'retry'
   /** Shell: open this flag alone, closing the others (keep- flags stay); pressed again it closes. */
@@ -236,7 +238,7 @@ export type BlockNode = SectionsNode | ShelfNode | GridNode | TabsNode | TableNo
 export type Node = BoxNode | TextNode | ImageNode | IconNode | RepeatNode | UseNode | SlotNode | WidgetNode | BlockNode | ProfileMenuNode;
 
 /** Renderer 22: the profile menu's entries, which the app supplies (docs/skin-schema.md: Profile menu). */
-export type ProfileMenuEntryId = 'viewer' | 'switchProfile' | 'playlists' | 'downloads' | 'manageLibraries' | 'appearance' | 'trailerPreviews' | 'confirmExit'
+export type ProfileMenuEntryId = 'viewer' | 'switchProfile' | 'playlists' | 'downloads' | 'manageLibraries' | 'playbackSettings' | 'appearance' | 'trailerPreviews' | 'confirmExit'
   | 'servers' | 'addServer' | 'signOut' | 'about';
 
 /** Renderer 22: the profile menu. The node is the menu's box (its style, variants, motion, role, `escape` and

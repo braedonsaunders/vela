@@ -4,7 +4,7 @@ export type VegaHref = string | { pathname: string; params?: VegaRouteParams };
 export const vegaRoutes = [
   '/', '/sign-in', '/connect', '/library/[id]', '/calendar', '/live', '/screen/[id]', '/title/[id]', '/disc/[id]', '/watch/[id]',
   '/search', '/row/[id]', '/person', '/collection/[id]',
-  '/screen/[id]/[page]', '/game/[id]', '/playlists', '/libraries', '/multiview',
+  '/screen/[id]/[page]', '/game/[id]', '/playlists', '/libraries', '/settings', '/multiview',
 ] as const;
 
 const TRANSPARENT_OVERLAYS = new Set(['/title/[id]', '/person', '/game/[id]', '/screen/[id]/[page]']);

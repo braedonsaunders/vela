@@ -161,6 +161,7 @@ id, its accessibility and a default section:
 | `playlists` | `env.canPlaylists` | `playlists` | `profile-playlists` |
 | `downloads` | `env.canDownloads` | `downloads` | `server-downloads` |
 | `manageLibraries` | `env.canManageLibraries` | `manageLibraries` | `manage-libraries` |
+| `playbackSettings` | always | `settings` | `profile-settings` |
 | `appearance` | always | `openPicker` | `skin-picker` |
 | `servers` (the `serverSwitcher` list) | always | (its rows) | `server-<id>` rows |
 | `addServer` | always | `addServer` | `server-add` |
