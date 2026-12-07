@@ -225,15 +225,9 @@ internal class PlayerController(
       report.publish(state, pendingSeek, force = true)
       return
     }
-    // An initial live join uses the manifest's safe start offset rather than zero
-    // (the oldest segment). Later recovery/reloads must keep explicit positions. A start-over
-    // plan's playlist begins at the programme's start, where it is joined (its plan position).
     val firstJoin = next.live && startedLiveSession != next.sessionId
     val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
-    val liveEdge = next.timeshiftClock?.edgeSeconds ?: next.lowLatencyEdgeSeconds
-    val initialLiveJoin = firstJoin && !next.startOver && recoveryAtMs == null &&
-      ((liveEdge != null && (next.positionSeconds <= 0.0 || next.positionSeconds == liveEdge)) ||
-        (next.seekGeneration == 0 && next.positionSeconds <= 0.0))
+    val initialLiveJoin = firstJoin && next.usesDefaultLiveStart && recoveryAtMs == null
     if (next.live) startedLiveSession = next.sessionId
     start(next, path, url, source, if (initialLiveJoin) null else next.positionSeconds,
       recoveryAtMs = recoveryAtMs)
