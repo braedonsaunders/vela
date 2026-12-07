@@ -1,12 +1,13 @@
 import type { PlaybackPlan } from '@vela/player-api';
 
-/** An initial live tune lets the playlist choose its own start. The plan's live
- * position can be on the broadcast clock, ahead of the entire playlist window. */
-export function usesDefaultLiveStart(plan: Pick<PlaybackPlan,
-  'channelId' | 'live' | 'livePolicy' | 'positionSeconds' | 'seekGeneration'>): boolean {
-  if ((!plan.live && !plan.channelId) || plan.live?.mode === 'startOver') return false;
+/** The broadcast clock can point beyond the playlist. An edge join always uses
+ * the playlist default, while a fresh tune without an edge does so on first load. */
+export function liveStart(plan: Pick<PlaybackPlan,
+  'channelId' | 'live' | 'positionSeconds' | 'seekGeneration'> & { timeshiftRecoveryAtMs?: number }): 'initial' | 'edge' | undefined {
+  if ((!plan.live && !plan.channelId) || plan.live?.mode === 'startOver' ||
+    Number.isFinite(plan.timeshiftRecoveryAtMs)) return undefined;
+  const edge = plan.live?.liveEdgeSeconds;
+  if (edge !== undefined && Number.isFinite(edge) && plan.positionSeconds === edge) return 'edge';
   // Ether starts at generation 1. Local adapters start at 0.
-  if (plan.seekGeneration <= 1) return true;
-  return plan.live?.mode === 'low-delay' && plan.livePolicy?.latencyProfile === 'low' &&
-    (plan.livePolicy.targetLatencySeconds ?? 0) > 0 && plan.positionSeconds === plan.live.liveEdgeSeconds;
+  if (plan.seekGeneration <= 1) return 'initial';
 }

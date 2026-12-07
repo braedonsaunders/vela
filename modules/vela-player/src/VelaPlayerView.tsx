@@ -3,7 +3,7 @@
 // modules/vela-player/web/engine/model.ts. Media credentials go to the native side through VelaPlayer only.
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
 import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
-import { usesDefaultLiveStart } from './live-start';
+import { liveStart } from './live-start';
 import { redactMediaError } from './media-error';
 import { nativeAudioCapabilities, withAudioPlayback } from './audio';
 import { Platform } from 'react-native';
@@ -51,7 +51,7 @@ interface NativeModule {
 }
 
 interface NativeViewProps {
-  plan?: PlaybackPlan & { usesDefaultLiveStart: boolean };
+  plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
   preview?: PreviewSource;
@@ -251,7 +251,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     !!props.plan?.subtitleTracks.some(track => track.id === command.trackId);
   if (!waitsForPlan) sent.current = command;
   const plan = apple ? nativePlan : props.plan;
-  const bridgedPlan = useMemo(() => plan && { ...plan, usesDefaultLiveStart: usesDefaultLiveStart(plan) }, [plan]);
+  const bridgedPlan = useMemo(() => {
+    if (!plan) return undefined;
+    const start = liveStart(plan);
+    return { ...plan, usesDefaultLiveStart: start !== undefined, joinsLiveEdge: start === 'edge' };
+  }, [plan]);
   return createElement(NativeView, {
     plan: bridgedPlan,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),

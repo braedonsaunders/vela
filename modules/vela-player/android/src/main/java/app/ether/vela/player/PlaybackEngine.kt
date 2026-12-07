@@ -36,6 +36,7 @@ internal interface PlaybackEngine {
   fun play(playing: Boolean)
   fun volume(value: Float)
   fun seek(seconds: Double)
+  fun seekToDefaultPosition()
   fun windowedSubtitle(url: Uri?) {}
   fun select(type: String, id: Long?)
   /** Subtitle delay in seconds: positive shows cues later (SubtitleDelay). */
@@ -553,6 +554,11 @@ internal class Media3Engine(
     val target = timeshiftStart()?.let { (seconds - it).coerceAtLeast(0.0) } ?: timeline.mediaTime(seconds)
     player.seekTo((target * 1000).toLong())
   }
+  override fun seekToDefaultPosition() {
+    timeshiftSeek = null
+    player.seekToDefaultPosition()
+  }
+
   override fun windowedSubtitle(url: Uri?) {
     if (windowedTrack == url) return
     windowedTrack = url

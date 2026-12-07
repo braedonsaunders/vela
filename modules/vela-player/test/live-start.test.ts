@@ -1,28 +1,53 @@
 import { expect, test } from 'bun:test';
-import type { PlaybackPlan } from '@vela/player-api';
-import { usesDefaultLiveStart } from '../src/live-start';
+import { liveStart } from '../src/live-start';
 
 const warmTune = {
   channelId: 'shift-10',
   live: { mode: 'adaptive', windowStartSeconds: 114, liveEdgeSeconds: 138 },
   positionSeconds: 138,
   seekGeneration: 1,
-} satisfies Parameters<typeof usesDefaultLiveStart>[0];
+} satisfies Parameters<typeof liveStart>[0];
 
 test('a warm adaptive tune starts inside the current playlist even with a nonzero broadcast position', () => {
-  expect(usesDefaultLiveStart(warmTune)).toBe(true);
-  expect(usesDefaultLiveStart({ ...warmTune, live: undefined, positionSeconds: 0, seekGeneration: 0 })).toBe(true);
+  expect(liveStart({ ...warmTune, positionSeconds: 137 })).toBe('initial');
+  expect(liveStart({ ...warmTune, live: undefined, positionSeconds: 0, seekGeneration: 0 })).toBe('initial');
 });
 
 test('an explicit seek, start over and on-demand resume keep their requested position', () => {
-  expect(usesDefaultLiveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 123 })).toBe(false);
-  expect(usesDefaultLiveStart({ ...warmTune, live: { ...warmTune.live, mode: 'startOver' }, positionSeconds: 0 })).toBe(false);
-  expect(usesDefaultLiveStart({ seekGeneration: 0, positionSeconds: 138 })).toBe(false);
+  expect(liveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 123 })).toBeUndefined();
+  expect(liveStart({ ...warmTune, live: { ...warmTune.live, mode: 'startOver' }, positionSeconds: 0 })).toBeUndefined();
+  expect(liveStart({ seekGeneration: 0, positionSeconds: 138 })).toBeUndefined();
 });
 
 test('a low-delay plan at the live edge joins the playlist default after a seek', () => {
-  const livePolicy = { latencyProfile: 'low', targetLatencySeconds: 2 } as PlaybackPlan['livePolicy'];
-  const lowDelay = { ...warmTune, live: { ...warmTune.live, mode: 'low-delay' as const }, livePolicy, seekGeneration: 2 };
-  expect(usesDefaultLiveStart(lowDelay)).toBe(true);
-  expect(usesDefaultLiveStart({ ...lowDelay, positionSeconds: 123 })).toBe(false);
+  const lowDelay = { ...warmTune, live: { ...warmTune.live, mode: 'low-delay' as const }, seekGeneration: 2 };
+  expect(liveStart(lowDelay)).toBe('edge');
+  expect(liveStart({ ...lowDelay, positionSeconds: 123 })).toBeUndefined();
+});
+
+test('an adaptive Go Live plan still joins the playlist after rewind, recovery or remount', () => {
+  expect(liveStart({ ...warmTune, seekGeneration: 2 })).toBe('edge');
+  expect(liveStart({ ...warmTune, seekGeneration: 3 })).toBe('edge');
+});
+
+test('Start over then Go Live can rejoin the playlist even in a session that already started', () => {
+  const archive = { ...warmTune, positionSeconds: 0, live: { ...warmTune.live, mode: 'startOver' as const } };
+  expect(liveStart(archive)).toBeUndefined();
+  expect(liveStart({
+    ...archive, positionSeconds: 138, seekGeneration: 2,
+    live: { ...archive.live, mode: 'low-delay' },
+  })).toBe('edge');
+});
+
+
+test('an explicit seek to zero and an invalid live edge keep their requested position', () => {
+  expect(liveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 0 })).toBeUndefined();
+  expect(liveStart({
+    ...warmTune, seekGeneration: 2, positionSeconds: Infinity,
+    live: { ...warmTune.live, liveEdgeSeconds: Infinity },
+  })).toBeUndefined();
+});
+
+test('a remounted rewound recovery keeps its wall-clock target even at generation one', () => {
+  expect(liveStart({ ...warmTune, positionSeconds: 123, timeshiftRecoveryAtMs: 1000 })).toBeUndefined();
 });

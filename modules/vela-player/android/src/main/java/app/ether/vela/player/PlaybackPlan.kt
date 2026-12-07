@@ -27,10 +27,15 @@ internal class PlaybackPlan(
   val timeshiftClock: TimeshiftClock? = null,
   val timeshiftRecoveryAtMs: Double? = null,
   val usesDefaultLiveStart: Boolean = false,
+  val joinsLiveEdge: Boolean = false,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
     get() = live && liveMode == "startOver"
+
+  /** A confirmed edge join also applies when Start over already loaded this session. */
+  fun positionForLoad(firstLiveLoad: Boolean): Double? =
+    positionSeconds.takeUnless { joinsLiveEdge || (firstLiveLoad && usesDefaultLiveStart) }
 
   val selectedPath: PlanPath?
     get() = paths.firstOrNull { it.id == selectedPathId }
@@ -64,6 +69,7 @@ internal class PlaybackPlan(
         liveMode = live?.text("mode"),
         lowLatencySeconds = lowLatencySeconds,
         usesDefaultLiveStart = value["usesDefaultLiveStart"] == true,
+        joinsLiveEdge = value["joinsLiveEdge"] == true,
         timeshiftClock = live?.timeshiftClock(),
         timeshiftRecoveryAtMs = value.number("timeshiftRecoveryAtMs")?.takeIf { it.isFinite() },
         sessionId = value.text("sessionId") ?: return null,
