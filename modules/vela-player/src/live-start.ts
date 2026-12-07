@@ -5,7 +5,8 @@ import type { PlaybackPlan } from '@vela/player-api';
 export function usesDefaultLiveStart(plan: Pick<PlaybackPlan,
   'channelId' | 'live' | 'livePolicy' | 'positionSeconds' | 'seekGeneration'>): boolean {
   if ((!plan.live && !plan.channelId) || plan.live?.mode === 'startOver') return false;
-  if (plan.seekGeneration === 0) return true;
+  // Ether starts at generation 1. Local adapters start at 0.
+  if (plan.seekGeneration <= 1) return true;
   return plan.live?.mode === 'low-delay' && plan.livePolicy?.latencyProfile === 'low' &&
     (plan.livePolicy.targetLatencySeconds ?? 0) > 0 && plan.positionSeconds === plan.live.liveEdgeSeconds;
 }
