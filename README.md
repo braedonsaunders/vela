@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Runs on" src="https://img.shields.io/badge/runs%20on-Web%20%7C%20Apple%20TV%20%7C%20iOS%20%7C%20Android%20%7C%20Windows-555" />
+  <img alt="Runs on" src="https://img.shields.io/badge/runs%20on-Web%20%7C%20Apple%20TV%20%7C%20iOS%20%7C%20Android%20%7C%20Fire%20TV%20%7C%20Roku%20%7C%20LG%20webOS%20%7C%20Windows%20%7C%20macOS%20%7C%20Linux-555" />
   <img alt="Servers" src="https://img.shields.io/badge/servers-Ether%20%7C%20Jellyfin%20%7C%20Emby%20%7C%20Plex-1f6feb" />
   <img alt="Player" src="https://img.shields.io/badge/web%20player-WebCodecs%20%2B%20WebGPU%20%2B%20WASM-7c3aed" />
   <img alt="Skins" src="https://img.shields.io/badge/skins-9%20built%20in-dcb998" />
@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://groups.google.com/g/vela-play-test">Android and Android TV (Google Play beta)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux and Android</a></b>
+  <b><a href="https://testflight.apple.com/join/3stC2TNe">iPhone, iPad and Apple TV (TestFlight)</a> · <a href="https://groups.google.com/g/vela-play-test">Android and Android TV (Google Play beta)</a> · <a href="https://github.com/braedonsaunders/vela/releases/latest">Windows, macOS, Linux, Android, Fire TV (Vega), Roku and LG webOS</a></b>
 </p>
 
 <p align="center">
@@ -247,6 +247,10 @@ Add servers from **Profile › Add a server** and switch between them in one tap
 | :--- | :--- |
 | `apps/vela` | Expo routes, screens, platform storage and app assets |
 | `apps/vela-windows` | The Windows host: WebView2, libmpv and the media proxy |
+| `apps/vela-desktop` | The macOS and Linux desktop host |
+| `apps/vela-vega` | The Fire TV Vega OS host |
+| `apps/vela-roku` | The Roku SceneGraph channel |
+| `apps/vela-webos` | The LG webOS TV host |
 | `packages/core` | Server adapters, sessions, discovery, search and the live guide |
 | `packages/skin` | Skin resolution, the renderer and widgets |
 | `packages/protocol` | Wire types, the skin schema and the built-in skins |
@@ -265,14 +269,20 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 
 **On the desktop, or Android without Google Play.** Download Vela from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), open it, and type your server's address. Vela works on its own with **Ether, Jellyfin, Emby or Plex**; no Ether required. The desktop apps update themselves from Vela's releases.
 
+**On Fire TV (Vega OS), Roku and LG webOS TVs.** Each TV app is attached to [the latest release](https://github.com/braedonsaunders/vela/releases/latest) for developer-mode sideloading; none is in its store yet. The install steps are in each app's README: [Fire TV (Vega OS)](apps/vela-vega/README.md), [Roku](apps/vela-roku/README.md#build-and-sideload) and [LG webOS](apps/vela-webos/README.md#developer-mode-install). Fire TV models that run Fire OS are Android TV devices: use the Android TV app above.
+
 | Platform | Get it | Playback |
 | :--- | :--- | :--- |
 | **iPhone, iPad** (iOS 18+) | [TestFlight public beta](https://testflight.apple.com/join/3stC2TNe) | Native **AetherEngine** with HDR and Dolby Vision |
 | **Apple TV** (tvOS 18+) | [TestFlight public beta](https://testflight.apple.com/join/3stC2TNe), via the TestFlight app on the Apple TV | Native **AetherEngine** with HDR, Dolby Vision and Atmos |
-| **Windows 10/11** (x64) | `Vela-Setup-<version>-x64.exe` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), a signed per-user installer | Native **libmpv** under the Vela player |
-| **macOS** (Apple silicon) | `Vela-<version>-mac-arm64.dmg` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), signed and notarized | Native **AetherEngine** with EDR HDR |
+| **Windows 10/11** (x64, Arm64) | `Vela-Setup-<version>-x64.exe` or `-arm64.exe` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), a signed per-user installer | Native **libmpv** under the Vela player |
+| **macOS** (Apple silicon) | `Vela-<version>-mac-arm64.zip` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), signed and notarized | Native **AetherEngine** with EDR HDR |
 | **Linux** (x64) | `.AppImage` or `.deb` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) (glibc 2.35+, Ubuntu 22.04 and later) | Native **libmpv** with VA-API, VDPAU and NVDEC |
 | **Android, Android TV** | [Google Play beta](https://groups.google.com/g/vela-play-test) (join the group, then [become a tester](https://play.google.com/apps/testing/app.ether.vela)), or `Vela-<version>-android.apk` / `-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) to sideload | **Media3 ExoPlayer** |
+| **Fire TV** (Fire OS) | The Android TV app: `Vela-<version>-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) to sideload | **Media3 ExoPlayer** |
+| **Fire TV** (Vega OS) | `Vela-<version>-vega-armv7.vpkg` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), installed in Developer Mode ([guide](apps/vela-vega/README.md)) | **Shaka Player** on the system media pipeline, H.264/AAC up to 1080p |
+| **Roku** | `Vela-<version>-roku.zip` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), sideloaded in Developer Mode ([guide](apps/vela-roku/README.md#build-and-sideload)); Ether servers only | Roku's **Video** node on Ether's HLS, H.264/AAC up to 1080p |
+| **LG webOS TV** (webOS 25+) | `Vela-<version>-webos.ipk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), installed with LG's Developer Mode or Homebrew Channel ([guide](apps/vela-webos/README.md#developer-mode-install)) | The TV's native media pipeline |
 
 **In the browser, with Ether.**
 
@@ -290,6 +300,9 @@ Vela includes no media and no provider accounts. Your servers supply the catalog
 | **Windows** | Standalone app with native mpv playback, an Authenticode-signed installer and self-updates. A new certificate builds SmartScreen reputation over its first downloads. |
 | **macOS, Linux** | Standalone apps with native playback (AetherEngine on Mac, libmpv on Linux) and self-updates. macOS builds are Developer ID signed and notarized. |
 | **Apple TV, iPhone, iPad** | Feature-complete on AetherEngine and in daily use on a real Apple TV and iPhone. Public beta on [TestFlight](https://testflight.apple.com/join/3stC2TNe); the App Store is next. |
+| **Fire TV (Vega OS)** | The shared app on Vega's React Native runtime, verified on a Fire TV Stick 4K Select. Developer-mode sideload; not yet in the Amazon Appstore. |
+| **Roku** | A native SceneGraph channel for Ether: Home, libraries, title pages, Search and playback with subtitles and skip markers. Live TV and music are not in this build. Developer-mode sideload. |
+| **LG webOS** | The shared web app in an installed webOS package with LG remote and Magic Remote support. Early: it awaits validation on more LG TVs. |
 | **Android, Android TV** | Feature-complete on Media3 ExoPlayer and tested on real Android TV, Fire TV and phone hardware. Beta on [Google Play](https://groups.google.com/g/vela-play-test) and signed APKs to sideload; the public Play listing is next. |
 
 ## Questions you're about to ask
