@@ -26,7 +26,7 @@ internal class PlaybackPlan(
   val selectedVersionId: String? = null,
   val timeshiftClock: TimeshiftClock? = null,
   val timeshiftRecoveryAtMs: Double? = null,
-  val lowLatencyEdgeSeconds: Double? = null,
+  val usesDefaultLiveStart: Boolean = false,
 ) {
   /** Start over: a live (EVENT) playlist that begins at the programme's start; it is joined at the plan position. */
   val startOver: Boolean
@@ -63,7 +63,7 @@ internal class PlaybackPlan(
         live = value.text("channelId") != null || live != null,
         liveMode = live?.text("mode"),
         lowLatencySeconds = lowLatencySeconds,
-        lowLatencyEdgeSeconds = live?.number("liveEdgeSeconds")?.takeIf { lowLatencySeconds != null && it.isFinite() },
+        usesDefaultLiveStart = value["usesDefaultLiveStart"] == true,
         timeshiftClock = live?.timeshiftClock(),
         timeshiftRecoveryAtMs = value.number("timeshiftRecoveryAtMs")?.takeIf { it.isFinite() },
         sessionId = value.text("sessionId") ?: return null,

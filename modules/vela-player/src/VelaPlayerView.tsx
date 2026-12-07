@@ -2,7 +2,8 @@
 // contract (packages/player-api). Props are typed objects; events carry the shapes of
 // modules/vela-player/web/engine/model.ts. Media credentials go to the native side through VelaPlayer only.
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { createElement, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { createElement, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { usesDefaultLiveStart } from './live-start';
 import { redactMediaError } from './media-error';
 import { nativeAudioCapabilities, withAudioPlayback } from './audio';
 import { Platform } from 'react-native';
@@ -50,7 +51,7 @@ interface NativeModule {
 }
 
 interface NativeViewProps {
-  plan?: PlaybackPlan;
+  plan?: PlaybackPlan & { usesDefaultLiveStart: boolean };
   mediaAuthorization?: { planId: string; generation: number; nonce: number; ok: boolean };
   onMediaAuthorization?: () => void;
   preview?: PreviewSource;
@@ -249,8 +250,10 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     !nativePlan?.subtitleTracks.some(track => track.id === command.trackId) &&
     !!props.plan?.subtitleTracks.some(track => track.id === command.trackId);
   if (!waitsForPlan) sent.current = command;
+  const plan = apple ? nativePlan : props.plan;
+  const bridgedPlan = useMemo(() => plan && { ...plan, usesDefaultLiveStart: usesDefaultLiveStart(plan) }, [plan]);
   return createElement(NativeView, {
-    plan: apple ? nativePlan : props.plan,
+    plan: bridgedPlan,
     ...(apple ? { mediaAuthorization: result, onMediaAuthorization: () => setRequest(value => value + 1) } : {}),
     preview: props.preview,
     active: props.active,
