@@ -203,7 +203,7 @@ internal class PlayerController(
     if (sameLoad || (activeSource.isNotEmpty() && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
       activeSource = source
       if (previous != null && next.seekGeneration != previous.seekGeneration) {
-        seekConfirmed(next.positionSeconds)
+        seekConfirmed(next.positionSeconds, toLiveEdge = next.joinsLiveEdge)
       }
       // A subtitle the server just added (searched for and downloaded): Media3 takes a sidecar only
       // when the item is prepared, so the same media is prepared again where it plays, with it.
@@ -227,9 +227,8 @@ internal class PlayerController(
     }
     val firstJoin = next.live && startedLiveSession != next.sessionId
     val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
-    val initialLiveJoin = firstJoin && next.usesDefaultLiveStart && recoveryAtMs == null
     if (next.live) startedLiveSession = next.sessionId
-    start(next, path, url, source, if (initialLiveJoin) null else next.positionSeconds,
+    start(next, path, url, source, next.positionForLoad(firstJoin),
       recoveryAtMs = recoveryAtMs)
     if (firstJoin && next.startOver) pendingLiveStart = next.positionSeconds
   }
@@ -513,9 +512,14 @@ internal class PlayerController(
 
   /** The plan moved the clock (a new seek generation). A seek engine already made locally needs no second one;
    * a seek the server applied is made now, at the plan's position. */
-  private fun seekConfirmed(position: Double) {
+  private fun seekConfirmed(position: Double, toLiveEdge: Boolean) {
     val awaited = awaitedSeek
     awaitSeek(null)
+    if (toLiveEdge) {
+      pendingSeek = null
+      engine?.seekToDefaultPosition()
+      return
+    }
     val target = pendingSeek
     if (awaited == null && target != null && abs(target - position) < 1.5) {
       return
