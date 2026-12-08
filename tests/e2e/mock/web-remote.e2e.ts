@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForVideoPlayback } from './player-ready';
 import { openSettings } from './settings-controls';
 import { signInMockViewer } from './sign-in';
 
@@ -268,3 +269,27 @@ for (const installed of [false, true]) {
     await expect(screen.getByTestId('settings-screen')).toBeHidden();
   });
 }
+
+test('webOS opens the selected Search channel and returns to Search on Back', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await screen.getByRole('link', 'Search', { exact: true }).press('Enter');
+  const field = screen.getByRole('textbox', 'Search your library', { exact: true });
+  await field.fill('music');
+  const channel = screen.getByTestId('hit-channel-channel-11');
+  await expect(channel).toBeVisible();
+  try {
+    await channel.press('Enter');
+    await waitForVideoPlayback(browser, screen);
+    const target = new URL(await browser.url());
+    expect(target.pathname).toBe('/vela/watch/channel-11');
+    expect(target.searchParams.get('kind')).toBe('channel');
+    await app.screenshot('webos-search-channel-11-playing');
+    await remoteBack(page);
+    await expect(channel).toBeVisible();
+    await expect(field).toHaveValue('music');
+  } finally {
+    if (await screen.getByTestId('watch-stage').isVisible()) await app.open('/vela/');
+  }
+});
