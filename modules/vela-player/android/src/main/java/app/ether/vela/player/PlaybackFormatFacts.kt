@@ -26,6 +26,10 @@ internal class PlaybackFormatFacts {
   /** Hardware decoder, decodes Dolby Vision itself. */
   private var decoderKind: Pair<Boolean, Boolean>? = null
 
+  val softwareVideoDecoder: Boolean
+    get() = decoderKind?.first == false || videoDecoder?.startsWith("c2.android.", ignoreCase = true) == true ||
+      videoDecoder?.startsWith("omx.google.", ignoreCase = true) == true
+
   fun snapshot(display: Map<String, Any>): Map<String, Any?> =
     mapOf("video" to video(), "videoOut" to videoOut(display), "audio" to audio(), "audioOut" to audioOut())
 

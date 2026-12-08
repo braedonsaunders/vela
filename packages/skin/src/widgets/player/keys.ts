@@ -9,15 +9,15 @@ import { holdBack } from '../../menu-key';
 import { fromViewer, pressed, useRemote } from './remote';
 import { remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
-import { keyboardControl } from './key-target';
+import { chromeKeyAction, keyboardControl } from './key-target';
 
 export interface Shortcuts {
   active?: boolean;
   /** The chrome stands (a hidden chrome's first press only wakes it). */
   visible: boolean;
   activity?(): void;
-  /** Wake keyboard chrome and return whether it was already interactive. */
-  wakeOnKey(): boolean;
+  /** Wake keyboard chrome. */
+  wakeOnKey(): void;
   /** Show the chrome; a hidden chrome comes up with focus on the play toggle, or on the timeline. */
   wake(focus?: 'toggle' | 'timeline'): void;
   /** A menu or the chapter strip is open: arrows belong to it. */
@@ -62,7 +62,9 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       const key = event.code || event.key;
-      if (s.wakeOnKey() && !(event.repeat && wakingKeys.has(key))) return;
+      const action = chromeKeyAction(event);
+      if (action) s.wakeOnKey();
+      if (action !== 'wake-and-consume' && !(event.repeat && wakingKeys.has(key))) return;
       wakingKeys.add(key);
       event.preventDefault();
       event.stopImmediatePropagation();

@@ -9,3 +9,22 @@ export function keyboardControl(target: EventTarget | null): boolean {
   if (!control) return false;
   try { return el.matches?.(':focus-visible') ?? true; } catch { return true; }
 }
+
+export function focusZoneProps(platform: string, visible: boolean): {
+  inert?: boolean;
+  dataSet?: { playerFocusZone: string };
+} {
+  return platform === 'web' ? { inert: !visible, dataSet: { playerFocusZone: 'true' } } : {};
+}
+
+/** Keyboard navigation reveals the chrome. Back, media keys and modifiers keep their own handlers. */
+export function chromeKeyAction({ key, target }: Pick<KeyboardEvent, 'key' | 'target'>): 'wake' | 'wake-and-consume' | undefined {
+  const element = target as { closest?(selector: string): unknown } | null;
+  if (key === 'Enter' || key === ' ') {
+    if (element?.closest?.('[data-player-focus-zone][inert]')) return 'wake-and-consume';
+    // Floating controls remain usable while the bars fade, and Skip moves when the bars wake.
+    if (element?.closest?.('button, [role="button"], a[href]')) return;
+    return 'wake';
+  }
+  if (key === 'Tab' || key.startsWith('Arrow')) return 'wake';
+}

@@ -66,7 +66,9 @@ internal object PlayerCapabilities {
   fun decoderKind(name: String?): Pair<Boolean, Boolean>? {
     name ?: return null
     val info = runCatching { MediaCodecList(MediaCodecList.ALL_CODECS).codecInfos.firstOrNull { it.name == name } }.getOrNull() ?: return null
-    return hardware(info) to info.supportedTypes.any { it.equals("video/dolby-vision", true) }
+    // The decoder actually selected by Media3 can have an alias. Only the capability inventory de-duplicates aliases.
+    val accelerated = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) info.isHardwareAccelerated else hardware(info)
+    return accelerated to info.supportedTypes.any { it.equals("video/dolby-vision", true) }
   }
 
   /** Full platform profiles/levels for device diagnostics; the v0 wire has codec names and global limits. */

@@ -26,6 +26,7 @@ import { useBackHeld } from '../../menu-key';
 import { isTvFocus } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
+import { focusZoneProps } from './key-target';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
@@ -70,7 +71,7 @@ function FocusZone({ visible, style, backdrop, children }: {
   children: ReactNode;
 }) {
   return (
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={style} {...{ inert: !visible }}>
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={style} {...focusZoneProps(Platform.OS, visible)}>
       {backdrop}
       {isTvFocus() && !visible ? null : children}
     </Animated.View>

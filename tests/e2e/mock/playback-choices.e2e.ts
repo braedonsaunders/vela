@@ -25,11 +25,28 @@ test('the first key wakes hidden controls without activating them', async ({ app
     await close.focus();
     await expect(screen.getByTestId('player-close')).toBeFocused();
     await expect.poll(visible).toBe(false);
+    // Desktop fullscreen and webOS Back both need the original Escape event.
+    const escapeAllowed = await page.evaluate(() => window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }),
+    ));
+    expect(escapeAllowed).toBe(true);
+    await page.keyboard.press('Shift');
+    expect(await visible()).toBe(false);
     await page.keyboard.press('Enter');
     expect(new URL(await browser.url()).pathname).toBe('/vela/watch/title-4-2');
     await expect.poll(visible).toBe(true);
     expect((await videoState(browser)).paused).toBe(false);
     await expect(screen.getByTestId('player-close')).not.toBeFocused();
+    await expect.poll(visible).toBe(false);
+    await page.keyboard.press('i');
+    await expect(screen.getByTestId('player-info')).toBeVisible();
+    await page.keyboard.press('i');
+    await expect(screen.getByTestId('player-info')).toBeHidden();
+
+    await page.evaluate(() => document.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'MediaPause', bubbles: true, cancelable: true }),
+    ));
+    await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
   } finally {
     await app.open('/vela/');
     expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
