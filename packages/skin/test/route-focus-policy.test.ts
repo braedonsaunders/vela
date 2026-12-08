@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget, routeOwnsFocus } from '../src/route-focus-policy';
+import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget, routeOwnsFocus, openingFocusHeld } from '../src/route-focus-policy';
 
 test('native touch navigation does not restore TV focus over the keyboard', () => {
   expect(restoreRouteFocus('android', false)).toBe(false);
@@ -82,4 +82,10 @@ test('a route that has placed no focus may still take it after its window; one t
   expect(openingWindowOpen(12000, 5000, 0)).toBe(true);
   // A page already focused keeps it when better content arrives late.
   expect(openingWindowOpen(12000, 5000, 1)).toBe(false);
+});
+
+test('an overlay open over Search keeps its focus while a retained route or the header does not', () => {
+  expect(openingFocusHeld(true, false)).toBe(true);
+  expect(openingFocusHeld(false, true)).toBe(true);
+  expect(openingFocusHeld(false, false)).toBe(false);
 });
