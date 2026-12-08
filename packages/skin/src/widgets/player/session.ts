@@ -150,6 +150,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       paced.current = null;
       shownSnapshot.current = null;
       latest.current = null;
+      reported.current = null;
       setSnapshot(null);
       setFailure(null);
       setRefused('');
@@ -166,7 +167,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         : kind === 'title' && versionId ? { versionId, mediaSourceId: undefined, audioTrackId: undefined } : {};
       void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
     },
-    [vela, kind, id, target.kind === 'title' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
+    [vela, kind, id, target.kind === 'title' || target.kind === 'programme' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
   // A position belongs to the item it was reported for: another item (Next Episode) starts without it.
@@ -353,10 +354,16 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     if (restoringVersion) begin(restoringVersion.position, restoringVersion.versionId);
     else if (external) ownerRef.current?.retry();
-    else if (playback.errorCode === 'playback_interrupted' && playback.target?.kind === 'title') {
-      begin(playback.target.positionSeconds);
-    } else begin(restartAt(position.current, presented.current));
-  }, [failure, playback, send, begin, external, restoringVersion]);
+    else {
+      const attempted = playback.target;
+      const held = (attempted?.kind === 'title' || attempted?.kind === 'programme') &&
+        attempted.kind === kind && attempted.id === id ? attempted.positionSeconds : undefined;
+      // An interrupted seek can be newer than the last frame. A retry that fails before
+      // opening a session still has its attempted start position in the store's target.
+      const useHeld = playback.errorCode === 'playback_interrupted' || (!playback.plan && !reported.current);
+      begin(useHeld && held !== undefined ? held : restartAt(position.current, presented.current, held));
+    }
+  }, [failure, playback, send, begin, external, restoringVersion, kind, id]);
 
   const versionRecoveryFailed = !!restoringVersion &&
     (restoringVersion.abandoned || playback.phase === 'ended' || playback.phase === 'failed' && !playback.retryAfterSeconds

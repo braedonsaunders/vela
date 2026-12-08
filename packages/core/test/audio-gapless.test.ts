@@ -37,7 +37,7 @@ async function advance(ms: number): Promise<void> {
 
 const DURATION = 200;
 
-function harness(options: { gapless?: boolean; rejectEnd?: boolean; duration?: number; buffered?: () => number; queued?: boolean; handover?: number; loudness?: Record<string, Loudness> } = {}) {
+function harness(options: { endsOutgoing?: boolean; omitDuration?: boolean; gapless?: boolean; rejectEnd?: boolean; duration?: number; buffered?: () => number; queued?: boolean; handover?: number; loudness?: Record<string, Loudness> } = {}) {
   const gapless = options.gapless ?? true;
   const duration = options.duration ?? DURATION;
   const starts: string[] = [], stops: string[] = [], loads: string[] = [];
@@ -46,9 +46,11 @@ function harness(options: { gapless?: boolean; rejectEnd?: boolean; duration?: n
   const wire: string[] = [];
   const preloads: (AudioPreload | null)[] = [];
   const reports: { sessionId: string; state: string; position: number }[] = [];
+  const ended = new Set<string>();
   const titles = new Map<string, string>();
   const plan = (id: string, titleId: string): PlaybackPlan => ({
-    sessionId: id, revision: 1, sourceGeneration: 1, seekGeneration: 1, titleId, state: 'ready', media: 'audio', positionSeconds: 0, durationSeconds: duration,
+    sessionId: id, revision: ended.has(id) ? 2 : 1, sourceGeneration: 1, seekGeneration: 1, titleId, state: ended.has(id) ? 'ended' : 'ready', media: 'audio', positionSeconds: 0,
+    ...(options.omitDuration ? {} : { durationSeconds: duration }),
     ...(options.loudness?.[titleId] ? { loudness: options.loudness[titleId] } : {}),
     paths: [{ id: 'direct', kind: 'direct', transport: 'file', url: `/media/${id}`, mimeType: 'audio/flac', readiness: 'ready', qualities: [], boundaries: [] }],
     selectedPathId: 'direct', audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null,
@@ -58,6 +60,7 @@ function harness(options: { gapless?: boolean; rejectEnd?: boolean; duration?: n
       starts.push(request.titleId);
       requests.push(request);
       const id = `s${starts.length}`;
+      if (options.endsOutgoing && starts.length > 1) ended.add(`s${starts.length - 1}`);
       titles.set(id, request.titleId);
       return plan(id, request.titleId);
     },
@@ -77,7 +80,8 @@ function harness(options: { gapless?: boolean; rejectEnd?: boolean; duration?: n
   const box = new StateBox({ playback: initialPlayback, audio: initialAudio, auth: { phase: 'signed-in' } } as unknown as VelaState);
   /** What each stop asked to reconcile: the title and the media class the queue gave it. */
   const reconciled: string[] = [];
-  const playback = new Playback(box, session as unknown as Session, () => {}, (watched, media) => { reconciled.push(`${watched.titleId}:${media}`); });
+  const runtimes: (number | undefined)[] = [];
+  const playback = new Playback(box, session as unknown as Session, result => runtimes.push(result.durationSeconds), (watched, media) => { reconciled.push(`${watched.titleId}:${media}`); });
   const audio = new Audio(box, session as unknown as Session, playback, () => 0);
   const listeners = new Set<(event: AudioEngineEvent) => void>();
   const emit = (event: AudioEngineEvent) => { for (const l of [...listeners]) l(event); };
@@ -119,7 +123,7 @@ function harness(options: { gapless?: boolean; rejectEnd?: boolean; duration?: n
   };
   const seek = (seconds: number) => { position = seconds; };
   const fail = () => { playing = false; emit('error'); };
-  return { audio, box, starts, stops, loads, preloads, reports, requests, wire, reconciled, play, seek, fail, sounds, held: () => queued, isPlaying: () => playing };
+  return { audio, box, runtimes, end: (id: string) => ended.add(id), starts, stops, loads, preloads, reports, requests, wire, reconciled, play, seek, fail, sounds, held: () => queued, isPlaying: () => playing };
 }
 
 const track = (id: string, cls = 'music') => ({ id, kind: 'episode', name: id, durationSeconds: DURATION, media: { class: cls } } as unknown as Card);
@@ -540,4 +544,27 @@ test('an album played in order stays gapless with AutoMix on', async () => {
   await settle();
   await h.play(185);
   expect(h.held()?.crossfade).toBeUndefined();
+});
+
+test('a single-session server can end the outgoing track while its buffered audio plays gaplessly', async () => {
+  const h = harness({ endsOutgoing: true });
+  h.audio.play({ items: tracks('t1', 't2'), index: 0 });
+  await settle();
+  await h.play(187);
+  expect(h.starts).toEqual(['t1', 't2']);
+  expect(h.box.get().playback.phase).toBe('ended');
+  expect(h.runtimes).toEqual([]);
+  expect(h.isPlaying()).toBe(true);
+  await h.play(14);
+  expect(h.loads).toEqual(['/media/s1', 'advanced:/media/s2']);
+});
+
+test('audio supplies runtime even when the server plan has no duration', async () => {
+  const h = harness({ omitDuration: true });
+  h.audio.play({ items: tracks('t1'), index: 0 });
+  await settle();
+  await h.play(194);
+  h.end('s1');
+  await h.play(5);
+  expect(h.runtimes).toEqual([DURATION]);
 });

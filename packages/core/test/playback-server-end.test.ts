@@ -16,7 +16,6 @@ test('a video server end needs EOF, final credits or a position in the last 3%',
   expect(serverEnd(title, plan, { ...sample, position: 581 })).toBe('stopped');
   expect(serverEnd(title, plan, { ...sample, position: 582 })).toBe('finished');
   expect(serverEnd(title, plan, { ...sample, position: 599, paused: true })).toBe('stopped');
-  expect(serverEnd(title, plan, { ...sample, playerEnded: true })).toBe('stopped');
   expect(serverEnd(title, plan, { ...sample, playerEnded: true, position: 599 })).toBe('finished');
   expect(serverEnd(title, plan, { ...sample, duration: undefined })).toBe('stopped');
   expect(serverEnd(title, { ...plan, endReason: 'finished' }, sample)).toBe('finished');
@@ -26,11 +25,23 @@ test('a video server end needs EOF, final credits or a position in the last 3%',
   const preview = { kind: 'preview' as const, startSeconds: 575, endSeconds: 600 };
   const marked = { ...plan, markers: [credits, preview] };
   expect(serverEnd(title, marked, { ...sample, position: 545 })).toBe('finished');
-  expect(serverEnd(title, marked, { ...sample, position: 573 })).toBe('stopped');
+  expect(serverEnd(title, marked, { ...sample, position: 578 })).toBe('finished');
+});
+
+test.each([false, true])('the engine reached EOF short of metadata (paused: %s)', paused => {
+  const plan = { durationSeconds: 600, endReason: 'stopped' } as PlaybackPlan;
+  expect(serverEnd(title, plan, { playerEnded: true, paused, position: 560, duration: 600 })).toBe('finished');
+});
+
+const programme: PlaybackTarget = { kind: 'programme', id: 'news-at-six', channelId: 'news', from: 'start' };
+
+test('an explicit completion finishes a Start Over archive', () => {
+  const plan = { live: { mode: 'startOver' }, endReason: 'completed' } as PlaybackPlan;
+  expect(serverEnd(programme, plan, { playerEnded: false, paused: false, position: 120 })).toBe('finished');
 });
 
 /** A Playback over a fake polling server on a fake clock; `end` makes the server report a session ended. */
-async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; advance: (ms: number) => Promise<void> }) => Promise<void>) {
+async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; durations: (number | undefined)[]; scrobbled: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>, markers?: PlaybackPlan['markers']) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now, warn = console.warn;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 0;
@@ -52,27 +63,31 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
   try {
     const started: string[] = [], stops: string[] = [], ended = new Set<string>();
     let sessions = 0;
+    const scrobbled: string[] = [];
     let target: PlaybackTarget = channel;
     const plan = (id: string) => ({ sessionId: id, revision: ended.has(id) ? 2 : 1, state: ended.has(id) ? 'ended' : 'playing',
-      ...(target.kind === 'channel' ? { channelId: target.id, live: {} } : { titleId: target.id, durationSeconds: 600 }),
+      ...(target.kind === 'channel' ? { channelId: target.id, live: {} } : target.kind === 'extra' ? { extraId: target.id, titleId: title.id, durationSeconds: 60 } : { titleId: target.id, durationSeconds: 600, markers }),
       positionSeconds: 0, audioTracks: [], subtitleTracks: [], paths: [], sourceGeneration: 1, seekGeneration: 1 } as unknown as PlaybackPlan);
     const discPlan = { ...plan('disc'), titleId: title.id, channelId: undefined, live: undefined, durationSeconds: 600 };
     const observed: number[] = [];
     const adapter = {
-      startPlayback: async (request: { titleId?: string }) => { target = request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
+      startPlayback: async (request: { titleId?: string; extraId?: string; programmeId?: string }) => { target = request.extraId ? { kind: 'extra', id: request.extraId } : request.programmeId ? programme : request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
       sessionSnapshot: async (id: string) => ({ plan: id === 'disc' ? { ...discPlan, state: plan(id).state, revision: plan(id).revision } : plan(id) }),
       command: async (id: string, c: { kind: string }) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
       reportObservation: async (_id: string, sample: { positionSeconds: number }) => {
         observed.push(sample.positionSeconds);
         return { accepted: true };
       },
+      titleActions: async () => [],
+      setTitleWatch: async (id: string, request: { played: boolean }) => { if (request.played) scrobbled.push(id); },
       detail: async () => ({ title: {} }),
     };
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const watched: boolean[] = [];
-    const playback = new Playback(box, session as unknown as Session, result => watched.push(result.finished), () => {});
-    await run({ playback, box, discPlan, observed, end: id => ended.add(id), started, stops, watched, advance });
+    const durations: (number | undefined)[] = [];
+    const playback = new Playback(box, session as unknown as Session, result => { watched.push(result.finished); durations.push(result.durationSeconds); }, () => {});
+    await run({ playback, box, discPlan, observed, end: id => ended.add(id), started, stops, watched, durations, scrobbled, advance });
   } finally {
     globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; console.warn = warn;
   }
@@ -158,8 +173,8 @@ test('a live stream the player played to its end finishes', async () => {
   });
 });
 
-test('a disc-owned rendition EOF cannot end the title or acknowledge a server stop as EOF', async () => {
-  await withServer(async ({ playback, box, discPlan, observed, end, advance, started, stops }) => {
+test('a disc-owned rendition EOF waits for the VM and its server end leaves the disc in charge', async () => {
+  await withServer(async ({ playback, box, discPlan, observed, end, advance, started, stops, watched }) => {
     await playback.attach(title, discPlan, 'disc');
     const sample = { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '',
       state: 'ended', playableRanges: [], selectedPathId: 'primary' } as const;
@@ -167,7 +182,8 @@ test('a disc-owned rendition EOF cannot end the title or acknowledge a server st
     expect(observed).toEqual([]);
     end('disc');
     await advance(6000);
-    expect(box.get().playback).toMatchObject({ phase: 'failed', sessionId: 'disc', plan: null });
+    expect(box.get().playback).toMatchObject({ phase: 'ended', sessionId: 'disc', plan: { state: 'ended' } });
+    expect(watched).toEqual([]);
     expect(started).toEqual([]);
     expect(stops).toEqual([]);
   });
@@ -193,4 +209,38 @@ test('disc playback cannot overwrite a nonzero resume marker with a zero clock f
     expect(observed).toEqual([154]);
     playback.detach('disc');
   });
+});
+
+test('an interrupted catch-up programme holds its latest cursor for Try again', async () => {
+  await withServer(async ({ playback, box, end }) => {
+    await playback.start(programme);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 125 });
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback).toMatchObject({ phase: 'failed', target: { ...programme, positionSeconds: 125 } });
+  });
+});
+
+test('a short extra uses the engine runtime for completion before the EOF observation arrives', async () => {
+  await withServer(async ({ playback, box, end, durations }) => {
+    await playback.start({ kind: 'extra', id: 'trailer' });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 57, duration: 57.5, sourceGeneration: 1, seekGeneration: 1 });
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback.phase).toBe('ended');
+    expect(durations).toEqual([57.5]);
+  });
+});
+
+test('Up Next persists completion for an episode whose server session already ended', async () => {
+  await withServer(async ({ playback, end, scrobbled, stops, box }) => {
+    await playback.start(title);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 540 });
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback.phase).toBe('ended');
+    await playback.stop({ completeEpisode: title.id });
+    expect(scrobbled).toEqual([title.id]);
+    expect(stops).toEqual([]);
+  }, [{ kind: 'credits', startSeconds: 530, endSeconds: 600 }]);
 });

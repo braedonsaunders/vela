@@ -49,3 +49,8 @@ test('Try again starts again at a presented zero after the player retries its re
     expect(restartAt(0, presented)).toBe(0);
   }
 });
+
+test('Try again retains the attempted cursor through a second failure before presentation', () => {
+  expect(restartAt(0, false, 125)).toBe(125);
+  expect(restartAt(0, false, 0)).toBe(0);
+});

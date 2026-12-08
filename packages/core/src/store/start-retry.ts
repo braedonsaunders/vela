@@ -20,9 +20,9 @@ const MAX_WAIT_SECONDS = 60;
  */
 const MAX_PREPARING_ATTEMPTS = 120;
 
-/** Whether a refused start is Ether still preparing the title (`preparing`), a wait rather than a failure. */
+/** Whether a refused start is the server still preparing the title, a wait rather than a failure. */
 export function stillPreparing(error: unknown): boolean {
-  return error instanceof VelaError && error.detail.code === 'preparing' && error.detail.retry?.allowed === true;
+  return error instanceof VelaError && (error.detail.code === 'preparing' || error.detail.code === 'preparation_pending') && error.detail.retry?.allowed === true;
 }
 
 /**
