@@ -33,6 +33,7 @@ export interface StallSample {
   state?: string;
   position?: number;
   videoPresented?: boolean;
+  audioPresented?: boolean;
   seekTarget?: number | null;
   bufferAheadSeconds?: number | null;
   playable?: readonly { start: number; end: number }[] | null;
@@ -205,7 +206,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     next.played = now;
     if (!watch.eventsDown) next.eventsLost = null;
   }
-  const playing = advanced && last.state === 'playing';
+  const playing = advanced && last.state === 'playing' && sample.videoPresented !== false;
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
     // A clock jump can be reported without a new generation. Allow playback-rate and sampling

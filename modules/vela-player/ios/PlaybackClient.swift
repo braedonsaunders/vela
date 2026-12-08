@@ -279,6 +279,8 @@ final class PlaybackClient {
             self.formatDescription = nil
             self.presentation.reset(keepingPosition: self.reloading)
             self.engineLoaded = false
+            self.reportedFirstFrame = false
+            self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
             self.engineBuffering = false
@@ -339,6 +341,11 @@ final class PlaybackClient {
                     default: break
                     }
                 }.store(in: &self.subscriptions)
+                // The replayed value is from the previous item on a reused engine.
+                engine.$hasFirstFrameReadyForDisplay.dropFirst().filter { $0 }.sink { [weak self] _ in
+                    guard let self, let time = self.engine?.clock.currentTime else { return }
+                    self.reportVideoFrame(at: time, frameReady: true)
+                }.store(in: &self.subscriptions)
                 engine.clock.$currentTime.sink { [weak self] time in
                     if let self, self.remoteHLSRetryPosition == nil, self.readRetryStarted != nil, time > self.start + 10 {
                         self.readRetryStarted = nil
@@ -346,16 +353,7 @@ final class PlaybackClient {
                     }
                     self?.prepareFrameOutput()
                     self?.reportPresentation()
-                    if self?.engine?.hasFirstFrameReadyForDisplay == true {
-                        if self?.reportedFirstFrame == false {
-                            self?.reportedFirstFrame = true
-                            if let self, self.preview, let engine = self.engine {
-                                self.publishVideoParams(engine, format: engine.videoFormat)
-                            }
-                            print("[vela-preview] firstFrame preview=\(self?.preview ?? false)")
-                        }
-                        self?.emit("video-pts", time)
-                    }
+                    self?.reportVideoFrame(at: time)
                     self?.drawCaptions()
                     self?.publishFormat()
                     if let self, self.isLive, !self.preview,
@@ -886,6 +884,17 @@ final class PlaybackClient {
         }
     }
 
+    private func reportVideoFrame(at time: Double, frameReady: Bool = false) {
+        guard !dead, !failed, let engine, frameReady || (engineLoaded && engine.hasFirstFrameReadyForDisplay),
+              engine.nativePlayerLayer?.isReadyForDisplay ?? true else { return }
+        guard !reportedFirstFrame || preview else { return }
+        if !reportedFirstFrame {
+            reportedFirstFrame = true
+            if preview { publishVideoParams(engine, format: engine.videoFormat) }
+        }
+        emit("video-pts", time)
+    }
+
     /// A clock that stands still publishes nothing, so the picture is also checked four times a second.
     private func startPresentationTimer() {
         presentationTimer?.invalidate()
@@ -893,6 +902,9 @@ final class PlaybackClient {
             MainActor.assumeIsolated {
                 self?.readHLSVariant()
                 self?.reportPresentation()
+                if let self, let time = self.engine?.clock.currentTime {
+                    self.reportVideoFrame(at: time)
+                }
                 #if os(iOS) || os(tvOS)
                 if self?.windowedSubtitles != nil { self?.drawCaptions() }
                 #endif

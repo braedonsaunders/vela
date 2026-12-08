@@ -17,7 +17,7 @@ export function windowsSnapshot(value: unknown, props: VelaPlayerProps, subtitle
   const bufferAheadSeconds = nullable(raw.bufferAheadSeconds);
   return {
     sessionId: plan?.sessionId ?? null, sourceGeneration: plan?.sourceGeneration ?? 0,
-    seekGeneration: plan?.seekGeneration ?? 0, state,
+    seekGeneration: plan?.seekGeneration ?? 0, state, videoPresented: raw.videoPresented === true,
     sourceId: plan?.selectedPathId ?? null, strategy: path?.kind ?? null, backend: raw.backend ?? 'file',
     renditionId: null, qualityIds: [], capabilities: { pip: raw.capabilities?.pip === true, fullscreen: true, audioSwitch: raw.capabilities?.audioSwitch ?? audioTracks.length > 1 },
     lockedQuality: null, audioTracks, subtitleTracks, renditions: [], video: raw.video ?? null, diagnostics: raw.diagnostics,

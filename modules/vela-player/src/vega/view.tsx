@@ -4,6 +4,7 @@ import { AppState, StyleSheet, View } from 'react-native';
 import type { Command, Failure, PlaybackPlan, PlaybackSound, SessionCommand, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { defaultSubtitlePreferences } from '../../web/engine/universal/subtitles/types';
 import { observation } from '../../web/engine/protocol';
+import { decodedVideoFrame } from '../../web/engine/first-video-frame';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
@@ -63,6 +64,14 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let initialized = false;
     let disposed = false;
     let ready = false;
+    let videoPresented = false;
+    const decodedFrame = decodedVideoFrame();
+    function noteFrame(event: Parameters<typeof decodedFrame>[0]) {
+      if (!disposed && !videoPresented && decodedFrame(event, video)) {
+        videoPresented = true;
+        emit();
+      }
+    }
     let inputSound = latest.current.sound;
     let sound = inputSound;
     const updateSound = (override?: PlaybackSound) => {
@@ -133,7 +142,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
       const snapshot: Snapshot = {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-        state, sourceId: plan.selectedPathId, strategy: selectedPath.kind, backend: player ? 'mse' : 'file',
+        state, videoPresented, sourceId: plan.selectedPathId, strategy: selectedPath.kind, backend: player ? 'mse' : 'file',
         renditionId: quality?.id ?? null, qualityIds: renditions.map(rung => rung.id), lockedQuality,
         capabilities: { pip: false, fullscreen: false, audioSwitch: Boolean(latest.current.onSessionCommand) },
         audioTracks: plan.audioTracks.map(titleTrack), subtitleTracks: plan.subtitleTracks.map(titleTrack), renditions,
@@ -214,12 +223,17 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
     const listeners = {
       loadedmetadata: () => fileReady?.(),
+      loadeddata: () => noteFrame('loadeddata'),
       playing: () => { if (ready && seekTarget === null) emit('playing'); },
       waiting: () => { if (ready && !pause.paused) emit('buffering'); },
       pause: () => { if (ready && pause.paused) emit('paused'); },
-      seeking: () => { if (ready && !pause.paused) emit('buffering'); },
-      seeked: seekPresented,
+      seeking: () => {
+        noteFrame('seeking');
+        if (ready && !pause.paused) emit('buffering');
+      },
+      seeked: () => { noteFrame('seeked'); seekPresented(); },
       timeupdate: () => {
+        noteFrame('timeupdate');
         if (!ready) return;
         if (selectedPath.transport === 'file' && seekTarget !== null) seekPresented();
         else emit();

@@ -152,7 +152,6 @@ final class PlaybackSession {
 
     func setAmbient(_ value: Bool) {
         ambient = value
-        report.waitForFrame = value
     }
 
     func setSystemMediaControls(_ value: Bool) {
@@ -521,6 +520,7 @@ final class PlaybackSession {
     // MARK: player
 
     private func propertyChanged(_ name: String, _ value: Any?) {
+        let hadFrame = state.hasFrame
         state.update(name, timeline.titleProperty(name, value))
         keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
         if name == "track-list" {
@@ -537,7 +537,7 @@ final class PlaybackSession {
             pendingLiveStart = nil
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
-        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant")
+        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 

@@ -20,7 +20,7 @@ internal sealed class Playback : IDisposable
         string Path, string? Attachment, FirstFrameWatchdog Watchdog);
     internal Opening? FirstFrame => Volatile.Read(ref firstFrame);
     Opening? firstFrame;
-    bool waitingForFrame, fileStarted, seekFailed;
+    bool waitingForFrame, fileStarted, seekFailed, playbackRestarted, videoPresented;
     volatile bool abandoned;
     AudioEndpointInfo endpoint;
     Uri? origin;
@@ -210,7 +210,7 @@ internal sealed class Playback : IDisposable
                 var pathUrl = Str(path, "url") ?? throw new InvalidOperationException();
                 var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
                     && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
-                waitingForFrame = fileStarted = seekFailed = false;
+                waitingForFrame = fileStarted = seekFailed = playbackRestarted = videoPresented = false;
                 while (mpv.NextEvent(out _) != 0) { }
                 if (watchdog != null)
                 {
@@ -461,7 +461,12 @@ internal sealed class Playback : IDisposable
             var opening = FirstFrame;
             for (int kind; (kind = mpv.NextEvent(out bool failed)) != 0;)
             {
-                if (kind == Mpv.StartFile) waitingForFrame = fileStarted = true;
+                if (kind == Mpv.StartFile)
+                {
+                    waitingForFrame = fileStarted = true;
+                    playbackRestarted = videoPresented = false;
+                }
+                if (fileStarted && kind == Mpv.PlaybackRestart) playbackRestarted = true;
                 if (failed && fileStarted)
                 {
                     if (vodSeekTarget == null) { Fail("The media read failed.", recoverable: true, position: lastPosition); return; }
@@ -473,6 +478,10 @@ internal sealed class Playback : IDisposable
                     waitingForFrame = false;
                 }
             }
+            // mpv can emit PlaybackRestart when a video track reaches EOF with no frame.
+            // The interlace flag exists only when the video output has a current frame.
+            if (playbackRestarted && !videoPresented && mpv.Property("video-frame-info/interlaced") != null)
+                videoPresented = true;
             if (seekFailed || !fileStarted || opening?.Watchdog.Pending == true || mpv.Property("time-pos") == null)
             {
                 ReportWaiting();
@@ -543,7 +552,7 @@ internal sealed class Playback : IDisposable
             double duration = Read("duration") + offset;
             double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                state,videoPresented,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
                 speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;

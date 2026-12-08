@@ -55,8 +55,8 @@ test('session recovery coalesces, backs off, resumes VOD, waits for auth and can
     // Engines also restore local choices when the server does not implement track commands.
     adapter.changeTracks = async () => { throw new Error('Track commands unavailable'); };
     // Playing on for a while proves the session healthy: its restarts start over.
-    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 125, state: 'playing' });
-    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 136, state: 'playing' });
+    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 125, state: 'playing', videoPresented: true });
+    playback.snapshot({ sessionId: box.get().playback.sessionId, live: null, position: 136, state: 'playing', videoPresented: true });
     playback.recover(box.get().playback.sessionId);
     await tick(1000);
     expect(box.get().playback.plan?.selectedAudioTrackId).toBe('fr');

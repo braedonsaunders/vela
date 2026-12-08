@@ -523,17 +523,26 @@ describe('mock server: catalogue and live', () => {
 
       const pinned = await start();
       const pinnedPath = pinned.paths.find(path => path.id === pinned.selectedPathId)!;
-      await arm({ originalLost409: 1, originalLostVersionUnavailable: true });
+      await arm({ originalLost409: 1, originalLostAfterSeek: true, originalLostVersionUnavailable: true });
       const pinnedUrl = new URL(pinnedPath.url!, mock.url);
-      expect((await fetch(pinnedUrl)).status).toBe(409);
-      const probe = await fetch(pinnedUrl, { headers: { Range: 'bytes=0-31' } });
+      expect((await fetch(pinnedUrl, { headers: { Range: 'bytes=0-31' } })).status).toBe(206);
+      const seek = await post(`/sessions/${pinned.sessionId}/commands`, {
+        kind: 'seek', positionSeconds: 120, sourceGeneration: pinned.sourceGeneration,
+        seekGeneration: pinned.seekGeneration, idempotencyKey: key(),
+      }, authed(tokens));
+      expect(seek.status).toBe(200);
+      const sought = await seek.json() as V.PlaybackPlan;
+      const soughtUrl = new URL(sought.paths.find(path => path.id === sought.selectedPathId)!.url!, mock.url);
+      expect((await fetch(pinnedUrl, { headers: { Range: 'bytes=0-31' } })).status).toBe(206);
+      expect((await fetch(soughtUrl)).status).toBe(409);
+      const probe = await fetch(soughtUrl, { headers: { Range: 'bytes=0-31' } });
       expect(probe.status).toBe(409);
       expect(probe.headers.get('X-Ether-Playback-Error')).toBe('original_lost');
       expect((await get<V.SessionSnapshot>(`/sessions/${pinned.sessionId}`)).plan).toMatchObject({
-        sourceGeneration: pinned.sourceGeneration, sourceFailure: 'version_unavailable', positionSeconds: pinned.positionSeconds,
+        sourceGeneration: pinned.sourceGeneration, sourceFailure: 'version_unavailable', positionSeconds: 120,
       });
     } finally {
-      await arm({ originalLost409: 0, originalLostTruncate: 0, originalLostVersionUnavailable: false });
+      await arm({ originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalLostVersionUnavailable: false });
       await fetch(`${mock.url}/__admin/sidecar`, { method: 'POST', body: JSON.stringify({ enabled: false }) });
     }
   });

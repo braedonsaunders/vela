@@ -2713,6 +2713,7 @@ test('a subtitle download\'s reply behind an accepted seek gives no track when t
 
 test('a subtitle download\'s reply behind an accepted seek gives no track when an ended plan lists it and the session read fails', async () => {
   await watch(async ({ playback, sessionId, publish, plan, adapter }) => {
+    playback.snapshot({ ...at(sessionId(), 'playing', 1800), videoPresented: true });
     const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
     // Hold the subtitle reply across a seek to 90; the fallback read it triggers is held too.
     const { release } = await subtitleBehindSeek({ playback, sessionId, plan, adapter });

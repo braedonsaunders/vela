@@ -761,7 +761,7 @@ describe('Film deterministic release gate', () => {
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
 
-      expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: true })).toBe(200);
+      expect(await admin(browser, 'faults', { originalLost409: 1, originalLostAfterSeek: true, originalLostVersionUnavailable: true })).toBe(200);
       await seekFraction(scrubber, 0.9);
       await expect.poll(() => originalLostRemaining(browser), { timeout: 60_000 }).toBe(0);
       await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 10_000 });
@@ -772,7 +772,7 @@ describe('Film deterministic release gate', () => {
     } finally {
       await app.open('/vela/');
       await restore();
-      await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostTruncate: 0, originalLostVersionUnavailable: false });
+      await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalLostVersionUnavailable: false });
       await admin(browser, 'sidecar', { enabled: false });
     }
   });

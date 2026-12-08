@@ -90,6 +90,7 @@ export function snapshotHost(context: HostContext): Snapshot {
     sourceGeneration: context.session.controller.source,
     seekGeneration: context.session.controller.seek,
     state: context.session.pendingSeek ? 'buffering' : context.playback.status,
+    videoPresented: context.watchdog.frameSeen || (readout?.presentedFrames ?? 0) > 0,
     sourceId: context.media.source?.id ?? null,
     strategy: context.media.source?.strategy ?? null,
     diagnostics:

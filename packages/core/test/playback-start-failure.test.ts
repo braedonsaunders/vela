@@ -357,3 +357,26 @@ test('unsupported client build keeps its code and tells the viewer to update the
   expect(refusal).toEqual({ code: 'unsupported_client_build', errorClass: 'request',
     message: 'This server needs updating to work with this version of Vela.' });
 });
+
+test('a mid-title restart returned already ended still has another recovery attempt', async () => {
+  const clock = manualTimers();
+  try {
+    const ended = (id: string) => ({ ...titlePlan(id), state: 'ended' as const, endReason: 'stopped' });
+    const { playback, box, requests } = harness([
+      async () => titlePlan('s1'),
+      async () => ended('s2'),
+      async () => ended('s3'),
+      async () => titlePlan('s4'),
+    ]);
+    await playback.start({ kind: 'title', id: 'movie', positionSeconds: 10 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125, videoPresented: true });
+    playback.recover('s1');
+    await clock.run(1000);
+    expect(requests()).toBe(3);
+    expect(box.get().playback).toMatchObject({ phase: 'preparing', target: { positionSeconds: 125 } });
+    await clock.run(2000);
+    expect(requests()).toBe(4);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's4', target: { positionSeconds: 125 } });
+    await playback.stop();
+  } finally { clock.restore(); }
+});

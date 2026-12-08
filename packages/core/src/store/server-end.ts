@@ -7,6 +7,7 @@ import type { PlaybackTarget } from './playback';
 export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evidence: {
   presented: boolean;
   playerEnded: boolean;
+  replacementPending?: boolean;
   paused: boolean;
   position: number;
   engineDuration?: number;
@@ -14,6 +15,7 @@ export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evi
   discOwned?: boolean;
 }): 'start-failed' | 'finished' | 'stopped' | 'owner' {
   if (!evidence.presented) return 'start-failed';
+  if (evidence.replacementPending) return 'stopped';
   const { playerEnded, paused, position, engineDuration, audioHandover, discOwned } = evidence;
   const planned = knownPlaybackDuration(plan.durationSeconds);
   const decoded = knownPlaybackDuration(engineDuration);
