@@ -3,7 +3,7 @@ import { createElement, useEffect, useLayoutEffect, useMemo, useState, useSyncEx
 import Calendar from '../../vela/app/(sections)/calendar';
 import Live from '../../vela/app/(sections)/live';
 import PluginScreen from '../../vela/app/(sections)/screen/[id]';
-import { formatVegaPathname, resolveVegaHref, sectionNavigationState, vegaRoutes, type VegaHref, type VegaRouteParams } from './route-path';
+import { formatVegaPathname, resolveVegaHref, sectionNavigationState, vegaRoutes, vegaRouteSegments, type VegaHref, type VegaRouteParams } from './route-path';
 
 export { useFocusEffect, useIsFocused, useNavigation, usePreventRemove } from '@react-navigation/native';
 export { formatVegaPathname, resolveVegaHref, useRoute };
@@ -57,6 +57,12 @@ export function usePathname() {
       return formatVegaPathname(route.name, route.params as VegaRouteParams | undefined);
     },
   );
+}
+
+export function useSegments() {
+  const name = useSyncExternalStore(subscribe, () =>
+    (navigation.isReady() && navigation.getCurrentRoute()?.name) || '/sign-in');
+  return useMemo(() => vegaRouteSegments(name), [name]);
 }
 
 function subscribe(update: () => void) {

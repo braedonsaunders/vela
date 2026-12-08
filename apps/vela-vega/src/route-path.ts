@@ -52,6 +52,14 @@ export function isSectionScreen(name: string): boolean {
   return Object.hasOwn(sectionNames, name);
 }
 
+/** Match Expo Router's unexpanded file segments for the active screen. */
+export function vegaRouteSegments(name: string): string[] {
+  const segments = name.slice(1).split('/').filter(Boolean);
+  if (isSectionScreen(name)) return ['(sections)', ...segments];
+  if (name === '/sign-in' || name === '/connect') return ['(auth)', ...segments];
+  return segments;
+}
+
 /** Section screens share the host stack, including history for pages inside a library. */
 export function sectionNavigationState<Route extends { key: string; name: string }>(
   state: { key: string; routes: readonly Route[] },
