@@ -201,7 +201,11 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
       await expect.poll(async () => Number(await scrubber.getAttribute('aria-valuenow')))
         .toBeGreaterThan(start + 5);
       await evidence(page, 'offline-playback', release);
-      await page.getByRole('button', { name: 'Close player', exact: true }).press('Enter');
+      // Playback has been running long enough for the chrome to hide. Wake it before using Close.
+      await page.keyboard.press('Tab');
+      const closePlayer = page.getByRole('button', { name: 'Close player', exact: true });
+      await visible(closePlayer);
+      await closePlayer.press('Enter');
       await visible(page.getByTestId('downloads-screen'));
       await expect.poll(() => page.evaluate(async id => {
         const opfs = await navigator.storage.getDirectory();

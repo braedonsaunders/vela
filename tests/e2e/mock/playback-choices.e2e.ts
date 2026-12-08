@@ -2,7 +2,41 @@ import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
+import { runningBrowserPage } from '../muted-browser';
 import { choiceIn, leaveSettings, openSettings } from './settings-controls';
+
+test('the first key wakes hidden controls without activating them', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const watchPath = '/__admin/download-watch/title-4-2';
+  const savedWatch = await browser.evaluate(async path => (await fetch(path)).json(), watchPath);
+  try {
+    await app.open('/vela/watch/title-4-2?positionSeconds=0');
+    await waitForVideoPlayback(browser, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const close = page.getByTestId('player-close');
+    const visible = () => close.evaluate(button => {
+      for (let parent = button.parentElement; parent; parent = parent.parentElement) {
+        if (getComputedStyle(parent).opacity === '0') return false;
+      }
+      return true;
+    });
+    await browser.mouse.move(720, 440);
+    await expect.poll(visible).toBe(true);
+    await close.focus();
+    await expect(screen.getByTestId('player-close')).toBeFocused();
+    await expect.poll(visible).toBe(false);
+    await page.keyboard.press('Enter');
+    expect(new URL(await browser.url()).pathname).toBe('/vela/watch/title-4-2');
+    await expect.poll(visible).toBe(true);
+    expect((await videoState(browser)).paused).toBe(false);
+    await expect(screen.getByTestId('player-close')).not.toBeFocused();
+  } finally {
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path: watchPath, saved: savedWatch })).toBe(200);
+  }
+});
 
 test('viewer playback choices control seeking, skip ranges and the Up Next card', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
@@ -48,7 +82,9 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     await app.open('/vela/watch/' + episode + '?positionSeconds=65');
     await waitForVideoPlayback(browser, screen);
     await browser.mouse.move(720, 440);
-    await toggle.click();
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await expect.poll(() => page.getByTestId('player-toggle').evaluate(button => !button.closest('[inert]'))).toBe(true);
+    await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     await settings.tap();
     for (const [row, value] of selections) {

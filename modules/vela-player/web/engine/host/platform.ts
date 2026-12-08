@@ -31,19 +31,25 @@ export function applyNativeAudio(context: HostContext) {
   for (const track of Array.from(context.surface.video.audioTracks ?? [])) track.enabled = track === selected;
   return true;
 }
-export function pipAvailable(context: HostContext) {
-  if (
-    context.surface.video.disablePictureInPicture ||
-    context.surface.video.readyState < 2 ||
-    context.surface.video.videoWidth <= 0 ||
-    context.playback.status === 'ended'
-  )
-    return false;
-  return (
-    (!!document.pictureInPictureEnabled && !!context.surface.video.requestPictureInPicture) ||
-    (!!context.surface.video.webkitSetPresentationMode &&
-      !!context.surface.video.webkitSupportsPresentationMode?.('picture-in-picture'))
-  );
+type PipApi = Pick<HostContext['surface']['video'],
+  'requestPictureInPicture' | 'webkitSetPresentationMode' | 'webkitSupportsPresentationMode'>;
+
+export function pipHostSupport(video: PipApi, standardEnabled: boolean): boolean {
+  // WebKit's mode query depends on the loaded media. The APIs themselves establish host support.
+  return (standardEnabled && !!video.requestPictureInPicture) ||
+    (!!video.webkitSetPresentationMode && !!video.webkitSupportsPresentationMode);
+}
+
+export function pipCapabilities(
+  video: HostContext['surface']['video'],
+  ended: boolean,
+  standardEnabled: boolean,
+) {
+  const pip = pipHostSupport(video, standardEnabled);
+  const pipReady = pip && !video.disablePictureInPicture && !ended && video.readyState >= 2 && video.videoWidth > 0 &&
+    ((standardEnabled && !!video.requestPictureInPicture) ||
+      video.webkitSupportsPresentationMode?.('picture-in-picture') === true);
+  return { pip, pipReady };
 }
 export function fullscreenAvailable(context: HostContext) {
   return !!fullscreenHost(context.surface.fullscreenContainer) ||

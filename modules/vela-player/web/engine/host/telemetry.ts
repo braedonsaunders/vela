@@ -2,7 +2,7 @@ import { QUALITY_HEADROOM } from '../video-info';
 import { bufferAhead, STREAM_RENDITION } from '../pipeline';
 import type { Snapshot } from '../model';
 import type { HostContext } from './state';
-import { nativeAudio, pipAvailable, fullscreenAvailable } from './platform';
+import { nativeAudio, pipCapabilities, fullscreenAvailable } from './platform';
 import { liveSnapshot } from './live';
 import { readPosition, readDuration } from './position';
 import { browserFormat } from './browser-format';
@@ -116,7 +116,11 @@ export function snapshotHost(context: HostContext): Snapshot {
       context.media.pipeline?.qualityIds ??
       (context.media.backend === 'webgpu' ? (context.media.source?.renditions?.map((r) => r.id) ?? []) : []),
     capabilities: {
-      pip: pipAvailable(context),
+      ...pipCapabilities(
+        context.surface.video,
+        context.playback.status === 'ended',
+        context.surface.video.ownerDocument?.pictureInPictureEnabled === true,
+      ),
       fullscreen: fullscreenAvailable(context),
       audioSwitch: audioTrackIds.length > 1,
     },

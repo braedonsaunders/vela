@@ -23,6 +23,7 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
+import { isTvFocus } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
@@ -60,10 +61,20 @@ function shownStyle(look: PlayerLook, visible: boolean, from: number): ViewStyle
   } as ViewStyle;
 }
 
-/** Hidden TV controls leave the native focus tree completely. A disabled focus guide around
- * a live row can retain a destination and send horizontal navigation back to that child. */
-function FocusZone({ visible, children }: { visible: boolean; children: ReactNode }) {
-  return Platform.isTV && !visible ? null : <>{children}</>;
+/** Hidden controls leave the focus tree. Native TV removes its focus guides as well so
+ * they cannot retain a destination in the hidden row. */
+function FocusZone({ visible, style, backdrop, children }: {
+  visible: boolean;
+  style: ViewStyle;
+  backdrop: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={style} {...{ inert: !visible }}>
+      {backdrop}
+      {isTvFocus() && !visible ? null : children}
+    </Animated.View>
+  );
 }
 
 interface TopProps {
@@ -80,51 +91,50 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
   return (
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={shown}>
+    <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
         locations={[0, 0.55, 1]}
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
-      <FocusZone visible={visible}>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: look.size(look.small ? 14 : 20),
-            paddingTop: look.small ? (look.short ? 4 : 18) : look.size(30),
-            paddingHorizontal: look.gutter,
-            paddingBottom: fade,
-          }}
-        >
-          <ChromeButton
-            look={look}
-            icon="back"
-            label={msg('ui.closePlayer')}
-            size={46}
-            onPress={onClose}
-            testID="player-close"
-          />
-          <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-            <Text
-              style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
-            >
-              {msg('ui.nowPlaying')}
-            </Text>
-            <Text
-              numberOfLines={1}
-              style={[
-                look.display(look.small ? 24 : 34),
-                { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 18 },
-              ]}
-            >
-              {title}
-            </Text>
-          </View>
+    }>
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: look.size(look.small ? 14 : 20),
+          paddingTop: look.small ? (look.short ? 4 : 18) : look.size(30),
+          paddingHorizontal: look.gutter,
+          paddingBottom: fade,
+        }}
+      >
+        <ChromeButton
+          look={look}
+          icon="back"
+          label={msg('ui.closePlayer')}
+          size={46}
+          onPress={onClose}
+          testID="player-close"
+        />
+        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+          <Text
+            style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
+          >
+            {msg('ui.nowPlaying')}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[
+              look.display(look.small ? 24 : 34),
+              { textShadowColor: look.shadow, textShadowOffset: { width: 0, height: 2 }, textShadowRadius: 18 },
+            ]}
+          >
+            {title}
+          </Text>
         </View>
-      </FocusZone>
-    </Animated.View>
+      </View>
+    </FocusZone>
   );
 });
 
@@ -170,53 +180,52 @@ export function BottomBar(props: BottomProps) {
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
   const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
   return (
-    <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={shown}>
+    <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
         colors={[clear(look.scrim), look.scrim, look.scrim]}
         locations={[0, 0.45, 1]}
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
-      <FocusZone visible={visible}>
-        <View
-          style={{
-            paddingTop: fade,
-            paddingHorizontal: look.gutter,
-            paddingBottom: look.small ? (look.short ? 6 : 18) : look.size(30),
-            gap: look.size(look.small ? 10 : 14),
-          }}
-        >
-          {state.actionError && !state.failure ? (
-            <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
-              {state.actionError}
-            </Text>
-          ) : null}
-          {Platform.OS === 'web' && !look.small && opened === 'chapters' && view.chapters.length ? (
-            <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
-          ) : null}
-          {props.live.live ? (
-            <View
-              style={{
-                alignItems: look.small || props.live.window?.seekable ? 'stretch' : 'flex-start',
-                gap: look.size(10),
-                // The timeline wrapper starts 10 pt above the drawn row. This padding keeps it inside
-                // the live group even when it comes first.
-                ...(props.live.window?.seekable && reach.above ? { paddingTop: reach.above, marginTop: -reach.above } : {}),
-              }}
-            >
-              <LiveDial channelId={props.live.channelId} small={look.small} still={look.still} />
-              <LiveStatusLine look={look} watch={props.live} />
-              {look.small && !props.live.window?.seekable && !props.live.archive && props.live.behind <= 0
-                ? <LiveMark look={look} watch={props.live} /> : null}
-              {props.live.window?.seekable ? <LiveTimeline {...props} /> : null}
-            </View>
-          ) : (
-            <Timeline {...props} />
-          )}
-          <SteadyControls {...props} />
-        </View>
-      </FocusZone>
-    </Animated.View>
+    }>
+      <View
+        style={{
+          paddingTop: fade,
+          paddingHorizontal: look.gutter,
+          paddingBottom: look.small ? (look.short ? 6 : 18) : look.size(30),
+          gap: look.size(look.small ? 10 : 14),
+        }}
+      >
+        {state.actionError && !state.failure ? (
+          <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
+            {state.actionError}
+          </Text>
+        ) : null}
+        {Platform.OS === 'web' && !look.small && opened === 'chapters' && view.chapters.length ? (
+          <ChapterStrip look={look} view={view} disabled={blocked} onSeek={props.seek} />
+        ) : null}
+        {props.live.live ? (
+          <View
+            style={{
+              alignItems: look.small || props.live.window?.seekable ? 'stretch' : 'flex-start',
+              gap: look.size(10),
+              // The timeline wrapper starts 10 pt above the drawn row. This padding keeps it inside
+              // the live group even when it comes first.
+              ...(props.live.window?.seekable && reach.above ? { paddingTop: reach.above, marginTop: -reach.above } : {}),
+            }}
+          >
+            <LiveDial channelId={props.live.channelId} small={look.small} still={look.still} />
+            <LiveStatusLine look={look} watch={props.live} />
+            {look.small && !props.live.window?.seekable && !props.live.archive && props.live.behind <= 0
+              ? <LiveMark look={look} watch={props.live} /> : null}
+            {props.live.window?.seekable ? <LiveTimeline {...props} /> : null}
+          </View>
+        ) : (
+          <Timeline {...props} />
+        )}
+        <SteadyControls {...props} />
+      </View>
+    </FocusZone>
   );
 }
 
@@ -605,6 +614,8 @@ function Controls(props: BottomProps) {
             icon="pip"
             compact
             label={msg('ui.pictureInPicture')}
+            testID="player-pip-button"
+            disabled={!view.pipReady}
             onPress={() => send({ type: 'pip' })}
           />
         ) : null}
@@ -677,7 +688,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
       {state.picture ? action(state.picture.fill ? 'pictureFill' : 'pictureFit',
         msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill'), 'player-picture-button',
         () => state.picture?.set(!state.picture.fill)) : null}
-      {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' })) : null}
+      {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' }), !view.pipReady) : null}
       {view.fullscreen ? action('fullscreen', msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen'), 'player-fullscreen-button', toggleFullscreen) : null}
     </>
   );

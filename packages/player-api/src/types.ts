@@ -137,6 +137,8 @@ export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVe
 
 /** The imperative side every implementation exports as `VelaPlayer`. */
 export interface VelaPlayerModule {
+  /** Synchronous host support, available before Watch receives a media snapshot. */
+  pipSupported?(props: Pick<VelaPlayerProps, 'ambient' | 'tile' | 'systemMediaControls'>): boolean | undefined;
   setMediaAccess(access: MediaAccess | null): void;
   /** The host's current playback capabilities. The controller adds the device and protocol versions. */
   capabilities(): Promise<PlayerCapabilities>;

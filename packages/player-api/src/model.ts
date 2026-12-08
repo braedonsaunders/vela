@@ -143,7 +143,13 @@ export interface Snapshot {
   backend: 'file' | 'native-hls' | 'mse' | 'webgpu' | 'aether-original' | 'aether-hls' | null;
   renditionId: string | null;
   qualityIds: string[];
-  capabilities: { pip: boolean; fullscreen: boolean; audioSwitch: boolean };
+  capabilities: {
+    pip: boolean;
+    /** Whether supported PiP can be entered with the current media. Defaults to host support. */
+    pipReady?: boolean;
+    fullscreen: boolean;
+    audioSwitch: boolean;
+  };
   lockedQuality: string | null;
   audioTracks: Track[];
   subtitleTracks: Track[];

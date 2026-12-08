@@ -11,7 +11,7 @@ import { loadSession } from './session';
 import { readPosition, readDuration } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { catchUpTarget } from './live';
-import { saveVolume, pipAvailable, fullscreenAvailable } from './platform';
+import { saveVolume, pipCapabilities, fullscreenAvailable } from './platform';
 export function applyPlaybackSound(context: HostContext, sound: PlaybackSound) {
   const { video } = context.surface;
   if (sound.muted === true) {
@@ -130,7 +130,8 @@ export async function executeCommand(context: HostContext, command: Command) {
       case 'lowDelay':
         break;
       case 'pip':
-        if (!pipAvailable(context)) throw new Error('Picture-in-picture is unavailable');
+        if (!pipCapabilities(context.surface.video, context.playback.status === 'ended', document.pictureInPictureEnabled).pipReady)
+          throw new Error('Picture-in-picture is unavailable');
         if (document.pictureInPictureElement === context.surface.video) await document.exitPictureInPicture();
         else if (document.pictureInPictureEnabled && context.surface.video.requestPictureInPicture)
           await context.surface.video.requestPictureInPicture();

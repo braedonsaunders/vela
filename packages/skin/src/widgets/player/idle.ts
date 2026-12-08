@@ -15,7 +15,7 @@ export function useIdle(hold: boolean): Idle {
   const idle = useIdleVisibility(hold, IDLE_MS);
   const { wake, stir } = idle;
 
-  // The web: any pointer movement or key over the page.
+  // The web: pointer activity. Keyboard wake is captured with the shortcuts.
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     let last = 0;
@@ -37,11 +37,9 @@ export function useIdle(hold: boolean): Idle {
     };
     window.addEventListener('pointermove', onPointer);
     window.addEventListener('pointerdown', onPointer);
-    window.addEventListener('keydown', onActivity);
     return () => {
       window.removeEventListener('pointermove', onPointer);
       window.removeEventListener('pointerdown', onPointer);
-      window.removeEventListener('keydown', onActivity);
     };
   }, [wake, stir]);
 
