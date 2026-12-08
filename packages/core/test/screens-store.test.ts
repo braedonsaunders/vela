@@ -35,7 +35,7 @@ interface Call { target: ScreenTarget; read: ScreenDataRead; resolve(data: Parti
 class FakeApi implements PluginScreens {
   calls: Call[] = [];
   actions: { action: string; request: V.ScreenActionRequest; key: string; resolve(answer: V.ScreenActionAnswer): void; reject(error: unknown): void }[] = [];
-  streams: { query: ScreenStreamQuery; onEvent: EventHandler; signal?: AbortSignal; ready?: () => void; close(): void }[] = [];
+  streams: { query: ScreenStreamQuery; onEvent: EventHandler; signal?: AbortSignal; ready?: () => void; close(): void; fail?(error: Error): void }[] = [];
   /** Refuse every stream with this status and problem code. */
   refuseStreams = 0;
   refuseCode = 'invalid_topic';
@@ -67,8 +67,8 @@ class FakeApi implements PluginScreens {
       this.streams.push({ query, onEvent, close: () => {} });
       return Promise.reject(Object.assign(new Error('refused'), { status: this.refuseStreams, detail: { code: this.refuseCode } }));
     }
-    return new Promise(resolve => {
-      const stream = { query, onEvent, signal, ready, close: () => resolve() };
+    return new Promise((resolve, reject) => {
+      const stream = { query, onEvent, signal, ready, close: () => resolve(), fail: reject };
       this.streams.push(stream);
       signal?.addEventListener('abort', () => resolve(), { once: true });
     });
@@ -85,8 +85,9 @@ function harness(renderer = 19) {
     key: () => `key-${++keys}`, onReset: (listener: () => void) => { resets.add(listener); return () => resets.delete(listener); },
   } as unknown as Session;
   const screens = new Screens(box, session, renderer, () => 5, [20, 40, 80]);
-  const reset = () => { (session as { epoch: number }).epoch++; for (const listener of resets) listener(); };
-  return { api, box, screens, reset, page: (key: string) => box.get().screens.pages[key]! };
+  const advanceEpoch = () => { (session as { epoch: number }).epoch++; };
+  const reset = () => { advanceEpoch(); for (const listener of resets) listener(); };
+  return { api, box, screens, reset, advanceEpoch, page: (key: string) => box.get().screens.pages[key]! };
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
@@ -301,6 +302,71 @@ test('the stream follows the open pages\' topics since their lowest rev, and sto
   expect(h.box.get().screens.stream).toBe('idle');
 });
 
+const alert = (id: string) => ({ id, event: 'alert', data: JSON.stringify({
+  id, kind: 'close', title: id, body: '', at: '2026-11-25T00:00:00Z', plugin: 'sports',
+}) });
+
+async function startAlertHandoff(refuseCode?: string) {
+  const h = harness();
+  opened.push({ release: h.screens.followAlerts() });
+  await settle();
+  const first = h.api.streams[0]!;
+  first.ready?.();
+  if (refuseCode) {
+    h.api.refuseStreams = 400;
+    h.api.refuseCode = refuseCode;
+  }
+  h.api.auto = () => ({ rev: 10, sources: {}, live: { topic: 'new-topic' } });
+  open(h);
+  await settle();
+  return { ...h, first, next: h.api.streams[1]! };
+}
+
+for (const code of ['invalid_request', 'too_many_topics']) {
+  test(`a replacement refused with ${code} closes the retiring alert stream`, async () => {
+    const h = await startAlertHandoff(code);
+    expect(h.next.query.topics).toEqual(['new-topic']);
+    expect(h.box.get().screens.stream).toBe('idle');
+    expect(h.first.signal?.aborted).toBe(true);
+    await settle();
+    expect(h.api.streams).toHaveLength(2);
+  });
+}
+
+for (const exit of ['close', 'error']) {
+  test(`a retiring stream releases its alert ownership on ${exit}`, async () => {
+    const h = await startAlertHandoff();
+    if (exit === 'close') h.first.close();
+    else h.first.fail!(new Error('connection dropped'));
+    await flush();
+    await h.first.onEvent(alert('late'));
+    expect(h.box.get().screens.alerts).toEqual([]);
+    h.next.ready?.();
+    await h.next.onEvent(alert('replacement'));
+    expect(h.box.get().screens.alerts.map(value => value.id)).toEqual(['replacement']);
+  });
+}
+
+test('alert delivery requires the current session epoch during a handoff', async () => {
+  const h = await startAlertHandoff();
+  h.advanceEpoch();
+  await h.first.onEvent(alert('previous-viewer'));
+  expect(h.box.get().screens.alerts).toEqual([]);
+  h.reset();
+});
+
+for (const removal of ['dismissal', 'eviction']) {
+  test(`a replacement cannot re-show an alert after ${removal}`, async () => {
+    const h = await startAlertHandoff();
+    await h.first.onEvent(alert('duplicate'));
+    if (removal === 'dismissal') h.screens.dismissAlert('duplicate');
+    else for (let i = 0; i < 5; i++) await h.first.onEvent(alert(`other-${i}`));
+    h.next.ready?.();
+    await h.next.onEvent(alert('duplicate'));
+    expect(h.box.get().screens.alerts.some(value => value.id === 'duplicate')).toBe(false);
+  });
+}
+
 test('alerts continue on the retiring stream until the replacement answers', async () => {
   const h = harness();
   const stopAlerts = h.screens.followAlerts();
@@ -318,9 +384,6 @@ test('alerts continue on the retiring stream until the replacement answers', asy
     screen: 'sports', page: 'index', source: 'ghost', rev: 11, value: true,
   }) });
   expect(h.page(page.key).sources.ghost).toBeUndefined();
-  const alert = (id: string) => ({ id, event: 'alert', data: JSON.stringify({
-    id, kind: 'close', title: id, body: '', at: '2026-11-25T00:00:00Z', plugin: 'sports',
-  }) });
   await first.onEvent(alert('in-flight'));
   expect(h.box.get().screens.alerts.map(value => value.id)).toEqual(['in-flight']);
   next.ready?.();

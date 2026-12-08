@@ -22,6 +22,7 @@ export async function readEvents(response: Response, onEvent: EventHandler, sign
   const abort = () => void reader.cancel().catch(() => {});
   signal?.addEventListener('abort', abort, { once: true });
   try {
+    signal?.throwIfAborted();
     onActivity?.();
     for (;;) {
       const { done, value } = await reader.read();

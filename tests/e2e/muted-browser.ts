@@ -1,6 +1,7 @@
 import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version';
 import { surfaceOf, web, type WebOptions } from '@e2e-dev/web';
 import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 
 const surfaces = new Set<NonNullable<ReturnType<typeof surfaceOf>>>();
 
@@ -80,54 +81,89 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
   if (surface) surfaces.add(surface);
   if (!surface || process.env.VELA_E2E_PLAYWRIGHT_TRACE !== '1') return engine;
 
-  let trace: ReturnType<typeof surface.context>['tracing'] | undefined;
-  let directory = '';
-  let segment = 0;
-  let retainTrace = false;
-  const startTrace = async () => {
+  return traceBrowserAttempts(engine, () => surface.context().tracing);
+}
+
+export function traceBrowserAttempts(
+  engine: ReturnType<typeof web>,
+  getTracing: () => Pick<ReturnType<NonNullable<ReturnType<typeof surfaceOf>>['context']>['tracing'], 'start' | 'stop'>,
+): ReturnType<typeof web> {
+  type Attempt = {
+    directory: string;
+    trace?: ReturnType<typeof getTracing>;
+    segments: string[];
+    retain: boolean;
+  };
+  let attempt: Attempt | undefined;
+  const startTrace = async (active: Attempt) => {
     try {
-      const tracing = surface.context().tracing;
-      // Record the Playwright action timeline. The runner captures the screen
-      // separately on failure, so passing actions need no DOM or image capture.
+      const tracing = getTracing();
+      // The runner captures the screen separately on failure.
       await tracing.start({ screenshots: false, snapshots: false, sources: false });
-      trace = tracing;
+      active.trace = tracing;
     } catch {
       // Diagnostics must not change the attempt result.
     }
   };
-  const stopTrace = async () => {
-    const tracing = trace;
-    trace = undefined;
-    const path = retainTrace ? join(directory, `playwright-${++segment}.zip`) : undefined;
-    retainTrace = false;
-    try { await tracing?.stop(path ? { path } : undefined); }
+  const stopTrace = async (active: Attempt, save: boolean) => {
+    const tracing = active.trace;
+    if (!tracing) return;
+    active.trace = undefined;
+    const path = save ? join(active.directory, `playwright-${active.segments.length + 1}.zip`) : undefined;
+    if (path) active.segments.push(path);
+    try { await tracing.stop(path ? { path } : undefined); }
     catch { /* The browser or context can already be gone after a failed attempt. */ }
   };
   const traceReplacement = <Args extends unknown[], Result>(replace: (...args: Args) => Promise<Result>) =>
     async (...args: Args) => {
-      await stopTrace();
+      const active = attempt;
+      if (active) await stopTrace(active, true);
       try { return await replace(...args); }
-      finally { await startTrace(); }
+      finally { if (active && attempt === active) await startTrace(active); }
     };
+  const { observe } = engine;
   const traced: typeof engine = {
     ...engine,
     async startAttempt(context) {
-      directory = context.artifactsDir;
-      segment = 0;
-      retainTrace = false;
+      const active: Attempt = { directory: context.artifactsDir, segments: [], retain: false };
+      attempt = active;
       await engine.startAttempt?.(context);
-      await startTrace();
+      await startTrace(active);
     },
     async endAttempt(context) {
-      await stopTrace();
-      await engine.endAttempt?.(context);
+      const active = attempt;
+      attempt = undefined;
+      try {
+        if (active) {
+          await stopTrace(active, active.retain);
+          if (!active.retain) await Promise.allSettled(active.segments.map(path => rm(path, { force: true })));
+        }
+      } finally {
+        await engine.endAttempt?.(context);
+      }
     },
+    ...(observe ? {
+      async observe(operation, options) {
+        const active = attempt;
+        const { signal } = operation;
+        // e2e's failure observation uses AbortSignal.timeout. If it consumes that budget,
+        // the runner skips the reserved failure screenshot.
+        const onAbort = () => {
+          const reason = signal.reason;
+          // The engine protocol can decode the timeout as a plain Error with its original stack.
+          if (active && (reason?.name === 'TimeoutError' ||
+              (reason instanceof Error && reason.stack?.startsWith('TimeoutError:')))) active.retain = true;
+        };
+        signal.addEventListener('abort', onAbort, { once: true });
+        try { return await observe(operation, options); }
+        finally { signal.removeEventListener('abort', onAbort); }
+      },
+    } : {}),
     ...(engine.artifacts ? {
       artifacts: {
         ...engine.artifacts,
         screenshot(label, operation) {
-          // e2e requests the reserved failure screenshot before teardown.
-          if (label === 'failure') retainTrace = true;
+          if (label === 'failure' && attempt) attempt.retain = true;
           return engine.artifacts!.screenshot(label, operation);
         },
       },

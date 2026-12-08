@@ -31,3 +31,19 @@ test('every cut of the stream gives the same events', async () => {
   // A CRLF split between chunks is one line end.
   expect(await events(['data: x\r', '\n\r', '\n'])).toEqual([{ event: 'message', id: '', data: 'x' }]);
 });
+
+test('an already-aborted response cancels its body without announcing readiness', async () => {
+  let cancelled = false;
+  let ready = false;
+  let close!: () => void;
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) { close = () => controller.close(); },
+    cancel() { cancelled = true; },
+  });
+  const reading = readEvents(new Response(body), () => {}, AbortSignal.abort(), () => { ready = true; });
+  // End the fixture body if the reader did not cancel it so the regression cannot hang the test.
+  if (!cancelled) close();
+  await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+  expect(cancelled).toBe(true);
+  expect(ready).toBe(false);
+});
