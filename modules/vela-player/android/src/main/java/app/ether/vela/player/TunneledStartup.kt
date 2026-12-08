@@ -16,23 +16,50 @@ internal data class TunneledAudio(val mime: String, val passthrough: Boolean) {
 }
 
 /**
- * An interrupted startup is evidence against tunneling for that MIME. For AC3/EAC3, an interrupted
- * encoded attempt also warrants PCM. Non-tunneled attempts leave no marker and receive no further
- * crash recovery here. Android force-stop and OS process reclamation are indistinguishable from a crash.
+ * Android force-stop and process reclamation look like crashes. Require two interrupted
+ * startups unless the audio matches the reported tunneled Dolby passthrough failure.
+ * Non-tunneled starts leave no marker. Stable tunneled playback clears the count for its key.
  */
-internal class TunneledStartupPolicy(failed: Set<TunneledAudio>, interrupted: Collection<TunneledAudio>) {
-  val failures = failed + interrupted
-  private val failedMimes = failures.map { it.mime }.toSet()
+internal class TunneledStartupPolicy private constructor(val counts: Map<TunneledAudio, Int>) {
+  fun count(audio: TunneledAudio) = counts[audio] ?: 0
 
-  fun canTunnel(mime: String) = mime !in failedMimes
+  fun stable(audio: TunneledAudio) = TunneledStartupPolicy(counts - audio)
 
-  fun preferPcm(mime: String) =
-    (mime == "audio/ac3" || mime == "audio/eac3" || mime == "audio/eac3-joc") &&
-      TunneledAudio(mime, true) in failures
+  fun canTunnel(audio: TunneledAudio) = count(audio) < audio.interruptionLimit
+
+  fun preferPcm(mime: String): Boolean {
+    val encoded = TunneledAudio(mime, passthrough = true)
+    return encoded.interruptionLimit == 1 && !canTunnel(encoded)
+  }
+
+  companion object {
+    fun restore(
+      storedVersion: String?,
+      currentVersion: String,
+      counts: Map<TunneledAudio, Int>,
+      interrupted: Collection<TunneledAudio>,
+    ): TunneledStartupPolicy {
+      if (storedVersion != currentVersion) return TunneledStartupPolicy(emptyMap())
+      val restored = counts.toMutableMap()
+      for (audio in interrupted.distinct()) {
+        val prior = (restored[audio] ?: 0).coerceIn(0, audio.interruptionLimit)
+        restored[audio] = minOf(prior + 1, audio.interruptionLimit)
+      }
+      return TunneledStartupPolicy(restored)
+    }
+  }
 }
 
+private val TunneledAudio.interruptionLimit: Int
+  get() = if (passthrough && mime in dolbyPassthroughMimes) 1 else 2
+
+private val dolbyPassthroughMimes = setOf("audio/ac3", "audio/eac3", "audio/eac3-joc")
+
 /** One startup window per selection. The marker survives pauses, stalls and seeks during startup. */
-internal class TunneledStartup(private val persist: (TunneledAudio?) -> Boolean) {
+internal class TunneledStartup(
+  private val persist: (TunneledAudio?) -> Boolean,
+  private val complete: (TunneledAudio) -> Boolean,
+) {
   private var audio: TunneledAudio? = null
   private var armed = false
   private var sincePositionMs: Long? = null
@@ -54,7 +81,7 @@ internal class TunneledStartup(private val persist: (TunneledAudio?) -> Boolean)
     }
     val start = sincePositionMs
     if (start == null || positionMs < start) sincePositionMs = positionMs
-    else if (positionMs - start >= STABLE_PLAYBACK_MS && persist(null)) {
+    else if (positionMs - start >= STABLE_PLAYBACK_MS && complete(selected)) {
       armed = false
       return true
     }

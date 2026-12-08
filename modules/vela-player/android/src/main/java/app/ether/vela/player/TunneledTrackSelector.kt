@@ -1,6 +1,7 @@
 package app.ether.vela.player
 
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -24,15 +25,15 @@ internal class TunneledTrackSelector(
 ) : TrackSelector() {
   private val window = Timeline.Window()
   private val period = Timeline.Period()
-  private val startup = TunneledStartup(store::write)
+  private val startup = TunneledStartup(store::write, store::complete)
   private var mediaId: String? = null
   private var selected: TunneledAudio? = null
-  private var reportedFallback: String? = null
+  private val reportedFallbacks = mutableSetOf<TunneledAudio>()
 
   @Synchronized fun start(id: String) {
     resetAttempt()
     mediaId = id
-    reportedFallback = null
+    reportedFallbacks.clear()
   }
 
   @Synchronized fun finish() {
@@ -73,21 +74,24 @@ internal class TunneledTrackSelector(
   @Synchronized private fun prepare(id: String, format: Format, tunneling: Boolean): Boolean {
     if (id != mediaId) return false
     val mime = format.sampleMimeType ?: return false
-    if (!store.policy.canTunnel(mime)) {
-      resetAttempt()
-      if (delegate.parameters.tunnelingEnabled && reportedFallback != mime) {
-        reportedFallback = mime
-        Log.w(TAG, "tunneled startup fallback audio=$mime tunneling=false preferPcm=${store.policy.preferPcm(mime)}")
-      }
-      return false
-    }
-    if (!tunneling) {
-      resetAttempt()
-      return true
-    }
     val audio = TunneledAudio(mime, passthrough(format))
+    val canTunnel = store.policy.canTunnel(audio)
+    if (delegate.parameters.tunnelingEnabled) {
+      val encoded = TunneledAudio(mime, passthrough = true)
+      if (store.policy.preferPcm(mime) && reportedFallbacks.add(encoded)) {
+        Log.w(TAG, "tunneled startup fallback audio=${encoded.key} count=${store.policy.count(encoded)} " +
+          "preferPcm=true tunneling=${tunneling && canTunnel}")
+      }
+      if (!canTunnel && reportedFallbacks.add(audio)) {
+        Log.w(TAG, "tunneled startup fallback audio=${audio.key} count=${store.policy.count(audio)} tunneling=false")
+      }
+    }
+    if (!tunneling || !canTunnel) {
+      resetAttempt()
+      return canTunnel
+    }
     if (!startup.select(audio)) return false
-    if (selected != audio) Log.i(TAG, "tunneled startup armed audio=${audio.key}")
+    if (selected != audio) Log.i(TAG, "tunneled startup armed audio=${audio.key} count=${store.policy.count(audio)}")
     selected = audio
     return true
   }
@@ -117,19 +121,39 @@ internal class TunneledAttemptStore(context: Context) {
   private val prefs = context.getSharedPreferences("vela-tunneled-startup", Context.MODE_PRIVATE)
   // Engines in this process own independent markers, even while one renderer is being released.
   private val key = "$ATTEMPT$processId:${UUID.randomUUID()}"
-  val policy: TunneledStartupPolicy
+  @Volatile var policy: TunneledStartupPolicy
+    private set
 
   init {
+    @Suppress("DEPRECATION")
+    val appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName
+    val version = "$appVersion|${Build.FINGERPRINT}"
     synchronized(processId) {
-      val interrupted = prefs.all.filterKeys { it.startsWith(ATTEMPT) && !it.startsWith("$ATTEMPT$processId:") }
-      val failed = prefs.getStringSet(FAILED, emptySet()).orEmpty().mapNotNull(TunneledAudio::fromKey).toSet()
-      val abandoned = interrupted.values.mapNotNull { (it as? String)?.let(TunneledAudio::fromKey) }
-      policy = TunneledStartupPolicy(failed, abandoned)
-      if (interrupted.isNotEmpty()) {
-        val saved = prefs.edit().putStringSet(FAILED, policy.failures.map { it.key }.toSet()).apply {
-          interrupted.keys.forEach { remove(it) }
+      val storedVersion = prefs.getString(VERSION, null)
+      val entries = prefs.all
+      val interrupted = entries.filterKeys { it.startsWith(ATTEMPT) && !it.startsWith("$ATTEMPT$processId:") }
+      val counts = entries.mapNotNull { (key, value) ->
+        if (!key.startsWith(COUNT) || value !is Int) null
+        else TunneledAudio.fromKey(key.removePrefix(COUNT))?.let { it to value }
+      }.toMap()
+      val abandoned = interrupted.values.mapNotNull { (it as? String)?.let(TunneledAudio::fromKey) }.distinct()
+      policy = TunneledStartupPolicy.restore(storedVersion, version, counts, abandoned)
+      if (storedVersion != version || interrupted.isNotEmpty()) {
+        val saved = prefs.edit().putString(VERSION, version).apply {
+          if (storedVersion != version) {
+            entries.keys.filter { it.startsWith(COUNT) || it.startsWith(ATTEMPT) || it == "failed" }
+              .forEach { remove(it) }
+          } else {
+            interrupted.keys.forEach { remove(it) }
+            abandoned.forEach { putInt("$COUNT${it.key}", policy.count(it)) }
+          }
         }.commit()
-        Log.w(TAG, "interrupted tunneled startup audio=${abandoned.joinToString { it.key }} persisted=$saved")
+        if (storedVersion == version) {
+          for (audio in abandoned) {
+            Log.w(TAG, "interrupted tunneled startup audio=${audio.key} count=${policy.count(audio)} " +
+              "retryTunneling=${policy.canTunnel(audio)} persisted=$saved")
+          }
+        }
       }
     }
   }
@@ -140,9 +164,17 @@ internal class TunneledAttemptStore(context: Context) {
     return written
   }
 
+  fun complete(audio: TunneledAudio): Boolean {
+    val written = prefs.edit().remove(key).remove("$COUNT${audio.key}").commit()
+    if (written) policy = policy.stable(audio)
+    else Log.w(TAG, "could not clear tunneled startup audio=${audio.key}")
+    return written
+  }
+
   companion object {
     private const val ATTEMPT = "attempt:"
-    private const val FAILED = "failed"
+    private const val COUNT = "count:"
+    private const val VERSION = "version"
     private val processId = UUID.randomUUID().toString()
   }
 }

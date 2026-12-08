@@ -480,38 +480,57 @@ private fun tunneledPlaybackRecovery() {
 
 private fun tunneledStartupRecovery() {
   val ac3 = TunneledAudio("audio/ac3", passthrough = true)
+  val ac3Pcm = ac3.copy(passthrough = false)
   val eac3 = TunneledAudio("audio/eac3", passthrough = false)
   val aac = TunneledAudio("audio/mp4a-latm", passthrough = false)
-  var marker: TunneledAudio? = null
-  val startup = TunneledStartup { marker = it; true }
+  val initial = TunneledStartupPolicy.restore(null, "v1", emptyMap(), emptyList())
+  fun next(policy: TunneledStartupPolicy, vararg interrupted: TunneledAudio) =
+    TunneledStartupPolicy.restore("v1", "v1", policy.counts, interrupted.toList())
 
+  val oneAac = next(initial, aac, aac) // Multiple markers left by one process death count once.
+  check(oneAac.canTunnel(aac) && oneAac.count(aac) == 1)
+  val twoAac = next(oneAac, aac)
+  check(!twoAac.canTunnel(aac) && twoAac.count(aac) == 2)
+  check(twoAac.canTunnel(aac.copy(passthrough = true)))
+  check(twoAac.canTunnel(eac3))
+  check(next(twoAac).count(aac) == 2)
+  val upgraded = TunneledStartupPolicy.restore("v1", "v2", twoAac.counts, listOf(aac))
+  check(upgraded.count(aac) == 0 && upgraded.canTunnel(aac))
+
+  var recovery = oneAac
+  var marker: TunneledAudio? = null
+  val startup = TunneledStartup(
+    persist = { marker = it; true },
+    complete = { audio -> marker = null; recovery = recovery.stable(audio); true },
+  )
   check(startup.select(ac3))
   check(!startup.sample(ac3, hasFrame = false, playing = true, positionMs = 25_000))
   check(marker == ac3)
-  val restarted = TunneledStartupPolicy(emptySet(), listOfNotNull(marker))
-  check(!restarted.canTunnel(ac3.mime) && restarted.preferPcm(ac3.mime))
-  check(restarted.canTunnel(eac3.mime) && restarted.canTunnel(aac.mime))
-  check(TunneledStartupPolicy(restarted.failures, emptyList()).failures == setOf(ac3))
+  val restarted = next(initial, checkNotNull(marker))
+  check(!restarted.canTunnel(ac3) && restarted.count(ac3) == 1 && restarted.preferPcm(ac3.mime))
+  check(restarted.canTunnel(ac3Pcm))
+  check(restarted.canTunnel(eac3) && restarted.canTunnel(aac))
   check(TunneledAudio.fromKey(ac3.key) == ac3)
 
   startup.finish()
   check(marker == null)
-  check(TunneledStartupPolicy(emptySet(), listOfNotNull(marker)).canTunnel(ac3.mime))
+  check(recovery.count(aac) == 1)
+  check(!next(initial, eac3).preferPcm(eac3.mime))
 
-  check(startup.select(eac3))
-  check(!TunneledStartupPolicy(emptySet(), listOfNotNull(marker)).preferPcm(eac3.mime))
-  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 25_000))
-  check(!startup.sample(eac3, hasFrame = true, playing = false, positionMs = 34_999))
-  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 35_000))
+  check(startup.select(aac))
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 25_000))
+  check(!startup.sample(aac, hasFrame = true, playing = false, positionMs = 34_999))
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 35_000))
   startup.interrupted() // seek
-  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 90_000))
-  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 99_999))
-  check(startup.sample(eac3, hasFrame = true, playing = true, positionMs = 100_000))
-  check(marker == null)
-  check(startup.select(eac3) && marker == null)
-  check(startup.select(aac) && marker == aac)
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 90_000))
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 99_999))
+  check(startup.sample(aac, hasFrame = true, playing = true, positionMs = 100_000))
+  check(marker == null && recovery.count(aac) == 0)
+  check(next(recovery, aac).canTunnel(aac))
+  check(startup.select(aac) && marker == null)
+  check(startup.select(eac3) && marker == eac3)
 
-  check(!TunneledStartup { false }.select(ac3))
+  check(!TunneledStartup({ false }, { true }).select(ac3))
 }
 
 private fun videoCapabilityRecovery() {
