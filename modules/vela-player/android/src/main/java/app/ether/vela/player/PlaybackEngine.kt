@@ -483,11 +483,12 @@ internal class Media3Engine(
       state.droppedFrames = dropped
       state.totalFrames = rendered + dropped
     }
-    val softwareAvc = state.format.softwareVideoDecoder && player.videoFormat?.sampleMimeType == MimeTypes.VIDEO_H264
     if (!preview && remoteVideo && selectedVideoSupport == VideoSupport.EXCEEDS_CAPABILITIES &&
-        !softwareAvc && player.isPlaying && videoSurface?.isValid == true && !displaySwitchActive() && canRejectVideoTrial()) {
+        player.isPlaying && videoSurface?.isValid == true && !displaySwitchActive() && canRejectVideoTrial()) {
+      // With no broadcast timestamp, HLS keeps a single period whose origin survives playlist slides.
+      val windowOriginMs = window?.broadcastStartMs() ?: window?.positionInFirstPeriodMs ?: 0L
       if (videoTrial.observe(android.os.SystemClock.elapsedRealtime(), player.currentPosition, rendered, dropped,
-          tunneling = player.isTunnelingEnabled, videoEnded = videoEnded)) {
+          tunneling = player.isTunnelingEnabled, videoEnded = videoEnded, windowOriginMs = windowOriginMs)) {
         refuseVideo("video decoder failed playback trial (rendered=$rendered dropped=$dropped)")
         return
       }
