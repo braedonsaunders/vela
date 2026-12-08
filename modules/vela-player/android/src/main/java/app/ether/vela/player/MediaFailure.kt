@@ -71,12 +71,13 @@ internal class VideoCapabilityTrial {
     startup = null
   }
 
-  fun observe(nowMs: Long, positionMs: Long, rendered: Long, dropped: Long,
-              tunneling: Boolean = false, videoEnded: Boolean = false): Boolean {
+  fun observe(nowMs: Long, windowPositionMs: Long, rendered: Long, dropped: Long,
+              tunneling: Boolean = false, videoEnded: Boolean = false, windowOriginMs: Long = 0): Boolean {
     if (videoEnded) {
       pause()
       return false
     }
+    val positionMs = windowOriginMs + windowPositionMs
     val sample = Sample(nowMs, positionMs, rendered, dropped)
     val previous = dropWindow
     if (previous == null || rendered < previous.rendered || dropped < previous.dropped || positionMs < previous.positionMs) {

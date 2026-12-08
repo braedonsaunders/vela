@@ -23,10 +23,10 @@ internal class PathRecovery {
     return null
   }
 
-  /** Trial rejection requires an already advertised alternative. Real errors can also request preparation. */
+  /** Trial rejection requires an untried path that re-encodes the video. */
   fun canRejectTrial(plan: PlaybackPlan): Boolean {
     adopt(plan)
-    return plan.selectedPath?.kind != "transcode" && alternate(plan) != null
+    return plan.selectedPath?.kind != "transcode" && alternate(plan)?.kind == "transcode"
   }
 
   private fun alternate(plan: PlaybackPlan): PlanPath? {

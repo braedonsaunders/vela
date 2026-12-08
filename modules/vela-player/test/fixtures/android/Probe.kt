@@ -7,11 +7,11 @@ import com.sun.net.httpserver.HttpServer
 import java.io.IOException
 import java.net.InetSocketAddress
 
-private fun plan(selected: String = "original", session: String = "one", fallback: String = "idle", alternate: Boolean = true) = PlaybackPlan.from(mapOf(
+private fun plan(selected: String = "original", session: String = "one", fallback: String = "idle", alternate: Boolean = true, alternateKind: String = "transcode") = PlaybackPlan.from(mapOf(
   "sessionId" to session, "revision" to 1, "sourceGeneration" to 2, "seekGeneration" to 3,
   "selectedPathId" to selected, "fallback" to mapOf("state" to fallback),
   "paths" to (listOf(mapOf("id" to "original", "kind" to "direct", "transport" to "file", "readiness" to "ready")) +
-    if (alternate) listOf(mapOf("id" to "converted", "kind" to "transcode", "transport" to "hls", "readiness" to "on-demand")) else emptyList())
+    if (alternate) listOf(mapOf("id" to "converted", "kind" to alternateKind, "transport" to "hls", "readiness" to "on-demand")) else emptyList())
 ))!!
 
 fun main(args: Array<String>) {
@@ -29,6 +29,8 @@ fun main(args: Array<String>) {
   check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
 
   videoCapabilityRecovery()
+  rollingLiveVideoTrial()
+  softwareVideoTrial()
   audioSinkRecovery()
   tunneledPlaybackRecovery()
 
@@ -477,6 +479,13 @@ private fun videoCapabilityRecovery() {
   val recovery = PathRecovery()
   check(!recovery.canRejectTrial(plan(alternate = false))) { "a sole path must keep playing" }
   check(!recovery.canRejectTrial(plan(selected = "converted"))) { "a converted path must keep playing" }
+  for (kind in listOf("direct", "remux")) {
+    val sameVideo = plan(alternateKind = kind)
+    check(!recovery.canRejectTrial(sameVideo)) { "a $kind alternate cannot fix a failed decoder trial" }
+    check(PathRecovery().next(sameVideo, 45.0)?.get("pathId") == "converted") {
+      "ordinary error recovery can still try an alternate $kind transport"
+    }
+  }
   check(recovery.canRejectTrial(plan()))
   check(recovery.canRejectTrial(plan())) { "checking must not spend the alternate" }
 
@@ -530,4 +539,47 @@ private fun videoCapabilityRecovery() {
   displaySwitch.reset()
   check(!displaySwitch.observe(22_000, 22_000, 0, 0)) { "a new decoder starts a fresh trial" }
   check(!displaySwitch.observe(27_000, 27_000, 120, 0))
+}
+
+
+private fun rollingLiveVideoTrial() {
+  for (origin in listOf(0L, 1_800_000_000_000L)) {
+    val startup = VideoCapabilityTrial()
+    val seek = VideoCapabilityTrial()
+    val drops = VideoCapabilityTrial()
+    for (second in 0L..17L) {
+      val elapsed = second * 1_000
+      val windowOrigin = origin + (second / 4) * 4_000
+      val position = 20_000 + (second % 4) * 1_000
+      if (second == 7L) seek.pause() // Media3 position discontinuity
+      if (second <= 10L) {
+        check(startup.observe(elapsed, position, 0, 0, windowOriginMs = windowOrigin) == (second == 10L)) {
+          "a rolling live window must accumulate ten seconds of advancing media time"
+        }
+        check(drops.observe(elapsed, position, 10 * second, 90 * second,
+          windowOriginMs = windowOrigin) == (second == 10L)) {
+          "rolling live windows must retain both sustained-drop samples"
+        }
+      }
+      check(seek.observe(elapsed, position + if (second >= 7L) 4_000 else 0, 0, 0,
+        windowOriginMs = windowOrigin) == (second == 17L)) {
+        "a forward seek must restart the trial even though the absolute media clock advances"
+      }
+    }
+  }
+}
+
+private fun softwareVideoTrial() {
+  // The host supplies the same counters for hardware and software decoders.
+  val healthy = VideoCapabilityTrial()
+  val blackScreen = VideoCapabilityTrial()
+  val heavyDrops = VideoCapabilityTrial()
+  for (second in 0L..15L) {
+    val elapsed = second * 1_000
+    check(!healthy.observe(elapsed, elapsed, 24 * second, second))
+    if (second <= 10L) {
+      check(blackScreen.observe(elapsed, elapsed, 0, 0) == (second == 10L))
+      check(heavyDrops.observe(elapsed, elapsed, 4 * second, 20 * second) == (second == 10L))
+    }
+  }
 }
