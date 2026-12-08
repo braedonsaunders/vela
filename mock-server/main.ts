@@ -2043,7 +2043,11 @@ async function dispatch(req: Request): Promise<Response> {
     if (originalRead && faults.originalRangeDelayMs && /^bytes=[1-9]/.test(req.headers.get('range') ?? '')) {
       await Bun.sleep(faults.originalRangeDelayMs);
     }
-    if (originalRead && (s.plan.sourceFailure === 'version_unavailable' || faults.originalLost409 > 0)) {
+    // A seek-specific fault waits for the new URL minted by the seek command. A
+    // paused native element can still fetch the previous URL before the viewer seeks.
+    const loseOriginal = faults.originalLost409 > 0 && (!faults.originalLostAfterSeek ||
+      url.searchParams.get('lostSeek') === String(s.plan.seekGeneration));
+    if (originalRead && (s.plan.sourceFailure === 'version_unavailable' || loseOriginal)) {
       // Some native browser media loaders reopen an original with a full GET.
       // A follow-up range probe must still see the pinned original as unavailable.
       if (s.plan.sourceFailure !== 'version_unavailable') {
