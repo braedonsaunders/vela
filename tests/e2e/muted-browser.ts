@@ -153,7 +153,10 @@ export function traceBrowserAttempts(
     async startAttempt(context) {
       const active: Attempt = { directory: context.artifactsDir, segments: [], retain: false };
       attempt = active;
-      await engine.startAttempt?.(context);
+      // Use the Playwright action trace here. The runner's per-action screen
+      // capture adds an awaited DOM scan to every input. Its failure
+      // observation and explicit screenshots still use the normal engine APIs.
+      await engine.startAttempt?.({ ...context, screen: undefined });
       await startTrace(active);
     },
     async endAttempt(context) {
