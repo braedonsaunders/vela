@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import mochi from '@vela/protocol/fixtures/skins/mochi/document';
+import type { SkinDocument } from '@vela/protocol/skin';
 import { holds, resolveDocument } from '../src/resolve';
 import { searchCollection, SEARCH_VOCABULARY } from '../src/widgets/search/vocabulary';
 import { searchView } from '../src/widgets/search/view';
@@ -27,6 +28,17 @@ test('the resolved TV Search route shows results for any non-blank text', () => 
     const state = env(query, { status: 'ready', items: [card('match')] }, {});
     expect(holds(route.when, c, state)).toBe(true);
     expect(holds(results.when, c, state)).toBe(query.trim() !== '');
+  }
+});
+
+test('a skin without a Search route still shows the base results on TV', () => {
+  for (const search of [null, undefined]) {
+    const skin = { ...mochi, routes: { ...mochi.routes, search } } as SkinDocument;
+    const route = resolveDocument(skin, 1920, 'en', undefined, { tv: true, platform: 'tv', lazy: true }).routes.search;
+    if (route?.kind !== 'box') throw new Error('Search needs the inherited results scroller');
+    const [results] = route.children;
+    if (!results) throw new Error('Search needs the inherited results panel');
+    expect(holds(results.when, c, env('0', { status: 'ready', items: [card('match')] }, {}))).toBe(true);
   }
 });
 

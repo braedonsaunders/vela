@@ -9,11 +9,11 @@
 import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { processColor, View } from 'react-native';
+import { processColor, ScrollView, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { PX } from '@vela/skin/src/css';
-import { InheritedContext } from '@vela/skin/src/host';
+import { HostContext, InheritedContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { searchDoneFocus } from '@vela/skin/src/widgets/search/focus-policy';
 import { SearchBack } from '@vela/skin/src/widgets/search/search-back';
@@ -94,9 +94,9 @@ export function AppleTvSearch() {
           <View collapsable={false} style={{ position: 'absolute', left: 0, top: 0, width: area?.width ?? 0, height: area?.height ?? 0 }}>
             {/* Keep the scroller observed by the system keyboard mounted across edits. The
                 shared Search route reveals its results when the query is non-blank. */}
-            {host && area && tree && (
-              <InheritedContext.Provider value={text}><SkinRoute host={host} node={tree} openingFocus={false} lead={back} /></InheritedContext.Provider>
-            )}
+            {host && area && (tree
+              ? <InheritedContext.Provider value={text}><SkinRoute host={host} node={tree} openingFocus={false} lead={back} /></InheritedContext.Provider>
+              : <HostContext.Provider value={host}><ScrollView style={{ flex: 1 }}>{back}</ScrollView></HostContext.Provider>)}
           </View>
         </NativeSearchView>
       </View>

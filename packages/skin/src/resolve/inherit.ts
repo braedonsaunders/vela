@@ -247,7 +247,8 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
   const home = ownHome ?? homeOf(base);
   const routes = { ...base.routes, ...doc.routes };
   delete routes.home;
-  if (routes.search) routes.search = {
+  const search = routes.search ?? base.routes?.search;
+  if (search) routes.search = {
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
     children: [{
       type: 'box', when: [{ test: 'env.searching' }],
@@ -258,7 +259,7 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
         {
           type: 'box', when: [{ test: 'search.allServers', not: true }],
           style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
-          children: [searchControls, routes.search, searchPaging],
+          children: [searchControls, search, searchPaging],
         },
       ],
     }],

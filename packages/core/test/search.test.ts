@@ -794,6 +794,31 @@ const updates = {
 };
 
 describe('type-ahead search v1', () => {
+  test('a new app visit searches while Ether still remembers the previous visit', async () => {
+    const startedAt = Date.now();
+    let serverGeneration = 0;
+    const adapter: FakeAdapter = {
+      search: async r => answer(r, []),
+      searchTypeAhead: async r => {
+        if (r.generation <= serverGeneration) {
+          throw new VelaError({ class: 'request', code: 'cursor_expired', message: 'expired', retry: { allowed: false } }, 409);
+        }
+        serverGeneration = r.generation;
+        return { generation: r.generation, query: r.query, items: [lean(r.query)] };
+      },
+      searchUpdates: async () => { throw new Error('unexpected updates'); },
+    };
+    const first = harness(adapter, false, undefined, false, 0, 1);
+    first.search.setQuery('previous');
+    await settle();
+    expect(first.state().fast.items.map(card => card.id)).toEqual(['previous']);
+    const next = harness(adapter, false, undefined, false, 0, 1);
+    next.search.setQuery('fast');
+    await settle();
+    expect(next.state().fast.items.map(card => card.id)).toEqual(['fast']);
+    expect(serverGeneration).toBeGreaterThanOrEqual(startedAt);
+  });
+
   test('Enter submits one fresh key for the same generation and retains the local page and cursor', async () => {
     const asks: Omit<V.TypeAheadSearchRequest, 'mode'>[] = [];
     const polls: (string | undefined)[] = [];
@@ -807,7 +832,7 @@ describe('type-ahead search v1', () => {
       },
       searchUpdates: async (_handle, after) => {
         polls.push(after);
-        return { generation: 1, after: 'two', terminal: after === 'two', batches: [
+        return { generation: asks[0]!.generation, after: 'two', terminal: after === 'two', batches: [
           { sourceId: 'lead', deliveryId: 'unique', items: [lean('local'), lean('refinement')], state: 'complete' },
         ] };
       },
@@ -818,7 +843,8 @@ describe('type-ahead search v1', () => {
     search.submit();
     search.submit();
     await settle();
-    expect(asks.map(r => [r.intent, r.generation, r.query])).toEqual([['typing', 1, 'scope'], ['submitted', 1, 'scope']]);
+    const wireGeneration = asks[0]!.generation;
+    expect(asks.map(r => [r.intent, r.generation, r.query])).toEqual([['typing', wireGeneration, 'scope'], ['submitted', wireGeneration, 'scope']]);
     expect(asks[0]?.idempotencyKey).not.toBe(asks[1]?.idempotencyKey);
     expect(state().fast.items).toBe(local);
     expect(state().fast.nextCursor).toBe('local-cursor');
@@ -887,9 +913,12 @@ describe('type-ahead search v1', () => {
     await settle();
     search.more();
     await settle();
+    const first = asks[0]!.generation;
+    const retry = asks[3]!.generation;
+    expect(retry).toBeGreaterThan(first);
     expect(asks.map(r => [r.generation, r.intent, r.cursor])).toEqual([
-      [1, 'typing', undefined], [1, 'submitted', undefined], [1, 'submitted', 'cursor'],
-      [2, 'typing', undefined], [2, 'submitted', undefined],
+      [first, 'typing', undefined], [first, 'submitted', undefined], [first, 'submitted', 'cursor'],
+      [retry, 'typing', undefined], [retry, 'submitted', undefined],
     ]);
     expect(state().fast.status).toBe('ready');
     expect(state().fast.items.map(card => card.id)).toEqual(['local']);

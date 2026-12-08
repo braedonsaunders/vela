@@ -83,6 +83,15 @@ export const initialSearch: SearchState = {
 const PAUSE_MS = 600;
 /** Limit the rate of title requests during rapid input. The first request starts immediately. */
 export const SEARCH_INTERVAL_MS = 160;
+
+let lastTypeAheadGeneration = 0;
+
+// Ether remembers the latest generation for a viewer and device after the app exits.
+// Start above earlier visits and keep advancing when edits share a timestamp.
+function nextTypeAheadGeneration(): number {
+  lastTypeAheadGeneration = Math.max(Date.now(), lastTypeAheadGeneration + 1);
+  return lastTypeAheadGeneration;
+}
 const MAX_SEARCH_ART_WIDTH = 2560;
 /** A unified server that keeps reporting slower lookups pending is asked again at most this often
  * per query; its last answer then stands. */
@@ -104,6 +113,7 @@ export class Search {
   /** The generation a unified-search server answers (its pages and re-asks stay in `auto` mode). */
   private unifiedFor = 0;
   private typeAheadFor = 0;
+  private typeAheadGeneration = 0;
   private submitRequested = false;
   private submitted = false;
   private updates: SearchUpdates = { sources: [], deliveries: new Set() };
@@ -539,10 +549,12 @@ export class Search {
       const trace = (event: string, fields?: Record<string, number | string | boolean>) => markSearchTiming(asked.startedAt, generation, event, fields);
       if (this.typeAheadFor === generation && hasTypeAheadSearch(api)) {
         const intent = phase === 'submit' || (cursor && this.submitted) ? 'submitted' : 'typing';
+        if (phase === 'initial' && !cursor) this.typeAheadGeneration = nextTypeAheadGeneration();
+        const wireGeneration = this.typeAheadGeneration;
         trace('send', { phase, mode: 'typeahead' });
-        const result = await api.searchTypeAhead({ ...request, intent }, signal);
+        const result = await api.searchTypeAhead({ ...request, generation: wireGeneration, intent }, signal);
         trace('response', { count: result.items.length, pending: !!result.updates });
-        if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
+        if (signal.aborted || !this.current(generation) || result.generation !== wireGeneration) return;
         const images = await connection.images();
         if (signal.aborted || !this.current(generation)) return;
         const date = this.dateDisplay(options.library);
@@ -639,7 +651,7 @@ export class Search {
       }
       if (signal.aborted || !this.current(generation)) return;
       const state = this.box.get()[this.slice];
-      const matching = answer?.generation === generation ? answer : undefined;
+      const matching = answer?.generation === this.typeAheadGeneration ? answer : undefined;
       const terminal = !matching || matching.terminal;
       this.updates = mergeSearchUpdates(this.updates, state.fast.items, matching?.batches ?? [], project, terminal);
       if (terminal || this.updates.sources !== state.sources) this.write(current => ({
