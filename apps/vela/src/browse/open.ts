@@ -1,11 +1,11 @@
 // Where a document's browse presses go: a library (a live library is Live TV), a collection, an
-// extra played full screen, and a live hit from search (a channel's guide, or a programme: watched
-// while it airs, else the guide at its time).
+// extra played full screen, or a live hit from search.
 import { router } from '../router';
 import type { Vela as Store } from '@vela/core';
 import { calendarOffered } from '@vela/core';
 import { screenOf } from '../plugin-screens';
 import { CALENDAR_DESTINATION, isLiveDestination } from '../navigation';
+import { liveHitTarget } from './live-hit';
 import { libraryOpenParams } from './library-query';
 import { switchSection } from '../section-route';
 
@@ -44,25 +44,8 @@ export function playExtra(id: string): void {
   if (id) router.push({ pathname: '/watch/[id]', params: { id, kind: 'extra' } });
 }
 
-/** The search hand-off can only open the guide within its six days ahead. */
-const GUIDE_REACH_MS = 6 * 24 * 3600 * 1000;
-
 /** `openHit {hit.ref}`: `channel|<id>` or `programme|<id>` from the open query's live hits. */
 export function openHit(store: Store, ref: string): void {
-  const [kind = '', id = ''] = ref.split('|');
-  if (!id) return;
-  if (kind === 'channel') {
-    router.push({ pathname: '/live', params: { ch: id } });
-    return;
-  }
-  if (kind !== 'programme') return;
-  const programme = store.getState().search.fast.liveProgrammes.find(p => p.id === id);
-  if (!programme) return;
-  const now = Date.now();
-  if (programme.startMs <= now && now < programme.endMs) {
-    router.push({ pathname: '/watch/[id]', params: { id: programme.channelId, kind: 'channel' } });
-  } else if (programme.startMs - now <= GUIDE_REACH_MS) {
-    const params = { ch: programme.channelId, prog: programme.id, at: programme.startISO };
-    router.push({ pathname: '/live', params });
-  }
+  const target = liveHitTarget(ref, store.getState().search.fast.liveProgrammes, Date.now());
+  if (target) router.push(target);
 }

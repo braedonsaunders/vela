@@ -6,7 +6,7 @@ import { VelaError } from '../src/adapter/errors';
 import { SearchCache } from '../src/store/search-preview';
 import { searchList } from '../src/store/search-list';
 import { Home } from '../src/store/home';
-import { idle, loading, StateBox } from '../src/store/state';
+import { failed, idle, loading, ready, StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
 import type { VelaState } from '../src/store';
 import type * as V from '../src/wire';
@@ -686,6 +686,45 @@ test.each([
 
   expect(state().library).toBe(expected);
   expect(searchList(state()).items.map(card => card.id)).toEqual(expected ? [] : ['movie']);
+});
+
+test.each(['idle', 'failed'] as const)('clears unavailable Live TV with libraries %s', async load => {
+  const { box, search, state } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  box.update('libraries', () => load === 'idle' ? idle() : failed(new Error('Libraries unavailable')));
+  search.setQuery('world');
+  search.setOptions({ library: LIVE_TV_DESTINATION_ID });
+  await settle();
+  expect(state().library).toBe(LIVE_TV_DESTINATION_ID);
+
+  box.update('home', home => ({ ...home, liveChannels: 'empty' }));
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
+test('reconciles a library removal that landed while offline upon reconnect', async () => {
+  const { box, search, state, readySession } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  search.setQuery('world');
+  search.setOptions({ library: 'movies' });
+  await settle();
+  const scoped = state();
+  expect(scoped.library).toBe('movies');
+  readySession.mockClear();
+
+  const { auth } = box.get();
+  box.update('libraries', () => failed(new Error('Libraries unavailable')));
+  expect(state()).toBe(scoped);
+  box.update('auth', () => ({ ...auth, phase: 'offline' }));
+  box.update('libraries', () => ready([]));
+  expect(state()).toBe(scoped);
+  expect(readySession).not.toHaveBeenCalled();
+
+  box.update('auth', () => auth);
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
 });
 
 test('library options are ignored without server support', async () => {
