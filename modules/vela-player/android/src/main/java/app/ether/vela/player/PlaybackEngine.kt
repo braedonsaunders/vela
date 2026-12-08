@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.UUID
 import android.view.Surface
 import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
@@ -82,6 +83,14 @@ internal class Media3Engine(
   private val subtitleDelay = SubtitleDelay()
   /** A full-screen player on a TV tunnels its video at 1× (a tunneled AudioTrack cannot change speed). */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
+  private val tunneledStore = if (tunnels) TunneledAttemptStore(context) else null
+  private var audioSink: androidx.media3.exoplayer.audio.AudioSink? = null
+  private val startupSelector = tunneledStore?.let { store ->
+    TunneledTrackSelector(selector, store) { format ->
+      format.sampleMimeType != MimeTypes.AUDIO_RAW && audioSink?.supportsFormat(format) == true
+    }
+  }
+  private var startupHasFrame = false
   /** libass for full-screen ASS/SSA; null keeps Media3's own SSA cues. */
   private val ass: AssSubtitles? = if (preview || shared) null else AssSubtitles.create()
   /** The original file being played, whose attached fonts libass may need. */
@@ -133,6 +142,8 @@ internal class Media3Engine(
       subtitleDelay = subtitleDelay.takeIf { !preview },
       decodeAll = output.decodeAll && !preview,
       takesBitstream = { !audioRecovery.decodeOnly && AudioRoute.takesBitstream(context) },
+      preferPcm = { mime -> tunneledStore?.policy?.preferPcm(mime) == true },
+      onAudioSinkBuilt = { audioSink = it },
       onEncodedSinkError = if (preview || shared) null else ::onEncodedSinkError,
       pcmLimit = pcmLimit,
       onVideoEnded = { videoEnded = it },
@@ -150,7 +161,7 @@ internal class Media3Engine(
     // Foreground streaming needs consistent Wi-Fi latency as well as an awake display.
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
-    .setTrackSelector(selector)
+    .setTrackSelector(startupSelector ?: selector)
     .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received) { it == originalUri }, extractors)
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
@@ -288,6 +299,7 @@ internal class Media3Engine(
         Log.i("vela-media3", "live window ${window.durationMs / 1000.0}s; initial ${player.currentPosition / 1000.0}s; default ${window.defaultPositionMs / 1000.0}s; speed ${player.playbackParameters.speed}")
       }
       override fun onRenderedFirstFrame() {
+        startupHasFrame = true
         videoTrial.renderedFirstFrame()
         state.hasFrame = true
         update()
@@ -302,7 +314,10 @@ internal class Media3Engine(
         }
         when (reason) {
           Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT,
-          Player.DISCONTINUITY_REASON_AUTO_TRANSITION, Player.DISCONTINUITY_REASON_INTERNAL -> videoTrial.pause()
+          Player.DISCONTINUITY_REASON_AUTO_TRANSITION, Player.DISCONTINUITY_REASON_INTERNAL -> {
+            videoTrial.pause()
+            startupSelector?.resetStability()
+          }
         }
       }
       override fun onTracksChanged(tracks: Tracks) {
@@ -328,6 +343,7 @@ internal class Media3Engine(
       }
       override fun onPlayerError(error: PlaybackException) {
         if (refused) return
+        startupSelector?.resetAttempt()
         val audioOutputFailed = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
           error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
         if (audioOutputFailed && audioFallbackPending) return
@@ -374,7 +390,13 @@ internal class Media3Engine(
     remoteVideo = url.scheme in listOf("http", "https")
     videoTrial.reset()
     loggedLiveWindow = false
+    startupHasFrame = false
     val builder = MediaItem.Builder().setUri(url)
+    startupSelector?.let {
+      val id = UUID.randomUUID().toString()
+      it.start(id)
+      builder.setMediaId(id)
+    }
     // Disable Media3's automatic live offset correction; explicit seeks still work.
     if (plan?.live == true) builder.setLiveConfiguration(
       MediaItem.LiveConfiguration.Builder()
@@ -440,6 +462,13 @@ internal class Media3Engine(
 
   private fun update() {
     if (refused || released) return
+    startupSelector?.let { startup ->
+      when {
+        player.playbackState == Player.STATE_ENDED -> startup.resetAttempt()
+        player.isTunnelingEnabled -> startup.sample(
+          state.format.audio?.sampleMimeType, startupHasFrame, player.isPlaying, player.currentPosition)
+      }
+    }
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek
     if (requested != null) {
@@ -582,6 +611,8 @@ internal class Media3Engine(
 
   private fun reprepareAt(positionMs: Long) {
     player.stop()
+    startupHasFrame = false
+    startupSelector?.resetAttempt()
     updateTunneling(player.playbackParameters.speed)
     player.seekTo(positionMs)
     player.prepare()
@@ -661,6 +692,7 @@ internal class Media3Engine(
     main.removeCallbacks(tick)
     windowed.release()
     player.release()
+    startupSelector?.finish()
     fontLoader?.shutdownNow()
     ass?.release()
   }

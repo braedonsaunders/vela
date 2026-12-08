@@ -35,6 +35,7 @@ fun main(args: Array<String>) {
   softwareVideoTrial()
   audioSinkRecovery()
   tunneledPlaybackRecovery()
+  tunneledStartupRecovery()
 
   val subtitle = SubtitleWindowClock(60_500_000)
   check(subtitle.fromMillis(2_500_700, null) == 63_000L)
@@ -475,6 +476,42 @@ private fun tunneledPlaybackRecovery() {
   // The same session stays untunneled when a seek or a source change creates a new engine.
   check(!recovery.enabled(eligible = true, speed = 1f))
   check(TunneledPlaybackRecovery().enabled(eligible = true, speed = 1f))
+}
+
+private fun tunneledStartupRecovery() {
+  val ac3 = TunneledAudio("audio/ac3", passthrough = true)
+  val eac3 = TunneledAudio("audio/eac3", passthrough = false)
+  val aac = TunneledAudio("audio/mp4a-latm", passthrough = false)
+  var marker: TunneledAudio? = null
+  val startup = TunneledStartup { marker = it; true }
+
+  check(startup.select(ac3))
+  check(!startup.sample(ac3, hasFrame = false, playing = true, positionMs = 25_000))
+  check(marker == ac3)
+  val restarted = TunneledStartupPolicy(emptySet(), listOfNotNull(marker))
+  check(!restarted.canTunnel(ac3.mime) && restarted.preferPcm(ac3.mime))
+  check(restarted.canTunnel(eac3.mime) && restarted.canTunnel(aac.mime))
+  check(TunneledStartupPolicy(restarted.failures, emptyList()).failures == setOf(ac3))
+  check(TunneledAudio.fromKey(ac3.key) == ac3)
+
+  startup.finish()
+  check(marker == null)
+  check(TunneledStartupPolicy(emptySet(), listOfNotNull(marker)).canTunnel(ac3.mime))
+
+  check(startup.select(eac3))
+  check(!TunneledStartupPolicy(emptySet(), listOfNotNull(marker)).preferPcm(eac3.mime))
+  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 25_000))
+  check(!startup.sample(eac3, hasFrame = true, playing = false, positionMs = 34_999))
+  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 35_000))
+  startup.interrupted() // seek
+  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 90_000))
+  check(!startup.sample(eac3, hasFrame = true, playing = true, positionMs = 99_999))
+  check(startup.sample(eac3, hasFrame = true, playing = true, positionMs = 100_000))
+  check(marker == null)
+  check(startup.select(eac3) && marker == null)
+  check(startup.select(aac) && marker == aac)
+
+  check(!TunneledStartup { false }.select(ac3))
 }
 
 private fun videoCapabilityRecovery() {
