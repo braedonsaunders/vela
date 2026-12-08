@@ -41,6 +41,7 @@ internal class VelaRenderersFactory(
   /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt), or null. */
   private val pcmLimit: PcmLimit? = null,
   private val onEncodedSinkError: (() -> Unit)? = null,
+  private val onVideoEnded: (Boolean) -> Unit = {},
 ) : DefaultRenderersFactory(context) {
   @Suppress("DEPRECATION")
   override fun buildTextRenderers(context: Context, output: TextOutput, outputLooper: Looper, extensionRendererMode: Int, out: ArrayList<Renderer>) {
@@ -118,7 +119,7 @@ internal class VelaRenderersFactory(
           .setEventHandler(eventHandler)
           .setEventListener(eventListener)
           .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
-        wantsSdr, onToneMapped)
+        wantsSdr, onToneMapped, onVideoEnded)
     }
   }
 }
@@ -127,8 +128,14 @@ private class SdrRequestingVideoRenderer(
   builder: Builder,
   private val wantsSdr: (Format) -> Boolean,
   private val onToneMapped: (Boolean) -> Unit,
+  private val onVideoEnded: (Boolean) -> Unit,
 ) : MediaCodecVideoRenderer(builder) {
   private var requested = false
+
+  override fun render(positionUs: Long, elapsedRealtimeUs: Long) {
+    super.render(positionUs, elapsedRealtimeUs)
+    onVideoEnded(isEnded)
+  }
 
   override fun getMediaFormat(
     format: Format,

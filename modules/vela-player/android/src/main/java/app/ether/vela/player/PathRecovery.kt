@@ -11,10 +11,7 @@ internal class PathRecovery {
   fun next(plan: PlaybackPlan, position: Double): Map<String, Any?>? {
     adopt(plan)
     refused.add(plan.selectedPathId)
-    val candidates = plan.paths.filter {
-      it.id !in refused && it.id !in requested && it.readiness in listOf("ready", "on-demand")
-    }
-    val path = candidates.firstOrNull { it.kind == "transcode" } ?: candidates.firstOrNull()
+    val path = alternate(plan)
     if (path != null) {
       requested.add(path.id)
       return mapOf("kind" to "switch", "pathId" to path.id, "atSeconds" to position.coerceAtLeast(0.0))
@@ -24,6 +21,20 @@ internal class PathRecovery {
       return mapOf("kind" to "prepare-fallback", "maxBitrate" to 20_000_000)
     }
     return null
+  }
+
+  /** Trial rejection requires an already advertised alternative. Real errors can also request preparation. */
+  fun canRejectTrial(plan: PlaybackPlan): Boolean {
+    adopt(plan)
+    return plan.selectedPath?.kind != "transcode" && alternate(plan) != null
+  }
+
+  private fun alternate(plan: PlaybackPlan): PlanPath? {
+    val candidates = plan.paths.filter {
+      it.id != plan.selectedPathId && it.id !in refused && it.id !in requested &&
+        it.readiness in listOf("ready", "on-demand")
+    }
+    return candidates.firstOrNull { it.kind == "transcode" } ?: candidates.firstOrNull()
   }
 
   private fun adopt(plan: PlaybackPlan) {

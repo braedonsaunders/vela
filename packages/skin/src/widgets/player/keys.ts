@@ -62,7 +62,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       const key = event.code || event.key;
-      const action = chromeKeyAction(event);
+      const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
       if (action !== 'wake-and-consume' && !(event.repeat && wakingKeys.has(key))) return;
       wakingKeys.add(key);

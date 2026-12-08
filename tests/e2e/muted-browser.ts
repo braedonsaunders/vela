@@ -154,7 +154,8 @@ export function traceBrowserAttempts(
           if (active && (reason?.name === 'TimeoutError' ||
               (reason instanceof Error && reason.stack?.startsWith('TimeoutError:')))) active.retain = true;
         };
-        signal.addEventListener('abort', onAbort, { once: true });
+        if (signal.aborted) onAbort();
+        else signal.addEventListener('abort', onAbort, { once: true });
         try { return await observe(operation, options); }
         finally { signal.removeEventListener('abort', onAbort); }
       },

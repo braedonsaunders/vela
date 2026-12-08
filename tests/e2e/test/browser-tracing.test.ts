@@ -53,6 +53,13 @@ test('an aborted failure observation retains traces even when the runner skips t
   }
 });
 
+test('a failure observation with an expired budget retains the trace', async () => {
+  const signal = AbortSignal.abort(new DOMException('Evidence budget exhausted', 'TimeoutError'));
+  expect(await attempt(async engine => {
+    void engine.observe!(operation(signal));
+  })).toEqual(['playwright-1.zip']);
+});
+
 test('a passing attempt removes all trace segments despite a reset and a normal screenshot', async () => {
   expect(await attempt(async engine => {
     await engine.session!.reset!(operation());

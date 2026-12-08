@@ -323,7 +323,10 @@ internal class PlayerController(
     report.pathId = path.id
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient, plan.live, tile != null, output,
-      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active, tunneledPlayback = tunneledPlayback)
+      lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
+      tunneledPlayback = tunneledPlayback, canRejectVideoTrial = {
+        !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
+      })
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state

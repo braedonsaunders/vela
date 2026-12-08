@@ -474,36 +474,60 @@ private fun tunneledPlaybackRecovery() {
 }
 
 private fun videoCapabilityRecovery() {
-  check(VideoCapabilityTrial().observe(0, 0, 0, softwareDecoder = true)) {
-    "software fallback on an over-capability track must fail immediately"
-  }
+  val recovery = PathRecovery()
+  check(!recovery.canRejectTrial(plan(alternate = false))) { "a sole path must keep playing" }
+  check(!recovery.canRejectTrial(plan(selected = "converted"))) { "a converted path must keep playing" }
+  check(recovery.canRejectTrial(plan()))
+  check(recovery.canRejectTrial(plan())) { "checking must not spend the alternate" }
+
   val blackScreen = VideoCapabilityTrial()
-  check(!blackScreen.observe(0, 0, 0))
-  check(!blackScreen.observe(4_999, 0, 0))
-  check(blackScreen.observe(5_000, 0, 0)) { "audio can play for five seconds without any video output" }
+  check(!blackScreen.observe(0, 0, 0, 0))
+  check(!blackScreen.observe(5_000, 5_000, 0, 0)) { "allow Media3's joining window" }
+  check(blackScreen.observe(10_000, 10_000, 0, 0)) { "reject playback with an advancing clock and no video" }
+
+  val stalledAudio = VideoCapabilityTrial()
+  check(!stalledAudio.observe(0, 500, 0, 0))
+  check(!stalledAudio.observe(8_000, 500, 0, 0)) { "give BitstreamStall time to recover" }
+  check(!stalledAudio.observe(15_000, 500, 0, 0)) { "a frozen clock is insufficient evidence" }
+  check(!stalledAudio.observe(20_000, 5_500, 0, 0)) { "stalled time does not count as advancing playback" }
+
+  val tunneled = VideoCapabilityTrial()
+  check(!tunneled.observe(0, 0, 0, 0, tunneling = true))
+  check(!tunneled.observe(10_000, 10_000, 0, 0, tunneling = true))
+  check(tunneled.observe(15_000, 15_000, 0, 0, tunneling = true))
 
   val slideshow = VideoCapabilityTrial()
-  check(!slideshow.observe(0, 10, 1))
-  check(!slideshow.observe(5_000, 20, 101)) { "a single bad window should not fail playback" }
-  val recovery = PathRecovery()
-  val command = if (slideshow.observe(10_000, 30, 201)) recovery.next(plan(), 45.0) else null
+  check(!slideshow.observe(0, 0, 10, 1))
+  check(!slideshow.observe(5_000, 5_000, 20, 101)) { "a single bad window should not fail playback" }
+  val command = if (slideshow.observe(10_000, 10_000, 30, 201)) recovery.next(plan(), 45.0) else null
   check(command == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 45.0)) {
     "sustained frame drops should switch to the converted path at the current position"
   }
+  check(!recovery.canRejectTrial(plan())) { "a requested alternate is no longer available" }
+  check(recovery.canRejectTrial(plan(session = "another-session")))
 
   val hardware = VideoCapabilityTrial()
-  check(!hardware.observe(0, 0, 0))
-  check(!hardware.observe(5_000, 119, 1))
-  check(!hardware.observe(10_000, 239, 2))
+  check(!hardware.observe(0, 0, 0, 0))
+  check(!hardware.observe(5_000, 5_000, 119, 1))
+  hardware.pause()
+  check(!hardware.observe(10_000, 10_000, 119, 1))
+  check(!hardware.observe(30_000, 30_000, 119, 1)) { "a gap after rendered video is not a startup failure" }
+  hardware.reset()
+  check(!hardware.observe(40_000, 40_000, 0, 0))
+  check(!hardware.observe(50_000, 50_000, 0, 0, videoEnded = true)) { "video EOS can precede audio EOS" }
 
   val tx1 = VideoCapabilityTrial()
-  check(!tx1.observe(0, 0, 0))
-  check(!tx1.observe(5_000, 109, 148)) { "TX1 startup drops while the hardware decoder still renders video" }
-  check(!tx1.observe(10_000, 229, 148))
+  check(!tx1.observe(0, 0, 0, 0))
+  check(!tx1.observe(5_000, 5_000, 109, 148)) { "TX1 startup drops while the hardware decoder still renders video" }
+  check(!tx1.observe(10_000, 10_000, 229, 148))
 
-  hardware.reset() // A seek or pause discards the old measurement window.
-  check(!hardware.observe(20_000, 239, 2))
-  check(!hardware.observe(24_999, 239, 2))
-  check(!hardware.observe(25_000, 2, 0)) // Media3 replaced its decoder counters.
-  check(!hardware.observe(30_000, 122, 0))
+  val displaySwitch = VideoCapabilityTrial()
+  check(!displaySwitch.observe(0, 0, 0, 0))
+  check(!displaySwitch.observe(9_000, 9_000, 0, 0))
+  displaySwitch.pause()
+  check(!displaySwitch.observe(11_000, 11_000, 0, 0))
+  check(!displaySwitch.observe(19_000, 19_000, 0, 0))
+  displaySwitch.reset()
+  check(!displaySwitch.observe(22_000, 22_000, 0, 0)) { "a new decoder starts a fresh trial" }
+  check(!displaySwitch.observe(27_000, 27_000, 120, 0))
 }
