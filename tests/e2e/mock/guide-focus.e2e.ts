@@ -14,6 +14,21 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       return focused?.getAttribute('data-testid') || focused?.id || '';
     });
     const guideCell = /^guide-(programme|gap|empty)-/;
+    const guideReads: { from: string | null; until: string | null; status?: number; at: number }[] = [];
+    const startedAt = performance.now();
+    if (process.env.VELA_E2E_PLAYWRIGHT_TRACE === '1') {
+      const recordGuideRead = (address: string, status?: number) => {
+        const url = new URL(address);
+        if (url.pathname !== '/vela/v0/live/guide') return;
+        guideReads.push({
+          from: url.searchParams.get('from'), until: url.searchParams.get('until'), status,
+          at: Math.round(performance.now() - startedAt),
+        });
+        if (guideReads.length > 48) guideReads.shift();
+      };
+      page.on('request', request => recordGuideRead(request.url()));
+      page.on('response', response => recordGuideRead(response.url(), response.status()));
+    }
     try {
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
       const details = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
@@ -116,6 +131,11 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
         const focused = await activeCell();
         return guideCell.test(focused) && focused !== afterHold;
       }).toBe(true);
+    } catch (error) {
+      // The action-only trace omits network resources. Keep the listing window
+      // boundaries and response statuses without the query cursor or headers.
+      await page.evaluate(reads => ({ guideReads: reads }), guideReads).catch(() => {});
+      throw error;
     } finally {
       await page.emulateMedia({ reducedMotion: 'reduce' });
     }

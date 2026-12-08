@@ -117,6 +117,9 @@ test('Escape during a card-menu handoff leaves Details open and Back restores th
   const path = () => new URL(page.url()).pathname;
   await expect.poll(path).toBe('/vela/title/title-1-1');
   await expect(screen.getByTestId('card-context-menu')).toBeHidden();
+  // Expo Router can update the URL while the Details route is still loading.
+  // Press Back once the screen that owns it is actually open.
+  await expect(screen.getByRole('dialog', 'The Last Observatory', { exact: true })).toBeVisible();
   await app.screenshot('card-details-after-handoff-escape');
   await page.keyboard.press('Escape');
   await expect.poll(path).toBe('/vela/');

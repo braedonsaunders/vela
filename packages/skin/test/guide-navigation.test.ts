@@ -123,6 +123,18 @@ test('Right advances from a focused programme whose listing was replaced while i
   expect(guideTimeStep(channel, previous, 1470, 1, 2880)).toEqual({ minute: next.at, programme: next });
 });
 
+test('Right requests listings beyond a focused programme omitted from the current window', async () => {
+  const { guideTimeStep } = await import('../src/widgets/guide/focus-selection');
+  const previous = { id: 'previous', at: 30, span: 30 } as import('@vela/core').GuideProgramme;
+  const focused = { id: 'focused', at: 60, span: 90 } as import('@vela/core').GuideProgramme;
+  const channel = { listingsLoaded: true, programmes: [previous] } as import('@vela/core').GuideChannel;
+
+  expect(guideTimeStep(channel, focused, 60, 1, 1440)).toEqual({
+    minute: 150, programme: null, after: focused.id, extend: false,
+  });
+  expect(guideTimeStep(channel, focused, 60, -1, 1440)?.programme).toBe(previous);
+});
+
 test('retained adjacent windows cover a target but a missing interval needs data', () => {
   expect(coversRange([{ from: 180, to: 360 }, { from: 0, to: 180 }], 90, 300)).toBe(true);
   expect(coversRange([{ from: 0, to: 120 }, { from: 180, to: 360 }], 90, 300)).toBe(false);

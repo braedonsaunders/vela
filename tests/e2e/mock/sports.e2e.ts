@@ -2,6 +2,7 @@ import { expect } from 'e2e';
 import type { Locator } from 'playwright-core';
 import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
@@ -48,7 +49,8 @@ describe('Sports deterministic release gate', () => {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     try {
       expect(await setArtwork(true)).toBe(true);
-      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await app.open('/vela/live');
+      await waitForLaunchDismissal(screen);
       const guide = page.getByTestId('section-live:live');
       // The timeline retains near-viewport cells with a zero-width clipped frame.
       const programme = guide.getByTestId(/^guide-programme-channel-1\|/).filter({ visible: true }).first();
