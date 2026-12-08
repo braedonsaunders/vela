@@ -254,8 +254,16 @@ export class Disc {
     const run = this.run;
     if (!run || run.playbackId !== sessionId) return;
     // The server can close the feature while a menu input is still on its way back.
-    void run.writes.then(() => {
+    void run.writes.then(async () => {
       if (this.run !== run || run.playbackId !== sessionId) return;
+      // A VM-driven change can retire the feature before the state poll delivers its reply.
+      const { api, id } = run;
+      if (api && id) {
+        const latest = await timed(signal => api.discSessionState(id, 0, signal), 3000, run.abort.signal).catch(() => undefined);
+        if (this.run !== run) return;
+        if (latest) this.accept(run, latest);
+      }
+      if (this.run !== run || run.playbackId !== sessionId || this.box.get().disc.session?.state.preparing) return;
       void this.close();
       this.box.update('disc', () => ({ status: 'error', featureFailure: true, error: msg('ui.playbackCouldnTBeStarted') }));
     });

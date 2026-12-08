@@ -557,6 +557,20 @@ test('a single-session server can end the outgoing track while its buffered audi
   expect(h.isPlaying()).toBe(true);
   await h.play(14);
   expect(h.loads).toEqual(['/media/s1', 'advanced:/media/s2']);
+  expect(h.runtimes).toEqual([DURATION]);
+  expect(h.reconciled).toEqual(['t1:music']);
+});
+
+test('an unexpectedly stopped audio session recovers the current item', async () => {
+  const h = harness();
+  h.audio.play({ items: tracks('t1'), index: 0 });
+  await settle();
+  await h.play(60);
+  h.end('s1');
+  await h.play(6);
+  expect(h.starts).toEqual(['t1', 't1']);
+  expect(h.loads).toEqual(['/media/s1', '/media/s2']);
+  expect(h.stops).toEqual([]);
 });
 
 test('audio supplies runtime even when the server plan has no duration', async () => {

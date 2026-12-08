@@ -1,27 +1,31 @@
+import { knownPlaybackDuration } from '../discovery/models';
 import { skipMarkers } from '../protocol/markers';
 import type { PlaybackPlan } from '../wire';
 import type { PlaybackTarget } from './playback';
 
-/** Ether uses `stopped` for both ordinary stops and EOF. Its clock or the player's evidence distinguishes them. */
+/** Ether can use `stopped` for EOF as well as interruptions. */
 export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evidence: {
   playerEnded: boolean;
   paused: boolean;
   position: number;
-  duration?: number;
+  engineDuration?: number;
+  audioHandover?: boolean;
   discOwned?: boolean;
+  discTransition?: boolean;
 }): 'finished' | 'stopped' | 'owner' {
-  const { playerEnded, paused, position, duration, discOwned } = evidence;
-  const knownDuration = duration !== undefined && Number.isFinite(duration) && duration > 0;
-  if (playerEnded) return 'finished';
+  const { playerEnded, paused, position, engineDuration, audioHandover, discOwned, discTransition } = evidence;
+  const planned = knownPlaybackDuration(plan.durationSeconds);
+  const decoded = knownPlaybackDuration(engineDuration);
+  // A title's engine can see only one part or a growing transcode. An extra has its own clock.
+  const duration = plan.extraId || target?.kind === 'extra' ? decoded ?? planned : planned ?? decoded;
+  const hasPosition = Number.isFinite(position) && position > 0;
+  const nearEnd = hasPosition && duration !== undefined && position >= duration * 0.97;
+  if (playerEnded && Number.isFinite(position) && position >= 0 && (duration === undefined || nearEnd)) return 'finished';
   if (target?.kind === 'channel' || target?.kind === 'library-live') return 'stopped';
   if (plan.endReason === 'finished' || plan.endReason === 'completed' || plan.endReason === 'eof') return 'finished';
-  // A disc session can end during a VM transition at any point on the title clock.
-  if (discOwned) return 'owner';
-  if (plan.live) return 'stopped';
-  // The audio queue can keep playing buffered media after the server session ends.
-  const incomplete = target?.kind === 'title' && target.audio ? 'owner' : 'stopped';
-  if (!Number.isFinite(position) || position <= 0) return incomplete;
+  if (discOwned) return discTransition ? 'owner' : 'stopped';
+  if (audioHandover) return 'owner';
+  if (playerEnded || paused || plan.live || !hasPosition) return 'stopped';
   const credits = skipMarkers(plan.markers ?? [], duration)?.find(marker => marker.kind === 'credits' && marker.final);
-  if (credits && position >= credits.startSeconds) return 'finished';
-  return !paused && knownDuration && position >= duration * 0.97 ? 'finished' : incomplete;
+  return nearEnd || (credits && position >= credits.startSeconds) ? 'finished' : 'stopped';
 }
