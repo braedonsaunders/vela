@@ -46,3 +46,25 @@ internal fun missingPlayableVideo(hasTracks: Boolean, hasVideo: Boolean, selecte
 /** External sidecars belong to the client even over a server-generated HLS/DASH path. */
 internal fun localSubtitleSelection(original: Boolean, selected: PlanTrack?, clientOnly: Boolean) =
   original || clientOnly || selected?.canRenderExternal == true
+
+/** Give a decoder that exceeds its advertised capabilities time to prove it can keep up. */
+internal class VideoCapabilityTrial {
+  private data class Sample(val timeMs: Long, val rendered: Long, val dropped: Long)
+  private var start: Sample? = null
+
+  fun reset() { start = null }
+
+  fun observe(nowMs: Long, rendered: Long, dropped: Long, softwareDecoder: Boolean = false): Boolean {
+    if (softwareDecoder) return true
+    val previous = start
+    if (previous == null || rendered < previous.rendered || dropped < previous.dropped) {
+      start = Sample(nowMs, rendered, dropped)
+      return false
+    }
+    if (nowMs - previous.timeMs < 5_000) return false
+    val renderedFrames = rendered - previous.rendered
+    val droppedFrames = dropped - previous.dropped
+    start = Sample(nowMs, rendered, dropped)
+    return renderedFrames == 0L || (droppedFrames >= 30 && droppedFrames >= renderedFrames)
+  }
+}

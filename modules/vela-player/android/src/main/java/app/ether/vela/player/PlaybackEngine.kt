@@ -173,6 +173,10 @@ internal class Media3Engine(
   private var timeshiftSeek: Double? = null
   private var reportTimeshiftEviction = false
   private var refused = false
+  private val videoTrial = VideoCapabilityTrial()
+  private var selectedVideoSupport = VideoSupport.NONE
+  private var remoteVideo = false
+  private var videoSurface: Surface? = null
   private var loggedLiveWindow = false
   private val choices = mutableMapOf<Long, Pair<Tracks.Group, Int>>()
   private val liveWindow = Timeline.Window()
@@ -245,6 +249,7 @@ internal class Media3Engine(
       }
       override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, counters: androidx.media3.exoplayer.DecoderCounters) {
         state.format.video = null; state.format.videoDecoder = null
+        videoTrial.reset()
       }
     })
     player.addListener(object : Player.Listener {
@@ -283,7 +288,10 @@ internal class Media3Engine(
         if (windowedTrack == null) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
       }
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
-        if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) windowed.seek()
+        if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
+          windowed.seek()
+          videoTrial.reset()
+        }
       }
       override fun onTracksChanged(tracks: Tracks) {
         if (refused) return
@@ -298,12 +306,11 @@ internal class Media3Engine(
           C.FORMAT_EXCEEDS_CAPABILITIES -> VideoSupport.EXCEEDS_CAPABILITIES
           else -> VideoSupport.NONE
         }
+        if (selectedVideoSupport != support) videoTrial.reset()
+        selectedVideoSupport = support
         if (missingPlayableVideo(tracks.groups.isNotEmpty(), video.isNotEmpty(), support,
             plan?.paths?.any { it.expectsVideo } == true)) {
-          refused = true
-          Log.w("vela-media3", "missing supported video path=${plan?.selectedPathId} tunneling=${player.isTunnelingEnabled}")
-          player.stop()
-          onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
+          refuseVideo("missing supported video")
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
@@ -350,6 +357,9 @@ internal class Media3Engine(
     state.live = null
     state.position = position ?: 0.0
     refused = false
+    selectedVideoSupport = VideoSupport.NONE
+    remoteVideo = url.scheme in listOf("http", "https")
+    videoTrial.reset()
     loggedLiveWindow = false
     val builder = MediaItem.Builder().setUri(url)
     // Disable Media3's automatic live offset correction; explicit seeks still work.
@@ -416,6 +426,7 @@ internal class Media3Engine(
   }
 
   private fun update() {
+    if (refused || released) return
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek
     if (requested != null) {
@@ -452,11 +463,24 @@ internal class Media3Engine(
     state.cacheAhead = (player.bufferedPosition - player.currentPosition).coerceAtLeast(0) / 1000.0
     checkBitstreamStall()
     state.receivedBytes = received.get()
-    player.videoDecoderCounters?.let { counters ->
-      counters.ensureUpdated()
-      state.droppedFrames = counters.droppedBufferCount.toLong()
-      state.totalFrames = counters.renderedOutputBufferCount.toLong() + counters.droppedBufferCount
+    val counters = player.videoDecoderCounters
+    counters?.ensureUpdated()
+    val rendered = counters?.renderedOutputBufferCount?.toLong() ?: 0L
+    val dropped = counters?.droppedBufferCount?.toLong() ?: 0L
+    if (counters != null) {
+      state.droppedFrames = dropped
+      state.totalFrames = rendered + dropped
     }
+    val softwareDecoder = state.format.softwareVideoDecoder
+    if (!preview && remoteVideo && selectedVideoSupport == VideoSupport.EXCEEDS_CAPABILITIES &&
+        (softwareDecoder || (player.isPlaying && videoSurface?.isValid == true))) {
+      if (videoTrial.observe(android.os.SystemClock.elapsedRealtime(), rendered, dropped, softwareDecoder)) {
+        val reason = if (softwareDecoder) "software video fallback ${state.format.videoDecoder}" else
+          "video decoder failed playback trial (rendered=$rendered dropped=$dropped)"
+        refuseVideo(reason)
+        return
+      }
+    } else videoTrial.reset()
     val videoFormat = player.videoFormat
     state.videoBitrate = videoFormat?.bitrate?.takeIf { it > 0 }
     videoFormat?.let { format ->
@@ -495,7 +519,19 @@ internal class Media3Engine(
       segment = segment ?: 2.0, source = if (playlist != null) "playlist" else "seekable")
   }
 
-  override fun attach(surface: Surface?) { player.setVideoSurface(surface) }
+  override fun attach(surface: Surface?) {
+    if (videoSurface !== surface) videoTrial.reset()
+    videoSurface = surface
+    player.setVideoSurface(surface)
+  }
+
+  private fun refuseVideo(reason: String) {
+    refused = true
+    Log.w("vela-media3", "$reason path=${plan?.selectedPathId} tunneling=${player.isTunnelingEnabled}")
+    player.stop()
+    onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
+  }
+
   /** A passthrough track that never starts holds the picture still: decode instead, from where it stands. */
   private fun checkBitstreamStall() {
     if (preview || shared) return

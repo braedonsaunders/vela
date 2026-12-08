@@ -28,6 +28,7 @@ fun main(args: Array<String>) {
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
   check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
 
+  videoCapabilityRecovery()
   audioSinkRecovery()
   tunneledPlaybackRecovery()
 
@@ -470,4 +471,33 @@ private fun tunneledPlaybackRecovery() {
   // The same session stays untunneled when a seek or a source change creates a new engine.
   check(!recovery.enabled(eligible = true, speed = 1f))
   check(TunneledPlaybackRecovery().enabled(eligible = true, speed = 1f))
+}
+
+private fun videoCapabilityRecovery() {
+  check(VideoCapabilityTrial().observe(0, 0, 0, softwareDecoder = true)) {
+    "software fallback on an over-capability track must fail immediately"
+  }
+  val blackScreen = VideoCapabilityTrial()
+  check(!blackScreen.observe(0, 0, 0))
+  check(!blackScreen.observe(4_999, 0, 0))
+  check(blackScreen.observe(5_000, 0, 0)) { "audio can play for five seconds without any video output" }
+
+  val slideshow = VideoCapabilityTrial()
+  check(!slideshow.observe(0, 10, 1))
+  val recovery = PathRecovery()
+  val command = if (slideshow.observe(5_000, 20, 101)) recovery.next(plan(), 45.0) else null
+  check(command == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 45.0)) {
+    "sustained frame drops should switch to the converted path at the current position"
+  }
+
+  val hardware = VideoCapabilityTrial()
+  check(!hardware.observe(0, 0, 0))
+  check(!hardware.observe(5_000, 119, 1))
+  check(!hardware.observe(10_000, 239, 2))
+
+  hardware.reset() // A seek or pause discards the old measurement window.
+  check(!hardware.observe(20_000, 239, 2))
+  check(!hardware.observe(24_999, 239, 2))
+  check(!hardware.observe(25_000, 2, 0)) // Media3 replaced its decoder counters.
+  check(!hardware.observe(30_000, 122, 0))
 }
