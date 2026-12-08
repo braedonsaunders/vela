@@ -11,6 +11,7 @@ type AudioHandoff = {
 
 const firstTrack = 'track-gapless-sweep-aac-1-01';
 const secondTrack = 'track-gapless-sweep-aac-1-02';
+const thirdTrack = 'track-gapless-sweep-aac-1-03';
 
 const scenes = [
   'Synthwire Valley', 'Basalt Ridge', 'Mercury Tide', 'Basalt Organ',
@@ -46,7 +47,7 @@ async function openVisualizer(browser: Browser, screen: Screen) {
 }
 
 describe('Music deterministic release gate', () => {
-  test('503 preparation retry, gapless change, scenes, Off, and retired-scene fallback', async ({ app, browser, screen }) => {
+  test('503 preparation retry, gapless change, paused seek, queue, and visualizer scenes', async ({ app, browser, screen }) => {
     // Keep the real WebGL render targets small on the runner's software adapter.
     // Each repeat needs a valid grant for the current mock-server process.
     await signInMockViewer(app, screen);
@@ -54,7 +55,7 @@ describe('Music deterministic release gate', () => {
     await openGaplessAlbum(app, screen);
 
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const trackPaths = [firstTrack, secondTrack, 'track-gapless-sweep-aac-1-03', 'track-gapless-sweep-aac-1-04']
+    const trackPaths = [firstTrack, secondTrack, thirdTrack, 'track-gapless-sweep-aac-1-04']
       .map(id => new URL('/__admin/download-watch/' + id, page.url()).href);
     const watchBefore = await Promise.all(trackPaths.map(async path => {
       const response = await page.request.get(path);
@@ -96,10 +97,23 @@ describe('Music deterministic release gate', () => {
         await expect(screen.getByTestId('bar-title')).toHaveText('Sweep, part 2');
         await screen.getByTestId('bar-toggle').tap();
         await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Play');
+        await screen.getByTestId('bar-expand').tap();
+        await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 2');
+        const scrubber = page.getByTestId('now-playing-scrubber');
+        const clock = (time: string) => screen.getByTestId('now-playing').getByText(time, { exact: true });
+        await scrubber.press('ArrowLeft');
+        await expect(clock('0:00')).toBeVisible();
+        await scrubber.press('ArrowRight');
+        await expect(clock('0:06')).toBeVisible();
+        // Stay paused beyond the initial stall budget and check the server's start log.
+        await new Promise(resolve => setTimeout(resolve, 11_000));
+        expect((await handoff()).starts.filter(start => start.titleId === secondTrack && !start.prepared)).toEqual([]);
+        await expect(clock('0:06')).toBeVisible();
+        await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Play');
+        await app.screenshot('music-paused-seek');
       } finally {
         expect(await arm('DELETE')).toBe(200);
       }
-      await screen.getByTestId('bar-expand').tap();
       await expect(screen.getByTestId('now-playing')).toBeVisible({ timeout: 30_000 });
       await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 2');
       await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Play');
@@ -148,6 +162,13 @@ describe('Music deterministic release gate', () => {
       await openVisualizer(browser, screen);
       await expect(screen.getByTestId('visualizer-caption')).toHaveText('Synthwire Valley');
       await screen.getByTestId('visualizer-close').tap();
+      await screen.getByTestId('now-playing-queue-tab').tap();
+      await screen.getByTestId(`now-playing-next-${thirdTrack}`).tap();
+      await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 3');
+      await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Pause');
+      await page.getByTestId('now-playing-toggle').and(page.getByRole('button', { name: 'Pause', exact: true })).click();
+      await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Play');
+      await app.screenshot('music-queue-jump');
       await screen.getByTestId('now-playing-close').tap();
     } finally {
       try {

@@ -32,6 +32,8 @@ export { personSectionLabels, libraryKey, type CollectionPage, type LibraryQuery
 export type { LiveChannelResult, LiveProgrammeResult, SearchLane, SearchState } from './store/search';
 export { currentSearchTrace, markSearchInput, markSearchTiming, searchProfileEnabled, searchTimingEnabled } from './store/search-timing';
 export { namesTitle, normalizeQuery, readsAsDescription, searchList, wantsDescription, type SearchList } from './store/search-list';
+export { hasResumePosition } from './store/playback';
+export { audioClockProgress, type AudioClock } from './store/stall';
 export type { MediaAccessGrant, PlaybackPhase, PlaybackState, PlaybackTarget } from './store/playback';
 export { sendKeepalive, stopSessionsOnPageHide } from './store/unload';
 export { hasUnloadStop, type UnloadRequest, type UnloadStop } from './adapter/capabilities';

@@ -3,7 +3,7 @@
 // order, keeps that channel selected if it cannot play, and
 // owns the current session. Full watch shares that session without a server retune.
 import type { Command, Snapshot } from '@vela/player-api';
-import { startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
+import { audioClockProgress, type AudioClock, startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
 import type { LivePreviewMode, PlaybackPlan } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { previewFailure } from './diagnostics';
@@ -75,6 +75,7 @@ export class Tile {
   private held: PlaybackPlan | null = null;
   private playing = false;
   private presentedSession: string | null = null;
+  private audioClock?: AudioClock;
   private muted = true;
   private commandId = 0;
   private command: Command | null = null;
@@ -231,9 +232,13 @@ export class Tile {
       this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
       return false;
     }
-    const presented = snapshot.videoPresented === true && snapshot.sessionId !== this.presentedSession;
+    const audio = this.held?.media === 'audio' || snapshot.audioOnlyOutput;
+    const running = snapshot.state === 'playing' && !snapshot.waiting;
+    const { clock, advanced } = audioClockProgress(this.audioClock, audio && running ? snapshot : {});
+    this.audioClock = clock;
+    const presented = (snapshot.videoPresented === true || advanced) && snapshot.sessionId !== this.presentedSession;
     if (presented) this.presentedSession = snapshot.sessionId;
-    const playing = snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0;
+    const playing = running && (audio ? this.presentedSession === snapshot.sessionId : snapshot.totalFrames !== 0);
     if (playing === this.playing) {
       if (presented) this.changed();
       return false;
@@ -291,7 +296,10 @@ export class Tile {
   }
 
   enterWatch(channelId: string): void {
-    if (!this.fullscreen) this.playing = false;
+    if (!this.fullscreen) {
+      this.playing = false;
+      this.audioClock = undefined;
+    }
     this.fullscreen = true;
     this.inputs = { ...this.inputs, open: true };
     this.retune(channelId);
@@ -300,13 +308,20 @@ export class Tile {
   }
 
   leaveWatch(): void {
-    if (this.fullscreen) this.playing = false;
+    if (this.fullscreen) {
+      this.playing = false;
+      this.audioClock = undefined;
+    }
     this.fullscreen = false;
     this.changed();
   }
 
   updatePlan(plan: PlaybackPlan): void {
     if (this.held?.sessionId === plan.sessionId || (this.fullscreen && plan.channelId === this.target)) {
+      if (this.held?.sessionId !== plan.sessionId) {
+        this.audioClock = undefined;
+        this.playing = false;
+      }
       this.held = plan;
       this.givenUp = false;
       this.failure = null;
@@ -348,6 +363,8 @@ export class Tile {
   private drop(): void {
     if (this.held) this.stop(this.held);
     this.held = null;
+    this.audioClock = undefined;
+    this.presentedSession = null;
     this.playing = false;
     this.generation += 1;
     clearTimeout(this.retryTimer);

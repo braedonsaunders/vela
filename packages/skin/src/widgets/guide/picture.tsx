@@ -42,8 +42,7 @@ function PreviewPictures() {
           <Player plan={active ? tile.plan! : picture.plan} command={active ? command : freeze} ambient
             onSnapshot={active ? snapshot => {
               if (snapshot.sessionId !== picture.plan.sessionId) return;
-              if (snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0) setReadyKey(picture.key);
-              live.controller.tileSnapshot(snapshot, 'preview');
+              if (live.controller.tileSnapshot(snapshot, 'preview')) setReadyKey(picture.key);
             } : undefined}
             onSessionRefresh={active ? event => live.controller.tileFailed(event.sessionId, event.refusedRevision) : undefined}
             onError={active ? () => live.controller.tileFailed(picture.plan.sessionId) : undefined}

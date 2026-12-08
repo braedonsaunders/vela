@@ -67,8 +67,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let videoPresented = false;
     const decodedFrame = decodedVideoFrame();
     function noteFrame(event: Parameters<typeof decodedFrame>[0]) {
-      if (!hls && (!ready || (seekTarget !== null && Math.abs(video.currentTime - seekTarget) > 1))) return;
-      if (!disposed && !videoPresented && decodedFrame(event, video)) {
+      if (!hls && !ready) return;
+      if (!disposed && !videoPresented && decodedFrame(event, video, hls ? null : seekTarget)) {
         videoPresented = true;
         emit();
       }
@@ -217,7 +217,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       // Vega can report seeked on the pre-seek frame in URL mode. Hold the
       // resume point until the native clock reaches the requested position.
       if (selectedPath.transport === 'file' && seekTarget !== null &&
-          Math.abs(video.currentTime - seekTarget) > 1) return;
+          (video.seeking || Math.abs(video.currentTime - seekTarget) > 1)) return;
       seekTarget = null;
       emit(pause.paused ? 'paused' : video.paused || video.seeking ? 'buffering' : 'playing');
     }

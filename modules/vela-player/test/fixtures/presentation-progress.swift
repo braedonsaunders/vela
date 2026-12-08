@@ -8,6 +8,12 @@ func reading(_ clock: Double, at now: Double, frame: Double? = nil, playing: Boo
 
 @main struct Probe {
     static func main() {
+        precondition(PresentationOutput.audioOnly(audioRoute: false, background: false, engineAudio: false, remoteAudio: true, remoteVideo: false))
+        precondition(!PresentationOutput.audioOnly(audioRoute: false, background: false, engineAudio: false, remoteAudio: true, remoteVideo: true))
+        precondition(PresentationOutput.audioOnly(audioRoute: false, background: true, engineAudio: false, remoteAudio: true, remoteVideo: true))
+        precondition(!PresentationOutput.audioOnly(audioRoute: false, background: true, engineAudio: false, remoteAudio: false, remoteVideo: true))
+        precondition(PresentationOutput.audioOnly(audioRoute: true, background: false, engineAudio: false, remoteAudio: false, remoteVideo: false))
+
         let audioReload = AudioReloadCursor(position: 719)
         precondition(!audioReload.landed(clock: 0, picture: 719, seeking: false))
         precondition(!audioReload.landed(clock: 719, picture: 0, seeking: false))

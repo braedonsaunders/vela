@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
 import { Audio, initialAudio, MAX_SKIPPED, type AudioEngine, type AudioEngineEvent } from '../src/store/audio';
 import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
@@ -92,8 +92,9 @@ function harness({ eagerPause = false, answer, resumeAt = 0 }: { eagerPause?: bo
       await advance(250);
     }
   };
+  const waiting = () => { for (const l of listeners) l('waiting'); };
   const end = () => { playing = false; for (const l of listeners) l('ended'); };
-  return { audio, box, playback, starts, stops, loads, lost, stoppedByServer, play, end, isPlaying: () => playing, position: () => position };
+  return { audio, box, playback, starts, stops, loads, lost, stoppedByServer, play, waiting, end, isPlaying: () => playing, position: () => position };
 }
 
 const track = (id: string) => ({ id, kind: 'episode', name: id, durationSeconds: 200 } as unknown as Card);
@@ -114,6 +115,22 @@ test('a paused track keeps its session and its place', async () => {
   expect(h.isPlaying()).toBe(true);
   await h.play(2);
   expect(h.starts).toEqual(['t1']);
+});
+
+test('a paused seek keeps its session when the engine emits no time event', async () => {
+  const h = harness();
+  h.audio.play({ items: [track('t1')], index: 0 });
+  await settle();
+  await h.play(4);
+  h.audio.pause();
+  h.audio.seek(40);
+  await advance(60_000);
+  expect(h.starts).toEqual(['t1']);
+  expect(h.stops).toEqual([]);
+  expect(h.box.get().audio).toMatchObject({ phase: 'paused', positionSeconds: 40 });
+  h.audio.resume();
+  await h.play(1);
+  expect(h.position()).toBe(41);
 });
 
 test('stop and clear releases the session and nothing restarts it', async () => {
@@ -177,6 +194,30 @@ test('a paused item whose session is recovered stays paused at its place on the 
   expect(h.isPlaying()).toBe(true);
   await h.play(2);
   expect(h.starts).toEqual(['t1', 't1']);
+});
+
+test('a replacement session receives clock samples only after its engine load', async () => {
+  const h = harness();
+  const snapshot = spyOn(h.playback, 'snapshot');
+  h.audio.play({ items: [track('t1')], index: 0 });
+  await settle();
+  await h.play(2);
+  // Keep the outgoing engine playing while recovery waits for the replacement's media grant.
+  const grant = Promise.withResolvers<null>();
+  spyOn(h.playback, 'mediaAccess').mockReturnValue(grant.promise);
+  h.lost.add('s1');
+  await h.play(7);
+  expect(h.box.get().playback.sessionId).toBe('s2');
+  expect(h.loads).toEqual(['/media/s1']);
+  const replacementTicks = () => snapshot.mock.calls.filter(([sample]) => sample.sessionId === 's2' && sample.state === 'playing');
+  expect(replacementTicks()).toEqual([]);
+
+  grant.resolve(null);
+  await settle();
+  expect(h.loads).toEqual(['/media/s1', '/media/s2']);
+  await h.play(1);
+  expect(replacementTicks()).toHaveLength(4);
+  expect(h.box.get().audio.phase).toBe('playing');
 });
 
 test('a film starting over paused music leaves the music paused, with an engine that reports its pause at once', async () => {
@@ -424,4 +465,21 @@ test.each([false, true])('a resumed audiobook moved backwards before its first t
   } else {
     expect(h.box.get().playback.errorCode).toBe('session_ended');
   }
+});
+
+test('a running audio clock clears buffering without a second playing event', async () => {
+  const h = harness();
+  h.audio.play({ items: [track('t1')], index: 0 });
+  await settle();
+  h.waiting();
+  expect(h.box.get().audio.phase).toBe('buffering');
+  await h.play(1);
+  expect(h.box.get().audio.phase).toBe('playing');
+  h.stoppedByServer.add('s1');
+  await h.playback.refresh('s1');
+  expect(h.box.get().playback.target).toMatchObject({ positionSeconds: 1 });
+  h.audio.pause();
+  h.audio.seek(40);
+  h.waiting();
+  expect(h.box.get().audio.phase).toBe('paused');
 });

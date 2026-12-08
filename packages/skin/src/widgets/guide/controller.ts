@@ -348,8 +348,10 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
-  tileSnapshot(snapshot: Snapshot, surface: TileSurface): void {
-    if (this.tile.snapshot(snapshot, surface)) this.remember(this.tile.target);
+  tileSnapshot(snapshot: Snapshot, surface: TileSurface): boolean {
+    const playing = this.tile.snapshot(snapshot, surface);
+    if (playing) this.remember(this.tile.target);
+    return playing;
   }
 
   /** Live watch's Try again: the channel is asked for afresh, whether the server refused it or the engine failed. */

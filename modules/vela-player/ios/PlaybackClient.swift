@@ -837,7 +837,15 @@ final class PlaybackClient {
             #else
             let backgroundAudio = false
             #endif
-            let audioOnlyOutput = !engine.audioTracks.isEmpty && (engine.videoRoute == .audio || backgroundAudio)
+            // The remote player owns its tracks, including muxed audio with no alternate rendition.
+            let item = engine.videoRoute == .remoteBypass ? engine.currentAVPlayer?.currentItem : nil
+            let remoteTracks = item?.status == .readyToPlay
+                ? item?.tracks.filter { $0.isEnabled }.compactMap { $0.assetTrack?.mediaType } ?? [] : []
+            let size = item?.presentationSize ?? .zero
+            let audioOnlyOutput = PresentationOutput.audioOnly(
+                audioRoute: engine.videoRoute == .audio, background: backgroundAudio, engineAudio: !engine.audioTracks.isEmpty,
+                remoteAudio: remoteTracks.contains(.audio),
+                remoteVideo: remoteTracks.contains(.video) || (size.width > 0 && size.height > 0))
             if properties["audio-only-output"] as? Bool != audioOnlyOutput { emit("audio-only-output", audioOnlyOutput) }
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,
