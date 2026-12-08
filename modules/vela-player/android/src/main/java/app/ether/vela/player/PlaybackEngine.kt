@@ -310,6 +310,7 @@ internal class Media3Engine(
         updateTracks(tracks)
         // ExoPlayer can otherwise play supported audio while silently omitting unsupported video.
         val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        state.hasVideoTrack = video.isNotEmpty()
         val selectedSupport = video.maxOfOrNull { group ->
           (0 until group.length).filter(group::isTrackSelected).maxOfOrNull(group::getTrackSupport) ?: C.FORMAT_UNSUPPORTED_TYPE
         }
@@ -321,7 +322,7 @@ internal class Media3Engine(
         if (selectedVideoSupport != support) videoTrial.reset()
         selectedVideoSupport = support
         if (missingPlayableVideo(tracks.groups.isNotEmpty(), video.isNotEmpty(), support,
-            plan?.paths?.any { it.expectsVideo } == true)) {
+            plan?.audioOnly != true && plan?.paths?.any { it.expectsVideo } == true)) {
           refuseVideo("missing supported video")
         } else update()
       }
@@ -459,6 +460,7 @@ internal class Media3Engine(
         TimeshiftPlacement.Live -> player.seekToDefaultPosition()
       }
     }
+    state.audioWithoutSurface = player.isPlaying && state.audioId != null && videoSurface?.isValid != true
     state.loaded = player.playbackState in listOf(Player.STATE_READY, Player.STATE_ENDED) || state.loaded
     state.paused = !player.playWhenReady && !audioRecovery.resumeAfterNoisy
     state.pausedForCache = player.playbackState == Player.STATE_BUFFERING

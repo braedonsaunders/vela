@@ -32,6 +32,7 @@ export interface PlaybackSession {
 export interface LiveSessionOwner {
   kind?: 'disc';
   plan: PlaybackPlan | null;
+  presented?: boolean;
   /** Sound of the guide preview when it passes its session to the fullscreen view. */
   initialSound?: PlaybackSound;
   /** Why the owner could not start the channel, once it gave up. */
@@ -135,7 +136,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useEffect(() => {
     if (!external || !ownedPlan) return;
-    void vela.playback.attach(target, ownedPlan, owner?.kind).catch(error => console.warn('Playback attach failed', error));
+    void vela.playback.attach(target, ownedPlan, owner?.kind, ownerRef.current?.presented).catch(error => console.warn('Playback attach failed', error));
     return () => vela.playback.detach(ownedPlan.sessionId);
   }, [vela, external, ownedId, kind, id, owner?.kind]);
 

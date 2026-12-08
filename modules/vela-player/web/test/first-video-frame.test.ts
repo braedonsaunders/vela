@@ -17,7 +17,13 @@ test('video time must advance with a decoded picture and outside a seek', () => 
   expect(decoded('timeupdate', { ...video, currentTime: 0.25 })).toBe(true);
   expect(decoded('seeking', { ...video, seeking: true, currentTime: 45 })).toBe(false);
   expect(decoded('timeupdate', { ...video, currentTime: 45, seeking: true })).toBe(false);
-  expect(decoded('seeked', { ...video, currentTime: 45 })).toBe(false);
+  expect(decoded('seeked', { ...video, currentTime: 45, readyState: 1 })).toBe(false);
   expect(decoded('timeupdate', { ...video, currentTime: 45 })).toBe(false);
   expect(decoded('timeupdate', { ...video, currentTime: 45.25 })).toBe(true);
+});
+
+test('a paused resume presents its decoded frame when the seek lands', () => {
+  const decoded = decodedVideoFrame();
+  expect(decoded('loadeddata', { ...video, seeking: true, currentTime: 45 })).toBe(false);
+  expect(decoded('seeked', { ...video, currentTime: 45 })).toBe(true);
 });

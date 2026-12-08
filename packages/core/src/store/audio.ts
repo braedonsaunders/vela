@@ -303,6 +303,7 @@ export class Audio {
   seek(seconds: number): void {
     const duration = this.state.durationSeconds;
     const to = Math.max(0, duration > 0 ? Math.min(duration - 0.25, seconds) : seconds);
+    if (this.ours()) this.playback.snapshot({ sessionId: this.sessionId, live: null, state: 'buffering', seekTarget: to });
     this.engine?.seek(to);
     this.patch({ positionSeconds: to });
     this.observe(this.state.phase === 'paused' ? 'paused' : 'playing');
@@ -759,8 +760,7 @@ export class Audio {
     if (plan?.sessionId === this.sessionId) {
       this.playback.snapshot({ sessionId: this.sessionId, live: null, position, duration: this.engine?.duration(),
         sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-        audioPresented: this.state.phase === 'playing' && position > plan.positionSeconds,
-        state: this.state.phase === 'paused' ? 'paused' : 'playing' });
+        state: this.state.phase });
     }
     if (now - this.lastPatch >= 250) { this.lastPatch = now; this.patch({ positionSeconds: position }); }
     if (now - this.lastObservation >= OBSERVE_EVERY_MS) this.observe('playing');

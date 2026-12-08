@@ -106,6 +106,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const tile = liveView.tile.channelId === id ? liveView.tile : null;
   const owned = target.kind === 'channel' && live ? {
     plan: tile?.plan ?? null,
+    presented: tile?.presented,
     initialSound: { muted: initialWatchMute(tile) },
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,

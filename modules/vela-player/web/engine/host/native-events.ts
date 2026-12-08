@@ -35,8 +35,7 @@ export function bindMedia(context: HostContext, token: Generation) {
   for (const name of ['loadeddata', 'timeupdate', 'seeking', 'seeked'] as const) {
     const listener = () => {
       if (!sameMedia() || context.watchdog.frameSeen) return;
-      const decoded = fallback(name, video);
-      if (decoded && (name !== 'loadeddata' || !video.requestVideoFrameCallback)) firstFrame();
+      if (fallback(name, video)) firstFrame();
     };
     video.addEventListener(name, listener);
     context.lifecycle.listeners.push(() => video.removeEventListener(name, listener));

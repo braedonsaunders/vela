@@ -15,12 +15,13 @@ test('preview, fullscreen and back retain exactly one live session', async () =>
   tile.update(inputs);
   await Promise.resolve();
   expect(tile.view().plan).toBe(plan);
-  const frame = { sessionId: plan.sessionId, state: 'playing', waiting: false, totalFrames: 1 } as import('@vela/player-api').Snapshot;
+  const frame = { sessionId: plan.sessionId, state: 'playing', waiting: false, videoPresented: true, totalFrames: 1 } as import('@vela/player-api').Snapshot;
   tile.snapshot(frame, 'preview');
   expect(tile.view().state).toBe('playing');
   tile.watch('a');
   tile.update({ ...inputs, open: false });
   expect(opened).toBe('a');
+  expect(tile.view().presented).toBe(true);
   expect(tile.view().plan).toBe(plan);
   tile.snapshot({ ...frame, state: 'failed' }, 'preview');
   expect(tile.view().state).toBe('connecting');

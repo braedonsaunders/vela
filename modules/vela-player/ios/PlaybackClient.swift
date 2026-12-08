@@ -6,6 +6,9 @@ import AVKit
 import Combine
 import CoreImage
 import Foundation
+#if os(iOS) || os(tvOS)
+import UIKit
+#endif
 
 @MainActor
 final class PlaybackClient {
@@ -35,6 +38,7 @@ final class PlaybackClient {
     private var frameOutput: AVPlayerItemVideoOutput?
     private weak var outputItem: AVPlayerItem?
     private var reportedFirstFrame = false
+    private var frameReadyForCurrentLoad = false
     private static let frameContext = CIContext()
     private var failed = false
     private var reconnecting = false
@@ -280,6 +284,8 @@ final class PlaybackClient {
             self.presentation.reset(keepingPosition: self.reloading)
             self.engineLoaded = false
             self.reportedFirstFrame = false
+            self.frameReadyForCurrentLoad = false
+            self.emit("audio-only-output", false)
             self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
@@ -342,9 +348,10 @@ final class PlaybackClient {
                     }
                 }.store(in: &self.subscriptions)
                 // The replayed value is from the previous item on a reused engine.
-                engine.$hasFirstFrameReadyForDisplay.dropFirst().filter { $0 }.sink { [weak self] _ in
+                engine.$hasFirstFrameReadyForDisplay.dropFirst().sink { [weak self] ready in
                     guard let self, let time = self.engine?.clock.currentTime else { return }
-                    self.reportVideoFrame(at: time, frameReady: true)
+                    self.frameReadyForCurrentLoad = ready
+                    self.reportVideoFrame(at: time)
                 }.store(in: &self.subscriptions)
                 engine.clock.$currentTime.sink { [weak self] time in
                     if let self, self.remoteHLSRetryPosition == nil, self.readRetryStarted != nil, time > self.start + 10 {
@@ -824,6 +831,14 @@ final class PlaybackClient {
             starved = true
             position = audioReload?.position ?? presentation.position ?? start
         } else if let engine {
+            #if os(iOS) || os(tvOS)
+            let backgroundAudio = fullScreen && UIApplication.shared.applicationState == .background
+                && engine.nativePlayerLayer?.isReadyForDisplay != true
+            #else
+            let backgroundAudio = false
+            #endif
+            let audioOnlyOutput = !engine.audioTracks.isEmpty && (engine.videoRoute == .audio || backgroundAudio)
+            if properties["audio-only-output"] as? Bool != audioOnlyOutput { emit("audio-only-output", audioOnlyOutput) }
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,
                 sourceClock: engine.clock.sourceTimeFollowsPicture ? engine.clock.sourceTime : engine.clock.currentTime,
@@ -832,7 +847,7 @@ final class PlaybackClient {
                 seeking: engine.isSeeking,
                 // Aether's reader reconnecting is not a stall while frames it buffered still play.
                 waiting: engineBuffering,
-                framesExpected: engine.clock.sourceTimeFollowsPicture && engine.sourceVideoWidth > 0
+                framesExpected: !audioOnlyOutput && engine.clock.sourceTimeFollowsPicture && engine.sourceVideoWidth > 0
                     && (engine.videoRoute == .software || engine.videoRoute == .loopback),
                 newestFrame: frames.newest)
             (starved, position) = presentation.observe(reading)
@@ -884,8 +899,8 @@ final class PlaybackClient {
         }
     }
 
-    private func reportVideoFrame(at time: Double, frameReady: Bool = false) {
-        guard !dead, !failed, let engine, frameReady || (engineLoaded && engine.hasFirstFrameReadyForDisplay),
+    private func reportVideoFrame(at time: Double) {
+        guard !dead, !failed, let engine, frameReadyForCurrentLoad,
               engine.nativePlayerLayer?.isReadyForDisplay ?? true else { return }
         guard !reportedFirstFrame || preview else { return }
         if !reportedFirstFrame {

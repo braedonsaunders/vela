@@ -240,6 +240,15 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
     plan.audioTracks = videoOnlyLive ? [] : [tracks[0]];
     plan.selectedAudioTrackId = videoOnlyLive ? undefined : tracks[0].id;
     plan.subtitleTracks = []; plan.selectedSubtitleTrackId = null; plan.chapters = [];
+    if (faults.audioOnlyChannel && request.channelId === 'channel-1') {
+      plan.media = 'audio';
+      plan.paths = [{ id: 'radio', kind: 'direct', transport: 'file', url: `${base}/radio.m4a`,
+        mimeType: 'audio/mp4', sourceId: 'synthetic-radio', timelineId: 'synthetic-radio',
+        readiness: 'ready', qualities: [], boundaries: [] }];
+      plan.selectedPathId = 'radio';
+      plan.audioTracks = [tracks[0]!];
+      plan.selectedAudioTrackId = tracks[0]!.id;
+    }
   }
   if (faults.audioLanguageVersions && request.titleId === 'episode-1-3' && !request.extraId) {
     const remux = plan.paths.find(path => path.id === 'remux');
