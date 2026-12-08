@@ -1020,8 +1020,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     await this.http.request<unknown>('PUT', `/surfaces/${segment(id)}/setting`, { enabled, idempotencyKey: mutation.idempotencyKey }, { headers: { ...this.screenHeaders, 'Idempotency-Key': mutation.idempotencyKey } });
   }
 
-  streamScreens(live: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal): Promise<void> {
-    return this.http.stream(`/live/stream${streamSearch(live)}`, this.screenHeaders, onEvent, signal);
+  streamScreens(live: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void> {
+    return this.http.stream(`/live/stream${streamSearch(live)}`, this.screenHeaders, onEvent, signal, onActivity);
   }
 
 

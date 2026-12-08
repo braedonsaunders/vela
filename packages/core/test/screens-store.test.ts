@@ -35,7 +35,7 @@ interface Call { target: ScreenTarget; read: ScreenDataRead; resolve(data: Parti
 class FakeApi implements PluginScreens {
   calls: Call[] = [];
   actions: { action: string; request: V.ScreenActionRequest; key: string; resolve(answer: V.ScreenActionAnswer): void; reject(error: unknown): void }[] = [];
-  streams: { query: ScreenStreamQuery; onEvent: EventHandler; close(): void }[] = [];
+  streams: { query: ScreenStreamQuery; onEvent: EventHandler; signal?: AbortSignal; ready?: () => void; close(): void }[] = [];
   /** Refuse every stream with this status and problem code. */
   refuseStreams = 0;
   refuseCode = 'invalid_topic';
@@ -62,13 +62,13 @@ class FakeApi implements PluginScreens {
   settings: { id: string; enabled: boolean }[] = [];
   failSetting = false;
   async setSurfaceSetting(id: string, enabled: boolean) { if (this.failSetting) throw new Error('nope'); this.settings.push({ id, enabled }); }
-  streamScreens(query: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal): Promise<void> {
+  streamScreens(query: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal, ready?: () => void): Promise<void> {
     if (this.refuseStreams) {
       this.streams.push({ query, onEvent, close: () => {} });
       return Promise.reject(Object.assign(new Error('refused'), { status: this.refuseStreams, detail: { code: this.refuseCode } }));
     }
     return new Promise(resolve => {
-      const stream = { query, onEvent, close: () => resolve() };
+      const stream = { query, onEvent, signal, ready, close: () => resolve() };
       this.streams.push(stream);
       signal?.addEventListener('abort', () => resolve(), { once: true });
     });
@@ -299,6 +299,39 @@ test('the stream follows the open pages\' topics since their lowest rev, and sto
   opened = [];
   await settle();
   expect(h.box.get().screens.stream).toBe('idle');
+});
+
+test('alerts continue on the retiring stream until the replacement answers', async () => {
+  const h = harness();
+  const stopAlerts = h.screens.followAlerts();
+  opened.push({ release: stopAlerts });
+  await settle();
+  const first = h.api.streams.at(-1)!;
+  first.ready?.();
+  h.api.auto = () => ({ rev: 10, sources: {}, live: { topic: 'new-topic' } });
+  const page = open(h);
+  await settle();
+  const next = h.api.streams.at(-1)!;
+  expect(next.query.topics).toEqual(['new-topic']);
+  expect(first.signal?.aborted).toBe(false);
+  await first.onEvent({ id: '', event: 'source', data: JSON.stringify({
+    screen: 'sports', page: 'index', source: 'ghost', rev: 11, value: true,
+  }) });
+  expect(h.page(page.key).sources.ghost).toBeUndefined();
+  const alert = (id: string) => ({ id, event: 'alert', data: JSON.stringify({
+    id, kind: 'close', title: id, body: '', at: '2026-11-25T00:00:00Z', plugin: 'sports',
+  }) });
+  await first.onEvent(alert('in-flight'));
+  expect(h.box.get().screens.alerts.map(value => value.id)).toEqual(['in-flight']);
+  next.ready?.();
+  expect(first.signal?.aborted).toBe(true);
+  await first.onEvent(alert('retired'));
+  await next.onEvent(alert('in-flight'));
+  await next.onEvent(alert('replacement'));
+  expect(h.box.get().screens.alerts.map(value => value.id)).toEqual(['in-flight', 'replacement']);
+  stopAlerts();
+  await settle();
+  expect(next.signal?.aborted).toBe(true);
 });
 
 test('frames: records move the pages reading them, a source replaces its page\'s (newer only), alerts stack', async () => {

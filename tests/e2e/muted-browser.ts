@@ -1,5 +1,6 @@
 import { RENDERER_VERSION } from '../../packages/skin/src/resolve/version';
 import { surfaceOf, web, type WebOptions } from '@e2e-dev/web';
+import { join } from 'node:path';
 
 const surfaces = new Set<NonNullable<ReturnType<typeof surfaceOf>>>();
 
@@ -77,5 +78,62 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
   });
   const surface = surfaceOf(engine);
   if (surface) surfaces.add(surface);
-  return engine;
+  if (!surface || process.env.VELA_E2E_PLAYWRIGHT_TRACE !== '1') return engine;
+
+  let trace: ReturnType<typeof surface.context>['tracing'] | undefined;
+  let directory = '';
+  let segment = 0;
+  let retainTrace = false;
+  const startTrace = async () => {
+    try {
+      const tracing = surface.context().tracing;
+      // Record the Playwright action timeline. The runner captures the screen
+      // separately on failure, so passing actions need no DOM or image capture.
+      await tracing.start({ screenshots: false, snapshots: false, sources: false });
+      trace = tracing;
+    } catch {
+      // Diagnostics must not change the attempt result.
+    }
+  };
+  const stopTrace = async () => {
+    const tracing = trace;
+    trace = undefined;
+    const path = retainTrace ? join(directory, `playwright-${++segment}.zip`) : undefined;
+    retainTrace = false;
+    try { await tracing?.stop(path ? { path } : undefined); }
+    catch { /* The browser or context can already be gone after a failed attempt. */ }
+  };
+  const traceReplacement = <Args extends unknown[], Result>(replace: (...args: Args) => Promise<Result>) =>
+    async (...args: Args) => {
+      await stopTrace();
+      try { return await replace(...args); }
+      finally { await startTrace(); }
+    };
+  const traced: typeof engine = {
+    ...engine,
+    async startAttempt(context) {
+      directory = context.artifactsDir;
+      segment = 0;
+      retainTrace = false;
+      await engine.startAttempt?.(context);
+      await startTrace();
+    },
+    async endAttempt(context) {
+      await stopTrace();
+      await engine.endAttempt?.(context);
+    },
+    ...(engine.artifacts ? {
+      artifacts: {
+        ...engine.artifacts,
+        screenshot(label, operation) {
+          // e2e requests the reserved failure screenshot before teardown.
+          if (label === 'failure') retainTrace = true;
+          return engine.artifacts!.screenshot(label, operation);
+        },
+      },
+    } : {}),
+    session: { ...engine.session, ...(engine.session?.reset ? { reset: traceReplacement(engine.session.reset) } : {}) },
+    ...(engine.state ? { state: { ...engine.state, restore: traceReplacement(engine.state.restore) } } : {}),
+  };
+  return traced;
 }

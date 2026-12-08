@@ -941,13 +941,14 @@ function hook(): void {
   sportsModel.onChange(() => { for (const listener of listeners) push(listener); });
   sportsModel.onAlert((kind, sim, force) => {
     const toast = SURFACES.find(spec => spec.contribution.presentation === 'toast' && load(spec.file));
+    const id = `screen-alert-${++alertCount}`;
     for (const listener of listeners) {
       if (!listener.alerts) continue;
       const favourite = [sim.home, sim.away].some(id => sportsModel.favourites(listener.viewerId).has(entityKey(id)));
       if (!favourite && !force) continue;
       if (sportsModel.spoilered(sim, listener.viewerId) && kind !== 'started') continue;
       const { title, body } = sportsModel.alertText(kind, sim);
-      listener.send('alert', { id: `screen-alert-${++alertCount}`, kind, title, body, at: new Date(sportsNow()).toISOString(), ref: recordKey(sim.id), plugin: sportsModel.plugin,
+      listener.send('alert', { id, kind, title, body, at: new Date(sportsNow()).toISOString(), ref: recordKey(sim.id), plugin: sportsModel.plugin,
         ...(toast ? { surface: toast.id } : {}) } satisfies V.AlertFrame);
     }
   });

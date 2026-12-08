@@ -103,6 +103,7 @@ export class Screens {
   private order = 0;
   private alertFollowers = 0;
   private controller: AbortController | undefined;
+  private alertStream: AbortController | undefined;
   private connected = '';
   private settleTimer: ReturnType<typeof setTimeout> | undefined;
   private failures = 0;
@@ -908,9 +909,18 @@ export class Screens {
     const query = this.query();
     const key = connectionKey(query);
     if (key === this.connected && this.controller) return;
+    if (emptyQuery(query) || !this.available() || this.box.get().screens.preview?.expired) {
+      this.disconnect();
+      return;
+    }
+    // Keep receiving alerts on the established stream until its replacement can deliver them.
+    // Unlike records and sources, alerts have no `since` replay after a topic change.
+    if (!query.alerts) {
+      this.alertStream?.abort();
+      this.alertStream = undefined;
+    }
     if (this.refused !== undefined) return;
-    this.disconnect();
-    if (emptyQuery(query) || !this.available() || this.box.get().screens.preview?.expired) return;
+    if (this.controller !== this.alertStream) this.controller?.abort();
     this.connected = key;
     const controller = new AbortController();
     this.controller = controller;
@@ -921,6 +931,8 @@ export class Screens {
 
   private disconnect(): void {
     this.controller?.abort();
+    this.alertStream?.abort();
+    this.alertStream = undefined;
     this.controller = undefined;
     this.connected = '';
     if (this.box.get().screens.stream !== 'idle') this.set('stream', () => 'idle');
@@ -929,30 +941,43 @@ export class Screens {
   /** One connection, reopened with backoff (since = the pages' revs then) until its topics change. */
   private async run(controller: AbortController): Promise<void> {
     const epoch = this.session.epoch;
-    while (!controller.signal.aborted && epoch === this.session.epoch) {
+    const current = () => this.controller === controller && !controller.signal.aborted && epoch === this.session.epoch;
+    while (current()) {
       if (this.failures) {
         this.set('stream', () => 'retrying');
         await sleep(this.backoff(this.failures), controller.signal);
-        if (controller.signal.aborted || epoch !== this.session.epoch) return;
+        if (!current()) return;
       }
       this.set('stream', () => this.failures ? 'retrying' : 'connecting');
       try {
         const api = await this.api();
+        if (!current()) return;
         const query = this.query();
         if (emptyQuery(query)) return;
         await api.streamScreens(query, event => {
-          if (controller.signal.aborted) return;
+          if (!current()) {
+            if (this.alertFollowers && this.alertStream === controller && !controller.signal.aborted && event.event === 'alert') {
+              this.receive(event.event, event.data);
+            }
+            return;
+          }
           if (this.box.get().screens.stream !== 'open') this.set('stream', () => 'open');
           this.failures = 0;
           this.receive(event.event, event.data);
-        }, controller.signal);
+        }, controller.signal, () => {
+          if (!current() || !query.alerts || this.alertStream === controller) return;
+          this.alertStream?.abort();
+          this.alertStream = controller;
+        });
         // Ether ends the stream when a topic's page is no longer visible to the viewer: read the
         // open pages again (fresh topics, or their failure) and reopen.
-        if (controller.signal.aborted) return;
+        if (!current()) return;
+        if (this.alertStream === controller) this.alertStream = undefined;
         this.renewPages();
         this.failures = Math.max(this.failures, 1);
       } catch (error) {
-        if (controller.signal.aborted) return;
+        if (!current()) return;
+        if (this.alertStream === controller) this.alertStream = undefined;
         if (previewExpired(error)) { this.expirePreview(); return; }
         this.failures++;
         const status = (error as { status?: number })?.status;
