@@ -7,7 +7,7 @@ import { signInMockViewer } from './sign-in';
 const cases = [
   { mode: 1, name: 'a missing replacement leaves an advancing release playing and clears its notice' },
   { mode: 2, name: 'a missing replacement and rollback offer another version and Back' },
-  { mode: 3, name: 'a rollback that never starts returns control to the viewer' },
+  { mode: 3, name: 'a slow rollback returns control and still presents its first frame' },
 ];
 
 for (const { mode, name } of cases) {
@@ -56,6 +56,11 @@ for (const { mode, name } of cases) {
         await expect(alternate).toBeEnabled();
         expect(starts).toHaveLength(2);
         await app.screenshot('unavailable-version-recovery');
+        if (mode === 3) {
+          await waitForVideoPlayback(browser, screen);
+          expect(starts).toHaveLength(2);
+          return;
+        }
         await alternate.tap();
         await screen.getByRole('radio', /1080p WEB-DL/).tap();
         await waitForVideoPlayback(browser, screen);
@@ -75,3 +80,59 @@ for (const { mode, name } of cases) {
     }
   });
 }
+
+test('a pinned release lost during playback restarts on Auto at the held position', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const title = 'title-1-1';
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const watch = origin + '/__admin/download-watch/' + title;
+  const savedWatch = await (await fetch(watch)).text();
+  const nextStart = () => page.waitForResponse(response =>
+    response.request().method() === 'POST' && new URL(response.url()).pathname === '/vela/v0/playback' && response.ok());
+  const loseSource = async (sessionId: string) => {
+    const response = await fetch(origin + '/__admin/version-source-loss', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId }),
+    });
+    expect(response.status).toBe(200);
+    return (await response.json()).positionSeconds;
+  };
+  const interrupted = screen.getByRole('heading', 'Playback interrupted');
+  const automatic = screen.getByRole('button', 'Use automatic');
+  try {
+    await app.open('/vela/title/' + title);
+    const initial = nextStart();
+    await screen.getByTestId('detail-play').tap();
+    const { sessionId } = await (await initial).json();
+    await waitForVideoPlayback(browser, screen);
+    await browser.mouse.move(720, 440);
+    await screen.getByTestId('player-quality-button').tap();
+    await screen.getByRole('radio', /1080p WEB-DL/).tap();
+    await expect(screen.getByTestId('player-version-notice')).toBeHidden();
+    await waitForVideoPlayback(browser, screen);
+    await screen.getByTestId('player-scrub').press('ArrowRight');
+    await screen.getByTestId('player-scrub').press('ArrowRight');
+    await screen.getByTestId('player-scrub').press('ArrowRight');
+    await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(10);
+    const cursor = await loseSource(sessionId);
+    expect(cursor).toBeGreaterThan(10);
+    await expect(interrupted).toBeVisible();
+    await expect(automatic).toBeEnabled();
+    await app.screenshot('pinned-version-recovery');
+    const restart = nextStart();
+    await automatic.tap();
+    const replacement = await restart;
+    const request = replacement.request().postDataJSON();
+    expect(request.versionId).toBeUndefined();
+    expect(request.positionSeconds).toBe(cursor);
+    await waitForVideoPlayback(browser, screen);
+    await app.screenshot('automatic-version-resumed');
+    await loseSource((await replacement.json()).sessionId);
+    await expect(interrupted).toBeVisible();
+    await expect(automatic).toBeHidden();
+    await expect(screen.getByRole('button', 'Try another version')).toBeEnabled();
+  } finally {
+    await app.open('/vela/');
+    expect((await fetch(watch, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: savedWatch })).status).toBe(200);
+  }
+});

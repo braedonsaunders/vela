@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { present } from '../src/widgets/player/present';
-import { failedVersionSwitch, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
 
 const plan = { sessionId: 'watch', sourceGeneration: 3, seekGeneration: 3, positionSeconds: 240,
   selectedVersionId: 'auto', playingVersionId: '1080p-release' };
@@ -121,4 +121,29 @@ test('a stale advancing snapshot cannot keep an ended, unpresented, or replaced 
   expect(failedVersionSwitch(origin, plan, { ...advancing, videoPresented: false }, false, 'version_unavailable', '4k').kind).toBe('restart');
   expect(failedVersionSwitch(origin, { ...plan, playingVersionId: 'other' }, advancing, false, 'version_unavailable', '4k'))
     .toMatchObject({ kind: 'restart', position: 242, versionId: '1080p-release' });
+});
+
+
+test('recovery offers Auto only for an explicit selection', () => {
+  const versions = [
+    { id: 'opaque-auto', label: 'Auto · now 1080p', recommended: true, availability: 'instant' },
+    { id: 'pinned', label: '4K Blu-ray', recommended: false, availability: 'cached' },
+  ] as const;
+  const selected = { selectedVersionId: 'pinned', versions: [...versions] };
+  expect(selectedRecoveryVersion(selected)).toBe('pinned');
+  expect(selectedRecoveryVersion(selected, { versionId: null })).toBeUndefined();
+  expect(selectedRecoveryVersion({ ...selected, selectedVersionId: 'opaque-auto' })).toBeUndefined();
+  expect(selectedRecoveryVersion(null, { versionId: 'pinned' })).toBe('pinned');
+});
+
+test('server preparation pauses version recovery and an arriving plan starts a fresh picture budget', () => {
+  const request = versionRecoveryStage('starting', 0, '');
+  expect(request).not.toBeNull();
+  expect(versionRecoveryStage('preparing', 0, '')).toBeNull();
+  expect(versionRecoveryStage('failed', 1, '')).toBeNull();
+  expect(versionRecoveryStage('failed', 12, 'old')).toBeNull();
+  const picture = versionRecoveryStage('playing', 0, 'replacement');
+  expect(picture).not.toBeNull();
+  expect(picture).not.toBe(request);
+  expect(versionRecoveryStage('playing', 0, 'another-replacement')).not.toBe(picture);
 });

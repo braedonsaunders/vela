@@ -1941,6 +1941,13 @@ async function dispatch(req: Request): Promise<Response> {
         return json({ armed: false });
       }
     }
+    if (req.method === 'POST' && url.pathname === '/__admin/version-source-loss') {
+      const { sessionId } = await req.json();
+      const session = sessions.get(sessionId);
+      if (!session || session.plan.state === 'ended') return new Response(null, { status: 404 });
+      originalLost(session, true);
+      return json({ positionSeconds: session.plan.positionSeconds });
+    }
     if (url.pathname === '/__admin/video-playback-trace') {
       if (req.method === 'POST') {
         const { titleId, slowStartup, stallFixedQuality } = await req.json();
