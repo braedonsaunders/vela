@@ -1942,6 +1942,15 @@ async function dispatch(req: Request): Promise<Response> {
         return json({ armed: false });
       }
     }
+    if (req.method === 'POST' && url.pathname === '/__admin/end-playback') {
+      const { sessionId } = await req.json();
+      const session = sessions.get(sessionId);
+      if (!session || session.plan.state === 'ended') return new Response(null, { status: 404 });
+      recordPlayback(session, false);
+      session.plan.state = 'ended';
+      publish(session);
+      return json({ positionSeconds: session.plan.positionSeconds });
+    }
     if (req.method === 'POST' && url.pathname === '/__admin/version-source-loss') {
       const { sessionId } = await req.json();
       const session = sessions.get(sessionId);

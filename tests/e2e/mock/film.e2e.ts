@@ -508,6 +508,46 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('a server stop mid-episode interrupts playback and Retry resumes the same episode', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
+    const restore = await preserveWatchState(browser, EPISODES);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    try {
+      expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
+      await app.open(`/vela/watch/${PRESSURE_DROP}?positionSeconds=45`);
+      await waitForVideoPlayback(browser, screen);
+      const observed = await page.waitForResponse(response => {
+        const request = response.request();
+        if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;
+        const sample = request.postDataJSON();
+        return response.ok() && sample.state === 'playing' && sample.positionSeconds >= 45;
+      });
+      const sessionId = new URL(observed.url()).pathname.split('/').at(-2)!;
+      expect(await admin(browser, 'end-playback', { sessionId })).toBe(200);
+
+      await expect(screen.getByText('Playback interrupted', { exact: true })).toBeVisible();
+      await expect(screen.getByText("Playback couldn't be started.", { exact: true })).toBeHidden();
+      await expect(screen.getByTestId('player-up-next')).toBeHidden();
+      expect(new URL(await browser.url()).pathname).toBe(`/vela/watch/${PRESSURE_DROP}`);
+      expect(await browser.evaluate(async id =>
+        (await (await fetch('/__admin/download-watch/' + id)).json()).played, PRESSURE_DROP)).toBe(false);
+      await app.screenshot('film-server-interrupted');
+      const restarted = page.waitForRequest(request => request.method() === 'POST' &&
+        new URL(request.url()).pathname === '/vela/v0/playback');
+      await screen.getByRole('button', 'Try again').tap();
+      const resume = (await restarted).postDataJSON();
+      expect(resume.titleId).toBe(PRESSURE_DROP);
+      expect(resume.positionSeconds).toBeGreaterThanOrEqual(45);
+      expect(resume.positionSeconds).toBeLessThan(90);
+      await waitForVideoPlayback(browser, screen);
+      await screen.getByRole('button', 'Close player').tap();
+    } finally {
+      await app.open('/vela/');
+      await admin(browser, 'sidecar', { enabled: false });
+      await restore();
+    }
+  });
+
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
@@ -661,6 +701,26 @@ describe('Film deterministic release gate', () => {
       await admin(browser, 'sidecar', { enabled: false });
     }
   });
+  test('a retryable preparation_pending start shows the preparation countdown', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      expect(await admin(browser, 'faults', { videoStartPending: 2 })).toBe(200);
+      await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
+      await expect(screen.getByTestId('player-preparing')).toHaveText(/Preparing… retrying in \d+s/);
+      await expect(screen.getByTestId('player-retrying')).toBeHidden();
+      await app.screenshot('film-preparation-pending');
+      await waitForVideoReady(browser, screen);
+      await screen.getByRole('button', 'Close player').tap();
+    } finally {
+      await app.open('/vela/');
+      await admin(browser, 'faults', { videoStartPending: 0 });
+      await restore();
+    }
+  });
+
   test('a title Ether is still preparing waits in the server\'s words past five attempts, then plays', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');

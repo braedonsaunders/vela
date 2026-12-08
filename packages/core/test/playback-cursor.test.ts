@@ -2722,7 +2722,7 @@ test('a subtitle download\'s reply behind an accepted seek gives no track when a
     const downloaded = release();
     await flush();
     // A poll shows the title ended, listing the downloaded track; then the read fails.
-    await publish(2, 90, { state: 'ended', subtitleTracks: [{ id: 'found' }] } as Partial<PlaybackPlan>);
+    await publish(2, 90, { state: 'ended', endReason: 'finished', subtitleTracks: [{ id: 'found' }] } as Partial<PlaybackPlan>);
     fail();
     expect(await downloaded).toBeNull();
   }, 1800);

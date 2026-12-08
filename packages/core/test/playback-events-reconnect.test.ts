@@ -238,7 +238,7 @@ test('an end in the first frame after a reconnection whose snapshot had the sess
   } finally { h.restore(); }
 });
 
-test('a server stop long after a reconnection on a quiet stream ends a title and fails a live channel', async () => {
+test('a server stop long after a reconnection on a quiet stream interrupts titles and live channels', async () => {
   for (const target of [{ kind: 'title', id: 'movie' }, { kind: 'channel', id: 'fox' }] as PlaybackTarget[]) {
     let stop: (() => void) | undefined;
     const h = await harness(async (emit, attempt) => {
@@ -256,11 +256,11 @@ test('a server stop long after a reconnection on a quiet stream ends a title and
       expect(h.box.get().playback.phase).toBe('playing');
       stop!();
       await h.settle();
-      expect(h.box.get().playback.phase).toBe(target.kind === 'title' ? 'ended' : 'failed');
+      expect(h.box.get().playback.phase).toBe('failed');
       await h.advance(20_000);
       expect(h.starts).toHaveLength(1);
       expect(h.stops).toEqual([]);
-      expect(h.box.get().playback.phase).toBe(target.kind === 'title' ? 'ended' : 'failed');
+      expect(h.box.get().playback.phase).toBe('failed');
       await h.playback.stop();
     } finally { h.restore(); }
   }
@@ -281,7 +281,7 @@ test('a later end on a reconnected stream, and an end the player reported during
   } finally { later.restore(); }
   const reported = await harness(async () => {});
   try {
-    await reported.playback.observe('s1', { state: 'ended', positionSeconds: 5400 } as never);
+    await reported.playback.observe('s1', { state: 'ended', positionSeconds: 5400, sourceGeneration: 1, seekGeneration: 1 } as never);
     reported.server.plan = reported.plan('s1', { state: 'ended' });
     await reported.advance(3000);
     expect(reported.box.get().playback.phase).toBe('ended');

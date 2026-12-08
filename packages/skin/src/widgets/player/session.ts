@@ -353,8 +353,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     if (restoringVersion) begin(restoringVersion.position, restoringVersion.versionId);
     else if (external) ownerRef.current?.retry();
-    else begin(restartAt(position.current, presented.current));
-  }, [failure, playback.plan, send, begin, external, restoringVersion]);
+    else if (playback.errorCode === 'playback_interrupted' && playback.target?.kind === 'title') {
+      begin(playback.target.positionSeconds);
+    } else begin(restartAt(position.current, presented.current));
+  }, [failure, playback, send, begin, external, restoringVersion]);
 
   const versionRecoveryFailed = !!restoringVersion &&
     (restoringVersion.abandoned || playback.phase === 'ended' || playback.phase === 'failed' && !playback.retryAfterSeconds
@@ -738,6 +740,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,
+      sessionCompleted: !!chromePlan && playback.phase === 'ended',
       sound,
       snapshot: playback.phase === 'preparing' ? null
         : snapshot && plan?.sourceFailure === 'version_unavailable'

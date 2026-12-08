@@ -19,6 +19,7 @@ export function slowStartMessage(plan: PlaybackPlan | null): string {
 export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorClass'> & { code?: string }, target: ChromeTarget | undefined): StartFailure {
   const capacity = refusal.errorClass === 'capacity';
   const reason = refusal.message.trim();
+  if (refusal.code === 'playback_interrupted' && !isLiveTarget(target)) return { capacity: false, message: reason };
   if (refusal.code === 'title_unreleased') return { capacity: false, message: reason, unreleased: true };
   if (refusal.code === 'playback_switch_loop') return { capacity: false, message: reason, switchLoop: true };
   if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true };
@@ -54,5 +55,5 @@ export function ownedStartFailure(ownerFailure: StartRefusal | null, playback: P
 /** A refused start core asks again for, on the server's terms. */
 export function startRetrying(playback: PlaybackState): StartRetrying | null {
   if (playback.phase !== 'failed' || playback.retryAfterSeconds <= 0) return null;
-  return { seconds: playback.retryAfterSeconds, message: playback.error, preparing: playback.errorCode === 'preparing' };
+  return { seconds: playback.retryAfterSeconds, message: playback.error, preparing: playback.errorCode === 'preparing' || playback.errorCode === 'preparation_pending' };
 }

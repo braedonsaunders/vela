@@ -19,33 +19,29 @@ export function upNextStart(markers: PlaybackPlan['markers'], duration: number):
   return known ? { seconds: Math.max(duration / 2, duration - UP_NEXT_FALLBACK_SECONDS), source: 'fallback' } : null;
 }
 
-/** What the engine has said about the end of one session: whether it is paused (by the viewer, a headset,
- * the system or picture in picture alike) and whether it reached its end of file. */
+/** What the engine has said about the end of one session: whether it reached its end of file. */
 export interface EndWatch {
   sessionId: string;
-  paused: boolean;
   eof: boolean;
 }
 
-export const END_WATCH_INITIAL: EndWatch = { sessionId: '', paused: false, eof: false };
+export const END_WATCH_INITIAL: EndWatch = { sessionId: '', eof: false };
 
 /** Steps the watch on each report. A genuine end of file reaches the player before the server ends the session,
  * so an engine end counts only while the server has not ended it, at the end of the full timeline (a multipart
  * source can end before it does). Once the server has ended the session nothing changes the watch: a Play or a
- * host resuming then is no end. Before that, playing again or a position back before the end clears an end, and
- * a pause counts whoever paused. A new session starts clean. */
+ * host resuming then is no end. Before that, playing again or a position back before the end clears an end. A new session starts clean. */
 export function watchEnd(watch: EndWatch, step: { sessionId: string; server: boolean; state: Snapshot['state']; position: number; duration: number }): EndWatch {
   const current = watch.sessionId === step.sessionId ? watch : { ...END_WATCH_INITIAL, sessionId: step.sessionId };
   if (step.server) return current;
   const atEnd = !step.duration || step.position >= step.duration - 2;
   const eof = step.state === 'ended' ? atEnd || current.eof : step.state !== 'playing' && atEnd && current.eof;
-  const paused = step.state === 'paused' ? true : step.state === 'playing' ? false : current.paused;
-  return eof === current.eof && paused === current.paused ? current : { ...current, eof, paused };
+  return eof === current.eof ? current : { ...current, eof };
 }
 
-/** The end Up Next advances from: the engine's end of file, or the server ending a session that was not paused. */
-export function upNextEnded(watch: EndWatch, server: boolean): boolean {
-  return watch.eof || (server && !watch.paused);
+/** Advance on a player EOF or when core has classified a server end as completion. */
+export function upNextEnded(watch: EndWatch, serverCompleted: boolean): boolean {
+  return watch.eof || serverCompleted;
 }
 
 /** The detail page to open after the shared end and Up Next decisions have settled. */
