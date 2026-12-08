@@ -12,12 +12,14 @@ test('a Games platform opens its game cards at phone and tablet sizes in every s
   expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
   try {
     await signInMockViewer(app, screen);
-    await app.open('/vela/title/title-1-1');
+    const page = runningBrowserPage(origin);
+    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+    await app.open('/vela/title/show-meridian');
+    await expect(screen.getByRole('heading', 'Seasons', { exact: true })).toBeVisible();
     await expect(screen.getByTestId('title-surfaces')).toHaveCount(1);
     await app.open('/vela/library/games-fixture');
     await screen.getByRole('tab', 'Platforms').first().tap();
     await screen.getByTestId('title-orbit-system').first().tap();
-    const page = runningBrowserPage(origin);
     await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/title/orbit-system');
     const grid = screen.getByTestId('plugin-container-items');
     const game = grid.getByTestId('title-title-1-4');

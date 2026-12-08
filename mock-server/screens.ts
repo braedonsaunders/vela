@@ -96,7 +96,7 @@ function load(file: string, draft = false): Compiled | undefined {
   const document = { ...JSON.parse(readFileSync(path, 'utf8')), ...served(file) } as V.ScreenDocument;
   for (const spec of Object.values(document.sources ?? {})) spec.deps = holes(spec, 'param');
   const hash = createHash('sha256').update(JSON.stringify(document)).digest('hex').slice(0, 16);
-  const entry = { document, hash, mtime, draft: path !== join(FIXTURES, file) };
+  const entry = { document, hash, mtime, draft: Boolean(drafted && path === drafted) };
   compiled.set(key, entry);
   return entry;
 }
