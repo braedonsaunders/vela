@@ -45,7 +45,7 @@ export async function followSession(
         snapshot = { ...snapshot, plan: withPlaying(value.plan, value), cursor: value.cursor, revision: value.revision };
         break;
       case 'ended': {
-        const plan = { ...snapshot.plan, state: 'ended' as const, revision: value.revision };
+        const plan = { ...snapshot.plan, state: 'ended' as const, revision: value.revision, endReason: value.reason };
         snapshot = { ...snapshot, plan, cursor: value.cursor, revision: value.revision };
         break;
       }

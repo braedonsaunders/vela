@@ -61,6 +61,7 @@ export interface PlayerChromeState {
   /** What the route asked to play (absent for a host that only has a plan). */
   target?: ChromeTarget;
   plan: PlaybackPlan | null;
+  sessionCompleted?: boolean;
   snapshot: Snapshot | null;
   /** The watch's sound intent remains available while the next player's snapshot is pending. */
   sound?: PlaybackSound;

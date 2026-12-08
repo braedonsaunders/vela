@@ -82,13 +82,13 @@ test('three consecutive autoplays require confirmation unless the viewer interve
 });
 
 describe('a paused session the server ends is no end to advance from; the engine\'s end of file is', () => {
-  type Step = { server?: boolean; state: Snapshot['state']; position: number; duration?: number; sessionId?: string };
+  type Step = { server?: boolean; completed?: boolean; state: Snapshot['state']; position: number; duration?: number; sessionId?: string };
   /** Steps the end watch as the chrome does on each report, and says whether Up Next advances after each step. */
   const run = (steps: Step[]) => {
     let watch = END_WATCH_INITIAL;
-    return steps.map(({ server = false, state, position, duration = 180, sessionId = 'a' }) => {
+    return steps.map(({ server = false, completed = false, state, position, duration = 180, sessionId = 'a' }) => {
       watch = watchEnd(watch, { sessionId, server, state, position, duration });
-      return upNextEnded(watch, server);
+      return upNextEnded(watch, completed);
     });
   };
 
@@ -119,8 +119,8 @@ describe('a paused session the server ends is no end to advance from; the engine
     ])).toEqual([false, true, true]);
     expect(run([
       { state: 'playing', position: 179.5 },
-      { server: true, state: 'playing', position: 179.5 },
-      { server: true, state: 'ended', position: 180 },
+      { server: true, completed: true, state: 'playing', position: 179.5 },
+      { server: true, completed: true, state: 'ended', position: 180 },
     ])).toEqual([false, true, true]);
   });
 
@@ -155,7 +155,7 @@ describe('a paused session the server ends is no end to advance from; the engine
       { sessionId: 'b', server: true, state: 'ended', position: 180 },
     ]).slice(2)).toEqual([true, true]);
     // A new session starts clean even before its first playing report.
-    expect(run([{ state: 'paused', position: 60 }, { sessionId: 'b', server: true, state: 'loading', position: 0 }]).at(-1)).toBe(true);
+    expect(run([{ state: 'paused', position: 60 }, { sessionId: 'b', server: true, state: 'loading', position: 0 }]).at(-1)).toBe(false);
   });
 
   test('paused mid-episode, then the server end', () => {
@@ -164,8 +164,8 @@ describe('a paused session the server ends is no end to advance from; the engine
       { state: 'paused', position: 60 },
       { server: true, state: 'paused', position: 60 },
     ]).at(-1)).toBe(false);
-    // Without a pause a server end still advances; a multipart source ending early does not.
-    expect(run([{ state: 'playing', position: 60 }, { server: true, state: 'playing', position: 60 }]).at(-1)).toBe(true);
+    // Both a server interruption while playing and a multipart source ending early hold the episode.
+    expect(run([{ state: 'playing', position: 60 }, { server: true, state: 'playing', position: 60 }]).at(-1)).toBe(false);
     expect(run([{ state: 'playing', position: 89 }, { state: 'ended', position: 90 }]).at(-1)).toBe(false);
   });
 

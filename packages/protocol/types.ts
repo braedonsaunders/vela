@@ -543,6 +543,7 @@ export interface TrickplayMetadata {
 export interface SkipMarker { kind: 'intro' | 'credits' | 'recap' | 'preview'; startSeconds: number; endSeconds: number; final?: boolean }
 export interface PlaybackPlan extends Generations { sessionId: ID; revision: number; titleId?: ID; channelId?: ID; extraId?: ID; libraryId?: ID; liveItemId?: ID; title?: string; purpose?: 'playback' | 'preview';
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
+  /** Reason supplied by the server for a terminal session. */ endReason?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
   /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
   paths: PlaybackPath[]; selectedPathId: ID; audioTracks: Track[]; subtitleTracks: Track[];

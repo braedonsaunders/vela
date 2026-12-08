@@ -210,3 +210,16 @@ test('explicitly selecting the preview candidate starts a manual preview once', 
     tile.dispose();
   }
 });
+
+test('both server preparation codes show the preparation countdown', () => {
+  const failed: PlaybackState = { ...initialPlayback, phase: 'failed', retryAfterSeconds: 2, error: 'Finding a source…' };
+  for (const errorCode of ['preparing', 'preparation_pending']) {
+    expect(startRetrying({ ...failed, errorCode })).toEqual({ seconds: 2, preparing: true, message: failed.error });
+  }
+  expect(startRetrying({ ...failed, errorCode: 'network' })?.preparing).toBe(false);
+});
+
+test('a title interruption uses the failure card without a start-refusal message', () => {
+  expect(startFailureOf({ code: 'playback_interrupted', message: '', errorClass: 'transient' }, { kind: 'title', id: 'episode' }))
+    .toEqual({ capacity: false, message: '' });
+});

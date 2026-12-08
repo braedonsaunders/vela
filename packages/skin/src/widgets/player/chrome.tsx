@@ -294,7 +294,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const watch = watchEnd(endWatch.current, { sessionId: state.plan?.sessionId ?? '', server, state: view.state,
     position: view.position, duration });
   useLayoutEffect(() => { endWatch.current = watch; }, [watch]);
-  const ended = upNextEnded(watch, server);
+  const ended = upNextEnded(watch, state.sessionCompleted === true);
   const choices = state.playbackChoices ?? defaultPlaybackChoices;
   const autoplayEligible = !!state.autoplay?.enabled && state.routeFocused !== false && !failed && !!state.plan
     && !state.autoplaySleepEnded && (!state.sleep || state.sleep.value.mode === 'off')

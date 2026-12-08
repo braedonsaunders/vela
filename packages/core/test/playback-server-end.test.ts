@@ -9,19 +9,28 @@ import type { PlaybackPlan } from '../src/wire';
 const channel: PlaybackTarget = { kind: 'channel', id: 'news' };
 const title: PlaybackTarget = { kind: 'title', id: 'film' };
 
-test('a live session the server ends under the viewer stopped; anything with an end finished', () => {
-  expect(serverEnd(channel, false)).toBe('stopped');
-  expect(serverEnd({ kind: 'library-live', id: 'stream', libraryId: 'sports' }, false)).toBe('stopped');
-  expect(serverEnd(title, false)).toBe('finished');
-  expect(serverEnd({ kind: 'extra', id: 'trailer' }, false)).toBe('finished');
-  expect(serverEnd({ kind: 'programme', id: 'p', channelId: 'news' }, false)).toBe('finished');
-  // The player itself reached the end (a live stream that really ended).
-  expect(serverEnd(channel, true)).toBe('finished');
-  expect(serverEnd(null, false)).toBe('finished');
+test('a video server end needs EOF, final credits or a position in the last 3%', () => {
+  const plan = { durationSeconds: 600, endReason: 'stopped' } as PlaybackPlan;
+  const sample = { playerEnded: false, paused: false, position: 120, duration: 600 };
+  expect(serverEnd(title, plan, sample)).toBe('stopped');
+  expect(serverEnd(title, plan, { ...sample, position: 581 })).toBe('stopped');
+  expect(serverEnd(title, plan, { ...sample, position: 582 })).toBe('finished');
+  expect(serverEnd(title, plan, { ...sample, position: 599, paused: true })).toBe('stopped');
+  expect(serverEnd(title, plan, { ...sample, playerEnded: true })).toBe('stopped');
+  expect(serverEnd(title, plan, { ...sample, playerEnded: true, position: 599 })).toBe('finished');
+  expect(serverEnd(title, plan, { ...sample, duration: undefined })).toBe('stopped');
+  expect(serverEnd(title, { ...plan, endReason: 'finished' }, sample)).toBe('finished');
+  expect(serverEnd(channel, plan, { ...sample, position: 599 })).toBe('stopped');
+  expect(serverEnd(channel, plan, { ...sample, playerEnded: true, duration: undefined })).toBe('finished');
+  const credits = { kind: 'credits' as const, startSeconds: 540, endSeconds: 570, final: true };
+  const preview = { kind: 'preview' as const, startSeconds: 575, endSeconds: 600 };
+  const marked = { ...plan, markers: [credits, preview] };
+  expect(serverEnd(title, marked, { ...sample, position: 545 })).toBe('finished');
+  expect(serverEnd(title, marked, { ...sample, position: 573 })).toBe('stopped');
 });
 
 /** A Playback over a fake polling server on a fake clock; `end` makes the server report a session ended. */
-async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; observed: number[]; started: string[]; stops: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>) {
+async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; advance: (ms: number) => Promise<void> }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now, warn = console.warn;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 0;
@@ -61,8 +70,9 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
     };
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
-    const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, discPlan, observed, end: id => ended.add(id), started, stops, advance });
+    const watched: boolean[] = [];
+    const playback = new Playback(box, session as unknown as Session, result => watched.push(result.finished), () => {});
+    await run({ playback, box, discPlan, observed, end: id => ended.add(id), started, stops, watched, advance });
   } finally {
     globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; console.warn = warn;
   }
@@ -103,13 +113,41 @@ test('a live session found ended when the player re-reads it also shows the erro
   });
 });
 
-test('a title the server ends is finished, and a live stream the player played to its end is too', async () => {
-  await withServer(async ({ playback, box, end, advance }) => {
+test('an interrupted episode holds its cursor and publishes no watched update', async () => {
+  await withServer(async ({ playback, box, end, advance, watched, stops }) => {
     await playback.start(title);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125 });
+    end('s1');
+    await advance(6000);
+    expect(box.get().playback).toMatchObject({ phase: 'failed', plan: null, target: { ...title, positionSeconds: 125 } });
+    expect(watched).toEqual([]);
+    expect(stops).toEqual([]);
+  });
+});
+
+test('a server end in the tail finishes playback even before the engine reports EOF', async () => {
+  await withServer(async ({ playback, box, end, advance, watched }) => {
+    await playback.start(title);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 590 });
     end('s1');
     await advance(6000);
     expect(box.get().playback.phase).toBe('ended');
+    expect(watched).toEqual([true]);
   });
+});
+
+test('a server close while paused near the end still interrupts playback', async () => {
+  await withServer(async ({ playback, box, end, watched }) => {
+    await playback.start(title);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 590 });
+    end('s1');
+    expect(await playback.refresh('s1')).toBe(true);
+    expect(box.get().playback).toMatchObject({ phase: 'failed', target: { ...title, positionSeconds: 590 } });
+    expect(watched).toEqual([]);
+  });
+});
+
+test('a live stream the player played to its end finishes', async () => {
   await withServer(async ({ playback, box, end, advance }) => {
     await playback.start(channel);
     await playback.observe('s1', { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '', positionSeconds: 30,
