@@ -23,6 +23,11 @@ fun main(args: Array<String>) {
     }
     return
   }
+  check(needsEmptyMediaButtonShutdown(isMediaButton = true, hasQueue = false))
+  check(!needsEmptyMediaButtonShutdown(isMediaButton = true, hasQueue = true))
+  check(!needsEmptyMediaButtonShutdown(isMediaButton = false, hasQueue = false))
+  check(!needsEmptyMediaButtonShutdown(isMediaButton = false, hasQueue = true))
+
   check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
   check(!usesFfmpegFlac("audio/flac", false) { false })
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
