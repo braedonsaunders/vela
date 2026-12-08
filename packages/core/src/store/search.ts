@@ -18,6 +18,7 @@ import { card } from '../discovery/models';
 import { liveSearch } from '../live/search';
 import { randomId } from '../protocol/id';
 import type { Card } from '../models';
+import { LIVE_TV_DESTINATION_ID } from './library-orders';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
 import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
@@ -265,7 +266,8 @@ export class Search {
     this.stopTimers();
     this.controller.abort();
     this.controller = new AbortController();
-    const caps = this.session.searchCapabilities;
+    const { searchLibraries, searchKinds, searchSorts } = this.session.searchCapabilities ?? previous;
+    const caps = { searchLibraries, searchKinds, searchSorts };
     const options = this.options(previous, caps);
     const text = query.trim();
     this.confirmed = false;
@@ -313,7 +315,8 @@ export class Search {
     // A lane the server does not offer says so at once; one it offers waits for typing to pause
     // and for the list to need it.
     const unified = this.offersUnified();
-    const descriptive = !unified && this.offersDescriptive();
+    const liveOnly = this.liveLibrary(options.library);
+    const descriptive = !liveOnly && !unified && this.offersDescriptive();
     const scope = this.cacheScope(options);
     const cached = this.cache.get(this.cacheKey(scope, text));
     const previousList = searchList(previous);
@@ -335,6 +338,7 @@ export class Search {
       ai: emptyLane,
     }), 'input');
     this.enqueue(() => this.fast(text, generation), immediate);
+    if (liveOnly) return;
     // Armed even when no description search is offered yet: the server's features may only be
     // known once the first page is asked (a search opened before home has loaded).
     this.pause = setTimeout(() => {
@@ -363,7 +367,8 @@ export class Search {
   }
 
   private submitTypeAhead(query: string, generation: number): void {
-    if (this.typeAheadFor !== generation || this.submitted || this.box.get()[this.slice].fast.status !== 'ready') return;
+    const state = this.box.get()[this.slice];
+    if (this.typeAheadFor !== generation || this.submitted || state.fast.status !== 'ready' || this.liveLibrary(state.library)) return;
     this.submitted = true;
     this.enqueue(() => this.fast(query, generation, undefined, 'submit'), true);
   }
@@ -439,12 +444,17 @@ export class Search {
     if (wantsDescription(query, state.fast)) void this.descriptive(query, generation);
   }
 
-  /** Accept only advertised options, including a direction valid for the selected sort. */
-  private options(value: V.SearchOptions, caps = this.session.searchCapabilities): V.SearchOptions {
+  private liveLibrary(library: string | undefined): boolean {
+    return this.slice === 'search' && !!library && (library === LIVE_TV_DESTINATION_ID
+      || this.box.get().libraries.value?.some(l => l.id === library && l.kind === 'live') === true);
+  }
+
+  /** Accept advertised options and the local guide destination. */
+  private options(value: V.SearchOptions, caps = this.session.searchCapabilities ?? this.box.get()[this.slice]): V.SearchOptions {
     const library = this.scoped ?? value.library;
     const sort = caps?.searchSorts?.find(s => s.id === value.sort) ?? caps?.searchSorts?.[0];
     return {
-      ...(caps?.searchLibraries && this.box.get().libraries.value?.some(l => l.id === library) ? { library } : {}),
+      ...(caps?.searchLibraries && (this.liveLibrary(library) || this.box.get().libraries.value?.some(l => l.id === library)) ? { library } : {}),
       ...(sort ? { sort: sort.id, ...(sort.directions.length ? { direction: sort.directions.includes(value.direction!) ? value.direction : sort.directions[0] } : {}) } : {}),
       ...(caps?.searchKinds?.some(k => (typeof k === 'string' ? k : k.id) === value.kind) ? { kind: value.kind } : {}),
     };
@@ -489,7 +499,8 @@ export class Search {
     const typeAhead = feature?.available === true && feature.version === 1 && hasTypeAheadSearch(api);
     this.typeAheadFor = typeAhead ? generation : 0;
     const unified = !typeAhead && !!features?.unifiedSearch?.available && hasUnifiedSearch(api);
-    const describes = !typeAhead && !unified && !!features?.descriptiveSearch.available && hasDescriptiveSearch(api);
+    const describes = !typeAhead && !unified && !this.liveLibrary(this.box.get()[this.slice].library)
+      && !!features?.descriptiveSearch.available && hasDescriptiveSearch(api);
     this.unifiedFor = unified ? generation : 0;
     const status = this.box.get()[this.slice].descriptive.status;
     if (status === 'idle' || status === 'unavailable') this.patch('descriptive', { status: describes ? 'idle' : 'unavailable' });
@@ -543,9 +554,11 @@ export class Search {
       const asked = this.box.get()[this.slice];
       const options = this.options(asked, this.session.searchCapabilities ?? asked);
       if (this.box.get()[this.slice].library !== options.library) this.write(search => ({ ...search, library: options.library }));
+      const liveOnly = this.liveLibrary(options.library);
       // A first page is asked once per generation; asking again (a pending answer) is a new request.
       const idempotencyKey = cursor || phase !== 'initial' ? this.session.key() : `search-${this.scope}-${generation}`;
-      const request = { ...options, query, generation, cursor, idempotencyKey };
+      // Live hits are returned alongside an unscoped fast page, independently of its title filters.
+      const request = { ...(liveOnly ? {} : options), query, generation, cursor, idempotencyKey };
       const trace = (event: string, fields?: Record<string, number | string | boolean>) => markSearchTiming(asked.startedAt, generation, event, fields);
       if (this.typeAheadFor === generation && hasTypeAheadSearch(api)) {
         const intent = phase === 'submit' || (cursor && this.submitted) ? 'submitted' : 'typing';
@@ -562,18 +575,20 @@ export class Search {
         if (phase !== 'submit') {
           const live = liveSearch(result.live, images, Date.now());
           this.write(state => {
-            const items = reconcileResults(state.fast.items, result.items.map(project), !!cursor);
+            const items = reconcileResults(state.fast.items, liveOnly ? [] : result.items.map(project), !!cursor);
             this.updates = mergeSearchUpdates(this.updates, items, [], project);
             return {
               ...state,
               typeAhead: true,
+              ...(liveOnly ? { refreshing: false } : {}),
               cachedEmpty: items.length || live.liveChannels.length || live.liveProgrammes.length ? undefined : state.cachedEmpty,
-              match: result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
+              match: liveOnly ? undefined : result.match ?? (cursor ? state.match : items.length ? 'title' : 'none'),
               sources: state.sources && this.updates.sources,
-              fast: { ...state.fast, ...live, status: 'ready', items, nextCursor: result.nextCursor, loadingMore: false, error: '' },
+              fast: { ...state.fast, ...live, status: 'ready', items, nextCursor: liveOnly ? undefined : result.nextCursor, loadingMore: false, error: '' },
             };
           });
-          if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
+          if (liveOnly) this.remember(query);
+          else if (!cursor && this.submitRequested) this.submitTypeAhead(query, generation);
         } else if (result.updates?.sources.length) {
           this.updates = { deliveries: new Set(), sources: result.updates.sources.map(source => ({ ...source, state: 'loading', items: [] })) };
           this.write(state => ({ ...state, cachedEmpty: undefined, sources: this.updates.sources }));
@@ -582,21 +597,21 @@ export class Search {
         return;
       }
       trace('send', { phase, mode: unified ? 'auto' : 'fast' });
-      const result = await (unified && hasUnifiedSearch(api) ? api.searchAuto(request, signal) : api.search(request, signal));
+      const result = await (unified && !liveOnly && hasUnifiedSearch(api) ? api.searchAuto(request, signal) : api.search(request, signal));
       trace('response', { count: result.items.length, pending: result.state === 'pending', retrySeconds: result.retry?.afterSeconds ?? 0 });
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const live = liveSearch(result.live, images, Date.now());
       const dateDisplay = this.dateDisplay(options.library);
-      const items = result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
+      const items = liveOnly ? [] : result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
       trace('projected', { count: items.length });
-      if (unified && !cursor) return this.ranked(query, generation, result, items, live);
+      if (unified && !liveOnly && !cursor) return this.ranked(query, generation, result, items, live);
       this.write(state => ({
         ...state,
         refreshing: false,
         cachedEmpty: undefined,
-        fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: result.nextCursor, loadingMore: false, error: '', ...live },
+        fast: { status: 'ready', items: reconcileResults(state.fast.items, items, !!cursor), nextCursor: liveOnly ? undefined : result.nextCursor, loadingMore: false, error: '', ...live },
       }));
       if (!cursor) {
         this.describeIfWanted(query, generation);

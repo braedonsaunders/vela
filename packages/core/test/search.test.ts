@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, jest, test } from 'bun:test';
 import { Search, initialSearch, type SearchState } from '../src/store/search';
+import { LIVE_TV_DESTINATION_ID } from '../src/store/library-orders';
 import { mergeSearchUpdates, typeAheadCard } from '../src/store/search-updates';
 import { VelaError } from '../src/adapter/errors';
 import { SearchCache } from '../src/store/search-preview';
@@ -529,6 +530,61 @@ test('library changes abort old requests, reset paging and survive kind and sort
   expect(state().library).toBeUndefined();
   search.setQuery('heat'); await settle();
   expect(calls.at(-1)!.library).toBeUndefined();
+});
+
+test.each(['fast', 'unified', 'typeahead'] as const)('Live TV keeps its scope and takes only live hits from %s search', async mode => {
+  const calls: Request[] = [];
+  const live = {
+    channels: [{ id: 'channel-1', name: 'World News', number: '101', kind: 'tv', artwork: [], favorite: false }],
+    programmes: [{ id: 'programme-1', channelId: 'channel-1', name: 'World in Review', summary: '',
+      start: new Date(Date.now() - 60_000).toISOString(), end: new Date(Date.now() + 3_600_000).toISOString(), artwork: [] }],
+  } satisfies V.LiveSearchResults;
+  const searchPage = async (r: Request) => {
+    calls.push(r);
+    return { ...answer(r, r.query === 'world' ? [title('movie')] : []), live: r.query === 'world' ? live : undefined, nextCursor: 'titles-only' };
+  };
+  const { search, state } = harness({
+    search: searchPage,
+    searchAuto: searchPage,
+    searchByDescription: async () => { throw new Error('Live TV should not search descriptions'); },
+    searchTypeAhead: async r => {
+      const result = await searchPage(r);
+      return { ...result, items: result.items.map(item => lean(item.id)) };
+    },
+    searchUpdates: async () => { throw new Error('Live TV should not ask for supplemental sources'); },
+  }, true, { searchLibraries: true, searchKinds: ['movie'] }, mode === 'unified', 0, mode === 'typeahead' ? 1 : undefined);
+
+  search.setQuery('world');
+  await settle();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+  search.setOptions({ library: LIVE_TV_DESTINATION_ID, kind: 'movie' });
+  expect(state().library).toBe(LIVE_TV_DESTINATION_ID);
+  await settle();
+  expect(calls.at(-1)).toMatchObject({ query: 'world' });
+  expect(calls.at(-1)!.library).toBeUndefined();
+  expect(calls.at(-1)!.kind).toBeUndefined();
+  expect(state().fast.liveChannels.map(channel => channel.id)).toEqual(['channel-1']);
+  expect(state().fast.liveProgrammes.map(programme => programme.id)).toEqual(['programme-1']);
+  expect(searchList(state())).toMatchObject({ state: 'ready', items: [], description: 'off' });
+  expect(searchList(state()).more).toBeUndefined();
+  search.submit();
+  search.more();
+  jest.advanceTimersByTime(800);
+  await settle();
+  expect(calls).toHaveLength(2);
+  expect(state().refreshing).toBeFalsy();
+
+  search.setQuery('nothing matches');
+  await settle();
+  expect(state().library).toBe(LIVE_TV_DESTINATION_ID);
+  expect(state().fast.liveChannels).toEqual([]);
+  expect(state().fast.liveProgrammes).toEqual([]);
+  expect(searchList(state())).toMatchObject({ state: 'ready', items: [], description: 'off' });
+  search.setQuery('world');
+  search.setOptions({ library: undefined });
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
 });
 
 test('library options are ignored without server support', async () => {
