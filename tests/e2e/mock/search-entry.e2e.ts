@@ -81,5 +81,6 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   await page.keyboard.type('0');
   await expect(screen.getByRole('heading', 'Results for “0”', { exact: true })).toBeVisible();
   await input.fill('The Last Observatory');
-  await expect(screen.getByTestId('title-title-1-1').first()).toBeVisible();
+  const result = page.getByTestId('title-title-1-1').filter({ visible: true });
+  await expect.poll(() => result.count()).toBe(1);
 });
