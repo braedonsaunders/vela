@@ -32,16 +32,15 @@ internal fun originalEndedEarly(positionSeconds: Double, durationSeconds: Double
   durationSeconds != null && durationSeconds.isFinite() && durationSeconds > 2 && positionSeconds < durationSeconds - 2
 
 
-/** Extractors can omit an unsupported video stream while retaining perfectly playable audio. */
-/**
- * A file on the device (a download) has no server to fall back to, so video a decoder reports as beyond
- * its rated capabilities still counts: Media3 plays it, usually fine (1080p60 AVC on a MediaTek phone).
- * A stream refuses it instead, so the server can transcode.
- */
-internal fun localMedia(scheme: String?) = scheme == "file" || scheme == "content"
+internal enum class VideoSupport { NONE, EXCEEDS_CAPABILITIES, HANDLED }
 
-internal fun missingSupportedVideo(hasTracks: Boolean, hasVideo: Boolean, supportedVideo: Boolean, expectsVideo: Boolean) =
-  hasTracks && ((hasVideo && !supportedVideo) || (!hasVideo && expectsVideo))
+/**
+ * Extractors can retain audio and omit unsupported video. A selected decoder can still render
+ * video beyond its advertised capabilities. Let the renderer attempt playback and report any
+ * actual decoding failure through the normal recovery path.
+ */
+internal fun missingPlayableVideo(hasTracks: Boolean, hasVideo: Boolean, selectedVideoSupport: VideoSupport, expectsVideo: Boolean) =
+  hasTracks && (hasVideo || expectsVideo) && selectedVideoSupport == VideoSupport.NONE
 
 
 /** External sidecars belong to the client even over a server-generated HLS/DASH path. */

@@ -21,6 +21,19 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     const runtime = process.env.VELA_KOTLIN_STDLIB;
     const run = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.ProbeKt'], { stdout: 'pipe', stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+    const videoCases = [
+      ['selected 4K HEVC exceeds the advertised limit', [true, true, 'EXCEEDS_CAPABILITIES', true], false],
+      ['selected 1080p AVC is handled', [true, true, 'HANDLED', true], false],
+      ['unsupported video was never selected', [true, true, 'NONE', true], true],
+      ['extractor omitted expected video', [true, false, 'NONE', true], true],
+      ['audio-only media', [true, false, 'NONE', false], false],
+      ['tracks are pending', [false, false, 'NONE', true], false],
+    ] as const;
+    const videoProbe = Bun.spawn(['java', '-cp', [join(scratch, 'probe.jar'), runtime].filter(Boolean).join(':'),
+      'app.ether.vela.player.ProbeKt', ...videoCases.map(([, facts]) => facts.join(','))], { stdout: 'pipe', stderr: 'pipe' });
+    const decisions = (await new Response(videoProbe.stdout).text()).trim().split('\n');
+    expect(await videoProbe.exited, await new Response(videoProbe.stderr).text()).toBe(0);
+    videoCases.forEach(([scenario, , refuse], index) => expect(decisions[index], scenario).toBe(String(refuse)));
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);
 

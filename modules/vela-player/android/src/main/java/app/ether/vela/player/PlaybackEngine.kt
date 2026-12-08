@@ -173,8 +173,6 @@ internal class Media3Engine(
   private var timeshiftSeek: Double? = null
   private var reportTimeshiftEviction = false
   private var refused = false
-  /** The media is a file on the device (a download): nothing to fall back to. */
-  private var localFile = false
   private var loggedLiveWindow = false
   private val choices = mutableMapOf<Long, Pair<Tracks.Group, Int>>()
   private val liveWindow = Timeline.Window()
@@ -288,17 +286,28 @@ internal class Media3Engine(
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) windowed.seek()
       }
       override fun onTracksChanged(tracks: Tracks) {
+        if (refused) return
         updateTracks(tracks)
         // ExoPlayer can otherwise play supported audio while silently omitting unsupported video.
         val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
-        if (!refused && missingSupportedVideo(tracks.groups.isNotEmpty(), video.isNotEmpty(), video.any { it.isSupported(localFile) },
+        val selectedSupport = video.maxOfOrNull { group ->
+          (0 until group.length).filter(group::isTrackSelected).maxOfOrNull(group::getTrackSupport) ?: C.FORMAT_UNSUPPORTED_TYPE
+        }
+        val support = when (selectedSupport) {
+          C.FORMAT_HANDLED -> VideoSupport.HANDLED
+          C.FORMAT_EXCEEDS_CAPABILITIES -> VideoSupport.EXCEEDS_CAPABILITIES
+          else -> VideoSupport.NONE
+        }
+        if (missingPlayableVideo(tracks.groups.isNotEmpty(), video.isNotEmpty(), support,
             plan?.paths?.any { it.expectsVideo } == true)) {
           refused = true
           Log.w("vela-media3", "missing supported video path=${plan?.selectedPathId} tunneling=${player.isTunnelingEnabled}")
+          player.stop()
           onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
         } else update()
       }
       override fun onPlayerError(error: PlaybackException) {
+        if (refused) return
         val audioOutputFailed = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
           error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
         if (audioOutputFailed && audioFallbackPending) return
@@ -341,7 +350,6 @@ internal class Media3Engine(
     state.live = null
     state.position = position ?: 0.0
     refused = false
-    localFile = localMedia(url.scheme)
     loggedLiveWindow = false
     val builder = MediaItem.Builder().setUri(url)
     // Disable Media3's automatic live offset correction; explicit seeks still work.
