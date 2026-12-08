@@ -1,10 +1,6 @@
-import { useEffect, useRef, type ComponentProps, type ComponentType, type Ref } from 'react';
+import { useEffect, useRef } from 'react';
 import { TVFocusGuideView, View, type ViewProps } from 'react-native';
-import { tvFocus } from '@vela/skin/src/tv-focus';
-
-type Focusable = { requestTVFocus(): void; setDestinations?(destinations: never[]): void };
-// RN's generated TV guide declarations omit the ref that its implementation forwards.
-const NativeFocusGuide = TVFocusGuideView as ComponentType<ComponentProps<typeof TVFocusGuideView> & { ref?: Ref<Focusable> }>;
+import { tvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
 
 type Props = Omit<ViewProps, 'safePadding'> & {
   active: boolean;
@@ -22,7 +18,7 @@ type Props = Omit<ViewProps, 'safePadding'> & {
  * its whole subtree out; an active route is a plain view again (see below), so its own focus
  * requests stand. */
 export function FocusBoundary({ active, enterWhenReady = false, entered: guided = true, trap = false, ...props }: Props) {
-  const guide = useRef<Focusable>(null);
+  const guide = useRef<TvFocusGuideRef>(null);
   const entered = useRef(false);
   const mode = tvFocus();
   const appleTV = mode === 'system';
@@ -34,7 +30,7 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
     // Do this once: Back must restore the opener, rather than restarting at the first control.
     const frame = requestAnimationFrame(() => {
       entered.current = true;
-      guide.current?.requestTVFocus();
+      guide.current?.requestTVFocus?.();
     });
     return () => cancelAnimationFrame(frame);
   }, [guidedTV, active, enterWhenReady]);
@@ -54,7 +50,7 @@ export function FocusBoundary({ active, enterWhenReady = false, entered: guided 
   const trapped = active && trap;
   const directions = { trapFocusUp: trapped, trapFocusDown: trapped, trapFocusLeft: trapped, trapFocusRight: trapped };
   if (guidedTV) {
-    return guided ? <NativeFocusGuide ref={guide} autoFocus {...common} {...directions} focusable={active} /> : <View {...common} />;
+    return guided ? <TVFocusGuideView ref={guide} autoFocus {...common} {...directions} focusable={active} /> : <View {...common} />;
   }
-  return <NativeFocusGuide ref={guide} {...common} {...directions} focusable={active ? undefined : false} />;
+  return <TVFocusGuideView ref={guide} {...common} {...directions} focusable={active ? undefined : false} />;
 }

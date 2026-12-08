@@ -73,6 +73,7 @@
           }
         }
       ],
+      "./plugins/android-activity-delegate",
       "./plugins/android-cleartext",
       "./plugins/android-signing",
       "./plugins/android-metro-inputs",

@@ -5,12 +5,13 @@
 // page of the same experience moves the address; the rest leaves as any screen's actions do. Each
 // page keeps its scroll by its key. The active skin's overrides of the experience apply to both
 // (resolveScreenDocument). The app shows this only where the experience has a shell.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type ComponentType, type Ref, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { StyleSheet, TVFocusGuideView, View } from 'react-native';
 import { ScreenActive } from '../screen-active';
 import type { SkinHost } from '../host';
 import { usePageTop } from '../page-header';
 import { builtinDocument, builtinHref, builtinScreenId } from '../resolve/builtin';
+import type { TvFocusGuideRef } from '../tv-focus';
 import { ScreenView, type ScreenAppActions, type ScreenDestination, type ScreenStateHandle } from './host';
 import { HOME_PLACE, placeKey, retainExperiencePages, type ExperiencePlace } from './experience-route';
 
@@ -120,11 +121,8 @@ function ExperiencePage({ place, experience, libraryId, host, active, route, act
     active={active} route={route} actions={pageActions} scrollKey={rememberScroll ? `${experience}:${libraryId}:${key}` : undefined} />;
 }
 
-type FocusGuideHandle = { requestTVFocus(): void };
-const FocusGuide = TVFocusGuideView as ComponentType<ComponentProps<typeof TVFocusGuideView> & { ref?: Ref<FocusGuideHandle> }>;
-
 function RetainedPage({ shown, active, children }: { shown: boolean; active: boolean; children: ReactNode }) {
-  const guide = useRef<FocusGuideHandle>(null);
+  const guide = useRef<TvFocusGuideRef>(null);
   const wasCovered = useRef(false);
   useEffect(() => {
     if (!shown) {
@@ -134,16 +132,16 @@ function RetainedPage({ shown, active, children }: { shown: boolean; active: boo
     if (!active || !wasCovered.current) return;
     const frame = requestAnimationFrame(() => {
       wasCovered.current = false;
-      guide.current?.requestTVFocus();
+      guide.current?.requestTVFocus?.();
     });
     return () => cancelAnimationFrame(frame);
   }, [shown, active]);
   // Preserve the covered page's layout and native focus memory while it is off screen.
   return (
-    <FocusGuide ref={guide} autoFocus focusable={shown && active} pointerEvents={shown ? 'auto' : 'none'}
+    <TVFocusGuideView ref={guide} autoFocus focusable={shown && active} pointerEvents={shown ? 'auto' : 'none'}
       accessibilityElementsHidden={!shown} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
       style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]}>
       <ScreenActive.Provider value={shown && active}>{children}</ScreenActive.Provider>
-    </FocusGuide>
+    </TVFocusGuideView>
   );
 }
