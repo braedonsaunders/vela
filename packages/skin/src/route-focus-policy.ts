@@ -37,6 +37,16 @@ export function routeOwnsFocus<T>(route: { contains(control: T): boolean } | nul
   return !!route && !!control && route.contains(control);
 }
 
+/** Whether focus already belongs where the opening route must not take it: inside that route, or in an
+ * overlay (dialog, menu, Now Playing) drawn over it outside the route. A plain control elsewhere, such as
+ * the header button that opened Search or a retained covered route, does not hold it. */
+export function openingFocusHeld(ownedByRoute: boolean, inOverlay: boolean): boolean {
+  return ownedByRoute || inOverlay;
+}
+
+/** Overlays that keep focus while a route opens beneath them. */
+export const FOCUS_OVERLAY_SELECTOR = '[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
+
 export function takesOpeningFocus(priority: number, current: number, viewerMoved: boolean): boolean {
   return !viewerMoved && priority > current;
 }
