@@ -5,6 +5,7 @@
 // go to the owner, which runs them through its own command path; the players never take them directly.
 package app.ether.vela.player
 
+import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -16,6 +17,7 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingSimpleBasePlayer
 import androidx.media3.common.Timeline
@@ -122,11 +124,22 @@ internal object MediaSessionHub {
   private fun connect(context: Context) {
     if (controller != null) return
     val app = context.applicationContext
-    controller = MediaController.Builder(app, SessionToken(app, ComponentName(app, VelaAudioService::class.java)))
+    val connection = MediaController.Builder(app, SessionToken(app, ComponentName(app, VelaAudioService::class.java)))
       .setListener(object : MediaController.Listener {
-        override fun onDisconnected(controller: MediaController) { MediaSessionHub.controller = null }
+        override fun onDisconnected(disconnected: MediaController) {
+          val pending = controller ?: return
+          if (pending.isDone && runCatching { Futures.getDone(pending) }.getOrNull() === disconnected) {
+            controller = null
+          }
+        }
       })
       .buildAsync()
+    controller = connection
+    connection.addListener({
+      if (controller === connection && runCatching { Futures.getDone(connection) }.isFailure) {
+        controller = null
+      }
+    }, ContextCompat.getMainExecutor(app))
   }
 
   internal fun attach(session: MediaSession, player: SessionPlayer) {
@@ -139,7 +152,7 @@ internal object MediaSessionHub {
     if (this.session !== session) return
     this.session = null
     player = null
-    controller = null
+    // The controller is an app-owned binding. Its own completion/disconnect callbacks clear it.
   }
 
   /** The notification's skip buttons for video and spoken word; music keeps previous and next. */
@@ -296,6 +309,12 @@ class VelaAudioService : MediaSessionService() {
     super.onCreate()
     // An emptied player (the queue stopped, a video took over) takes its notification with it.
     setShowNotificationForIdlePlayer(SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER)
+  }
+
+  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession {
+    session?.let { return it }
+    // An idle media-button start can stop before Android delivers a pending playback bind.
+    // Publish a session only when Media3 actually requests one.
     val player = SessionPlayer(this, MediaSessionHub.current(this))
     val builder = MediaSession.Builder(this, player).setId("vela")
     packageManager.getLaunchIntentForPackage(packageName)?.let { launch ->
@@ -305,49 +324,66 @@ class VelaAudioService : MediaSessionService() {
     val session = builder.build()
     this.session = session
     MediaSessionHub.attach(session, player)
+    return session
   }
 
-  override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
-
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-    val hasQueue = session?.player?.currentTimeline?.isEmpty == false
-    if (!needsEmptyMediaButtonShutdown(intent?.action == Intent.ACTION_MEDIA_BUTTON, hasQueue)) {
-      // Media3 dispatches keys to the existing player and promotes the service when playback starts.
-      return super.onStartCommand(intent, flags, startId)
-    }
+    if (intent?.action != Intent.ACTION_MEDIA_BUTTON) return super.onStartCommand(intent, flags, startId)
 
-    // A legacy media-button PendingIntent can start this service in the foreground after Stop
-    // cleared the queue. Media3 dispatches before updating the notification and never promotes
-    // an empty timeline. Complete the foreground start here before releasing the started service.
-    super.onStartCommand(null, flags, startId)
-    val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
-    Util.ensureNotificationChannel(
-      getSystemService(NotificationManager::class.java), channel,
-      getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID),
+    return handleMediaButtonStart(
+      isForeground = isActuallyForeground(),
+      hasQueue = { !(session?.player ?: MediaSessionHub.current(this)).currentTimeline.isEmpty },
+      completeForegroundStart = ::completeMediaButtonForegroundStart,
+      dispatch = { super.onStartCommand(intent, flags, startId) },
+      stopIdleStart = {
+        super.onStartCommand(null, flags, startId)
+        stopSelfResult(startId)
+        START_NOT_STICKY
+      },
     )
-    val notification = NotificationCompat.Builder(this, channel)
-      .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
-      .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
-      .build()
+  }
+
+  // The deprecated query still reports this app's services. getForegroundServiceType() can
+  // return the previous type after demotion on older Android versions.
+  @Suppress("DEPRECATION")
+  private fun isActuallyForeground(): Boolean {
+    val component = ComponentName(this, VelaAudioService::class.java)
+    return getSystemService(ActivityManager::class.java).getRunningServices(Int.MAX_VALUE)
+      .any { it.service == component && it.foreground }
+  }
+
+  private fun completeMediaButtonForegroundStart() {
+    val manager = getSystemService(NotificationManager::class.java)
+    val posted = manager.activeNotifications.firstOrNull {
+      it.tag == null && it.id == DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID
+    }
+    val notification = posted?.notification ?: run {
+      val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+      Util.ensureNotificationChannel(manager, channel, getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID))
+      NotificationCompat.Builder(this, channel)
+        .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+        .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+        .build()
+    }
     try {
       Util.setForegroundServiceNotification(
-        this, EMPTY_QUEUE_NOTIFICATION_ID, notification,
+        this, posted?.id ?: MEDIA_BUTTON_NOTIFICATION_ID, notification,
         ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, "mediaPlayback",
       )
-      Util.stopForeground(this, true)
-      Log.d("VelaAudioService", "Finished foreground start for a media button with no queue")
     } catch (e: IllegalStateException) {
-      // Media3 notification actions may also arrive as ordinary service starts.
+      // Ordinary service starts may be denied promotion on Android 12 and later.
       if (Build.VERSION.SDK_INT >= 31 && e is ForegroundServiceStartNotAllowedException) {
-        Log.d("VelaAudioService", "Foreground start was denied for an idle media button", e)
-      } else {
-        throw e
+        Log.d("VelaAudioService", "Foreground promotion denied for a media button", e)
+        return
       }
-    } finally {
-      stopSelfResult(startId)
+      throw e
     }
-    return START_NOT_STICKY
+
+    // Keep Media3's notification if one was already posted. End our promotion before dispatch:
+    // Media3 can preflight Play on API 31–32 and can promote on player events on every API.
+    Util.stopForeground(this, /* removeNotification= */ posted == null)
+    Log.d("VelaAudioService", "Completed media-button foreground start (media notification: ${posted != null})")
   }
 
   override fun onDestroy() {
@@ -361,4 +397,4 @@ class VelaAudioService : MediaSessionService() {
   }
 }
 
-private const val EMPTY_QUEUE_NOTIFICATION_ID = 14301
+private const val MEDIA_BUTTON_NOTIFICATION_ID = 14301
