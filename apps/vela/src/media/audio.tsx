@@ -1,5 +1,6 @@
 // The app's audio: the platform engine attached to the store's queue, the system's media
 // session kept in step, and the mini player and Now Playing drawn over every route.
+import { MODAL_DIALOG_PROPS } from '@vela/skin/src/route-focus-policy';
 import { usePathname } from 'expo-router';
 import { router } from '../router';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode, type Ref } from 'react';
@@ -271,7 +272,8 @@ export function AudioDock({ children }: { children: ReactNode }) {
   const nowPlaying = (
     <Presence shown={nowPlayingOpen} still={still} offstage={Platform.isTV ? { opacity: 0 } : { y: fromBar, opacity: 0 }} enterMs={NOW_PLAYING_ENTER} exitMs={NOW_PLAYING_EXIT} style={fill}>
       <TVFocusTrap open={nowPlayingOpen} playTarget={guideTarget} guideAction={guideAction}>
-        <View collapsable={false} style={[fill, visuals && { backgroundColor: pageColor }]} testID={fullscreen ? 'visualizer-page' : undefined} accessibilityViewIsModal>
+        <View collapsable={false} style={[fill, visuals && { backgroundColor: pageColor }]} testID={fullscreen ? 'visualizer-page' : undefined}
+          {...(fullscreen ? { ...MODAL_DIALOG_PROPS, accessibilityLabel: msg('visualizer.setting') } : { accessibilityViewIsModal: true })}>
           <ListenDockContext.Provider value={dock}>
             <ScreenView target={NOW_PLAYING_TARGET} href={builtinHref('listen', 'nowPlaying')} params={nowPlayingParams} host={nowPlayingHost} active={nowPlayingOpen}
               actions={screenActions} route={false} quiet />

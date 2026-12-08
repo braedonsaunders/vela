@@ -2,6 +2,7 @@
 // while a queue is loaded, and Now Playing: the cover, a scrubber, transport, shuffle and repeat
 // for music, speed, 15/30-second skips, chapters and a sleep timer for audiobooks, and the queue.
 // Both take the active document's `ui` look.
+import { MODAL_DIALOG_PROPS } from '../../route-focus-policy';
 import { controlHeight } from '../../control-height';
 import { Image } from 'expo-image';
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode, type Ref } from 'react';
@@ -447,7 +448,7 @@ export function NowPlaying({ onClose, panel: opening, onOpenVisualizer, visualiz
     paddingRight: m.gutter - 6 + insets.right,
   } : undefined;
   return (
-    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: onOpenVisualizer ? 'transparent' : m.ui.page }} testID="now-playing" accessibilityViewIsModal accessibilityLabel={msg('media.player.nowPlaying')}>
+    <View style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: onOpenVisualizer ? 'transparent' : m.ui.page }} testID="now-playing" {...MODAL_DIALOG_PROPS} accessibilityLabel={msg('media.player.nowPlaying')}>
       <View pointerEvents="none" style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, overflow: 'hidden',
         backgroundColor: onOpenVisualizer || artworkWash ? 'transparent' : alpha(tint, 0.3) }}>
         {/* Native image blur (expo-image on Android and iOS) stops far short of 90: the cover's own

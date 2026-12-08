@@ -36,7 +36,7 @@ export function profileMenuLook(node: ProfileMenuNode, doc: SkinDocument, base: 
 export function expandProfileMenu(node: ProfileMenuNode, doc: SkinDocument, base: ProfileMenuLook): BoxNode {
   const look = profileMenuLook(node, doc, base);
   const { type: _type, look: _look, ...panel } = node;
-  return { ...panel, type: 'box', children: profileMenuChildren(look) };
+  return { role: 'dialog', ...panel, type: 'box', children: profileMenuChildren(look) };
 }
 
 /** The arranged sections, each entry placed once (docs/skin-schema.md: Profile menu, Arrangement). */

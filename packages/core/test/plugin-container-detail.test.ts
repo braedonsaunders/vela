@@ -44,6 +44,7 @@ test('ordinary TV detail keeps its seasons and episode preview', () => {
 
 test.each([
   { level: 'series', role: 'item' },
+  { level: 'anime', role: 'item' },
   { level: 'stream', role: 'show' },
 ])('a plugin series with level $level and role $role keeps seasons and episodes', async ({ level, role }) => {
   const show: Title = { ...platform, libraryId: 'streaming', level, media: { class: 'video', role } };
@@ -68,4 +69,40 @@ test.each([
   expect(model?.episodes[0]).toMatchObject({ id: 'game', kind: 'episode', seasonId: 'season' });
   expect(model?.related).toEqual([]);
   expect(childReads).toBe(0);
+});
+
+
+test('a platform and its nested containers keep their browse kind and level label', () => {
+  const system: Title = { ...platform, media: { class: 'video', role: 'item' } };
+  const publisher: Title = { ...system, id: 'publisher', level: 'publisher' };
+  const model = detailModel({ title: publisher, seasons: [system], cast: [], extras: [], chapters: [], canPlay: false });
+  expect(model.title[0]).toMatchObject({ kind: 'show', videoRole: 'publisher' });
+  expect(model.related[0]?.items[0]).toMatchObject({ kind: 'show', videoRole: 'system' });
+  expect(model.canPlay).toBe(false);
+});
+
+test('empty child paging keeps the detail preview', async () => {
+  const title = { ...platform, libraryId: 'games' };
+  const box = new StateBox({ titles: {} } as VelaState);
+  let reads = 0;
+  const adapter = {
+    detail: async () => ({ title, seasons: [game], extras: [], cast: [], chapters: [] }),
+    libraryLevels: async () => [{ key: 'game', label: 'Games', parent: 'system' }],
+    children: async () => {
+      reads++;
+      return { items: [], continuation: 'exhausted' };
+    },
+  };
+  const session = { epoch: 0, onReset() {}, async ready() { return { adapter, images: async () => undefined }; } };
+  await new Catalogue(box, session as unknown as Session, () => 640).title(title.id);
+  expect(reads).toBe(1);
+  expect(box.get().titles[title.id]?.value?.related[0]?.items.map(item => item.id)).toEqual([game.id]);
+});
+
+test('numbered episodes identify a series without canonical level metadata', () => {
+  const anime: Title = { ...platform, level: 'anime', media: { class: 'video', role: 'item' } };
+  const episode: Title = { ...game, level: undefined, media: undefined };
+  const model = detailModel({ title: anime, episodes: [episode], cast: [], extras: [], chapters: [] });
+  expect(model.pluginContainer).toBeUndefined();
+  expect(model.episodes[0]).toMatchObject({ id: episode.id, kind: 'episode', episodeNumber: 1 });
 });

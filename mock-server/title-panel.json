@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "kind": "screen",
+  "renderer": 19,
+  "version": "1.0.0",
+  "title": "Fixture title panel",
+  "tree": { "type": "text", "text": "Fixture title panel" }
+}

@@ -22,6 +22,7 @@ describe('Profile menu panel', () => {
         await screen.getByTestId('profile-menu').tap();
         const panel = page.getByTestId('profile-menu-panel');
         await panel.waitFor({ state: 'visible' });
+        await expect(screen.getByTestId('profile-menu-panel')).toHaveAttribute('role', 'dialog');
         await expect.poll(() => panel.evaluate(element => getComputedStyle(element).opacity)).toBe('1');
         const skinPaint = await panel.evaluate(element => {
           const { backgroundColor, backdropFilter } = getComputedStyle(element);
