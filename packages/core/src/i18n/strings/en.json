@@ -753,6 +753,7 @@
   "player.start.waitingForTranscode": "Waiting for the server to convert the video.",
   "player.start.waitingForRemux": "Waiting for the server to repackage the video.",
   "player.start.waitingForPicture": "Waiting for the first picture from this stream.",
+  "player.version.tryAnother": "Try another version",
   "player.start.chooseVersion": "Play another version",
   "player.start.loadingVersions": "Loading versions…",
   "player.start.noVersions": "There are no other versions to play.",

@@ -122,7 +122,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);
   const selectVersion = (versionId?: string) => router.setParams({ versionId, audioTrackId: undefined, mediaSourceId: undefined });
-  const startVersion = target.kind === 'title' ? { selected: target.versionId, choose: selectVersion } : undefined;
+  const startVersion = session.chrome.startVersion ?? (target.kind === 'title' ? { selected: target.versionId, choose: selectVersion } : undefined);
   const useAutomatic = startVersion?.selected ? () => selectVersion() : undefined;
   const skin = host('watch', id);
   // The chrome can show startup, Retry and Close before a media plan or frame arrives.

@@ -1600,6 +1600,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const versionData = title && !videoChild ? versionsFor(title.id, g.id) : undefined;
     const requestedVersion = body.versionId ? versionData?.versions.find(version => version.id === body.versionId) : undefined;
     if (body.versionId && !requestedVersion) fail('request', 'invalid_version', 'Unknown version');
+    if (title && !channel && !extra && faults.versionRestartUnavailableOnce) {
+      faults.versionRestartUnavailableOnce = false;
+      fail('source', 'version_unavailable', 'The previous release is unavailable', {}, 409);
+    }
     if (requestedVersion?.availability === 'unavailable') {
       fail('source', 'version_unavailable', requestedVersion.note || 'Version unavailable', { reason: requestedVersion.unavailableReason }, 409);
     }
@@ -1711,6 +1715,24 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         if (!version) fail('request', 'invalid_version', 'Unknown version');
         if (version.availability === 'unavailable') {
           fail('source', 'version_unavailable', version.note || 'Version unavailable', { reason: version.unavailableReason }, 409);
+        }
+        if (faults.versionSwitchUnavailableOnce > 0) {
+          const mode = faults.versionSwitchUnavailableOnce;
+          faults.versionSwitchUnavailableOnce = 0;
+          if (mode >= 2) {
+            // Publish the loss before refusing the command, even if a player can
+            // still report progress from its buffered outgoing frames.
+            s.mediaFrozen = true;
+            s.plan.sourceFailure = 'version_unavailable';
+            publish(s);
+            if (mode === 2) faults.versionRestartUnavailableOnce = true;
+            else faults.videoStartDelayOnceMs = 30_000;
+            await Bun.sleep(500);
+          } else {
+            // Give the outgoing engine time to report progress while the command is in flight.
+            await Bun.sleep(1800);
+          }
+          fail('source', 'version_unavailable', 'The requested release is unavailable', {}, 409);
         }
         if (faults.versionSwitchStallMs > 0) {
           await Bun.sleep(faults.versionSwitchStallMs);

@@ -1634,7 +1634,13 @@ export class Playback {
   }
 
   holdVersionRecovery(sessionId: string, signal: AbortSignal): void {
-    this.versionRecovery = { sessionId, signal };
+    const hold = { sessionId, signal };
+    this.versionRecovery = hold;
+    signal.addEventListener('abort', () => {
+      if (this.versionRecovery !== hold) return;
+      this.versionRecovery = undefined;
+      if (this.box.get().playback.sessionId === sessionId) this.armWatchdog(sessionId);
+    }, { once: true });
   }
 
   async switchVersion(sessionId: string, versionId: string, positionSeconds?: number, signal?: AbortSignal): Promise<V.PlaybackPlan> {

@@ -481,6 +481,22 @@ test('steady playback after a seek ends its eligibility for an in-place reopen',
   expect(retryStalledSource(watch, now + 10 * S)).toBeUndefined();
 });
 
+test('a version switch releases a watchdog that expired while the outgoing stream was stuck', async () => {
+  await withPlayback({}, async ({ playback, advance, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    playback.snapshot({ sessionId: 's1', live: null, position: 2468, state: 'buffering' });
+    const switchRequest = new AbortController();
+    playback.holdVersionRecovery('s1', switchRequest.signal);
+    await advance(11 * S);
+    expect(requests).toEqual(['s1']);
+
+    switchRequest.abort();
+    await advance(S);
+    expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
+  });
+});
+
 test('a silent original resume reopens in place before Stop, then reports the reason if still stalled', async () => {
   await withPlayback({}, async ({ playback, advance, requests, stops, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
