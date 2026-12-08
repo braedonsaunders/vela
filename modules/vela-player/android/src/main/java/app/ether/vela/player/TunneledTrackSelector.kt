@@ -2,6 +2,7 @@ package app.ether.vela.player
 
 import android.content.Context
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -27,42 +28,45 @@ internal class TunneledTrackSelector(
   private val period = Timeline.Period()
   private val startup = TunneledStartup(store::write, store::complete)
   private var mediaId: String? = null
-  private var selected: TunneledAudio? = null
+  private var selectionGeneration = 0L
   private val reportedFallbacks = mutableSetOf<TunneledAudio>()
 
   @Synchronized fun start(id: String) {
-    resetAttempt()
+    startup.finish()
     mediaId = id
+    selectionGeneration++
     reportedFallbacks.clear()
   }
 
-  @Synchronized fun finish() {
-    resetAttempt()
-    mediaId = null
-  }
-
-  @Synchronized fun resetAttempt() {
+  @Synchronized fun finish(): Long {
     startup.finish()
-    selected = null
+    mediaId = null
+    return ++selectionGeneration
   }
 
-  @Synchronized fun resetStability() = startup.interrupted()
+  @Synchronized fun restart(id: String, generation: Long) {
+    if (selectionGeneration == generation) start(id)
+  }
 
-  @Synchronized fun sample(mime: String?, hasFrame: Boolean, playing: Boolean, positionMs: Long) {
-    val audio = selected?.takeIf { it.mime == mime } ?: return
-    if (startup.sample(audio, hasFrame, playing, positionMs)) {
-      Log.i(TAG, "tunneled startup stable audio=${audio.key}")
+  @Synchronized fun setActive(active: Boolean) {
+    startup.active(active, SystemClock.elapsedRealtime())
+  }
+
+  @Synchronized fun sample(mime: String?, hasFrame: Boolean, playing: Boolean) {
+    if (startup.sample(mime, hasFrame, playing, SystemClock.elapsedRealtime())) {
+      Log.i(TAG, "tunneled startup stable audio=${startup.audio?.key}")
     }
   }
 
   override fun selectTracks(renderers: Array<RendererCapabilities>, groups: TrackGroupArray, id: MediaPeriodId, timeline: Timeline) =
     delegate.selectTracks(renderers, groups, id, timeline).also { result ->
+      val item = timeline.getWindow(timeline.getPeriodByUid(id.periodUid, period).windowIndex, window).mediaItem
       val audioIndex = renderers.indices.firstOrNull { index ->
         renderers[index].trackType == C.TRACK_TYPE_AUDIO && result.selections[index] != null
-      } ?: return@also
-      val format = result.selections[audioIndex]?.selectedFormat ?: return@also
-      val item = timeline.getWindow(timeline.getPeriodByUid(id.periodUid, period).windowIndex, window).mediaItem
-      if (!prepare(item.mediaId, format, result.rendererConfigurations[audioIndex]?.tunneling == true)) {
+      }
+      val format = audioIndex?.let { result.selections[it]?.selectedFormat }
+      val tunneling = audioIndex?.let { result.rendererConfigurations[it]?.tunneling } == true
+      if (!prepare(item.mediaId, format, tunneling)) {
         result.rendererConfigurations.indices.forEach { index ->
           if (result.rendererConfigurations[index]?.tunneling == true) {
             result.rendererConfigurations[index] = RendererConfiguration.DEFAULT
@@ -71,13 +75,17 @@ internal class TunneledTrackSelector(
       }
     }
 
-  @Synchronized private fun prepare(id: String, format: Format, tunneling: Boolean): Boolean {
+  @Synchronized private fun prepare(id: String, format: Format?, tunneling: Boolean): Boolean {
     if (id != mediaId) return false
-    val mime = format.sampleMimeType ?: return false
-    val audio = TunneledAudio(mime, passthrough(format))
+    val mime = format?.sampleMimeType
+    if (mime == null) {
+      startup.finish()
+      return false
+    }
+    val audio = TunneledAudio(mime, passthrough(format)).normalized()
     val canTunnel = store.policy.canTunnel(audio)
     if (delegate.parameters.tunnelingEnabled) {
-      val encoded = TunneledAudio(mime, passthrough = true)
+      val encoded = TunneledAudio(mime, passthrough = true).normalized()
       if (store.policy.preferPcm(mime) && reportedFallbacks.add(encoded)) {
         Log.w(TAG, "tunneled startup fallback audio=${encoded.key} count=${store.policy.count(encoded)} " +
           "preferPcm=true tunneling=${tunneling && canTunnel}")
@@ -87,12 +95,10 @@ internal class TunneledTrackSelector(
       }
     }
     if (!tunneling || !canTunnel) {
-      resetAttempt()
+      startup.finish()
       return canTunnel
     }
     if (!startup.select(audio)) return false
-    if (selected != audio) Log.i(TAG, "tunneled startup armed audio=${audio.key} count=${store.policy.count(audio)}")
-    selected = audio
     return true
   }
 
@@ -132,20 +138,25 @@ internal class TunneledAttemptStore(context: Context) {
       val storedVersion = prefs.getString(VERSION, null)
       val entries = prefs.all
       val interrupted = entries.filterKeys { it.startsWith(ATTEMPT) && !it.startsWith("$ATTEMPT$processId:") }
-      val counts = entries.mapNotNull { (key, value) ->
-        if (!key.startsWith(COUNT) || value !is Int) null
-        else TunneledAudio.fromKey(key.removePrefix(COUNT))?.let { it to value }
-      }.toMap()
+      val counts = mutableMapOf<TunneledAudio, Int>()
+      for ((key, value) in entries) {
+        if (!key.startsWith(COUNT) || value !is Int) continue
+        val audio = TunneledAudio.fromKey(key.removePrefix(COUNT)) ?: continue
+        counts[audio] = maxOf(counts[audio] ?: 0, value)
+      }
       val abandoned = interrupted.values.mapNotNull { (it as? String)?.let(TunneledAudio::fromKey) }.distinct()
       policy = TunneledStartupPolicy.restore(storedVersion, version, counts, abandoned)
-      if (storedVersion != version || interrupted.isNotEmpty()) {
+      // Fold legacy JOC counts into EAC3 and remove the alias so a stable run clears both.
+      val jocCounts = entries.keys.filter { it.startsWith("${COUNT}audio/eac3-joc|") }
+      if (storedVersion != version || interrupted.isNotEmpty() || jocCounts.isNotEmpty()) {
         val saved = prefs.edit().putString(VERSION, version).apply {
           if (storedVersion != version) {
             entries.keys.filter { it.startsWith(COUNT) || it.startsWith(ATTEMPT) || it == "failed" }
               .forEach { remove(it) }
           } else {
             interrupted.keys.forEach { remove(it) }
-            abandoned.forEach { putInt("$COUNT${it.key}", policy.count(it)) }
+            jocCounts.forEach { remove(it) }
+            policy.counts.forEach { (audio, count) -> putInt("$COUNT${audio.key}", count) }
           }
         }.commit()
         if (storedVersion == version) {
@@ -161,6 +172,8 @@ internal class TunneledAttemptStore(context: Context) {
   fun write(audio: TunneledAudio?): Boolean {
     val written = prefs.edit().putString(key, audio?.key).commit()
     if (!written) Log.w(TAG, "could not persist tunneled startup marker audio=${audio?.key}")
+    else if (audio != null) Log.i(TAG, "tunneled startup armed audio=${audio.key} count=${policy.count(audio)}")
+    else Log.i(TAG, "tunneled startup disarmed")
     return written
   }
 

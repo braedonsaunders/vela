@@ -35,6 +35,8 @@ internal interface PlaybackEngine {
   fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean = false, recoveryAtMs: Double? = null, windowOffset: Boolean = false)
   fun attach(surface: Surface?)
   fun play(playing: Boolean)
+  fun setForeground(foreground: Boolean)
+  fun stopPlayback()
   fun volume(value: Float)
   fun seek(seconds: Double)
   fun seekToDefaultPosition()
@@ -91,6 +93,7 @@ internal class Media3Engine(
     }
   }
   private var startupHasFrame = false
+  private var foreground = true
   /** libass for full-screen ASS/SSA; null keeps Media3's own SSA cues. */
   private val ass: AssSubtitles? = if (preview || shared) null else AssSubtitles.create()
   /** The original file being played, whose attached fonts libass may need. */
@@ -271,11 +274,16 @@ internal class Media3Engine(
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
       override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED) startupSelector?.finish()
         if (!preview && playbackState == Player.STATE_ENDED) {
           Log.i("vela-media3", "ended positionMs=${player.currentPosition} durationMs=${player.duration} tunneling=${player.isTunnelingEnabled}")
         }
       }
+      override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        updateStartupActivity(player.playWhenReady)
+      }
       override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        updateStartupActivity(playWhenReady)
         if (playWhenReady) {
           audioRecovery.requestPlay(true)
           return
@@ -314,10 +322,7 @@ internal class Media3Engine(
         }
         when (reason) {
           Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT,
-          Player.DISCONTINUITY_REASON_AUTO_TRANSITION, Player.DISCONTINUITY_REASON_INTERNAL -> {
-            videoTrial.pause()
-            startupSelector?.resetStability()
-          }
+          Player.DISCONTINUITY_REASON_AUTO_TRANSITION, Player.DISCONTINUITY_REASON_INTERNAL -> videoTrial.pause()
         }
       }
       override fun onTracksChanged(tracks: Tracks) {
@@ -343,7 +348,7 @@ internal class Media3Engine(
       }
       override fun onPlayerError(error: PlaybackException) {
         if (refused) return
-        startupSelector?.resetAttempt()
+        startupSelector?.finish()
         val audioOutputFailed = error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
           error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED
         if (audioOutputFailed && audioFallbackPending) return
@@ -462,13 +467,8 @@ internal class Media3Engine(
 
   private fun update() {
     if (refused || released) return
-    startupSelector?.let { startup ->
-      when {
-        player.playbackState == Player.STATE_ENDED -> startup.resetAttempt()
-        player.isTunnelingEnabled -> startup.sample(
-          state.format.audio?.sampleMimeType, startupHasFrame, player.isPlaying, player.currentPosition)
-      }
-    }
+    startupSelector?.sample(state.format.audio?.sampleMimeType, startupHasFrame,
+      player.isTunnelingEnabled && player.isPlaying)
     val window = if (plan?.live == true) currentWindow() else null
     val requested = timeshiftSeek
     if (requested != null) {
@@ -571,7 +571,7 @@ internal class Media3Engine(
   private fun refuseVideo(reason: String) {
     refused = true
     Log.w("vela-media3", "$reason path=${plan?.selectedPathId} tunneling=${player.isTunnelingEnabled}")
-    player.stop()
+    stopPlayback()
     onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
   }
 
@@ -588,9 +588,7 @@ internal class Media3Engine(
     // A fresh preparation selects tracks again, and the sink now declines every bitstream.
     val position = player.currentPosition
     windowedSubtitle(null)
-    player.stop()
-    player.seekTo(position)
-    player.prepare()
+    reprepareAt(position)
   }
 
   private fun onEncodedSinkError() {
@@ -609,18 +607,42 @@ internal class Media3Engine(
     }
   }
 
-  private fun reprepareAt(positionMs: Long) {
-    player.stop()
+  override fun stopPlayback() { stopPlayer() }
+
+  private fun stopPlayer(): Long? {
+    val generation = startupSelector?.finish()
     startupHasFrame = false
-    startupSelector?.resetAttempt()
+    player.stop()
+    return generation
+  }
+
+  private fun reprepareAt(positionMs: Long) {
+    // Reopen selection on Media3's playback thread, after its queued stop and before prepare.
+    val id = player.currentMediaItem?.mediaId
+    val startup = startupSelector
+    val generation = stopPlayer()
+    if (startup != null && generation != null && id != null) {
+      player.createMessage { _, _ -> startup.restart(id, generation) }.send()
+    }
     updateTunneling(player.playbackParameters.speed)
     player.seekTo(positionMs)
+    play(audioRecovery.wantsPlay)
     player.prepare()
-    player.playWhenReady = audioRecovery.wantsPlay
+  }
+
+  private fun updateStartupActivity(playing: Boolean) {
+    startupSelector?.setActive(foreground && playing &&
+      player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE)
+  }
+
+  override fun setForeground(foreground: Boolean) {
+    this.foreground = foreground
+    updateStartupActivity(player.playWhenReady)
   }
 
   override fun play(playing: Boolean) {
     audioRecovery.requestPlay(playing)
+    updateStartupActivity(playing)
     player.playWhenReady = playing
   }
   override fun volume(value: Float) { player.volume = value }
@@ -691,8 +713,8 @@ internal class Media3Engine(
     released = true
     main.removeCallbacks(tick)
     windowed.release()
-    player.release()
     startupSelector?.finish()
+    player.release()
     fontLoader?.shutdownNow()
     ass?.release()
   }
@@ -708,7 +730,7 @@ internal class Media3Engine(
     onSubtitleCues = {}
     main.removeCallbacks(tick)
     windowedSubtitle(null)
-    player.stop()
+    stopPlayback()
     main.postDelayed({ release() }, RELEASE_AFTER_STOP_MS)
   }
 }
