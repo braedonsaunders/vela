@@ -6,6 +6,9 @@ import AVKit
 import Combine
 import CoreImage
 import Foundation
+#if os(iOS) || os(tvOS)
+import UIKit
+#endif
 
 @MainActor
 final class PlaybackClient {
@@ -35,6 +38,7 @@ final class PlaybackClient {
     private var frameOutput: AVPlayerItemVideoOutput?
     private weak var outputItem: AVPlayerItem?
     private var reportedFirstFrame = false
+    private var frameReadyForCurrentLoad = false
     private static let frameContext = CIContext()
     private var failed = false
     private var reconnecting = false
@@ -279,6 +283,10 @@ final class PlaybackClient {
             self.formatDescription = nil
             self.presentation.reset(keepingPosition: self.reloading)
             self.engineLoaded = false
+            self.reportedFirstFrame = false
+            self.frameReadyForCurrentLoad = false
+            self.emit("audio-only-output", false)
+            self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
             self.engineBuffering = false
@@ -339,6 +347,12 @@ final class PlaybackClient {
                     default: break
                     }
                 }.store(in: &self.subscriptions)
+                // The replayed value is from the previous item on a reused engine.
+                engine.$hasFirstFrameReadyForDisplay.dropFirst().sink { [weak self] ready in
+                    guard let self, let time = self.engine?.clock.currentTime else { return }
+                    self.frameReadyForCurrentLoad = ready
+                    self.reportVideoFrame(at: time)
+                }.store(in: &self.subscriptions)
                 engine.clock.$currentTime.sink { [weak self] time in
                     if let self, self.remoteHLSRetryPosition == nil, self.readRetryStarted != nil, time > self.start + 10 {
                         self.readRetryStarted = nil
@@ -346,16 +360,7 @@ final class PlaybackClient {
                     }
                     self?.prepareFrameOutput()
                     self?.reportPresentation()
-                    if self?.engine?.hasFirstFrameReadyForDisplay == true {
-                        if self?.reportedFirstFrame == false {
-                            self?.reportedFirstFrame = true
-                            if let self, self.preview, let engine = self.engine {
-                                self.publishVideoParams(engine, format: engine.videoFormat)
-                            }
-                            print("[vela-preview] firstFrame preview=\(self?.preview ?? false)")
-                        }
-                        self?.emit("video-pts", time)
-                    }
+                    self?.reportVideoFrame(at: time)
                     self?.drawCaptions()
                     self?.publishFormat()
                     if let self, self.isLive, !self.preview,
@@ -826,6 +831,22 @@ final class PlaybackClient {
             starved = true
             position = audioReload?.position ?? presentation.position ?? start
         } else if let engine {
+            #if os(iOS) || os(tvOS)
+            let backgroundAudio = fullScreen && UIApplication.shared.applicationState == .background
+                && engine.nativePlayerLayer?.isReadyForDisplay != true
+            #else
+            let backgroundAudio = false
+            #endif
+            // The remote player owns its tracks, including muxed audio with no alternate rendition.
+            let item = engine.videoRoute == .remoteBypass ? engine.currentAVPlayer?.currentItem : nil
+            let remoteTracks = item?.status == .readyToPlay
+                ? item?.tracks.filter { $0.isEnabled }.compactMap { $0.assetTrack?.mediaType } ?? [] : []
+            let size = item?.presentationSize ?? .zero
+            let audioOnlyOutput = PresentationOutput.audioOnly(
+                audioRoute: engine.videoRoute == .audio, background: backgroundAudio, engineAudio: !engine.audioTracks.isEmpty,
+                remoteAudio: remoteTracks.contains(.audio),
+                remoteVideo: remoteTracks.contains(.video) || (size.width > 0 && size.height > 0))
+            if properties["audio-only-output"] as? Bool != audioOnlyOutput { emit("audio-only-output", audioOnlyOutput) }
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,
                 sourceClock: engine.clock.sourceTimeFollowsPicture ? engine.clock.sourceTime : engine.clock.currentTime,
@@ -834,7 +855,7 @@ final class PlaybackClient {
                 seeking: engine.isSeeking,
                 // Aether's reader reconnecting is not a stall while frames it buffered still play.
                 waiting: engineBuffering,
-                framesExpected: engine.clock.sourceTimeFollowsPicture && engine.sourceVideoWidth > 0
+                framesExpected: !audioOnlyOutput && engine.clock.sourceTimeFollowsPicture && engine.sourceVideoWidth > 0
                     && (engine.videoRoute == .software || engine.videoRoute == .loopback),
                 newestFrame: frames.newest)
             (starved, position) = presentation.observe(reading)
@@ -886,6 +907,17 @@ final class PlaybackClient {
         }
     }
 
+    private func reportVideoFrame(at time: Double) {
+        guard !dead, !failed, let engine, frameReadyForCurrentLoad,
+              engine.nativePlayerLayer?.isReadyForDisplay ?? true else { return }
+        guard !reportedFirstFrame || preview else { return }
+        if !reportedFirstFrame {
+            reportedFirstFrame = true
+            if preview { publishVideoParams(engine, format: engine.videoFormat) }
+        }
+        emit("video-pts", time)
+    }
+
     /// A clock that stands still publishes nothing, so the picture is also checked four times a second.
     private func startPresentationTimer() {
         presentationTimer?.invalidate()
@@ -893,6 +925,9 @@ final class PlaybackClient {
             MainActor.assumeIsolated {
                 self?.readHLSVariant()
                 self?.reportPresentation()
+                if let self, let time = self.engine?.clock.currentTime {
+                    self.reportVideoFrame(at: time)
+                }
                 #if os(iOS) || os(tvOS)
                 if self?.windowedSubtitles != nil { self?.drawCaptions() }
                 #endif

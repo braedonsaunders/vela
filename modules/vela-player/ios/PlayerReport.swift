@@ -24,7 +24,6 @@ final class PlayerReport {
     var backend: String?
     var volume: Double = 1
     var muted = false
-    var waitForFrame = false
     /// A picture-in-picture window can be opened for the playing title (PictureInPicture.available).
     var pip = false
     /// The viewer's playback speed, kept across sources as the web player keeps it; live reports 1×.
@@ -182,7 +181,7 @@ final class PlayerReport {
         guard let plan else {
             return
         }
-        let phase = waitForFrame && state.phase == .playing && !state.hasFrame ? "loading"
+        let phase = plan.media != "audio" && !state.audioOnlyOutput && !state.hasFrame && (state.phase == .playing || state.phase == .paused) ? "loading"
             : seekTarget != nil && state.phase == .loading ? "buffering" : state.phase.rawValue
         let changed = phase != lastPhase
         if force || changed || Date().timeIntervalSince(lastSnapshot) >= 0.25 {
@@ -210,6 +209,8 @@ final class PlayerReport {
             "sourceGeneration": plan.sourceGeneration,
             "seekGeneration": plan.seekGeneration,
             "state": phase,
+            "videoPresented": state.hasFrame,
+            "audioOnlyOutput": state.audioOnlyOutput,
             "capabilities": ["pip": pip, "fullscreen": false, "audioSwitch": true],
             "qualityIds": [String](),
             "renditions": [Any](),

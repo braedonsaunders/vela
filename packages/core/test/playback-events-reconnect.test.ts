@@ -73,11 +73,11 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
   /** `trickle`: not moving, but bytes keep arriving (an engine reloading or refreshing its playlist behind a frozen picture). */
   const media = { moving: true, paused: false, trickle: false };
   const play = () => playback.snapshot(media.paused
-    ? { sessionId: 's1', live: null, position, state: 'paused' }
+    ? { sessionId: 's1', live: null, position, videoPresented: true, state: 'paused' }
     : media.trickle
     ? { sessionId: 's1', live: null, position, state: 'loading', loadProgress: received += 4000 }
     : media.moving
-    ? { sessionId: 's1', live: null, position: position += 1, state: 'playing' }
+    ? { sessionId: 's1', live: null, position: position += 1, videoPresented: true, state: 'playing' }
     : { sessionId: 's1', live: null, position, state: 'buffering' });
   /** Moves the clock `ms` on, firing what falls due on the way, with media advancing each second. */
   const advance = async (ms: number) => {
@@ -397,16 +397,31 @@ test('a stream event that cannot be handled ends the request it came on, not onl
   } finally { restoreFetch(); }
 });
 
-test('a server error event on the stream recovers at once, as before', async () => {
+test('a server error event after presentation recovers at once', async () => {
+  let release!: () => void;
+  const presenting = new Promise<void>(resolve => { release = resolve; });
   const h = await harness(async emit => {
+    await presenting;
     await emit(event('error', 2, { error: { class: 'playback', code: 'session_failed', message: 'failed', retry: { allowed: false } } }));
   });
   try {
+    release();
+    await h.settle();
     expect(h.box.get().playback.phase).toBe('preparing');
     await h.advance(1000);
     expect(h.connections()).toBe(1);
     expect(h.starts).toHaveLength(2);
     await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('a terminal stream event before presentation keeps the server reason', async () => {
+  const reason = 'The encoder could not open the source.';
+  const h = await harness(async emit => { await emit(event('ended', 2, { reason })); });
+  try {
+    expect(h.box.get().playback).toMatchObject({ phase: 'failed', errorCode: 'session_ended', error: reason });
+    expect(h.starts).toHaveLength(1);
+    expect(h.stops).toEqual([]);
   } finally { h.restore(); }
 });
 
@@ -416,8 +431,12 @@ test.each([
   [{ kind: 'channel', id: 'fox' }, 'stopped', 'failed'],
 ] satisfies [PlaybackTarget, string, 'ended' | 'failed'][])(
   'a %j session ending with %s stays %s without reconnecting', async (target, reason, phase) => {
-    const h = await harness(async emit => { await emit(event('ended', 2, { reason })); }, target);
+    let release!: () => void;
+    const presenting = new Promise<void>(resolve => { release = resolve; });
+    const h = await harness(async emit => { await presenting; await emit(event('ended', 2, { reason })); }, target);
     try {
+      release();
+      await h.settle();
       expect(h.box.get().playback.phase).toBe(phase);
       await h.advance(20_000);
       expect(h.connections()).toBe(1);

@@ -5,12 +5,12 @@
 import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AWAKE, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import type { Command, Failure, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, cappedAutomaticSelected, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
+import { belongs, cappedAutomaticSelected, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type PendingPick } from './present';
 import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
@@ -32,6 +32,7 @@ export interface PlaybackSession {
 export interface LiveSessionOwner {
   kind?: 'disc';
   plan: PlaybackPlan | null;
+  presented?: boolean;
   /** Sound of the guide preview when it passes its session to the fullscreen view. */
   initialSound?: PlaybackSound;
   /** Why the owner could not start the channel, once it gave up. */
@@ -135,7 +136,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useEffect(() => {
     if (!external || !ownedPlan) return;
-    void vela.playback.attach(target, ownedPlan, owner?.kind).catch(error => console.warn('Playback attach failed', error));
+    void vela.playback.attach(target, ownedPlan, owner?.kind, ownerRef.current?.presented).catch(error => console.warn('Playback attach failed', error));
     return () => vela.playback.detach(ownedPlan.sessionId);
   }, [vela, external, ownedId, kind, id, owner?.kind]);
 
@@ -161,13 +162,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingSubtitle.current = null;
       // A start at the item's own position (a new request for it) is not where the last session presented.
       if (positionSeconds === undefined) presented.current = false;
-      const from = (kind === 'title' || kind === 'programme') && positionSeconds !== undefined ? { positionSeconds } : {};
+      const from = hasResumePosition(target) && positionSeconds !== undefined ? { positionSeconds } : {};
       const version = kind === 'title' && versionId === null
         ? { versionId: undefined, mediaSourceId: undefined, audioTrackId: undefined }
         : kind === 'title' && versionId ? { versionId, mediaSourceId: undefined, audioTrackId: undefined } : {};
       void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
     },
-    [vela, kind, id, target.kind === 'title' || target.kind === 'programme' ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
+    [vela, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
 
   // A position belongs to the item it was reported for: another item (Next Episode) starts without it.
@@ -354,15 +355,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     }
     if (restoringVersion) begin(restoringVersion.position, restoringVersion.versionId);
     else if (external) ownerRef.current?.retry();
-    else {
-      const attempted = playback.target;
-      const held = (attempted?.kind === 'title' || attempted?.kind === 'programme') &&
-        attempted.kind === kind && attempted.id === id ? attempted.positionSeconds : undefined;
-      // An interrupted seek can be newer than the last frame. A retry that fails before
-      // opening a session still has its attempted start position in the store's target.
-      const useHeld = playback.errorCode === 'playback_interrupted' || (!playback.plan && !reported.current);
-      begin(useHeld && held !== undefined ? held : restartAt(position.current, presented.current, held));
-    }
+    else begin(manualRetryPosition(playback, { kind, id }, position.current, presented.current, !!reported.current));
   }, [failure, playback, send, begin, external, restoringVersion, kind, id]);
 
   const versionRecoveryFailed = !!restoringVersion &&
@@ -753,7 +746,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         : snapshot && plan?.sourceFailure === 'version_unavailable'
           ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }
           : snapshot,
-      startFailure: showVersionRecovery ? {
+      startFailure: playback.errorCode === 'unsupported_client_build' ? startFailure(playback, chromeTarget, airDate) : showVersionRecovery ? {
         capacity: false, versionUnavailable: true,
         message: unavailableSource ? msg('player.version.unavailable')
           : versionFailure ? playback.error || failure?.message || msg('player.version.startFailure')

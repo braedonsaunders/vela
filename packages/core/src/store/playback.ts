@@ -14,8 +14,8 @@ import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets,
 import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
-import { finalRefusal, serverRefused, startRefusal, startRetry } from './start-retry';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
+import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
+import { audioClockProgress, type AudioClock, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
@@ -28,7 +28,7 @@ import { hasColdVersion, sessionVersionsOf, type SessionVersions } from './sessi
 import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
-import { serverEnd } from './server-end';
+import { serverEnd, serverEndMessage } from './server-end';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
 import { episodeAfter, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
@@ -46,11 +46,15 @@ export type PlaybackTarget =
     /** The title's media class when the caller knows it (the audio queue does): a class that never
      * enters Continue (music) is not followed by a read of Home's progress shelves. Not sent. */
     media?: V.MediaClass }
-  | { kind: 'extra'; id: string }
+  | { kind: 'extra'; id: string; positionSeconds?: number }
   | { kind: 'channel'; id: string }
   /** A programme from the channel's archive (features.liveCatchUp): ended, or with `from: 'start'` on air from its start. */
   | { kind: 'programme'; id: string; channelId: string; from?: 'start'; range?: ArchiveRange; positionSeconds?: number }
   | { kind: 'library-live'; id: string; libraryId: string; tab?: string };
+
+export function hasResumePosition(target: PlaybackTarget | null): target is Extract<PlaybackTarget, { kind: 'title' | 'programme' | 'extra' }> {
+  return target?.kind === 'title' || target?.kind === 'programme' || target?.kind === 'extra';
+}
 
 export type PlaybackPhase = 'idle' | 'starting' | 'preparing' | 'playing' | 'ended' | 'failed';
 export type OriginalLostResult = 'reopened' | 'version_unavailable' | 'gone' | 'superseded';
@@ -225,7 +229,7 @@ export class Playback {
    * started. A live channel's owner hands each restarted session back (detach, then attach), so the
    * count outlives `end()`; only the viewer (a start, Stop, Try again after giving up) begins afresh.
    */
-  private watch: { target: string; session: string; restarts: number } | undefined;
+  private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean } | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private watchdogAt = 0;
   /** Where the viewer is, as the session's evidence says (`restartAt`: the newest of these): `settled`, the newest
@@ -402,7 +406,7 @@ export class Playback {
   }
 
   /** Follow an existing plan whose owner is responsible for stopping it. */
-  async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc'): Promise<void> {
+  async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc', presented = false): Promise<void> {
     const recovery = this.pendingTimeshiftRecovery;
     this.end();
     const run = {};
@@ -417,6 +421,7 @@ export class Playback {
     // The session this watch's own restart started (the owner handing it back) goes on counting.
     const watch = this.watch;
     if (watch?.target !== watchOf(target) || watch.session !== plan.sessionId) this.watch = { target: watchOf(target), session: plan.sessionId, restarts: 0 };
+    if (presented) { this.watch!.presented = true; this.watch!.sessionPresented = true; }
     this.stall = stallWatch(Date.now(), this.watch!.restarts);
     // The live owner can take over a replacement while its recovery notice is still showing.
     const notice = this.liveRecoveryNotice;
@@ -460,13 +465,15 @@ export class Playback {
           showIdLookup = api.detail(target.id).then(detail => (detail.title.kind === 'episode' ? detail.title.showId : undefined)).catch(() => undefined);
         }
       }
-      if (intent.atRestart && target.kind === 'title') {
+      if (intent.atRestart && hasResumePosition(target)) {
         // A restart asks at the restart position as it is now (a seek answered while it waited counts); retried
         // under the same key, it sends the same request.
         intent.target = target = { ...target, positionSeconds: this.restartAt() };
         intent.atRestart = false;
+        const currentTarget = this.box.get().playback.target;
+        if (hasResumePosition(currentTarget)) this.patch({ target: { ...currentTarget, positionSeconds: target.positionSeconds } });
       }
-      const position = target.kind === 'title' || target.kind === 'programme' ? target.positionSeconds : undefined;
+      const position = hasResumePosition(target) ? target.positionSeconds : undefined;
       if (target.kind === 'library-live') {
         if (!this.session.features?.libraryLive?.available || !hasLibraryLive(api)) throw new Error('Library live is unavailable');
         reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client: this.session.client, idempotencyKey: intent.key });
@@ -509,7 +516,13 @@ export class Playback {
       }, seconds * 1000);
       return;
     }
-    let plan = connection.plan(reply as V.PlaybackPlan);
+    let plan: V.PlaybackPlan;
+    try {
+      plan = connection.plan(reply as V.PlaybackPlan);
+    } catch (error) {
+      this.failed(intent, error, attempt, preparation);
+      return;
+    }
     if (this.deadSession(plan)) {
       this.startedDead(intent, plan, attempt, preparation);
       return;
@@ -691,6 +704,11 @@ export class Playback {
         ? { ...this.sessionContext, sessionId: plan.sessionId, connection }
         : { sessionId: plan.sessionId, serverId: connection.record.id, viewerId, titleId: target.id, showId: initialShowId, connection };
     }
+    if (this.deadSession(plan)) {
+      this.held.delete(plan.sessionId);
+      this.startedDead(intent, plan, attempt, preparation);
+      return;
+    }
     this.abandoned = null;
     this.recovering = false;
     this.established = true;
@@ -699,8 +717,12 @@ export class Playback {
     const watchTarget = this.box.get().playback.target ?? target;
     if (this.watch?.target !== watchOf(watchTarget)) this.watch = { target: watchOf(watchTarget), session: '', restarts: 0 };
     this.watch.session = plan.sessionId;
+    this.watch.sessionPresented = false;
     this.stall = stallWatch(Date.now(), this.watch.restarts);
     this.begin(plan);
+    if (this.watch.restarts && hasResumePosition(target) && target.positionSeconds !== undefined && !intent.liveResume) {
+      this.offer({ ...evidenceOf(plan, CONFIRMED), seconds: target.positionSeconds });
+    }
     this.switches = [];
     if (intent.liveResume && plan.live?.timeshift) {
       this.liveTransportIntent = { sessionId: plan.sessionId, atLive: evicted || intent.liveResume.kind === 'edge' };
@@ -735,7 +757,7 @@ export class Playback {
     if (this.recovering) this.established = false;
     this.recovering = false;
     const target = intent.target;
-    const refusal = startRefusal(error, 'Playback failed', target.kind === 'title' ? target.airDate : undefined);
+    const refusal = startRefusal(error, '', target.kind === 'title' ? target.airDate : undefined);
     const seconds = startRetry(error, attempt);
     this.patch({
       phase: 'failed',
@@ -766,12 +788,20 @@ export class Playback {
   /**
    * The server answered a start with a session that cannot play (`deadSession`): no playable session
    * was started. It is asked once more under a new key; a second such answer is the start's failure,
-   * a recovery's included (no further restarts), and the viewer is told.
+   * unless the viewer already watched and has recovery attempts left.
    */
   private startedDead(intent: Intent, plan: V.PlaybackPlan, attempt: number, preparation: number): void {
-    console.warn(`Vela playback: the server answered a start with session ${plan.sessionId}, which has already ended${intent.fresh ? '; giving up' : '; asking again'}`);
+    console.warn(`Vela playback: the server answered a start with session ${plan.sessionId}, which has already ended${intent.fresh ? '' : '; asking again'}`);
     if (!intent.fresh) {
       void this.request({ ...intent, key: `${intent.key}-fresh`, fresh: true }, attempt, preparation);
+      return;
+    }
+    if (this.recovering && this.watch?.presented) {
+      if (stallVerdict({ attempt: this.watch.restarts }) === 'give-up') this.giveUp(true, '', plan);
+      else {
+        this.watch.restarts++;
+        this.scheduleRecovery({ ...intent, key: `recover-${randomId()}`, fresh: false }, null);
+      }
       return;
     }
     this.recovering = false;
@@ -779,7 +809,7 @@ export class Playback {
     this.abandoned = null;
     this.stall = undefined;
     this.watch = undefined;
-    this.patch({ phase: 'failed', plan: null, sessionId: '', error: 'The server answered with a session that had already ended',
+    this.patch({ phase: 'failed', plan: null, sessionId: '', error: serverEndMessage(plan),
       errorCode: 'session_ended', errorClass: 'transient', retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
   }
 
@@ -915,7 +945,7 @@ export class Playback {
               continue;
             }
           }
-          this.recover(sessionId, undefined, undefined, false, lostPlan);
+          if (!this.failSessionRequest(sessionId, error, true)) this.recover(sessionId, undefined, undefined, false, lostPlan);
           break;
         }
       }
@@ -1050,8 +1080,8 @@ export class Playback {
     // already ended in its own failed or retrying state.
     if (!run || !this.established || !sessionId || this.recovering || current.sessionId !== sessionId || !current.target || current.phase === 'ended') return;
     // Only the disc program can issue a new playback plan for this part of the disc.
-    if (this.discOwned) {
-      this.giveUp(true);
+    if (this.discOwned || (endedPlan && !this.watch?.presented)) {
+      this.giveUp(true, '', endedPlan);
       return;
     }
     const attempt = this.stall?.attempt ?? this.watch?.restarts ?? 0;
@@ -1060,11 +1090,11 @@ export class Playback {
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
-      this.giveUp(!!endedPlan);
+      this.giveUp(!!endedPlan, '', endedPlan);
       return;
     }
     console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
-    this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1 };
+    this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
     this.stall = undefined;
     this.recovering = true;
     this.switches = [];
@@ -1090,12 +1120,12 @@ export class Playback {
       transport?.sessionId === sessionId ? transport.atLive : !current.live?.canCatchUp && atLiveEdge(plan, position));
     const target = current.target.kind === 'title'
       ? { ...current.target, positionSeconds: this.restartAt(), audioTrackId: this.audio ?? current.plan?.selectedAudioTrackId }
-      : restart?.target ?? current.target;
+      : restart?.target ?? (hasResumePosition(current.target) ? { ...current.target, positionSeconds: this.restartAt() } : current.target);
     this.abandoned = endedPlan ?? current.plan;
     if (endedPlan) this.refreshHeld(endedPlan);
-    this.patch({ phase: 'preparing', plan: null, error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
+    this.patch({ phase: 'preparing', plan: null, ...(hasResumePosition(target) ? { target } : {}), error: '', errorClass: '', retryAfterSeconds: 1, versions: null });
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: current.target.kind === 'title' }, this.abandoned, stallReport);
+      resumeAutomatic: target.kind === 'title' && playerAdapts(plan), atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport);
   }
 
   private scheduleRecovery(intent: Intent, old: V.PlaybackPlan | null = this.abandoned, stallReport?: Promise<V.Ack | undefined>): void {
@@ -1407,6 +1437,10 @@ export class Playback {
         // newest heard, a plan held back for moving only the clock included.
         const shown = this.box.get().playback.plan;
         let nextPlan = connection.plan(plan);
+        if (command.kind !== 'stop' && nextPlan.state === 'ended' && !this.watch?.presented) {
+          this.acceptServerEnd(nextPlan);
+          return false;
+        }
         // The plan shown, with what a track reply behind the newest plan heard brings in.
         let held = shown;
         // A track reply that brought the version a switch still waits for (below).
@@ -1504,6 +1538,7 @@ export class Playback {
         // Left with a report or the session's start, there is no followed position whose old clock to wait out.
         else if (this.owns(seek) && [REPORTED, UNPRESENTED, STARTED].includes(this.newest().rank)) this.settling = undefined;
       }
+      if (command.kind !== 'stop' && this.failSessionRequest(sessionId, error)) return false;
       const words = commandFailure(command, error, origin);
       if (words && this.box.get().playback.sessionId === sessionId) this.patch({ error: words });
       return false;
@@ -1903,6 +1938,8 @@ export class Playback {
   /** A new session: its evidence starts at its plan. */
   private begin(plan: V.PlaybackPlan | undefined): void {
     this.settled = startOf(plan);
+    this.audioClock = undefined;
+    this.audioPresented = false;
     this.lastPresentation = undefined;
     this.open = new Map();
     this.settling = undefined;
@@ -1912,6 +1949,13 @@ export class Playback {
   private offersPath(sessionId: string, pathId: string): boolean {
     const { plan } = this.box.get().playback;
     return plan?.sessionId === sessionId && plan.paths.some(path => path.id === pathId);
+  }
+
+  private audioClock?: AudioClock;
+  private audioPresented = false;
+
+  private get replacementPending(): boolean {
+    return !!this.watch?.restarts && !this.watch.sessionPresented;
   }
 
   private serverEnd(plan: V.PlaybackPlan): ReturnType<typeof serverEnd> {
@@ -1926,7 +1970,8 @@ export class Playback {
     const position = last?.ended ? last.seconds : Math.max(cursor.seconds, serverPosition);
     const presentation = this.lastPresentation;
     return serverEnd(current.target, plan, {
-      playerEnded, position, discOwned: this.discOwned,
+      presented: !!this.watch?.presented, playerEnded, position, discOwned: this.discOwned,
+      replacementPending: this.replacementPending,
       audioHandover: this.audioHandover?.(plan.sessionId),
       // A seek can change generations before the player presents again. It preserves play/pause.
       paused: presentation?.sourceGeneration === cursor.sourceGeneration ? presentation.paused : current.plan?.state === 'paused',
@@ -1936,9 +1981,13 @@ export class Playback {
 
   private acceptServerEnd(raw: V.PlaybackPlan): void {
     const result = this.serverEnd(raw);
+    if (result === 'start-failed') {
+      this.giveUp(true, '', raw);
+      return;
+    }
     if (result === 'stopped') {
       const { target } = this.box.get().playback;
-      if (target?.kind === 'title' && target.audio) {
+      if (this.replacementPending || (target?.kind === 'title' && target.audio)) {
         this.recover(raw.sessionId, 'stopped by the server', undefined, false, raw);
         return;
       }
@@ -1955,6 +2004,18 @@ export class Playback {
     if (result === 'finished') {
       this.afterWatching(plan, this.box.get().playback.target, plan.positionSeconds, undefined, undefined, this.releaseDuration(plan), true);
     }
+  }
+
+  /** A compatibility refusal or a confirmed loss before the session presented. */
+  private failSessionRequest(sessionId: string, error: unknown, following = false): boolean {
+    const { playback } = this.box.get();
+    if (playback.sessionId !== sessionId || playback.phase !== 'playing' || this.recovering ||
+        !(error instanceof VelaError)) return false;
+    const gone = error.detail.code === 'session_not_found' || error.detail.code === 'session_ended';
+    const refusedStart = !this.watch?.presented && (gone || following && serverRefused(error));
+    if (error.detail.code !== 'unsupported_client_build' && !refusedStart) return false;
+    this.giveUp(gone, '', undefined, startRefusal(error));
+    return true;
   }
 
   /** Read the session's authoritative plan again (the player found its grant expired or a reply stale).
@@ -1987,6 +2048,7 @@ export class Playback {
       }
       return true;
     } catch (error) {
+      if (this.failSessionRequest(sessionId, error)) return true;
       // A session the server no longer knows has ended as well.
       if (error instanceof VelaError && error.detail.code === 'session_not_found') ended?.();
       // The caller starts over; the server's words are not the viewer's.
@@ -2022,6 +2084,10 @@ export class Playback {
       if (snapshot.plan.sessionId !== sessionId) return 'gone';
       const raw = connection.plan(snapshot.plan);
       let plan = this.withLocalTracks(raw);
+      if (plan.state === 'ended' && !this.watch?.presented) {
+        this.acceptServerEnd(raw);
+        return 'superseded';
+      }
       if (plan.sourceFailure === 'version_unavailable') {
         // The caller's position is where the viewer is, as a report there at the newest generations, the returned
         // plan's included; no published plan stands for a seek.
@@ -2044,8 +2110,8 @@ export class Playback {
       this.lastPosition = { sessionId, seconds: plan.positionSeconds, ended: false };
       this.patch({ plan, phase: 'playing', error: '', errorCode: '', errorClass: '' });
       return 'reopened';
-    } catch {
-      return ownsRead() ? 'gone' : 'superseded';
+    } catch (error) {
+      return ownsRead() && !this.failSessionRequest(sessionId, error) ? 'gone' : 'superseded';
     }
   }
 
@@ -2117,12 +2183,14 @@ export class Playback {
       } catch (error) {
         // Ether can retire the archive media before it publishes Go live's new generations.
         // An observation of that archive must not restart and stop the retuned session.
-        if (!(error instanceof VelaError) || (error.status !== 404 && error.status !== 410)) throw error;
-        const goLive = this.goLiveInFlight;
-        if (goLive?.sessionId === sessionId && await goLive.result) return { accepted: true } as const;
-        const current = this.box.get().playback.plan;
-        if (current?.sessionId === sessionId && (current.sourceGeneration > observation.sourceGeneration
-          || current.seekGeneration > observation.seekGeneration)) return { accepted: true } as const;
+        if (error instanceof VelaError && (error.status === 404 || error.status === 410)) {
+          const goLive = this.goLiveInFlight;
+          if (goLive?.sessionId === sessionId && await goLive.result) return { accepted: true } as const;
+          const current = this.box.get().playback.plan;
+          if (current?.sessionId === sessionId && (current.sourceGeneration > observation.sourceGeneration
+            || current.seekGeneration > observation.seekGeneration)) return { accepted: true } as const;
+        }
+        if (this.failSessionRequest(sessionId, error)) return { accepted: true } as const;
         throw error;
       }
     })();
@@ -2183,6 +2251,24 @@ export class Playback {
     const marks = this.marks();
     const at = { sourceGeneration: snapshot.sourceGeneration ?? marks.sourceGeneration, seekGeneration: snapshot.seekGeneration ?? marks.seekGeneration };
     const stale = at.sourceGeneration < marks.sourceGeneration || at.seekGeneration < marks.seekGeneration;
+    // Readiness can precede the first frame. Keep the fact through reloads, seeks and reattaching the same session.
+    const audioOutput = plan?.media === 'audio' || snapshot.audioOnlyOutput ||
+      (current.target?.kind === 'title' && current.target.audio);
+    if (!stale) {
+      if (audioOutput) {
+        const { clock, advanced } = audioClockProgress(this.audioClock, { ...snapshot, ...at });
+        this.audioClock = clock;
+        this.audioPresented ||= advanced;
+        snapshot = { ...snapshot, audioPresented: snapshot.audioPresented === true || this.audioPresented };
+      } else {
+        this.audioClock = undefined;
+      }
+    }
+    const hasPresented = mediaPresented(snapshot) === true;
+    if (plan && !stale && this.watch?.session === snapshot.sessionId && hasPresented) {
+      this.watch.presented = true;
+      this.watch.sessionPresented = true;
+    }
     if (presenting && !stale) {
       this.lastPresentation = { sourceGeneration: at.sourceGeneration, paused: snapshot.state === 'paused' };
     }
@@ -2195,8 +2281,9 @@ export class Playback {
     // An engine (re)loading a source reports a reset clock of zero before it presents: not the viewer's place.
     // Nor, after the restart position followed a seek, a version or a reopen, is a report at its generations
     // before the engine presents it (an old clock while it loads, buffers or seeks).
-    const settling = !presenting && this.settling?.sourceGeneration === at.sourceGeneration && this.settling.seekGeneration === at.seekGeneration;
-    if (snapshot.position !== undefined && !stale && !settling && (snapshot.position > 0 || presenting)) {
+    const settling = (!presenting || this.replacementPending) && this.settling?.sourceGeneration === at.sourceGeneration && this.settling.seekGeneration === at.seekGeneration;
+    const awaitingPresentation = mediaPresented(snapshot) === false && !this.watch?.sessionPresented;
+    if (snapshot.position !== undefined && !stale && !settling && !awaitingPresentation && (snapshot.position > 0 || presenting)) {
       // Until the player presents at these generations, a report there that does not present ranks below a seek's
       // answer at them; once it has, later ones advance the clock as any report.
       const shown = presenting || (this.settled.rank === REPORTED &&
@@ -2297,7 +2384,9 @@ export class Playback {
       }
     }
     if (this.stall && !stale && snapshot.sessionId && current.phase === 'playing') {
-      this.stall = heardEngine(this.stall, snapshot, Date.now());
+      // A replacement's advancing startup clock cannot replenish its restart budget.
+      const sample = this.replacementPending ? { ...snapshot, videoPresented: false, audioPresented: false } : snapshot;
+      this.stall = heardEngine(this.stall, sample, Date.now());
       if (this.watch?.session === snapshot.sessionId) this.watch.restarts = this.stall.attempt;
       this.armWatchdog(snapshot.sessionId);
     }
@@ -2538,8 +2627,9 @@ export class Playback {
    * releases the session, instead of the player being re-created forever. `serverEnded`: the
    * server itself stopped a session (serverEnd), so there is nothing left to release.
    */
-  private giveUp(serverEnded = false, switchFailure = '', rejected?: V.PlaybackPlan): void {
+  private giveUp(serverEnded = false, switchFailure = '', rejected?: V.PlaybackPlan, refusal?: StartRefusal): void {
     const current = this.box.get().playback;
+    const interrupted = serverEnded && !!this.watch?.presented;
     const plan = current.plan ?? this.abandoned;
     const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
     this.follow?.abort();
@@ -2554,10 +2644,11 @@ export class Playback {
     this.recovering = false;
     this.established = false;
     this.abandoned = null;
-    const target = serverEnded && (current.target?.kind === 'title' || current.target?.kind === 'programme')
+    const target = interrupted && hasResumePosition(current.target)
       ? { ...current.target, positionSeconds: this.restartAt() } : current.target;
-    this.patch({ phase: 'failed', plan: null, target, sessionId: this.discOwned ? current.sessionId : '', error: switchFailure,
-      errorCode: switchFailure ? 'playback_switch_loop' : serverEnded ? 'playback_interrupted' : 'playback_stalled', errorClass: 'transient',
+    this.patch({ phase: 'failed', plan: null, target, sessionId: this.discOwned ? current.sessionId : '', error: refusal?.message ?? (serverEnded && !interrupted ? serverEndMessage(rejected) : switchFailure),
+      errorCode: refusal?.code ?? (switchFailure ? 'playback_switch_loop' : interrupted ? 'playback_interrupted' : serverEnded ? 'session_ended' : 'playback_stalled'),
+      errorClass: refusal?.errorClass ?? 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
     if (plan && (plan.state === 'ended' || serverEnded)) this.held.delete(plan.sessionId);
     else if (plan) void this.finish(rejected ?? plan, current.target, current.phase, last, this.reporting);

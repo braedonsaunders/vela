@@ -5,13 +5,17 @@ import type { PlaybackTarget } from './playback';
 
 /** Ether can use `stopped` for EOF as well as interruptions. */
 export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evidence: {
+  presented: boolean;
   playerEnded: boolean;
+  replacementPending?: boolean;
   paused: boolean;
   position: number;
   engineDuration?: number;
   audioHandover?: boolean;
   discOwned?: boolean;
-}): 'finished' | 'stopped' | 'owner' {
+}): 'start-failed' | 'finished' | 'stopped' | 'owner' {
+  if (!evidence.presented) return 'start-failed';
+  if (evidence.replacementPending) return 'stopped';
   const { playerEnded, paused, position, engineDuration, audioHandover, discOwned } = evidence;
   const planned = knownPlaybackDuration(plan.durationSeconds);
   const decoded = knownPlaybackDuration(engineDuration);
@@ -27,4 +31,10 @@ export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evi
   if (!hasPosition || (paused && !playerEnded)) return 'stopped';
   const credits = skipMarkers(plan.markers ?? [], duration)?.find(marker => marker.kind === 'credits' && marker.final);
   return nearEnd || (credits && position >= credits.startSeconds) ? 'finished' : 'stopped';
+}
+
+/** A terminal plan may contain a viewer-facing reason or only the server's terminal status. */
+export function serverEndMessage(plan?: PlaybackPlan): string {
+  const reason = plan?.endReason?.trim() ?? '';
+  return /^(stopped|ended|finished|completed|eof)$/i.test(reason) ? '' : reason;
 }

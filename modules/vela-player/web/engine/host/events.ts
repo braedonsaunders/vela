@@ -24,6 +24,7 @@ export function publishHostState(context: HostContext, force = false) {
     context.media.runtime.readout.presentedFrames > 0
   ) {
     context.watchdog.frameSeen = true;
+    force = true;
     releaseSeekPicture(context);
     playbackMark('first-frame', 'webgpu');
   }

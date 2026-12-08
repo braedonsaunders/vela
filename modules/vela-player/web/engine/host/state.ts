@@ -61,7 +61,6 @@ export interface HostMediaState {
 }
 export interface HostWatchdogState {
   frameSeen: boolean;
-  videoCallback?: number;
   startTimer?: ReturnType<typeof setTimeout>;
   startupDeadlineMs: number;
   waitSince: number;

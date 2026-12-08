@@ -19,17 +19,19 @@ export function slowStartMessage(plan: PlaybackPlan | null): string {
 export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorClass'> & { code?: string }, target: ChromeTarget | undefined): StartFailure {
   const capacity = refusal.errorClass === 'capacity';
   const reason = refusal.message.trim();
+  if (refusal.code === 'unsupported_client_build') return { capacity: false, message: '', serverNeedsUpdating: true };
   if (refusal.code === 'playback_interrupted' && !isLiveTarget(target)) return { capacity: false, message: reason };
+  const starting = refusal.code !== 'playback_interrupted' && refusal.code !== 'playback_stalled';
   if (refusal.code === 'title_unreleased') return { capacity: false, message: reason, unreleased: true };
   if (refusal.code === 'playback_switch_loop') return { capacity: false, message: reason, switchLoop: true };
-  if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true };
+  if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true, starting };
   if (refusal.code === 'plex_streaming_cap') return { capacity, message: reason, streamingCap: true };
   // A programme from the archive: the catch-up refusals have the viewer's own words (spec C6).
-  if (target?.kind === 'programme') return { capacity, message: catchUpErrorMessage(refusal.code) || reason || msg('catchUp.unavailable') };
-  if (!isLiveTarget(target)) return { capacity, message: reason || msg('ui.playbackCouldnTBeStarted') };
+  if (target?.kind === 'programme') return { capacity, starting, message: catchUpErrorMessage(refusal.code) || reason || msg('catchUp.unavailable') };
+  if (!isLiveTarget(target)) return { capacity, message: reason || msg('ui.playbackCouldnTBeStarted'), starting };
   const kind = target?.kind === 'channel' ? 'channel' : 'live';
   return {
-    capacity,
+    capacity, starting,
     message: reason ? msg(`player.${kind}UnavailableBecause`, { reason }) : msg(`player.${kind}Unavailable`),
   };
 }

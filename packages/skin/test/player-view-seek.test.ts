@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
-import { presentedAfter, restartAt } from '../src/widgets/player/present';
+import { manualRetryPosition, presentedAfter, restartAt } from '../src/widgets/player/present';
 
 test('Try again and a return to the foreground start again at a zero the player presented', () => {
   // A Start Over to 0 s, confirmed and reported paused, on a title opened with a 1800 s resume point.
@@ -10,8 +10,8 @@ test('Try again and a return to the foreground start again at a zero the player 
   expect(restartAt(1815, false)).toBe(1815);
 });
 
-const report = (state: string, position: number, generation = 2) =>
-  ({ sessionId: 's1', sourceGeneration: generation, seekGeneration: generation, state, position }) as unknown as Snapshot;
+const report = (state: string, position: number, generation = 2, videoPresented = true) =>
+  ({ sessionId: 's1', sourceGeneration: generation, seekGeneration: generation, state, position, videoPresented }) as unknown as Snapshot;
 
 test('Try again starts again at a presented zero after the player reports the failure there', () => {
   const paused = report('paused', 0);
@@ -53,4 +53,18 @@ test('Try again starts again at a presented zero after the player retries its re
 test('Try again retains the attempted cursor through a second failure before presentation', () => {
   expect(restartAt(0, false, 125)).toBe(125);
   expect(restartAt(0, false, 0)).toBe(0);
+});
+
+test('playing and paused state leave the retry cursor unpresented without a frame', () => {
+  expect(presentedAfter(false, null, report('playing', 0, 2, false))).toBe(false);
+  const { videoPresented: _absent, ...paused } = report('paused', 0);
+  expect(presentedAfter(false, null, paused)).toBe(false);
+});
+
+test('manual retry of an interrupted extra uses its held position, including zero', () => {
+  const target = { kind: 'extra', id: 'trailer' } as const;
+  const interrupted = { target: { ...target, positionSeconds: 75 }, errorCode: 'playback_interrupted', plan: null };
+  expect(manualRetryPosition(interrupted, target, 12, true, true)).toBe(75);
+  expect(manualRetryPosition({ ...interrupted, target: { ...target, positionSeconds: 0 } }, target, 12, true, true)).toBe(0);
+  expect(manualRetryPosition(interrupted, { ...target, id: 'another' }, 12, true, true)).toBe(12);
 });

@@ -152,7 +152,6 @@ final class PlaybackSession {
 
     func setAmbient(_ value: Bool) {
         ambient = value
-        report.waitForFrame = value
     }
 
     func setSystemMediaControls(_ value: Bool) {
@@ -254,6 +253,11 @@ final class PlaybackSession {
             if stale {
                 return
             }
+        }
+        if previous?.sessionId != next.sessionId {
+            stop()
+            pendingSeek = nil
+            pendingLiveStart = nil
         }
         plan = next
         report.adopt(next, newSession: previous?.sessionId != next.sessionId)
@@ -432,11 +436,13 @@ final class PlaybackSession {
         }
         RunLoop.main.add(heartbeat, forMode: .common)
         self.heartbeat = heartbeat
-        client.onProperty = { [weak self] name, value in
-            self?.propertyChanged(name, value)
+        client.onProperty = { [weak self, weak client] name, value in
+            guard let self, let client, self.player === client else { return }
+            self.propertyChanged(name, value)
         }
-        client.onEvent = { [weak self] event in
-            self?.event(event)
+        client.onEvent = { [weak self, weak client] event in
+            guard let self, let client, self.player === client else { return }
+            self.event(event)
         }
         let subtitle = plan.subtitleTrack(report.subtitleTrackId)
         if let index = plan.audioTrack(report.audioTrackId)?.streamIndex { client.set("aid", String(index)) }
@@ -487,6 +493,7 @@ final class PlaybackSession {
     }
 
     func stop() {
+        state = PlayerState()
         sourceTask?.cancel()
         sourceTask = nil
         if let plan { VelaMediaAccessStore.detach(plan: plan.mediaIdentity, generation: (mediaAuthorization?["generation"] as? NSNumber)?.intValue) }
@@ -521,6 +528,7 @@ final class PlaybackSession {
     // MARK: player
 
     private func propertyChanged(_ name: String, _ value: Any?) {
+        let hadFrame = state.hasFrame
         state.update(name, timeline.titleProperty(name, value))
         keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
         if name == "track-list" {
@@ -537,7 +545,7 @@ final class PlaybackSession {
             pendingLiveStart = nil
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
-        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant")
+        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 

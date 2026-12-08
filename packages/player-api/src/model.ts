@@ -191,6 +191,8 @@ export interface Snapshot {
   waiting: boolean;
   /** Whether the host has presented video for this source, when it can report a first frame. */
   videoPresented?: boolean;
+  /** The host has selected audio and has no active video output. */
+  audioOnlyOutput?: boolean;
   volume: number;
   muted: boolean;
   preparation: 'media-metadata' | 'initial-buffer' | 'starting' | null;

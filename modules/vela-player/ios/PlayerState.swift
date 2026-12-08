@@ -8,6 +8,7 @@ struct PlayerState {
 
     var loaded = false
     var hasFrame = false
+    var audioOnlyOutput = false
     var position: Double = 0
     var duration: Double?
     var paused = true
@@ -68,6 +69,7 @@ struct PlayerState {
     /// Applies one observed property's new value.
     mutating func update(_ name: String, _ value: Any?) {
         switch name {
+        case "audio-only-output": audioOnlyOutput = value as? Bool == true
         case "video-pts": hasFrame = value is Double
         case "time-pos": position = value as? Double ?? position
         case "duration": duration = value as? Double
@@ -199,6 +201,13 @@ struct AudioReloadCursor {
     func landed(clock: Double, picture: Double?, seeking: Bool) -> Bool {
         guard !seeking, abs(clock - position) < 2 else { return false }
         return picture.map { abs($0 - position) < 2 } ?? true
+    }
+}
+
+struct PresentationOutput {
+    static func audioOnly(audioRoute: Bool, background: Bool, engineAudio: Bool,
+                          remoteAudio: Bool, remoteVideo: Bool) -> Bool {
+        audioRoute || (remoteAudio && !remoteVideo) || (background && (engineAudio || remoteAudio))
     }
 }
 

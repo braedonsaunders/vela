@@ -107,7 +107,7 @@ test('zapping away from a waiting retry cancels it', async () => {
 test('a refused channel is told in viewer words; a title keeps the server\'s message; capacity stays capacity', () => {
   const refusal = { message: 'The connection to the Live TV provider failed.', errorClass: 'source' };
   expect(startFailureOf(refusal, { kind: 'channel', id: 'bbc' })).toEqual({
-    capacity: false,
+    capacity: false, starting: true,
     message: 'This channel isn\'t available right now: The connection to the Live TV provider failed.',
   });
   expect(startFailureOf({ message: '', errorClass: '' }, { kind: 'channel', id: 'bbc' }).message).toBe('This channel isn\'t available right now.');
@@ -138,7 +138,7 @@ test('a channel the tile owns ends in the error when core gives up on its sessio
   expect(ownedStartFailure(null, { ...initialPlayback, phase: 'preparing', target }, target)).toBeNull();
   // Core gave up after its restarts (playback_stalled, no words of the server's): the channel's own message.
   const gaveUp = { ...initialPlayback, phase: 'failed' as const, target, errorCode: 'playback_stalled', errorClass: 'transient' };
-  expect(ownedStartFailure(null, gaveUp, target)).toEqual({ capacity: false, message: 'This channel isn\'t available right now.' });
+  expect(ownedStartFailure(null, gaveUp, target)).toEqual({ capacity: false, starting: false, message: 'This channel isn\'t available right now.' });
   // Another channel's failure is not this one's.
   expect(ownedStartFailure(null, { ...gaveUp, target: { kind: 'channel', id: 'itv' } }, target)).toBeNull();
   // The tile's own refusal comes first, with the server's reason.
@@ -222,4 +222,12 @@ test('both server preparation codes show the preparation countdown', () => {
 test('a title interruption uses the failure card without a start-refusal message', () => {
   expect(startFailureOf({ code: 'playback_interrupted', message: '', errorClass: 'transient' }, { kind: 'title', id: 'episode' }))
     .toEqual({ capacity: false, message: '' });
+});
+
+test('a session that ends during start keeps the server reason and a compatibility refusal has dedicated copy', () => {
+  const target = { kind: 'title', id: 'film' } as const;
+  expect(startFailureOf({ code: 'session_ended', message: 'The encoder could not open the source.', errorClass: 'transient' }, target))
+    .toEqual({ capacity: false, starting: true, message: 'The encoder could not open the source.' });
+  expect(startFailureOf({ code: 'unsupported_client_build', message: 'unsupported client build', errorClass: 'request' }, target))
+    .toEqual({ capacity: false, serverNeedsUpdating: true, message: '' });
 });

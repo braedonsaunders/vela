@@ -3,6 +3,7 @@ import Foundation
 
 struct VelaPlan: Decodable {
     let channelId: String?
+    let media: String?
     /// Present on every live plan: a Live TV channel, or a library's live stream (no channel).
     let live: VelaPlanLive?
     let livePolicy: VelaPlanLivePolicy?

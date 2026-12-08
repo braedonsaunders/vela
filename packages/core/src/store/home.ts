@@ -237,7 +237,7 @@ export class Home {
     const epoch = this.session.epoch;
     const trusted = this.trusted;
     if (this.slowTimer) clearTimeout(this.slowTimer);
-    this.box.update('home', home => ({ ...home, ...loading(home), slow: false }));
+    this.box.update('home', home => ({ ...home, code: undefined, status: undefined, failure: undefined, ...loading(home), slow: false }));
     const slowTimer = setTimeout(() => {
       if (epoch !== this.session.epoch) return;
       this.box.update('home', home => homePresentation(home.load, home.value !== undefined, HOME_SLOW_MS) === 'slow'

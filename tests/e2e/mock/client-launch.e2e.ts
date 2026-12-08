@@ -195,7 +195,7 @@ describe('Interactive plugin apps', () => {
       await screen.getByRole('button', 'Back').tap();
       await expect(screen.getByRole('button', 'Play counter directly')).toBeVisible();
       await expect(screen.getByTestId('interactive-display-frame')).toHaveCount(0);
-      expect(new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
+      await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
     } finally {
       await fetch(fixture, { method: 'DELETE' });
     }
@@ -261,7 +261,8 @@ describe('Interactive plugin apps', () => {
       await expect(screen.getByTestId('interactive-status')).toHaveText('The selected file could not be read. Choose another source.');
       await screen.getByRole('button', 'Back').tap();
       await expect(screen.getByTestId('detail-play')).toBeVisible();
-      expect(new URL(await browser.url()).pathname).toBe('/vela/title/mock-interactive-counter');
+      // Expo Router can uncover the originating title before updating browser history.
+      await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/title/mock-interactive-counter');
       await runningBrowserPage(origin).keyboard.press('Escape');
       await expect.poll(async () => new URL(await browser.url()).pathname).toBe('/vela/screen/counter');
       await expect(screen.getByRole('button', 'Open counter title')).toBeVisible();

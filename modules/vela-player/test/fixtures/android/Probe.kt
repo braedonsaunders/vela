@@ -35,6 +35,7 @@ fun main(args: Array<String>) {
   softwareVideoTrial()
   audioSinkRecovery()
   tunneledPlaybackRecovery()
+  tunneledStartupRecovery()
 
   val subtitle = SubtitleWindowClock(60_500_000)
   check(subtitle.fromMillis(2_500_700, null) == 63_000L)
@@ -477,6 +478,61 @@ private fun tunneledPlaybackRecovery() {
   check(TunneledPlaybackRecovery().enabled(eligible = true, speed = 1f))
 }
 
+private fun tunneledStartupRecovery() {
+  val ac3 = TunneledAudio("audio/ac3", passthrough = true)
+  val ac3Pcm = ac3.copy(passthrough = false)
+  val eac3 = TunneledAudio("audio/eac3", passthrough = false)
+  val aac = TunneledAudio("audio/mp4a-latm", passthrough = false)
+  val initial = TunneledStartupPolicy.restore(null, "v1", emptyMap(), emptyList())
+  fun next(policy: TunneledStartupPolicy, vararg interrupted: TunneledAudio) =
+    TunneledStartupPolicy.restore("v1", "v1", policy.counts, interrupted.toList())
+
+  val oneAac = next(initial, aac, aac) // Multiple markers left by one process death count once.
+  check(oneAac.canTunnel(aac) && oneAac.count(aac) == 1)
+  val twoAac = next(oneAac, aac)
+  check(!twoAac.canTunnel(aac) && twoAac.count(aac) == 2)
+  check(twoAac.canTunnel(aac.copy(passthrough = true)))
+  check(twoAac.canTunnel(eac3))
+  check(next(twoAac).count(aac) == 2)
+  val upgraded = TunneledStartupPolicy.restore("v1", "v2", twoAac.counts, listOf(aac))
+  check(upgraded.count(aac) == 0 && upgraded.canTunnel(aac))
+
+  var recovery = oneAac
+  var marker: TunneledAudio? = null
+  val startup = TunneledStartup(
+    persist = { marker = it; true },
+    complete = { audio -> marker = null; recovery = recovery.stable(audio); true },
+  )
+  check(startup.select(ac3))
+  check(!startup.sample(ac3, hasFrame = false, playing = true, positionMs = 25_000))
+  check(marker == ac3)
+  val restarted = next(initial, checkNotNull(marker))
+  check(!restarted.canTunnel(ac3) && restarted.count(ac3) == 1 && restarted.preferPcm(ac3.mime))
+  check(restarted.canTunnel(ac3Pcm))
+  check(restarted.canTunnel(eac3) && restarted.canTunnel(aac))
+  check(TunneledAudio.fromKey(ac3.key) == ac3)
+
+  startup.finish()
+  check(marker == null)
+  check(recovery.count(aac) == 1)
+  check(!next(initial, eac3).preferPcm(eac3.mime))
+
+  check(startup.select(aac))
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 25_000))
+  check(!startup.sample(aac, hasFrame = true, playing = false, positionMs = 34_999))
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 35_000))
+  startup.interrupted() // seek
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 90_000))
+  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 99_999))
+  check(startup.sample(aac, hasFrame = true, playing = true, positionMs = 100_000))
+  check(marker == null && recovery.count(aac) == 0)
+  check(next(recovery, aac).canTunnel(aac))
+  check(startup.select(aac) && marker == null)
+  check(startup.select(eac3) && marker == eac3)
+
+  check(!TunneledStartup({ false }, { true }).select(ac3))
+}
+
 private fun videoCapabilityRecovery() {
   val recovery = PathRecovery()
   check(!recovery.canRejectTrial(plan(alternate = false))) { "a sole path must keep playing" }
@@ -588,35 +644,46 @@ private fun softwareVideoTrial() {
 
 
 private fun mediaButtonStarts() {
+  val start = MediaButtonStart()
   val events = mutableListOf<String>()
-  fun start(isForeground: Boolean, hasQueue: Boolean, dispatch: () -> Unit) {
-    handleMediaButtonStart(
-      isForeground,
-      { hasQueue },
-      completeForegroundStart = { events += "complete foreground start" },
-      dispatch = dispatch,
-      stopIdleStart = { events += "stop idle service" },
+  fun press(foreground: Boolean, queued: Boolean, allowed: Boolean = true) {
+    start.start(
+      isForeground = foreground,
+      hasQueue = queued,
+      promote = { events += "promote"; allowed },
+      armDeadline = { events += "arm deadline" },
+      dispatch = { events += "dispatch" },
+      stopIdle = { promoted -> events += "clear stale notification and stop (promoted=$promoted)" },
     )
   }
 
-  // Retained timeline after Stop and Next/Pause past the foreground timeout both go
-  // through dispatch, even if dispatch never makes the player ready to play.
-  start(isForeground = false, hasQueue = true) { events += "dispatch without playback" }
-  check(events == listOf("complete foreground start", "dispatch without playback"))
+  press(foreground = false, queued = false)
+  check(events == listOf("promote", "clear stale notification and stop (promoted=true)"))
+  check(!start.holdingForeground)
   events.clear()
 
-  start(isForeground = false, hasQueue = true) { events += "promote playback" }
-  check(events == listOf("complete foreground start", "promote playback"))
+  press(foreground = false, queued = true)
+  check(events == listOf("promote", "arm deadline", "dispatch"))
+  check(start.deferNotification(playbackEngaged = false))
+  check(!start.deferNotification(playbackEngaged = true))
+  check(!start.deadline(playbackEngaged = true))
+  check(start.handOff())
+  check(!start.deadline(playbackEngaged = false))
   events.clear()
 
-  start(isForeground = true, hasQueue = false) { events += "dispatch to foreground service" }
-  check(events == listOf("dispatch to foreground service"))
+  press(foreground = false, queued = true)
+  press(foreground = true, queued = true)
+  check(events == listOf("promote", "arm deadline", "dispatch", "arm deadline", "dispatch"))
+  check(start.deadline(playbackEngaged = false))
+  check(!start.deferNotification(playbackEngaged = false))
+  check(!start.handOff())
   events.clear()
 
-  // Dispatch is the only path here that asks Media3 to obtain a session. The cold
-  // instance can finish stopping while a real playback bind creates its own session.
-  start(isForeground = false, hasQueue = false) { error("Idle start must not request a session") }
-  start(isForeground = false, hasQueue = true) { events += "attach playback session" }
-  check(events == listOf("complete foreground start", "stop idle service",
-    "complete foreground start", "attach playback session"))
+  press(foreground = false, queued = true, allowed = false)
+  check(events == listOf("promote", "dispatch"))
+  check(!start.holdingForeground)
+  events.clear()
+
+  press(foreground = true, queued = false)
+  check(events == listOf("dispatch"))
 }

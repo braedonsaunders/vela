@@ -33,6 +33,8 @@ export interface StallSample {
   state?: string;
   position?: number;
   videoPresented?: boolean;
+  audioPresented?: boolean;
+  audioOnlyOutput?: boolean;
   seekTarget?: number | null;
   bufferAheadSeconds?: number | null;
   playable?: readonly { start: number; end: number }[] | null;
@@ -153,6 +155,24 @@ function measure(mark: number, value: number): { mark: number; grew: boolean } {
   return value > mark + EPSILON ? { mark: value, grew: true } : { mark, grew: false };
 }
 
+export type AudioClock = Pick<StallSample, 'sourceGeneration' | 'seekGeneration'> & { position: number };
+
+/** Audio presents once its playing clock advances on the same timeline, outside a seek. */
+export function audioClockProgress(previous: AudioClock | undefined, sample: StallSample) {
+  const { position, sourceGeneration, seekGeneration } = sample;
+  const clock = sample.state === 'playing' && sample.seekTarget == null && position !== undefined && Number.isFinite(position)
+    ? { position, sourceGeneration, seekGeneration } : undefined;
+  const advanced = !!clock && !!previous && previous.sourceGeneration === sourceGeneration &&
+    previous.seekGeneration === seekGeneration && clock.position > previous.position;
+  return { clock, advanced };
+}
+
+/** Explicit evidence from either active output, with undefined reserved for legacy reports. */
+export function mediaPresented(sample: StallSample): boolean | undefined {
+  return sample.audioPresented === true || sample.videoPresented === true
+    ? true : sample.videoPresented ?? sample.audioPresented;
+}
+
 /** Fold an engine snapshot in. */
 export function heardEngine(watch: StallWatch, sample: StallSample, now: number): StallWatch {
   const state = sample.state ?? watch.marks?.state ?? 'loading';
@@ -175,7 +195,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const next: StallWatch = {
     ...watch, idle: false, marks, starting: watch.starting ?? WAITING.has(state),
-    presented: marks.seekTarget === null && (sample.videoPresented ?? (state === 'playing' ||
+    presented: marks.seekTarget === null && (mediaPresented(sample) ?? (state === 'playing' ||
       (!watch.idle && marks.generations === last?.generations && watch.presented === true))),
     tailMoved: watch.idle || marks.position !== last?.position || marks.generations !== last?.generations ||
       marks.seekTarget !== last?.seekTarget ? now : watch.tailMoved,
@@ -205,7 +225,7 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     next.played = now;
     if (!watch.eventsDown) next.eventsLost = null;
   }
-  const playing = advanced && last.state === 'playing';
+  const playing = advanced && last.state === 'playing' && mediaPresented(sample) !== false;
   if (playing) {
     const elapsed = (now - watch.moved) / 1000;
     // A clock jump can be reported without a new generation. Allow playback-rate and sampling

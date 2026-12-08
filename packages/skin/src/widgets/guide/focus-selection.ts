@@ -26,15 +26,18 @@ export interface GuideSelection {
 export function guideTimeStep(channel: GuideChannel, programme: GuideProgramme | null, minute: number, direction: -1 | 1, minutes: number) {
   const programmes = channel.programmes;
   const selected = programme ? programmes.findIndex(p => p.id === programme.id) : -1;
-  const current = programmes[selected];
-  if (!current && (channel.listingsUnavailable || !channel.listingsLoaded)) return null;
-  const next = current ? programmes[selected + direction]
-    : direction > 0 ? programmes.find(p => p.at >= minute) : programmes.findLast(p => p.at + p.span <= minute);
+  const listed = programmes[selected];
+  if (!listed && (channel.listingsUnavailable || !channel.listingsLoaded)) return null;
+  // The focused cell can outlive the listings window that supplied it.
+  const current = listed ?? programme;
+  const edge = current ? direction > 0 ? current.at + current.span : current.at : minute;
+  const next = selected >= 0 ? programmes[selected + direction]
+    : direction > 0 ? programmes.find(p => p.at >= edge) : programmes.findLast(p => p.at + p.span <= edge);
   if (next) return {
     minute: direction > 0 ? next.at : programmeMinute(next, next.at + next.span),
     programme: next,
   };
-  const boundary = current ? direction > 0 ? current.at + current.span : current.at - 0.01
+  const boundary = current ? direction > 0 ? edge : edge - 0.01
     : gapStep(minute, direction, minutes);
   return { minute: boundary, programme: null, after: current?.id, extend: boundary < 0 || boundary >= minutes };
 }

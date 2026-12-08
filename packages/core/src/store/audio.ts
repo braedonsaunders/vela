@@ -158,6 +158,8 @@ export class Audio {
   private sessionId = '';
   private url = '';
   private loadToken: object | undefined;
+  private engineLoad: object | undefined;
+  private bufferingPosition: number | undefined;
   /**
    * The item whose session start was asked for and not yet answered for good: settled as playback
    * moves (`settle`). A start the server refuses for now (503 `preparation_pending`, retry allowed)
@@ -303,6 +305,9 @@ export class Audio {
   seek(seconds: number): void {
     const duration = this.state.durationSeconds;
     const to = Math.max(0, duration > 0 ? Math.min(duration - 0.25, seconds) : seconds);
+    const paused = this.state.phase === 'paused';
+    this.bufferingPosition = undefined;
+    if (this.ours()) this.playback.snapshot({ sessionId: this.sessionId, live: null, state: paused ? 'paused' : 'buffering', seekTarget: to });
     this.engine?.seek(to);
     this.patch({ positionSeconds: to });
     this.observe(this.state.phase === 'paused' ? 'paused' : 'playing');
@@ -529,8 +534,13 @@ export class Audio {
    */
   private loadEngine(url: string, start: number, then: () => void): void {
     const sessionId = this.sessionId;
+    const load = {};
+    this.engineLoad = load;
+    this.bufferingPosition = undefined;
     void (async () => {
       const resolved = await this.resolve(url);
+      if (this.engineLoad !== load) return;
+      this.engineLoad = undefined;
       if (!this.engine || this.sessionId !== sessionId || this.url !== url) return;
       this.engine.load(resolved, start, this.state.rate);
       this.engine.setVolume?.(this.state.muted ? 0 : this.state.volume);
@@ -725,12 +735,18 @@ export class Audio {
 
   private onEngine(event: AudioEngineEvent): void {
     const engine = this.engine;
-    if (!engine || !this.sessionId) return;
+    // Until load installs the source, events still belong to the outgoing engine item.
+    if (!engine || !this.sessionId || this.engineLoad) return;
     const position = engine.position();
     switch (event) {
       case 'playing': this.patch({ phase: 'playing', positionSeconds: position }); this.observe('playing'); break;
       case 'paused': if (this.state.phase !== 'ended') { this.patch({ phase: 'paused', positionSeconds: position }); this.observe('paused'); this.held('paused'); } break;
-      case 'waiting': this.patch({ phase: 'buffering' }); break;
+      case 'waiting':
+        if (this.state.phase !== 'paused') {
+          this.bufferingPosition = undefined;
+          this.patch({ phase: 'buffering' });
+        }
+        break;
       case 'duration': {
         const duration = shownDuration(engine.duration(), this.planned);
         if (duration > 0) this.patch({ durationSeconds: duration });
@@ -754,12 +770,19 @@ export class Audio {
   }
 
   private progress(position: number): void {
+    if (this.state.phase === 'buffering' && Number.isFinite(position)) {
+      // A host can resume its clock without a second playing event. A single
+      // tick may be a seek landing, so wait for the clock to advance again.
+      const previous = this.bufferingPosition;
+      this.bufferingPosition = position;
+      if (previous !== undefined && position > previous) this.patch({ phase: 'playing' });
+    }
     const now = Date.now();
     const plan = this.box.get().playback.plan;
     if (plan?.sessionId === this.sessionId) {
       this.playback.snapshot({ sessionId: this.sessionId, live: null, position, duration: this.engine?.duration(),
         sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-        state: this.state.phase === 'paused' ? 'paused' : 'playing' });
+        state: this.state.phase });
     }
     if (now - this.lastPatch >= 250) { this.lastPatch = now; this.patch({ positionSeconds: position }); }
     if (now - this.lastObservation >= OBSERVE_EVERY_MS) this.observe('playing');

@@ -15,12 +15,13 @@ test('preview, fullscreen and back retain exactly one live session', async () =>
   tile.update(inputs);
   await Promise.resolve();
   expect(tile.view().plan).toBe(plan);
-  const frame = { sessionId: plan.sessionId, state: 'playing', waiting: false, totalFrames: 1 } as import('@vela/player-api').Snapshot;
+  const frame = { sessionId: plan.sessionId, state: 'playing', waiting: false, videoPresented: true, totalFrames: 1 } as import('@vela/player-api').Snapshot;
   tile.snapshot(frame, 'preview');
   expect(tile.view().state).toBe('playing');
   tile.watch('a');
   tile.update({ ...inputs, open: false });
   expect(opened).toBe('a');
+  expect(tile.view().presented).toBe(true);
   expect(tile.view().plan).toBe(plan);
   tile.snapshot({ ...frame, state: 'failed' }, 'preview');
   expect(tile.view().state).toBe('connecting');
@@ -161,5 +162,24 @@ test.each([true, false])('Select carries mute=%s to another channel while its tu
   expect(stops).toEqual(['a']);
   tile.leaveWatch();
   expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: false });
+  tile.dispose();
+});
+
+test('a radio preview hands off presentation only after the audio clock advances', async () => {
+  const source = {
+    tune: async () => ({ sessionId: 'radio', media: 'audio' } as PlaybackPlan),
+    stop: async () => {},
+  } as unknown as LiveSource;
+  const tile = new Tile(source, () => {}, () => {});
+  tile.update({ open: true, canPreview: true, quiet: false, order: ['radio'], remembered: '' });
+  await Promise.resolve();
+  const snapshot = { sessionId: 'radio', state: 'playing', waiting: false, totalFrames: 0, videoPresented: false,
+    position: 1, sourceGeneration: 1, seekGeneration: 1 } as import('@vela/player-api').Snapshot;
+  tile.snapshot(snapshot, 'preview');
+  expect(tile.view()).toMatchObject({ state: 'connecting', presented: false });
+  tile.snapshot({ ...snapshot, seekGeneration: 2, position: 10 }, 'preview');
+  expect(tile.view()).toMatchObject({ state: 'connecting', presented: false });
+  tile.snapshot({ ...snapshot, seekGeneration: 2, position: 11 }, 'preview');
+  expect(tile.view()).toMatchObject({ state: 'playing', presented: true });
   tile.dispose();
 });

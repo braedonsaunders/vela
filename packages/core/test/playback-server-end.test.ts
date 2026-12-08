@@ -11,6 +11,7 @@ const title: PlaybackTarget = { kind: 'title', id: 'film' };
 
 const programme: PlaybackTarget = { kind: 'programme', id: 'news-at-six', channelId: 'news', from: 'start' };
 const extra: PlaybackTarget = { kind: 'extra', id: 'trailer' };
+const radio: PlaybackTarget = { kind: 'channel', id: 'radio' };
 const audio: PlaybackTarget = { kind: 'title', id: 'chapter', audio: true };
 const plan = { durationSeconds: 600, endReason: 'stopped' } as PlaybackPlan;
 const startOver = { ...plan, live: { mode: 'startOver' } } as PlaybackPlan;
@@ -21,6 +22,14 @@ const credits = { ...plan, durationSeconds: 1400, markers: [
 
 type EndCase = [string, PlaybackTarget, PlaybackPlan, Partial<Parameters<typeof serverEnd>[2]>, ReturnType<typeof serverEnd>];
 const cases: EndCase[] = [
+  ['stopped before the first frame', title, plan, { presented: false, position: 0 }, 'start-failed'],
+  ['server clock at the tail before the first frame', title, plan, { presented: false, position: 599 }, 'start-failed'],
+  ['explicit EOF before the first frame', title, { ...plan, endReason: 'eof' }, { presented: false }, 'start-failed'],
+  ['live session ends before the first frame', channel, plan, { presented: false }, 'start-failed'],
+  ['replacement without a frame stops mid-viewing', title, plan, { replacementPending: true }, 'stopped'],
+  ['replacement at the tail cannot finish without a frame', title, plan, { replacementPending: true, position: 599 }, 'stopped'],
+  ['replacement EOF before a frame keeps the recovery budget', title, { ...plan, endReason: 'eof' }, { replacementPending: true }, 'stopped'],
+  ['replacement before any session presented is a start failure', title, plan, { presented: false, replacementPending: true }, 'start-failed'],
   ['ordinary mid-title stop', title, plan, {}, 'stopped'],
   ['just outside the tail', title, plan, { position: 581 }, 'stopped'],
   ['exactly at the 97% boundary', title, plan, { position: 582 }, 'finished'],
@@ -53,11 +62,11 @@ const cases: EndCase[] = [
 ];
 
 test.each(cases)('server end: %s', (_name, target, plan, sample, expected) => {
-  expect(serverEnd(target, plan, { playerEnded: false, paused: false, position: 120, ...sample })).toBe(expected);
+  expect(serverEnd(target, plan, { presented: true, playerEnded: false, paused: false, position: 120, ...sample })).toBe(expected);
 });
 
 /** A Playback over a fake polling server on a fake clock; `end` makes the server report a session ended. */
-async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; rejectGoLive: () => void; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; reconciled: boolean[]; durations: (number | undefined)[]; scrobbled: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>, markers?: PlaybackPlan['markers']) {
+async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; rejectGoLive: () => void; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; reconciled: boolean[]; durations: (number | undefined)[]; scrobbled: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>, markers?: PlaybackPlan['markers'], media?: PlaybackPlan['media']) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now, warn = console.warn;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 0;
@@ -81,9 +90,11 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
     let sessions = 0;
     const scrobbled: string[] = [];
     let target: PlaybackTarget = channel;
+    let requestedPosition = 0;
+
     const plan = (id: string) => ({ sessionId: id, revision: ended.has(id) ? 2 : 1, state: ended.has(id) ? 'ended' : 'playing',
       ...(target.kind === 'channel' ? { channelId: target.id, live: {} } : target.kind === 'extra' ? { extraId: target.id, titleId: title.id, durationSeconds: 60 } : { titleId: target.id, durationSeconds: 600, markers }),
-      positionSeconds: 0, audioTracks: [], subtitleTracks: [], paths: [], sourceGeneration: 1, seekGeneration: 1 } as unknown as PlaybackPlan);
+      media, positionSeconds: requestedPosition, audioTracks: [], subtitleTracks: [], paths: [], sourceGeneration: 1, seekGeneration: 1 } as unknown as PlaybackPlan);
     const discPlan = { ...plan('disc'), titleId: title.id, channelId: undefined, live: undefined, durationSeconds: 600 };
     const observed: number[] = [];
     let rejectGoLive = () => {};
@@ -91,7 +102,7 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
       rejectGoLive = () => reject(new Error('Go Live failed'));
     });
     const adapter = {
-      startPlayback: async (request: { titleId?: string; extraId?: string; programmeId?: string }) => { target = request.extraId ? { kind: 'extra', id: request.extraId } : request.programmeId ? programme : request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
+      startPlayback: async (request: { titleId?: string; extraId?: string; programmeId?: string; positionSeconds?: number }) => { requestedPosition = request.positionSeconds ?? 0; target = request.extraId ? { kind: 'extra', id: request.extraId } : request.programmeId ? programme : request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
       sessionSnapshot: async (id: string) => ({ plan: id === 'disc' ? { ...discPlan, state: plan(id).state, revision: plan(id).revision } : plan(id) }),
       goLive: async () => goLive,
       command: async (id: string, c: { kind: string }) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
@@ -153,7 +164,7 @@ test('a live session found ended when the player re-reads it also shows the erro
 test('an interrupted episode holds its cursor and publishes no watched update', async () => {
   await withServer(async ({ playback, box, end, advance, watched, stops }) => {
     await playback.start(title);
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125, videoPresented: true });
     end('s1');
     await advance(6000);
     expect(box.get().playback).toMatchObject({ phase: 'failed', plan: null, target: { ...title, positionSeconds: 125 } });
@@ -165,7 +176,7 @@ test('an interrupted episode holds its cursor and publishes no watched update', 
 test('a server end in the tail finishes playback even before the engine reports EOF', async () => {
   await withServer(async ({ playback, box, end, advance, watched }) => {
     await playback.start(title);
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 590 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 590, videoPresented: true });
     end('s1');
     await advance(6000);
     expect(box.get().playback.phase).toBe('ended');
@@ -176,7 +187,7 @@ test('a server end in the tail finishes playback even before the engine reports 
 test('a server close while paused near the end still interrupts playback', async () => {
   await withServer(async ({ playback, box, end, watched }) => {
     await playback.start(title);
-    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 590 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 590, videoPresented: true });
     end('s1');
     expect(await playback.refresh('s1')).toBe(true);
     expect(box.get().playback).toMatchObject({ phase: 'failed', target: { ...title, positionSeconds: 590 } });
@@ -187,7 +198,7 @@ test('a server close while paused near the end still interrupts playback', async
 test('a paused seek into final credits stays paused while the new position is settling', async () => {
   await withServer(async ({ playback, box, end, watched }) => {
     await playback.start(title);
-    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 120, sourceGeneration: 1, seekGeneration: 1 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 120, videoPresented: true, sourceGeneration: 1, seekGeneration: 1 });
     playback.snapshot({ sessionId: 's1', live: null, state: 'buffering', position: 550, sourceGeneration: 1, seekGeneration: 2 });
     end('s1');
     await playback.refresh('s1');
@@ -196,9 +207,27 @@ test('a paused seek into final credits stays paused while the new position is se
   }, [{ kind: 'credits', startSeconds: 530, endSeconds: 600 }]);
 });
 
+test.each([undefined, false, true])('a terminal snapshot uses actual first-frame evidence: %s', async videoPresented => {
+  await withServer(async ({ playback, box, end, watched, stops }) => {
+    const target = { ...title, positionSeconds: 41 };
+    await playback.start(target);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125, videoPresented });
+    end('s1');
+    expect(await playback.refresh('s1')).toBe(true);
+    expect(box.get().playback).toMatchObject({
+      phase: 'failed', plan: null,
+      errorCode: videoPresented ? 'playback_interrupted' : 'session_ended',
+      target: videoPresented ? { ...target, positionSeconds: 125 } : target,
+    });
+    expect(watched).toEqual([]);
+    expect(stops).toEqual([]);
+  });
+});
+
 test('an unconfirmed live EOF shows the interrupted error', async () => {
   await withServer(async ({ playback, box, end, advance }) => {
     await playback.start(channel);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 30, videoPresented: true });
     await playback.observe('s1', { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '', positionSeconds: 30,
       state: 'ended', playableRanges: [], selectedPathId: 'primary' });
     end('s1');
@@ -210,6 +239,7 @@ test('an unconfirmed live EOF shows the interrupted error', async () => {
 test('a truncated disc EOF keeps its session id for the disc failure probe', async () => {
   await withServer(async ({ playback, box, discPlan, observed, end, advance, started, stops, watched }) => {
     await playback.attach(title, discPlan, 'disc');
+    playback.snapshot({ sessionId: 'disc', live: null, state: 'playing', position: 41, videoPresented: true });
     const sample = { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '',
       state: 'ended', playableRanges: [], selectedPathId: 'primary' } as const;
     await playback.observe('disc', { ...sample, playableRanges: [], positionSeconds: 41 });
@@ -248,7 +278,7 @@ test('disc playback cannot overwrite a nonzero resume marker with a zero clock f
 test('an interrupted catch-up programme holds its latest cursor for Try again', async () => {
   await withServer(async ({ playback, box, end }) => {
     await playback.start(programme);
-    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 125 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'paused', position: 125, videoPresented: true });
     end('s1');
     await playback.refresh('s1');
     expect(box.get().playback).toMatchObject({ phase: 'failed', target: { ...programme, positionSeconds: 125 } });
@@ -258,7 +288,7 @@ test('an interrupted catch-up programme holds its latest cursor for Try again', 
 test('a short extra uses the engine runtime for completion before the EOF observation arrives', async () => {
   await withServer(async ({ playback, box, end, durations, reconciled, watched }) => {
     await playback.start({ kind: 'extra', id: 'trailer' });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 57, duration: 57.5, sourceGeneration: 1, seekGeneration: 1 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 57, videoPresented: true, duration: 57.5, sourceGeneration: 1, seekGeneration: 1 });
     end('s1');
     await playback.refresh('s1');
     expect(box.get().playback.phase).toBe('ended');
@@ -272,7 +302,7 @@ test('a short extra uses the engine runtime for completion before the EOF observ
 test('Up Next persists completion for an episode whose server session already ended', async () => {
   await withServer(async ({ playback, end, scrobbled, stops, box, watched, reconciled }) => {
     await playback.start(title);
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 540 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 540, videoPresented: true });
     end('s1');
     await playback.refresh('s1');
     expect(box.get().playback.phase).toBe('ended');
@@ -284,7 +314,7 @@ test('Up Next persists completion for an episode whose server session already en
   }, [{ kind: 'credits', startSeconds: 530, endSeconds: 600 }]);
 });
 
-test.each([false, true])('exhausted recovery retains the server end when Go Live is pending: %s', async deferred => {
+test.each([undefined, false, true])('exhausted recovery retains the server end when Go Live is pending: %s', async deferred => {
   await withServer(async ({ playback, box, advance, end, rejectGoLive, stops, watched }) => {
     const target = deferred ? channel : audio;
     await playback.start(target);
@@ -294,7 +324,7 @@ test.each([false, true])('exhausted recovery retains the server end when Go Live
     await advance(2000);
     const current = box.get().playback.plan!;
     expect(current.sessionId).toBe('s3');
-    playback.snapshot({ sessionId: 's3', live: null, state: 'playing', position: 125 });
+    playback.snapshot({ sessionId: 's3', live: null, state: 'playing', position: 125, videoPresented: true });
     if (deferred) {
       const retune = playback.liveTransport('s3', { kind: 'goLive' });
       await advance(0);
@@ -312,5 +342,87 @@ test.each([false, true])('exhausted recovery retains the server end when Go Live
     });
     expect(stops).toEqual(['s1', 's2']);
     expect(watched).toEqual([]);
+  });
+});
+
+test('replacement sessions that end before a frame exhaust the recovery budget at the held cursor', async () => {
+  await withServer(async ({ playback, box, end, advance, started, watched }) => {
+    await playback.start({ ...title, positionSeconds: 41 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125, videoPresented: true });
+    playback.recover('s1');
+    expect(box.get().playback.target).toMatchObject({ ...title, positionSeconds: 125 });
+    await advance(1000);
+
+    for (const id of ['s2', 's3']) {
+      expect(box.get().playback.sessionId).toBe(id);
+      playback.snapshot({ sessionId: id, live: null, state: 'playing', position: 3, videoPresented: false });
+      end(id);
+      await playback.refresh(id);
+      if (id === 's2') {
+        expect(box.get().playback.phase).toBe('preparing');
+        await advance(1000);
+      }
+    }
+
+    expect(started).toEqual(['s1', 's2', 's3']);
+    expect(box.get().playback).toMatchObject({
+      phase: 'failed', errorCode: 'playback_interrupted', target: { ...title, positionSeconds: 125 },
+    });
+    expect(watched).toEqual([]);
+    await playback.start(box.get().playback.target!);
+    expect(box.get().playback.sessionId).toBe('s4');
+    expect(box.get().playback.target).toMatchObject({ ...title, positionSeconds: 125 });
+    end('s4');
+    await playback.refresh('s4');
+    expect(box.get().playback.errorCode).toBe('session_ended');
+    await playback.stop();
+  });
+});
+
+test.each([false, true])('radio server end after advancing audio: %s', async advanced => {
+  await withServer(async ({ playback, box, end }) => {
+    await playback.start(radio);
+    const sample = { sessionId: 's1', live: null, videoPresented: false, state: 'playing' };
+    playback.snapshot({ ...sample, position: 42 });
+    playback.snapshot({ ...sample, position: advanced ? 43 : 42 });
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback.errorCode).toBe(advanced ? 'playback_interrupted' : 'session_ended');
+  }, undefined, 'audio');
+});
+
+test.each([programme, extra, channel])('a stopped replacement retries at the held cursor for $kind', async target => {
+  await withServer(async ({ playback, box, end, advance }) => {
+    await playback.start(target);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 30, videoPresented: true });
+    playback.recover('s1');
+    await advance(1000);
+    end('s2');
+    await playback.refresh('s2');
+    expect(box.get().playback.phase).toBe('preparing');
+    await advance(target.kind === 'channel' ? 2000 : 1000);
+    end('s3');
+    await playback.refresh('s3');
+    expect(box.get().playback).toMatchObject({ errorCode: 'playback_interrupted',
+      target: target.kind === 'channel' ? target : { ...target, positionSeconds: 30 } });
+  });
+});
+
+test('an initial resume survives a playing snapshot before the first frame', async () => {
+  await withServer(async ({ playback, box }) => {
+    await playback.start({ ...title, positionSeconds: 51 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 0, videoPresented: false });
+    playback.recover('s1');
+    expect(box.get().playback.target).toMatchObject({ positionSeconds: 51 });
+  });
+});
+
+test('a preview that presented keeps its evidence when the watch view attaches', async () => {
+  await withServer(async ({ playback, box, end }) => {
+    await playback.start(channel);
+    await playback.attach(channel, box.get().playback.plan!, undefined, true);
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback.errorCode).toBe('playback_interrupted');
   });
 });
