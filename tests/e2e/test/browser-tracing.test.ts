@@ -41,11 +41,16 @@ test('a failure retains the trace from before reset and restore as well as the f
 });
 
 test('an aborted failure observation retains traces even when the runner skips the screenshot', async () => {
-  expect(await attempt(async engine => {
-    const controller = new AbortController();
-    void engine.observe!(operation(controller.signal));
-    controller.abort(new DOMException('Evidence budget exhausted', 'TimeoutError'));
-  })).toEqual(['playwright-1.zip']);
+  const timeout = new DOMException('Evidence budget exhausted', 'TimeoutError');
+  // The e2e engine protocol decodes a DOMException as Error while preserving the stack.
+  const forwardedTimeout = Object.assign(new Error(timeout.message), { stack: `TimeoutError: ${timeout.message}` });
+  for (const reason of [timeout, forwardedTimeout]) {
+    expect(await attempt(async engine => {
+      const controller = new AbortController();
+      void engine.observe!(operation(controller.signal));
+      controller.abort(reason);
+    })).toEqual(['playwright-1.zip']);
+  }
 });
 
 test('a passing attempt removes all trace segments despite a reset and a normal screenshot', async () => {

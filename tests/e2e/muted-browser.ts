@@ -149,7 +149,10 @@ export function traceBrowserAttempts(
         // e2e's failure observation uses AbortSignal.timeout. If it consumes that budget,
         // the runner skips the reserved failure screenshot.
         const onAbort = () => {
-          if (active && signal.reason?.name === 'TimeoutError') active.retain = true;
+          const reason = signal.reason;
+          // The engine protocol can decode the timeout as a plain Error with its original stack.
+          if (active && (reason?.name === 'TimeoutError' ||
+              (reason instanceof Error && reason.stack?.startsWith('TimeoutError:')))) active.retain = true;
         };
         signal.addEventListener('abort', onAbort, { once: true });
         try { return await observe(operation, options); }
