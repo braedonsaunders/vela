@@ -3,6 +3,7 @@ import UIKit
 import os
 
 #if os(tvOS)
+import ObjectiveC
 import React
 
 /// Apple TV search: the system's search screen (UISearchController in a
@@ -38,6 +39,7 @@ final class VelaSearchResultsController: UIViewController {
 
 /// The container, with a one-shot preferred focus so focus can be sent into the results.
 final class VelaSearchContainerController: UISearchContainerViewController {
+    weak var host: VelaSearchView?
     var preferred: [UIFocusEnvironment]?
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
         if let preferred {
@@ -45,6 +47,70 @@ final class VelaSearchContainerController: UISearchContainerViewController {
             return preferred
         }
         return super.preferredFocusEnvironments
+    }
+}
+
+final class VelaSearchController: UISearchController {
+    weak var host: VelaSearchView?
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        host?.installRootSelectFilter()
+    }
+}
+
+/// Reject individual presses before React's root recognizers can cancel the keyboard's press.
+/// The recognizer retains this filter for its lifetime. UIKit's delegate reference and our
+/// reference to React's original delegate are both weak.
+private final class RootSelectFilter: NSObject, UIGestureRecognizerDelegate {
+    private static var association: UInt8 = 0
+    private weak var original: UIGestureRecognizerDelegate?
+
+    private init(original: UIGestureRecognizerDelegate?) {
+        self.original = original
+    }
+
+    static func install(on root: RCTSurfaceHostingProxyRootView) {
+        for case let recognizer as RCTTVRemoteSelectGestureRecognizer in root.gestureRecognizers ?? [] {
+            guard !(recognizer.delegate is RootSelectFilter) else { continue }
+            let filter = RootSelectFilter(original: recognizer.delegate)
+            objc_setAssociatedObject(recognizer, &association, filter, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            recognizer.delegate = filter
+        }
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
+        if press.type == .select,
+           let root = recognizer.view as? RCTSurfaceHostingProxyRootView,
+           keyboardHasFocus(in: root) {
+            return false
+        }
+        return original?.gestureRecognizer?(recognizer, shouldReceive: press) ?? true
+    }
+
+    private func keyboardHasFocus(in root: RCTSurfaceHostingProxyRootView) -> Bool {
+        guard UIApplication.shared.applicationState == .active else { return false }
+        var environment: UIFocusEnvironment? = UIFocusSystem.focusSystem(for: root)?.focusedItem
+        while let current = environment {
+            if current is VelaSearchResultsController { return false }
+            if let search = current as? VelaSearchController {
+                return search.host?.hasVisibleKeyboard(in: root) == true
+            }
+            if let container = current as? VelaSearchContainerController {
+                return container.host?.hasVisibleKeyboard(in: root) == true
+            }
+            environment = current.parentFocusEnvironment
+        }
+        return false
+    }
+
+    override func responds(to selector: Selector!) -> Bool {
+        super.responds(to: selector) || original?.responds(to: selector) == true
+    }
+
+    override func forwardingTarget(for selector: Selector!) -> Any? {
+        if let original, original.responds(to: selector) { return original }
+        return super.forwardingTarget(for: selector)
     }
 }
 
@@ -58,13 +124,12 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     let onLeave = EventDispatcher()
 
     private let results = VelaSearchResultsController()
-    private let search: UISearchController
+    private let search: VelaSearchController
     private let container: VelaSearchContainerController
     private var text = ""
     private var reported = CGRect.null
     private var serial = 0
     private var active = true
-    private var pausedRootSelect: [RCTTVRemoteSelectGestureRecognizer] = []
     private var openedFocus = false
     private weak var observed: UIScrollView?
     private let menu = UITapGestureRecognizer()
@@ -78,10 +143,12 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     }
 
     required init(appContext: AppContext? = nil) {
-        search = UISearchController(searchResultsController: results)
+        search = VelaSearchController(searchResultsController: results)
         container = VelaSearchContainerController(searchController: search)
         super.init(appContext: appContext)
         backgroundColor = .clear
+        search.host = self
+        container.host = self
         search.searchResultsUpdater = self
         let bar = search.searchBar
         bar.delegate = self
@@ -123,9 +190,9 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
         super.didMoveToWindow()
         watch?.invalidate()
         watch = nil
-        updateRootSelect()
         guard window != nil else { return }
         attach()
+        installRootSelectFilter()
         watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.observeResultsScroll() }
         if !openedFocus {
             openedFocus = true
@@ -140,7 +207,6 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     override func removeFromSuperview() {
         watch?.invalidate()
         watch = nil
-        restoreRootSelect()
         detach()
         super.removeFromSuperview()
     }
@@ -323,35 +389,32 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     func setActive(_ on: Bool) {
         let returning = on && !active
         active = on
-        updateRootSelect()
         container.view.isUserInteractionEnabled = on
         if returning { restoreFocus(attempt: 0) }
     }
 
-    // The React root's Select recognizers cancel the press before the system keyboard can use it.
-    // React result controls handle their own Select. Restore the root when Search is covered or removed.
-    private func updateRootSelect() {
-        guard active, window != nil else {
-            restoreRootSelect()
-            return
-        }
-        guard pausedRootSelect.isEmpty else { return }
+    fileprivate func installRootSelectFilter() {
+        guard window != nil else { return }
         var ancestor = superview
         while let view = ancestor {
             if let root = view as? RCTSurfaceHostingProxyRootView {
-                pausedRootSelect = (root.gestureRecognizers ?? [])
-                    .compactMap { $0 as? RCTTVRemoteSelectGestureRecognizer }
-                    .filter { $0.isEnabled }
-                pausedRootSelect.forEach { $0.isEnabled = false }
+                RootSelectFilter.install(on: root)
                 return
             }
             ancestor = view.superview
         }
     }
 
-    private func restoreRootSelect() {
-        pausedRootSelect.forEach { $0.isEnabled = true }
-        pausedRootSelect.removeAll()
+    fileprivate func hasVisibleKeyboard(in root: RCTSurfaceHostingProxyRootView) -> Bool {
+        guard active, let window, root.window === window else { return false }
+        // React Activity can hide an ancestor while this view stays mounted and active.
+        var ancestor: UIView? = self
+        while let view = ancestor {
+            guard !view.isHidden, view.isUserInteractionEnabled, view.alpha > 0.01 else { return false }
+            if view is RCTSurfaceHostingProxyRootView { return view === root }
+            ancestor = view.superview
+        }
+        return false
     }
 
     /// What had focus here last: a title page opened from the results takes focus away, and when
@@ -361,6 +424,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
 
     override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
         super.didUpdateFocus(in: context, with: coordinator)
+        installRootSelectFilter()
         if let next = context.nextFocusedView, next.isDescendant(of: self) { lastFocused = next }
     }
 
