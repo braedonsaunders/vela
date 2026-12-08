@@ -83,10 +83,13 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
   let trace: ReturnType<typeof surface.context>['tracing'] | undefined;
   let directory = '';
   let segment = 0;
+  let retainTrace = false;
   const startTrace = async () => {
     try {
       const tracing = surface.context().tracing;
-      await tracing.start({ screenshots: true, snapshots: true, sources: false });
+      // Record the Playwright action timeline. The runner captures the screen
+      // separately on failure, so passing actions need no DOM or image capture.
+      await tracing.start({ screenshots: false, snapshots: false, sources: false });
       trace = tracing;
     } catch {
       // Diagnostics must not change the attempt result.
@@ -95,7 +98,9 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
   const stopTrace = async () => {
     const tracing = trace;
     trace = undefined;
-    try { await tracing?.stop({ path: join(directory, `playwright-${++segment}.zip`) }); }
+    const path = retainTrace ? join(directory, `playwright-${++segment}.zip`) : undefined;
+    retainTrace = false;
+    try { await tracing?.stop(path ? { path } : undefined); }
     catch { /* The browser or context can already be gone after a failed attempt. */ }
   };
   const traceReplacement = <Args extends unknown[], Result>(replace: (...args: Args) => Promise<Result>) =>
@@ -109,6 +114,7 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
     async startAttempt(context) {
       directory = context.artifactsDir;
       segment = 0;
+      retainTrace = false;
       await engine.startAttempt?.(context);
       await startTrace();
     },
@@ -116,6 +122,16 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
       await stopTrace();
       await engine.endAttempt?.(context);
     },
+    ...(engine.artifacts ? {
+      artifacts: {
+        ...engine.artifacts,
+        screenshot(label, operation) {
+          // e2e requests the reserved failure screenshot before teardown.
+          if (label === 'failure') retainTrace = true;
+          return engine.artifacts!.screenshot(label, operation);
+        },
+      },
+    } : {}),
     session: { ...engine.session, ...(engine.session?.reset ? { reset: traceReplacement(engine.session.reset) } : {}) },
     ...(engine.state ? { state: { ...engine.state, restore: traceReplacement(engine.state.restore) } } : {}),
   };
