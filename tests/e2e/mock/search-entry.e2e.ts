@@ -44,7 +44,7 @@ test('the header opens a separate Search page with its field focused', async ({ 
   await expect(input).not.toBeVisible();
 });
 
-test('the TV layout reaches header Search from Home with the D-pad', async ({ app, browser, screen }) => {
+test('the TV layout opens Search with the D-pad and shows results while typing', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
@@ -78,4 +78,8 @@ test('the TV layout reaches header Search from Home with the D-pad', async ({ ap
   await expect(screen.getByRole('link', 'Search', { exact: true })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(input).toBeFocused();
+  await page.keyboard.type('0');
+  await expect(screen.getByRole('heading', 'Results for “0”', { exact: true })).toBeVisible();
+  await input.fill('The Last Observatory');
+  await expect(screen.getByTestId('title-title-1-1').first()).toBeVisible();
 });
