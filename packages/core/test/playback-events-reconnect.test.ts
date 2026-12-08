@@ -17,7 +17,7 @@ type Request = (request: number, signal: AbortSignal | undefined, activity: (() 
  * An Ether-like server whose events stream behaves as `connect` says, under a deterministic
  * clock (no wall-clock sleeps). Media keeps playing on the player throughout unless a test says otherwise.
  */
-async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title', id: 'movie' }, first: Request | null = null) {
+async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title', id: 'movie' }, first: Request | null = null, disc = false) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 1_000_000;
@@ -97,7 +97,8 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
       await settle();
     }
   };
-  await playback.start(target);
+  if (disc) await playback.attach(target, server.plan, 'disc');
+  else await playback.start(target);
   await settle();
   play();
   await settle();
@@ -423,16 +424,29 @@ test('an explicit end follows the end path: a title finishes, a live channel kee
   }
 });
 
-test('a session the server ended while the stream was down, unseen by the player, is recovered', async () => {
-  const h = await harness(async () => {});
+test.each([
+  { kind: 'title', id: 'movie' },
+  { kind: 'title', id: 'audiobook', audio: true },
+] satisfies PlaybackTarget[])('reconnect recovers a session that ended during the outage: $id', async target => {
+  const h = await harness(async () => {}, target);
   try {
-    // Ether ended it during the outage (its disconnect grace ran out); the player never reached the end.
     h.server.plan = h.plan('s1', { state: 'ended' });
     await h.advance(3000);
     expect(h.starts).toHaveLength(2);
-    expect(h.stops).toEqual(['s1']);
+    expect(h.stops).toEqual([]);
     expect(h.box.get().playback.sessionId).toBe('s2');
     await h.playback.stop();
+  } finally { h.restore(); }
+});
+
+test('reconnect sends a lost disc feature to the VM recovery path', async () => {
+  const h = await harness(async () => {}, { kind: 'title', id: 'disc' }, null, true);
+  try {
+    h.server.plan = h.plan('s1', { state: 'ended' });
+    await h.advance(3000);
+    expect(h.box.get().playback).toMatchObject({ phase: 'failed', sessionId: 's1', errorCode: 'playback_interrupted' });
+    expect(h.starts).toEqual([]);
+    expect(h.stops).toEqual([]);
   } finally { h.restore(); }
 });
 

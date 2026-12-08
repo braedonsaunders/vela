@@ -548,6 +548,40 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('a server stop while paused in final credits interrupts the episode', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
+    const restore = await preserveWatchState(browser, EPISODES);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    try {
+      expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
+      const started = page.waitForResponse(response => response.ok() && response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/playback');
+      await app.open(`/vela/watch/${PRESSURE_DROP}?positionSeconds=45`);
+      const { sessionId } = await (await started).json();
+      expect(typeof sessionId).toBe('string');
+      await waitForVideoPlayback(browser, screen);
+      await browser.mouse.move(720, 440);
+      await screen.getByTestId('player-toggle').press('Enter');
+      await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
+      await seekFraction(screen.getByTestId('player-scrub'), 166 / 180);
+      await expect.poll(async () => {
+        const video = await videoState(browser);
+        return video.paused && !video.seeking && video.position >= 165 && video.position < 174.6;
+      }).toBe(true);
+      expect(await admin(browser, 'end-playback', { sessionId })).toBe(200);
+      await expect(screen.getByText('Playback interrupted', { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('player-up-next')).toBeHidden();
+      expect(new URL(await browser.url()).pathname).toBe(`/vela/watch/${PRESSURE_DROP}`);
+      expect(await browser.evaluate(async id =>
+        (await (await fetch('/__admin/download-watch/' + id)).json()).played, PRESSURE_DROP)).toBe(false);
+      await app.screenshot('film-paused-final-credits-interrupted');
+    } finally {
+      await app.open('/vela/');
+      await admin(browser, 'sidecar', { enabled: false });
+      await restore();
+    }
+  });
+
   test('tail credits offer Up next and autoplay the following episode', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await expect(screen.getByTestId('vela-launch')).toBeHidden();

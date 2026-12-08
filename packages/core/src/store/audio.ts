@@ -201,6 +201,7 @@ export class Audio {
     // A session that is no longer ours (a video started, the server replaced it) stops the engine;
     // a recovered plan for our session reloads at the same place.
     box.subscribe(() => this.follow());
+    playback.onAudioHandover(sessionId => this.sessionId === sessionId && !!this.prepared && !playback.queuedPlayback);
   }
 
   /** The platform engine; none (native, for now) marks audio unsupported. */

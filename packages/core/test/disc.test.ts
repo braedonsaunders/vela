@@ -520,9 +520,25 @@ test('a failed feature handoff closes its disc session and shows an actionable e
   const f = fixture({ openDiscSession: async () => playing({ top: true, popup: false }) });
   await open(f.disc);
   f.disc.featureFailed('media-id');
+  await eventually(() => f.poll.length === 2);
+  expect(f.poll[1]!.after).toBe(0);
+  f.poll[1]!.reply.resolve(playing({ top: true, popup: false }));
   await eventually(() => f.closed.length === 1);
   expect(f.state()).toMatchObject({ status: 'error', featureFailure: true });
   expect(f.poll[0]!.signal?.aborted).toBe(true);
+});
+
+test('a fresh disc state keeps a VM-driven menu transition when the old feature fails first', async () => {
+  const f = fixture({ openDiscSession: async () => playing({ top: true, popup: false }) });
+  try {
+    await open(f.disc);
+    f.disc.featureFailed('media-id');
+    await eventually(() => f.poll.length === 2);
+    f.poll[1]!.reply.resolve(value(2));
+    await eventually(() => f.state().session?.revision === 2);
+    expect(f.state()).toMatchObject({ status: 'active', session: { state: { mode: 'scene' } } });
+    expect(f.closed).toEqual([]);
+  } finally { await f.disc.close(); }
 });
 
 test('the viewer disc limit displays the supplied reason and disables retry', async () => {
