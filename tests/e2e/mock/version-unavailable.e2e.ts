@@ -88,6 +88,8 @@ for (const { mode, name } of cases) {
 test('a pinned release lost during playback restarts on Auto at the held position', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const title = 'title-1-3';
+  const pinnedVersion = title + '-0000-4000-8000-000000000002';
+  const startPosition = 30;
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
   const watch = origin + '/__admin/download-watch/' + title;
@@ -95,36 +97,25 @@ test('a pinned release lost during playback restarts on Auto at the held positio
   const nextStart = () => page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/vela/v0/playback' && response.ok(),
   { timeout: 10_000 });
-  const loseSource = async (sessionId: string) => {
+  const loseSource = async (plan: 'pinned' | 'automatic', sessionId: string) => {
     const response = await fetch(origin + '/__admin/version-source-loss', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId }),
     });
-    expect(response.status).toBe(200);
+    expect({ plan, status: response.status }).toEqual({ plan, status: 200 });
     return (await response.json()).positionSeconds;
   };
   const interrupted = screen.getByRole('heading', 'Playback interrupted');
   const automatic = screen.getByTestId('player-use-automatic');
   try {
-    await app.open('/vela/title/' + title);
+    // Start the real watch route already pinned and away from either end.
+    // The fault should target the pinned plan, with no setup switch or seek in flight.
     const initial = nextStart();
-    await screen.getByTestId('detail-play').tap();
-    const { sessionId } = await (await initial).json();
+    await app.open(`/vela/watch/${title}?versionId=${pinnedVersion}&positionSeconds=${startPosition}`);
+    const pinnedPlan = await (await initial).json();
+    expect(pinnedPlan.selectedVersionId).toBe(pinnedVersion);
     await waitForVideoPlayback(browser, screen);
-    await browser.mouse.move(720, 440);
-    await screen.getByTestId('player-quality-button').tap();
-    const pinned = page.waitForResponse(response => response.ok() && response.request().method() === 'POST'
-      && response.url().endsWith('/commands') && response.request().postDataJSON().kind === 'version');
-    await screen.getByRole('radio', /1080p WEB-DL/).tap();
-    const { selectedVersionId } = await (await pinned).json();
-    expect(selectedVersionId).toBe(title + '-0000-4000-8000-000000000002');
-    await expect(screen.getByTestId('player-version-notice')).toBeHidden();
-    await waitForVideoPlayback(browser, screen);
-    await screen.getByTestId('player-scrub').press('ArrowRight');
-    await screen.getByTestId('player-scrub').press('ArrowRight');
-    await screen.getByTestId('player-scrub').press('ArrowRight');
-    await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(10);
-    const cursor = await loseSource(sessionId);
-    expect(cursor).toBeGreaterThan(10);
+    const cursor = await loseSource('pinned', pinnedPlan.sessionId);
+    expect(cursor).toBeGreaterThanOrEqual(startPosition);
     await expect(interrupted).toBeVisible();
     await app.screenshot('pinned-version-recovery');
     await expect(automatic).toBeEnabled();
@@ -138,7 +129,7 @@ test('a pinned release lost during playback restarts on Auto at the held positio
     expect(automaticPlan.selectedVersionId).toBe(title + '-0000-4000-8000-000000000000');
     await waitForVideoPlayback(browser, screen);
     await app.screenshot('automatic-version-resumed');
-    await loseSource(automaticPlan.sessionId);
+    await loseSource('automatic', automaticPlan.sessionId);
     await expect(interrupted).toBeVisible();
     await app.screenshot('already-on-auto-recovery');
     await expect(automatic).toBeHidden();
