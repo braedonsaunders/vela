@@ -181,7 +181,7 @@ final class PlayerReport {
         guard let plan else {
             return
         }
-        let phase = !state.hasFrame && (state.phase == .playing || state.phase == .paused) ? "loading"
+        let phase = plan.media != "audio" && !state.audioOnlyOutput && !state.hasFrame && (state.phase == .playing || state.phase == .paused) ? "loading"
             : seekTarget != nil && state.phase == .loading ? "buffering" : state.phase.rawValue
         let changed = phase != lastPhase
         if force || changed || Date().timeIntervalSince(lastSnapshot) >= 0.25 {
@@ -210,6 +210,7 @@ final class PlayerReport {
             "seekGeneration": plan.seekGeneration,
             "state": phase,
             "videoPresented": state.hasFrame,
+            "audioOnlyOutput": state.audioOnlyOutput,
             "capabilities": ["pip": pip, "fullscreen": false, "audioSwitch": true],
             "qualityIds": [String](),
             "renditions": [Any](),

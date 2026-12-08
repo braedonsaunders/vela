@@ -2,6 +2,8 @@ import { expect, test } from 'bun:test';
 import type { EngineEvent, Source } from '../web/engine/model';
 import { createHostContext } from '../web/engine/host/context';
 import { bindMedia, detachMedia } from '../web/engine/host/native-events';
+import { publishHostState } from '../web/engine/host/events';
+
 
 test('native playback leaves buffering when the clock advances after a seek without another playing event', () => {
   const video = Object.assign(new EventTarget(), {
@@ -85,6 +87,55 @@ test.each(['file', 'hls'] as const)('native %s seek completion handles a rebased
     }
   } finally {
     detachMedia(host);
+    if (!hasDocument) delete page.document;
+  }
+});
+
+test.each(['loadeddata', 'seeked'])('a paused frame publishes on %s even if the compositor callback is deferred', event => {
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 42, paused: true, seeking: event === 'seeked', readyState: 2,
+    videoWidth: 1920, videoHeight: 1080, buffered: { length: 0 },
+    requestVideoFrameCallback: () => 1, cancelVideoFrameCallback: () => {},
+  });
+  const events: EngineEvent[] = [];
+  const page = globalThis as Record<string, unknown>;
+  const hasDocument = 'document' in page;
+  if (!hasDocument) page.document = {};
+  const host = createHostContext(video as unknown as HTMLVideoElement, event => events.push(event), undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  try {
+    host.media.backend = 'file';
+    host.playback.status = 'paused';
+    bindMedia(host, host.session.controller.start('paused-film'));
+    if (video.seeking) {
+      video.dispatchEvent(new Event('loadeddata'));
+      expect(host.watchdog.frameSeen).toBe(false);
+      video.seeking = false;
+    }
+    video.dispatchEvent(new Event(event));
+    expect(events.at(-1)).toMatchObject({ type: 'snapshot', snapshot: { state: 'paused', videoPresented: true } });
+  } finally {
+    detachMedia(host);
+    if (!hasDocument) delete page.document;
+  }
+});
+
+test('the first packet-rendered frame publishes inside the snapshot throttle window', () => {
+  const video = { buffered: { length: 0 } } as unknown as HTMLVideoElement;
+  const events: EngineEvent[] = [];
+  const page = globalThis as Record<string, unknown>;
+  const hasDocument = 'document' in page;
+  if (!hasDocument) page.document = {};
+  const host = createHostContext(video, event => events.push(event), undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  try {
+    host.media.backend = 'webgpu';
+    host.media.runtime = { audioTrackIds: [], readout: { presentedFrames: 1, metadataDiscrepancies: [] } } as unknown as typeof host.media.runtime;
+    host.playback.status = 'paused';
+    host.telemetry.lastObservation = performance.now();
+    publishHostState(host);
+    expect(events.at(-1)).toMatchObject({ type: 'snapshot', snapshot: { state: 'paused', videoPresented: true } });
+  } finally {
     if (!hasDocument) delete page.document;
   }
 });

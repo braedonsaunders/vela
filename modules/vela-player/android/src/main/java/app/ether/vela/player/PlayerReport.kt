@@ -140,10 +140,14 @@ internal class PlayerReport(
     plan?.let { observe(it, state, force = false) }
   }
 
+  private fun audioOnlyOutput(plan: PlaybackPlan?, state: PlayerState): Boolean =
+    plan?.audioOnly == true || state.audioWithoutSurface || (state.audioId != null &&
+      !state.hasVideoTrack && state.format.video == null && plan?.selectedPath?.expectsVideo != true)
+
   /** The snapshot's state; a preview reports only loading, playing, paused, ended or failed. */
   private fun phase(state: PlayerState, seekTarget: Double?): String {
     val phase = state.phase
-    if (ambient && phase == PlayerState.Phase.PLAYING && !state.hasFrame) return "loading"
+    if (ambient && !audioOnlyOutput(plan, state) && phase == PlayerState.Phase.PLAYING && !state.hasFrame) return "loading"
     if (phase == PlayerState.Phase.LOADING && seekTarget != null && !previewing) {
       return "buffering"
     }
@@ -197,6 +201,7 @@ internal class PlayerReport(
       "lockedQuality" to null,
       "video" to video(state),
       "videoPresented" to state.hasFrame,
+      "audioOnlyOutput" to audioOnlyOutput(plan, state),
       "format" to if (previewing) null else format(state),
       "currentBitrateBps" to state.videoBitrate,
       "requiredBandwidthBps" to null,

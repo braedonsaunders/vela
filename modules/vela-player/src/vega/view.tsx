@@ -67,6 +67,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let videoPresented = false;
     const decodedFrame = decodedVideoFrame();
     function noteFrame(event: Parameters<typeof decodedFrame>[0]) {
+      if (!hls && (!ready || (seekTarget !== null && Math.abs(video.currentTime - seekTarget) > 1))) return;
       if (!disposed && !videoPresented && decodedFrame(event, video)) {
         videoPresented = true;
         emit();
@@ -425,6 +426,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       if (disposed) return;
       ready = true;
       if (pause.paused) video.pause();
+      if (!hls && seekTarget === null) noteFrame('loadeddata');
       updateSound();
       if (queuedSeek) seek(queuedSeek.seconds, queuedSeek.id);
       if (pause.paused) {

@@ -528,3 +528,25 @@ test('Home uses the channel probe capability to check one channel in the backgro
   expect(box.get().home.value?.liveAvailable).toBe(false);
   expect(box.get().home.liveChannels).toBeUndefined();
 });
+
+test('Home clears a previous compatibility refusal on reload and on a codeless failure', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const refusal = new VelaError({ class: 'policy', code: 'unsupported_client_build', message: 'Upgrade', retry: { allowed: false } }, 409);
+  const outcomes = [refusal, new Error('Network unavailable'), bootstrap];
+  const api = { home: async () => {
+    const outcome = outcomes.shift();
+    if (outcome instanceof Error) throw outcome;
+    return outcome;
+  } };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  await home.load();
+  expect(box.get().home.code).toBe('unsupported_client_build');
+  const reload = home.load();
+  expect(box.get().home).toMatchObject({ load: 'loading', code: undefined, status: undefined });
+  await reload;
+  expect(box.get().home).toMatchObject({ load: 'failed', error: 'Network unavailable', code: undefined, status: undefined });
+  await home.load();
+  expect(box.get().home.load).toBe('ready');
+});

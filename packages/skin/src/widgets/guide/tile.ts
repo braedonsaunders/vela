@@ -13,6 +13,7 @@ export type TileSurface = 'preview' | 'watch';
 
 export interface TileView {
   state: TileState;
+  presented?: boolean;
   channelId: string;
   muted: boolean;
   fullscreen: boolean;
@@ -73,6 +74,7 @@ export class Tile {
   private tuning = false;
   private held: PlaybackPlan | null = null;
   private playing = false;
+  private presentedSession: string | null = null;
   private muted = true;
   private commandId = 0;
   private command: Command | null = null;
@@ -112,6 +114,7 @@ export class Tile {
   view(): TileView {
     return {
       state: this.state(),
+      presented: !!this.held && this.presentedSession === this.held.sessionId,
       channelId: this.target,
       muted: this.muted,
       fullscreen: this.fullscreen,
@@ -228,8 +231,13 @@ export class Tile {
       this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
       return false;
     }
+    const presented = snapshot.videoPresented === true && snapshot.sessionId !== this.presentedSession;
+    if (presented) this.presentedSession = snapshot.sessionId;
     const playing = snapshot.state === 'playing' && !snapshot.waiting && snapshot.totalFrames !== 0;
-    if (playing === this.playing) return false;
+    if (playing === this.playing) {
+      if (presented) this.changed();
+      return false;
+    }
     this.playing = playing;
     this.changed();
     return playing;

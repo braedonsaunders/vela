@@ -175,12 +175,15 @@ internal class PlayerController(
         return
       }
     }
-    plan = next
     if (previous?.sessionId != next.sessionId) {
+      stop()
+      pendingSeek = null
+      pendingLiveStart = null
       tunneledPlayback = TunneledPlaybackRecovery()
       recovering = false
       if (previous != null) wantsPlay = true
     }
+    plan = next
     report.adopt(next, newSession = previous?.sessionId != next.sessionId)
     if (recovering && recovery.awaitsFallback(next)) {
       val command = recovery.next(next, state.position)
@@ -429,6 +432,7 @@ internal class PlayerController(
   }
 
   private fun stop() {
+    state = PlayerState()
     readRetry?.let { main.removeCallbacks(it) }
     readRetry = null
     awaitSeek(null)

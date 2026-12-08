@@ -687,3 +687,10 @@ test('an advancing clock before a first frame cannot restore a replacement’s b
   }));
   expect(feed(samples, stallWatch(0, 2)).watch.attempt).toBe(2);
 });
+
+test('audio presentation replenishes the restart budget without a video frame', () => {
+  const { watch } = feed(Array.from({ length: 61 }, (_, position) =>
+    ({ state: 'playing', position, videoPresented: false, audioPresented: true })), stallWatch(0, 1));
+  expect(watch.attempt).toBe(0);
+  expect(watch.presented).toBe(true);
+});

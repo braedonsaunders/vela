@@ -12,6 +12,6 @@ export function decodedVideoFrame() {
     const advanced = previousTime !== undefined && video.currentTime > previousTime;
     previousTime = event === 'seeking' || video.seeking ? undefined : video.currentTime;
     if (previousTime === undefined || video.readyState < 2 || video.videoWidth <= 0) return false;
-    return event === 'loadeddata' || (event === 'timeupdate' && advanced);
+    return event === 'loadeddata' || event === 'seeked' || (event === 'timeupdate' && advanced);
   };
 }

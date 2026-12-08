@@ -14,6 +14,8 @@ internal class PlayerState {
 
   var loaded = false
   var hasFrame = false
+  var hasVideoTrack = false
+  var audioWithoutSurface = false
   var position = 0.0
   var duration: Double? = null
   var paused = true

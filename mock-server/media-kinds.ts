@@ -68,6 +68,9 @@ export async function createAudioSession(owner: string, request: PlaybackRequest
 }
 /** The single file an audio session may read through its media grant. */
 export function serveAudioSession(req: Request, session: Session, resource: string): Promise<Response> {
+  if (session.plan.channelId === 'channel-1' && session.plan.selectedPathId === 'radio' && resource === 'radio.m4a') {
+    return serveGeneratedFile(req, join(musicRoot, 'gapless-sweep-1.m4a'), 'audio/mp4', 'mock-server/scripts/make-gapless-media.ts');
+  }
   const source = session.plan.titleId ? audioSourceFor(session.plan.titleId) : undefined;
   const transcode = session.plan.selectedPathId === 'transcode';
   if (!source || resource !== (transcode ? AUDIO_TRANSCODE : source.file)) return Promise.resolve(new Response('Not found', { status: 404 }));

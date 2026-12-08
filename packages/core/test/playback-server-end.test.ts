@@ -11,6 +11,7 @@ const title: PlaybackTarget = { kind: 'title', id: 'film' };
 
 const programme: PlaybackTarget = { kind: 'programme', id: 'news-at-six', channelId: 'news', from: 'start' };
 const extra: PlaybackTarget = { kind: 'extra', id: 'trailer' };
+const radio: PlaybackTarget = { kind: 'channel', id: 'radio' };
 const audio: PlaybackTarget = { kind: 'title', id: 'chapter', audio: true };
 const plan = { durationSeconds: 600, endReason: 'stopped' } as PlaybackPlan;
 const startOver = { ...plan, live: { mode: 'startOver' } } as PlaybackPlan;
@@ -65,7 +66,7 @@ test.each(cases)('server end: %s', (_name, target, plan, sample, expected) => {
 });
 
 /** A Playback over a fake polling server on a fake clock; `end` makes the server report a session ended. */
-async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; rejectGoLive: () => void; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; reconciled: boolean[]; durations: (number | undefined)[]; scrobbled: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>, markers?: PlaybackPlan['markers']) {
+async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState>; end: (id: string) => void; discPlan: PlaybackPlan; rejectGoLive: () => void; observed: number[]; started: string[]; stops: string[]; watched: boolean[]; reconciled: boolean[]; durations: (number | undefined)[]; scrobbled: string[]; advance: (ms: number) => Promise<void> }) => Promise<void>, markers?: PlaybackPlan['markers'], media?: PlaybackPlan['media']) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now, warn = console.warn;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
   let sequence = 0, clock = 0;
@@ -89,9 +90,11 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
     let sessions = 0;
     const scrobbled: string[] = [];
     let target: PlaybackTarget = channel;
+    let requestedPosition = 0;
+
     const plan = (id: string) => ({ sessionId: id, revision: ended.has(id) ? 2 : 1, state: ended.has(id) ? 'ended' : 'playing',
       ...(target.kind === 'channel' ? { channelId: target.id, live: {} } : target.kind === 'extra' ? { extraId: target.id, titleId: title.id, durationSeconds: 60 } : { titleId: target.id, durationSeconds: 600, markers }),
-      positionSeconds: 0, audioTracks: [], subtitleTracks: [], paths: [], sourceGeneration: 1, seekGeneration: 1 } as unknown as PlaybackPlan);
+      media, positionSeconds: requestedPosition, audioTracks: [], subtitleTracks: [], paths: [], sourceGeneration: 1, seekGeneration: 1 } as unknown as PlaybackPlan);
     const discPlan = { ...plan('disc'), titleId: title.id, channelId: undefined, live: undefined, durationSeconds: 600 };
     const observed: number[] = [];
     let rejectGoLive = () => {};
@@ -99,7 +102,7 @@ async function withServer(run: (h: { playback: Playback; box: StateBox<VelaState
       rejectGoLive = () => reject(new Error('Go Live failed'));
     });
     const adapter = {
-      startPlayback: async (request: { titleId?: string; extraId?: string; programmeId?: string }) => { target = request.extraId ? { kind: 'extra', id: request.extraId } : request.programmeId ? programme : request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
+      startPlayback: async (request: { titleId?: string; extraId?: string; programmeId?: string; positionSeconds?: number }) => { requestedPosition = request.positionSeconds ?? 0; target = request.extraId ? { kind: 'extra', id: request.extraId } : request.programmeId ? programme : request.titleId ? title : channel; const id = `s${++sessions}`; started.push(id); return plan(id); },
       sessionSnapshot: async (id: string) => ({ plan: id === 'disc' ? { ...discPlan, state: plan(id).state, revision: plan(id).revision } : plan(id) }),
       goLive: async () => goLive,
       command: async (id: string, c: { kind: string }) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
@@ -373,5 +376,53 @@ test('replacement sessions that end before a frame exhaust the recovery budget a
     await playback.refresh('s4');
     expect(box.get().playback.errorCode).toBe('session_ended');
     await playback.stop();
+  });
+});
+
+test.each([false, true])('radio server end after advancing audio: %s', async advanced => {
+  await withServer(async ({ playback, box, end }) => {
+    await playback.start(radio);
+    const sample = { sessionId: 's1', live: null, videoPresented: false, state: 'playing' };
+    playback.snapshot({ ...sample, position: 42 });
+    playback.snapshot({ ...sample, position: advanced ? 43 : 42 });
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback.errorCode).toBe(advanced ? 'playback_interrupted' : 'session_ended');
+  }, undefined, 'audio');
+});
+
+test.each([programme, extra, channel])('a stopped replacement retries at the held cursor for $kind', async target => {
+  await withServer(async ({ playback, box, end, advance }) => {
+    await playback.start(target);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 30, videoPresented: true });
+    playback.recover('s1');
+    await advance(1000);
+    end('s2');
+    await playback.refresh('s2');
+    expect(box.get().playback.phase).toBe('preparing');
+    await advance(target.kind === 'channel' ? 2000 : 1000);
+    end('s3');
+    await playback.refresh('s3');
+    expect(box.get().playback).toMatchObject({ errorCode: 'playback_interrupted',
+      target: target.kind === 'channel' ? target : { ...target, positionSeconds: 30 } });
+  });
+});
+
+test('an initial resume survives a playing snapshot before the first frame', async () => {
+  await withServer(async ({ playback, box }) => {
+    await playback.start({ ...title, positionSeconds: 51 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 0, videoPresented: false });
+    playback.recover('s1');
+    expect(box.get().playback.target).toMatchObject({ positionSeconds: 51 });
+  });
+});
+
+test('a preview that presented keeps its evidence when the watch view attaches', async () => {
+  await withServer(async ({ playback, box, end }) => {
+    await playback.start(channel);
+    await playback.attach(channel, box.get().playback.plan!, undefined, true);
+    end('s1');
+    await playback.refresh('s1');
+    expect(box.get().playback.errorCode).toBe('playback_interrupted');
   });
 });
