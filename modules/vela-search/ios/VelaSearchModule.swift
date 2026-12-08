@@ -64,6 +64,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     private var reported = CGRect.null
     private var serial = 0
     private var active = true
+    private var pausedRootSelect: [RCTTVRemoteSelectGestureRecognizer] = []
     private var openedFocus = false
     private weak var observed: UIScrollView?
     private let menu = UITapGestureRecognizer()
@@ -122,6 +123,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
         super.didMoveToWindow()
         watch?.invalidate()
         watch = nil
+        updateRootSelect()
         guard window != nil else { return }
         attach()
         watch = Timer.scheduledTimer(withTimeInterval: 0.25, repeats: true) { [weak self] _ in self?.observeResultsScroll() }
@@ -138,6 +140,7 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     override func removeFromSuperview() {
         watch?.invalidate()
         watch = nil
+        restoreRootSelect()
         detach()
         super.removeFromSuperview()
     }
@@ -320,8 +323,35 @@ final class VelaSearchView: ExpoView, UISearchResultsUpdating, UISearchBarDelega
     func setActive(_ on: Bool) {
         let returning = on && !active
         active = on
+        updateRootSelect()
         container.view.isUserInteractionEnabled = on
         if returning { restoreFocus(attempt: 0) }
+    }
+
+    // The React root's Select recognizers cancel the press before the system keyboard can use it.
+    // React result controls handle their own Select. Restore the root when Search is covered or removed.
+    private func updateRootSelect() {
+        guard active, window != nil else {
+            restoreRootSelect()
+            return
+        }
+        guard pausedRootSelect.isEmpty else { return }
+        var ancestor = superview
+        while let view = ancestor {
+            if let root = view as? RCTSurfaceHostingProxyRootView {
+                pausedRootSelect = (root.gestureRecognizers ?? [])
+                    .compactMap { $0 as? RCTTVRemoteSelectGestureRecognizer }
+                    .filter { $0.isEnabled }
+                pausedRootSelect.forEach { $0.isEnabled = false }
+                return
+            }
+            ancestor = view.superview
+        }
+    }
+
+    private func restoreRootSelect() {
+        pausedRootSelect.forEach { $0.isEnabled = true }
+        pausedRootSelect.removeAll()
     }
 
     /// What had focus here last: a title page opened from the results takes focus away, and when
