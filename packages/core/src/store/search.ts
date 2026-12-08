@@ -158,6 +158,10 @@ export class Search {
         const state = box.get();
         if (state.home === home && state.libraries === libraries) return;
         ({ home, libraries } = state);
+        // Home clears these slices before Search resets. Only reconcile against a settled read.
+        if (state.auth.phase !== 'signed-in' || state.auth.revision !== session.epoch
+          || home.load !== 'ready' || !home.value || libraries.load !== 'ready' || !libraries.value
+          || home.liveChannels === 'checking') return;
         if (state.search.library && this.options(state.search).library !== state.search.library) {
           this.setQuery(state.search.query, true);
         }

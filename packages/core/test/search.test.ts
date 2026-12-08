@@ -5,7 +5,8 @@ import { mergeSearchUpdates, typeAheadCard } from '../src/store/search-updates';
 import { VelaError } from '../src/adapter/errors';
 import { SearchCache } from '../src/store/search-preview';
 import { searchList } from '../src/store/search-list';
-import { StateBox } from '../src/store/state';
+import { Home } from '../src/store/home';
+import { idle, loading, StateBox } from '../src/store/state';
 import type { Session } from '../src/store/session';
 import type { VelaState } from '../src/store';
 import type * as V from '../src/wire';
@@ -27,18 +28,34 @@ interface FakeAdapter {
 function harness(adapter: FakeAdapter, descriptive = true, caps?: Pick<V.ServerCapabilities, 'searchSorts' | 'searchKinds' | 'searchLibraries'>, unified = false, requestIntervalMs = 0, typeAheadVersion?: number) {
   const resets: (() => void)[] = [];
   const connection = { adapter, images: async () => ({ origin: 'https://server.example' }) };
+  const readySession = jest.fn(async () => connection);
   const session = {
+    epoch: 0,
     searchCapabilities: caps,
     features: { descriptiveSearch: { available: descriptive }, ...(unified ? { unifiedSearch: { available: true } } : {}),
       ...(typeAheadVersion ? { typeAheadSearch: { available: true, version: typeAheadVersion, maxCards: 12 } } : {}) },
     selected: () => connection,
-    ready: async () => connection,
+    ready: readySession,
     key: () => crypto.randomUUID(),
     onReset: (listener: () => void) => { resets.push(listener); return () => {}; },
   } as unknown as Session;
-  const box = new StateBox({ search: initialSearch, home: { value: { liveAvailable: true } }, libraries: { value: [{ id: 'movies' }, { id: 'shows' }] } } as unknown as VelaState);
+  const box = new StateBox({
+    auth: { phase: 'signed-in', revision: 0 },
+    search: initialSearch,
+    home: { load: 'ready', value: { liveAvailable: true } },
+    libraries: { load: 'ready', value: [{ id: 'movies' }, { id: 'shows' }] },
+  } as unknown as VelaState);
+  // Home registers its reset listener before Search, as it does in createVela.
+  new Home(box, session, () => 400);
   const search = new Search(box, session, () => 400, requestIntervalMs);
-  return { search, box, session: session as unknown as { features?: unknown }, state: (): SearchState => box.get().search, subscribe: box.subscribe, reset: () => resets.forEach(r => r()) };
+  return {
+    search, box, readySession, session: session as unknown as { features?: unknown },
+    state: (): SearchState => box.get().search, subscribe: box.subscribe,
+    reset: () => {
+      session.epoch++;
+      resets.forEach(reset => reset());
+    },
+  };
 }
 
 /** Let pending promise chains run to their next timer. */
@@ -582,6 +599,65 @@ test.each(['fast', 'unified', 'typeahead'] as const)('Live TV keeps its scope an
   expect(searchList(state())).toMatchObject({ state: 'ready', items: [], description: 'off' });
   search.setQuery('world');
   search.setOptions({ library: undefined });
+  await settle();
+  expect(state().library).toBeUndefined();
+  expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
+test('Home resetting before Search does not restart a library-scoped query', async () => {
+  const request = jest.fn(async (r: Request) => answer(r, [title('movie')]));
+  const { search, state, reset, subscribe, readySession } = harness({ search: request },
+    false, { searchLibraries: true });
+  search.setQuery('world');
+  search.setOptions({ library: 'movies' });
+  await settle();
+  const scoped = state();
+  expect(scoped.library).toBe('movies');
+  readySession.mockClear();
+  request.mockClear();
+  const transitions = new Set<SearchState>();
+  const unsubscribe = subscribe(() => transitions.add(state()));
+  reset();
+  await settle();
+  unsubscribe();
+
+  expect({
+    readyCalls: readySession.mock.calls.length,
+    searchCalls: request.mock.calls.length,
+    transitions: [...transitions],
+  }).toEqual({
+    readyCalls: 0,
+    searchCalls: 0,
+    transitions: [scoped, initialSearch],
+  });
+});
+
+test('holds a Live TV scope until Home, libraries and the channel probe have settled', async () => {
+  const { box, search, state, readySession } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  const { home, libraries } = box.get();
+  const live = { id: 'live', name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' } as const;
+  const withLive = { ...libraries, value: [...libraries.value!, live] };
+  box.update('libraries', () => withLive);
+  search.setQuery('world');
+  search.setOptions({ library: live.id });
+  await settle();
+  const scoped = state();
+  expect(scoped.library).toBe(live.id);
+  readySession.mockClear();
+
+  box.update('libraries', () => idle());
+  expect(state()).toBe(scoped);
+  box.update('libraries', () => loading(libraries));
+  expect(state()).toBe(scoped);
+  box.update('libraries', () => withLive);
+  box.update('home', () => ({ ...home, ...loading(home), liveChannels: 'empty' }));
+  expect(state()).toBe(scoped);
+  box.update('home', () => ({ ...home, liveChannels: 'checking' }));
+  expect(state()).toBe(scoped);
+  expect(readySession).not.toHaveBeenCalled();
+
+  box.update('home', () => ({ ...home, liveChannels: 'empty' }));
   await settle();
   expect(state().library).toBeUndefined();
   expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
