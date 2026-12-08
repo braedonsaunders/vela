@@ -76,9 +76,7 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
         await expect.poll(path).toBe('/vela/search');
         await expect(field).toHaveValue(query);
         await expect(results).toBeVisible();
-        if (source === 'Search') {
-          await expect.poll(() => result.evaluate(card => card === document.activeElement)).toBe(true);
-        }
+        await expect.poll(() => result.evaluate(card => card === document.activeElement)).toBe(true);
         await app.screenshot('search-after-playback');
         await page.goBack();
         await expect.poll(path).toBe('/vela/');
@@ -98,3 +96,32 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
     }
   });
 }
+
+test('Escape during a card-menu handoff leaves Details open and Back restores the card', async ({ app, browser, screen }) => {
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await signInMockViewer(app, screen);
+  await screen.getByRole('link', 'Search', { exact: true }).press('Enter');
+  await screen.getByRole('textbox', 'Search your library', { exact: true }).fill('The Last Observatory');
+  const card = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
+  const details = page.getByTestId('card-context-details');
+  await card.focus();
+  await card.click({ button: 'right' });
+  await details.waitFor({ state: 'visible' });
+
+  // Keep the second input in the same turn, before the browser can deliver onDismiss.
+  expect(await details.evaluate(row => {
+    (row as HTMLElement).click();
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    document.dispatchEvent(escape);
+    return escape.defaultPrevented;
+  })).toBe(true);
+  const path = () => new URL(page.url()).pathname;
+  await expect.poll(path).toBe('/vela/title/title-1-1');
+  await expect(screen.getByTestId('card-context-menu')).toBeHidden();
+  await app.screenshot('card-details-after-handoff-escape');
+  await page.keyboard.press('Escape');
+  await expect.poll(path).toBe('/vela/search');
+  await expect.poll(() => card.evaluate(element => element === document.activeElement)).toBe(true);
+  await app.screenshot('search-card-after-details-back');
+});
