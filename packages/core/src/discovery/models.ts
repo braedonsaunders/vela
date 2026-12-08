@@ -71,7 +71,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const media = cardMedia(title);
   // A plugin's video title (a concert) names its container (the artist): its byline, and a link back.
   const container = media ? undefined : videoParents(title)[0];
-  const role = media ? '' : videoRole(title);
+  const role = media ? '' : videoRole(title) || (projectedPluginContainer(title) ? title.level?.trim() : '');
   const shape = title.presentation?.cardShape;
   const actions = title.presentation?.viewerActions;
   const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
@@ -569,18 +569,30 @@ function themeMusic(data: TitleDetail, images: Images | undefined, available: bo
 export function pluginVideoItem(title: Title): Title {
   if (title.media && title.media.class !== 'video') return title;
   return {
-    ...title, kind: 'movie', showId: undefined, showName: undefined,
+    ...title, kind: title.kind === 'episode' ? 'movie' : title.kind, showId: undefined, showName: undefined,
     seasonId: undefined, seasonNumber: undefined, episodeNumber: undefined, episodeCount: undefined,
   };
 }
 
-/** A plugin's video hierarchy can arrive in Ether's legacy TV-shaped fields. */
-function projectedPluginContainer(title: Title): boolean {
-  if ((title.kind !== 'show' && title.kind !== 'season') || (title.media && title.media.class !== 'video')) return false;
+const SERIES_LEVELS = new Set(['show', 'series', 'season', 'episode']);
+
+function seriesChild(title: Title): boolean {
+  if (title.media && title.media.class !== 'video') return false;
   const level = title.level?.trim().toLowerCase();
   const role = videoRole(title).toLowerCase();
-  const series = ['show', 'series', 'season', 'episode'];
-  return !series.includes(level ?? '') && !series.includes(role) && Boolean(level || role);
+  if (level === 'season' || level === 'episode' || role === 'season' || role === 'episode') return true;
+  // Plugin leaves can carry legacy episode numbers even when they represent games or concerts.
+  if (role || (level && level !== 'item')) return false;
+  return title.kind === 'season' || title.kind === 'episode';
+}
+
+/** A plugin's video hierarchy can arrive in Ether's legacy TV-shaped fields. */
+function projectedPluginContainer(title: Title, detail?: TitleDetail): boolean {
+  if ((title.kind !== 'show' && title.kind !== 'season') || (title.media && title.media.class !== 'video')) return false;
+  const level = title.level?.trim().toLowerCase() ?? '';
+  const role = videoRole(title).toLowerCase();
+  return Boolean((level && level !== 'item') || role) && !SERIES_LEVELS.has(level) && !SERIES_LEVELS.has(role)
+    && !detail?.seasons?.some(seriesChild) && !detail?.episodes?.some(seriesChild);
 }
 
 /** Keep child collections out of every series binding, including pending sections. */
@@ -621,7 +633,7 @@ export function detailModel(
   const trailers = extras.filter(({ extra }) => extra.kind === 'trailer');
   const trailer = trailers.find(({ playback }) => playback.kind !== 'none') ?? trailers.find(({ extra }) => extra.availability !== 'unavailable') ?? trailers[0];
   const position = data.title.watch?.positionSeconds ?? 0;
-  const pluginContainer = projectedPluginContainer(data.title);
+  const pluginContainer = projectedPluginContainer(data.title, data);
   // Ether supplies seasonNumber without seasonId. Resolve the relationship while the wire's
   // optional number is still distinguishable from the display model's default zero.
   const seasons = pluginContainer ? [] : data.title.kind === 'show' && (!data.title.media || data.title.media.class === 'video')
@@ -697,8 +709,9 @@ export function detailModel(
   if (!pluginContainer) return model;
   // Ether sends a show's direct children in seasons and a season's direct
   // children in episodes. Level-aware paging can replace this preview later.
-  const children = (data.title.kind === 'show' ? data.seasons : data.episodes)
-    ?? (data.title.kind === 'show' ? data.episodes : data.seasons) ?? [];
+  const primary = data.title.kind === 'show' ? data.seasons : data.episodes;
+  const fallback = data.title.kind === 'show' ? data.episodes : data.seasons;
+  const children = primary?.length ? primary : fallback ?? [];
   return withPluginChildren(model, children.length ? [feedRow({
     id: `${data.title.id}:items`, library: data.title.libraryId, name: msg('media.ui.titles'),
     purpose: 'recommendation', continuation: 'exhausted', receiptToken: '',

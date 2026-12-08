@@ -26,7 +26,7 @@ export function pluginLibraryEntries(level?: string): RowEntry[] {
   const cards = level === 'system' ? [{ ...observatory, id: 'orbit-system', name: 'Orbit System',
     kind: 'show' as const, libraryId: pluginLibrarySearch.id, level: 'system',
     media: { class: 'video' as const, role: 'system' }, year: undefined, durationSeconds: undefined,
-    genres: [], rating: undefined, summary: '', presentation: { viewerActions: [] } }] : [
+    genres: [], rating: undefined, summary: '' }] : [
     game('title-1-4', [{ id: 'orbit-system', name: 'Orbit System', role: 'collection' }]),
     game('title-1-13', [{ id: 'silence-system', name: 'Silence System', role: 'collection' }]),
     observatory,

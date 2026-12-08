@@ -1063,7 +1063,7 @@ export const related: Node = {
 };
 
 const pluginItems: Node = {
-  type: 'repeat', over: 'detail.related', when: [ready, { test: 'detail.pluginContainer' }],
+  type: 'repeat', over: 'detail.pluginItems', when: [ready, { test: 'detail.pluginContainer' }],
   item: {
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '14px' },
     children: [

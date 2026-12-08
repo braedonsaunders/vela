@@ -32,12 +32,14 @@ async function waitForVisualizerBackground(browser: Browser) {
 }
 
 async function openVisualizer(browser: Browser, screen: Screen) {
+  await expect(screen.getByTestId('now-playing')).toHaveAttribute('aria-modal', 'true');
   await waitForVisualizerBackground(browser);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   // Enter swaps out the control and starts WebGL work. Assert the new page separately
   // so the harness's automatic post-action screen capture isn't part of the key press.
   await page.getByTestId('now-playing-visualizer').focus({ timeout: 15_000 });
   await page.keyboard.press('Enter');
+  await expect(screen.getByTestId('visualizer-page')).toHaveAttribute('aria-modal', 'true');
   await expect(screen.getByTestId('visualizer-page')).toBeVisible();
   await expect.poll(() => browser.evaluate(() => !!document.querySelector('[data-testid="visualizer-fullscreen"] canvas')),
     { timeout: 30_000 }).toBe(true);

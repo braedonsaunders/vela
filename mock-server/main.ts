@@ -1217,7 +1217,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const heroes = featuredSources.map(({ rowId, ...hero }): V.Hero => ({ ...hero, title: present(g, hero.title), ...(longHeroes ? { title: { ...hero.title, name: `${hero.title.name}: The Long Way Round to the Edge of Everything` } } : {}), receiptToken: receipt(g, `hero:${hero.title.id}`), previewOnFocus: rows.find(row => row.id === rowId)?.previewOnFocus === true }));
     const firstPage = new URL(url); firstPage.search = '';
     // Plugin screens and surfaces, only for a client that says its renderer (screens.ts).
-    const { navigation, surfaces, homeRows: surfaceRows } = screensBootstrap(req, g.viewer.id, counterEnabled);
+    const { navigation, surfaces, homeRows: surfaceRows } = screensBootstrap(req, g.viewer.id, counterEnabled, gamesFixtureEnabled);
     // When a test remints a specific row, reserve the stale bootstrap for
     // recovery from its 409. A background Home refresh can also read bootstrap.
     const stale = faults.bootstrapStaleReads > 0 && rowSnapshot > 1

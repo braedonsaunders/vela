@@ -491,7 +491,7 @@ export class Catalogue {
     }
     const { libraryId, level } = answer.title;
     const cardKind = model.title[0]?.kind;
-    const videoSeries = cardKind === 'show' || cardKind === 'season';
+    const videoSeries = !model.pluginContainer && (cardKind === 'show' || cardKind === 'season');
     if (!videoSeries && hasLibraryLevels(connection.adapter) && (model.pluginContainer || (libraryId && level))) {
       const adapter = connection.adapter;
       const levels = libraryId && level ? await adapter.libraryLevels(libraryId).catch(() => []) : [];
@@ -502,7 +502,7 @@ export class Catalogue {
         if (groups.length) {
           const videoContainer = !model.title[0]?.media;
           const rows = await this.childRows(adapter, id, libraryId, groups, images, videoContainer, signal);
-          model = withPluginChildren(model, rows, videoContainer);
+          if (rows.length) model = withPluginChildren(model, rows, videoContainer);
         }
       } catch {
         signal?.throwIfAborted();

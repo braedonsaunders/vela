@@ -44,6 +44,9 @@ export function openingFocusHeld(ownedByRoute: boolean, inOverlay: boolean): boo
   return ownedByRoute || inOverlay;
 }
 
+/** Shared dialog semantics for overlays that stay in the view tree. */
+export const MODAL_DIALOG_PROPS = { role: 'dialog', 'aria-modal': true, accessibilityViewIsModal: true } as const;
+
 /** Overlays that keep focus while a route opens beneath them. */
 export const FOCUS_OVERLAY_SELECTOR = '[aria-modal="true"],[role="dialog"],[role="alertdialog"],[role="menu"],[role="listbox"]';
 

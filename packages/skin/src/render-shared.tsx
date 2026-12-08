@@ -312,9 +312,11 @@ export function a11yProps(node: RNode, c: Ctx, e: Env) {
   };
   const current = node.a11y?.current ? holds(node.a11y.current, c, e) : undefined;
   const pressed = node.a11y?.pressed ? holds(node.a11y.pressed, c, e) : undefined;
+  const webRole: 'status' | 'navigation' | 'dialog' | undefined =
+    web && (node.role === 'status' || node.role === 'navigation' || node.role === 'dialog') ? node.role : undefined;
   return {
     accessibilityRole: role,
-    role: web && node.role === 'status' ? ('status' as const) : web && node.role === 'navigation' ? ('navigation' as const) : undefined,
+    role: webRole,
     accessibilityLiveRegion: node.role === 'status' && (web || Platform.OS === 'android')
       ? ('polite' as const) : undefined,
     accessibilityLabel: label || undefined,

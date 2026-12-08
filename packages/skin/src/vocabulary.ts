@@ -675,6 +675,7 @@ export function collection(over: string, c: Ctx, e: Env, limit: number): Ctx[] {
     case 'detail.ratings': return at(d?.ratings ?? [], rating => ({ rating }));
     case 'detail.mediaFacts': return at(d?.mediaFacts ?? [], fact => ({ fact }));
     case 'detail.genres': return at(d?.title[0]?.genres ?? [], fact => ({ fact }));
+    case 'detail.pluginItems':
     case 'detail.related': return at(d?.related ?? [], row => ({ row: row as Row }));
     default:
       return [];

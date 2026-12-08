@@ -43,7 +43,9 @@ const PAGES: Page[] = [
 const newsEnabled = process.env.VELA_MOCK_NEWS === '1';
 if (newsEnabled) PAGES.push({ screen: 'news', page: 'index', file: 'news/index.json' });
 const NAVIGATION = [{ id: 'sports', title: 'Sports', icon: 'sports', page: 'index' }, ...(newsEnabled ? [{ id: 'news', title: 'News', icon: 'news', page: 'index' }] : [])];
+const TITLE_PANEL_FILE = 'games/title-panel.json';
 const SURFACES: SurfaceSpec[] = [
+  { id: 'games.titlePanel', file: TITLE_PANEL_FILE, contribution: { presentation: 'titlePanel' } },
   { id: 'sports.scorebug', file: 'sports/surfaces/scorebug.json', contribution: { presentation: 'playerOverlay', anchor: 'topLeft', when: { event: { feed: 'sports' } }, visibility: 'always',
     setting: { id: 'scorebug', label: 'Score', default: true } } },
   { id: 'sports.ticker', file: 'sports/surfaces/ticker.json', contribution: { presentation: 'playerOverlay', anchor: 'bottom', when: { kind: 'channel' }, visibility: 'toggle',
@@ -81,7 +83,7 @@ function previewOf(req: Request, fail: Fail): boolean {
 
 function load(file: string, draft = false): Compiled | undefined {
   const drafted = draft && DRAFTS ? join(DRAFTS, file) : '';
-  let path = drafted || join(FIXTURES, file);
+  let path = file === TITLE_PANEL_FILE ? join(import.meta.dir, 'title-panel.json') : drafted || join(FIXTURES, file);
   let mtime: number;
   try { mtime = statSync(path).mtimeMs; } catch {
     if (!drafted) return undefined;
@@ -127,7 +129,7 @@ const surfaceSettings = new Map<string, Map<string, boolean>>();
 const settingOf = (viewerId: string, spec: SurfaceSpec) => surfaceSettings.get(viewerId)?.get(spec.id) ?? spec.contribution.setting?.default ?? true;
 
 /** Bootstrap's navigation, surfaces and the surface Home row, for a client that draws screens. */
-export function screensBootstrap(req: Request, viewerId: string, counter = false): { navigation?: V.ScreenNavigationEntry[]; surfaces?: V.SurfaceContribution[]; homeRows: V.SurfaceRow[] } {
+export function screensBootstrap(req: Request, viewerId: string, counter = false, games = false): { navigation?: V.ScreenNavigationEntry[]; surfaces?: V.SurfaceContribution[]; homeRows: V.SurfaceRow[] } {
   const renderer = rendererOf(req);
   if (!sportsEnabled || !renderer) return { homeRows: [] };
   const language = languageOf(req);
@@ -140,6 +142,7 @@ export function screensBootstrap(req: Request, viewerId: string, counter = false
     return doc && !hidden.has(entry.id) && doc.document.renderer <= renderer ? [{ kind: 'screen' as const, ...entry, document: { href: pageHref(page, doc, language), renderer: doc.document.renderer } }] : [];
   });
   const surfaces = SURFACES.flatMap(spec => {
+    if (spec.file === TITLE_PANEL_FILE && !games) return [];
     const doc = load(spec.file, draft);
     if (!doc || hidden.has(spec.id) || doc.document.renderer > renderer) return [];
     const setting = spec.contribution.setting ? { ...spec.contribution.setting, enabled: settingOf(viewerId, spec) } : undefined;

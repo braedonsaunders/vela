@@ -33,7 +33,7 @@ export function inlineSeason(detail: DetailModel | undefined): string {
 
 export function seriesDetail(detail: DetailModel | undefined, loaded: DetailModel | undefined, resume?: Card): DetailModel | undefined {
   const title = detail?.title[0];
-  if (!detail || (title?.kind !== 'show' && title?.kind !== 'season')) return detail;
+  if (!detail || detail.pluginContainer || (title?.kind !== 'show' && title?.kind !== 'season')) return detail;
   const season = inlineSeason(detail);
   const episodes = loaded?.episodes ?? detail.episodes;
   const progress = resume ?? episodes.find(episode => episode.progressSeconds > 0 && !episode.played);

@@ -12,6 +12,8 @@ test('a Games platform opens its game cards at phone and tablet sizes in every s
   expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
   try {
     await signInMockViewer(app, screen);
+    await app.open('/vela/title/title-1-1');
+    await expect(screen.getByTestId('title-surfaces')).toHaveCount(1);
     await app.open('/vela/library/games-fixture');
     await screen.getByRole('tab', 'Platforms').first().tap();
     await screen.getByTestId('title-orbit-system').first().tap();
@@ -27,6 +29,9 @@ test('a Games platform opens its game cards at phone and tablet sizes in every s
         await browser.setViewport({ width, height });
         await expect(screen.getByRole('heading', 'Orbit System', { exact: true }).first()).toBeVisible();
         await expect(grid).toBeVisible();
+        await expect(screen.getByTestId('title-surfaces')).toHaveCount(1);
+        await expect(screen.getByTestId('detail-play')).toHaveCount(0);
+        await expect(screen.getByTestId('detail-download')).toHaveCount(0);
         await expect(secondGame).toHaveAttribute('href', /^\/vela\/title\/title-1-2(?:\?|$)/);
         await expect(game).toHaveAttribute('href', /^\/vela\/title\/title-1-4(?:\?|$)/);
         await expect(screen.getByText('Episodes', { exact: true })).toHaveCount(0);
