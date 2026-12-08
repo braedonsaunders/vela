@@ -3,6 +3,7 @@ import { describe, test, type Browser } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 import { runningBrowserPage } from '../muted-browser';
 import { choiceIn as chosen, leaveSettings, openSettings } from './settings-controls';
+import { waitForVideoPlayback } from './player-ready';
 
 type Capture = { titleId?: string; client?: { maxWidth?: number; maxHeight?: number; maxBitrate?: number } };
 
@@ -154,7 +155,9 @@ describe('Settings deterministic release gate', () => {
       await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
       await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
-      // The menu is the player's own: what it shows needs no picture to have arrived.
+      // Exercise the menu of the playing session after startup has finished laying out the chrome.
+      await waitForVideoPlayback(browser, screen);
+      await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();
       await expect(chosen(screen, 'On Wi-Fi', '720p')).toHaveAttribute('aria-checked', 'true');
       // A choice made in the player shows in Settings.

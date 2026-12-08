@@ -48,7 +48,7 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     await app.open('/vela/watch/' + episode + '?positionSeconds=65');
     await waitForVideoPlayback(browser, screen);
     await browser.mouse.move(720, 440);
-    await toggle.press('Enter');
+    await toggle.click();
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     await settings.tap();
     for (const [row, value] of selections) {

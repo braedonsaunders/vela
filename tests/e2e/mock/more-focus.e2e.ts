@@ -45,17 +45,15 @@ describe('More destinations', () => {
     const trigger = page.getByTestId('nav-more');
     await trigger.press('Enter');
     const first = page.locator('#vela-more-menu [data-testid^="nav-more-"]').first();
-    await first.waitFor({ state: 'visible' });
+    // The shell initially puts all destinations in More while measuring the bar.
+    // Start the resize from the fitted 1000px menu.
+    await expect.poll(() => first.getAttribute('data-testid')).toBe('nav-more-documentaries');
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
-    const firstDestination = await first.getAttribute('data-testid');
 
     // A destination that now fits on the bar leaves the open menu, along with its focus target.
     await browser.setViewport({ width: 1280, height: 800 });
-    await expect.poll(async () => {
-      const active = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
-      const destination = await first.getAttribute('data-testid');
-      return !!destination && destination !== firstDestination && destination === active;
-    }).toBe(true);
+    await expect(screen.getByTestId('nav-more-documentaries')).toHaveCount(0);
+    await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
     await app.screenshot('more-focus-over-audiobooks');
     await page.keyboard.press('Escape');
     await first.waitFor({ state: 'hidden' });

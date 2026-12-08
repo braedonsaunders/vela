@@ -159,7 +159,10 @@ test('TV direction enters the Versions sheet from retained title focus', async (
   await app.open('/vela/title/disc-dvd');
   const versions = page.getByTestId('detail-versions');
   await versions.click();
+  const sheet = page.getByTestId('versions-sheet');
   await expect(screen.getByTestId('versions-sheet')).toBeVisible();
+  // The sheet mounts before onShow hands focus to its entry control.
+  await expect.poll(() => sheet.evaluate(element => element.contains(document.activeElement))).toBe(true);
   // Recreate stale route focus without RN Web's focus trap immediately correcting it.
   await versions.evaluate(element => {
     const suppressTrap = (event: Event) => event.stopPropagation();
@@ -169,7 +172,7 @@ test('TV direction enters the Versions sheet from retained title focus', async (
   });
   expect(await versions.evaluate(element => element === document.activeElement)).toBe(true);
   await page.keyboard.press('ArrowDown');
-  expect(await page.getByTestId('versions-sheet').evaluate(element => element.contains(document.activeElement))).toBe(true);
+  expect(await sheet.evaluate(element => element.contains(document.activeElement))).toBe(true);
   await app.screenshot('webos-versions-focus');
   expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
   await expect(screen.getByTestId('versions-sheet')).toBeHidden();
