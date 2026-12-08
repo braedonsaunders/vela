@@ -7,6 +7,7 @@ package app.ether.vela.player
 
 import android.app.ActivityManager
 import android.app.ForegroundServiceStartNotAllowedException
+import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.ComponentName
@@ -15,6 +16,8 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -111,7 +114,9 @@ internal object MediaSessionHub {
   internal val metadata: MediaMetadata? get() = owner?.sessionMetadata
 
   /** The player to show: the owner's, else the audio player (empty unless something is queued). */
-  internal fun current(context: Context): Player = owner?.sessionPlayer ?: AudioPlayback.player(context)
+  internal fun current(context: Context): Player = existingPlayer() ?: AudioPlayback.player(context)
+
+  internal fun existingPlayer(): Player? = owner?.sessionPlayer ?: AudioPlayback.sessionPlayer
 
   private fun follow() {
     val player = player ?: return
@@ -304,6 +309,39 @@ internal class SessionPlayer(val context: Context, player: Player) : ForwardingS
  */
 class VelaAudioService : MediaSessionService() {
   private var session: MediaSession? = null
+  private val mediaButtonStart = MediaButtonStart()
+  private val main = Handler(Looper.getMainLooper())
+  private val mediaButtonDeadline = Runnable { finishMediaButtonStart() }
+
+  private fun finishMediaButtonStart() {
+    if (!mediaButtonStart.holdingForeground || finishMediaButtonHandoff()) return
+    if (mediaButtonStart.deadline(playbackEngaged())) {
+      Util.stopForeground(this, /* removeNotification= */ true)
+    } else {
+      // Playback is already engaging, but the Media3 notification may still be posting.
+      main.postDelayed(mediaButtonDeadline, MEDIA_BUTTON_TIMEOUT_MS)
+    }
+    triggerNotificationUpdate()
+  }
+
+  private fun finishMediaButtonHandoff(): Boolean {
+    val manager = getSystemService(NotificationManager::class.java)
+    val media3Foreground = manager.activeNotifications.any {
+      it.tag == null && it.id == DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID &&
+        it.notification.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+    }
+    if (!media3Foreground || !mediaButtonStart.handOff()) return false
+    main.removeCallbacks(mediaButtonDeadline)
+    manager.cancel(MEDIA_BUTTON_NOTIFICATION_ID)
+    return true
+  }
+
+  private fun playbackEngaged(): Boolean {
+    val player = MediaSessionHub.existingPlayer() ?: return false
+    return player.playWhenReady &&
+      (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+  }
+
 
   override fun onCreate() {
     super.onCreate()
@@ -330,17 +368,38 @@ class VelaAudioService : MediaSessionService() {
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     if (intent?.action != Intent.ACTION_MEDIA_BUTTON) return super.onStartCommand(intent, flags, startId)
 
-    return handleMediaButtonStart(
+    return mediaButtonStart.start(
       isForeground = isActuallyForeground(),
-      hasQueue = { !(session?.player ?: MediaSessionHub.current(this)).currentTimeline.isEmpty },
-      completeForegroundStart = ::completeMediaButtonForegroundStart,
+      hasQueue = MediaSessionHub.existingPlayer()?.currentTimeline?.isEmpty == false,
+      promote = ::promoteMediaButtonStart,
+      armDeadline = {
+        main.removeCallbacks(mediaButtonDeadline)
+        main.postDelayed(mediaButtonDeadline, MEDIA_BUTTON_TIMEOUT_MS)
+      },
       dispatch = { super.onStartCommand(intent, flags, startId) },
-      stopIdleStart = {
-        super.onStartCommand(null, flags, startId)
+      stopIdle = { promoted ->
+        main.removeCallbacks(mediaButtonDeadline)
+        if (promoted) Util.stopForeground(this, /* removeNotification= */ true)
+        getSystemService(NotificationManager::class.java).cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
         stopSelfResult(startId)
         START_NOT_STICKY
       },
     )
+  }
+
+  override fun onUpdateNotificationAsync(session: MediaSession, startInForegroundRequired: Boolean): ListenableFuture<Void?> {
+    // Media3 may update the paused notification before the asynchronous owner command starts
+    // playback. Its paused update would demote the service, including our temporary promotion.
+    if (mediaButtonStart.deferNotification(startInForegroundRequired && playbackEngaged())) {
+      return Futures.immediateVoidFuture()
+    }
+    val update = super.onUpdateNotificationAsync(session, startInForegroundRequired)
+    if (mediaButtonStart.holdingForeground && startInForegroundRequired) {
+      update.addListener({
+        if (runCatching { Futures.getDone(update) }.isSuccess) finishMediaButtonHandoff()
+      }, ContextCompat.getMainExecutor(this))
+    }
+    return update
   }
 
   // The deprecated query still reports this app's services. getForegroundServiceType() can
@@ -352,41 +411,34 @@ class VelaAudioService : MediaSessionService() {
       .any { it.service == component && it.foreground }
   }
 
-  private fun completeMediaButtonForegroundStart() {
+  private fun promoteMediaButtonStart(): Boolean {
     val manager = getSystemService(NotificationManager::class.java)
-    val posted = manager.activeNotifications.firstOrNull {
-      it.tag == null && it.id == DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID
-    }
-    val notification = posted?.notification ?: run {
-      val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
-      Util.ensureNotificationChannel(manager, channel, getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID))
-      NotificationCompat.Builder(this, channel)
-        .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
-        .setVisibility(NotificationCompat.VISIBILITY_SECRET)
-        .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
-        .build()
-    }
+    val channel = DefaultMediaNotificationProvider.DEFAULT_CHANNEL_ID
+    Util.ensureNotificationChannel(manager, channel, getString(DefaultMediaNotificationProvider.DEFAULT_CHANNEL_NAME_RESOURCE_ID))
+    val notification = NotificationCompat.Builder(this, channel)
+      .setSmallIcon(androidx.media3.session.R.drawable.media3_notification_small_icon)
+      .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+      .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_DEFERRED)
+      .build()
     try {
       Util.setForegroundServiceNotification(
-        this, posted?.id ?: MEDIA_BUTTON_NOTIFICATION_ID, notification,
+        this, MEDIA_BUTTON_NOTIFICATION_ID, notification,
         ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK, "mediaPlayback",
       )
     } catch (e: IllegalStateException) {
       // Ordinary service starts may be denied promotion on Android 12 and later.
       if (Build.VERSION.SDK_INT >= 31 && e is ForegroundServiceStartNotAllowedException) {
         Log.d("VelaAudioService", "Foreground promotion denied for a media button", e)
-        return
+        return false
       }
       throw e
     }
-
-    // Keep Media3's notification if one was already posted. End our promotion before dispatch:
-    // Media3 can preflight Play on API 31–32 and can promote on player events on every API.
-    Util.stopForeground(this, /* removeNotification= */ posted == null)
-    Log.d("VelaAudioService", "Completed media-button foreground start (media notification: ${posted != null})")
+    return true
   }
 
   override fun onDestroy() {
+    main.removeCallbacks(mediaButtonDeadline)
+    if (mediaButtonStart.handOff()) Util.stopForeground(this, /* removeNotification= */ true)
     session?.let {
       MediaSessionHub.detach(it)
       it.player.release()
@@ -398,3 +450,4 @@ class VelaAudioService : MediaSessionService() {
 }
 
 private const val MEDIA_BUTTON_NOTIFICATION_ID = 14301
+private const val MEDIA_BUTTON_TIMEOUT_MS = 10_000L

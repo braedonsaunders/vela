@@ -588,35 +588,46 @@ private fun softwareVideoTrial() {
 
 
 private fun mediaButtonStarts() {
+  val start = MediaButtonStart()
   val events = mutableListOf<String>()
-  fun start(isForeground: Boolean, hasQueue: Boolean, dispatch: () -> Unit) {
-    handleMediaButtonStart(
-      isForeground,
-      { hasQueue },
-      completeForegroundStart = { events += "complete foreground start" },
-      dispatch = dispatch,
-      stopIdleStart = { events += "stop idle service" },
+  fun press(foreground: Boolean, queued: Boolean, allowed: Boolean = true) {
+    start.start(
+      isForeground = foreground,
+      hasQueue = queued,
+      promote = { events += "promote"; allowed },
+      armDeadline = { events += "arm deadline" },
+      dispatch = { events += "dispatch" },
+      stopIdle = { promoted -> events += "clear stale notification and stop (promoted=$promoted)" },
     )
   }
 
-  // Retained timeline after Stop and Next/Pause past the foreground timeout both go
-  // through dispatch, even if dispatch never makes the player ready to play.
-  start(isForeground = false, hasQueue = true) { events += "dispatch without playback" }
-  check(events == listOf("complete foreground start", "dispatch without playback"))
+  press(foreground = false, queued = false)
+  check(events == listOf("promote", "clear stale notification and stop (promoted=true)"))
+  check(!start.holdingForeground)
   events.clear()
 
-  start(isForeground = false, hasQueue = true) { events += "promote playback" }
-  check(events == listOf("complete foreground start", "promote playback"))
+  press(foreground = false, queued = true)
+  check(events == listOf("promote", "arm deadline", "dispatch"))
+  check(start.deferNotification(playbackEngaged = false))
+  check(!start.deferNotification(playbackEngaged = true))
+  check(!start.deadline(playbackEngaged = true))
+  check(start.handOff())
+  check(!start.deadline(playbackEngaged = false))
   events.clear()
 
-  start(isForeground = true, hasQueue = false) { events += "dispatch to foreground service" }
-  check(events == listOf("dispatch to foreground service"))
+  press(foreground = false, queued = true)
+  press(foreground = true, queued = true)
+  check(events == listOf("promote", "arm deadline", "dispatch", "arm deadline", "dispatch"))
+  check(start.deadline(playbackEngaged = false))
+  check(!start.deferNotification(playbackEngaged = false))
+  check(!start.handOff())
   events.clear()
 
-  // Dispatch is the only path here that asks Media3 to obtain a session. The cold
-  // instance can finish stopping while a real playback bind creates its own session.
-  start(isForeground = false, hasQueue = false) { error("Idle start must not request a session") }
-  start(isForeground = false, hasQueue = true) { events += "attach playback session" }
-  check(events == listOf("complete foreground start", "stop idle service",
-    "complete foreground start", "attach playback session"))
+  press(foreground = false, queued = true, allowed = false)
+  check(events == listOf("promote", "dispatch"))
+  check(!start.holdingForeground)
+  events.clear()
+
+  press(foreground = true, queued = false)
+  check(events == listOf("dispatch"))
 }
