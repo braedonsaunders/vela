@@ -253,10 +253,13 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   fun enterBackground() {
     preview.setOnScreen(false)
     // The activity pauses as it enters picture-in-picture: the window goes on playing.
-    if (!PictureInPicture.showing(this, appContext.currentActivity)) controller.enterBackground()
+    controller.enterBackground(keepPlaying = PictureInPicture.showing(this, appContext.currentActivity))
   }
 
-  fun enterForeground() = preview.setOnScreen(windowVisibility == View.VISIBLE && isAttachedToWindow)
+  fun enterForeground() {
+    controller.enterForeground()
+    preview.setOnScreen(windowVisibility == View.VISIBLE && isAttachedToWindow)
+  }
 
   fun release() {
     live.remove(this)

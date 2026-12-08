@@ -503,8 +503,9 @@ private fun tunneledStartupRecovery() {
     persist = { marker = it; true },
     complete = { audio -> marker = null; recovery = recovery.stable(audio); true },
   )
+  check(startup.active(true, 0))
   check(startup.select(ac3))
-  check(!startup.sample(ac3, hasFrame = false, playing = true, positionMs = 25_000))
+  check(!startup.sample(ac3.mime, hasFrame = false, playing = true, nowMs = 25_000))
   check(marker == ac3)
   val restarted = next(initial, checkNotNull(marker))
   check(!restarted.canTunnel(ac3) && restarted.count(ac3) == 1 && restarted.preferPcm(ac3.mime))
@@ -512,25 +513,45 @@ private fun tunneledStartupRecovery() {
   check(restarted.canTunnel(eac3) && restarted.canTunnel(aac))
   check(TunneledAudio.fromKey(ac3.key) == ac3)
 
-  startup.finish()
+  // Native pause or background clears the persisted marker before a process can be reclaimed.
+  check(startup.active(false, 26_000) && marker == null)
+  check(next(initial, *listOfNotNull(marker).toTypedArray()).canTunnel(ac3))
+  check(startup.select(ac3) && marker == null) // A late track selection while paused stays disarmed.
+  check(startup.active(true, 40_000) && marker == ac3)
+  startup.finish() // A server/video refusal stops the engine.
   check(marker == null)
+  check(startup.active(true, 41_000) && marker == null)
   check(recovery.count(aac) == 1)
   check(!next(initial, eac3).preferPcm(eac3.mime))
 
+  // The window-relative position repeatedly jumps backwards as segments expire. The startup
+  // samples have only the monotonic clock, so those jumps cannot reset the progress.
   check(startup.select(aac))
-  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 25_000))
-  check(!startup.sample(aac, hasFrame = true, playing = false, positionMs = 34_999))
-  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 35_000))
-  startup.interrupted() // seek
-  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 90_000))
-  check(!startup.sample(aac, hasFrame = true, playing = true, positionMs = 99_999))
-  check(startup.sample(aac, hasFrame = true, playing = true, positionMs = 100_000))
+  val liveSamples = listOf(45_000L to 7_000L, 49_000L to 6_000L, 53_000L to 8_000L, 57_000L to 5_000L)
+  check(liveSamples.last().second < liveSamples.first().second)
+  for ((index, sample) in liveSamples.withIndex()) {
+    check(startup.sample(aac.mime, hasFrame = true, playing = true, nowMs = sample.first) ==
+      (index == liveSamples.lastIndex))
+  }
   check(marker == null && recovery.count(aac) == 0)
   check(next(recovery, aac).canTunnel(aac))
-  check(startup.select(aac) && marker == null)
-  check(startup.select(eac3) && marker == eac3)
+  check(startup.active(false, 58_000) && startup.active(true, 59_000) && marker == null)
 
-  check(!TunneledStartup({ false }, { true }).select(ac3))
+  // Chunkless HLS selects EAC3, but its demuxed samples can report JOC later.
+  val joc = TunneledAudio("audio/eac3-joc", passthrough = true)
+  val encodedEac3 = eac3.copy(passthrough = true)
+  check(next(initial, joc).preferPcm(eac3.mime))
+  check(next(initial, encodedEac3).preferPcm(joc.mime))
+  check(TunneledAudio.fromKey(joc.key) == encodedEac3)
+  check(startup.select(encodedEac3) && marker == encodedEac3)
+  check(!startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 60_000))
+  check(!startup.sample(joc.mime, hasFrame = true, playing = false, nowMs = 63_000))
+  check(!startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 90_000))
+  check(!startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 96_999))
+  check(startup.sample(joc.mime, hasFrame = true, playing = true, nowMs = 97_000) && marker == null)
+
+  val unwritable = TunneledStartup({ false }, { true })
+  check(unwritable.active(true, 0) && !unwritable.select(ac3))
 }
 
 private fun videoCapabilityRecovery() {

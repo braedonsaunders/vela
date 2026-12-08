@@ -51,6 +51,7 @@ internal class PlayerController(
     report.pictureInPicture = { ownsDisplay && engine != null && state.loaded && host.pictureInPictureSupported }
   }
   private var engine: PlaybackEngine? = null
+  private var foreground = true
   private val recovery = PathRecovery()
   private var tunneledPlayback = TunneledPlaybackRecovery()
   private var recovering = false
@@ -240,7 +241,11 @@ internal class PlayerController(
     val message = failure?.text("message") ?: return
     state.failure = message
     state.failureKind = failure.text("kind") ?: "source"
+    activeSource = ""
+    readRetry?.let { main.removeCallbacks(it) }
+    readRetry = null
     engine?.play(false)
+    engine?.stopPlayback()
     report.publish(state, null, force = true)
   }
 
@@ -290,12 +295,19 @@ internal class PlayerController(
     engine?.attach(null)
   }
 
-  /** The app went to the background: playback pauses (the viewer resumes it). */
-  fun enterBackground() {
-    if (!ambient && engine != null) {
+  /** Keep picture-in-picture running, but stop tracking its startup once the activity leaves. */
+  fun enterBackground(keepPlaying: Boolean = false) {
+    foreground = false
+    engine?.setForeground(false)
+    if (!keepPlaying && !ambient && engine != null) {
       wantsPlay = false
       engine?.play(false)
     }
+  }
+
+  fun enterForeground() {
+    foreground = true
+    engine?.setForeground(true)
   }
 
   fun release() {
@@ -398,6 +410,7 @@ internal class PlayerController(
     if (path.isOriginalFile) client.state.format.declaredFrameRate = path.originalFrameRate
     if (ownsDisplay) preferPlaybackDisplay()
     client.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+    client.setForeground(foreground)
     client.play(wantsPlay)
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     if (ownsDisplay && systemMediaControls) MediaSessionHub.claim(context, this)
