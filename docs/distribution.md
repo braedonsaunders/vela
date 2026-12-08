@@ -226,6 +226,11 @@ Vela uses `MAJOR.MINOR.PATCH`. The scheme started with 0.3.0, the release after 
 One version covers every platform in a release (web, desktop, Android, Apple, Vega, Roku and
 webOS). Bump it on the release branch, not on `main`.
 
+The MINOR version is also a server compatibility signal. Ether refuses client builds outside its
+`compatibleClientBuilds` range (`unsupported_client_build`): 0.3.33 accepts only versions below 0.3.0,
+and 0.3.34 accepts versions below 0.4.0. A MINOR bump therefore ships only after a published Ether
+admits it. Release the two together, and state the minimum Ether in the release notes.
+
 Android's base `versionCode` is `MAJOR * 100000 + MINOR * 1000 + PATCH`: 0.2.99 is 2099, 0.3.0 is
 3000 and 1.0.0 is 100000. PATCH must stay below 1000. Android TV adds 1,000,000
 (`apps/vela/plugins/play-version.js`), so the base must stay below 1,000,000, which allows
