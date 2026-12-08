@@ -213,6 +213,30 @@ do not qualify playback or confirm which hardware decoder is selected. Snapdrago
 playback, including high-bitrate 4K HEVC, HDR, audio output, frame drops and
 battery impact, requires a physical ARM64 Windows device.
 
+## Versioning
+
+Vela uses `MAJOR.MINOR.PATCH`. The scheme started with 0.3.0, the release after 0.2.99.
+
+- **PATCH** (0.3.1, 0.3.2 …): fixes only, with no new features or settings.
+- **MINOR** (0.4.0 …): new features, new platforms, protocol or setting changes, or a large
+  platform change such as a React Native upgrade. Reset PATCH to 0.
+- **MAJOR**: 1.0.0 is the owner's call for when Vela is declared stable. After that, a MAJOR bump means a
+  break for viewers or servers, such as dropping a platform or an Ether version.
+
+One version covers every platform in a release (web, desktop, Android, Apple, Vega, Roku and
+webOS). Bump it on the release branch, not on `main`.
+
+The MINOR version is also a server compatibility signal. Ether refuses client builds outside its
+`compatibleClientBuilds` range (`unsupported_client_build`): 0.3.33 accepts only versions below 0.3.0,
+and 0.3.34 accepts versions below 0.4.0. A MINOR bump therefore ships only after a published Ether
+admits it. Release the two together, and state the minimum Ether in the release notes.
+
+Android's base `versionCode` is `MAJOR * 100000 + MINOR * 1000 + PATCH`: 0.2.99 is 2099, 0.3.0 is
+3000 and 1.0.0 is 100000. PATCH must stay below 1000. Android TV adds 1,000,000
+(`apps/vela/plugins/play-version.js`), so the base must stay below 1,000,000, which allows
+versions up to 9.99.999. Store build numbers must only ever go up. Every new version maps to a higher
+code than the one before. Apple's `CFBundleVersion` follows the same code, as described below.
+
 ## TestFlight (Apple TV, iPhone and iPad)
 
 `tools/testflight.sh` archives the native app for tvOS and then for iOS (iPhone and iPad), signs it

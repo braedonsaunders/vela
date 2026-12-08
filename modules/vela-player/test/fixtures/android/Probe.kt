@@ -23,6 +23,8 @@ fun main(args: Array<String>) {
     }
     return
   }
+  mediaButtonStarts()
+
   check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
   check(!usesFfmpegFlac("audio/flac", false) { false })
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
@@ -582,4 +584,39 @@ private fun softwareVideoTrial() {
       check(heavyDrops.observe(elapsed, elapsed, 4 * second, 20 * second) == (second == 10L))
     }
   }
+}
+
+
+private fun mediaButtonStarts() {
+  val events = mutableListOf<String>()
+  fun start(isForeground: Boolean, hasQueue: Boolean, dispatch: () -> Unit) {
+    handleMediaButtonStart(
+      isForeground,
+      { hasQueue },
+      completeForegroundStart = { events += "complete foreground start" },
+      dispatch = dispatch,
+      stopIdleStart = { events += "stop idle service" },
+    )
+  }
+
+  // Retained timeline after Stop and Next/Pause past the foreground timeout both go
+  // through dispatch, even if dispatch never makes the player ready to play.
+  start(isForeground = false, hasQueue = true) { events += "dispatch without playback" }
+  check(events == listOf("complete foreground start", "dispatch without playback"))
+  events.clear()
+
+  start(isForeground = false, hasQueue = true) { events += "promote playback" }
+  check(events == listOf("complete foreground start", "promote playback"))
+  events.clear()
+
+  start(isForeground = true, hasQueue = false) { events += "dispatch to foreground service" }
+  check(events == listOf("dispatch to foreground service"))
+  events.clear()
+
+  // Dispatch is the only path here that asks Media3 to obtain a session. The cold
+  // instance can finish stopping while a real playback bind creates its own session.
+  start(isForeground = false, hasQueue = false) { error("Idle start must not request a session") }
+  start(isForeground = false, hasQueue = true) { events += "attach playback session" }
+  check(events == listOf("complete foreground start", "stop idle service",
+    "complete foreground start", "attach playback session"))
 }
