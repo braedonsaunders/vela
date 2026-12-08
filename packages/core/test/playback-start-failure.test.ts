@@ -341,3 +341,9 @@ test('a recovery the server answers with the session it just stopped (still "rea
     await playback.stop();
   } finally { clock.restore(); }
 });
+
+test('preparation_pending honors the preparation wait and retry budget', () => {
+  const pending = (afterSeconds: number) => new VelaError({ class: 'transient', code: 'preparation_pending',
+    message: 'Preparing', retry: { allowed: true, afterSeconds, maxAttempts: 40 } }, 503);
+  expect([startRetry(pending(2), 10), startRetry(pending(300), 38), startRetry(pending(2), 39)]).toEqual([2, 60, 0]);
+});

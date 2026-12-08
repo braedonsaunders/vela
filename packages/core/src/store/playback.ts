@@ -847,7 +847,7 @@ export class Playback {
             // the session alive, an end on the stream is the server's own and takes the end path.
             const onPlan = (plan: V.PlaybackPlan) => {
               const index = plans++;
-              if (resumed && index === 0 && plan.state === 'ended' && this.serverStopped(plan)) {
+              if (resumed && index === 0 && plan.state === 'ended' && this.serverEnd(plan) === 'stopped') {
                 lost = true;
                 throw new Error('Session ended while its events were down');
               }
@@ -1909,7 +1909,7 @@ export class Playback {
     return plan?.sessionId === sessionId && plan.paths.some(path => path.id === pathId);
   }
 
-  private serverStopped(plan: V.PlaybackPlan): boolean {
+  private serverEnd(plan: V.PlaybackPlan): ReturnType<typeof serverEnd> {
     const current = this.box.get().playback;
     const cursor = this.newest();
     const latest = this.lastPosition;
@@ -1923,12 +1923,13 @@ export class Playback {
     return serverEnd(current.target, plan, {
       playerEnded, position, discOwned: this.discOwned,
       paused: presentation && onCurrentTimeline(presentation) ? presentation.paused : current.plan?.state === 'paused',
-      duration: knownPlaybackDuration(plan.durationSeconds) ?? this.releaseDuration(plan),
-    }) === 'stopped';
+      duration: this.releaseDuration(plan) ?? knownPlaybackDuration(plan.durationSeconds),
+    });
   }
 
   private acceptServerEnd(raw: V.PlaybackPlan): void {
-    if (this.serverStopped(raw)) {
+    const result = this.serverEnd(raw);
+    if (result === 'stopped') {
       console.warn(`Vela playback: session ${raw.sessionId} stopped by the server; giving up`);
       this.giveUp(true);
       return;
@@ -1937,7 +1938,9 @@ export class Playback {
     const plan = this.withLocalTracks(raw);
     this.clockAhead = null;
     this.patch({ plan, phase: 'ended' });
-    this.afterWatching(plan, this.box.get().playback.target, plan.positionSeconds, undefined, undefined, this.releaseDuration(plan), true);
+    if (result === 'finished') {
+      this.afterWatching(plan, this.box.get().playback.target, plan.positionSeconds, undefined, undefined, this.releaseDuration(plan), true);
+    }
   }
 
   /** Read the session's authoritative plan again (the player found its grant expired or a reply stale).
@@ -2168,7 +2171,7 @@ export class Playback {
     const stale = at.sourceGeneration < marks.sourceGeneration || at.seekGeneration < marks.seekGeneration;
     if (presenting && !stale) this.lastPresentation = { ...at, paused: snapshot.state === 'paused' };
     const seconds = knownPlaybackDuration(snapshot.duration ?? undefined);
-    if (presenting && !stale && seconds !== undefined && plan?.titleId && !plan.extraId && !plan.sourceFailure &&
+    if (presenting && !stale && seconds !== undefined && plan && (plan.titleId || plan.extraId) && !plan.sourceFailure &&
         snapshot.sourceGeneration === plan.sourceGeneration && snapshot.seekGeneration === plan.seekGeneration) {
       const held = this.held.get(plan.sessionId);
       if (held) held.runtime = { sourceGeneration: plan.sourceGeneration, seconds };
@@ -2387,12 +2390,12 @@ export class Playback {
       return;
     }
     if (!plan) return;
-    if (plan.state === 'ended') {
+    const completed = !!options && target?.kind === 'title' && plan.titleId === options.completeEpisode;
+    if (plan.state === 'ended' && !completed) {
       this.held.delete(plan.sessionId);
       await this.flushObservation();
       return;
     }
-    const completed = !!options && target?.kind === 'title' && plan.titleId === options.completeEpisode;
     await this.finish(plan, target, phase, last, this.reporting, false, completed);
   }
 
@@ -2530,7 +2533,7 @@ export class Playback {
     this.recovering = false;
     this.established = false;
     this.abandoned = null;
-    const target = serverEnded && current.target?.kind === 'title'
+    const target = serverEnded && (current.target?.kind === 'title' || current.target?.kind === 'programme')
       ? { ...current.target, positionSeconds: this.restartAt() } : current.target;
     this.patch({ phase: 'failed', plan: null, target, sessionId: this.discOwned ? current.sessionId : '', error: switchFailure,
       errorCode: switchFailure ? 'playback_switch_loop' : serverEnded ? 'playback_interrupted' : 'playback_stalled', errorClass: 'transient',
@@ -2562,7 +2565,7 @@ export class Playback {
       const ack = await reported;
       if (canStop && !(await canStop())) return;
       const endedOnHandover = handedOver && last?.ended && ack?.accepted;
-      if (!endedOnHandover) {
+      if (plan.state !== 'ended' && !endedOnHandover) {
         this.stopped(plan.sessionId);
         await this.send(adapter, plan.sessionId, {
           kind: 'stop',

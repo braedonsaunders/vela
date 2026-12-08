@@ -736,8 +736,8 @@ export function settlePick(pick: PendingPick, kind: 'audio' | 'subtitle', snapsh
 
 /** Where Try again or a return to the foreground starts the session again: the last reported position, a zero
  * only when the player presented it (a zero reported while loading is a reset clock, so the start point stands). */
-export function restartAt(position: number, presented: boolean): number | undefined {
-  return position > 0 || presented ? position : undefined;
+export function restartAt(position: number, presented: boolean, initialPosition?: number): number | undefined {
+  return position > 0 || presented ? position : initialPosition;
 }
 
 /** Whether the position a report leaves was presented: a playing or paused report says so; a recovering,

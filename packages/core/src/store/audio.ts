@@ -754,7 +754,12 @@ export class Audio {
 
   private progress(position: number): void {
     const now = Date.now();
-    this.playback.snapshot({ sessionId: this.sessionId, live: null, position, state: this.state.phase === 'paused' ? 'paused' : 'playing' });
+    const plan = this.box.get().playback.plan;
+    if (plan?.sessionId === this.sessionId) {
+      this.playback.snapshot({ sessionId: this.sessionId, live: null, position, duration: this.engine?.duration(),
+        sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+        state: this.state.phase === 'paused' ? 'paused' : 'playing' });
+    }
     if (now - this.lastPatch >= 250) { this.lastPatch = now; this.patch({ positionSeconds: position }); }
     if (now - this.lastObservation >= OBSERVE_EVERY_MS) this.observe('playing');
     if (sleepDue(this.state.sleep, now, position, this.state.chapters)) this.sleepNow();
