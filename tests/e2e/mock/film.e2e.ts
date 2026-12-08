@@ -426,7 +426,7 @@ describe('Film deterministic release gate', () => {
       });
       expect(movement).toBeLessThan(1);
       await app.screenshot('film-skip-intro');
-      await screen.getByTestId('player-skip-intro').tap();
+      await intro.press('Enter');
       await waitForSkip(25);
       await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 

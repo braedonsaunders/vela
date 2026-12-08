@@ -444,7 +444,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useShortcuts({
     active: state.routeFocused !== false,
     visible: showUpNext || idle.visible,
-    wakeOnKey: () => idle.wake() || showUpNext || !!failed,
+    wakeOnKey: () => { if (!showUpNext && !failed) idle.wake(); },
     wake,
     activity: upNext.activity,
     menuOpen: showUpNext || opened !== null,
