@@ -4,7 +4,7 @@
     "slug": "vela",
     "icon": "./assets/brand/vela-app-icon-1024.png",
     "scheme": "vela",
-    "version": "0.2.94",
+    "version": "0.2.99",
     "orientation": "default",
     "userInterfaceStyle": "dark",
     "backgroundColor": "#090b0e",
@@ -34,7 +34,7 @@
     },
     "android": {
       "package": "app.ether.vela",
-      "versionCode": 2094
+      "versionCode": 2099
     },
     "web": {
       "output": "single",
