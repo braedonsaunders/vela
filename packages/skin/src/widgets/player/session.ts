@@ -522,7 +522,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {
-    selected: selectedRecoveryVersion(chromePlan, restoringVersion), choose: restartVersion,
+    selected: selectedRecoveryVersion(plan, restoringVersion), choose: restartVersion,
   } : undefined;
   useEffect(() => {
     if (pendingQualityId && snapshot?.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan))

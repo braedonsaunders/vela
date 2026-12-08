@@ -87,7 +87,7 @@ for (const { mode, name } of cases) {
 
 test('a pinned release lost during playback restarts on Auto at the held position', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
-  const title = 'title-1-1';
+  const title = 'title-1-3';
   const origin = new URL(await browser.url()).origin;
   const page = runningBrowserPage(origin);
   const watch = origin + '/__admin/download-watch/' + title;
@@ -126,20 +126,23 @@ test('a pinned release lost during playback restarts on Auto at the held positio
     const cursor = await loseSource(sessionId);
     expect(cursor).toBeGreaterThan(10);
     await expect(interrupted).toBeVisible();
-    await expect(automatic).toBeEnabled();
     await app.screenshot('pinned-version-recovery');
+    await expect(automatic).toBeEnabled();
     const restart = nextStart();
     await automatic.tap();
     const replacement = await restart;
     const request = replacement.request().postDataJSON();
     expect(request.versionId).toBeUndefined();
     expect(request.positionSeconds).toBe(cursor);
+    const automaticPlan = await replacement.json();
+    expect(automaticPlan.selectedVersionId).toBe(title + '-0000-4000-8000-000000000000');
     await waitForVideoPlayback(browser, screen);
     await app.screenshot('automatic-version-resumed');
-    await loseSource((await replacement.json()).sessionId);
+    await loseSource(automaticPlan.sessionId);
     await expect(interrupted).toBeVisible();
+    await app.screenshot('already-on-auto-recovery');
     await expect(automatic).toBeHidden();
-    await expect(screen.getByRole('button', 'Try another version')).toBeEnabled();
+    await expect(screen.getByTestId('player-start-choose-version')).toBeEnabled();
   } finally {
     await app.open('/vela/');
     expect((await fetch(watch, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: savedWatch })).status).toBe(200);

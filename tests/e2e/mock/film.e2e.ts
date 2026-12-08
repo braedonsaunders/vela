@@ -341,7 +341,7 @@ describe('Film deterministic release gate', () => {
       await waitForVideoPlayback(browser, screen);
       const scrubber = screen.getByTestId('player-scrub');
       await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(65);
-      expect(await admin(browser, 'faults', { versionSwitchStallMs: 18_000 })).toBe(200);
+      expect(await admin(browser, 'faults', { versionSwitchStallMs: 18_000, videoStartDelayOnceMs: 1_500 })).toBe(200);
       await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();
       const cursor = await position(scrubber);
@@ -360,7 +360,7 @@ describe('Film deterministic release gate', () => {
       })).toMatchObject({ titleId: title, versionId });
       await expect.poll(() => position(scrubber)).toBeGreaterThanOrEqual(cursor);
     } finally {
-      expect(await admin(browser, 'faults', { versionSwitchStallMs: 0 })).toBe(200);
+      expect(await admin(browser, 'faults', { versionSwitchStallMs: 0, videoStartDelayOnceMs: 0 })).toBe(200);
       await app.open('/vela/');
       await restore();
     }
