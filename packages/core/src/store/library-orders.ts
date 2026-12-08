@@ -38,7 +38,7 @@ export function homeHiddenLibraries(state: Pick<VelaState, 'auth' | 'libraryOrde
 export const LIVE_TV_DESTINATION_ID = 'vela:live-tv';
 const liveTvDestination: Destination = { id: LIVE_TV_DESTINATION_ID, name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' };
 
-function offersLiveTv(home: VelaState['home']): boolean {
+export function offersLiveTv(home: VelaState['home']): boolean {
   return home.value?.liveAvailable === true && home.liveChannels !== 'empty' && home.liveChannels !== 'checking';
 }
 

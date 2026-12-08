@@ -18,7 +18,7 @@ import { card } from '../discovery/models';
 import { liveSearch } from '../live/search';
 import { randomId } from '../protocol/id';
 import type { Card } from '../models';
-import { LIVE_TV_DESTINATION_ID, manageableLibraries } from './library-orders';
+import { LIVE_TV_DESTINATION_ID, manageableLibraries, offersLiveTv } from './library-orders';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
 import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
@@ -157,12 +157,16 @@ export class Search {
       box.subscribe(() => {
         const state = box.get();
         if (state.home === home && state.libraries === libraries) return;
-        ({ home, libraries } = state);
         // Home clears these slices before Search resets. Only reconcile against a settled read.
         if (state.auth.phase !== 'signed-in' || state.auth.revision !== session.epoch
-          || home.load !== 'ready' || !home.value || libraries.load !== 'ready' || !libraries.value
-          || home.liveChannels === 'checking') return;
-        if (state.search.library && this.options(state.search).library !== state.search.library) {
+          || state.home.load !== 'ready' || !state.home.value || state.home.liveChannels === 'checking') return;
+        const selected = state.search.library;
+        // Home alone can rule out the synthetic Live TV scope. Other changes need a fresh lineup
+        // of libraries, so keep the selection through an idle, in-flight or failed libraries read.
+        const liveGone = selected === LIVE_TV_DESTINATION_ID && !offersLiveTv(state.home);
+        if (selected && !liveGone && (state.libraries.load !== 'ready' || !state.libraries.value)) return;
+        ({ home, libraries } = state);
+        if (selected && this.options(state.search).library !== selected) {
           this.setQuery(state.search.query, true);
         }
       });
