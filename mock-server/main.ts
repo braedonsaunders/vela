@@ -1720,9 +1720,14 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
           const mode = faults.versionSwitchUnavailableOnce;
           faults.versionSwitchUnavailableOnce = 0;
           if (mode >= 2) {
-            s.plan.state = 'ended';
+            // Publish the loss before refusing the command, even if a player can
+            // still report progress from its buffered outgoing frames.
+            s.mediaFrozen = true;
+            s.plan.sourceFailure = 'version_unavailable';
+            publish(s);
             if (mode === 2) faults.versionRestartUnavailableOnce = true;
             else faults.videoStartDelayOnceMs = 30_000;
+            await Bun.sleep(500);
           } else {
             // Give the outgoing engine time to report progress while the command is in flight.
             await Bun.sleep(1800);
