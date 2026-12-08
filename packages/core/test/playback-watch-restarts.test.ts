@@ -232,6 +232,7 @@ test.each(watches)('%s recovers from a stall and an expiry an hour apart, then s
       await advance(9 * S);
       expect(box.get().playback.sessionId).toBe(replacement);
       expect(box.get().playback.phase).toBe('playing');
+      playback.snapshot({ sessionId: replacement, live: null, state: 'playing', position: 1 });
     }
     expire('s3');
     await advance(9 * S);
@@ -258,9 +259,11 @@ test('Go live restores a Start over watch’s budget after a stall and an expiry
     await playback.start(startOver);
     await advance(15 * S);
     expect(box.get().playback.sessionId).toBe('s2');
+    playback.snapshot({ sessionId: 's2', live: null, state: 'playing', position: 1 });
     expire('s2');
     await advance(9 * S);
     expect(box.get().playback.sessionId).toBe('s3');
+    playback.snapshot({ sessionId: 's3', live: null, state: 'playing', position: 1 });
 
     expect(box.get().playback.plan?.live?.mode).toBe('startOver');
     expect(await playback.liveTransport('s3', { kind: 'goLive' })).toBe(true);
