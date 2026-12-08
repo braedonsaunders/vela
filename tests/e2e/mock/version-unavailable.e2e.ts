@@ -23,9 +23,9 @@ for (const { mode, name } of cases) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ versionSwitchUnavailableOnce, versionRestartUnavailableOnce: false, videoStartDelayOnceMs: 0, videoStartPreparing: 0 }),
     });
-    const starts: string[] = [];
+    let starts = 0;
     page.on('request', req => {
-      if (req.method() === 'POST' && new URL(req.url()).pathname === '/vela/v0/playback') starts.push(req.url());
+      if (req.method() === 'POST' && new URL(req.url()).pathname === '/vela/v0/playback') starts++;
     });
     const startAndRefuse = async () => {
       await app.open('/vela/title/' + title);
@@ -36,39 +36,45 @@ for (const { mode, name } of cases) {
       await screen.getByTestId('player-quality-button').tap();
       const refused = page.waitForResponse(res => res.status() === 409 && res.request().method() === 'POST'
         && res.url().endsWith('/commands') && res.request().postDataJSON().kind === 'version');
+      // Count requests from the switch. The ordinary playback stall recovery
+      // can reopen the session before the viewer gets to the version picker.
+      const startsBeforeSwitch = starts;
       await screen.getByRole('radio', /1080p WEB-DL/).tap();
       expect(await (await refused).json()).toMatchObject({ error: { code: 'version_unavailable' } });
+      return startsBeforeSwitch;
     };
     const notice = screen.getByTestId('player-version-notice');
     const alternate = screen.getByRole('button', 'Try another version');
     try {
-      await startAndRefuse();
+      // Prior playback cases may leave a resume cursor near a cold seek.
+      expect((await fetch(watch, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: 'null' })).status).toBe(200);
+      const startsBeforeSwitch = await startAndRefuse();
       if (mode === 1) {
         await expect(notice).toHaveText(/^This version is no longer available\./);
         await app.screenshot('unavailable-version-previous-release-playing');
         const cursor = (await videoState(browser)).position;
         await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(cursor + 1);
-        expect(starts).toHaveLength(1);
+        expect(starts - startsBeforeSwitch).toBe(0);
         await expect(notice).toBeHidden({ timeout: 10_000 });
         await expect(screen.getByTestId('player-status')).toBeHidden();
       } else if (mode === 4) {
         await waitForVideoPlayback(browser, screen);
-        expect(starts).toHaveLength(25);
+        expect(starts - startsBeforeSwitch).toBe(24);
       } else {
         await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 25_000 });
         await expect(notice).toBeHidden();
         await expect(alternate).toBeEnabled();
-        expect(starts).toHaveLength(2);
+        expect(starts - startsBeforeSwitch).toBe(1);
         await app.screenshot('unavailable-version-recovery');
         if (mode === 3) {
           await waitForVideoPlayback(browser, screen);
-          expect(starts).toHaveLength(2);
+          expect(starts - startsBeforeSwitch).toBe(1);
           return;
         }
         await alternate.tap();
         await screen.getByRole('radio', /1080p WEB-DL/).tap();
         await waitForVideoPlayback(browser, screen);
-        expect(starts).toHaveLength(3);
+        expect(starts - startsBeforeSwitch).toBe(2);
         await expect(notice).toBeHidden();
         if (mode === 2) {
           await startAndRefuse();
