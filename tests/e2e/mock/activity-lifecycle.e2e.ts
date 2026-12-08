@@ -98,11 +98,9 @@ for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as cons
 }
 
 test('Escape during a card-menu handoff leaves Details open and Back restores the card', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await signInMockViewer(app, screen);
-  await screen.getByRole('link', 'Search', { exact: true }).press('Enter');
-  await screen.getByRole('textbox', 'Search your library', { exact: true }).fill('The Last Observatory');
   const card = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
   const details = page.getByTestId('card-context-details');
   await card.focus();
@@ -121,7 +119,7 @@ test('Escape during a card-menu handoff leaves Details open and Back restores th
   await expect(screen.getByTestId('card-context-menu')).toBeHidden();
   await app.screenshot('card-details-after-handoff-escape');
   await page.keyboard.press('Escape');
-  await expect.poll(path).toBe('/vela/search');
+  await expect.poll(path).toBe('/vela/');
   await expect.poll(() => card.evaluate(element => element === document.activeElement)).toBe(true);
-  await app.screenshot('search-card-after-details-back');
+  await app.screenshot('home-card-after-details-back');
 });
