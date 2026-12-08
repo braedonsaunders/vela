@@ -1726,7 +1726,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
             s.plan.sourceFailure = 'version_unavailable';
             publish(s);
             if (mode === 2) faults.versionRestartUnavailableOnce = true;
-            else faults.videoStartDelayOnceMs = 30_000;
+            else if (mode === 3) faults.videoStartDelayOnceMs = 30_000;
+            else faults.videoStartPreparing = 23;
             await Bun.sleep(500);
           } else {
             // Give the outgoing engine time to report progress while the command is in flight.
