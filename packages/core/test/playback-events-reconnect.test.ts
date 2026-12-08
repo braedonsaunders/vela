@@ -410,19 +410,23 @@ test('a server error event on the stream recovers at once, as before', async () 
   } finally { h.restore(); }
 });
 
-test('an explicit end follows the end path: a title finishes, a live channel keeps its failed phase', async () => {
-  for (const target of [{ kind: 'title', id: 'movie' }, { kind: 'channel', id: 'fox' }] as PlaybackTarget[]) {
-    const h = await harness(async emit => { await emit(event('ended', 2, { reason: 'finished' })); }, target);
+test.each([
+  [{ kind: 'title', id: 'movie' }, 'finished', 'ended'],
+  [{ kind: 'channel', id: 'fox' }, 'finished', 'ended'],
+  [{ kind: 'channel', id: 'fox' }, 'stopped', 'failed'],
+] satisfies [PlaybackTarget, string, 'ended' | 'failed'][])(
+  'a %j session ending with %s stays %s without reconnecting', async (target, reason, phase) => {
+    const h = await harness(async emit => { await emit(event('ended', 2, { reason })); }, target);
     try {
-      expect(h.box.get().playback.phase).toBe(target.kind === 'title' ? 'ended' : 'failed');
+      expect(h.box.get().playback.phase).toBe(phase);
       await h.advance(20_000);
       expect(h.connections()).toBe(1);
       expect(h.starts).toHaveLength(1);
-      expect(h.box.get().playback.phase).toBe(target.kind === 'title' ? 'ended' : 'failed');
+      expect(h.box.get().playback.phase).toBe(phase);
       await h.playback.stop();
     } finally { h.restore(); }
-  }
-});
+  },
+);
 
 test.each([
   { kind: 'title', id: 'movie' },

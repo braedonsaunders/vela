@@ -36,9 +36,9 @@ function harness(adapter: FakeAdapter, descriptive = true, caps?: Pick<V.ServerC
     key: () => crypto.randomUUID(),
     onReset: (listener: () => void) => { resets.push(listener); return () => {}; },
   } as unknown as Session;
-  const box = new StateBox({ search: initialSearch, libraries: { value: [{ id: 'movies' }, { id: 'shows' }] } } as unknown as VelaState);
+  const box = new StateBox({ search: initialSearch, home: { value: { liveAvailable: true } }, libraries: { value: [{ id: 'movies' }, { id: 'shows' }] } } as unknown as VelaState);
   const search = new Search(box, session, () => 400, requestIntervalMs);
-  return { search, session: session as unknown as { features?: unknown }, state: (): SearchState => box.get().search, subscribe: box.subscribe, reset: () => resets.forEach(r => r()) };
+  return { search, box, session: session as unknown as { features?: unknown }, state: (): SearchState => box.get().search, subscribe: box.subscribe, reset: () => resets.forEach(r => r()) };
 }
 
 /** Let pending promise chains run to their next timer. */
@@ -585,6 +585,31 @@ test.each(['fast', 'unified', 'typeahead'] as const)('Live TV keeps its scope an
   await settle();
   expect(state().library).toBeUndefined();
   expect(searchList(state()).items.map(card => card.id)).toEqual(['movie']);
+});
+
+test.each([
+  [LIVE_TV_DESTINATION_ID, true, 'live'],
+  [LIVE_TV_DESTINATION_ID, false, undefined],
+  ['live', false, undefined],
+] as const)('reconciles an active %s scope when Live TV availability is %s', async (selected, available, expected) => {
+  const { box, search, state } = harness({ search: async request => answer(request, [title('movie')]) },
+    false, { searchLibraries: true });
+  const addLiveLibrary = () => box.update('libraries', libraries => ({
+    ...libraries, value: [...libraries.value ?? [], { id: 'live', name: 'Live TV', kind: 'live', dateDisplay: 'year', backdrop: '' }],
+  }));
+  if (selected === 'live') addLiveLibrary();
+  search.setQuery('world');
+  search.setOptions({ library: selected });
+  await settle();
+  expect(state().library).toBe(selected);
+  expect(searchList(state()).items).toEqual([]);
+
+  if (available) addLiveLibrary();
+  else box.update('home', home => ({ ...home, liveChannels: 'empty' }));
+  await settle();
+
+  expect(state().library).toBe(expected);
+  expect(searchList(state()).items.map(card => card.id)).toEqual(expected ? [] : ['movie']);
 });
 
 test('library options are ignored without server support', async () => {

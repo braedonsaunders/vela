@@ -298,7 +298,6 @@ export class Playback {
   private sessionContext: { sessionId: string; serverId: string; viewerId: string; titleId: string; showId?: string; connection: Connection } | undefined;
   private externalId: string | undefined;
   private discOwned = false;
-  private discTransition?: V.Generations;
   private audioHandover?: (sessionId: string) => boolean;
   private follow: AbortController | undefined;
   /** Read the followed session's snapshot now (servers without an event stream), not at the next poll. */
@@ -1039,7 +1038,7 @@ export class Playback {
     const goLive = this.goLiveInFlight;
     if (goLive?.sessionId === sessionId) {
       void goLive.result.then(accepted => {
-        if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition, stalled);
+        if (!accepted && this.run === run) this.recover(sessionId, reason, livePosition, stalled, endedPlan);
       });
       return;
     }
@@ -1061,7 +1060,7 @@ export class Playback {
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
       console.warn(`Vela playback: session ${sessionId} ${reason} after ${attempt} restart(s); giving up`);
-      this.giveUp();
+      this.giveUp(!!endedPlan);
       return;
     }
     console.warn(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
@@ -1905,7 +1904,6 @@ export class Playback {
   private begin(plan: V.PlaybackPlan | undefined): void {
     this.settled = startOf(plan);
     this.lastPresentation = undefined;
-    this.discTransition = undefined;
     this.open = new Map();
     this.settling = undefined;
     this.owedTracks = undefined;
@@ -1929,7 +1927,6 @@ export class Playback {
     const presentation = this.lastPresentation;
     return serverEnd(current.target, plan, {
       playerEnded, position, discOwned: this.discOwned,
-      discTransition: !!this.discTransition && onCurrentTimeline(this.discTransition),
       audioHandover: this.audioHandover?.(plan.sessionId),
       // A seek can change generations before the player presents again. It preserves play/pause.
       paused: presentation?.sourceGeneration === cursor.sourceGeneration ? presentation.paused : current.plan?.state === 'paused',
@@ -2100,11 +2097,9 @@ export class Playback {
     // Disc playback and an authored menu can exchange the video surface.
     // A zero clock from that exchange is never a new resume position.
     if (this.discOwned && plan?.sessionId === sessionId && observation.positionSeconds === 0) return { accepted: true };
-    if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) {
-      if (plan?.sessionId === sessionId && plan.sourceGeneration === observation.sourceGeneration &&
-          plan.seekGeneration === observation.seekGeneration) this.discTransition = observation;
-      return { accepted: true };
-    }
+    // An early EOF can accompany a VM transition. If the server closes the feature, let the
+    // disc owner probe VM state before treating it as a failure.
+    if (ended && this.discOwned && (plan?.sessionId !== sessionId || !discReachedEnd(plan, observation, observation.positionSeconds))) return { accepted: true };
     if (plan?.sessionId === sessionId && (this.observationSequence?.sessionId !== sessionId ||
         observation.sequence > this.observationSequence.sequence)) {
       this.observationSequence = { sessionId, sequence: observation.sequence };
@@ -2190,7 +2185,6 @@ export class Playback {
     const stale = at.sourceGeneration < marks.sourceGeneration || at.seekGeneration < marks.seekGeneration;
     if (presenting && !stale) {
       this.lastPresentation = { sourceGeneration: at.sourceGeneration, paused: snapshot.state === 'paused' };
-      if (snapshot.state === 'playing') this.discTransition = undefined;
     }
     const seconds = knownPlaybackDuration(snapshot.duration ?? undefined);
     if (presenting && !stale && seconds !== undefined && plan && (plan.titleId || plan.extraId) && !plan.sourceFailure &&

@@ -18,7 +18,7 @@ import { card } from '../discovery/models';
 import { liveSearch } from '../live/search';
 import { randomId } from '../protocol/id';
 import type { Card } from '../models';
-import { LIVE_TV_DESTINATION_ID } from './library-orders';
+import { LIVE_TV_DESTINATION_ID, manageableLibraries } from './library-orders';
 import { resultKey, resultViewer, searchDeadline, searchServer, searchServers, SearchTimeout, type SearchSection } from './multi-search';
 import { searchList, wantsDescription } from './search-list';
 import { mergeSearchUpdates, typeAheadCard, type SearchSource, type SearchUpdates } from './search-updates';
@@ -152,6 +152,17 @@ export class Search {
       this.scope = randomId();
       this.write(() => initialSearch);
     });
+    if (slice === 'search') {
+      let { home, libraries } = box.get();
+      box.subscribe(() => {
+        const state = box.get();
+        if (state.home === home && state.libraries === libraries) return;
+        ({ home, libraries } = state);
+        if (state.search.library && this.options(state.search).library !== state.search.library) {
+          this.setQuery(state.search.query, true);
+        }
+      });
+    }
     session.onServerSessionChange?.(id => {
       this.cache.clear();
       this.sectionCache.clear();
@@ -445,16 +456,22 @@ export class Search {
   }
 
   private liveLibrary(library: string | undefined): boolean {
-    return this.slice === 'search' && !!library && (library === LIVE_TV_DESTINATION_ID
-      || this.box.get().libraries.value?.some(l => l.id === library && l.kind === 'live') === true);
+    return this.slice === 'search' && !!library &&
+      manageableLibraries(this.box.get()).some(item => item.id === library && item.kind === 'live');
   }
 
   /** Accept advertised options and the local guide destination. */
   private options(value: V.SearchOptions, caps = this.session.searchCapabilities ?? this.box.get()[this.slice]): V.SearchOptions {
-    const library = this.scoped ?? value.library;
+    const selected = this.scoped ?? value.library;
+    const state = this.box.get();
+    const libraries = selected && caps?.searchLibraries
+      ? this.slice === 'search' ? manageableLibraries(state) : state.libraries.value
+      : undefined;
+    const library = libraries?.find(item => item.id === selected)
+      ?? (selected === LIVE_TV_DESTINATION_ID ? libraries?.find(item => item.kind === 'live') : undefined);
     const sort = caps?.searchSorts?.find(s => s.id === value.sort) ?? caps?.searchSorts?.[0];
     return {
-      ...(caps?.searchLibraries && (this.liveLibrary(library) || this.box.get().libraries.value?.some(l => l.id === library)) ? { library } : {}),
+      ...(library ? { library: library.id } : {}),
       ...(sort ? { sort: sort.id, ...(sort.directions.length ? { direction: sort.directions.includes(value.direction!) ? value.direction : sort.directions[0] } : {}) } : {}),
       ...(caps?.searchKinds?.some(k => (typeof k === 'string' ? k : k.id) === value.kind) ? { kind: value.kind } : {}),
     };
