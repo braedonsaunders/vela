@@ -306,11 +306,13 @@ test('a start answered with a session that has already ended is asked once more 
 });
 
 test('a start answered twice with a session that has already ended fails, and is not asked again', async () => {
-  const { box, playback, requests } = harness([async () => titlePlan('old', 'ended')]);
+  const { box, playback, requests } = harness([async () => ({
+    ...titlePlan('old', 'ended'), endReason: 'The encoder could not open the source.',
+  })]);
   await playback.start({ kind: 'title', id: 'movie' });
   await wait(10);
   expect(requests()).toBe(2);
-  expect(box.get().playback).toMatchObject({ phase: 'failed', sessionId: '', plan: null, errorCode: 'session_ended', retryAfterSeconds: 0 });
+  expect(box.get().playback).toMatchObject({ phase: 'failed', sessionId: '', plan: null, errorCode: 'session_ended', error: 'The encoder could not open the source.', retryAfterSeconds: 0 });
   playback.recover('old');
   await wait(1200);
   expect(requests()).toBe(2);
@@ -346,4 +348,12 @@ test('preparation_pending honors the preparation wait and retry budget', () => {
   const pending = (afterSeconds: number) => new VelaError({ class: 'transient', code: 'preparation_pending',
     message: 'Preparing', retry: { allowed: true, afterSeconds, maxAttempts: 40 } }, 503);
   expect([startRetry(pending(2), 10), startRetry(pending(300), 38), startRetry(pending(2), 39)]).toEqual([2, 60, 0]);
+});
+
+test('unsupported client build keeps its code and tells the viewer to update the server', () => {
+  const refusal = startRefusal(new VelaError({
+    class: 'request', code: 'unsupported_client_build', message: 'unsupported client build', retry: { allowed: false },
+  }, 400));
+  expect(refusal).toEqual({ code: 'unsupported_client_build', errorClass: 'request',
+    message: 'This server needs updating to work with this version of Vela.' });
 });

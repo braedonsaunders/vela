@@ -254,7 +254,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         : { attempt: startAttempt, message: msg('player.start.versionsUnavailable') });
     });
   };
-  const chooseStartVersion = !failed || failed.capacity || failed.unreleased ? undefined : failed.versionUnavailable && state.target && state.startVersion
+  const chooseStartVersion = !failed || failed.capacity || failed.unreleased || failed.serverNeedsUpdating ? undefined : failed.versionUnavailable && state.target && state.startVersion
     ? () => requestStartVersions(state.target!.id)
     : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();

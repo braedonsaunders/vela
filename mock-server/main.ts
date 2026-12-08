@@ -837,6 +837,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     p.result ??= issue(p.device); return json({ status: 'approved', tokens: p.result });
   }
   if (method === 'POST' && path === '/negotiate') {
+    if (faults.unsupportedClientBuild) fail('request', 'unsupported_client_build', 'unsupported client build');
     if (!body.client?.device?.id || !body.client?.protocolVersions?.includes(0)) fail('request', 'unsupported_version', 'Protocol v0 and device required');
     if (req.headers.has('authorization')) { const grant = authenticate(req); grant.client = body.client; }
     return json({ capabilities, client: body.client });
@@ -1645,7 +1646,16 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         trace.slowStartup.releaseAt = Date.now() + 13_000;
       }
     }
-    return json(s.plan);
+    const response = json(s.plan);
+    if (title && !channel && !extra && faults.endVideoAtStart > 0) {
+      faults.endVideoAtStart--;
+      // The start reply advertises a playable session. Its first snapshot is terminal and
+      // the media route rejects all reads because the session is already closed.
+      s.plan.state = 'ended';
+      s.plan.endReason = 'The encoder could not open the source.';
+      publish(s);
+    }
+    return response;
   }
   const sheet = /^\/sessions\/([^/]+)\/trickplay\/([^/]+)\/([^/]+)\.jpg$/.exec(path);
   if (sheet && method === 'GET') return trickplaySheet(currentSession(sheet[1]!, g).plan, sheet[2]!, sheet[3]!, req);

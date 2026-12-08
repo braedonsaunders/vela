@@ -130,7 +130,7 @@ export function publish(s: Session) {
   s.plan.revision++;
   refreshLive(s.plan);
   const base = { cursor: String(s.plan.revision), revision: s.plan.revision, sessionId: s.plan.sessionId, ...playingOf(s.plan) };
-  const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: 'stopped' } : { ...base, type: 'plan', plan: cloneJson(s.plan) };
+  const event: SessionEvent = s.plan.state === 'ended' ? { ...base, type: 'ended', reason: s.plan.endReason ?? 'stopped' } : { ...base, type: 'plan', plan: cloneJson(s.plan) };
   s.history.push(event); if (s.history.length > 128) s.history.shift();
   for (const [c, close] of s.listeners) { c.enqueue(encode(event)); if (event.type === 'ended') close(); }
   if (event.type === 'ended') {

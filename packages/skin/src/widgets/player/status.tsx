@@ -84,6 +84,9 @@ function FailureCard({
   onClose(): void;
   zap?: (step: -1 | 1) => void;
 }) {
+  const title = msg(failed.serverNeedsUpdating ? 'server.needsUpdating'
+    : failed.unreleased ? 'release.notOutYet' : failed.slowStart ? 'player.start.slow'
+    : failed.starting ? 'ui.playbackCouldnTBeStarted' : 'ui.playbackInterrupted');
   return (
     <View
       accessibilityRole="alert"
@@ -106,13 +109,13 @@ function FailureCard({
       <View style={[StyleSheet.absoluteFill, { backgroundColor: look.glass }]} />
       <PlayerIcon name={failed.unreleased ? 'clock' : 'alert'} size={look.size(26)} color={look.accent} />
       <Text accessibilityRole="header" style={[look.display(30), { textAlign: 'center' }]}>
-        {msg(failed.unreleased ? 'release.notOutYet' : failed.slowStart ? 'player.start.slow' : 'ui.playbackInterrupted')}
+        {title}
       </Text>
       {useAutomatic ? (
         <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
           {failed.versionUnavailable && failed.message ? failed.message : msg('player.version.cannotPlay')}
         </Text>
-      ) : failed.message ? (
+      ) : failed.message && failed.message !== title ? (
         <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
           {failed.message}
         </Text>
@@ -126,11 +129,11 @@ function FailureCard({
           marginTop: look.size(6),
         }}
       >
-        {failed.unreleased || failed.versionUnavailable ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
+        {failed.unreleased || failed.versionUnavailable || failed.serverNeedsUpdating ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
         {chooseVersion ? <Pill look={look} label={msg(failed.versionUnavailable ? 'player.version.tryAnother' : 'player.start.chooseVersion')} primary={failed.versionUnavailable && !useAutomatic} preferred={!useAutomatic && failed.versionUnavailable} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
         {useAutomatic ? <Pill look={look} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
         {useOriginal ? <Pill look={look} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
-        <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.unreleased || (failed.versionUnavailable && !chooseVersion && !useAutomatic)} onPress={onClose} testID="player-failure-close" />
+        <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.serverNeedsUpdating || failed.unreleased || (failed.versionUnavailable && !chooseVersion && !useAutomatic)} onPress={onClose} testID="player-failure-close" />
       </View>
       {zap ? (
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: look.size(10) }}>

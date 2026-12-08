@@ -1,3 +1,4 @@
+import { msg } from '../i18n';
 import type * as V from '../wire';
 
 /** A server's refusal in the v0 error shape, whichever protocol the server speaks. */
@@ -7,7 +8,7 @@ export class VelaError extends Error {
     readonly status: number,
     readonly retryAfter: string | null = null,
   ) {
-    super(detail.message);
+    super(detail.code === 'unsupported_client_build' ? msg('server.needsUpdating') : detail.message);
   }
 }
 

@@ -12,6 +12,8 @@ export type CommandInput = WithoutId<Command>;
 
 /** Why playback could not start: all streams in use (capacity), a refusal, or no server. */
 export interface StartFailure {
+  starting?: boolean;
+  serverNeedsUpdating?: boolean;
   streamingCap?: boolean;
   unreleased?: boolean;
   versionUnavailable?: boolean;

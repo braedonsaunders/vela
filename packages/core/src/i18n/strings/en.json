@@ -209,6 +209,7 @@
   "ui.back": "Back",
   "ui.thisCollectionCouldnTBeOpened": "This collection couldn't be opened.",
   "ui.openingCollection": "Opening collection…",
+  "server.needsUpdating": "This server needs updating to work with this version of Vela.",
   "ui.playbackCouldnTBeStarted": "Playback couldn't be started.",
   "ui.year": ", {year}",
   "ui.watched": ", watched",

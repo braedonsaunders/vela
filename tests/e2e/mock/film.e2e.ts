@@ -155,7 +155,7 @@ describe('Film deterministic release gate', () => {
         ? route.fulfill({ status: 422, json: { error: { class: 'source', code: 'version_unavailable', message: 'This version could not open', retry: { allowed: false } } } })
         : route.continue(), { times: 1 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${version}`);
-      await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 20_000 });
+      await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible({ timeout: 20_000 });
       await screen.getByRole('button', 'Try another version').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
       const replacement = page.waitForResponse(response => {
@@ -505,6 +505,47 @@ describe('Film deterministic release gate', () => {
       await app.open('/vela/');
       await admin(browser, 'sidecar', { enabled: false });
       await restore();
+    }
+  });
+
+  test('a server end before the first frame shows a start failure and Retry plays', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    try {
+      expect(await admin(browser, 'faults', { endVideoAtStart: 1 })).toBe(200);
+      await app.open(`/vela/watch/${title}?positionSeconds=0`);
+      await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible();
+      await expect(screen.getByText('The encoder could not open the source.', { exact: true })).toBeVisible();
+      await expect(screen.getByText('Playback interrupted', { exact: true })).toBeHidden();
+      expect((await videoState(browser)).hasFrame).toBe(false);
+      await app.screenshot('film-server-end-before-first-frame');
+      await screen.getByRole('button', 'Try again').tap();
+      await waitForVideoPlayback(browser, screen);
+      await screen.getByRole('button', 'Close player').tap();
+    } finally {
+      await admin(browser, 'faults', { endVideoAtStart: 0 });
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
+  test('an unsupported Vela build names the server update required by negotiation', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    try {
+      expect(await admin(browser, 'faults', { unsupportedClientBuild: true })).toBe(200);
+      await app.open('/vela/watch/title-1-1?positionSeconds=0');
+      await expect(screen.getByRole('heading', 'This server needs updating to work with this version of Vela.')).toBeVisible();
+      await expect(screen.getByText('Playback interrupted', { exact: true })).toBeHidden();
+      await expect(screen.getByRole('button', 'Try again')).toBeHidden();
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
+      await app.screenshot('film-server-needs-updating');
+      await app.open('/vela/');
+      await expect(screen.getByRole('alert').getByText('This server needs updating to work with this version of Vela.', { exact: true })).toBeVisible();
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
+    } finally {
+      await admin(browser, 'faults', { unsupportedClientBuild: false });
+      await app.open('/vela/');
     }
   });
 

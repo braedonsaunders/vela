@@ -360,8 +360,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         attempted.kind === kind && attempted.id === id ? attempted.positionSeconds : undefined;
       // An interrupted seek can be newer than the last frame. A retry that fails before
       // opening a session still has its attempted start position in the store's target.
+      const startupEnd = playback.errorCode === 'session_ended' || playback.errorCode === 'session_not_found';
       const useHeld = playback.errorCode === 'playback_interrupted' || (!playback.plan && !reported.current);
-      begin(useHeld && held !== undefined ? held : restartAt(position.current, presented.current, held));
+      begin(startupEnd || useHeld && held !== undefined ? held : restartAt(position.current, presented.current, held));
     }
   }, [failure, playback, send, begin, external, restoringVersion, kind, id]);
 
@@ -753,7 +754,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         : snapshot && plan?.sourceFailure === 'version_unavailable'
           ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }
           : snapshot,
-      startFailure: showVersionRecovery ? {
+      startFailure: playback.errorCode === 'unsupported_client_build' ? startFailure(playback, chromeTarget, airDate) : showVersionRecovery ? {
         capacity: false, versionUnavailable: true,
         message: unavailableSource ? msg('player.version.unavailable')
           : versionFailure ? playback.error || failure?.message || msg('player.version.startFailure')

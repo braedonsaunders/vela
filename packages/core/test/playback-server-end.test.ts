@@ -21,6 +21,10 @@ const credits = { ...plan, durationSeconds: 1400, markers: [
 
 type EndCase = [string, PlaybackTarget, PlaybackPlan, Partial<Parameters<typeof serverEnd>[2]>, ReturnType<typeof serverEnd>];
 const cases: EndCase[] = [
+  ['stopped before the first frame', title, plan, { presented: false, position: 0 }, 'start-failed'],
+  ['server clock at the tail before the first frame', title, plan, { presented: false, position: 599 }, 'start-failed'],
+  ['explicit EOF before the first frame', title, { ...plan, endReason: 'eof' }, { presented: false }, 'start-failed'],
+  ['live session ends before the first frame', channel, plan, { presented: false }, 'start-failed'],
   ['ordinary mid-title stop', title, plan, {}, 'stopped'],
   ['just outside the tail', title, plan, { position: 581 }, 'stopped'],
   ['exactly at the 97% boundary', title, plan, { position: 582 }, 'finished'],
@@ -53,7 +57,7 @@ const cases: EndCase[] = [
 ];
 
 test.each(cases)('server end: %s', (_name, target, plan, sample, expected) => {
-  expect(serverEnd(target, plan, { playerEnded: false, paused: false, position: 120, ...sample })).toBe(expected);
+  expect(serverEnd(target, plan, { presented: true, playerEnded: false, paused: false, position: 120, ...sample })).toBe(expected);
 });
 
 /** A Playback over a fake polling server on a fake clock; `end` makes the server report a session ended. */
@@ -196,9 +200,27 @@ test('a paused seek into final credits stays paused while the new position is se
   }, [{ kind: 'credits', startSeconds: 530, endSeconds: 600 }]);
 });
 
+test.each([false, true])('a terminal snapshot uses actual first-frame evidence: %s', async videoPresented => {
+  await withServer(async ({ playback, box, end, watched, stops }) => {
+    const target = { ...title, positionSeconds: 41 };
+    await playback.start(target);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 125, videoPresented });
+    end('s1');
+    expect(await playback.refresh('s1')).toBe(true);
+    expect(box.get().playback).toMatchObject({
+      phase: 'failed', plan: null,
+      errorCode: videoPresented ? 'playback_interrupted' : 'session_ended',
+      target: videoPresented ? { ...target, positionSeconds: 125 } : target,
+    });
+    expect(watched).toEqual([]);
+    expect(stops).toEqual([]);
+  });
+});
+
 test('an unconfirmed live EOF shows the interrupted error', async () => {
   await withServer(async ({ playback, box, end, advance }) => {
     await playback.start(channel);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', position: 30 });
     await playback.observe('s1', { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '', positionSeconds: 30,
       state: 'ended', playableRanges: [], selectedPathId: 'primary' });
     end('s1');
@@ -210,6 +232,7 @@ test('an unconfirmed live EOF shows the interrupted error', async () => {
 test('a truncated disc EOF keeps its session id for the disc failure probe', async () => {
   await withServer(async ({ playback, box, discPlan, observed, end, advance, started, stops, watched }) => {
     await playback.attach(title, discPlan, 'disc');
+    playback.snapshot({ sessionId: 'disc', live: null, state: 'playing', position: 41 });
     const sample = { idempotencyKey: 'o', sourceGeneration: 1, seekGeneration: 1, sequence: 1, observedAt: '',
       state: 'ended', playableRanges: [], selectedPathId: 'primary' } as const;
     await playback.observe('disc', { ...sample, playableRanges: [], positionSeconds: 41 });
