@@ -146,10 +146,29 @@ jobs:
           bun mock-server/scripts/make-book-media.ts
 
       - name: Run e2e with committed recordings only
+        id: strict-cache
         env:
           PLAYWRIGHT_SKIP_BROWSER_GC: 1
+          VELA_E2E_PLAYWRIGHT_TRACE: '1'
           VELA_E2E_STATIC_ROOT: apps/vela/dist
           VELA_MOCK_MEDIA_ROOT: ${{ runner.temp }}/vela-media
           VELA_MOCK_MUSIC_ROOT: ${{ runner.temp }}/vela-music
           VELA_MOCK_BOOKS_ROOT: ${{ runner.temp }}/vela-books
         run: VELA_E2E_BUN="$(command -v bun)" npx --no-install e2e run --strict-cache --config e2e.mock.config.ts --target mock-${{ matrix.browser }} --workers 1 --retries 0
+
+      - name: Upload failed web gate diagnostics
+        if: ${{ failure() && steps.strict-cache.outcome == 'failure' }}
+        uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: e2e-web-failure-${{ matrix.browser }}-${{ github.run_attempt }}
+          retention-days: 7
+          include-hidden-files: true
+          if-no-files-found: warn
+          path: |
+            .e2e/report.json
+            .e2e/results/**/trace.md
+            .e2e/results/**/screen-at-failure.txt
+            .e2e/results/**/screenshots/*.png
+            .e2e/results/**/playwright-*.zip
+            .e2e/logs/mock-${{ matrix.browser }}.log
