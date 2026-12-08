@@ -38,6 +38,8 @@ internal class VelaRenderersFactory(
   private val decodeAll: Boolean = false,
   /** Whether the route may take a bitstream now (AudioRoute.takesBitstream): asked at each track selection. */
   private val takesBitstream: () -> Boolean = { true },
+  private val preferPcm: (String) -> Boolean = { false },
+  private val onAudioSinkBuilt: (AudioSink) -> Unit = {},
   /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt), or null. */
   private val pcmLimit: PcmLimit? = null,
   private val onEncodedSinkError: (() -> Unit)? = null,
@@ -62,7 +64,7 @@ internal class VelaRenderersFactory(
     }.build()
     val provider = object : ForwardingAudioOutputProvider(tracks) {
       override fun getFormatSupport(formatConfig: AudioOutputProvider.FormatConfig): AudioOutputProvider.FormatSupport =
-        if (formatConfig.format.sampleMimeType != MimeTypes.AUDIO_RAW && (decodeAll || !takesBitstream())) AudioOutputProvider.FormatSupport.UNSUPPORTED
+        if (formatConfig.format.sampleMimeType?.let { it != MimeTypes.AUDIO_RAW && (decodeAll || preferPcm(it) || !takesBitstream()) } == true) AudioOutputProvider.FormatSupport.UNSUPPORTED
         else super.getFormatSupport(formatConfig)
 
       // A bitstream for the receiver plays at 1×: never ask its AudioTrack for another speed.
@@ -77,6 +79,7 @@ internal class VelaRenderersFactory(
       .setAudioOutputProvider(provider)
       .apply { pcmLimit?.let { setAudioProcessors(it.processors()) } }
       .build()
+    onAudioSinkBuilt(sink)
     val reportError = onEncodedSinkError ?: return sink
     return object : ForwardingAudioSink(sink) {
       override fun setListener(listener: AudioSink.Listener) {
