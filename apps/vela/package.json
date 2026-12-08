@@ -35,13 +35,14 @@
     "foliate-js": "github:johnfactotum/foliate-js#78914aef4466eb960965702401634c2cb348e9b1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
-    "react-native": "npm:react-native-tvos@0.88.1-0",
-    "react-native-reanimated": "4.7.1",
+    "react-native": "npm:react-native-tvos@0.89.0-0rc5",
+    "react-native-gesture-handler": "3.5.1",
+    "react-native-reanimated": "4.8.1",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.30.1",
-    "react-native-svg": "15.16.0",
+    "react-native-svg": "15.16.1",
     "react-native-web": "~0.21.4",
-    "react-native-worklets": "0.13.0"
+    "react-native-worklets": "0.14.1"
   },
   "devDependencies": {
     "@babel/plugin-transform-explicit-resource-management": "7.29.7",

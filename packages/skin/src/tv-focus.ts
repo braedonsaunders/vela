@@ -1,4 +1,8 @@
-import { useSyncExternalStore } from 'react';
+import { useSyncExternalStore, type ComponentRef } from 'react';
+import type { TVFocusGuideView } from 'react-native';
+
+// React Native TV forwards the View ref with requestTVFocus, which is missing from its generated type.
+export type TvFocusGuideRef = ComponentRef<typeof TVFocusGuideView> & { requestTVFocus?(): void };
 
 // Host-supplied TV focus and keyboard facts.
 // Each host sets these once at startup (apps/vela for Android/iOS/web, apps/vela-vega for Vega).

@@ -3,7 +3,7 @@
 import { MODAL_DIALOG_PROPS } from '@vela/skin/src/route-focus-policy';
 import { usePathname } from 'expo-router';
 import { router } from '../router';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ComponentType, type ReactNode, type Ref } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform, StyleSheet, TVFocusGuideView, View } from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { MediaActionsContext } from '@vela/skin/src/widgets/media';
 import { MiniPlayerInset } from '@vela/skin/src/widgets/media/mini-player-inset';
 import { MINI_PLAYER_HEIGHT, MiniPlayer } from '@vela/skin/src/widgets/media/player';
 import { NOW_PLAYING_PLAY, nowPlayingDockFocus } from '@vela/skin/src/widgets/media/now-playing-focus';
-import { tvFocus } from '@vela/skin/src/tv-focus';
+import { tvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
 import { MOTION, Presence } from '@vela/skin/src/presence';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { focusElement } from '@vela/skin/src/escape';
@@ -48,16 +48,12 @@ const dockStrip = { position: 'absolute', left: 0, right: 0, bottom: 0 } as cons
  * presents pages inside the root view, and Android draws the dock above its stack already. */
 const Above = Platform.OS === 'ios' && !Platform.isTV ? FullWindowOverlay : Fragment;
 
-type FocusGuideHandle = { requestTVFocus?(): void; setDestinations?(tags: number[]): void };
-// RN's generated TV guide declarations omit the forwarded native ref.
-const FocusGuide = TVFocusGuideView as ComponentType<ComponentProps<typeof TVFocusGuideView> & { ref?: Ref<FocusGuideHandle> }>;
-
 /** On a TV, Now Playing draws over a page that stays in the focus engine: while open it takes the
  * focus and keeps it (the remote's presses never reach the page beneath), and gives it back on close. */
 function TVFocusTrap({ open, playTarget, guideAction, children }: {
   open: boolean; playTarget?: number; guideAction: ReturnType<typeof nowPlayingDockFocus>['guideAction']; children: ReactNode;
 }) {
-  const guide = useRef<FocusGuideHandle>(null);
+  const guide = useRef<TvFocusGuideRef>(null);
   const destinations = useMemo(() => playTarget === undefined ? undefined : [playTarget], [playTarget]);
   const restore = useRef<number>(0);
   const cancelRestore = useCallback(() => cancelAnimationFrame(restore.current), []);
@@ -79,11 +75,11 @@ function TVFocusTrap({ open, playTarget, guideAction, children }: {
   }, [open, playTarget, guideAction]);
   if (!Platform.isTV) return <>{children}</>;
   return (
-    <FocusGuide ref={guide} style={fill} focusable={open} destinations={destinations}
+    <TVFocusGuideView ref={guide} style={fill} focusable={open} destinations={destinations}
       onFocusEnter={recover ? cancelRestore : undefined} onFocusLeave={recover}
       trapFocusUp={open} trapFocusDown={open} trapFocusLeft={open} trapFocusRight={open}>
       {children}
-    </FocusGuide>
+    </TVFocusGuideView>
   );
 }
 const SOUND_PREFERENCE = 'sound';
