@@ -49,31 +49,57 @@ internal fun localSubtitleSelection(original: Boolean, selected: PlanTrack?, cli
 
 /** Give a decoder that exceeds its advertised capabilities time to prove it can keep up. */
 internal class VideoCapabilityTrial {
-  private data class Sample(val timeMs: Long, val rendered: Long, val dropped: Long)
-  private var start: Sample? = null
+  private data class Sample(val timeMs: Long, val positionMs: Long, val rendered: Long, val dropped: Long)
+  private var startup: Sample? = null
+  private var dropWindow: Sample? = null
   private var heavyDrops = false
+  private var hasRendered = false
 
   fun reset() {
-    start = null
+    hasRendered = false
+    pause()
+  }
+
+  fun pause() {
+    startup = null
+    dropWindow = null
     heavyDrops = false
   }
 
-  fun observe(nowMs: Long, rendered: Long, dropped: Long, softwareDecoder: Boolean = false): Boolean {
-    if (softwareDecoder) return true
-    val previous = start
-    if (previous == null || rendered < previous.rendered || dropped < previous.dropped) {
-      start = Sample(nowMs, rendered, dropped)
-      heavyDrops = false
+  fun renderedFirstFrame() {
+    hasRendered = true
+    startup = null
+  }
+
+  fun observe(nowMs: Long, positionMs: Long, rendered: Long, dropped: Long,
+              tunneling: Boolean = false, videoEnded: Boolean = false): Boolean {
+    if (videoEnded) {
+      pause()
       return false
     }
+    val sample = Sample(nowMs, positionMs, rendered, dropped)
+    val previous = dropWindow
+    if (previous == null || rendered < previous.rendered || dropped < previous.dropped || positionMs < previous.positionMs) {
+      pause()
+      dropWindow = sample
+      if (!hasRendered) startup = sample
+      return false
+    }
+    if (rendered > previous.rendered) renderedFirstFrame()
+    val first = startup
+    // Allow Media3's 5 s joining window, more for tunneled startup, and require a moving
+    // media clock so a stalled passthrough sink can recover on its own.
+    val startupLimitMs = if (tunneling) 15_000 else 10_000
+    if (first != null && nowMs - first.timeMs >= startupLimitMs &&
+        positionMs - first.positionMs >= startupLimitMs) return true
     if (nowMs - previous.timeMs < 5_000) return false
     val renderedFrames = rendered - previous.rendered
     val droppedFrames = dropped - previous.dropped
-    start = Sample(nowMs, rendered, dropped)
+    dropWindow = sample
     // A hardware decoder can drop heavily as it starts a live stream. Reject sustained losses.
-    val tooManyDrops = droppedFrames >= 30 && droppedFrames >= 3 * renderedFrames
+    val tooManyDrops = positionMs > previous.positionMs && droppedFrames >= 30 && droppedFrames >= 3 * renderedFrames
     val sustainedDrops = tooManyDrops && heavyDrops
     heavyDrops = tooManyDrops
-    return renderedFrames == 0L || sustainedDrops
+    return sustainedDrops
   }
 }

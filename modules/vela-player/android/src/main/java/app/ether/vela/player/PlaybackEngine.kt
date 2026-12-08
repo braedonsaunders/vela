@@ -66,6 +66,7 @@ internal class Media3Engine(
   lowLatency: Boolean = false,
   private val displaySwitchActive: () -> Boolean = { false },
   private val tunneledPlayback: TunneledPlaybackRecovery = TunneledPlaybackRecovery(),
+  private val canRejectVideoTrial: () -> Boolean = { false },
 ) : PlaybackEngine {
   override val state = PlayerState()
   override var onChange: () -> Unit = {}
@@ -116,6 +117,7 @@ internal class Media3Engine(
   private val audioRecovery = AudioSinkRecovery()
   private var audioFallbackPending = false
   private var released = false
+  @Volatile private var videoEnded = false
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
       // A preview's TextureView is always SDR; a full-screen surface is SDR where the display has no such HDR.
@@ -133,6 +135,7 @@ internal class Media3Engine(
       takesBitstream = { !audioRecovery.decodeOnly && AudioRoute.takesBitstream(context) },
       onEncodedSinkError = if (preview || shared) null else ::onEncodedSinkError,
       pcmLimit = pcmLimit,
+      onVideoEnded = { videoEnded = it },
     ).setEnableDecoderFallback(true)
       // Float PCM keeps 24-bit lossless sources (FLAC, ALAC, FFmpeg-decoded TrueHD and DTS-HD MA) whole;
       // without it DefaultAudioSink truncates every high-resolution stream to 16 bits.
@@ -226,10 +229,12 @@ internal class Media3Engine(
       }
       override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
         Log.i("vela-media3", "video decoder $decoderName")
+        videoTrial.reset()
         state.format.videoDecoder = decoderName
       }
       override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
         Log.i("vela-media3", "video input ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height}@${format.frameRate} ${format.colorInfo}")
+        videoTrial.reset()
         state.format.video = format
       }
       override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
@@ -282,7 +287,11 @@ internal class Media3Engine(
         loggedLiveWindow = true
         Log.i("vela-media3", "live window ${window.durationMs / 1000.0}s; initial ${player.currentPosition / 1000.0}s; default ${window.defaultPositionMs / 1000.0}s; speed ${player.playbackParameters.speed}")
       }
-      override fun onRenderedFirstFrame() { state.hasFrame = true; update() }
+      override fun onRenderedFirstFrame() {
+        videoTrial.renderedFirstFrame()
+        state.hasFrame = true
+        update()
+      }
       // libass draws the selected ASS track; Media3's plainer cues for it would be a second copy.
       override fun onCues(cueGroup: CueGroup) {
         if (windowedTrack == null) onSubtitleCues(if (assTrack != null) CueGroup.EMPTY_TIME_ZERO else cueGroup)
@@ -290,7 +299,10 @@ internal class Media3Engine(
       override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK || reason == Player.DISCONTINUITY_REASON_AUTO_TRANSITION) {
           windowed.seek()
-          videoTrial.reset()
+        }
+        when (reason) {
+          Player.DISCONTINUITY_REASON_SEEK, Player.DISCONTINUITY_REASON_SEEK_ADJUSTMENT,
+          Player.DISCONTINUITY_REASON_AUTO_TRANSITION, Player.DISCONTINUITY_REASON_INTERNAL -> videoTrial.pause()
         }
       }
       override fun onTracksChanged(tracks: Tracks) {
@@ -471,16 +483,15 @@ internal class Media3Engine(
       state.droppedFrames = dropped
       state.totalFrames = rendered + dropped
     }
-    val softwareDecoder = state.format.softwareVideoDecoder
+    val softwareAvc = state.format.softwareVideoDecoder && player.videoFormat?.sampleMimeType == MimeTypes.VIDEO_H264
     if (!preview && remoteVideo && selectedVideoSupport == VideoSupport.EXCEEDS_CAPABILITIES &&
-        (softwareDecoder || (player.isPlaying && videoSurface?.isValid == true))) {
-      if (videoTrial.observe(android.os.SystemClock.elapsedRealtime(), rendered, dropped, softwareDecoder)) {
-        val reason = if (softwareDecoder) "software video fallback ${state.format.videoDecoder}" else
-          "video decoder failed playback trial (rendered=$rendered dropped=$dropped)"
-        refuseVideo(reason)
+        !softwareAvc && player.isPlaying && videoSurface?.isValid == true && !displaySwitchActive() && canRejectVideoTrial()) {
+      if (videoTrial.observe(android.os.SystemClock.elapsedRealtime(), player.currentPosition, rendered, dropped,
+          tunneling = player.isTunnelingEnabled, videoEnded = videoEnded)) {
+        refuseVideo("video decoder failed playback trial (rendered=$rendered dropped=$dropped)")
         return
       }
-    } else videoTrial.reset()
+    } else videoTrial.pause()
     val videoFormat = player.videoFormat
     state.videoBitrate = videoFormat?.bitrate?.takeIf { it > 0 }
     videoFormat?.let { format ->

@@ -18,13 +18,18 @@ export function focusZoneProps(platform: string, visible: boolean): {
 }
 
 /** Keyboard navigation reveals the chrome. Back, media keys and modifiers keep their own handlers. */
-export function chromeKeyAction({ key, target }: Pick<KeyboardEvent, 'key' | 'target'>): 'wake' | 'wake-and-consume' | undefined {
+export function chromeKeyAction({ key, target }: Pick<KeyboardEvent, 'key' | 'target'>, visible: boolean): 'wake' | 'wake-and-consume' | undefined {
   const element = target as { closest?(selector: string): unknown } | null;
   if (key === 'Enter' || key === ' ') {
     if (element?.closest?.('[data-player-focus-zone][inert]')) return 'wake-and-consume';
+    if (visible && element?.closest?.('[data-player-focus-zone]')) return 'wake';
     // Floating controls remain usable while the bars fade, and Skip moves when the bars wake.
     if (element?.closest?.('button, [role="button"], a[href]')) return;
     return 'wake';
   }
-  if (key === 'Tab' || key.startsWith('Arrow')) return 'wake';
+  if (key === 'Tab') return visible ? 'wake' : 'wake-and-consume';
+  if (key.startsWith('Arrow')) return 'wake';
+  if (!visible) return;
+  if (/^[kjlmif]$/i.test(key)) return 'wake';
+  if (['Home', 'End', 'PageUp', 'PageDown'].includes(key) && element?.closest?.('[data-testid="player-scrub"]')) return 'wake';
 }
