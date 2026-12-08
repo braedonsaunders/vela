@@ -14,7 +14,15 @@ private fun plan(selected: String = "original", session: String = "one", fallbac
     if (alternate) listOf(mapOf("id" to "converted", "kind" to "transcode", "transport" to "hls", "readiness" to "on-demand")) else emptyList())
 ))!!
 
-fun main() {
+fun main(args: Array<String>) {
+  if (args.isNotEmpty()) {
+    args.forEach { row ->
+      val (hasTracks, hasVideo, support, expectsVideo) = row.split(',')
+      println(missingPlayableVideo(hasTracks.toBooleanStrict(), hasVideo.toBooleanStrict(),
+        VideoSupport.valueOf(support), expectsVideo.toBooleanStrict()))
+    }
+    return
+  }
   check(usesFfmpegFlac("audio/flac", false) { it == "audio/flac" })
   check(!usesFfmpegFlac("audio/flac", false) { false })
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
@@ -141,13 +149,7 @@ fun main() {
   check(maximumVideoSize(listOf(sdrDecoder, hdrDecoder)) == (3840 to 2160))
   check(maximumVideoSize(emptyList()) == null)
   check((hdrDecoder.snapshot["profiles"] as List<*>).isNotEmpty())
-  check(missingSupportedVideo(true, false, false, true))
-  check(missingSupportedVideo(true, true, false, false))
-  check(!missingSupportedVideo(false, false, false, true))
-  check(!missingSupportedVideo(true, true, true, true))
-  check(!missingSupportedVideo(true, false, false, false))
-  check(localMedia("file") && localMedia("content"))
-  check(!localMedia("https") && !localMedia("http") && !localMedia(null))
+  check(!missingPlayableVideo(true, true, VideoSupport.EXCEEDS_CAPABILITIES, true))
   check(originalLostResponse(409, "original_lost"))
   check(!originalLostResponse(409, "other"))
   check(!originalLostResponse(410, "original_lost"))
