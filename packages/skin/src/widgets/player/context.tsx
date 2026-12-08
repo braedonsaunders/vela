@@ -56,6 +56,8 @@ export interface PlayerChromeState {
   cast?: { people: readonly Person[]; openPerson?(person: Person): void };
   /** The playback host supports low-cost seeks during a VOD drag. */
   liveScrubSeek?: boolean;
+  /** Host PiP support before the first media snapshot. */
+  pipSupported?: boolean;
   /** What the route asked to play (absent for a host that only has a plan). */
   target?: ChromeTarget;
   plan: PlaybackPlan | null;

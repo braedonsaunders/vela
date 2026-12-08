@@ -3,7 +3,7 @@ import { describe, test, type Browser } from '@e2e-dev/web';
 import { signInMockViewer } from './sign-in';
 import { runningBrowserPage } from '../muted-browser';
 import { choiceIn as chosen, leaveSettings, openSettings } from './settings-controls';
-import { waitForVideoPlayback } from './player-ready';
+import { videoState, waitForVideoReady } from './player-ready';
 
 type Capture = { titleId?: string; client?: { maxWidth?: number; maxHeight?: number; maxBitrate?: number } };
 
@@ -51,11 +51,52 @@ const lastPlayback = (browser: Browser) => browser.evaluate(async () => {
   throw new Error('playback request was not captured within 15 seconds');
 }) as Promise<Capture>;
 
+const stallMedia = (browser: Browser, stallMs: number) => browser.evaluate(async value =>
+  (await fetch('/__admin/faults', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ stallMs: value }),
+  })).status, stallMs);
+
 // The title played here, and its watch state on the mock: playing it writes a position there.
 const TITLE = 'title-4-2';
 const watchPath = `/__admin/download-watch/${TITLE}`;
 
 describe('Settings deterministic release gate', () => {
+  test('Quality stays in place as PiP becomes usable on the first frame', async ({ app, browser, screen }) => {
+    // Give both browser engines the standard PiP API, independent of system PiP policy.
+    await browser.addInitScript(() => {
+      Object.defineProperty(document, 'pictureInPictureEnabled', { value: true });
+      Object.defineProperty(HTMLVideoElement.prototype, 'requestPictureInPicture', { value: async () => {} });
+    });
+    await signInMockViewer(app, screen);
+    const savedWatch = await browser.evaluate(async path => (await fetch(path)).json(), watchPath);
+    try {
+      expect(await stallMedia(browser, 5000)).toBe(200);
+      await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
+      const quality = screen.getByTestId('player-quality-button');
+      const pip = screen.getByRole('button', 'Picture in picture');
+      await expect(quality).toBeVisible();
+      expect((await videoState(browser)).hasFrame).toBe(false);
+      const before = await quality.boundingBox();
+      const disabledBeforeFrame = await browser.evaluate(() =>
+        document.querySelector('[aria-label="Picture in picture"]')?.getAttribute('aria-disabled') ?? null);
+      await app.screenshot('startup-before-frame');
+      expect(await stallMedia(browser, 0)).toBe(200);
+      await waitForVideoReady(browser, screen);
+      await browser.mouse.move(720, 440);
+      await app.screenshot('startup-after-frame');
+      await expect(pip).toBeEnabled();
+      expect((await quality.boundingBox())?.x).toBe(before?.x);
+      expect(disabledBeforeFrame).toBe('true');
+    } finally {
+      await stallMedia(browser, 0);
+      await app.open('/vela/');
+      expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+      })).status, { path: watchPath, saved: savedWatch })).toBe(200);
+    }
+  });
+
   test('arrows move between Settings choices and Escape returns to the originating section', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/live');
@@ -152,14 +193,14 @@ describe('Settings deterministic release gate', () => {
 
       // On Wi-Fi the next playback asks for 720p at most, and the player's menu shows the same choice.
       await clearPlayback(browser);
+      expect(await stallMedia(browser, 5000)).toBe(200);
       await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
-      await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 } });
-      // Exercise the menu of the playing session after startup has finished laying out the chrome.
-      await waitForVideoPlayback(browser, screen);
-      await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();
       await expect(chosen(screen, 'On Wi-Fi', '720p')).toHaveAttribute('aria-checked', 'true');
+      expect((await videoState(browser)).hasFrame).toBe(false);
+      expect(await stallMedia(browser, 0)).toBe(200);
       // A choice made in the player shows in Settings.
       await chosen(screen, 'On Wi-Fi', '1080p').press('Enter');
       await expect.poll(() => stored(browser, 'viewer-demo')).toEqual({ wifi: '1080p', mobile: '480p' });
@@ -178,6 +219,7 @@ describe('Settings deterministic release gate', () => {
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 } });
       await screen.getByTestId('player-close').tap();
     } finally {
+      await stallMedia(browser, 0);
       // Leaves any player open, then puts the title's watch state back.
       await app.open('/vela/');
       expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {

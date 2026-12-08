@@ -16,6 +16,8 @@ export interface Shortcuts {
   /** The chrome stands (a hidden chrome's first press only wakes it). */
   visible: boolean;
   activity?(): void;
+  /** Wake keyboard chrome and return whether it was already interactive. */
+  wakeOnKey(): boolean;
   /** Show the chrome; a hidden chrome comes up with focus on the play toggle, or on the timeline. */
   wake(focus?: 'toggle' | 'timeline'): void;
   /** A menu or the chapter strip is open: arrows belong to it. */
@@ -54,6 +56,23 @@ export function useShortcuts(shortcuts: Shortcuts): void {
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const wakingKeys = new Set<string>();
+    // Capture before focused controls can handle or stop propagation of Enter and Space.
+    const onKeyCapture = (event: KeyboardEvent) => {
+      const s = latest.current;
+      if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      const key = event.code || event.key;
+      if (s.wakeOnKey() && !(event.repeat && wakingKeys.has(key))) return;
+      wakingKeys.add(key);
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (!wakingKeys.delete(event.code || event.key)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    const onBlur = () => wakingKeys.clear();
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
@@ -143,8 +162,16 @@ export function useShortcuts(shortcuts: Shortcuts): void {
           return;
       }
     };
+    window.addEventListener('keydown', onKeyCapture, true);
+    window.addEventListener('keyup', onKeyUp, true);
+    window.addEventListener('blur', onBlur);
     document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKeyCapture, true);
+      window.removeEventListener('keyup', onKeyUp, true);
+      window.removeEventListener('blur', onBlur);
+      document.removeEventListener('keydown', onKey);
+    };
   }, []);
 
   // The native menu dialog handles its own Back once presented. Hold it at the

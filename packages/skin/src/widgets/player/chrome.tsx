@@ -110,8 +110,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
   const view = useMemo(() => {
     const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
-    return { ...playback, fullscreen: fullscreen.available || playback.fullscreen, fullscreenActive: fullscreen.active };
-  }, [state.plan, snapshot, state.sound, state.restoringVersionCursor, fullscreen.available, fullscreen.active]);
+    return {
+      ...playback,
+      pip: state.pipSupported ?? playback.pip,
+      fullscreen: fullscreen.available || playback.fullscreen,
+      fullscreenActive: fullscreen.active,
+    };
+  }, [state.plan, snapshot, state.sound, state.restoringVersionCursor, state.pipSupported, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
@@ -439,6 +444,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useShortcuts({
     active: state.routeFocused !== false,
     visible: showUpNext || idle.visible,
+    wakeOnKey: () => idle.wake() || showUpNext || !!failed,
     wake,
     activity: upNext.activity,
     menuOpen: showUpNext || opened !== null,

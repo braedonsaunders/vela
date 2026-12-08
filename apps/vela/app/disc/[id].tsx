@@ -4,7 +4,7 @@ import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-nat
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { discTerminalReport, msg, type DiscKey, type DiscState, type DiscStream, type TitleDisc } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
-import { liveScrubSeek, playDiscSound, VelaPlayerView } from '@vela/player';
+import { liveScrubSeek, playDiscSound, VelaPlayer, VelaPlayerView } from '@vela/player';
 import type { Command, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { backFromNavigation, holdBack } from '@vela/skin/src/menu-key';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
@@ -376,7 +376,7 @@ function DiscFeature({ id, play, onSnapshot, onFailure, onClose, sendKey, stop, 
     <View style={styles.stage} testID="disc-play">
       {/* The disc VM decides what follows a title. The disc contract exposes no next episode. */}
       <WatchSurface host={skin} overlay={overlay}
-        state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), title, close: onClose, disc: actions, routeFocused: focused }}>
+        state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close: onClose, disc: actions, routeFocused: focused }}>
         {captionInsets => session.view.plan?.sessionId === play.plan.sessionId
           ? <DiscPicture {...session.view} metadata={{ title }} captionInsets={captionInsets} />
           : null}

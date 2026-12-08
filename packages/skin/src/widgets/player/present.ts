@@ -124,6 +124,7 @@ export interface PlayerView {
   /** The delivery choices the engine honours (audio menu), in order, with their current values. */
   output: { name: string; value: string }[];
   pip: boolean;
+  pipReady: boolean;
   fullscreen: boolean;
   fullscreenActive: boolean;
   /** The engine's own failure, in words ("" while it plays). */
@@ -883,6 +884,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     format: formatOf(snapshot?.format),
     output: outputChoices(snapshot?.outputPreferencesAvailable, snapshot?.outputPreferences),
     pip: snapshot?.capabilities.pip ?? false,
+    pipReady: snapshot?.capabilities.pipReady ?? snapshot?.capabilities.pip ?? false,
     fullscreen: snapshot?.capabilities.fullscreen ?? false,
     fullscreenActive: false,
     reason: snapshot?.failure?.message ?? '',
