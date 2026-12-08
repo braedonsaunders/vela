@@ -3,7 +3,7 @@ import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
-for (const source of ['Search', 'Home', 'Person'] as const) {
+for (const source of ['Search', 'Search context menu', 'Home', 'Person'] as const) {
   test(source + ' retains its state through playback', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -22,8 +22,9 @@ for (const source of ['Search', 'Home', 'Person'] as const) {
       const response = await page.request.post(new URL('/__admin/appearance', page.url()).href, { data: { defaultSkinId, force } });
       expect(response.status()).toBe(200);
     };
+    const search = source === 'Search' || source === 'Search context menu';
     try {
-      if (source === 'Search') {
+      if (search) {
         await screen.getByRole('link', 'Search', { exact: true }).press('Enter');
         await expect(field).toBeFocused();
         await field.fill(query);
@@ -54,6 +55,11 @@ for (const source of ['Search', 'Home', 'Person'] as const) {
         offset = await homeScroll();
         expect(offset).toBeGreaterThan(24);
         await hero.evaluate(button => (button as HTMLElement).click());
+      } else if (source === 'Search context menu') {
+        await result.focus();
+        await result.click({ button: 'right' });
+        await screen.getByTestId('card-context-play').tap();
+        await expect(screen.getByTestId('card-context-menu')).not.toBeVisible();
       } else {
         await result.press('Enter');
         await expect.poll(path).toBe('/vela/title/title-1-1');
@@ -61,15 +67,18 @@ for (const source of ['Search', 'Home', 'Person'] as const) {
       }
       await expect.poll(path).toBe('/vela/watch/title-1-1');
       await screen.getByTestId('player-failure-close').tap();
-      if (source !== 'Home') {
+      if (source === 'Search' || source === 'Person') {
         await expect.poll(path).toBe('/vela/title/title-1-1');
         await page.keyboard.press('Escape');
       }
 
-      if (source === 'Search') {
+      if (search) {
+        await expect.poll(path).toBe('/vela/search');
         await expect(field).toHaveValue(query);
         await expect(results).toBeVisible();
-        await expect.poll(() => result.evaluate(card => card === document.activeElement)).toBe(true);
+        if (source === 'Search') {
+          await expect.poll(() => result.evaluate(card => card === document.activeElement)).toBe(true);
+        }
         await app.screenshot('search-after-playback');
         await page.goBack();
         await expect.poll(path).toBe('/vela/');

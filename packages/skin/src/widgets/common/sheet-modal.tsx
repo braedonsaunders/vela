@@ -6,6 +6,7 @@ import { KeyboardScrollRegion, KeyboardViewport } from '../../keyboard-viewport'
 import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { useModalEscape } from './modal-escape';
+import { useModalClose } from './use-modal-close';
 import { MOTION, presenceStyle, usePresence } from '../../presence';
 
 const SheetEntry = createContext<{ pending: boolean; landed(): void } | null>(null);
@@ -57,20 +58,7 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
     const timer = setTimeout(landEntry, MOTION.enter);
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [visible, shown, pendingEntry, initialFocus, landEntry]);
-  const awaitingClose = useRef(false);
-  const finishClose = useCallback(() => {
-    if (open || !awaitingClose.current) return;
-    awaitingClose.current = false;
-    onClosed?.();
-  }, [open, onClosed]);
-  useEffect(() => {
-    if (!onClosed) return;
-    if (open) awaitingClose.current = true;
-    if (mounted || !awaitingClose.current) return;
-    // Some modal hosts omit onDismiss. Give them time to remove the modal's focus window.
-    const timer = setTimeout(finishClose, 100);
-    return () => clearTimeout(timer);
-  }, [open, mounted, onClosed, finishClose]);
+  const finishClose = useModalClose(open, mounted, onClosed);
   useModalEscape(open, onRequestClose);
   return (
     <Modal visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>

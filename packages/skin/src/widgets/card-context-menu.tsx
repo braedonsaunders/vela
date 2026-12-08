@@ -26,6 +26,7 @@ import { useHost } from '../host';
 import { useMultiview } from './multiview/context';
 import { MINI_PLAYER_HEIGHT } from './media/player';
 import { Glyph } from './common/controls';
+import { useModalClose } from './common/use-modal-close';
 import { useWatchFeedback } from './watch-feedback';
 import { useLook } from './common/look';
 import { cardMenuBackground } from '../resolve/ui';
@@ -83,6 +84,8 @@ async function copyLink(href: string): Promise<void> {
   if (!copied) throw new Error(msg('cardMenu.copyLinkFailed'));
 }
 
+type DismissMenu = (returnFocus?: boolean, afterClose?: () => void) => void;
+
 export function CardContextMenu({ card: item, primary, href, anchor, mode, opener, continueWatching, playlistEntry, favorite, close }: Props) {
   useRefreshOwnerFeaturesOnOpen(`${item.kind}:${item.id}`);
   const host = useHost();
@@ -107,11 +110,11 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
   const liked = favorite?.on;
   const { canPlaylists, favoritesAllowed } = host.env;
   const actions = useMemo(() => cardContextActions(card, primary, management, { continueWatching, playlists: canPlaylists, favoritesAllowed, href: link, multiview, playlistEntry: canPlaylists ? playlistEntry : undefined, liked }), [card, primary, management, continueWatching, canPlaylists, favoritesAllowed, link, multiview, playlistEntry, liked]);
-  const run = useCallback(async (item: CardContextAction, dismiss: (returnFocus?: boolean) => void) => {
+  const run = useCallback(async (item: CardContextAction, dismiss: DismissMenu) => {
     if (busy) return;
     if (item.command.kind === 'dispatch') {
-      dismiss(false);
-      host.dispatch(item.command.action, item.command.arg);
+      const { action, arg } = item.command;
+      dismiss(false, () => host.dispatch(action, arg));
       return;
     }
     if (item.command.kind === 'openLink') {
@@ -189,7 +192,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   busy?: boolean;
   error?: string;
   close(): void;
-  run(action: Action, dismiss: (returnFocus?: boolean) => void): void;
+  run(action: Action, dismiss: DismissMenu): void;
 }) {
   const host = useHost();
   const look = useLook();
@@ -232,11 +235,19 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
     ? placeAtPoint(anchor.point, menuSize, viewport)
     : placeAtRect(anchor.rect, menuSize, viewport);
 
-  // A command that goes somewhere (a dispatch, a link) closes at once; otherwise the menu leaves.
-  const dismiss = useCallback((returnFocus = true) => {
+  const [handoff, setHandoff] = useState<(() => void) | undefined>();
+  const finishHandoff = useCallback(() => {
+    close();
+    handoff?.();
+  }, [close, handoff]);
+  const finishClose = useModalClose(!handoff, !handoff, finishHandoff);
+  // Navigation waits for the modal's controller to dismiss before presenting the next screen.
+  const dismiss = useCallback<DismissMenu>((returnFocus = true, afterClose) => {
+    if (handoff) return;
+    if (afterClose) { setHandoff(() => afterClose); return; }
     if (returnFocus) { leave(); restore(opener); }
     else close();
-  }, [close, leave, opener]);
+  }, [close, handoff, leave, opener]);
 
   // A right-click outside the open menu goes to the page under it (context-menu-reopen.ts): this
   // menu closes at once (no leaving motion, which would close the next menu opened in its place)
@@ -308,7 +319,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   return (
     <DismissScope open dismiss={leave} returnTarget={opener} guide={guide}>
       {/* The native modal's window stacks above the card, including its Android elevation. */}
-      <Modal visible transparent onRequestClose={() => dismiss()} supportedOrientations={['portrait', 'landscape']}>
+      <Modal visible={!handoff} transparent onDismiss={finishClose} onRequestClose={() => dismiss()} supportedOrientations={['portrait', 'landscape']}>
         <View ref={layerRef as never} style={StyleSheet.absoluteFill} accessibilityViewIsModal importantForAccessibility="yes" pointerEvents={leaving ? 'none' : 'auto'}>
           <FocusPressable
             style={StyleSheet.absoluteFill}
