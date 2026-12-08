@@ -27,3 +27,11 @@ test('a paused resume presents its decoded frame when the seek lands', () => {
   expect(decoded('loadeddata', { ...video, seeking: true, currentTime: 45 })).toBe(false);
   expect(decoded('seeked', { ...video, currentTime: 45 })).toBe(true);
 });
+
+test('a paused seek can present on the first timeupdate after an early seeked event', () => {
+  const decoded = decodedVideoFrame();
+  expect(decoded('loadeddata', video, 45)).toBe(false);
+  expect(decoded('seeked', video, 45)).toBe(false);
+  expect(decoded('timeupdate', { ...video, currentTime: 45, seeking: true }, 45)).toBe(false);
+  expect(decoded('timeupdate', { ...video, currentTime: 45 }, 45)).toBe(true);
+});

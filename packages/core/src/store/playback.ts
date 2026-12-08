@@ -15,7 +15,7 @@ import type { ServerAdapter } from '../adapter';
 import type { TrickplayFrame } from '../protocol/trickplay';
 import { TrickplayCache } from './trickplay';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
-import { engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
+import { audioClockProgress, type AudioClock, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
@@ -52,7 +52,7 @@ export type PlaybackTarget =
   | { kind: 'programme'; id: string; channelId: string; from?: 'start'; range?: ArchiveRange; positionSeconds?: number }
   | { kind: 'library-live'; id: string; libraryId: string; tab?: string };
 
-function hasResumePosition(target: PlaybackTarget | null): target is Extract<PlaybackTarget, { kind: 'title' | 'programme' | 'extra' }> {
+export function hasResumePosition(target: PlaybackTarget | null): target is Extract<PlaybackTarget, { kind: 'title' | 'programme' | 'extra' }> {
   return target?.kind === 'title' || target?.kind === 'programme' || target?.kind === 'extra';
 }
 
@@ -1951,7 +1951,7 @@ export class Playback {
     return plan?.sessionId === sessionId && plan.paths.some(path => path.id === pathId);
   }
 
-  private audioClock?: { sourceGeneration: number; seekGeneration: number; position: number };
+  private audioClock?: AudioClock;
   private audioPresented = false;
 
   private get replacementPending(): boolean {
@@ -2255,14 +2255,14 @@ export class Playback {
     const audioOutput = plan?.media === 'audio' || snapshot.audioOnlyOutput ||
       (current.target?.kind === 'title' && current.target.audio);
     if (!stale) {
-      const previous = this.audioClock;
-      const position = snapshot.position;
-      const advancing = audioOutput && snapshot.state === 'playing' && snapshot.seekTarget == null &&
-        position !== undefined && Number.isFinite(position);
-      this.audioClock = advancing ? { ...at, position } : undefined;
-      if (advancing && previous?.sourceGeneration === at.sourceGeneration &&
-          previous.seekGeneration === at.seekGeneration && position > previous.position) this.audioPresented = true;
-      if (audioOutput) snapshot = { ...snapshot, audioPresented: snapshot.audioPresented === true || this.audioPresented };
+      if (audioOutput) {
+        const { clock, advanced } = audioClockProgress(this.audioClock, { ...snapshot, ...at });
+        this.audioClock = clock;
+        this.audioPresented ||= advanced;
+        snapshot = { ...snapshot, audioPresented: snapshot.audioPresented === true || this.audioPresented };
+      } else {
+        this.audioClock = undefined;
+      }
     }
     const hasPresented = mediaPresented(snapshot) === true;
     if (plan && !stale && this.watch?.session === snapshot.sessionId && hasPresented) {

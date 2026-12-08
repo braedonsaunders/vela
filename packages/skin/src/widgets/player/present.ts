@@ -2,7 +2,7 @@
 // clock, the timeline, the choosable tracks, qualities, speeds and chapters, and the playback
 // facts for the info card. Pure: no React, no clock. A value the engine has not reported stays
 // empty rather than estimated.
-import { languageLabel, msg, number, playingRelease, second } from '@vela/core';
+import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, msg, number, playingRelease, second } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
 import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { selectedVersion, sizeChip } from '../versions';
@@ -738,6 +738,22 @@ export function settlePick(pick: PendingPick, kind: 'audio' | 'subtitle', snapsh
  * only when the player presented it (a zero reported while loading is a reset clock, so the start point stands). */
 export function restartAt(position: number, presented: boolean, initialPosition?: number): number | undefined {
   return position > 0 || presented ? position : initialPosition;
+}
+
+/** The interrupted attempt can hold a newer seek than the last picture. */
+export function manualRetryPosition(
+  playback: Pick<PlaybackState, 'target' | 'errorCode' | 'plan'>,
+  target: Pick<PlaybackTarget, 'kind' | 'id'>,
+  position: number,
+  presented: boolean,
+  hasReport: boolean,
+): number | undefined {
+  const attempted = playback.target;
+  const held = hasResumePosition(attempted) && attempted.kind === target.kind && attempted.id === target.id
+    ? attempted.positionSeconds : undefined;
+  if (playback.errorCode === 'session_ended' || playback.errorCode === 'session_not_found') return held;
+  const useHeld = playback.errorCode === 'playback_interrupted' || (!playback.plan && !hasReport);
+  return useHeld && held !== undefined ? held : restartAt(position, presented, held);
 }
 
 /** Whether the position a report leaves was presented: a playing or paused report says so; a recovering,

@@ -8,7 +8,7 @@ async function radioFixture(app: App, browser: Browser, screen: Screen) {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }));
-  const admin = (path: string, body: Record<string, string | boolean>) =>
+  const admin = (path: string, body: Record<string, string | boolean | number>) =>
     browser.evaluate(async ({ path, body }) => (await fetch('/__admin/' + path, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
     })).status, { path, body });
@@ -47,5 +47,30 @@ test('audio-only Live TV plays without a video frame and classifies a later serv
   } finally {
     await app.open('/vela/');
     await admin('faults', { audioOnlyChannel: false });
+  }
+});
+
+test('radio plays in the muted guide preview and reuses its session in Watch live', async ({ app, browser, screen }) => {
+  const { page, admin } = await radioFixture(app, browser, screen);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const starts: string[] = [];
+  page.on('request', request => {
+    if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
+    const channel = request.postDataJSON()?.channelId;
+    if (typeof channel === 'string') starts.push(channel);
+  });
+  try {
+    expect(await admin('faults', { guideMidnightEpochMinute: Math.floor(Date.now() / 60_000) - 30 })).toBe(200);
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
+    await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+    await app.screenshot('radio-guide-playing');
+    await screen.getByTestId('guide-tile').tap();
+    await expect(screen.getByTestId('watch-stage')).toBeVisible();
+    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+    expect(starts).toEqual(['channel-1']);
+  } finally {
+    try { await app.open('/vela/'); }
+    finally { expect(await admin('faults', { audioOnlyChannel: false, guideMidnightEpochMinute: 0 })).toBe(200); }
   }
 });

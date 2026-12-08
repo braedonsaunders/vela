@@ -204,6 +204,13 @@ struct AudioReloadCursor {
     }
 }
 
+struct PresentationOutput {
+    static func audioOnly(audioRoute: Bool, background: Bool, engineAudio: Bool,
+                          remoteAudio: Bool, remoteVideo: Bool) -> Bool {
+        audioRoute || (remoteAudio && !remoteVideo) || (background && (engineAudio || remoteAudio))
+    }
+}
+
 /// Whether what the engine calls playing is moving on screen, and the position to report. The engine's
 /// clock is not proof: the software route's synchronizer keeps its rate through a starved queue, so the
 /// clock runs on over a frozen picture (a 40 kbit/s start reported 12 s → 67 s over a picture stuck at

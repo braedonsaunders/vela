@@ -155,6 +155,18 @@ function measure(mark: number, value: number): { mark: number; grew: boolean } {
   return value > mark + EPSILON ? { mark: value, grew: true } : { mark, grew: false };
 }
 
+export type AudioClock = Pick<StallSample, 'sourceGeneration' | 'seekGeneration'> & { position: number };
+
+/** Audio presents once its playing clock advances on the same timeline, outside a seek. */
+export function audioClockProgress(previous: AudioClock | undefined, sample: StallSample) {
+  const { position, sourceGeneration, seekGeneration } = sample;
+  const clock = sample.state === 'playing' && sample.seekTarget == null && position !== undefined && Number.isFinite(position)
+    ? { position, sourceGeneration, seekGeneration } : undefined;
+  const advanced = !!clock && !!previous && previous.sourceGeneration === sourceGeneration &&
+    previous.seekGeneration === seekGeneration && clock.position > previous.position;
+  return { clock, advanced };
+}
+
 /** Explicit evidence from either active output, with undefined reserved for legacy reports. */
 export function mediaPresented(sample: StallSample): boolean | undefined {
   return sample.audioPresented === true || sample.videoPresented === true
