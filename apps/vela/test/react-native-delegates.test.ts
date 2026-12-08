@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import plugin from '../plugins/android-activity-delegate.js';
+import plugin from '../plugins/react-native-delegates.js';
 
 test('the Expo activity wraps the two-argument React Native delegate', () => {
   const template = [
@@ -25,4 +25,25 @@ test('the Expo activity wraps the two-argument React Native delegate', () => {
     '    ){})',
   ].join('\n'));
   expect(plugin.updateActivityDelegate(updated)).toBe(updated);
+});
+
+test('the Expo factory keeps the bundle URL override on Apple hosts', () => {
+  const bundle = [
+    '  override func bundleURL() -> URL? {',
+    '    Bundle.main.url(forResource: "main", withExtension: "jsbundle")',
+    '  }',
+  ].join('\n');
+  const template = [
+    'class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {',
+    '  override func sourceURL(for bridge: RCTBridge) -> URL? {',
+    '    bridge.bundleURL ?? bundleURL()',
+    '  }',
+    '',
+    bundle,
+    '}',
+  ].join('\n');
+  const updated = plugin.updateAppDelegate(template);
+
+  expect(updated).toBe(`class ReactNativeDelegate: ExpoReactNativeFactoryDelegate {\n${bundle}\n}`);
+  expect(plugin.updateAppDelegate(updated)).toBe(updated);
 });
