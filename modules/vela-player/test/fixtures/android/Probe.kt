@@ -484,8 +484,9 @@ private fun videoCapabilityRecovery() {
 
   val slideshow = VideoCapabilityTrial()
   check(!slideshow.observe(0, 10, 1))
+  check(!slideshow.observe(5_000, 20, 101)) { "a single bad window should not fail playback" }
   val recovery = PathRecovery()
-  val command = if (slideshow.observe(5_000, 20, 101)) recovery.next(plan(), 45.0) else null
+  val command = if (slideshow.observe(10_000, 30, 201)) recovery.next(plan(), 45.0) else null
   check(command == mapOf("kind" to "switch", "pathId" to "converted", "atSeconds" to 45.0)) {
     "sustained frame drops should switch to the converted path at the current position"
   }
@@ -494,6 +495,11 @@ private fun videoCapabilityRecovery() {
   check(!hardware.observe(0, 0, 0))
   check(!hardware.observe(5_000, 119, 1))
   check(!hardware.observe(10_000, 239, 2))
+
+  val tx1 = VideoCapabilityTrial()
+  check(!tx1.observe(0, 0, 0))
+  check(!tx1.observe(5_000, 109, 148)) { "TX1 startup drops while the hardware decoder still renders video" }
+  check(!tx1.observe(10_000, 229, 148))
 
   hardware.reset() // A seek or pause discards the old measurement window.
   check(!hardware.observe(20_000, 239, 2))

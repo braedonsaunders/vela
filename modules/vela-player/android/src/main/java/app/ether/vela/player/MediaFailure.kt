@@ -51,20 +51,29 @@ internal fun localSubtitleSelection(original: Boolean, selected: PlanTrack?, cli
 internal class VideoCapabilityTrial {
   private data class Sample(val timeMs: Long, val rendered: Long, val dropped: Long)
   private var start: Sample? = null
+  private var heavyDrops = false
 
-  fun reset() { start = null }
+  fun reset() {
+    start = null
+    heavyDrops = false
+  }
 
   fun observe(nowMs: Long, rendered: Long, dropped: Long, softwareDecoder: Boolean = false): Boolean {
     if (softwareDecoder) return true
     val previous = start
     if (previous == null || rendered < previous.rendered || dropped < previous.dropped) {
       start = Sample(nowMs, rendered, dropped)
+      heavyDrops = false
       return false
     }
     if (nowMs - previous.timeMs < 5_000) return false
     val renderedFrames = rendered - previous.rendered
     val droppedFrames = dropped - previous.dropped
     start = Sample(nowMs, rendered, dropped)
-    return renderedFrames == 0L || (droppedFrames >= 30 && droppedFrames >= renderedFrames)
+    // A hardware decoder can drop heavily as it starts a live stream. Reject sustained losses.
+    val tooManyDrops = droppedFrames >= 30 && droppedFrames >= 3 * renderedFrames
+    val sustainedDrops = tooManyDrops && heavyDrops
+    heavyDrops = tooManyDrops
+    return renderedFrames == 0L || sustainedDrops
   }
 }
