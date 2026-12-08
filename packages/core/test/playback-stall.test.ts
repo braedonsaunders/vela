@@ -297,7 +297,7 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
 test('the watchdog reports a tail stall as ended once and leaves source recovery untouched', async () => {
   await withPlayback({ duration: 2470, remuxSource: 'source' }, async ({ playback, box, advance, requests, stops, switches, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0 };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0 };
     let reopens = 0;
     playback.onSourceRetry('s1', () => { reopens++; });
     playback.snapshot({ ...sample, state: 'playing', position: 2468 });
@@ -319,7 +319,7 @@ test('the watchdog reports a tail stall as ended once and leaves source recovery
 test.each(['engine', 'watchdog'])('a failed synthetic end can be completed by the %s', async finisher => {
   await withPlayback({ duration: 2470, endFailures: 1 }, async ({ playback, box, advance, observations }) => {
     await playback.start({ kind: 'title', id: 'allen' });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
     await advance(0);
     expect(observations).toHaveLength(1);
     expect(box.get().playback.phase).toBe('playing');
@@ -336,7 +336,7 @@ test.each(['engine', 'watchdog'])('a failed synthetic end can be completed by th
 test('a persistent end report failure returns to ordinary stall recovery', async () => {
   await withPlayback({ duration: 2470, endFailures: 2 }, async ({ playback, advance, observations, requests }) => {
     await playback.start({ kind: 'title', id: 'allen' });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, sourceGeneration: 0, seekGeneration: 0, position: 2471.2 });
     await advance(11 * S);
     expect(observations.map(observation => observation.state)).toEqual(['ended', 'ended', 'buffering']);
     expect(requests).toEqual(['s1', 's2']);
@@ -361,13 +361,13 @@ test('an explicit start replaces a recovery in backoff', async () => {
 test('the watchdog ends a clock overrun only at the active source and seek generations', async () => {
   await withPlayback({ duration: 2470 }, async ({ playback, advance, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', sourceGeneration: 1, seekGeneration: 0, position: 2471.2 });
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, sourceGeneration: 1, seekGeneration: 0, position: 2471.2 });
     await advance(0);
     expect(observations).toEqual([]);
   });
   await withPlayback({ duration: 2470 }, async ({ playback, box, advance, requests, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    const sample = { sessionId: 's1', live: null, sourceGeneration: 0, seekGeneration: 0, state: 'playing' };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, sourceGeneration: 0, seekGeneration: 0, state: 'playing' };
     playback.snapshot({ ...sample, position: 2471.2, seekTarget: 2469.9 });
     await advance(0);
     expect(observations).toEqual([]);
@@ -500,7 +500,7 @@ test('a version switch releases a watchdog that expired while the outgoing strea
 test('a silent original resume reopens in place before Stop, then reports the reason if still stalled', async () => {
   await withPlayback({}, async ({ playback, advance, requests, stops, observations }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
-    const sample = { sessionId: 's1', live: null, position: 2468, loadProgress: 1024 };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, position: 2468, loadProgress: 1024 };
     let reopens = 0;
     const detach = playback.onSourceRetry('s1', () => { reopens++; });
     playback.snapshot({ ...sample, state: 'paused' });
@@ -524,7 +524,7 @@ test('a silent original resume reopens in place before Stop, then reports the re
 test.each(['source', 'different-source'])('a stalled far seek retries once and only switches to a same-source remux (%s)', async remuxSource => {
   await withPlayback({ remuxSource }, async ({ playback, box, advance, requests, stops, switchTargets }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 10 });
-    const sample = { sessionId: 's1', live: null, position: 10, sourceGeneration: 0, seekGeneration: 0 };
+    const sample = { sessionId: 's1', live: null, videoPresented: true, position: 10, sourceGeneration: 0, seekGeneration: 0 };
     let reopens = 0;
     playback.onSourceRetry('s1', () => { reopens++; });
     playback.snapshot({ ...sample, state: 'playing' });
@@ -679,4 +679,11 @@ test('live recovery can replace frozen media once the events stream is back', ()
   watch = eventsBack(watch);
   expect(stallDeadline(watch, true)).toBe(10 * S);
   expect(stallDeadline(watch)).toBe(71 * S);
+});
+
+test('an advancing clock before a first frame cannot restore a replacement’s budget', () => {
+  const samples = Array.from({ length: 15 }, (_, position) => ({
+    state: 'playing', position, videoPresented: false,
+  }));
+  expect(feed(samples, stallWatch(0, 2)).watch.attempt).toBe(2);
 });

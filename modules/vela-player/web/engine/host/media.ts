@@ -11,7 +11,7 @@ import { finiteTailTarget } from '../gap-jump';
 import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
-import { bindMedia } from './native-events';
+import { bindMedia, detachMedia } from './native-events';
 import { readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
@@ -33,9 +33,8 @@ export function releaseOriginal(context: HostContext) {
 export function resetMedia(context: HostContext, keepPicture = false) {
   if (!keepPicture) releaseSeekPicture(context);
   retirePlayIntent(context);
-  if (context.watchdog.videoCallback !== undefined)
-    context.surface.video.cancelVideoFrameCallback?.(context.watchdog.videoCallback);
-  context.watchdog.videoCallback = undefined;
+  detachMedia(context);
+  context.watchdog.frameSeen = false;
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);
   context.watchdog.startTimer = undefined;
   releaseOriginal(context);
@@ -75,18 +74,7 @@ export async function activateSource(
     source.mime.split(';', 1)[0]?.trim().toLowerCase() === 'video/mp4';
   context.surface.video.preload = localMp4 ? 'metadata' : 'auto';
   context.media.source = source;
-  context.watchdog.frameSeen = false;
   playbackMark('source:open', source.delivery);
-  context.watchdog.videoCallback = context.surface.video.requestVideoFrameCallback?.(() => {
-    if (context.session.controller.current(token)) {
-      context.watchdog.videoCallback = undefined;
-      releaseSeekPicture(context);
-      if (context.media.backend !== 'webgpu' && !context.media.runtime && !context.watchdog.frameSeen) {
-        context.watchdog.frameSeen = true;
-        playbackMark('first-frame', context.media.backend === 'mse' ? 'mse' : 'native');
-      }
-    }
-  });
   bindMedia(context, token);
   context.recovery.attempted.add(source.id);
   context.playback.status = recovery ? 'recovering' : 'loading';

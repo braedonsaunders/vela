@@ -10,8 +10,8 @@ test('Try again and a return to the foreground start again at a zero the player 
   expect(restartAt(1815, false)).toBe(1815);
 });
 
-const report = (state: string, position: number, generation = 2) =>
-  ({ sessionId: 's1', sourceGeneration: generation, seekGeneration: generation, state, position }) as unknown as Snapshot;
+const report = (state: string, position: number, generation = 2, videoPresented = true) =>
+  ({ sessionId: 's1', sourceGeneration: generation, seekGeneration: generation, state, position, videoPresented }) as unknown as Snapshot;
 
 test('Try again starts again at a presented zero after the player reports the failure there', () => {
   const paused = report('paused', 0);
@@ -53,4 +53,10 @@ test('Try again starts again at a presented zero after the player retries its re
 test('Try again retains the attempted cursor through a second failure before presentation', () => {
   expect(restartAt(0, false, 125)).toBe(125);
   expect(restartAt(0, false, 0)).toBe(0);
+});
+
+test('playing and paused state leave the retry cursor unpresented without a frame', () => {
+  expect(presentedAfter(false, null, report('playing', 0, 2, false))).toBe(false);
+  const { videoPresented: _absent, ...paused } = report('paused', 0);
+  expect(presentedAfter(false, null, paused)).toBe(false);
 });

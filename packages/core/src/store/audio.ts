@@ -759,6 +759,7 @@ export class Audio {
     if (plan?.sessionId === this.sessionId) {
       this.playback.snapshot({ sessionId: this.sessionId, live: null, position, duration: this.engine?.duration(),
         sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
+        audioPresented: this.state.phase === 'playing' && position > plan.positionSeconds,
         state: this.state.phase === 'paused' ? 'paused' : 'playing' });
     }
     if (now - this.lastPatch >= 250) { this.lastPatch = now; this.patch({ positionSeconds: position }); }

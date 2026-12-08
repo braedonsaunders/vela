@@ -73,11 +73,11 @@ async function harness(connect: Connect, target: PlaybackTarget = { kind: 'title
   /** `trickle`: not moving, but bytes keep arriving (an engine reloading or refreshing its playlist behind a frozen picture). */
   const media = { moving: true, paused: false, trickle: false };
   const play = () => playback.snapshot(media.paused
-    ? { sessionId: 's1', live: null, position, state: 'paused' }
+    ? { sessionId: 's1', live: null, position, videoPresented: true, state: 'paused' }
     : media.trickle
     ? { sessionId: 's1', live: null, position, state: 'loading', loadProgress: received += 4000 }
     : media.moving
-    ? { sessionId: 's1', live: null, position: position += 1, state: 'playing' }
+    ? { sessionId: 's1', live: null, position: position += 1, videoPresented: true, state: 'playing' }
     : { sessionId: 's1', live: null, position, state: 'buffering' });
   /** Moves the clock `ms` on, firing what falls due on the way, with media advancing each second. */
   const advance = async (ms: number) => {

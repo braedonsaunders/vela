@@ -1,3 +1,6 @@
+import { decodedVideoFrame } from '../first-video-frame';
+import { playbackMark } from '../timing';
+import { releaseSeekPicture } from './seek-picture';
 import { MediaHttpError } from '../read-retry';
 import { type Generation } from '../session';
 import { PlaybackFault } from '../pipeline';
@@ -15,6 +18,29 @@ export function detachMedia(context: HostContext) {
 export function bindMedia(context: HostContext, token: Generation) {
   const { video } = context.surface;
   detachMedia(context);
+  const sameMedia = () => !token.signal.aborted && context.media.backend !== 'webgpu' &&
+    !context.media.runtime && !context.lifecycle.disposed;
+  const firstFrame = () => {
+    if (!sameMedia() || context.watchdog.frameSeen) return;
+    context.watchdog.frameSeen = true;
+    releaseSeekPicture(context);
+    playbackMark('first-frame', context.media.backend === 'mse' ? 'mse' : 'native');
+    publishHostState(context, true);
+  };
+  if (!context.watchdog.frameSeen) {
+    const callback = video.requestVideoFrameCallback?.(firstFrame);
+    if (callback !== undefined) context.lifecycle.listeners.push(() => video.cancelVideoFrameCallback(callback));
+  }
+  const fallback = decodedVideoFrame();
+  for (const name of ['loadeddata', 'timeupdate', 'seeking', 'seeked'] as const) {
+    const listener = () => {
+      if (!sameMedia() || context.watchdog.frameSeen) return;
+      const decoded = fallback(name, video);
+      if (decoded && (name !== 'loadeddata' || !video.requestVideoFrameCallback)) firstFrame();
+    };
+    video.addEventListener(name, listener);
+    context.lifecycle.listeners.push(() => video.removeEventListener(name, listener));
+  }
   let waitingPosition: number | undefined;
   const playing = () => {
     waitingPosition = undefined;

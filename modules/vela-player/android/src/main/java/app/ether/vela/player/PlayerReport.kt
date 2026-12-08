@@ -45,6 +45,7 @@ internal class PlayerReport(
   private var sequence = 0
   private var lastSnapshot = 0L
   private var lastPhase = ""
+  private var lastVideoPresented = false
   private var lastObservation = 0L
   private var endedReported = ""
   private var failureReported = ""
@@ -117,9 +118,11 @@ internal class PlayerReport(
     // During settled playback the clock displays whole seconds. Send phase changes, seeks and
     // explicit command results promptly without serializing the full track list four times a second.
     val snapshotInterval = if (phase == "playing" && state.hasFrame && seekTarget == null) 1_000L else 250L
-    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || now - lastSnapshot >= snapshotInterval) {
+    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || state.hasFrame != lastVideoPresented ||
+      now - lastSnapshot >= snapshotInterval) {
       lastSnapshot = now
       lastPhase = phase
+      lastVideoPresented = state.hasFrame
       val payload = snapshot(plan, state, phase, seekTarget)
       state.timeshiftRecoveryEvicted = false
       emitSnapshot(payload)
@@ -193,7 +196,7 @@ internal class PlayerReport(
       "renditionId" to null,
       "lockedQuality" to null,
       "video" to video(state),
-      "videoPresented" to state.hasFrame.takeIf { state.format.video != null || plan?.selectedPath?.expectsVideo == true },
+      "videoPresented" to state.hasFrame,
       "format" to if (previewing) null else format(state),
       "currentBitrateBps" to state.videoBitrate,
       "requiredBandwidthBps" to null,

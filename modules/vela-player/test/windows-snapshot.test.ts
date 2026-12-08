@@ -21,6 +21,12 @@ const plan: Plan = {
 } as Plan;
 
 describe('windowsSnapshot', () => {
+  test('publishes only the host’s explicit first-frame signal', () => {
+    expect(windowsSnapshot({ state: 'playing' }, { plan }).videoPresented).toBe(false);
+    expect(windowsSnapshot({ state: 'paused', videoPresented: false }, { plan }).videoPresented).toBe(false);
+    expect(windowsSnapshot({ state: 'paused', videoPresented: true }, { plan }).videoPresented).toBe(true);
+  });
+
   test('identity, tracks and chapters come from the plan, not native telemetry', () => {
     const snapshot = windowsSnapshot({ sessionId: 'spoofed', state: 'playing', position: 50 }, { plan });
     expect(snapshot).toMatchObject({

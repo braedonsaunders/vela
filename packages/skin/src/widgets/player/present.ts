@@ -745,7 +745,7 @@ export function restartAt(position: number, presented: boolean, initialPosition?
  * retrying its read there, then failing); any other report (the player loading, buffering or idle) or a new
  * generation does not. */
 export function presentedAfter(presented: boolean, last: Snapshot | null, next: Snapshot): boolean {
-  if (next.state === 'playing' || next.state === 'paused') return true;
+  if (next.state === 'playing' || next.state === 'paused') return next.videoPresented === true;
   return presented && (next.state === 'recovering' || next.state === 'failed' || next.state === 'ended') && !!last && last.sessionId === next.sessionId &&
     last.sourceGeneration === next.sourceGeneration && last.seekGeneration === next.seekGeneration && last.position === next.position;
 }

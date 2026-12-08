@@ -51,7 +51,6 @@ export function createHostContext(
     },
     watchdog: {
       frameSeen: false,
-      videoCallback: undefined,
       startTimer: undefined,
       startupDeadlineMs: 45000,
       waitSince: 0,
