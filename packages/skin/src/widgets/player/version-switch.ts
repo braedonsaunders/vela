@@ -19,6 +19,19 @@ export function versionPictureReady(plan: Plan | null, sample: Sample | null): b
     && (current.state === 'playing' || current.state === 'paused');
 }
 
+export function selectedRecoveryVersion(plan: Pick<Plan, 'selectedVersionId' | 'versions'> | null,
+  restore?: { versionId: string | null }): string | undefined {
+  const selected = restore ? restore.versionId : plan?.selectedVersionId;
+  const version = plan?.versions?.find(item => item.id === selected);
+  return selected && !(version && isAutomaticVersion(version)) ? selected : undefined;
+}
+
+/** Preparing suspends the clock. Each replacement session gets a fresh first-picture budget. */
+export function versionRecoveryStage(phase: string, retryAfterSeconds: number, sessionId: string): string | null {
+  if (phase === 'preparing' || retryAfterSeconds > 0) return null;
+  return sessionId ? `picture:${sessionId}` : 'request';
+}
+
 export function versionSwitchOrigin(plan: Plan, sample: Sample | null, viewerPaused: boolean) {
   const current = currentSample(plan, sample);
   const selected = plan.versions?.find(version => version.id === plan.selectedVersionId);

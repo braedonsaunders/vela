@@ -1726,7 +1726,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
             s.plan.sourceFailure = 'version_unavailable';
             publish(s);
             if (mode === 2) faults.versionRestartUnavailableOnce = true;
-            else faults.videoStartDelayOnceMs = 30_000;
+            else if (mode === 3) faults.videoStartDelayOnceMs = 30_000;
+            else faults.videoStartPreparing = 23;
             await Bun.sleep(500);
           } else {
             // Give the outgoing engine time to report progress while the command is in flight.
@@ -1940,6 +1941,13 @@ async function dispatch(req: Request): Promise<Response> {
         faults.audioStartPending = 0;
         return json({ armed: false });
       }
+    }
+    if (req.method === 'POST' && url.pathname === '/__admin/version-source-loss') {
+      const { sessionId } = await req.json();
+      const session = sessions.get(sessionId);
+      if (!session || session.plan.state === 'ended') return new Response(null, { status: 404 });
+      originalLost(session, true);
+      return json({ positionSeconds: session.plan.positionSeconds });
     }
     if (url.pathname === '/__admin/video-playback-trace') {
       if (req.method === 'POST') {

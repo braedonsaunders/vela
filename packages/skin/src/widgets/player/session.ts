@@ -18,7 +18,7 @@ import { ownedStartFailure, startFailure, startRetrying } from './start-failure'
 import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
-import { failedVersionSwitch, versionPictureReady, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 
 export interface PlaybackSession {
   chrome: Omit<PlayerChromeState, 'title' | 'close'>;
@@ -100,6 +100,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const [restoringVersion, setRestoringVersion] = useState<{
     position: number; versionId: string | null; duration?: number; abandoned?: boolean;
   }>();
+  const [slowVersion, setSlowVersion] = useState<{ restore: NonNullable<typeof restoringVersion>; stage: string }>();
   const versionAttempt = useRef(0);
   const versionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const versionDeadline = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -360,19 +361,22 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       || !!failure && !failure.recoverable);
   const unavailableSource = !pendingVersionId && plan?.sourceFailure === 'version_unavailable';
   const versionFailure = versionRecoveryFailed || unavailableSource;
+  const recoveryStage = versionRecoveryStage(playback.phase, playback.retryAfterSeconds, sessionId);
+  const versionSlow = !!restoringVersion && recoveryStage !== null
+    && slowVersion?.restore === restoringVersion && slowVersion.stage === recoveryStage;
+  const showVersionRecovery = versionFailure || versionSlow;
 
   useEffect(() => {
     setRestoringVersion(undefined);
     setRollbackMessage('');
   }, [kind, id, playbackRequest]);
   useEffect(() => {
-    if (!restoringVersion || versionFailure) return;
-    const timer = setTimeout(() => {
-      setRestoringVersion({ ...restoringVersion, abandoned: true });
-      stop();
-    }, VERSION_SWITCH_LIMIT_MS);
+    setSlowVersion(undefined);
+    if (!restoringVersion || versionFailure || recoveryStage === null) return;
+    // The viewer can intervene while the current start or decoder keeps working.
+    const timer = setTimeout(() => setSlowVersion({ restore: restoringVersion, stage: recoveryStage }), VERSION_SWITCH_LIMIT_MS);
     return () => clearTimeout(timer);
-  }, [restoringVersion, versionFailure, stop]);
+  }, [restoringVersion, versionFailure, recoveryStage]);
   useEffect(() => {
     if (!rollbackMessage || restoringVersion) return;
     const timer = setTimeout(() => setRollbackMessage(''), QUALITY_NOTICE_MS);
@@ -517,6 +521,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   );
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
+  const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {
+    selected: selectedRecoveryVersion(plan, restoringVersion), choose: restartVersion,
+  } : undefined;
   useEffect(() => {
     if (pendingQualityId && snapshot?.sourceGeneration !== pendingQualitySource.current && qualityReached(pendingQualityId, snapshot, plan))
       setPendingQualityId(undefined);
@@ -736,10 +743,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         : snapshot && plan?.sourceFailure === 'version_unavailable'
           ? { ...snapshot, position: plan.positionSeconds, seekTarget: null }
           : snapshot,
-      startFailure: versionFailure ? {
+      startFailure: showVersionRecovery ? {
         capacity: false, versionUnavailable: true,
         message: unavailableSource ? msg('player.version.unavailable')
-          : playback.error || failure?.message || msg('player.version.startFailure'),
+          : versionFailure ? playback.error || failure?.message || msg('player.version.startFailure')
+          : msg('player.version.timeout'),
       } : owner
         ? ownedStartFailure(owned?.failure ?? null, playback, chromeTarget)
         : startFailure(playback, chromeTarget, airDate),
@@ -752,12 +760,10 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       qualityNotice,
       pendingQualityId,
       pendingVersionId,
-      versionMessage: versionFailure ? '' : rollbackMessage || versionMessage,
+      versionMessage: showVersionRecovery ? '' : rollbackMessage || versionMessage,
       restoringVersionCursor: restoringVersion,
-      startVersion: versionFailure && kind === 'title' && !external ? {
-        selected: restoringVersion?.versionId ?? plan?.selectedVersionId ?? undefined, choose: restartVersion,
-      } : undefined,
-      useAutomatic: versionFailure && restoringVersion?.versionId ? () => restartVersion() : undefined,
+      startVersion: recoveryVersion,
+      useAutomatic: recoveryVersion?.selected ? () => restartVersion() : undefined,
       chromeQuiet,
       latestSnapshot,
       send,
