@@ -49,9 +49,10 @@ export function LibraryContextMenu({ library, anchor, mode, opener, close }: {
           break;
         }
         case 'show-hidden':
-          notePress(opener, library.kind === 'live' ? 'live:' : `library:${library.id}`);
-          dismiss(false);
-          host.dispatch('manageLibraries', '');
+          dismiss(false, () => {
+            notePress(opener, library.kind === 'live' ? 'live:' : `library:${library.id}`);
+            host.dispatch('manageLibraries', '');
+          });
           break;
       }
     }} />;

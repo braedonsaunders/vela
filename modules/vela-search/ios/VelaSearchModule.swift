@@ -104,13 +104,13 @@ private final class RootSelectFilter: NSObject, UIGestureRecognizerDelegate {
         return false
     }
 
-    override func responds(to selector: Selector!) -> Bool {
-        super.responds(to: selector) || original?.responds(to: selector) == true
-    }
-
-    override func forwardingTarget(for selector: Selector!) -> Any? {
-        if let original, original.responds(to: selector) { return original }
-        return super.forwardingTarget(for: selector)
+    // UIKit can cache delegate capabilities. Keep this selector callable even after
+    // React releases its handler and detaches the recognizers.
+    func gestureRecognizer(
+        _ recognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer
+    ) -> Bool {
+        original?.gestureRecognizer?(recognizer, shouldRecognizeSimultaneouslyWith: other) ?? false
     }
 }
 

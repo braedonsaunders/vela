@@ -17,7 +17,7 @@ import { useRefreshOwnerFeaturesOnOpen } from '../owner-features';
 import { cardContextActions, supportsTitleActions, type CardContextAction, type CardPress } from '../card-context-actions';
 import { cardMenuViewport, placeAtPoint, placeAtRect, type Point, type Rect, type Size } from '../card-context-placement';
 import { isMenuPress, macPlatform, passRightClickThrough } from '../context-menu-reopen';
-import { DismissScope, type Focusable } from '../escape';
+import { DismissScope, notePress, type Focusable } from '../escape';
 import Reanimated from 'react-native-reanimated';
 import { MOTION, presenceStyle } from '../presence';
 import { FocusPressable } from '../focus';
@@ -114,7 +114,10 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
     if (busy) return;
     if (item.command.kind === 'dispatch') {
       const { action, arg } = item.command;
-      dismiss(false, () => host.dispatch(action, arg));
+      dismiss(false, () => {
+        notePress(opener, `${primary.action}:${primary.arg}`);
+        host.dispatch(action, arg);
+      });
       return;
     }
     if (item.command.kind === 'openLink') {
@@ -172,7 +175,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
       setError(cause instanceof Error ? cause.message : msg('cardMenu.actionFailed'));
       setBusy(false);
     }
-  }, [busy, card.id, card.name, card.media?.role, favorite, host, management, showFeedback, vela]);
+  }, [busy, card.id, card.name, card.media?.role, favorite, host, management, opener, primary.action, primary.arg, showFeedback, vela]);
 
   return <AnchoredContextMenu title={card.name} meta={episodeLine(card)} anchor={anchor} mode={mode}
     opener={opener} actions={actions} busy={busy} error={error} close={close} run={run} />;
@@ -235,19 +238,24 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
     ? placeAtPoint(anchor.point, menuSize, viewport)
     : placeAtRect(anchor.rect, menuSize, viewport);
 
-  const [handoff, setHandoff] = useState<(() => void) | undefined>();
+  const pendingAction = useRef<(() => void) | undefined>(undefined);
+  const [handoff, setHandoff] = useState(false);
   const finishHandoff = useCallback(() => {
     close();
-    handoff?.();
-  }, [close, handoff]);
+    pendingAction.current?.();
+  }, [close]);
   const finishClose = useModalClose(!handoff, !handoff, finishHandoff);
   // Navigation waits for the modal's controller to dismiss before presenting the next screen.
   const dismiss = useCallback<DismissMenu>((returnFocus = true, afterClose) => {
-    if (handoff) return;
-    if (afterClose) { setHandoff(() => afterClose); return; }
+    if (pendingAction.current || leaving) return;
+    if (afterClose) {
+      pendingAction.current = afterClose;
+      setHandoff(true);
+      return;
+    }
     if (returnFocus) { leave(); restore(opener); }
     else close();
-  }, [close, handoff, leave, opener]);
+  }, [close, leave, leaving, opener]);
 
   // A right-click outside the open menu goes to the page under it (context-menu-reopen.ts): this
   // menu closes at once (no leaving motion, which would close the next menu opened in its place)
@@ -260,8 +268,13 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
     const onPress = (event: MouseEvent) => {
       const target = event.target as Node | null;
       if (!isMenuPress(event, mac) || !target || !layer()?.contains(target) || panel()?.contains(target)) return;
+      if (pendingAction.current) {
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       passRightClickThrough(layer());
-      close();
+      dismiss(false);
       restore(opener);
     };
     const onContextMenu = (event: MouseEvent) => {
@@ -269,7 +282,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
       if (!target || !layer()?.contains(target)) return;
       event.preventDefault();
       // No press came first (a long touch, a pen): the right-click on the backdrop still closes.
-      if (!panel()?.contains(target)) { close(); restore(opener); }
+      if (!panel()?.contains(target) && !pendingAction.current) { dismiss(false); restore(opener); }
     };
     // A browser can retarget the opening long-press's click to the menu on finger-up.
     const onPointerDown = (event: PointerEvent) => {
@@ -294,7 +307,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
       document.removeEventListener('mousedown', onPress, true);
       document.removeEventListener('contextmenu', onContextMenu, true);
     };
-  }, [close, mode, opener]);
+  }, [dismiss, mode, opener]);
 
   const onLayout = (event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -317,10 +330,11 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
   const Trap = Platform.isTV ? TVFocusGuideView : View;
 
   return (
-    <DismissScope open dismiss={leave} returnTarget={opener} guide={guide}>
+    // Keep the scope on top until the handoff completes so Back cannot reach the page below.
+    <DismissScope open dismiss={() => dismiss()} guide={guide}>
       {/* The native modal's window stacks above the card, including its Android elevation. */}
       <Modal visible={!handoff} transparent onDismiss={finishClose} onRequestClose={() => dismiss()} supportedOrientations={['portrait', 'landscape']}>
-        <View ref={layerRef as never} style={StyleSheet.absoluteFill} accessibilityViewIsModal importantForAccessibility="yes" pointerEvents={leaving ? 'none' : 'auto'}>
+        <View ref={layerRef as never} style={StyleSheet.absoluteFill} accessibilityViewIsModal importantForAccessibility="yes" pointerEvents={leaving || handoff ? 'none' : 'auto'}>
           <FocusPressable
             style={StyleSheet.absoluteFill}
             onPress={() => dismiss()}
@@ -374,7 +388,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
                       disabled={busy}
                       radius={kids ? 14 : broadcast ? 3 : 9}
                       bold={kids}
-                      run={() => run(action, dismiss)}
+                      run={() => { if (!pendingAction.current && !leaving) run(action, dismiss); }}
                     />
                   </Fragment>
                 ))}
