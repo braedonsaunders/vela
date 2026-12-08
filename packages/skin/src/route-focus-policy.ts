@@ -32,6 +32,11 @@ export function mayRetryOpeningFocus(viewerMoved: boolean, focusChanged: boolean
   return !viewerMoved && !focusChanged;
 }
 
+/** Only a control within the opening route can claim its initial focus. */
+export function routeOwnsFocus<T>(route: { contains(control: T): boolean } | null | undefined, control: T | null | undefined): boolean {
+  return !!route && !!control && route.contains(control);
+}
+
 export function takesOpeningFocus(priority: number, current: number, viewerMoved: boolean): boolean {
   return !viewerMoved && priority > current;
 }

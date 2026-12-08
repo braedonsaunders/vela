@@ -1,4 +1,5 @@
 import { focusSearchOnOpen } from './focus-policy';
+import { routeOwnsFocus } from '../../route-focus-policy';
 // The shared Search page field, drawn in the active document's control style.
 import { FocusPressable as Pressable } from '../../focus';
 import { Pressable as PlainPressable } from 'react-native';
@@ -185,9 +186,9 @@ export function SearchField() {
   useEffect(() => {
     if (!interactive || !active || opened.current) return;
     const task = requestAnimationFrame(() => {
-      const document = globalThis.document;
-      const focused = document?.activeElement;
-      const controlFocused = !!focused && focused !== document.body && focused !== document.documentElement;
+      const bounds = fieldBounds.current as HTMLElement | null;
+      const route = bounds?.closest?.('main');
+      const controlFocused = routeOwnsFocus(route, route?.ownerDocument.activeElement);
       opened.current = focusSearchOnOpen(editorOwnsFocus(), controlFocused, () => focusElement('vela-search'));
     });
     return () => cancelAnimationFrame(task);
