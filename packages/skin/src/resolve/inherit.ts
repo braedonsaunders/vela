@@ -250,7 +250,7 @@ export function withBase(doc: SkinDocument, base: SkinDocument): InheritedDocume
   if (routes.search) routes.search = {
     type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
     children: [{
-      type: 'box', when: [{ test: 'env.query' }],
+      type: 'box', when: [{ test: 'env.searching' }],
       style: { display: 'flex', 'flex-direction': 'column', gap: '18px' },
       children: [
         searchScope,

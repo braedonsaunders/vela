@@ -9,11 +9,11 @@
 import { useIsFocused, useNavigation } from 'expo-router';
 import { router } from './router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { processColor, ScrollView, View } from 'react-native';
+import { processColor, View } from 'react-native';
 import { markSearchInput, msg } from '@vela/core';
 import { ScreenActive, SkinRoute, useReturnFocus } from '@vela/skin';
 import { PX } from '@vela/skin/src/css';
-import { HostContext, InheritedContext } from '@vela/skin/src/host';
+import { InheritedContext } from '@vela/skin/src/host';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { searchDoneFocus } from '@vela/skin/src/widgets/search/focus-policy';
 import { SearchBack } from '@vela/skin/src/widgets/search/search-back';
@@ -64,9 +64,8 @@ export function AppleTvSearch() {
   if (!NativeSearchView) return null;
   const colour = processColor(ui.page);
   const appearance = pageAppearance(typeof colour === 'number' ? colour : undefined);
-  const tree = vela.doc?.routes.search;
+  const tree = host?.doc.routes.search;
   const placeholder = host?.env.home?.descriptiveAvailable ? msg('ui.searchPlaceholderDescriptive') : msg('ui.searchPlaceholder');
-  const query = host?.env.query ?? '';
   return (
     <ScreenActive.Provider value={isCurrent}>
       {/* Keep the native search mounted with its query and focus history while a route covers it.
@@ -93,13 +92,10 @@ export function AppleTvSearch() {
           onResultsLayout={event => setArea({ width: event.nativeEvent.width, height: event.nativeEvent.height })}
         >
           <View collapsable={false} style={{ position: 'absolute', left: 0, top: 0, width: area?.width ?? 0, height: area?.height ?? 0 }}>
-            {/* Results never take focus by themselves: it stays on the keyboard while typing. Back
-                leads them, and stands alone before anything is typed. The native view gives this
-                scroll the keyboard's height as its top inset. */}
-            {!host || !area ? null : tree && query.trim() !== '' ? (
+            {/* Keep the scroller observed by the system keyboard mounted across edits. The
+                shared Search route reveals its results when the query is non-blank. */}
+            {host && area && tree && (
               <InheritedContext.Provider value={text}><SkinRoute host={host} node={tree} openingFocus={false} lead={back} /></InheritedContext.Provider>
-            ) : (
-              <HostContext.Provider value={host}><ScrollView style={{ flex: 1 }}>{back}</ScrollView></HostContext.Provider>
             )}
           </View>
         </NativeSearchView>
