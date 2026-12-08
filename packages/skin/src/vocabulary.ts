@@ -561,6 +561,7 @@ export const VOCABULARY: Record<string, Accessor> = {
     return card ? pct(card.progressSeconds, card.durationSeconds) : '0';
   }, '0'),
   'detail.resumePosition': detail(d => d.resumePosition),
+  'detail.pluginContainer': detail(d => yes(d.pluginContainer === true), 'false'),
   'detail.seasonCount': detail(d => String(d.seasons.length), '0'),
   'detail.seasonName': detail((d, e) => d.seasons.filter(x => x.id === selectedSeason(d, e.season)).map(x => x.name).join('')),
   'detail.seasonPending': detail((d, e) => yes(selectedSeason(d, e.season) !== '' && d.episodes.length > 0 && !d.episodes.some(x => x.seasonId === selectedSeason(d, e.season))), 'false'),

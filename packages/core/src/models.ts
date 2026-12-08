@@ -189,6 +189,8 @@ export interface Extra {
 }
 
 export interface DetailModel {
+  /** A video plugin hierarchy presented as browseable child items. */
+  pluginContainer?: boolean;
   canOpenDiscMenu?: boolean;
   disc?: V.TitleDisc;
   posterColor?: string;

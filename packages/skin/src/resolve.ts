@@ -157,7 +157,7 @@ export interface ResolvedDocument {
   libraryViews?: RNode;
   /** Every route the document draws (home from slots.home or routes.home), resolved. */
   routes: Partial<Record<RouteName, RNode>>;
-  /** Shared video series pages use the active skin’s theme. */
+  /** Shared video series and plugin container pages use the active skin’s theme. */
   seriesTitle: RNode;
   collectionRows?: RNode;
   /** The title page with the media page in its scroll region, for music, book and audiobook
