@@ -7,7 +7,7 @@ import { traceBrowserAttempts } from '../muted-browser';
 type Engine = ReturnType<typeof traceBrowserAttempts>;
 type Operation = Parameters<NonNullable<Engine['observe']>>[0];
 
-async function attempt(run: (engine: Engine) => Promise<void>) {
+async function attempt(run: (engine: Engine) => Promise<void>, captureFailureFocus?: () => Promise<unknown>) {
   const artifactsDir = await mkdtemp(join(tmpdir(), 'vela-browser-tracing-'));
   const engine = traceBrowserAttempts({
     artifacts: { screenshot: async () => 'failure.png' },
@@ -17,7 +17,7 @@ async function attempt(run: (engine: Engine) => Promise<void>) {
   } as unknown as Engine, () => ({
     async start() { return { async dispose() {}, async [Symbol.asyncDispose]() {} }; },
     async stop(options) { if (options?.path) await writeFile(options.path, 'trace'); },
-  }));
+  }), captureFailureFocus);
   try {
     await engine.startAttempt!({ artifactsDir } as Parameters<NonNullable<Engine['startAttempt']>>[0]);
     await run(engine);
@@ -58,4 +58,17 @@ test('a passing attempt removes all trace segments despite a reset and a normal 
     await engine.session!.reset!(operation());
     await engine.artifacts!.screenshot('passing', operation());
   })).toEqual([]);
+});
+
+test('focus diagnostics run only on failure and a closed page still leaves a trace and screenshot', async () => {
+  let samples = 0;
+  expect(await attempt(async engine => {
+    await engine.artifacts!.screenshot('passing', operation());
+    expect(samples).toBe(0);
+    expect(await engine.artifacts!.screenshot('failure', operation())).toBe('failure.png');
+    expect(samples).toBe(1);
+  }, async () => {
+    samples++;
+    throw new Error('Page closed');
+  })).toEqual(['playwright-1.zip']);
 });
