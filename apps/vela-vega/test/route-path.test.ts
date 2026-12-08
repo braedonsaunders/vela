@@ -1,6 +1,18 @@
 import { describe, expect, test } from 'bun:test';
 import { sectionBack } from '../../vela/src/section-route';
-import { formatVegaPathname, isSectionScreen, resolveVegaHref, routeVisibility, sectionNavigationState, vegaRoutes } from '../src/route-path';
+import { coveredByPlayback } from '../../vela/src/covered-by-playback';
+import { formatVegaPathname, isSectionScreen, resolveVegaHref, routeVisibility, sectionNavigationState, vegaRoutes, vegaRouteSegments } from '../src/route-path';
+
+test('Vega reports active route templates so the shared playback boundary can cover and restore sections', () => {
+  expect(vegaRouteSegments('/sign-in')).toEqual(['(auth)', 'sign-in']);
+  expect(vegaRouteSegments('/')).toEqual(['(sections)']);
+  expect(vegaRouteSegments('/library/[id]')).toEqual(['(sections)', 'library', '[id]']);
+  const watch = vegaRouteSegments(resolveVegaHref('/watch/movie%3A123?positionSeconds=20').name);
+  expect(watch).toEqual(['watch', '[id]']);
+  expect(coveredByPlayback('(sections)', watch)).toBe(true);
+  expect(coveredByPlayback('(sections)', vegaRouteSegments('/title/[id]'))).toBe(false);
+  expect(coveredByPlayback('(sections)', vegaRouteSegments('/'))).toBe(false);
+});
 
 describe('resolveVegaHref & formatVegaPathname', () => {
   test('decodes colon-bearing title IDs and formats pathname like Expo Router', () => {

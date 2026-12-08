@@ -215,6 +215,36 @@ test('TV Plex sign-in displays the short device code without opening a window', 
   await app.screenshot('webos-plex-device-code');
 });
 
+test('TV Quick Connect displays the Ether pairing code and opens Home after approval', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  const device = { id: crypto.randomUUID(), name: 'Mock code approver', platform: 'web', appVersion: '0.2.0' };
+  const signIn = await page.request.post(`${origin}/vela/v0/auth/sign-in`, {
+    data: { username: 'demo', password: 'vela', device, idempotencyKey: crypto.randomUUID() },
+  });
+  expect(signIn.status()).toBe(200);
+  const { accessToken } = await signIn.json();
+
+  await connectRemote(page);
+  const [issued] = await Promise.all([
+    page.waitForResponse(response => response.url() === `${origin}/vela/v0/auth/quick-connect`
+      && response.request().method() === 'POST'),
+    page.getByTestId('connect-quick').press('Enter'),
+  ]);
+  expect(issued.status()).toBe(200);
+  const { code } = await issued.json();
+  expect(code).toMatch(/^[0-9A-F]{8}$/);
+  await expect(screen.getByTestId('connect-code')).toHaveAttribute('aria-label', code);
+
+  const approval = await page.request.post(`${origin}/vela/v0/auth/quick-connect/approve`, {
+    data: { code, idempotencyKey: crypto.randomUUID() },
+    headers: { Authorization: `Bearer ${accessToken}`, 'X-Vela-Device-Id': device.id },
+  });
+  expect(approval.status()).toBe(200);
+  await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+});
+
 for (const installed of [false, true]) {
   test(`Settings handles direction and Back outside the panel on ${installed ? 'webOS' : 'web'}`, async ({ app, browser, screen }) => {
     if (installed) {
