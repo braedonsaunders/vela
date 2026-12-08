@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
 import { detailModel } from '../src/discovery/models';
-import type { Title } from '../src/wire';
+import type { Title, TitleDetail } from '../src/wire';
+import { Catalogue } from '../src/store/catalogue';
+import { StateBox } from '../src/store/state';
+import type { VelaState } from '../src/store';
+import type { Session } from '../src/store/session';
 
 const platform: Title = {
   id: 'platform', kind: 'show', name: 'Orbit System', summary: '', artwork: [], genres: [],
@@ -36,4 +40,32 @@ test('ordinary TV detail keeps its seasons and episode preview', () => {
   expect(model.related).toEqual([]);
   expect(model.seasons.map(item => item.id)).toEqual(['season']);
   expect(model.episodes[0]).toMatchObject({ id: 'game', kind: 'episode', seasonId: 'season' });
+});
+
+test.each([
+  { level: 'series', role: 'item' },
+  { level: 'stream', role: 'show' },
+])('a plugin series with level $level and role $role keeps seasons and episodes', async ({ level, role }) => {
+  const show: Title = { ...platform, libraryId: 'streaming', level, media: { class: 'video', role } };
+  const season: Title = { ...show, kind: 'season', id: 'season', level: 'season', seasonNumber: 1 };
+  const episode: Title = { ...game, level: 'episode', seasonNumber: 1, media: { class: 'video', role: 'episode' } };
+  const answer: TitleDetail = { title: show, seasons: [season], episodes: [episode], extras: [], cast: [], chapters: [] };
+  const box = new StateBox({ titles: {} } as VelaState);
+  let childReads = 0;
+  const adapter = {
+    detail: async () => answer,
+    libraryLevels: async () => [{ key: level, label: 'Shows' }, { key: 'season', parent: level, label: 'Seasons' }],
+    children: async () => {
+      childReads++;
+      return { items: [season], continuation: 'exhausted' };
+    },
+  };
+  const session = { epoch: 0, onReset() {}, async ready() { return { adapter, images: async () => undefined }; } };
+  await new Catalogue(box, session as unknown as Session, () => 640).title(show.id);
+  const model = box.get().titles[show.id]?.value;
+  expect(model?.pluginContainer).toBeUndefined();
+  expect(model?.seasons.map(item => item.id)).toEqual(['season']);
+  expect(model?.episodes[0]).toMatchObject({ id: 'game', kind: 'episode', seasonId: 'season' });
+  expect(model?.related).toEqual([]);
+  expect(childReads).toBe(0);
 });

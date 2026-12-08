@@ -576,10 +576,11 @@ export function pluginVideoItem(title: Title): Title {
 
 /** A plugin's video hierarchy can arrive in Ether's legacy TV-shaped fields. */
 function projectedPluginContainer(title: Title): boolean {
-  const role = videoRole(title);
-  return (title.kind === 'show' || title.kind === 'season')
-    && (!title.media || title.media.class === 'video')
-    && (!!title.level || (!!role && !['show', 'series', 'season', 'episode'].includes(role)));
+  if ((title.kind !== 'show' && title.kind !== 'season') || (title.media && title.media.class !== 'video')) return false;
+  const level = title.level?.trim().toLowerCase();
+  const role = videoRole(title).toLowerCase();
+  const series = ['show', 'series', 'season', 'episode'];
+  return !series.includes(level ?? '') && !series.includes(role) && Boolean(level || role);
 }
 
 /** Keep child collections out of every series binding, including pending sections. */

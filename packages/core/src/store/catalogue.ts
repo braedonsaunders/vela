@@ -490,7 +490,9 @@ export class Catalogue {
       if (action === 'unavailable') model.clientLaunchUnavailable = true;
     }
     const { libraryId, level } = answer.title;
-    if (hasLibraryLevels(connection.adapter) && (model.pluginContainer || (libraryId && level))) {
+    const cardKind = model.title[0]?.kind;
+    const videoSeries = cardKind === 'show' || cardKind === 'season';
+    if (!videoSeries && hasLibraryLevels(connection.adapter) && (model.pluginContainer || (libraryId && level))) {
       const adapter = connection.adapter;
       const levels = libraryId && level ? await adapter.libraryLevels(libraryId).catch(() => []) : [];
       const children = levels.filter(child => child.parent === level);
