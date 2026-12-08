@@ -3,7 +3,7 @@ import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
-import { pluginLibraryEntries, pluginLibrarySearch } from './plugin-library-search';
+import { pluginLibraryEntries, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
 import { renderArtwork } from './artwork';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
 import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '@vela/protocol/fixtures/libraries';
@@ -1371,7 +1371,11 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const fixtureSeason = requestedSeasonNumber > 0 && requestedSeasonNumber <= mockSeasonCount
       ? detail('season-meridian-1')
       : undefined;
-    const raw = detail(titleMatch[1]) ?? (fixtureSeason ? {
+    const pluginPlatform = gamesFixtureEnabled ? pluginPlatformDetail(titleMatch[1]) : undefined;
+    if (pluginPlatform && titleMatch[2] === 'children') {
+      fail('source', 'children_unavailable', 'Plugin children are unavailable', {}, 503);
+    }
+    const raw = pluginPlatform ?? detail(titleMatch[1]) ?? (fixtureSeason ? {
       ...fixtureSeason,
       title: {
         ...fixtureSeason.title,

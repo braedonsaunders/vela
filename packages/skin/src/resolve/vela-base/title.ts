@@ -1,7 +1,7 @@
 import { titleRatings } from '@vela/protocol/fixtures/skins/title-ratings';
 import type { BoxNode, Node, Style } from '@vela/protocol/skin';
 import { controlHeightRows } from '../../control-height';
-import { card, playedBadge, seasonPoster } from './cards';
+import { card, gridCard, playedBadge, seasonPoster, titleGrid } from './cards';
 import {
   bone,
   cardRadius,
@@ -1058,12 +1058,25 @@ export const crew: Node = {
 export const related: Node = {
   type: 'repeat',
   over: 'detail.related',
-  when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
+  when: [ready, { test: 'detail.pluginContainer', not: true }],
   item: { type: 'use', template: 'velaRelatedRow', motion: enter(600) },
+};
+
+const pluginItems: Node = {
+  type: 'repeat', over: 'detail.related', when: [ready, { test: 'detail.pluginContainer' }],
+  item: {
+    type: 'box', style: { display: 'flex', 'flex-direction': 'column', gap: '14px' },
+    children: [
+      { type: 'text', role: 'heading', level: 2, text: '{row.name}', style: { ...eyebrow, ...side }, small: { ...sideSmall } },
+      { ...titleGrid, testId: 'plugin-container-items',
+        children: [{ type: 'repeat', over: 'row.items', item: gridCard }] } as Node,
+    ],
+  },
 };
 
 export const detailSections: Node[] = [
   { ...band, when: [ready, { ...is('detail.kind', 'season'), not: true }] },
+  pluginItems,
   seasonHeader,
   pendingSection('detail.seasonsPending', '{t:ui.seasons}'),
   seasons,

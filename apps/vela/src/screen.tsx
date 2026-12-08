@@ -101,10 +101,11 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
     }, 100);
     return () => clearInterval(timer);
   }, [entry, host?.env.load, initialTVFocus, isCurrent]);
-  const kind = contentHost?.env.detail?.title[0]?.kind;
-  const series = route === 'title' && (kind === 'show' || kind === 'season');
+  const detail = contentHost?.env.detail;
+  const kind = detail?.title[0]?.kind;
+  const sharedTitle = route === 'title' && (detail?.pluginContainer || kind === 'show' || kind === 'season');
   const doc = contentHost?.doc;
-  const tree = node ?? (series ? doc?.seriesTitle : doc?.routes[route]);
+  const tree = node ?? (sharedTitle ? doc?.seriesTitle : doc?.routes[route]);
   if (vela.docError) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 32 }}>

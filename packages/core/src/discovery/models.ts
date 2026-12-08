@@ -566,6 +566,31 @@ function themeMusic(data: TitleDetail, images: Images | undefined, available: bo
   return none;
 }
 
+export function pluginVideoItem(title: Title): Title {
+  if (title.media && title.media.class !== 'video') return title;
+  return {
+    ...title, kind: 'movie', showId: undefined, showName: undefined,
+    seasonId: undefined, seasonNumber: undefined, episodeNumber: undefined, episodeCount: undefined,
+  };
+}
+
+/** A plugin's video hierarchy can arrive in Ether's legacy TV-shaped fields. */
+function projectedPluginContainer(title: Title): boolean {
+  const role = videoRole(title);
+  return (title.kind === 'show' || title.kind === 'season')
+    && (!title.media || title.media.class === 'video')
+    && (!!title.level || (!!role && !['show', 'series', 'season', 'episode'].includes(role)));
+}
+
+/** Keep child collections out of every series binding, including pending sections. */
+export function withPluginChildren(detail: DetailModel, rows: Row[], videoContainer: boolean): DetailModel {
+  return {
+    ...detail, related: rows, seasons: [], episodes: [],
+    ...(videoContainer ? { pluginContainer: true, nextUp: undefined } : {}),
+    pending: detail.pending.filter(part => part !== 'seasons' && part !== 'episodes'),
+  };
+}
+
 export function detailModel(
   data: TitleDetail,
   images?: Images,
@@ -595,9 +620,10 @@ export function detailModel(
   const trailers = extras.filter(({ extra }) => extra.kind === 'trailer');
   const trailer = trailers.find(({ playback }) => playback.kind !== 'none') ?? trailers.find(({ extra }) => extra.availability !== 'unavailable') ?? trailers[0];
   const position = data.title.watch?.positionSeconds ?? 0;
+  const pluginContainer = projectedPluginContainer(data.title);
   // Ether supplies seasonNumber without seasonId. Resolve the relationship while the wire's
   // optional number is still distinguishable from the display model's default zero.
-  const seasons = data.title.kind === 'show' && (!data.title.media || data.title.media.class === 'video')
+  const seasons = pluginContainer ? [] : data.title.kind === 'show' && (!data.title.media || data.title.media.class === 'video')
     ? seriesOrder(data.seasons ?? []) : data.seasons ?? [];
   const rowBackdropWidth = Math.min(artWidth, CARD_BACKDROP_WIDTH);
   const episodeCard = (episode: Title): Card => {
@@ -607,7 +633,7 @@ export function detailModel(
     const seasonId = episode.seasonId || parent?.id || (data.title.kind === 'season' ? data.title.id : undefined);
     return card({ ...episode, seasonId }, '', images, artWidth, rowBackdropWidth);
   };
-  const titleCard = card(data.title, '', images, artWidth);
+  const titleCard = card(pluginContainer ? pluginVideoItem(data.title) : data.title, '', images, artWidth);
   const declaredFacts = data.title.presentation?.detailFacts;
   const facts = Array.isArray(declaredFacts) ? declaredFacts
     .filter(fact => typeof fact?.label === 'string' && fact.label.trim() && typeof fact.value === 'string' && fact.value.trim())
@@ -631,7 +657,7 @@ export function detailModel(
       thumbnail,
     };
   }
-  return {
+  const model: DetailModel = {
     title: [backdrop ? { ...titleCard, backdrop: backdrop.url, backdropFit: backdrop.fit } : titleCard],
     ...(data.title.disc ? { disc: data.title.disc } : {}),
     ...(posterColor ? { posterColor } : {}),
@@ -653,8 +679,8 @@ export function detailModel(
       if (season.kind !== 'season' || season.poster) return season;
       return { ...season, poster: titleCard.poster, posterFit: titleCard.posterFit };
     }),
-    nextUp: data.nextUp === undefined ? undefined : data.nextUp ? [episodeCard(data.nextUp)] : [],
-    episodes: (data.episodes ?? []).map(episodeCard),
+    nextUp: pluginContainer || data.nextUp === undefined ? undefined : data.nextUp ? [episodeCard(data.nextUp)] : [],
+    episodes: pluginContainer ? [] : (data.episodes ?? []).map(episodeCard),
     extras: extras.map(({ extra, playback }) => ({
       id: extra.id,
       name: extra.name,
@@ -667,4 +693,14 @@ export function detailModel(
     pending: data.pending ?? [],
     ...(titleCard.media && data.chapters?.length ? { chapters: data.chapters } : {}),
   };
+  if (!pluginContainer) return model;
+  // Ether sends a show's direct children in seasons and a season's direct
+  // children in episodes. Level-aware paging can replace this preview later.
+  const children = (data.title.kind === 'show' ? data.seasons : data.episodes)
+    ?? (data.title.kind === 'show' ? data.episodes : data.seasons) ?? [];
+  return withPluginChildren(model, children.length ? [feedRow({
+    id: `${data.title.id}:items`, library: data.title.libraryId, name: msg('media.ui.titles'),
+    purpose: 'recommendation', continuation: 'exhausted', receiptToken: '',
+    items: children.map(title => ({ id: title.id, kind: 'title', title: pluginVideoItem(title), receiptToken: '' })),
+  }, images, artWidth)] : [], true);
 }
