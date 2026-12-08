@@ -38,10 +38,27 @@ export function mutePageMedia() {
   });
 }
 
+function observeWindowFocus() {
+  // Store only browser state. This runs in the lab too, so exclude text, URLs,
+  // input values and keys typed by the viewer.
+  const history: { event: string; at: number; focused: boolean; visibility: DocumentVisibilityState }[] = [];
+  const record = (event: string) => {
+    history.push({ event, at: Math.round(performance.now()), focused: document.hasFocus(), visibility: document.visibilityState });
+    if (history.length > 32) history.shift();
+  };
+  Reflect.set(globalThis, Symbol.for('vela.e2e.windowFocus'), history);
+  for (const event of ['focus', 'blur', 'pageshow', 'pagehide']) {
+    window.addEventListener(event, () => record(event));
+  }
+  document.addEventListener('visibilitychange', () => record('visibilitychange'));
+  record('init');
+}
+
 export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options: {
   allowSoftwareVisualizer?: boolean;
   connect?: WebOptions['connect'];
 } = {}) {
+  const tracingEnabled = process.env.VELA_E2E_PLAYWRIGHT_TRACE === '1';
   const engine = web({
     browser,
     connect: options.connect,
@@ -52,7 +69,7 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
     ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {
       headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
     }),
-    initScripts: [mutePageMedia, ...(options.allowSoftwareVisualizer ? [() => {
+    initScripts: [mutePageMedia, ...(tracingEnabled ? [observeWindowFocus] : []), ...(options.allowSoftwareVisualizer ? [() => {
       // Headless CI exposes WebGL through a software adapter. Exercise the actual scene renderer,
       // picker, persistence and fallback, but do not treat its frame timings as production data.
       const getContext = HTMLCanvasElement.prototype.getContext;
@@ -79,14 +96,23 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
   });
   const surface = surfaceOf(engine);
   if (surface) surfaces.add(surface);
-  if (!surface || process.env.VELA_E2E_PLAYWRIGHT_TRACE !== '1') return engine;
+  if (!surface || !tracingEnabled) return engine;
 
-  return traceBrowserAttempts(engine, () => surface.context().tracing);
+  return traceBrowserAttempts(engine, () => surface.context().tracing, () =>
+    // Playwright records the result in the action timeline, even with snapshots off.
+    surface.page().evaluate(() => ({
+      windowFocusHistory: Reflect.get(globalThis, Symbol.for('vela.e2e.windowFocus')),
+      focused: document.hasFocus(),
+      visibility: document.visibilityState,
+      activeTag: document.activeElement?.tagName,
+      focusVisible: document.activeElement?.matches(':focus-visible'),
+    })));
 }
 
 export function traceBrowserAttempts(
   engine: ReturnType<typeof web>,
   getTracing: () => Pick<ReturnType<NonNullable<ReturnType<typeof surfaceOf>>['context']>['tracing'], 'start' | 'stop'>,
+  captureFailureFocus?: () => Promise<unknown>,
 ): ReturnType<typeof web> {
   type Attempt = {
     directory: string;
@@ -162,8 +188,13 @@ export function traceBrowserAttempts(
     ...(engine.artifacts ? {
       artifacts: {
         ...engine.artifacts,
-        screenshot(label, operation) {
-          if (label === 'failure' && attempt) attempt.retain = true;
+        async screenshot(label, operation) {
+          // e2e requests the reserved failure screenshot before teardown.
+          if (label === 'failure' && attempt) {
+            attempt.retain = true;
+            try { await captureFailureFocus?.(); }
+            catch { /* The page may already have closed. */ }
+          }
           return engine.artifacts!.screenshot(label, operation);
         },
       },
