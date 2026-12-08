@@ -105,3 +105,20 @@ test('the player clock keeps the rollback cursor before a replacement plan arriv
   expect(present(null, null, undefined, { position: 242, duration: 960 }))
     .toMatchObject({ position: 242, duration: 960 });
 });
+
+test('a refused switch preserves a deliberate pause on the outgoing frame', () => {
+  const paused = { ...playing, state: 'paused', videoPresented: true } as const;
+  const origin = versionSwitchOrigin(plan, paused, true);
+  expect(failedVersionSwitch(origin, plan, paused, true, 'version_unavailable', '4k')).toEqual({ kind: 'keep' });
+  expect(failedVersionSwitch(origin, plan, { ...paused, seekTarget: 300 }, true, 'version_unavailable', '4k'))
+    .toMatchObject({ kind: 'restart', position: 300, paused: true });
+});
+
+test('a stale advancing snapshot cannot keep an ended, unpresented, or replaced release', () => {
+  const origin = versionSwitchOrigin(plan, playing, false);
+  const advancing = { ...playing, position: 244 };
+  expect(failedVersionSwitch(origin, { ...plan, state: 'ended' }, advancing, false, 'version_unavailable', '4k').kind).toBe('restart');
+  expect(failedVersionSwitch(origin, plan, { ...advancing, videoPresented: false }, false, 'version_unavailable', '4k').kind).toBe('restart');
+  expect(failedVersionSwitch(origin, { ...plan, playingVersionId: 'other' }, advancing, false, 'version_unavailable', '4k'))
+    .toMatchObject({ kind: 'restart', position: 242, versionId: '1080p-release' });
+});

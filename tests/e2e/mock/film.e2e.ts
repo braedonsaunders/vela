@@ -156,7 +156,7 @@ describe('Film deterministic release gate', () => {
         : route.continue(), { times: 1 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${version}`);
       await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 20_000 });
-      await screen.getByRole('button', 'Play another version').tap();
+      await screen.getByRole('button', 'Try another version').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
       const replacement = page.waitForResponse(response => {
         const request = response.request();
@@ -622,7 +622,9 @@ describe('Film deterministic release gate', () => {
 
   test('a pinned lost original opens the version picker without losing position', async ({ app, browser, screen }) => {
     await signInForNativeOriginal(app, browser, screen);
-    await app.open('/vela/title/title-1-2');
+    const title = 'title-1-2';
+    const restore = await preserveWatchState(browser, [title]);
+    await app.open('/vela/title/' + title);
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
@@ -647,11 +649,14 @@ describe('Film deterministic release gate', () => {
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostVersionUnavailable: true })).toBe(200);
       await seekFraction(scrubber, 0.9);
       await expect.poll(() => originalLostRemaining(browser), { timeout: 60_000 }).toBe(0);
-      await expect(screen.getByRole('radio', /4K Dolby Vision Remux.*Playing now/)).toBeVisible({ timeout: 10_000 });
+      await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 10_000 });
+      await expect(screen.getByTestId('player-version-notice')).toBeHidden();
       await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(155);
-      await screen.getByTestId('player-quality-button').tap();
-      await screen.getByRole('button', 'Close player').tap();
+      await screen.getByRole('button', 'Try another version').tap();
+      await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
     } finally {
+      await app.open('/vela/');
+      await restore();
       await admin(browser, 'faults', { bandwidthBps: 0, originalLost409: 0, originalLostTruncate: 0, originalLostVersionUnavailable: false });
       await admin(browser, 'sidecar', { enabled: false });
     }

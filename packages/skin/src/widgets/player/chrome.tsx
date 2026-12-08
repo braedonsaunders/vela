@@ -180,7 +180,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }>();
   const failure = failureOf(state, view);
   const awaitingStart = presentedAttempt.current !== startAttempt && !failure && !state.retrying
-    && !state.pendingVersionId && !state.plan?.sourceFailure && (!state.plan || view.waiting);
+    && !state.pendingVersionId && !state.restoringVersionCursor && !state.plan?.sourceFailure && (!state.plan || view.waiting);
   useEffect(() => {
     if (!awaitingStart) return;
     const timer = setTimeout(() => setSlowAttempt(startAttempt), START_WAIT_MS);
@@ -188,9 +188,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [awaitingStart, startAttempt]);
   const slowStart = awaitingStart && slowAttempt === startAttempt;
   const currentStartVersions = startVersions?.attempt === startAttempt ? startVersions : undefined;
-  const failed = failure ?? (slowStart && opened !== 'quality' ? {
-    slowStart: true, message: currentStartVersions?.message || slowStartMessage(state.plan), capacity: false,
-  } : null);
+  const failed = failure ? { ...failure, message: currentStartVersions?.message || failure.message }
+    : slowStart && opened !== 'quality' ? {
+      slowStart: true, message: currentStartVersions?.message || slowStartMessage(state.plan), capacity: false,
+    } : null;
   const blocked = !state.plan || view.ended || !!failed;
   const [liveSeek, setLiveSeek] = useState<{ sessionId: string; generation: number; seconds?: number } | null>(null);
   const seeking = liveSeek != null && liveSeek.sessionId === state.plan?.sessionId && !failed;
@@ -248,18 +249,17 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         : { attempt: startAttempt, message: msg('player.start.versionsUnavailable') });
     });
   };
-  const chooseStartVersion = !failed || failed.capacity || failed.unreleased ? undefined : (state.plan?.versions?.length ?? 0) > 1 ? () => {
+  const chooseStartVersion = !failed || failed.capacity || failed.unreleased ? undefined : failed.versionUnavailable && state.target && state.startVersion
+    ? () => requestStartVersions(state.target!.id)
+    : (state.plan?.versions?.length ?? 0) > 1 ? () => {
     state.refreshVersions?.();
     setOpened('quality');
     idle.wake();
   } : !state.plan && state.target && state.startVersion
     ? () => requestStartVersions(state.target!.id) : undefined;
   useEffect(() => {
-    if (!state.offerVersions) return;
-    state.refreshVersions?.();
-    setOpened('quality');
-    idle.wake();
-  }, [state.offerVersions]);
+    if (failure?.versionUnavailable) setOpened(null);
+  }, [failure?.versionUnavailable]);
   // A menu opening or closing, the player's own quality offer included, ends a run of picture taps.
   useEffect(interrupt, [opened]);
   const chromeUp = idle.visible || !!failed;
@@ -633,7 +633,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
-      {!showUpNext && (!Platform.isTV || !idle.visible) && <Pressable
+      {!showUpNext && !failed && (!Platform.isTV || !idle.visible) && <Pressable
         accessible={false}
         testID={PICTURE_TEST_ID}
         // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
@@ -747,7 +747,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         onChoose={version => {
           setStartVersions(undefined);
           setRetryCount(count => count + 1);
-          if (state.startVersion?.selected !== version.id) state.startVersion?.choose(version.id);
+          if (failed?.versionUnavailable || state.startVersion?.selected !== version.id) state.startVersion?.choose(version.id);
         }}
         onAutomatic={data => setStartVersions({ ...currentStartVersions, data })} /> : null}
       {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} /> : null}

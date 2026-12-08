@@ -129,10 +129,10 @@ function FailureCard({
         }}
       >
         {failed.unreleased || failed.versionUnavailable ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
-        {chooseVersion ? <Pill look={look} label={msg('player.start.chooseVersion')} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
+        {chooseVersion ? <Pill look={look} label={msg(failed.versionUnavailable ? 'player.version.tryAnother' : 'player.start.chooseVersion')} primary={failed.versionUnavailable && !useAutomatic} preferred={!useAutomatic && failed.versionUnavailable} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
         {useAutomatic ? <Pill look={look} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
         {useOriginal ? <Pill look={look} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
-        <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.unreleased} onPress={onClose} testID="player-failure-close" />
+        <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.unreleased || (failed.versionUnavailable && !chooseVersion && !useAutomatic)} onPress={onClose} testID="player-failure-close" />
       </View>
       {zap ? (
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: look.size(10) }}>
