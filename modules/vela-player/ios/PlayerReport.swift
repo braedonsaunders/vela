@@ -113,6 +113,8 @@ final class PlayerReport {
     func adopt(_ plan: VelaPlan, newSession: Bool) {
         let versionChanged = self.plan?.selectedVersionId != plan.selectedVersionId
         self.plan = plan
+        // A load that ended before its first frame must not make the next plan's first publish look like one.
+        observedWithoutFrame = false
         if newSession || versionChanged {
             audioClientOnly = false
             subtitleClientOnly = false
