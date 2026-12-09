@@ -310,6 +310,11 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
     case 'seek': {
       s.plan.seekGeneration++;
       s.plan.positionSeconds = cmd.positionSeconds;
+      if (faults.endVideoOnTerminalSeek && !s.plan.live && s.plan.media !== 'audio'
+          && cmd.positionSeconds === s.plan.durationSeconds) {
+        s.plan.state = 'ended';
+        break;
+      }
       const selected = s.plan.paths.find(path => path.id === s.plan.selectedPathId);
       if (faults.audioLanguageVersions && s.plan.titleId === 'episode-1-3' &&
           selected?.id === 'primary' && selected.readiness === 'ready') {
@@ -346,6 +351,7 @@ export function applyCommand(s: Session, cmd: SessionCommand) {
       break;
   }
   publish(s);
+  return s.plan;
 }
 export function observe(s: Session, o: PlayerObservation) {
   if (o.sequence <= s.sequence) return;

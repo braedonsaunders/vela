@@ -830,6 +830,13 @@ export class Playback {
       }
       const ended = plan.state === 'ended';
       if (ended) {
+        const seek = this.pendingTerminalSeek(raw);
+        // The compact ended event can arrive before the seek reply. It carries the
+        // previous plan's cursor, so let the command provide the resulting generation.
+        if (seek && raw.seekGeneration === seek.seekGeneration && !raw.sourceFailure && !serverEndMessage(raw)) {
+          seek.terminalNotice = raw;
+          return;
+        }
         this.acceptServerEnd(raw);
         return;
       }
@@ -1395,7 +1402,8 @@ export class Playback {
     // Kept from now on, so a player report of its choice before the session is ready counts.
     if (pick) this.picks.push(pick);
     const seek: WaitingSeek | undefined = command.kind === 'seek'
-      ? { sessionId, seconds: command.positionSeconds, sourceGeneration: command.sourceGeneration, seekGeneration: command.seekGeneration, open: this.open } : undefined;
+      ? { sessionId, seconds: command.positionSeconds, sourceGeneration: command.sourceGeneration,
+        seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
     try {
       let connection: Connection;
@@ -1437,9 +1445,10 @@ export class Playback {
         // newest heard, a plan held back for moving only the clock included.
         const shown = this.box.get().playback.plan;
         let nextPlan = connection.plan(plan);
-        if (command.kind !== 'stop' && nextPlan.state === 'ended' && !this.watch?.presented) {
+        if (command.kind !== 'stop' && nextPlan.state === 'ended' &&
+            (!this.watch?.presented || (seek && this.confirmsTerminalSeek(nextPlan)))) {
           this.acceptServerEnd(nextPlan);
-          return false;
+          return this.box.get().playback.phase === 'ended';
         }
         // The plan shown, with what a track reply behind the newest plan heard brings in.
         let held = shown;
@@ -1544,7 +1553,12 @@ export class Playback {
       return false;
     } finally {
       if (tracks) this.outstanding.delete(tracks);
-      if (seek) this.seeking.delete(seek);
+      if (seek) {
+        this.seeking.delete(seek);
+        if (seek.terminalNotice && this.owns(seek) && this.box.get().playback.phase === 'playing') {
+          this.acceptServerEnd(seek.terminalNotice);
+        }
+      }
     }
   }
 
@@ -1958,6 +1972,22 @@ export class Playback {
     return !!this.watch?.restarts && !this.watch.sessionPresented;
   }
 
+  private pendingTerminalSeek(plan: V.PlaybackPlan): WaitingSeek | undefined {
+    const duration = knownPlaybackDuration(plan.durationSeconds);
+    const seek = [...this.seeking].findLast(seek => this.owns(seek));
+    if (seek?.origin === 'viewer' && duration !== undefined && seek.seconds >= duration &&
+        plan.sourceGeneration === seek.sourceGeneration) return seek;
+  }
+
+  private confirmsTerminalSeek(plan: V.PlaybackPlan): boolean {
+    const seek = this.pendingTerminalSeek(plan);
+    // An ended plan can be the answer to End before any picture could arrive. Tie it to
+    // the current viewer seek, rather than inferring intent from a terminal server cursor.
+    return !!seek && plan.seekGeneration === seek.seekGeneration + 1
+      && Math.abs(seek.seconds - plan.positionSeconds) < 0.001
+      && !olderThanShown(plan, this.newestShown());
+  }
+
   private serverEnd(plan: V.PlaybackPlan): ReturnType<typeof serverEnd> {
     const current = this.box.get().playback;
     const cursor = this.newest();
@@ -1971,6 +2001,7 @@ export class Playback {
     const presentation = this.lastPresentation;
     return serverEnd(current.target, plan, {
       presented: !!this.watch?.presented, playerEnded, position, discOwned: this.discOwned,
+      viewerSeekToEnd: this.confirmsTerminalSeek(plan),
       replacementPending: this.replacementPending,
       audioHandover: this.audioHandover?.(plan.sessionId),
       // A seek can change generations before the player presents again. It preserves play/pause.
@@ -1980,6 +2011,7 @@ export class Playback {
   }
 
   private acceptServerEnd(raw: V.PlaybackPlan): void {
+    if (this.box.get().playback.phase === 'ended') return;
     const result = this.serverEnd(raw);
     if (result === 'start-failed') {
       this.giveUp(true, '', raw);
@@ -2953,7 +2985,15 @@ export class Playback {
 }
 
 /** A seek sent and not yet answered, at the generations it was sent against, with the open evidence of its session. */
-type WaitingSeek = { sessionId: string; seconds: number; sourceGeneration: number; seekGeneration: number; open: Map<WaitingSeek, Evidence> };
+type WaitingSeek = {
+  sessionId: string;
+  seconds: number;
+  sourceGeneration: number;
+  seekGeneration: number;
+  origin: CommandOrigin;
+  open: Map<WaitingSeek, Evidence>;
+  terminalNotice?: V.PlaybackPlan;
+};
 
 /** A position the viewer was at, with the generations it belongs to and its rank among evidence at those
  * generations: a report the player made, then an accepted seek reply, a taken version or a reopen, then a

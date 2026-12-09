@@ -24,6 +24,8 @@ type EndCase = [string, PlaybackTarget, PlaybackPlan, Partial<Parameters<typeof 
 const cases: EndCase[] = [
   ['stopped before the first frame', title, plan, { presented: false, position: 0 }, 'start-failed'],
   ['server clock at the tail before the first frame', title, plan, { presented: false, position: 599 }, 'start-failed'],
+  ['a terminal seek carrying a source failure still fails startup', title, { ...plan, endReason: 'source unavailable' }, { presented: false, viewerSeekToEnd: true }, 'start-failed'],
+  ['a terminal seek does not finish live playback', channel, plan, { presented: false, viewerSeekToEnd: true }, 'start-failed'],
   ['explicit EOF before the first frame', title, { ...plan, endReason: 'eof' }, { presented: false }, 'start-failed'],
   ['live session ends before the first frame', channel, plan, { presented: false }, 'start-failed'],
   ['replacement without a frame stops mid-viewing', title, plan, { replacementPending: true }, 'stopped'],
@@ -183,6 +185,62 @@ test('a server end in the tail finishes playback even before the engine reports 
     expect(watched).toEqual([true]);
   });
 });
+
+test.each(['reply', 'snapshot', 'event', 'event-rejected', 'engine', 'mid-title'] as const)(
+  'a terminal seek before the first frame only completes a confirmed viewer end seek (%s)',
+  async mode => {
+    const initial = {
+      sessionId: 's', revision: 1, state: 'ready', titleId: title.id, sourceGeneration: 1, seekGeneration: 1,
+      positionSeconds: 0, durationSeconds: 600, paths: [], selectedPathId: 'primary', audioTracks: [],
+      subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'unsupported' },
+    } satisfies PlaybackPlan;
+    const seconds = mode === 'mid-title' ? 120 : 600;
+    const terminal = { ...initial, revision: 2, state: 'ended', positionSeconds: seconds, seekGeneration: 2 } satisfies PlaybackPlan;
+    const pending = Promise.withResolvers<PlaybackPlan>();
+    const sent = Promise.withResolvers<void>();
+    const stream = Promise.withResolvers<(event: { data: string }) => Promise<void>>();
+    let published: PlaybackPlan = initial;
+    const eventFirst = mode === 'event' || mode === 'event-rejected';
+    const adapter = {
+      startPlayback: async () => initial,
+      sessionSnapshot: async () => ({ plan: published, revision: published.revision, cursor: String(published.revision) }),
+      command: () => { sent.resolve(); return pending.promise; },
+      ...(eventFirst ? {
+        streamViewerEvents: () => {},
+        streamSession: (_id: string, _cursor: string, callback: (event: { data: string }) => Promise<void>, signal?: AbortSignal) => {
+          stream.resolve(callback);
+          return new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+        },
+      } : {}),
+    };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (plan: PlaybackPlan) => plan }), negotiate: async () => {}, client: {} };
+    const box = new StateBox({ playback: initialPlayback } as VelaState);
+    const watched: boolean[] = [];
+    const playback = new Playback(box, session as unknown as Session, value => { watched.push(value.finished); }, () => {});
+    await playback.start(title);
+    const result = playback.command('s', {
+      kind: 'seek', positionSeconds: seconds, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'seek',
+    }, mode === 'engine' ? 'engine' : 'viewer');
+    await sent.promise;
+    published = terminal;
+    if (mode === 'snapshot') {
+      await playback.refresh('s');
+      expect(box.get().playback.phase).toBe('ended');
+    }
+    if (eventFirst) {
+      const receive = await stream.promise;
+      await receive({ data: JSON.stringify({ sessionId: 's', type: 'ended', revision: 2, cursor: '2', reason: 'stopped' }) });
+      expect(box.get().playback.phase).toBe('playing');
+    }
+    if (mode === 'event-rejected') pending.reject(new Error('Seek failed'));
+    else pending.resolve(terminal);
+    const finished = mode === 'reply' || mode === 'snapshot' || mode === 'event';
+    expect(await result).toBe(finished);
+    expect(box.get().playback.phase).toBe(finished ? 'ended' : 'failed');
+    expect(watched).toEqual(finished ? [true] : []);
+    await playback.stop();
+  },
+);
 
 test('a server close while paused near the end still interrupts playback', async () => {
   await withServer(async ({ playback, box, end, watched }) => {
