@@ -11,7 +11,16 @@ import { loadSession } from './session';
 import { readPosition, readDuration } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { catchUpTarget } from './live';
-import { saveVolume, pipCapabilities, fullscreenAvailable } from './platform';
+import { readSavedPlaybackSound, saveVolume, pipCapabilities, fullscreenAvailable } from './platform';
+
+export function setSoundPersistence(context: HostContext, persist: boolean) {
+  const { surface } = context;
+  if (persist && !surface.persistSound && !surface.ambient && !surface.shared) {
+    applyPlaybackSound(context, readSavedPlaybackSound());
+  }
+  surface.persistSound = persist;
+}
+
 export function applyPlaybackSound(context: HostContext, sound: PlaybackSound) {
   const { video } = context.surface;
   if (sound.muted === true) {

@@ -11,6 +11,7 @@ import { checkWaiting } from './watchdog';
 import { adaptLive } from './live';
 import { adaptCoreQuality } from './quality';
 import { publishHostState } from './events';
+import { readSavedPlaybackSound } from './platform';
 export function createHostContext(
   video: ExtendedVideo,
   deliver: (event: EngineEvent) => void,
@@ -130,13 +131,11 @@ export function createHostContext(
   if (ambient || shared) {
     video.defaultMuted = true;
     video.muted = true;
-  } else
-    try {
-      const saved = localStorage.getItem('vela.player.volume');
-      if (saved !== null && Number.isFinite(Number(saved)))
-        video.volume = Math.max(0, Math.min(1, Number(saved)));
-      video.muted = video.muted || localStorage.getItem('vela.player.muted') === 'true';
-    } catch {}
+  } else {
+    const saved = readSavedPlaybackSound();
+    video.volume = saved.volume;
+    video.muted = video.muted || saved.muted;
+  }
   context.lifecycle.timer = setInterval(() => {
     checkWaiting(context);
     adaptLive(context);

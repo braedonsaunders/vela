@@ -3,8 +3,10 @@ import type { PlaybackPlan } from '@vela/protocol/types';
 import { initialWatchMute, Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
 import { present } from '../src/widgets/player/present';
+import { initialPlaybackSound } from '../src/widgets/player/sound';
 import { createHostContext } from '../../../modules/vela-player/web/engine/host/context';
-import { applyPlaybackSound } from '../../../modules/vela-player/web/engine/host/commands';
+import { applyPlaybackSound, setSoundPersistence } from '../../../modules/vela-player/web/engine/host/commands';
+import { usesSavedPlaybackSound } from '../../../modules/vela-player/web/engine/host/platform';
 
 test('preview, fullscreen and back retain exactly one live session', async () => {
   let starts = 0, stops = 0, opened = '';
@@ -23,8 +25,8 @@ test('preview, fullscreen and back retain exactly one live session', async () =>
   expect(tile.view().state).toBe('playing');
   expect(tile.view().muted).toBe(true);
   tile.watch('a');
-  expect(initialWatchMute(tile.view())).toBe(false);
-  expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(false);
+  expect(initialWatchMute(tile.view())).toBeUndefined();
+  expect(present(null, null, initialPlaybackSound(undefined, false, false, false)).muted).toBe(false);
   tile.update({ ...inputs, open: false });
   expect(opened).toBe('a');
   expect(tile.view().presented).toBe(true);
@@ -164,8 +166,9 @@ test.each([
   tile.watch('b');
   expect(opened).toEqual(['b']);
   expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: true, plan: null });
-  expect(initialWatchMute(tile.view())).toBe(watchMute);
-  expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(watchMute);
+  const choice = initialWatchMute(tile.view());
+  expect(choice).toBe(toggles ? watchMute : undefined);
+  expect(present(null, null, initialPlaybackSound({ muted: choice }, false, false, false)).muted).toBe(watchMute);
   await Promise.resolve();
   expect(starts).toEqual(['a', 'b']);
   resolveTune({ sessionId: 'b' } as PlaybackPlan);
@@ -203,7 +206,7 @@ test('a default guide preview starts live playback with sound without changing t
   const tile = new Tile(source, () => {}, () => {});
   tile.update({ open: true, canPreview: true, quiet: false, order: ['a'], remembered: '' });
   tile.watch('a');
-  const saved = new Map([['vela.player.muted', 'true']]);
+  const saved = new Map([['vela.player.muted', 'true'], ['vela.player.volume', '0.35']]);
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
@@ -218,15 +221,35 @@ test('a default guide preview starts live playback with sound without changing t
   try {
     const live = host();
     expect(live.surface.video.muted).toBe(true);
-    live.surface.persistSound = false;
-    applyPlaybackSound(live, { muted: initialWatchMute(tile.view()) });
+    setSoundPersistence(live, usesSavedPlaybackSound({ channelId: 'a' } as PlaybackPlan));
+    applyPlaybackSound(live, initialPlaybackSound({ muted: initialWatchMute(tile.view()) }, false, false, false) ?? {});
     expect(live.surface.video.muted).toBe(false);
-    expect(host().surface.video.muted).toBe(true);
+    const archive = { catchUp: { channelId: 'a', startAt: '2026-12-09T12:00:00Z' } } as PlaybackPlan;
+    for (const plan of [archive, { ...archive, live: { mode: 'startOver' } } satisfies PlaybackPlan]) {
+      setSoundPersistence(live, usesSavedPlaybackSound(plan));
+      applyPlaybackSound(live, { muted: false, volume: 0.8 });
+      expect(saved.get('vela.player.muted')).toBe('true');
+      expect(saved.get('vela.player.volume')).toBe('0.35');
+    }
+    setSoundPersistence(live, usesSavedPlaybackSound({ titleId: 'movie' } as PlaybackPlan));
+    expect(live.surface.video).toMatchObject({ muted: true, volume: 0.35 });
+    applyPlaybackSound(live, { muted: false, volume: 0.7 });
+    expect(saved.get('vela.player.muted')).toBe('false');
+    expect(saved.get('vela.player.volume')).toBe('0.7');
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);
     else Reflect.deleteProperty(globalThis, 'localStorage');
     tile.dispose();
   }
+});
+
+test('quiet startup overrides the guide default and forced mute overrides the viewer choice', () => {
+  expect(initialPlaybackSound(undefined, false, false, false)?.muted).toBe(false);
+  expect(initialPlaybackSound(undefined, false, true, false)?.muted).toBe(true);
+  expect(initialPlaybackSound({ muted: false }, false, true, false)?.muted).toBe(false);
+  expect(initialPlaybackSound({ muted: true }, false, true, false)?.muted).toBe(true);
+  expect(initialPlaybackSound({ muted: false }, false, false, true)?.muted).toBe(true);
+  expect(initialPlaybackSound(undefined, undefined, false, false)).toBeUndefined();
 });
 
 test('a radio preview hands off presentation only after the audio clock advances', async () => {

@@ -1,5 +1,20 @@
-import { fullscreenHost } from '@vela/player-api';
+import { fullscreenHost, type PlaybackPlan, type PlaybackSession } from '@vela/player-api';
 import type { HostContext, NativeAudioTrack } from './state';
+
+export function usesSavedPlaybackSound(plan?: PlaybackPlan, session?: PlaybackSession): boolean {
+  return !(plan?.channelId || plan?.live || plan?.catchUp || plan?.liveItemId || session?.live || session?.startOver);
+}
+
+export function readSavedPlaybackSound(): { muted: boolean; volume: number } {
+  try {
+    const saved = localStorage.getItem('vela.player.volume');
+    const volume = saved !== null && Number.isFinite(Number(saved)) ? Math.max(0, Math.min(1, Number(saved))) : 1;
+    return { muted: localStorage.getItem('vela.player.muted') === 'true', volume };
+  } catch {
+    return { muted: false, volume: 1 };
+  }
+}
+
 export function saveVolume(context: HostContext) {
   if (context.surface.ambient || context.surface.shared || !context.surface.persistSound) return;
   try {

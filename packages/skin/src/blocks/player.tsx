@@ -108,7 +108,7 @@ export function PlayerBlock({ node, ctx }: { node: PlayerBlockNode; ctx: Ctx }) 
       }}
     >
       {/* Always muted in preview — never emits audio from a screen page */}
-      {live ? <TilePicture /> : null}
+      {live ? <TilePicture silent /> : null}
       <View
         pointerEvents="none"
         style={{

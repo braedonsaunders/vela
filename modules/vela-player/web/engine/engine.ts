@@ -7,7 +7,7 @@ import { retireMediaAuthorization, loadSession, updateSession } from './host/ses
 import { observationAllowed, snapshotHost } from './host/telemetry';
 import { publishHostState } from './host/events';
 import { rejectCommand } from './host/authorizations';
-import { executeCommand, applyPlaybackSound } from './host/commands';
+import { executeCommand, applyPlaybackSound, setSoundPersistence } from './host/commands';
 import { disposeHost } from './host/lifecycle';
 import { createHostContext } from './host/context';
 /** Framework-independent browser host facade; React and native-view adapters share this seam. */
@@ -28,7 +28,7 @@ export class PlaybackEngine {
     this.context.surface.captionInsets = insets;
   }
   setSoundPersistence(persist: boolean) {
-    this.context.surface.persistSound = persist;
+    setSoundPersistence(this.context, persist);
   }
   setSound(sound: PlaybackSound) {
     applyPlaybackSound(this.context, sound);

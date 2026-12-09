@@ -21,14 +21,16 @@ export function mutePageMedia() {
   const media = HTMLMediaElement.prototype;
   const muted = Object.getOwnPropertyDescriptor(media, 'muted');
   const volume = Object.getOwnPropertyDescriptor(media, 'volume');
+  // Mock specs can observe the real mute state while the volume remains physically zero.
+  const reportMute = () => Reflect.get(globalThis, Symbol.for('vela.e2e.reportMediaMute')) === true;
   Object.defineProperty(media, 'muted', {
     configurable: true,
-    get() { return true; },
-    set() { muted?.set?.call(this, true); },
+    get() { return reportMute() ? muted?.get?.call(this) : true; },
+    set(value) { muted?.set?.call(this, reportMute() ? value : true); },
   });
   const play = media.play;
   media.play = function () {
-    this.muted = true;
+    if (!reportMute()) this.muted = true;
     return play.call(this);
   };
   Object.defineProperty(media, 'volume', {

@@ -7,6 +7,7 @@ import { bundledRuntimeServices } from './host/bundled-runtime';
 import { ControllerMediaAccess } from './host/controller-access';
 import { createBrowserSurface, pageFullscreenContainer } from './host/surface';
 import { createViewEvents, publicFailure } from './host/view-events';
+import { usesSavedPlaybackSound } from './host/platform';
 
 /** Typed DOM seam shared by React Native Web and any other browser shell. */
 export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, options) => {
@@ -66,7 +67,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
       if (next.serverError) engine.rejectCommand(publicFailure(next.serverError).message);
     }
     if (next.serverError) return;
-    if (next.plan || next.session) engine.setSoundPersistence(!next.plan?.channelId);
+    if (next.plan || next.session) engine.setSoundPersistence(usesSavedPlaybackSound(next.plan, next.session));
     if (next.sound && next.sound !== lastSound) engine.setSound(next.sound);
     lastSound = next.sound;
     const input = next.plan ?? next.session;

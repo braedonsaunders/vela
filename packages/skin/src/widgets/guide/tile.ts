@@ -31,7 +31,7 @@ export interface TileView {
 
 /** Carry a viewer choice even when Select opens a channel whose tune is still pending. */
 export function initialWatchMute(tile: TileView | null): boolean | undefined {
-  return tile?.fullscreen ? tile.viewerMuted ?? false : undefined;
+  return tile?.fullscreen ? tile.viewerMuted : undefined;
 }
 
 /** What the tile is allowed to want right now, decided by the controller. */

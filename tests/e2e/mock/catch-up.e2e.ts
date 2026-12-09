@@ -130,7 +130,10 @@ describe('Live TV catch-up release gate', () => {
         await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
       }
       // The previous on-demand watch left the browser's sound preference muted.
-      await page.evaluate(() => localStorage.setItem('vela.player.muted', 'true'));
+      await page.evaluate(() => {
+        localStorage.setItem('vela.player.muted', 'true');
+        Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true);
+      });
       expect(starts).toEqual(['channel-1']);
       expect(await delayTune(8_000)).toBe(true);
       try {
@@ -151,6 +154,7 @@ describe('Live TV catch-up release gate', () => {
         const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
         const start = await position();
         await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+        await expect.poll(async () => (await videoState(browser)).muted).toBe(explicitMute);
         await browser.mouse.move(720, 440);
         await expect(mute).toHaveAttribute('aria-label', label);
         expect(await page.evaluate(() => localStorage.getItem('vela.player.muted'))).toBe('true');

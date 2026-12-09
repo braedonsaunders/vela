@@ -9,12 +9,13 @@ export function videoState(browser: Browser) {
       if (video) return {
         hasFrame: video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
         paused: video.paused,
+        muted: video.muted,
         seeking: video.seeking,
         position: video.currentTime,
         height: video.videoHeight,
       };
     }
-    return { hasFrame: false, paused: true, seeking: false, position: 0, height: 0 };
+    return { hasFrame: false, paused: true, muted: null, seeking: false, position: 0, height: 0 };
   });
 }
 
