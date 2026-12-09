@@ -15,7 +15,7 @@ final class PlaybackClient {
     enum Event {
         case fileLoaded
         case endFile(reason: Int32, error: Int32)
-        case seekDone
+        case localSeekDone(request: UUID, position: Double)
         case refused(status: Int)
         case originalLost(position: Double)
         case readRetriesExhausted
@@ -63,6 +63,8 @@ final class PlaybackClient {
     /// (PresentationProgress): `paused-for-cache` and `time-pos` report what is on screen.
     private let frames = FrameFrontier()
     private var presentation = PresentationProgress()
+    private var seekCommand: UUID?
+    private var localSeek: LocalSeekLanding?
     private var presentationTimer: Timer?
     private var engineBuffering = false
     /// Aether's reader is reconnecting to the source (`playbackPhase` stalled): logged, not a stall by
@@ -227,7 +229,7 @@ final class PlaybackClient {
         if name == "volume" { volume = Float(double / 100) }
         if name == "volume" { engine?.volume = outputVolume }
     }
-    func command(_ args: [String]) {
+    func command(_ args: [String], seekRequest: UUID? = nil) {
         switch args.first {
         case "loadfile":
             guard args.count > 1, let url = URL(string: args[1]) else { return }
@@ -241,20 +243,24 @@ final class PlaybackClient {
         case "seek":
             guard args.count > 1, let target = Double(args[1]), let engine else { return }
             audioReload = nil
+            let command = seekRequest ?? UUID()
+            seekCommand = command
+            localSeek = nil
             #if os(iOS) || os(tvOS)
-            let seek = UUID()
-            subtitleSeek = seek
+            subtitleSeek = command
             windowedSubtitles?.reset()
             drawCaptions()
+            #endif
             Task { @MainActor [weak self] in
+                guard let self, self.seekCommand == command, self.engine === engine else { return }
+                self.localSeek = seekRequest.map { LocalSeekLanding(request: $0) }
                 await engine.seek(to: target)
-                guard let self, self.subtitleSeek == seek else { return }
+                #if os(iOS) || os(tvOS)
+                guard self.subtitleSeek == command else { return }
                 self.subtitleSeek = nil
                 self.drawCaptions()
+                #endif
             }
-            #else
-            Task { @MainActor in await engine.seek(to: target) }
-            #endif
         case "live-edge":
             // A live stream without a rewind window: Aether places the playhead behind the edge itself.
             guard args.count > 1, let offset = Double(args[1]), let engine else { return }
@@ -289,6 +295,8 @@ final class PlaybackClient {
             self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
+            self.localSeek = nil
+            self.seekCommand = nil
             self.engineBuffering = false
             self.readerStalled = false
             do {
@@ -408,7 +416,7 @@ final class PlaybackClient {
                     engine.clock.$behindLiveSeconds.sink { [weak self] _ in self?.readLiveWindow() }.store(in: &self.subscriptions)
                 }
                 engine.seekEvents.sink { [weak self] event in
-                    if case .landed = event.outcome { self?.onEvent?(.seekDone) }
+                    self?.seekEvent(event)
                 }.store(in: &self.subscriptions)
                 engine.$isSeeking.sink { [weak self] seeking in
                     if seeking { self?.frames.clear() }
@@ -816,6 +824,27 @@ final class PlaybackClient {
         }
     }
 
+    private func seekEvent(_ event: SeekEvent) {
+        switch event.outcome {
+        case .began where event.origin == .programmatic:
+            localSeek?.began(ticket: event.id)
+        case .superseded:
+            localSeek?.superseded(ticket: event.id)
+        case .landed(let rendered):
+            if let position = localSeek?.landed(ticket: event.id, position: rendered) {
+                finishLocalSeek(at: position)
+            }
+        default:
+            break
+        }
+    }
+
+    private func finishLocalSeek(at position: Double) {
+        guard let request = localSeek?.request else { return }
+        localSeek = nil
+        onEvent?(.localSeekDone(request: request, position: position))
+    }
+
     /// Reports what is on screen (PresentationProgress): `paused-for-cache` while the engine waits, a
     /// reload is under way or the picture is starved, and a `time-pos` that holds
     /// where the picture stopped rather than following a clock that runs on without frames.
@@ -823,6 +852,7 @@ final class PlaybackClient {
         guard !dead, !failed else { return }
         let starved: Bool
         let position: Double
+        var seekLanding: Double?
         if let reload = audioReload, let engine, engineLoaded, !reloading, audioReloadLanded(reload, engine: engine) {
             audioReload = nil
         }
@@ -859,10 +889,22 @@ final class PlaybackClient {
                     && (engine.videoRoute == .software || engine.videoRoute == .loopback),
                 newestFrame: frames.newest)
             (starved, position) = presentation.observe(reading)
+            var picture: Double?
+            if reading.playing, reading.framesExpected {
+                if engine.videoRoute == .loopback {
+                    // AVPlayer can present cached segments without the muxer emitting new frames.
+                    picture = reading.sourceClock
+                } else if !starved, let frame = reading.newestFrame {
+                    // The software clock can keep running over a frozen picture.
+                    picture = min(frame, reading.sourceClock)
+                }
+            }
+            seekLanding = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position)
         } else {
             return
         }
         if properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
+        if let seekLanding { finishLocalSeek(at: seekLanding) }
         if properties["time-pos"] as? Double != position { emit("time-pos", position) }
         if let retryPosition = remoteHLSRetryPosition, !reconnecting {
             if !starved, abs(position - retryPosition) > 0.25 {

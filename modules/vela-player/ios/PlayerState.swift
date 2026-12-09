@@ -211,6 +211,49 @@ struct PresentationOutput {
     }
 }
 
+/// An engine ticket can finish explicitly or through resumed presentation after its seek gate falls.
+struct LocalSeekLanding {
+    let request: UUID
+    private var ticket: UInt64?
+    private var retired = false
+    private var previousPicture: Double?
+    private var previousPosition: Double?
+
+    init(request: UUID) { self.request = request }
+
+    mutating func began(ticket: UInt64) {
+        guard self.ticket == nil, !retired else { return }
+        self.ticket = ticket
+    }
+
+    func landed(ticket: UInt64, position: Double) -> Double? {
+        self.ticket == ticket && position.isFinite ? position : nil
+    }
+
+    mutating func superseded(ticket: UInt64) {
+        guard self.ticket == ticket else { return }
+        self.ticket = nil
+        retired = true
+    }
+
+    mutating func observe(seeking: Bool, picture: Double?, position: Double) -> Double? {
+        guard ticket != nil, !seeking, let picture, picture.isFinite, position.isFinite else {
+            previousPicture = nil
+            previousPosition = nil
+            return nil
+        }
+        defer {
+            previousPicture = picture
+            previousPosition = position
+        }
+        // A single jump can be a clock re-anchor. Require the picture and the reported playhead
+        // to move together so a clock parked at the optimistic target cannot become a retry point.
+        guard let previousPicture, let previousPosition,
+              picture > previousPicture, position > previousPosition else { return nil }
+        return position
+    }
+}
+
 /// Whether what the engine calls playing is moving on screen, and the position to report. The engine's
 /// clock is not proof: the software route's synchronizer keeps its rate through a starved queue, so the
 /// clock runs on over a frozen picture (a 40 kbit/s start reported 12 s → 67 s over a picture stuck at
