@@ -81,7 +81,7 @@ func reading(_ clock: Double, at now: Double, frame: Double? = nil, playing: Boo
         // Waiting with frames still ahead of a moving clock: the picture moves, and so does the position.
         let draining = waiting.observe(reading(50.4, at: 0.5, frame: 52, waiting: true))
         precondition(draining.starved && draining.position == 50.4, "draining \(draining)")
-        waiting.reset(keepingPosition: true)
+        waiting.restart(at: waiting.position)
         precondition(waiting.position == 50.4)
         let reloaded = waiting.observe(reading(0, at: 1, waiting: true))
         precondition(reloaded.starved && reloaded.position == 50.4, "a reload's clock at 0 does not move it back: \(reloaded)")

@@ -211,6 +211,139 @@ struct PresentationOutput {
     }
 }
 
+/// An engine ticket can finish explicitly or through resumed presentation after its seek gate falls.
+struct LocalSeekLanding {
+    enum LoadPhase {
+        case loading
+        case correctingAudio
+        case loaded
+
+        var acceptsSeek: Bool { self != .loading }
+    }
+
+    enum Ending {
+        case landed(ticket: UInt64, position: Double)
+        case interrupted(ticket: UInt64)
+        case rejected(ticket: UInt64, target: Double)
+        case reloaded(position: Double)
+        case presented(request: UUID, position: Double)
+    }
+
+    let request: UUID
+    let target: Double
+    let departure: Double
+    private enum Submission {
+        case queued
+        case sent
+        case deferred(UInt64)
+        case active(UInt64)
+
+        var ticket: UInt64? {
+            switch self {
+            case .deferred(let id), .active(let id): return id
+            case .queued, .sent: return nil
+            }
+        }
+    }
+
+    private var submission = Submission.queued
+    private var previousPicture: Double?
+    private var previousPosition: Double?
+
+    init(request: UUID, target: Double, departure: Double) {
+        self.request = request
+        self.target = target
+        self.departure = departure
+    }
+
+    var queued: Bool {
+        if case .queued = submission { return true }
+        return false
+    }
+
+    /// A queued request accepted for an upcoming load can be built into its initial position.
+    /// If the load cannot place the initial cursor, keep the request queued for dispatch after opening.
+    static func openingPosition(_ pending: Self?, at start: Double, adoptingQueuedSeek: Bool,
+                                supportsInitialPosition: Bool) -> Double? {
+        guard adoptingQueuedSeek, let pending, pending.queued else { return start }
+        return supportsInitialPosition ? pending.target : nil
+    }
+
+    mutating func takeTarget(request: UUID, ready: Bool) -> Double? {
+        guard request == self.request, ready, queued else { return nil }
+        submission = .sent
+        return target
+    }
+
+    mutating func began(ticket: UInt64, deferred: Bool = false) {
+        guard case .sent = submission else { return }
+        submission = deferred ? .deferred(ticket) : .active(ticket)
+    }
+
+    /// The deferred placeholder closes just before the engine starts the same request.
+    /// A superseded active ticket, in contrast, has lost ownership of that request.
+    mutating func superseded(ticket: UInt64) -> Bool {
+        switch submission {
+        case .deferred(let id) where id == ticket:
+            submission = .sent
+            return false
+        case .active(let id) where id == ticket:
+            return true
+        default:
+            return false
+        }
+    }
+
+    mutating func stalled(ticket: UInt64) {
+        guard submission.ticket == ticket else { return }
+        // AVPlayer may still settle this ticket. Require fresh presentation evidence.
+        previousPicture = nil
+        previousPosition = nil
+    }
+
+    /// Consumes only the request that owns the ending. The session also checks the request UUID.
+    static func finish(_ pending: inout Self?, _ ending: Ending) -> (request: UUID, position: Double)? {
+        guard let seek = pending else { return nil }
+        let position: Double
+        switch ending {
+        case .landed(let ticket, let rendered):
+            guard seek.submission.ticket == ticket else { return nil }
+            position = rendered
+        case .interrupted(let ticket):
+            guard seek.submission.ticket == ticket else { return nil }
+            position = seek.departure
+        case .rejected(let ticket, let target):
+            if case .queued = seek.submission { return nil }
+            guard seek.submission.ticket == ticket || (seek.submission.ticket == nil && seek.target == target) else { return nil }
+            position = seek.departure
+        case .reloaded(let start):
+            position = start
+        case .presented(let request, let rendered):
+            guard seek.request == request else { return nil }
+            position = rendered
+        }
+        pending = nil
+        return (seek.request, position.isFinite ? position : seek.departure)
+    }
+
+    mutating func observe(seeking: Bool, picture: Double?, position: Double) -> Double? {
+        guard case .active = submission, !seeking, let picture, picture.isFinite, position.isFinite else {
+            previousPicture = nil
+            previousPosition = nil
+            return nil
+        }
+        defer {
+            previousPicture = picture
+            previousPosition = position
+        }
+        // A single jump can be a clock re-anchor. Require the picture and the reported playhead
+        // to move together so a clock parked at the optimistic target cannot become a retry point.
+        guard let previousPicture, let previousPosition,
+              picture > previousPicture, position > previousPosition else { return nil }
+        return position
+    }
+}
+
 /// Whether what the engine calls playing is moving on screen, and the position to report. The engine's
 /// clock is not proof: the software route's synchronizer keeps its rate through a starved queue, so the
 /// clock runs on over a frozen picture (a 40 kbit/s start reported 12 s → 67 s over a picture stuck at
@@ -247,12 +380,10 @@ struct PresentationProgress {
     /// The position last reported.
     private(set) var position: Double?
 
-    /// A new source or a reload: nothing is known about its picture. A reload keeps the position it
-    /// reports until its picture moves.
-    mutating func reset(keepingPosition: Bool = false) {
-        let kept = keepingPosition ? position : nil
+    /// Forget the previous source's presentation history and seed the new cursor.
+    mutating func restart(at position: Double?) {
         self = Self()
-        position = kept
+        self.position = position
     }
 
     /// Starved, and the position to report: where the picture is, never ahead of it and never back.

@@ -47,7 +47,10 @@ final class PlaybackSession {
     /// The external subtitle added to this load's engine and selected.
     private var sidecar = SidecarSubtitle()
     private var lastCommand = -1
-    private var pendingSeek: Double?
+    private var pendingSeek: Double? {
+        didSet { localSeekRequest = nil }
+    }
+    private var localSeekRequest: UUID?
     private var wantsPlay = true
     private var ambient = false
     private var systemMediaControls = true
@@ -537,7 +540,8 @@ final class PlaybackSession {
         if name == "video-params", !state.videoParams.isEmpty {
             logOutput()
         }
-        if name == "time-pos", let target = pendingSeek, abs(state.position - target) < 2, !state.seeking {
+        if name == "time-pos", localSeekRequest == nil, awaitedSeek == nil,
+           let target = pendingSeek, abs(state.position - target) < 2, !state.seeking {
             pendingSeek = nil
         }
         if name == "live-window", let target = pendingLiveStart, state.live?.start != nil, state.live?.edge != nil {
@@ -574,7 +578,9 @@ final class PlaybackSession {
             askForFreshPlan("media request refused (\(status))")
         case .originalLost(let position):
             askForFreshPlan("original lost", originalLost: true, position: position)
-        case .seekDone:
+        case .localSeekDone(let request, let position):
+            guard localSeekRequest == request else { return }
+            state.position = timeline.titleTime(position)
             pendingSeek = nil
             if !loggedOutput {
                 loggedOutput = true
@@ -730,8 +736,10 @@ final class PlaybackSession {
             let end = (state.duration ?? .infinity) - 1
             target = max(0, min(seconds, end))
         }
+        let request = UUID()
         pendingSeek = target
-        player?.command(["seek", String(timeline.mediaTime(target)), "absolute+keyframes"])
+        localSeekRequest = request
+        player?.command(["seek", String(timeline.mediaTime(target)), "absolute+keyframes"], seekRequest: request)
     }
 
     // MARK: Commands

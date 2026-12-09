@@ -136,8 +136,6 @@ final class PreviewPlayback {
 
     private func event(_ event: PlaybackClient.Event) {
         switch event {
-        case .seekDone:
-            break
         case .endFile(let reason, _):
             // Failure (4); EOF (0) when it does not loop.
             if reason == 4 {
