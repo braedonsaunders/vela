@@ -241,11 +241,15 @@ final class PlaybackClient {
             if ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") { load(url) }
             else { failPath() }
         case "seek":
-            guard args.count > 1, let target = Double(args[1]), let engine else { return }
+            let departure = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
+            guard args.count > 1, let target = Double(args[1]), target.isFinite, let engine, !failed else {
+                if let seekRequest { onEvent?(.localSeekDone(request: seekRequest, position: departure)) }
+                return
+            }
             audioReload = nil
             let command = seekRequest ?? UUID()
             seekCommand = command
-            localSeek = nil
+            localSeek = seekRequest.map { LocalSeekLanding(request: $0, target: target, departure: departure) }
             #if os(iOS) || os(tvOS)
             subtitleSeek = command
             windowedSubtitles?.reset()
@@ -253,7 +257,7 @@ final class PlaybackClient {
             #endif
             Task { @MainActor [weak self] in
                 guard let self, self.seekCommand == command, self.engine === engine else { return }
-                self.localSeek = seekRequest.map { LocalSeekLanding(request: $0) }
+                self.localSeek?.dispatch()
                 await engine.seek(to: target)
                 #if os(iOS) || os(tvOS)
                 guard self.subtitleSeek == command else { return }
@@ -278,6 +282,11 @@ final class PlaybackClient {
         }
     }
     private func load(_ url: URL) {
+        seekCommand = nil
+        #if os(iOS) || os(tvOS)
+        subtitleSeek = nil
+        #endif
+        finishLocalSeek(.reloaded(position: start))
         loadTask = Task { @MainActor [weak self] in
             guard let self, !self.dead else { return }
             self.liveRateObservation = nil
@@ -295,8 +304,6 @@ final class PlaybackClient {
             self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
-            self.localSeek = nil
-            self.seekCommand = nil
             self.engineBuffering = false
             self.readerStalled = false
             do {
@@ -733,7 +740,8 @@ final class PlaybackClient {
     private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
         if received.originalLost {
-            start = (properties["time-pos"] as? Double) ?? start
+            start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
+            finishLocalSeek(.reloaded(position: start))
             failed = true
             clearRemoteHLSRetry()
             engine?.stop()
@@ -744,7 +752,8 @@ final class PlaybackClient {
         // smaller cache rather than ask the server for a transcode, which needs the same disk.
         if let failure = engine?.errorInfo, failure.kind.rawValue == "storageExhausted", cacheShrink > 0.3, let url {
             cacheShrink /= 2
-            start = (properties["time-pos"] as? Double) ?? start
+            start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
+            finishLocalSeek(.reloaded(position: start))
             print("[vela-aether-cache] storage exhausted; reloading with shrink=\(cacheShrink)")
             logCacheStatus(engine!.diagnostics.sessionCacheStatus, force: true)
             engine?.stop()
@@ -774,7 +783,8 @@ final class PlaybackClient {
             readRetryStarted = began
             if let wait = mediaRetryWait(attempt: readRetryAttempt, elapsed: now - began, retryAfter: nil, live: isLive) {
                 readRetryAttempt += 1
-                start = (properties["time-pos"] as? Double) ?? start
+                start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
+                finishLocalSeek(.reloaded(position: start))
                 reconnecting = true
                 reloading = true
                 emit("reconnecting", true)
@@ -796,8 +806,9 @@ final class PlaybackClient {
         clearRemoteHLSRetry()
         loadTask?.cancel()
         if engine?.hasFirstFrameReadyForDisplay == true {
-            start = (properties["time-pos"] as? Double) ?? start
+            start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
         }
+        finishLocalSeek(.reloaded(position: start))
         if let engine {
             logCacheStatus(engine.diagnostics.sessionCacheStatus, force: true)
             if let failure = engine.errorInfo {
@@ -826,23 +837,24 @@ final class PlaybackClient {
 
     private func seekEvent(_ event: SeekEvent) {
         switch event.outcome {
-        case .began where event.origin == .programmatic:
+        case .began where event.origin == .deferred || (event.origin == .programmatic && event.departure != nil):
             localSeek?.began(ticket: event.id)
-        case .superseded:
-            localSeek?.superseded(ticket: event.id)
+        case .superseded, .stalled:
+            finishLocalSeek(.interrupted(ticket: event.id))
+        case .rejected where event.origin == .deferred || (event.origin == .programmatic && event.departure != nil):
+            finishLocalSeek(.rejected(ticket: event.id, target: event.target))
         case .landed(let rendered):
-            if let position = localSeek?.landed(ticket: event.id, position: rendered) {
-                finishLocalSeek(at: position)
-            }
+            finishLocalSeek(.landed(ticket: event.id, position: rendered))
         default:
             break
         }
     }
 
-    private func finishLocalSeek(at position: Double) {
-        guard let request = localSeek?.request else { return }
-        localSeek = nil
-        onEvent?(.localSeekDone(request: request, position: position))
+    private func finishLocalSeek(_ ending: LocalSeekLanding.Ending) {
+        guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return }
+        seekCommand = nil
+        properties["time-pos"] = result.position
+        onEvent?(.localSeekDone(request: result.request, position: result.position))
     }
 
     /// Reports what is on screen (PresentationProgress): `paused-for-cache` while the engine waits, a
@@ -904,7 +916,7 @@ final class PlaybackClient {
             return
         }
         if properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
-        if let seekLanding { finishLocalSeek(at: seekLanding) }
+        if let seekLanding { finishLocalSeek(.presented(position: seekLanding)) }
         if properties["time-pos"] as? Double != position { emit("time-pos", position) }
         if let retryPosition = remoteHLSRetryPosition, !reconnecting {
             if !starved, abs(position - retryPosition) > 0.25 {

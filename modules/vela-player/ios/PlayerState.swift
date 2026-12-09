@@ -213,27 +213,54 @@ struct PresentationOutput {
 
 /// An engine ticket can finish explicitly or through resumed presentation after its seek gate falls.
 struct LocalSeekLanding {
+    enum Ending {
+        case landed(ticket: UInt64, position: Double)
+        case interrupted(ticket: UInt64)
+        case rejected(ticket: UInt64, target: Double)
+        case reloaded(position: Double)
+        case presented(position: Double)
+    }
+
     let request: UUID
+    let target: Double
+    let departure: Double
+    private(set) var dispatched = false
     private var ticket: UInt64?
-    private var retired = false
     private var previousPicture: Double?
     private var previousPosition: Double?
 
-    init(request: UUID) { self.request = request }
+    init(request: UUID, target: Double, departure: Double) {
+        self.request = request
+        self.target = target
+        self.departure = departure
+    }
+
+    mutating func dispatch() { dispatched = true }
 
     mutating func began(ticket: UInt64) {
-        guard self.ticket == nil, !retired else { return }
+        guard dispatched, self.ticket == nil else { return }
         self.ticket = ticket
     }
 
-    func landed(ticket: UInt64, position: Double) -> Double? {
-        self.ticket == ticket && position.isFinite ? position : nil
-    }
-
-    mutating func superseded(ticket: UInt64) {
-        guard self.ticket == ticket else { return }
-        self.ticket = nil
-        retired = true
+    /// Consumes only the request that owns the ending. The session also checks the request UUID.
+    static func finish(_ pending: inout Self?, _ ending: Ending) -> (request: UUID, position: Double)? {
+        guard let seek = pending else { return nil }
+        let position: Double
+        switch ending {
+        case .landed(let ticket, let rendered):
+            guard seek.ticket == ticket else { return nil }
+            position = rendered
+        case .interrupted(let ticket):
+            guard seek.ticket == ticket else { return nil }
+            position = seek.departure
+        case .rejected(let ticket, let target):
+            guard seek.dispatched, seek.ticket == ticket || (seek.ticket == nil && seek.target == target) else { return nil }
+            position = seek.departure
+        case .reloaded(let start), .presented(let start):
+            position = start
+        }
+        pending = nil
+        return (seek.request, position.isFinite ? position : seek.departure)
     }
 
     mutating func observe(seeking: Bool, picture: Double?, position: Double) -> Double? {
