@@ -295,3 +295,31 @@ struct PresentationProgress {
         return (true, next)
     }
 }
+
+/// What the server hears about a video load whose first frame is not presented yet. A running player without a
+/// picture reports buffering, so the server's start time ends at the picture, and the picture's arrival is
+/// reported at once instead of at the next due observation. It follows the frame, not the phase: a startup
+/// stall, or a first observation sent while buffering, still leaves the picture's arrival to report.
+struct FirstFrameReport {
+    /// An observation went out while the load awaited its first frame.
+    private(set) var sentWithoutFrame = false
+
+    /// The state to send instead of the phase's own: buffering while playing without a picture.
+    static func state(_ phase: PlayerState.Phase, awaitingFrame: Bool) -> String? {
+        phase == .playing && awaitingFrame ? "buffering" : nil
+    }
+
+    /// The picture appeared, and is playing, since an observation sent without it.
+    func presented(_ phase: PlayerState.Phase, awaitingFrame: Bool) -> Bool {
+        sentWithoutFrame && phase == .playing && !awaitingFrame
+    }
+
+    mutating func sent(_ phase: PlayerState.Phase, awaitingFrame: Bool) {
+        sentWithoutFrame = awaitingFrame && phase != .ended && phase != .failed
+    }
+
+    /// A new session: nothing it sent concerns the previous load.
+    mutating func reset() {
+        sentWithoutFrame = false
+    }
+}

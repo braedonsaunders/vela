@@ -42,8 +42,7 @@ final class PlayerReport {
     private var lastObservation = Date.distantPast
     private var endedReported = ""
     private var failureReported = ""
-    /// The last observation was sent while a video load had not presented its first frame.
-    private var observedWithoutFrame = false
+    private var firstFrame = FirstFrameReport()
     /// Playback is behind live enough to tell the viewer (LiveTimeline.behind), held between snapshots.
     private var liveBehind = false
 
@@ -113,13 +112,12 @@ final class PlayerReport {
     func adopt(_ plan: VelaPlan, newSession: Bool) {
         let versionChanged = self.plan?.selectedVersionId != plan.selectedVersionId
         self.plan = plan
-        // A load that ended before its first frame must not make the next plan's first publish look like one.
-        observedWithoutFrame = false
         if newSession || versionChanged {
             audioClientOnly = false
             subtitleClientOnly = false
         }
         if newSession {
+            firstFrame.reset()
             sequence = 0
             liveBehind = false
         }
@@ -347,17 +345,14 @@ final class PlayerReport {
         if ended && endedReported == generation {
             return
         }
-        // Until the first frame is presented the player is not showing anything: report buffering, so the
-        // server's start time ends at the picture. The first frame is reported at once, not at the next due
-        // observation.
-        let withoutFrame = state.phase == .playing && awaitsFrame(plan, state)
-        let framePresented = observedWithoutFrame && !withoutFrame
+        let awaitingFrame = awaitsFrame(plan, state)
+        let framePresented = firstFrame.presented(state.phase, awaitingFrame: awaitingFrame)
         let due = Date().timeIntervalSince(lastObservation) >= 1 && state.phase != .loading
         guard force || ended || due || framePresented else {
             return
         }
         lastObservation = Date()
-        observedWithoutFrame = withoutFrame
+        firstFrame.sent(state.phase, awaitingFrame: awaitingFrame)
         if ended {
             endedReported = generation
         }
@@ -369,7 +364,7 @@ final class PlayerReport {
             "sequence": sequence,
             "observedAt": ISO8601DateFormatter().string(from: Date()),
             "positionSeconds": state.position,
-            "state": withoutFrame ? "buffering" : observedState(state.phase),
+            "state": FirstFrameReport.state(state.phase, awaitingFrame: awaitingFrame) ?? observedState(state.phase),
             "playableRanges": playable(state).map { ["startSeconds": $0.start, "endSeconds": $0.end] },
             "selectedPathId": pathId,
         ]
