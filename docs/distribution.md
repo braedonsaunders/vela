@@ -283,11 +283,13 @@ and [enable app groups](https://developer.apple.com/help/account/identifiers/ena
 
 Before the export, the script lowers the embedded frameworks' `MinimumOSVersion` to the app's
 (18.0) and re-seals them. FFmpegBuild 3.15.0's frameworks claim 26.0, although their binaries
-target 16.0, and validation refuses a framework that claims more than the app (ITMS-90208). On
-iOS, Expo's precompiled modules embed `libavif`, `SDWebImage` and its coders as unsigned
-prebuilt frameworks, and `libavif` has no privacy manifest. Apple accepted 0.2.49 that way. If an
-upload ever fails with ITMS-91061 or ITMS-91065 for them, set `EXPO_USE_PRECOMPILED_MODULES=0` for
-the store build so they build from source, as they already do on tvOS.
+target 16.0, and validation refuses a framework that claims more than the app (ITMS-90208). On every
+Apple target every Expo module builds from source: `plugins/apple-player` sets
+`EXPO_USE_PRECOMPILED_MODULES` to `false` in `Podfile.properties.json`. Expo's precompiled modules
+are built against stock React Native's headers, and Vela ships React Native TV, whose classes are
+laid out differently. Vela 0.3.0's iOS build linked them, read Yoga's `Node::config_` at the wrong
+offset and crashed at launch; it was expired in TestFlight. A regenerated `apps/vela/ios` (prebuild)
+picks the setting up.
 
 After the uploads, `asc.ts distribute` waits for Apple to process each build. It then adds the
 "What to Test" notes, gives the builds to the internal group **Vela team** (which has every

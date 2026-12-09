@@ -59,6 +59,11 @@ function withApplePlayer(config) {
   });
   config = withPodfileProperties(config, mod => {
     mod.modResults['ios.deploymentTarget'] = '18.0';
+    // Expo's precompiled modules are built against stock React Native's headers, and Vela ships
+    // React Native TV, whose classes are laid out differently (0.3.0's iOS build read Yoga's
+    // Node::config_ at the wrong offset and crashed at launch). Every Expo module builds from source,
+    // as it already did on tvOS, where no precompiled build exists.
+    mod.modResults.EXPO_USE_PRECOMPILED_MODULES = 'false';
     return mod;
   });
   config = withInfoPlist(config, mod => {

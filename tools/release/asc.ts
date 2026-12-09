@@ -6,6 +6,8 @@
  *   bun tools/release/asc.ts distribute <version> <build> [--platform IOS|TV_OS]... [--whats-new <file>] [--internal-only]
  *                                                        wait for processing, then internal + public testing
  *   bun tools/release/asc.ts status [<version>]         builds, review states and the public link
+ *   bun tools/release/asc.ts expire <version> <build> --platform IOS|TV_OS
+ *                                                        expire one build: it leaves testing and beta review
  *   bun tools/release/asc.ts key-file                   write the .p8 for xcodebuild; print its path, key ID, issuer
  *
  * Credentials come from the environment (tools/testflight.sh loads ~/.config/vela-release/asc.env):
@@ -323,6 +325,17 @@ async function status(version?: string) {
   if (external) console.log(`public link: ${external.attributes.publicLink ?? (external.attributes.publicLinkEnabled ? 'enabled, pending' : 'not enabled')}`);
 }
 
+/** Expire exactly one build: testers lose it and any beta review of it ends. */
+async function expire(version: string, build: string, platform: string) {
+  const found = await requireApp();
+  const matches = (await buildsFor(found.id, version)).filter(b => b.attributes.version === build && b.attributes.platform === platform);
+  if (matches.length !== 1) throw new Error(`asc: expected one ${platform} ${version} (${build}) build, found ${matches.length}`);
+  const b = matches[0]!;
+  if (b.attributes.expired) { console.log(`${platform} ${version} (${build}) is already expired`); return; }
+  await api('PATCH', `/v1/builds/${b.id}`, { data: { type: 'builds', id: b.id, attributes: { expired: true } } });
+  console.log(`${platform} ${version} (${build}) expired`);
+}
+
 if (import.meta.main) {
   const [command, ...args] = process.argv.slice(2);
   const flag = (name: string) => args.flatMap((a, i) => a === name ? [args[i + 1]] : []);
@@ -335,7 +348,8 @@ if (import.meta.main) {
       const notes = flag('--whats-new')[0];
       await distribute(args[0], args[1], platforms, notes ? readFileSync(notes, 'utf8').trim() : beta.whatToTest, args.includes('--internal-only'));
     } else if (command === 'status') await status(args[0]);
-    else { console.error('usage: asc.ts setup | next-build <version> | distribute <version> <build> [--platform IOS|TV_OS]... [--whats-new <file>] [--internal-only] | status [<version>]'); process.exit(2); }
+    else if (command === 'expire' && args[0] && args[1] && flag('--platform').length === 1) await expire(args[0], args[1], flag('--platform')[0]!);
+    else { console.error('usage: asc.ts setup | next-build <version> | distribute <version> <build> [--platform IOS|TV_OS]... [--whats-new <file>] [--internal-only] | status [<version>] | expire <version> <build> --platform IOS|TV_OS'); process.exit(2); }
   } catch (error) {
     console.error((error as Error).message);
     process.exit(1);

@@ -99,3 +99,13 @@ test("Release builds log JavaScript's warnings (playback's stall and restart lin
   expect(withApplePlayer.withReleaseWarnings(once)).toBe(once);
   expect(() => withApplePlayer.withReleaseWarnings('class AppDelegate {}')).toThrow();
 });
+
+// Expo's precompiled modules are built against stock React Native's headers; with React Native TV they
+// read its classes at the wrong offsets and crash at launch (0.3.0 on iPhone and iPad).
+test('every Apple prebuild builds Expo modules from source', async () => {
+  const config: any = withApplePlayer({ name: 'Vela', slug: 'vela' });
+  const result = await config.mods.ios.podfileProperties({ ...config,
+    modResults: { 'expo.jsEngine': 'hermes', EXPO_USE_PRECOMPILED_MODULES: 'true' },
+    modRequest: { projectRoot: '/fixture', platform: 'ios', modName: 'podfileProperties' } });
+  expect(result.modResults).toMatchObject({ EXPO_USE_PRECOMPILED_MODULES: 'false', 'ios.deploymentTarget': '18.0', 'expo.jsEngine': 'hermes' });
+});
