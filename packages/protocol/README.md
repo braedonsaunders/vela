@@ -417,7 +417,8 @@ retain a final snapshot for bounded reconnection; `ended` closes the stream.
 the active source, such as Real-Debrid, Usenet, Debrid, Local file, or a plugin's
 display name.
 Show it alongside the release name in Playback info. Use the latest plan after a
-version switch, source failover, or original-file replacement. The field is optional.
+version switch, source failover, or original-file replacement. Ether omits the
+field when the value is missing or rejected.
 
 ### Subtitle search
 

@@ -62,8 +62,8 @@ export function InfoCard({ look, view, top, maxHeight, onClose, onLayout }: { lo
               {msg('player.info.source')}
             </Text>
             {view.source.label ? <Text style={look.text(14, 650)}>{view.source.label}</Text> : null}
-            {view.source.sourceOrigin ? <Text numberOfLines={2} style={look.text(12, 400, look.inkSecondary)}>{view.source.sourceOrigin}</Text> : null}
-            {view.source.releaseName ? <Text numberOfLines={2} style={look.text(13)}>{view.source.releaseName}</Text> : null}
+            {view.source.sourceOrigin ? <Text numberOfLines={1} style={[look.text(12, 400, look.inkSecondary), { writingDirection: 'auto' }]}>{view.source.sourceOrigin}</Text> : null}
+            {view.source.releaseName ? <Text numberOfLines={2} style={[look.text(13), { writingDirection: 'auto' }]}>{view.source.releaseName}</Text> : null}
             {view.source.details ? <Text style={look.text(12, 400, look.inkSecondary)}>{view.source.details}</Text> : null}
             {view.source.delivery ? <Text style={look.text(12)}>{view.source.delivery}</Text> : null}
           </View>
