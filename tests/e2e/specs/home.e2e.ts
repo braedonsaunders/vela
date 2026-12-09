@@ -22,20 +22,24 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByRole('button', 'Mark watched')).toBeVisible();
   }
 
-  const autoplay = screen.getByRole('radiogroup', 'Autoplay next episode');
+  const autoplay = screen.getByTestId('settings-screen').getByRole('radiogroup', 'Autoplay next episode');
   const autoplayOn = autoplay.getByRole('radio', 'On');
   const autoplayOff = autoplay.getByRole('radio', 'Off');
+  const openPlayerSettings = async () => {
+    await app.open('/vela/settings');
+    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    // A fresh document can render Settings before the launch cover releases keyboard input.
+    await expect(screen.getByTestId('vela-launch')).toHaveCount(0, { timeout: 30_000 });
+  };
   let restoreAutoplay = false;
   const restorePlayerSettings = async () => {
     if (!restoreAutoplay) return;
-    await app.open('/vela/settings');
-    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    await openPlayerSettings();
     await autoplayOn.press('Enter');
     await expect(autoplayOn).toHaveAttribute('aria-checked', 'true');
   };
   try {
-    await app.open('/vela/settings');
-    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    await openPlayerSettings();
     restoreAutoplay = await autoplayOn.getAttribute('aria-checked') === 'true';
     if (restoreAutoplay) await autoplayOff.press('Enter');
     await expect(autoplayOff).toHaveAttribute('aria-checked', 'true');
