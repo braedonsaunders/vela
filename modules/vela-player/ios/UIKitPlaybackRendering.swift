@@ -117,29 +117,29 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             textKey = ""
             return
         }
-        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: picture, available: rect, coded: coded, surface: surface) {
             captions.attributedText = nil
             textKey = ""
             return
         }
         styledCaption.isHidden = true
-        for cue in cues {
-            guard case .image(let image) = cue.body else { continue }
-            let view = bitmapCaptions[cue.id] ?? UIImageView()
-            if bitmapCaptions[cue.id] == nil {
+        // Mapped against the whole picture, so the controls never change their size; a dialogue stack moves up.
+        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect)? in
+            guard case .image(let image) = cue.body else { return nil }
+            let canvas = image.canvasSize == .zero ? coded : image.canvasSize
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0) }
+        }
+        let edge = CaptionGeometry.reservedEdge(picture: picture, available: rect)
+        let lifts = CaptionGeometry.stackLift(frames.map(\.2), edge: edge, picture: picture)
+        for ((id, image, frame), lift) in zip(frames, lifts) {
+            let view = bitmapCaptions[id] ?? UIImageView()
+            if bitmapCaptions[id] == nil {
                 view.layer.zPosition = 1
                 surface.addSubview(view)
-                bitmapCaptions[cue.id] = view
+                bitmapCaptions[id] = view
             }
-            view.image = UIImage(cgImage: image.cgImage)
-            let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            guard canvas.width > 0, coded.width > 0, coded.height > 0 else { continue }
-            let canvasHeight = canvas.height * coded.width / canvas.width
-            let canvasRect = CGRect(x: rect.minX, y: rect.midY - rect.height * canvasHeight / coded.height / 2,
-                                    width: rect.width, height: rect.height * canvasHeight / coded.height)
-            view.frame = CGRect(x: canvasRect.minX + image.position.minX * canvasRect.width,
-                                y: canvasRect.minY + image.position.minY * canvasRect.height,
-                                width: image.position.width * canvasRect.width, height: image.position.height * canvasRect.height)
+            view.image = UIImage(cgImage: image)
+            view.frame = frame.offsetBy(dx: 0, dy: -lift)
         }
         drawText(cues.filter { if case .image = $0.body { return false }; return true }, rect: rect, pictureHeight: picture.height)
     }
@@ -212,13 +212,13 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     }
 
     /// Draws the active ASS/SSA track through libass; false when it is not one or libass is not built in.
-    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, rect: CGRect, coded: CGSize,
-                            surface: UIView) -> Bool {
+    private func drawStyled(engine: AetherEngine, cues: [SubtitleCue], time: Double, picture: CGRect, available: CGRect,
+                            coded: CGSize, surface: UIView) -> Bool {
         guard ASSSubtitles.isAvailable, let index = engine.activeSubtitleTrackIndex,
               let track = engine.subtitleTracks.first(where: { $0.id == index }),
               ["ass", "ssa"].contains(track.codec),
               let header = track.isExternal ? engine.sidecarASSHeader : track.assHeader,
-              let styled, rect.width > 0 else { return false }
+              let styled, picture.width > 0 else { return false }
         if styledTrack != track.id {
             styledTrack = track.id
             print("[vela-captions] libass track=\(track.id) codec=\(track.codec) header=\(header.count) fonts=\(engine.fontAttachments.count)")
@@ -227,16 +227,20 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             styledCaption.layer.zPosition = 2
             surface.addSubview(styledCaption)
         }
-        // Rendered at the picture's pixel size, at most 1920 wide: libass's cost grows with the area.
-        let scale = min(surface.window?.screen.scale ?? 1, 1920 / rect.width)
-        let pixels = CGSize(width: rect.width * scale, height: rect.height * scale)
+        // Rendered at the whole picture's pixel size, at most 1920 wide (libass's cost grows with the area), so the
+        // controls never change its proportions; the band they reserve is rounded inward.
+        let scale = min(surface.window?.screen.scale ?? 1, 1920 / picture.width)
+        let pixels = CGSize(width: picture.width * scale, height: picture.height * scale)
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
                                                 cues: cues, time: time, pixels: pixels, storage: coded) else {
             styledCaption.isHidden = true
             return true
         }
+        // Plain bottom dialogue alone moves up clear of the controls, as rendered; anything else stays as authored.
+        let edge = CaptionGeometry.reservedEdge(picture: picture, available: available).map { (($0 - picture.minY) * scale).rounded(.down) }
+        let lift = styled.plainBottom.map { CaptionGeometry.lift(top: box.minY, bottom: CGFloat($0), edge: edge, ceiling: 0) } ?? 0
         styledCaption.image = UIImage(cgImage: image)
-        styledCaption.frame = CGRect(x: rect.minX + box.minX / scale, y: rect.minY + box.minY / scale,
+        styledCaption.frame = CGRect(x: picture.minX + box.minX / scale, y: picture.minY + (box.minY - lift) / scale,
                                      width: box.width / scale, height: box.height / scale)
         styledCaption.isHidden = false
         return true
@@ -290,6 +294,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         bitmapCaptions.values.forEach { $0.removeFromSuperview() }
         bitmapCaptions.removeAll()
         styledCaption.removeFromSuperview()
+        if styledTrack != nil { styled?.clear() }
+        styledTrack = nil
         surface?.removeFromSuperview()
         surface = nil
     }
