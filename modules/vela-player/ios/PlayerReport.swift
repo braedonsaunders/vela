@@ -42,6 +42,8 @@ final class PlayerReport {
     private var lastObservation = Date.distantPast
     private var endedReported = ""
     private var failureReported = ""
+    /// The last observation was sent while a video load had not presented its first frame.
+    private var observedWithoutFrame = false
     /// Playback is behind live enough to tell the viewer (LiveTimeline.behind), held between snapshots.
     private var liveBehind = false
 
@@ -181,7 +183,7 @@ final class PlayerReport {
         guard let plan else {
             return
         }
-        let phase = plan.media != "audio" && !state.audioOnlyOutput && !state.hasFrame && (state.phase == .playing || state.phase == .paused) ? "loading"
+        let phase = awaitsFrame(plan, state) && (state.phase == .playing || state.phase == .paused) ? "loading"
             : seekTarget != nil && state.phase == .loading ? "buffering" : state.phase.rawValue
         let changed = phase != lastPhase
         if force || changed || Date().timeIntervalSince(lastSnapshot) >= 0.25 {
@@ -343,11 +345,17 @@ final class PlayerReport {
         if ended && endedReported == generation {
             return
         }
+        // Until the first frame is presented the player is not showing anything: report buffering, so the
+        // server's start time ends at the picture. The first frame is reported at once, not at the next due
+        // observation.
+        let withoutFrame = state.phase == .playing && awaitsFrame(plan, state)
+        let framePresented = observedWithoutFrame && !withoutFrame
         let due = Date().timeIntervalSince(lastObservation) >= 1 && state.phase != .loading
-        guard force || ended || due else {
+        guard force || ended || due || framePresented else {
             return
         }
         lastObservation = Date()
+        observedWithoutFrame = withoutFrame
         if ended {
             endedReported = generation
         }
@@ -359,7 +367,7 @@ final class PlayerReport {
             "sequence": sequence,
             "observedAt": ISO8601DateFormatter().string(from: Date()),
             "positionSeconds": state.position,
-            "state": observedState(state.phase),
+            "state": withoutFrame ? "buffering" : observedState(state.phase),
             "playableRanges": playable(state).map { ["startSeconds": $0.start, "endSeconds": $0.end] },
             "selectedPathId": pathId,
         ]
@@ -375,6 +383,11 @@ final class PlayerReport {
             observation["error"] = ["class": errorClass(state.failureKind), "message": failure]
         }
         emitObservation(["sessionId": plan.sessionId, "observation": observation])
+    }
+
+    /// A video load whose first frame is not presented yet (audio output excepted).
+    private func awaitsFrame(_ plan: VelaPlan, _ state: PlayerState) -> Bool {
+        plan.media != "audio" && !state.audioOnlyOutput && !state.hasFrame
     }
 
     private func observedState(_ phase: PlayerState.Phase) -> String {
