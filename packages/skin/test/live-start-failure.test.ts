@@ -231,3 +231,24 @@ test('a session that ends during start keeps the server reason and a compatibili
   expect(startFailureOf({ code: 'unsupported_client_build', message: 'unsupported client build', errorClass: 'request' }, target))
     .toEqual({ capacity: false, serverNeedsUpdating: true, message: '' });
 });
+
+test('exhausted preparing and preparation_pending starts replace the server in-progress message', () => {
+  const expected = 'The server is still preparing this title. Try again in a moment.';
+  const title = { kind: 'title', id: 'film' } as const;
+  expect(startFailureOf({ code: 'preparation_pending', message: 'Playback is being prepared', errorClass: 'transient' }, title))
+    .toEqual({ capacity: false, starting: true, message: expected });
+  expect(startFailureOf({ code: 'preparing', message: 'Finding a source…', errorClass: 'source' }, title))
+    .toEqual({ capacity: false, starting: true, message: expected });
+  expect(startFailureOf({ code: 'preparation_pending', message: '', errorClass: 'transient' }, undefined))
+    .toEqual({ capacity: false, starting: true, message: expected });
+  expect(startFailureOf({ code: 'preparing', message: 'Waiting for the download service…', errorClass: 'source' }, { kind: 'programme', id: 'p1' }))
+    .toEqual({ capacity: false, starting: true, message: expected });
+
+  // While retries remain, startRetrying keeps the server's live progress text; once exhausted, startFailure uses Vela's copy.
+  const waiting: PlaybackState = { ...initialPlayback, phase: 'failed', errorCode: 'preparation_pending', errorClass: 'transient', error: 'Playback is being prepared', retryAfterSeconds: 1 };
+  expect(startRetrying(waiting)).toEqual({ seconds: 1, preparing: true, message: 'Playback is being prepared' });
+  expect(startFailure(waiting, title)).toBeNull();
+  const exhausted: PlaybackState = { ...waiting, retryAfterSeconds: 0 };
+  expect(startRetrying(exhausted)).toBeNull();
+  expect(startFailure(exhausted, title)).toEqual({ capacity: false, starting: true, message: expected });
+});

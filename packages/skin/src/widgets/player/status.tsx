@@ -7,13 +7,14 @@ import { controlHeight } from '../../control-height';
 import { FocusPressable as Pressable } from '../../focus';
 import { BlurView } from 'expo-blur';
 import { useState, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { msg } from '@vela/core';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { Spinner } from './spinner';
 import { useFocusClaim } from '../common/focus-claim';
 import type { StartFailure } from './context';
+import type { StatusLayout } from './status-layout';
 
 export interface Failed extends StartFailure {
   slowStart?: boolean;
@@ -21,6 +22,7 @@ export interface Failed extends StartFailure {
 
 interface Props {
   look: PlayerLook;
+  layout: StatusLayout;
   failed: Failed | null;
   waiting: boolean;
   /** What the engine is doing while it waits, for screen readers. */
@@ -38,11 +40,18 @@ interface Props {
   dial?: ReactNode;
 }
 
-export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry, chooseVersion, useOriginal, useAutomatic, onClose, zap, dial }: Props) {
+export function Status({ look, layout, failed, waiting, waitingLabel, retrying, onRetry, chooseVersion, useOriginal, useAutomatic, onClose, zap, dial }: Props) {
   if (failed) {
     return (
-      <View style={{ alignItems: 'center', gap: look.size(16) }} pointerEvents="box-none">
-        <FailureCard look={look} failed={failed} onRetry={onRetry} chooseVersion={chooseVersion} useOriginal={useOriginal} useAutomatic={useAutomatic} onClose={onClose} zap={zap} />
+      <View
+        style={{
+          alignItems: 'center',
+          gap: layout.dialGap,
+          maxHeight: layout.availableHeight > 0 ? layout.availableHeight : undefined,
+        }}
+        pointerEvents="box-none"
+      >
+        <FailureCard look={look} layout={layout} failed={failed} onRetry={onRetry} chooseVersion={chooseVersion} useOriginal={useOriginal} useAutomatic={useAutomatic} onClose={onClose} zap={zap} />
         {dial}
       </View>
     );
@@ -51,13 +60,23 @@ export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry,
   const preparing = retrying?.preparing === true;
   const heading = preparing ? msg('player.version.retrying', { seconds: retrying.seconds }) : msg('player.retrying');
   return (
-    <View pointerEvents="none" testID="player-status" style={{ alignItems: 'center', justifyContent: 'center', gap: look.size(14), maxWidth: look.size(440), marginHorizontal: 16 }}>
-      <Spinner look={look} size={look.size(look.small ? 52 : 64)} label={retrying ? heading : waitingLabel} />
+    <View
+      pointerEvents="none"
+      testID="player-status"
+      style={{
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: layout.gap,
+        maxWidth: layout.maxWidth,
+        marginHorizontal: layout.marginHorizontal,
+      }}
+    >
+      <Spinner look={look} size={layout.spinnerSize} label={retrying ? heading : waitingLabel} />
       {retrying ? (
-        <View accessibilityLiveRegion="polite" testID={preparing ? 'player-preparing' : 'player-retrying'} style={{ alignItems: 'center', gap: look.size(6) }}>
-          <Text style={[look.text(16, 600, look.ink), { textAlign: 'center' }]}>{heading}</Text>
+        <View accessibilityLiveRegion="polite" testID={preparing ? 'player-preparing' : 'player-retrying'} style={{ alignItems: 'center', gap: look.size(layout.compact ? 4 : 6) }}>
+          <Text style={[look.text(layout.compact ? 15 : 16, 600, look.ink), { textAlign: 'center' }]}>{heading}</Text>
           {retrying.message ? (
-            <Text style={[look.text(13, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(20) }]}>{retrying.message}</Text>
+            <Text style={[look.text(layout.messageSize, 400, look.inkSecondary), { textAlign: 'center', lineHeight: layout.messageLineHeight }]}>{retrying.message}</Text>
           ) : null}
         </View>
       ) : null}
@@ -67,6 +86,7 @@ export function Status({ look, failed, waiting, waitingLabel, retrying, onRetry,
 
 function FailureCard({
   look,
+  layout,
   failed,
   onRetry,
   chooseVersion,
@@ -76,6 +96,7 @@ function FailureCard({
   zap,
 }: {
   look: PlayerLook;
+  layout: StatusLayout;
   failed: Failed;
   onRetry(): void;
   chooseVersion?: () => void;
@@ -87,17 +108,57 @@ function FailureCard({
   const title = msg(failed.serverNeedsUpdating ? 'server.needsUpdating'
     : failed.unreleased ? 'release.notOutYet' : failed.slowStart ? 'player.start.slow'
     : failed.starting ? 'ui.playbackCouldnTBeStarted' : 'ui.playbackInterrupted');
+  const body = (
+    <>
+      <PlayerIcon name={failed.unreleased ? 'clock' : 'alert'} size={layout.iconSize} color={look.accent} />
+      <Text accessibilityRole="header" style={[look.display(layout.titleSize), { textAlign: 'center' }]}>
+        {title}
+      </Text>
+      {useAutomatic ? (
+        <Text style={[look.text(layout.messageSize, 400, look.inkSecondary), { textAlign: 'center', lineHeight: layout.messageLineHeight }]}>
+          {failed.versionUnavailable && failed.message ? failed.message : msg('player.version.cannotPlay')}
+        </Text>
+      ) : failed.message && failed.message !== title ? (
+        <Text style={[look.text(layout.messageSize, 400, look.inkSecondary), { textAlign: 'center', lineHeight: layout.messageLineHeight }]}>
+          {failed.message}
+        </Text>
+      ) : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          justifyContent: 'center',
+          gap: layout.actionsGap,
+          marginTop: layout.actionsMarginTop,
+        }}
+      >
+        {failed.unreleased || failed.versionUnavailable || failed.serverNeedsUpdating ? null : <Pill look={look} layout={layout} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
+        {chooseVersion ? <Pill look={look} layout={layout} label={msg(failed.versionUnavailable ? 'player.version.tryAnother' : 'player.start.chooseVersion')} primary={failed.versionUnavailable && !useAutomatic} preferred={!useAutomatic && failed.versionUnavailable} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
+        {useAutomatic ? <Pill look={look} layout={layout} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
+        {useOriginal ? <Pill look={look} layout={layout} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
+        <Pill look={look} layout={layout} label={msg('ui.closePlayer')} preferred={failed.serverNeedsUpdating || failed.unreleased || (failed.versionUnavailable && !chooseVersion && !useAutomatic)} onPress={onClose} testID="player-failure-close" />
+      </View>
+      {zap ? (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: layout.actionsGap }}>
+          <Pill look={look} layout={layout} icon="channelUp" label={msg('live.channelUp')} onPress={() => zap(-1)} testID="player-failure-channel-up" />
+          <Pill look={look} layout={layout} icon="channelDown" label={msg('live.channelDown')} onPress={() => zap(1)} testID="player-failure-channel-down" />
+        </View>
+      ) : null}
+    </>
+  );
   return (
     <View
       accessibilityRole="alert"
       testID="player-status"
       style={{
         alignItems: 'center',
-        gap: look.size(14),
-        marginHorizontal: 16,
-        maxWidth: look.size(440),
-        paddingVertical: look.size(look.small ? 26 : 34),
-        paddingHorizontal: look.size(look.small ? 22 : 40),
+        flexShrink: 1,
+        gap: layout.compact ? undefined : layout.gap,
+        marginHorizontal: layout.marginHorizontal,
+        maxWidth: layout.maxWidth,
+        maxHeight: layout.availableHeight > 0 ? layout.availableHeight : undefined,
+        paddingVertical: layout.compact ? 0 : layout.paddingVertical,
+        paddingHorizontal: layout.compact ? 0 : layout.paddingHorizontal,
         borderRadius: Math.min(look.radiusPanel, look.size(24)),
         borderWidth: 1,
         borderColor: look.glassEdge,
@@ -107,46 +168,28 @@ function FailureCard({
     >
       <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: look.glass }]} />
-      <PlayerIcon name={failed.unreleased ? 'clock' : 'alert'} size={look.size(26)} color={look.accent} />
-      <Text accessibilityRole="header" style={[look.display(30), { textAlign: 'center' }]}>
-        {title}
-      </Text>
-      {useAutomatic ? (
-        <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
-          {failed.versionUnavailable && failed.message ? failed.message : msg('player.version.cannotPlay')}
-        </Text>
-      ) : failed.message && failed.message !== title ? (
-        <Text style={[look.text(14, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(22) }]}>
-          {failed.message}
-        </Text>
-      ) : null}
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          justifyContent: 'center',
-          gap: look.size(10),
-          marginTop: look.size(6),
-        }}
-      >
-        {failed.unreleased || failed.versionUnavailable || failed.serverNeedsUpdating ? null : <Pill look={look} label={msg('ui.tryAgain')} primary={!useAutomatic} preferred={!useAutomatic} onPress={onRetry} testID="player-retry" />}
-        {chooseVersion ? <Pill look={look} label={msg(failed.versionUnavailable ? 'player.version.tryAnother' : 'player.start.chooseVersion')} primary={failed.versionUnavailable && !useAutomatic} preferred={!useAutomatic && failed.versionUnavailable} onPress={chooseVersion} testID="player-start-choose-version" /> : null}
-        {useAutomatic ? <Pill look={look} label={msg('player.version.useAutomatic')} primary preferred onPress={useAutomatic} testID="player-use-automatic" /> : null}
-        {useOriginal ? <Pill look={look} label={msg('player.streaming.useOriginal')} onPress={useOriginal} testID="player-use-original" /> : null}
-        <Pill look={look} label={msg('ui.closePlayer')} preferred={failed.serverNeedsUpdating || failed.unreleased || (failed.versionUnavailable && !chooseVersion && !useAutomatic)} onPress={onClose} testID="player-failure-close" />
-      </View>
-      {zap ? (
-        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: look.size(10) }}>
-          <Pill look={look} icon="channelUp" label={msg('live.channelUp')} onPress={() => zap(-1)} testID="player-failure-channel-up" />
-          <Pill look={look} icon="channelDown" label={msg('live.channelDown')} onPress={() => zap(1)} testID="player-failure-channel-down" />
-        </View>
-      ) : null}
+      {layout.compact ? (
+        <ScrollView
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+          style={{ flexGrow: 0, flexShrink: 1 }}
+          contentContainerStyle={{
+            alignItems: 'center',
+            gap: layout.gap,
+            paddingVertical: layout.paddingVertical,
+            paddingHorizontal: layout.paddingHorizontal,
+          }}
+        >
+          {body}
+        </ScrollView>
+      ) : body}
     </View>
   );
 }
 
 interface PillProps {
   look: PlayerLook;
+  layout: StatusLayout;
   label: string;
   /** An icon-only pill (the label is for screen readers). */
   icon?: PlayerIconName;
@@ -156,11 +199,12 @@ interface PillProps {
   testID: string;
 }
 
-function Pill({ look, label, icon, primary, preferred, onPress, testID }: PillProps) {
+function Pill({ look, layout, label, icon, primary, preferred, onPress, testID }: PillProps) {
   const claim = useFocusClaim(preferred);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const filled = primary || (look.tv && focus);
+  const halfHeight = Math.round(layout.pillHeight / 2);
   return (
     <Pressable
       accessibilityRole="button"
@@ -173,10 +217,10 @@ function Pill({ look, label, icon, primary, preferred, onPress, testID }: PillPr
       onFocus={() => setFocus(true)}
       onBlur={() => setFocus(false)}
       style={{
-        ...controlHeight(look.size(44), look.size(5)),
-        paddingHorizontal: look.size(icon ? 14 : 24),
+        ...controlHeight(layout.pillHeight, layout.pillPaddingVertical),
+        paddingHorizontal: icon ? layout.pillIconPaddingHorizontal : layout.pillPaddingHorizontal,
         justifyContent: 'center',
-        borderRadius: look.radiusControl >= look.size(22) ? look.size(22) : look.radiusControl,
+        borderRadius: look.radiusControl >= halfHeight ? halfHeight : look.radiusControl,
         backgroundColor: filled ? look.ink : hover ? look.controlHover : look.control,
         borderWidth: filled ? 0 : 1,
         borderColor: look.glassEdgeStrong,

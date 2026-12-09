@@ -29,6 +29,8 @@ export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   still: boolean;
   /** Distance from the screen's edges. */
   gutter: number;
+  /** Design-unit scale (1 on phone/desktop, tvControlScale on TV). */
+  scale: number;
   /** A design size (as drawn at 1440 px) in points for this screen. */
   size(px: number): number;
   /** Body text at a size and weight, in the document's text face. */
@@ -89,6 +91,7 @@ export function usePlayerLook(): PlayerLook {
       tv,
       still: env.still,
       gutter: size(gutter),
+      scale,
       size,
       text,
       display,

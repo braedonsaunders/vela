@@ -9,7 +9,7 @@ import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text, type Gesture
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
-import { BottomBar, TopBar, bottomFade, type Opened, type Reveal, type TickerToggle } from './bars';
+import { BottomBar, TopBar, bottomFade, topFade, type Opened, type Reveal, type TickerToggle } from './bars';
 import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './context';
 import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
@@ -33,6 +33,7 @@ import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
+import { statusLayout } from './status-layout';
 import { slowStartMessage, START_WAIT_MS } from './start-failure';
 import { SkipButton } from './skip';
 import { playbackSkip } from './skip-model';
@@ -128,7 +129,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [settlingSeek, setSettlingSeek] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(seekTimer.current), []);
-  /** The bottom bar's height (its fade included): the skip button stands just over its controls. */
+  /** The top and bottom bars' measured heights (fades included). */
+  const [topBarHeight, setTopBarHeight] = useState(0);
   const [barHeight, setBarHeight] = useState(0);
   const [rowHeight, setRowHeight] = useState(0);
   const [menuLayout, setMenuLayout] = useState<{ menu: Opened; width: number; height: number }>();
@@ -557,6 +559,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
   const controlsTop = chromeUp && !failed && barHeight > fade ? barBottom - barHeight + fade : Infinity;
+  const topBarFade = topFade(look);
+  const topClearance = topBarHeight > topBarFade ? Math.max(top, topBarHeight - topBarFade + look.size(8)) : top;
+  const bottomBarVisible = idle.visible && (!failed || opened === 'quality');
+  const bottomClearance = surfaces.lift + (bottomBarVisible && barHeight > fade ? barHeight - fade : 0);
+  const centerStatus = statusLayout({
+    width: Math.max(0, width - frame.left - frame.right),
+    height: Math.max(0, height - frame.top - frame.bottom),
+    topInset: chromeUp ? topClearance : 0,
+    bottomInset: bottomClearance,
+    scale: look.scale,
+    small: look.small,
+  });
   const castHeight = look.size(look.short ? 44 : 56);
   const castBounds = choices.showCastWhenPaused && view.state === 'paused' && !waiting && !active
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
@@ -679,7 +693,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           push the controls off the bottom. On TV, moving focus along a bar keeps the chrome up:
           the focus engine takes those presses, so they never reach the remote's event stream,
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
-      <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}>
+      <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
+        onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
@@ -721,11 +736,20 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {/* Over the bottom bar's fade (which would dim it and take its presses); gone while a menu is open. */}
       {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
       <View
-        style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}
+        style={{
+          position: 'absolute',
+          left: 0,
+          right: 0,
+          top: centerStatus.top,
+          bottom: centerStatus.bottom,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
         pointerEvents="box-none"
       >
         <Status
           look={look}
+          layout={centerStatus}
           failed={failed}
           waiting={waiting}
           waitingLabel={waitingLabel(view)}
