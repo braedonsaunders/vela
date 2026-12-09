@@ -1,5 +1,6 @@
 import { expect, secrets } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
 
 test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-viewer'] }, async ({ app, browser, screen, session }) => {
   await app.clearState();
@@ -22,20 +23,25 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByRole('button', 'Mark watched')).toBeVisible();
   }
 
-  const autoplay = screen.getByRole('radiogroup', 'Autoplay next episode');
+  const autoplay = screen.getByTestId('settings-screen').getByRole('radiogroup', 'Autoplay next episode');
   const autoplayOn = autoplay.getByRole('radio', 'On');
   const autoplayOff = autoplay.getByRole('radio', 'Off');
+  // A fresh document can render controls before the launch cover releases keyboard input.
+  const expectKeyboardReady = () => expect(screen.getByTestId('vela-launch')).toHaveCount(0, { timeout: 30_000 });
+  const openPlayerSettings = async () => {
+    await app.open('/vela/settings');
+    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    await expectKeyboardReady();
+  };
   let restoreAutoplay = false;
   const restorePlayerSettings = async () => {
     if (!restoreAutoplay) return;
-    await app.open('/vela/settings');
-    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    await openPlayerSettings();
     await autoplayOn.press('Enter');
     await expect(autoplayOn).toHaveAttribute('aria-checked', 'true');
   };
   try {
-    await app.open('/vela/settings');
-    await expect(autoplay).toBeVisible({ timeout: 30_000 });
+    await openPlayerSettings();
     restoreAutoplay = await autoplayOn.getAttribute('aria-checked') === 'true';
     if (restoreAutoplay) await autoplayOff.press('Enter');
     await expect(autoplayOff).toHaveAttribute('aria-checked', 'true');
@@ -74,6 +80,7 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await expect(screen.getByText('S1 · E1 · Heartbreak')).toBeVisible({ timeout: 30_000 });
     const scrubber = screen.getByTestId('player-scrub');
     await expect(scrubber).toBeEnabled({ timeout: 30_000 });
+    await expectKeyboardReady();
     await browser.mouse.move(720, 440);
     await scrubber.press('End');
     await expect(screen.getByText('46:02')).toBeVisible({ timeout: 30_000 });
@@ -82,8 +89,13 @@ test.setup('Home release gate: a fresh sign-in opens Home', { sessions: ['lab-vi
     await app.open('/vela/');
     await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
     await expect(screen.getByRole('heading', 'Up Next')).toHaveCount(1, { timeout: 30_000 });
-    await expect(screen.getByRole('link', 'Open New Girl, 2026')).toHaveCount(2);
-    await expect(screen.getByRole('link', 'Open New Girl, 2026').first()).toBeVisible();
+    const nextEpisode = 'Open New Girl, 2026';
+    await expect(screen.getByRole('link', { name: nextEpisode, exact: true })).toHaveCount(1);
+    const page = runningBrowserPage(await browser.evaluate(() => location.origin));
+    const continueEpisode = page.getByRole('heading', { name: 'Continue Watching', exact: true })
+      .locator('xpath=ancestor::*[.//a[contains(@href, "/vela/title/")]][1]')
+      .getByRole('link', { name: nextEpisode, exact: true });
+    await expect.poll(() => continueEpisode.isVisible()).toBe(true);
 
     await screen.getByRole('link', 'See all Trending Now').last().tap();
     await expect(screen.getByRole('heading', 'Trending Now')).toBeVisible({ timeout: 30_000 });

@@ -1804,12 +1804,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
           videoPlaybackTrace.stops.push({ sessionId: s.plan.sessionId, sourceGeneration: s.plan.sourceGeneration });
         }
       }
-      applyCommand(s, body);
+      const plan = applyCommand(s, body);
+      if (body.kind === 'seek' && plan.state === 'ended') recordPlayback(s, true);
       // Freeze only the outgoing session, as soon as its fixed rendition is authorized.
       const qualityTrace = videoPlaybackTrace;
       if (qualityTrace?.stallFixedQuality && qualityTrace.starts[0]?.sessionId === s.plan.sessionId &&
           body.kind === 'switch' && /^quality-\d+p$/.test(s.plan.selectedPathId)) s.mediaFrozen = true;
-      return json(s.plan);
+      return json(plan);
     }
   }
   fail('not-found', 'endpoint_not_found', 'Endpoint not found');

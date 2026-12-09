@@ -7,6 +7,7 @@ import type { PlaybackTarget } from './playback';
 export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evidence: {
   presented: boolean;
   playerEnded: boolean;
+  viewerSeekToEnd?: boolean;
   replacementPending?: boolean;
   paused: boolean;
   position: number;
@@ -14,6 +15,9 @@ export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evi
   audioHandover?: boolean;
   discOwned?: boolean;
 }): 'start-failed' | 'finished' | 'stopped' | 'owner' {
+  if (evidence.viewerSeekToEnd && target?.kind === 'title' && !target.audio && plan.media !== 'audio'
+      && !plan.live && !plan.extraId && plan.purpose !== 'preview' && !evidence.discOwned
+      && !plan.sourceFailure && !serverEndMessage(plan)) return 'finished';
   if (!evidence.presented) return 'start-failed';
   if (evidence.replacementPending) return 'stopped';
   const { playerEnded, paused, position, engineDuration, audioHandover, discOwned } = evidence;
