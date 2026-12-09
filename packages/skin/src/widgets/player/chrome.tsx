@@ -716,7 +716,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         />
       </View>
       {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
-        bottom={height - frame.bottom - castBounds.bottom} height={castHeight} /> : null}
+        bottom={height - frame.bottom - castBounds.bottom} height={castHeight}
+        availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
       {/* Over the bottom bar's fade (which would dim it and take its presses); gone while a menu is open. */}
       {skip && !opened ? <SkipButton look={look} action={skip} next={manualNext} bottom={skipBottom} chromeUp={idle.visible} seek={seek} /> : null}
       <View
