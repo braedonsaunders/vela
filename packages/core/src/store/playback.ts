@@ -1424,7 +1424,8 @@ export class Playback {
         seek.seekGeneration = again.seekGeneration;
         seek.expired = false;
         seek.matched = false;
-        seek.terminalNotice = undefined;
+        // An ended notice already heard stays: a session that ended does not resume, and a newer
+        // ended reply to the retry still wins in the fallback below.
         if (seek.open.delete(seek) && this.owns(seek) && [REPORTED, UNPRESENTED, STARTED].includes(this.newest().rank)) {
           this.settling = undefined;
         }

@@ -760,3 +760,48 @@ test('a second server end on a discOwned session keeps playback_interrupted inst
   });
   playback.detach('disc');
 });
+
+test('an ended notice heard before a stale_generation retry is kept when the retried seek is refused', async () => {
+  const initial = terminalPlan();
+  const stream = Promise.withResolvers<(event: { data: string }) => Promise<void>>();
+  const firstReply = Promise.withResolvers<PlaybackPlan>();
+  const firstSent = Promise.withResolvers<void>();
+  let calls = 0;
+  let key = 0;
+  const adapter = {
+    startPlayback: async () => initial,
+    sessionSnapshot: async () => ({ plan: initial, revision: initial.revision, cursor: String(initial.revision) }),
+    command: () => {
+      calls++;
+      if (calls === 1) { firstSent.resolve(); return firstReply.promise; }
+      return Promise.reject(new VelaError({ class: 'conflict', code: 'session_ended', message: 'Session ended', retry: { allowed: false } }, 409));
+    },
+    streamViewerEvents: () => {},
+    streamSession: (_id: string, _cursor: string, callback: (event: { data: string }) => Promise<void>, signal?: AbortSignal) => {
+      stream.resolve(callback);
+      return new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+    },
+  };
+  const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => `k${++key}`, client: {} };
+  const box = new StateBox({ playback: initialPlayback } as VelaState);
+  const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
+  await playback.start(title);
+  const receive = await stream.promise;
+  // The title has presented, so a refused seek alone would read as "playback continues".
+  playback.snapshot({ sessionId: 's', live: null, state: 'playing', position: 120, videoPresented: true, sourceGeneration: 1, seekGeneration: 1 });
+  const result = playback.command('s', {
+    kind: 'seek', positionSeconds: 600, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'end-notice-kept',
+  }, 'viewer');
+  await firstSent.promise;
+  // The server ends the session while the first seek is in flight; the notice is deferred onto the seek.
+  await receive({ data: JSON.stringify({ sessionId: 's', type: 'ended', revision: 2, cursor: '2', reason: 'stopped' }) });
+  expect(box.get().playback.phase).toBe('playing');
+  firstReply.reject(new VelaError({
+    class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+    currentGenerations: { sourceGeneration: 2, seekGeneration: 1 },
+  }, 409));
+  await result.catch(() => false);
+  // The deferred end is accepted rather than dropped, so playback does not carry on as if the session were live.
+  expect(box.get().playback.phase).not.toBe('playing');
+  await playback.stop();
+});
