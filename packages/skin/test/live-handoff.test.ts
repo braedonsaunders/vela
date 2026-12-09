@@ -3,6 +3,8 @@ import type { PlaybackPlan } from '@vela/protocol/types';
 import { initialWatchMute, Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
 import { present } from '../src/widgets/player/present';
+import { createHostContext } from '../../../modules/vela-player/web/engine/host/context';
+import { applyPlaybackSound } from '../../../modules/vela-player/web/engine/host/commands';
 
 test('preview, fullscreen and back retain exactly one live session', async () => {
   let starts = 0, stops = 0, opened = '';
@@ -21,7 +23,7 @@ test('preview, fullscreen and back retain exactly one live session', async () =>
   expect(tile.view().state).toBe('playing');
   expect(tile.view().muted).toBe(true);
   tile.watch('a');
-  expect(initialWatchMute(tile.view())).toBeUndefined();
+  expect(initialWatchMute(tile.view())).toBe(false);
   expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(false);
   tile.update({ ...inputs, open: false });
   expect(opened).toBe('a');
@@ -140,10 +142,10 @@ test('the picture is connecting until a decoded frame is reported; stale snapsho
 });
 
 test.each([
-  { choice: 'default preview mute', toggles: 0, watchMute: undefined },
-  { choice: 'explicit unmute', toggles: 1, watchMute: false },
-  { choice: 'explicit mute', toggles: 2, watchMute: true },
-])('Select hands off $choice while another channel tunes', async ({ toggles, watchMute }) => {
+  { choice: 'default preview mute', toggles: 0, previewMuted: true, watchMute: false },
+  { choice: 'explicit unmute', toggles: 1, previewMuted: false, watchMute: false },
+  { choice: 'explicit mute', toggles: 2, previewMuted: true, watchMute: true },
+])('Select hands off $choice while another channel tunes', async ({ toggles, previewMuted, watchMute }) => {
   const starts: string[] = [], stops: string[] = [], opened: string[] = [];
   let resolveTune!: (plan: PlaybackPlan) => void;
   const source = {
@@ -158,12 +160,12 @@ test.each([
   tile.update({ open: true, canPreview: true, quiet: false, order: ['a', 'b'], remembered: '' });
   await Promise.resolve();
   for (let i = 0; i < toggles; i++) tile.toggleMute();
-  expect(tile.view().muted).toBe(watchMute ?? true);
+  expect(tile.view().muted).toBe(previewMuted);
   tile.watch('b');
   expect(opened).toEqual(['b']);
   expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: true, plan: null });
   expect(initialWatchMute(tile.view())).toBe(watchMute);
-  expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(watchMute ?? false);
+  expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(watchMute);
   await Promise.resolve();
   expect(starts).toEqual(['a', 'b']);
   resolveTune({ sessionId: 'b' } as PlaybackPlan);
@@ -173,6 +175,58 @@ test.each([
   tile.leaveWatch();
   expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: false });
   tile.dispose();
+});
+
+test('leaving a failed preview clears its explicit unmute', async () => {
+  const source = {
+    tune: async () => ({ sessionId: 'a' } as PlaybackPlan),
+    stop: async () => {},
+  } as unknown as LiveSource;
+  const tile = new Tile(source, () => {}, () => {});
+  const inputs = { open: true, canPreview: true, quiet: false, order: ['a'], remembered: '' };
+  tile.update(inputs);
+  await Promise.resolve();
+  tile.toggleMute();
+  expect(tile.view().muted).toBe(false);
+  tile.fail();
+  expect(tile.view().state).toBe('unavailable');
+  tile.update({ ...inputs, open: false });
+  tile.update(inputs);
+  await Bun.sleep(0);
+  expect(tile.view()).toMatchObject({ muted: true, command: null });
+  expect(tile.view().viewerMuted).toBeUndefined();
+  tile.dispose();
+});
+
+test('a default guide preview starts live playback with sound without changing the saved movie mute', () => {
+  const source = { tune: async () => ({ sessionId: 'a' } as PlaybackPlan), stop: async () => {} } as unknown as LiveSource;
+  const tile = new Tile(source, () => {}, () => {});
+  tile.update({ open: true, canPreview: true, quiet: false, order: ['a'], remembered: '' });
+  tile.watch('a');
+  const saved = new Map([['vela.player.muted', 'true']]);
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) },
+  });
+  function host() {
+    const video = { muted: false, volume: 1 } as HTMLVideoElement;
+    const context = createHostContext(video, () => {}, video, false, undefined, {} as never);
+    clearInterval(context.lifecycle.timer);
+    return context;
+  }
+  try {
+    const live = host();
+    expect(live.surface.video.muted).toBe(true);
+    live.surface.persistSound = false;
+    applyPlaybackSound(live, { muted: initialWatchMute(tile.view()) });
+    expect(live.surface.video.muted).toBe(false);
+    expect(host().surface.video.muted).toBe(true);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+    tile.dispose();
+  }
 });
 
 test('a radio preview hands off presentation only after the audio clock advances', async () => {

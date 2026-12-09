@@ -129,6 +129,8 @@ describe('Live TV catch-up release gate', () => {
         await screen.getByRole('button', 'Mute preview').tap();
         await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
       }
+      // The previous on-demand watch left the browser's sound preference muted.
+      await page.evaluate(() => localStorage.setItem('vela.player.muted', 'true'));
       expect(starts).toEqual(['channel-1']);
       expect(await delayTune(8_000)).toBe(true);
       try {
@@ -140,8 +142,8 @@ describe('Live TV catch-up release gate', () => {
         await expect.poll(() => starts).toEqual(['channel-1', channel]);
         await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
         const mute = screen.getByTestId('player-mute');
-        // A retrying attribute assertion could pass after the muted browser reports its first frame.
-        expect(await page.getByTestId('player-mute').getAttribute('aria-label')).toBe(explicitMute ? 'Unmute' : 'Mute');
+        const label = explicitMute ? 'Unmute' : 'Mute';
+        await expect(mute).toHaveAttribute('aria-label', label);
         await app.screenshot(explicitMute ? 'guide-other-channel-muted-starting' : 'guide-other-channel-unmuted-starting');
         const scrubber = page.getByTestId('player-scrub');
         await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
@@ -150,7 +152,8 @@ describe('Live TV catch-up release gate', () => {
         const start = await position();
         await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
         await browser.mouse.move(720, 440);
-        if (explicitMute) await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        await expect(mute).toHaveAttribute('aria-label', label);
+        expect(await page.evaluate(() => localStorage.getItem('vela.player.muted'))).toBe('true');
         await screen.getByTestId('player-close').tap();
         await expect(screen.getByTestId('watch-stage')).toBeHidden();
         const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');

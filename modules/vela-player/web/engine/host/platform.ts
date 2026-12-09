@@ -1,7 +1,7 @@
 import { fullscreenHost } from '@vela/player-api';
 import type { HostContext, NativeAudioTrack } from './state';
 export function saveVolume(context: HostContext) {
-  if (context.surface.ambient || context.surface.shared) return;
+  if (context.surface.ambient || context.surface.shared || !context.surface.persistSound) return;
   try {
     localStorage.setItem('vela.player.volume', String(context.surface.video.volume));
     localStorage.setItem('vela.player.muted', String(context.surface.video.muted));

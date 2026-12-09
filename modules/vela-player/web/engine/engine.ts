@@ -27,6 +27,9 @@ export class PlaybackEngine {
   setCaptionInsets(insets: CaptionInsets | undefined) {
     this.context.surface.captionInsets = insets;
   }
+  setSoundPersistence(persist: boolean) {
+    this.context.surface.persistSound = persist;
+  }
   setSound(sound: PlaybackSound) {
     applyPlaybackSound(this.context, sound);
     publishHostState(this.context);

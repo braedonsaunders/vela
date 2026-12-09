@@ -116,6 +116,7 @@ export function createHostContext(
       fullscreenContainer: fullscreenContainer,
       ambient: ambient,
       shared: shared,
+      persistSound: true,
       mediaAccess: mediaAccess,
     },
     events: {

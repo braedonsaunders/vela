@@ -31,7 +31,7 @@ export interface TileView {
 
 /** Carry a viewer choice even when Select opens a channel whose tune is still pending. */
 export function initialWatchMute(tile: TileView | null): boolean | undefined {
-  return tile?.viewerMuted;
+  return tile?.fullscreen ? tile.viewerMuted ?? false : undefined;
 }
 
 /** What the tile is allowed to want right now, decided by the controller. */
@@ -148,7 +148,10 @@ export class Tile {
   /** Re-decide after the controller's inputs changed: tune when wanted, release when not. */
   update(inputs: TileInputs): void {
     this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
-    if (!inputs.open && !this.fullscreen && (this.givenUp || this.chosen || this.manual)) this.forget();
+    if (!this.inputs.open) {
+      if (this.givenUp || this.chosen || this.manual) this.forget();
+      this.resetMute();
+    }
     this.settle();
   }
 
@@ -358,6 +361,10 @@ export class Tile {
 
   private release(): void {
     this.drop();
+    this.resetMute();
+  }
+
+  private resetMute(): void {
     this.viewerMuted = undefined;
     this.command = null;
   }
