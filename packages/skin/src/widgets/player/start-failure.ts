@@ -26,6 +26,11 @@ export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorCla
   if (refusal.code === 'playback_switch_loop') return { capacity: false, message: reason, switchLoop: true };
   if (refusal.code === 'version_unavailable') return { capacity: false, message: reason, versionUnavailable: true, starting };
   if (refusal.code === 'plex_streaming_cap') return { capacity, message: reason, streamingCap: true };
+  // Once retries run out on an in-progress preparation answer, replace the server's
+  // "being prepared" copy so it does not contradict the failure heading.
+  if (refusal.code === 'preparing' || refusal.code === 'preparation_pending') {
+    return { capacity, starting, message: msg('player.start.stillPreparing') };
+  }
   // A programme from the archive: the catch-up refusals have the viewer's own words (spec C6).
   if (target?.kind === 'programme') return { capacity, starting, message: catchUpErrorMessage(refusal.code) || reason || msg('catchUp.unavailable') };
   if (!isLiveTarget(target)) return { capacity, message: reason || msg('ui.playbackCouldnTBeStarted'), starting };

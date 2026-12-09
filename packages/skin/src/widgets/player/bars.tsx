@@ -86,9 +86,11 @@ interface TopProps {
   onClose(): void;
 }
 
+export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
+
 /** Drawn again only when its props change (not for the clock). */
 export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose }: TopProps) {
-  const fade = look.small ? (look.short ? 44 : 72) : look.size(140);
+  const fade = topFade(look);
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
   return (
