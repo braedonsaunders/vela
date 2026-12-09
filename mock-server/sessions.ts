@@ -69,6 +69,11 @@ export function setPlaying(plan: PlaybackPlan, versionId?: string) {
   const versions = plan.versions ?? [];
   const auto = versions[0]?.id === plan.selectedVersionId;
   const playing = versions.find(v => v.id === (versionId ?? (auto ? versions[1]?.id : plan.selectedVersionId)));
+  if (plan.titleId === 'title-1-1') {
+    if (playing?.source === 'Remux') plan.sourceOrigin = 'Usenet';
+    else if (playing?.source === 'WEB-DL') plan.sourceOrigin = 'Real-Debrid';
+    else delete plan.sourceOrigin;
+  }
   if (!playing) { delete plan.playingVersionId; delete plan.playingLabel; return; }
   plan.playingVersionId = playing.id;
   plan.playingLabel = playing.label;

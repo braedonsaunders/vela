@@ -34,6 +34,7 @@ export function InfoCard({ look, view, top, maxHeight, onClose, onLayout }: { lo
     : s.throughput;
   const sparkHeight = look.size(24);
   const tv = look.tv && Platform.isTV;
+  const release = [view.source?.sourceOrigin, view.source?.releaseName].filter(Boolean).join(' · ');
   return (
     <View
       accessibilityLabel={msg('player.info')}
@@ -62,7 +63,7 @@ export function InfoCard({ look, view, top, maxHeight, onClose, onLayout }: { lo
               {msg('player.info.source')}
             </Text>
             {view.source.label ? <Text style={look.text(14, 650)}>{view.source.label}</Text> : null}
-            {view.source.releaseName ? <Text style={look.text(13)}>{view.source.releaseName}</Text> : null}
+            {release ? <Text numberOfLines={2} style={look.text(13)}>{release}</Text> : null}
             {view.source.details ? <Text style={look.text(12, 400, look.inkSecondary)}>{view.source.details}</Text> : null}
             {view.source.delivery ? <Text style={look.text(12)}>{view.source.delivery}</Text> : null}
           </View>

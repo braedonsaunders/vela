@@ -686,6 +686,10 @@ function versionsFor(titleId: string, owner: string): V.TitleVersions {
     { id: versionId(titleId, '4'), label: 'Director’s Cut · 1080p', recommended: false, resolution: '1080p', source: 'Local', edition: 'Director’s Cut', availability: 'unavailable',
       sourceAvailability: 'cached', deliveryEligibility: 'ineligible', unavailableReason: 'no_compatible_path' },
   ];
+  if (titleId === 'title-1-1') {
+    full[1].releaseName = 'The.Last.Observatory.2160p.Dolby.Vision.TrueHD.Atmos.BluRay.Remux.mkv';
+    full[2].releaseName = 'The.Last.Observatory.1080p.WEB-DL.mkv';
+  }
   const selected = remembered || pinned ? full[1]!.id : auto.id;
   // Opt in for manual 3D coverage so existing release recordings see the same version menus.
   if (process.env.VELA_MOCK_STEREO3D === '1' && titleId === 'title-1-1') {

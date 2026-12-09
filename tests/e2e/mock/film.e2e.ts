@@ -172,6 +172,31 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('Playback info updates the source origin and release name after failover', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const first = screen.getByText('Usenet · The.Last.Observatory.2160p.Dolby.Vision.TrueHD.Atmos.BluRay.Remux.mkv', { exact: true });
+    try {
+      await browser.setViewport({ width: 844, height: 390 });
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000000`);
+      await waitForVideoReady(browser, screen);
+      await page.keyboard.press('i');
+      await expect(screen.getByTestId('player-info-source')).toBeVisible();
+      await expect(first).toBeVisible();
+      await app.screenshot('playback-info-source-origin');
+
+      expect(await admin(browser, 'failover', {})).toBe(200);
+      await expect(screen.getByText('Real-Debrid · The.Last.Observatory.1080p.WEB-DL.mkv', { exact: true })).toBeVisible();
+      await expect(first).toBeHidden();
+    } finally {
+      await browser.setViewport({ width: 1280, height: 800 });
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
