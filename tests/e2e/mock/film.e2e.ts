@@ -177,19 +177,31 @@ describe('Film deterministic release gate', () => {
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const first = screen.getByText('Usenet · The.Last.Observatory.2160p.Dolby.Vision.TrueHD.Atmos.BluRay.Remux.mkv', { exact: true });
+    const firstReleaseName = 'The.Last.Observatory.2160p.Dolby.Vision.TrueHD.Atmos.BluRay.Remux.mkv';
+    const firstOrigin = screen.getByText('Usenet', { exact: true });
+    const firstRelease = screen.getByText(firstReleaseName, { exact: true });
     try {
       await browser.setViewport({ width: 844, height: 390 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000000`);
       await waitForVideoReady(browser, screen);
       await page.keyboard.press('i');
       await expect(screen.getByTestId('player-info-source')).toBeVisible();
-      await expect(first).toBeVisible();
+      await expect(firstOrigin).toBeVisible();
+      await expect(firstRelease).toBeVisible();
+      expect(await page.getByText(firstReleaseName, { exact: true }).evaluate(text => {
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const bottom = text.getBoundingClientRect().bottom;
+        return new Set(Array.from(range.getClientRects()).filter(rect => rect.top < bottom).map(rect => rect.top)).size;
+      })).toBe(2);
       await app.screenshot('playback-info-source-origin');
 
       expect(await admin(browser, 'failover', {})).toBe(200);
-      await expect(screen.getByText('Real-Debrid · The.Last.Observatory.1080p.WEB-DL.mkv', { exact: true })).toBeVisible();
-      await expect(first).toBeHidden();
+      await expect(screen.getByText('North Atlantic Independent Film and Television Archive Connector', { exact: true })).toBeVisible();
+      await expect(screen.getByText('The.Last.Observatory.1080p.WEB-DL.mkv', { exact: true })).toBeVisible();
+      await expect(firstOrigin).toBeHidden();
+      await expect(firstRelease).toBeHidden();
+      await app.screenshot('playback-info-long-plugin-origin');
     } finally {
       await browser.setViewport({ width: 1280, height: 800 });
       await app.open('/vela/');
