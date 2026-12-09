@@ -4,7 +4,8 @@ import { serverEnd } from '../src/store/server-end';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan } from '../src/wire';
+import { VelaError } from '../src/adapter/errors';
+import type { PlaybackPlan, SessionCommand } from '../src/wire';
 
 const channel: PlaybackTarget = { kind: 'channel', id: 'news' };
 const title: PlaybackTarget = { kind: 'title', id: 'film' };
@@ -483,4 +484,279 @@ test('a preview that presented keeps its evidence when the watch view attaches',
     await playback.refresh('s1');
     expect(box.get().playback.errorCode).toBe('playback_interrupted');
   });
+});
+
+function terminalPlan(overrides: Partial<PlaybackPlan> = {}): PlaybackPlan {
+  return {
+    sessionId: 's', revision: 1, state: 'ready', titleId: title.id, sourceGeneration: 1, seekGeneration: 1,
+    positionSeconds: 0, durationSeconds: 600, paths: [], selectedPathId: 'primary', audioTracks: [],
+    subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'unsupported' },
+    ...overrides,
+  };
+}
+
+test.each([
+  ['sourceGeneration bumped and expired before retry', { sourceGeneration: 2, seekGeneration: 1 }, true, false],
+  ['seekGeneration bumped before retry', { sourceGeneration: 1, seekGeneration: 2 }, false, false],
+  ['paused after first frame with seekGeneration bump', { sourceGeneration: 1, seekGeneration: 2 }, false, true],
+] as const)(
+  'a stale_generation retry of End answered with ended finishes the title (%s)',
+  async (_name, currentGenerations, publishBeforeRetry, pausedAfterFrame) => {
+    const initial = terminalPlan();
+    const bumped = terminalPlan({ ...currentGenerations, revision: 2, positionSeconds: pausedAfterFrame ? 60 : 0 });
+    const ended = terminalPlan({
+      sourceGeneration: currentGenerations.sourceGeneration,
+      seekGeneration: currentGenerations.seekGeneration + 1,
+      revision: 3, state: 'ended', positionSeconds: 600,
+    });
+    const stream = Promise.withResolvers<(event: { data: string }) => Promise<void>>();
+    const firstAttempt = Promise.withResolvers<PlaybackPlan>();
+    const sent: SessionCommand[] = [];
+    const firstSent = Promise.withResolvers<void>();
+    let key = 0;
+    const adapter = {
+      startPlayback: async () => initial,
+      sessionSnapshot: async () => ({ plan: initial, revision: initial.revision, cursor: String(initial.revision) }),
+      command: (_id: string, cmd: SessionCommand) => {
+        sent.push(cmd);
+        if (sent.length === 1) {
+          firstSent.resolve();
+          return firstAttempt.promise;
+        }
+        return Promise.resolve(ended);
+      },
+      streamViewerEvents: () => {},
+      streamSession: (_id: string, _cursor: string, callback: (event: { data: string }) => Promise<void>, signal?: AbortSignal) => {
+        stream.resolve(callback);
+        return new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+      },
+    };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => `k${++key}`, client: {} };
+    const box = new StateBox({ playback: initialPlayback } as VelaState);
+    const watched: { finished: boolean; positionSeconds: number }[] = [];
+    const playback = new Playback(box, session as unknown as Session, value => { watched.push({ finished: value.finished, positionSeconds: value.positionSeconds }); }, () => {});
+    await playback.start(title);
+    const receive = await stream.promise;
+    if (pausedAfterFrame) {
+      playback.snapshot({ sessionId: 's', live: null, state: 'paused', position: 60, videoPresented: true, sourceGeneration: 1, seekGeneration: 1 });
+    }
+    const result = playback.command('s', {
+      kind: 'seek', positionSeconds: 600, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'end-1',
+    }, 'viewer');
+    await firstSent.promise;
+    if (publishBeforeRetry) {
+      // Publishing a newer sourceGeneration invokes expire() while the original seek is still awaiting 409.
+      await receive({ data: JSON.stringify({ sessionId: 's', type: 'plan', revision: 2, cursor: '2', plan: bumped }) });
+    }
+    firstAttempt.reject(new VelaError({
+      class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false }, currentGenerations,
+    }, 409));
+    expect(await result).toBe(true);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toMatchObject({ kind: 'seek', positionSeconds: 600, ...currentGenerations });
+    expect(box.get().playback.phase).toBe('ended');
+    expect(box.get().playback.plan).toMatchObject({
+      state: 'ended',
+      sourceGeneration: currentGenerations.sourceGeneration,
+      seekGeneration: currentGenerations.seekGeneration + 1,
+      positionSeconds: 600,
+    });
+    expect(watched).toEqual([{ finished: true, positionSeconds: 600 }]);
+    await playback.stop();
+  },
+);
+
+test.each([
+  ['compact SSE ended at retried generations', true],
+  ['compact SSE ended before stream saw retried generations', false],
+] as const)(
+  'SSE ended arriving before the retried End seek reply finishes the title (%s)',
+  async (_name, streamUpdatedToRetry) => {
+    const initial = terminalPlan();
+    const bumped = terminalPlan({ sourceGeneration: 2, seekGeneration: 1, revision: 2, positionSeconds: 10 });
+    const ended = terminalPlan({ sourceGeneration: 2, seekGeneration: 2, revision: 4, state: 'ended', positionSeconds: 600 });
+    const stream = Promise.withResolvers<(event: { data: string }) => Promise<void>>();
+    const retryReply = Promise.withResolvers<PlaybackPlan>();
+    const retrySent = Promise.withResolvers<void>();
+    let calls = 0;
+    let key = 0;
+    const adapter = {
+      startPlayback: async () => initial,
+      sessionSnapshot: async () => ({ plan: initial, revision: initial.revision, cursor: String(initial.revision) }),
+      command: () => {
+        calls++;
+        if (calls === 1) {
+          return Promise.reject(new VelaError({
+            class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+            currentGenerations: { sourceGeneration: 2, seekGeneration: 1 },
+          }, 409));
+        }
+        retrySent.resolve();
+        return retryReply.promise;
+      },
+      streamViewerEvents: () => {},
+      streamSession: (_id: string, _cursor: string, callback: (event: { data: string }) => Promise<void>, signal?: AbortSignal) => {
+        stream.resolve(callback);
+        return new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+      },
+    };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => `k${++key}`, client: {} };
+    const box = new StateBox({ playback: initialPlayback } as VelaState);
+    const watched: { finished: boolean; positionSeconds: number }[] = [];
+    const playback = new Playback(box, session as unknown as Session, value => { watched.push({ finished: value.finished, positionSeconds: value.positionSeconds }); }, () => {});
+    await playback.start(title);
+    const receive = await stream.promise;
+    if (streamUpdatedToRetry) {
+      await receive({ data: JSON.stringify({ sessionId: 's', type: 'plan', revision: 2, cursor: '2', plan: bumped }) });
+    }
+    const result = playback.command('s', {
+      kind: 'seek', positionSeconds: 600, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'end-retry-sse',
+    }, 'viewer');
+    await retrySent.promise;
+    await receive({ data: JSON.stringify({ sessionId: 's', type: 'ended', revision: 3, cursor: '3', reason: 'stopped' }) });
+    expect(box.get().playback.phase).toBe('playing');
+    retryReply.resolve(ended);
+    expect(await result).toBe(true);
+    expect(box.get().playback.phase).toBe('ended');
+    expect(box.get().playback.plan).toMatchObject({ state: 'ended', sourceGeneration: 2, seekGeneration: 2, positionSeconds: 600 });
+    expect(watched).toEqual([{ finished: true, positionSeconds: 600 }]);
+    await playback.stop();
+  },
+);
+
+test.each([
+  ['server clamps end position to duration - 0.4', 600, 599.6, 'viewer', true],
+  ['client asks slightly above duration and server clamps to duration', 600.08, 600, 'viewer', true],
+  ['client asks slightly below duration and server answers duration', 599.98, 600, 'viewer', true],
+  ['server answers outside the end tolerance', 600, 595, 'viewer', false],
+  ['viewer seeks short of the end tolerance', 595, 595, 'viewer', false],
+  ['non-viewer engine seek to clamped end', 600, 599.6, 'engine', false],
+] as const)(
+  'terminal seek tolerance and origin gating: %s',
+  async (_name, requestedSeconds, answeredSeconds, origin, expectedFinished) => {
+    const initial = terminalPlan({ durationSeconds: 600 });
+    const ended = terminalPlan({ durationSeconds: 600, revision: 2, state: 'ended', seekGeneration: 2, positionSeconds: answeredSeconds });
+    const adapter = {
+      startPlayback: async () => initial,
+      sessionSnapshot: async () => ({ plan: initial, revision: 1, cursor: '1' }),
+      command: async () => ended,
+    };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'k', client: {} };
+    const box = new StateBox({ playback: initialPlayback } as VelaState);
+    const watched: boolean[] = [];
+    const playback = new Playback(box, session as unknown as Session, value => { watched.push(value.finished); }, () => {});
+    await playback.start(title);
+    const result = await playback.command('s', {
+      kind: 'seek', positionSeconds: requestedSeconds, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'seek',
+    }, origin);
+    expect(result).toBe(expectedFinished);
+    expect(box.get().playback.phase).toBe(expectedFinished ? 'ended' : 'failed');
+    if (!expectedFinished) expect(box.get().playback.errorCode).toBe('session_ended');
+    expect(watched).toEqual(expectedFinished ? [true] : []);
+    await playback.stop();
+  },
+);
+
+test.each(['ended-reply', 'non-ended-reply'] as const)(
+  'terminalNotice fallback never rolls back to the pre-seek plan (%s)',
+  async mode => {
+    const initial = terminalPlan({ positionSeconds: 60 });
+    const seek1Reply = Promise.withResolvers<PlaybackPlan>();
+    const seek2Reply = Promise.withResolvers<PlaybackPlan>();
+    const seek1Sent = Promise.withResolvers<void>();
+    const seek2Sent = Promise.withResolvers<void>();
+    const stream = Promise.withResolvers<(event: { data: string }) => Promise<void>>();
+    let calls = 0;
+    const adapter = {
+      startPlayback: async () => initial,
+      sessionSnapshot: async () => ({ plan: initial, revision: 1, cursor: '1' }),
+      command: () => {
+        calls++;
+        if (calls === 1) { seek1Sent.resolve(); return seek1Reply.promise; }
+        seek2Sent.resolve();
+        return seek2Reply.promise;
+      },
+      streamViewerEvents: () => {},
+      streamSession: (_id: string, _cursor: string, callback: (event: { data: string }) => Promise<void>, signal?: AbortSignal) => {
+        stream.resolve(callback);
+        return new Promise<void>(resolve => signal?.addEventListener('abort', () => resolve(), { once: true }));
+      },
+    };
+    const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'k', client: {} };
+    const box = new StateBox({ playback: initialPlayback } as VelaState);
+    const watched: { finished: boolean; positionSeconds: number }[] = [];
+    const playback = new Playback(box, session as unknown as Session, value => { watched.push({ finished: value.finished, positionSeconds: value.positionSeconds }); }, () => {});
+    await playback.start(title);
+    const receive = await stream.promise;
+    playback.snapshot({ sessionId: 's', live: null, state: 'playing', position: 60, videoPresented: true, sourceGeneration: 1, seekGeneration: 1 });
+
+    const first = playback.command('s', {
+      kind: 'seek', positionSeconds: 600, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'seek-end',
+    }, 'viewer');
+    await seek1Sent.promise;
+    // Compact SSE ended arrives with pre-seek generation 1 and position 60.
+    await receive({ data: JSON.stringify({ sessionId: 's', type: 'ended', revision: 2, cursor: '2', reason: 'stopped' }) });
+    expect(box.get().playback.phase).toBe('playing');
+
+    let second: Promise<boolean> | undefined;
+    if (mode === 'ended-reply') {
+      // An overlapping seek moves findLast off seek1 before seek1's ended reply lands.
+      second = playback.command('s', {
+        kind: 'seek', positionSeconds: 30, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'seek-back',
+      }, 'viewer');
+      await seek2Sent.promise;
+    }
+
+    seek1Reply.resolve(terminalPlan({
+      revision: 3,
+      state: mode === 'ended-reply' ? 'ended' : 'playing',
+      seekGeneration: 2,
+      positionSeconds: 600,
+    }));
+    expect(await first).toBe(true);
+    expect(box.get().playback.phase).toBe('ended');
+    expect(box.get().playback.plan).toMatchObject({ state: 'ended', seekGeneration: 2, positionSeconds: 600 });
+    expect(watched).toEqual([{ finished: true, positionSeconds: 600 }]);
+    if (second) {
+      seek2Reply.reject(new VelaError({ class: 'request', code: 'session_ended', message: 'Session ended', retry: { allowed: false } }, 410));
+      expect(await second).toBe(false);
+    }
+    await playback.stop();
+  },
+);
+
+test('a second server end on a discOwned session keeps playback_interrupted instead of session_ended', async () => {
+  const discPlan = terminalPlan({ sessionId: 'disc', positionSeconds: 41 });
+  const pendingCommand = Promise.withResolvers<PlaybackPlan>();
+  const commandSent = Promise.withResolvers<void>();
+  let ended = false;
+  const adapter = {
+    startPlayback: async () => discPlan,
+    sessionSnapshot: async () => ({ plan: ended ? { ...discPlan, state: 'ended' as const, revision: 2 } : discPlan, revision: ended ? 2 : 1, cursor: ended ? '2' : '1' }),
+    command: () => { commandSent.resolve(); return pendingCommand.promise; },
+  };
+  const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'k', client: {} };
+  const box = new StateBox({ playback: initialPlayback } as VelaState);
+  const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
+  await playback.attach(title, discPlan, 'disc');
+  playback.snapshot({ sessionId: 'disc', live: null, state: 'playing', position: 41, videoPresented: true, sourceGeneration: 1, seekGeneration: 1 });
+
+  const inFlight = playback.command('disc', {
+    kind: 'pause', sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'pause-disc',
+  }, 'viewer');
+  await commandSent.promise;
+
+  ended = true;
+  expect(await playback.refresh('disc')).toBe(true);
+  expect(box.get().playback).toMatchObject({
+    phase: 'failed', sessionId: 'disc', plan: null, errorCode: 'playback_interrupted',
+  });
+
+  // The in-flight command now resolves with an ended plan while sessionId is still held for the disc probe.
+  pendingCommand.resolve({ ...discPlan, state: 'ended', revision: 2 });
+  expect(await inFlight).toBe(false);
+  expect(box.get().playback).toMatchObject({
+    phase: 'failed', sessionId: 'disc', plan: null, errorCode: 'playback_interrupted',
+  });
+  playback.detach('disc');
 });

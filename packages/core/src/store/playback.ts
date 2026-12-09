@@ -832,9 +832,12 @@ export class Playback {
       if (ended) {
         const seek = this.pendingTerminalSeek(raw);
         // The compact ended event can arrive before the seek reply. It carries the
-        // previous plan's cursor, so let the command provide the resulting generation.
-        if (seek && raw.seekGeneration === seek.seekGeneration && !raw.sourceFailure && !serverEndMessage(raw)) {
-          seek.terminalNotice = raw;
+        // previous plan's cursor (even before a retried generation), so let the command
+        // provide the resulting generation.
+        const preSeek = !!seek && (raw.sourceGeneration < seek.sourceGeneration
+          || (raw.sourceGeneration === seek.sourceGeneration && raw.seekGeneration <= seek.seekGeneration));
+        if (preSeek && !raw.sourceFailure && !serverEndMessage(raw)) {
+          if (!seek.terminalNotice || !olderThanShown(raw, seek.terminalNotice)) seek.terminalNotice = raw;
           return;
         }
         this.acceptServerEnd(raw);
@@ -1405,6 +1408,7 @@ export class Playback {
       ? { sessionId, seconds: command.positionSeconds, sourceGeneration: command.sourceGeneration,
         seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
+    let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;
       // A command that never left is no choice sent, as a refused one, unless a report of the player already recorded it.
@@ -1415,9 +1419,19 @@ export class Playback {
         throw error;
       }
       if (pick) pick.waiting = false;
+      const onRetry = seek ? (again: V.SessionCommand) => {
+        seek.sourceGeneration = again.sourceGeneration;
+        seek.seekGeneration = again.seekGeneration;
+        seek.expired = false;
+        seek.matched = false;
+        seek.terminalNotice = undefined;
+        if (seek.open.delete(seek) && this.owns(seek) && [REPORTED, UNPRESENTED, STARTED].includes(this.newest().rank)) {
+          this.settling = undefined;
+        }
+      } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, trackCursor })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1445,11 +1459,12 @@ export class Playback {
         // newest heard, a plan held back for moving only the clock included.
         const shown = this.box.get().playback.plan;
         let nextPlan = connection.plan(plan);
-        if (command.kind !== 'stop' && nextPlan.state === 'ended' &&
-            (!this.watch?.presented || (seek && this.confirmsTerminalSeek(nextPlan)))) {
-          this.acceptServerEnd(nextPlan);
+        if (command.kind !== 'stop' && nextPlan.state === 'ended') {
+          endedPlan = seek?.terminalNotice && olderThanShown(nextPlan, seek.terminalNotice) ? seek.terminalNotice : nextPlan;
+          this.acceptServerEnd(endedPlan);
           return this.box.get().playback.phase === 'ended';
         }
+        if (this.box.get().playback.phase !== 'playing') return false;
         // The plan shown, with what a track reply behind the newest plan heard brings in.
         let held = shown;
         // A track reply that brought the version a switch still waits for (below).
@@ -1555,8 +1570,12 @@ export class Playback {
       if (tracks) this.outstanding.delete(tracks);
       if (seek) {
         this.seeking.delete(seek);
-        if (seek.terminalNotice && this.owns(seek) && this.box.get().playback.phase === 'playing') {
-          this.acceptServerEnd(seek.terminalNotice);
+        const notice = endedPlan && (!seek.terminalNotice || !olderThanShown(endedPlan, seek.terminalNotice))
+          ? endedPlan : seek.terminalNotice;
+        if (notice && this.owns(seek) && this.box.get().playback.phase === 'playing') {
+          const shown = this.newestShown();
+          const latest = shown?.state === 'ended' && olderThanShown(notice, shown) ? shown : notice;
+          this.acceptServerEnd(latest);
         }
       }
     }
@@ -1814,7 +1833,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
@@ -1844,6 +1863,7 @@ export class Playback {
           : { ...command, sourceGeneration: read.sourceGeneration, seekGeneration: read.seekGeneration };
         if (!retry) throw error;
       }
+      options?.onRetry?.(retry);
       return sendCommand(api, sessionId, { ...retry, idempotencyKey: this.session.key() });
     }
   }
@@ -1856,10 +1876,10 @@ export class Playback {
     const shown = this.box.get().playback.plan;
     if (this.tookVersion(plan)) this.taken(plan);
     else if (!shown || plan.sourceGeneration > shown.sourceGeneration || plan.seekGeneration > shown.seekGeneration) {
-      const seek = [...this.seeking].find(seek => seek.sessionId === plan.sessionId && plan.sourceGeneration >= seek.sourceGeneration &&
+      const seek = [...this.seeking].find(seek => !seek.matched && !seek.expired && seek.sessionId === plan.sessionId && plan.sourceGeneration >= seek.sourceGeneration &&
         plan.seekGeneration > seek.seekGeneration && Math.abs(seek.seconds - plan.positionSeconds) < 0.001);
       if (seek) {
-        this.seeking.delete(seek);
+        seek.matched = true;
         const entry = evidenceOf(plan, MATCHED);
         this.open.set(seek, entry);
         this.fence(entry);
@@ -1899,9 +1919,9 @@ export class Playback {
     this.offer(evidenceOf(plan, CONFIRMED));
   }
 
-  /** A plan on a newer source ends the matching of seeks sent on an older one; their replies still count. */
+  /** A plan on a newer source ends the matching of seeks sent on an older one; their replies and retries still count. */
   private expire(sourceGeneration: number): void {
-    for (const seek of this.seeking) if (seek.sourceGeneration < sourceGeneration) this.seeking.delete(seek);
+    for (const seek of this.seeking) if (seek.sourceGeneration < sourceGeneration) seek.expired = true;
   }
 
   /** Settled evidence: it replaces the settled entry when it is at least as new. */
@@ -1975,16 +1995,23 @@ export class Playback {
   private pendingTerminalSeek(plan: V.PlaybackPlan): WaitingSeek | undefined {
     const duration = knownPlaybackDuration(plan.durationSeconds);
     const seek = [...this.seeking].findLast(seek => this.owns(seek));
-    if (seek?.origin === 'viewer' && duration !== undefined && seek.seconds >= duration &&
-        plan.sourceGeneration === seek.sourceGeneration) return seek;
+    if (seek?.origin === 'viewer' && duration !== undefined && seek.seconds >= duration - terminalSeekTolerance(duration)) {
+      return seek;
+    }
   }
 
   private confirmsTerminalSeek(plan: V.PlaybackPlan): boolean {
+    const duration = knownPlaybackDuration(plan.durationSeconds);
     const seek = this.pendingTerminalSeek(plan);
+    if (!seek || duration === undefined) return false;
+    const tolerance = terminalSeekTolerance(duration);
     // An ended plan can be the answer to End before any picture could arrive. Tie it to
     // the current viewer seek, rather than inferring intent from a terminal server cursor.
-    return !!seek && plan.seekGeneration === seek.seekGeneration + 1
-      && Math.abs(seek.seconds - plan.positionSeconds) < 0.001
+    return plan.sourceGeneration === seek.sourceGeneration
+      && plan.seekGeneration === seek.seekGeneration + 1
+      && Number.isFinite(plan.positionSeconds)
+      && plan.positionSeconds >= duration - tolerance
+      && plan.positionSeconds <= Math.max(seek.seconds, duration) + tolerance
       && !olderThanShown(plan, this.newestShown());
   }
 
@@ -2011,7 +2038,7 @@ export class Playback {
   }
 
   private acceptServerEnd(raw: V.PlaybackPlan): void {
-    if (this.box.get().playback.phase === 'ended') return;
+    if (this.box.get().playback.phase !== 'playing') return;
     const result = this.serverEnd(raw);
     if (result === 'start-failed') {
       this.giveUp(true, '', raw);
@@ -2027,8 +2054,16 @@ export class Playback {
       this.giveUp(true);
       return;
     }
-    if (!this.recovering) this.published(raw);
-    const plan = this.withLocalTracks(raw);
+    const shown = this.newestShown();
+    const latest = shown?.sessionId === raw.sessionId && olderPlan(raw, shown, false)
+      ? (shown.state === 'ended' ? shown : {
+          ...shown, state: 'ended' as const,
+          ...(raw.endReason !== undefined ? { endReason: raw.endReason } : {}),
+          ...(raw.sourceFailure !== undefined ? { sourceFailure: raw.sourceFailure } : {}),
+        })
+      : raw;
+    if (!this.recovering) this.published(latest);
+    const plan = this.withLocalTracks(latest);
     this.clockAhead = null;
     const held = this.held.get(plan.sessionId);
     if (held && result === 'owner') held.deferredWatch = true;
@@ -2984,6 +3019,10 @@ export class Playback {
   }
 }
 
+/** Server clamping, rounding, or container-vs-playlist drift near the end of a finite title. */
+const TERMINAL_SEEK_TOLERANCE_SECONDS = 1;
+const terminalSeekTolerance = (duration: number) => Math.min(TERMINAL_SEEK_TOLERANCE_SECONDS, duration * 0.05);
+
 /** A seek sent and not yet answered, at the generations it was sent against, with the open evidence of its session. */
 type WaitingSeek = {
   sessionId: string;
@@ -2992,6 +3031,8 @@ type WaitingSeek = {
   seekGeneration: number;
   origin: CommandOrigin;
   open: Map<WaitingSeek, Evidence>;
+  matched?: boolean;
+  expired?: boolean;
   terminalNotice?: V.PlaybackPlan;
 };
 
