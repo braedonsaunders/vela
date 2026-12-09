@@ -92,6 +92,11 @@ if ! "$root/modules/vela-player/ios/ass/build.sh" --check; then
   locked "$root/modules/vela-player/ios/ass/build.sh" --work "$build/libass"
   prebuild=1
 fi
+# A project generated before Expo modules were built from source (plugins/apple-player) links Expo's
+# precompiled modules, which crash React Native TV at launch: regenerate it.
+if [ -d "$root/apps/vela/ios" ] && ! grep -q '"EXPO_USE_PRECOMPILED_MODULES": "false"' "$root/apps/vela/ios/Podfile.properties.json" 2>/dev/null; then
+  prebuild=1
+fi
 if [ "$prebuild" = 1 ] || [ ! -d "$root/apps/vela/ios" ]; then
   (cd "$root/apps/vela" && EXPO_TV=1 locked bun x expo prebuild -p ios --clean)
 fi

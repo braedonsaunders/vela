@@ -327,6 +327,9 @@ async function status(version?: string) {
 
 /** Expire exactly one build: testers lose it and any beta review of it ends. */
 async function expire(version: string, build: string, platform: string) {
+  // One marketing version: Apple reads a comma in the filter as a list, which could match another version's build.
+  if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`asc: expire takes one version like 0.3.0, not ${JSON.stringify(version)}`);
+  if (!/^\d+(\.\d+)*$/.test(build)) throw new Error(`asc: expire takes one build number like 3000, not ${JSON.stringify(build)}`);
   const found = await requireApp();
   const matches = (await buildsFor(found.id, version)).filter(b => b.attributes.version === build && b.attributes.platform === platform);
   if (matches.length !== 1) throw new Error(`asc: expected one ${platform} ${version} (${build}) build, found ${matches.length}`);
