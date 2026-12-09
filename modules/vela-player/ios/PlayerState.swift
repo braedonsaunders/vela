@@ -218,14 +218,27 @@ struct LocalSeekLanding {
         case interrupted(ticket: UInt64)
         case rejected(ticket: UInt64, target: Double)
         case reloaded(position: Double)
-        case presented(position: Double)
+        case presented(request: UUID, position: Double)
     }
 
     let request: UUID
     let target: Double
     let departure: Double
-    private(set) var dispatched = false
-    private var ticket: UInt64?
+    private enum Submission {
+        case queued
+        case sent
+        case deferred(UInt64)
+        case active(UInt64)
+
+        var ticket: UInt64? {
+            switch self {
+            case .deferred(let id), .active(let id): return id
+            case .queued, .sent: return nil
+            }
+        }
+    }
+
+    private var submission = Submission.queued
     private var previousPicture: Double?
     private var previousPosition: Double?
 
@@ -235,11 +248,41 @@ struct LocalSeekLanding {
         self.departure = departure
     }
 
-    mutating func dispatch() { dispatched = true }
+    var queued: Bool {
+        if case .queued = submission { return true }
+        return false
+    }
 
-    mutating func began(ticket: UInt64) {
-        guard dispatched, self.ticket == nil else { return }
-        self.ticket = ticket
+    mutating func takeTarget(request: UUID, ready: Bool) -> Double? {
+        guard request == self.request, ready, queued else { return nil }
+        submission = .sent
+        return target
+    }
+
+    mutating func began(ticket: UInt64, deferred: Bool = false) {
+        guard case .sent = submission else { return }
+        submission = deferred ? .deferred(ticket) : .active(ticket)
+    }
+
+    /// The deferred placeholder closes just before the engine starts the same request.
+    /// A superseded active ticket, in contrast, has lost ownership of that request.
+    mutating func superseded(ticket: UInt64) -> Bool {
+        switch submission {
+        case .deferred(let id) where id == ticket:
+            submission = .sent
+            return false
+        case .active(let id) where id == ticket:
+            return true
+        default:
+            return false
+        }
+    }
+
+    mutating func stalled(ticket: UInt64) {
+        guard submission.ticket == ticket else { return }
+        // AVPlayer may still settle this ticket. Require fresh presentation evidence.
+        previousPicture = nil
+        previousPosition = nil
     }
 
     /// Consumes only the request that owns the ending. The session also checks the request UUID.
@@ -248,23 +291,27 @@ struct LocalSeekLanding {
         let position: Double
         switch ending {
         case .landed(let ticket, let rendered):
-            guard seek.ticket == ticket else { return nil }
+            guard seek.submission.ticket == ticket else { return nil }
             position = rendered
         case .interrupted(let ticket):
-            guard seek.ticket == ticket else { return nil }
+            guard seek.submission.ticket == ticket else { return nil }
             position = seek.departure
         case .rejected(let ticket, let target):
-            guard seek.dispatched, seek.ticket == ticket || (seek.ticket == nil && seek.target == target) else { return nil }
+            if case .queued = seek.submission { return nil }
+            guard seek.submission.ticket == ticket || (seek.submission.ticket == nil && seek.target == target) else { return nil }
             position = seek.departure
-        case .reloaded(let start), .presented(let start):
+        case .reloaded(let start):
             position = start
+        case .presented(let request, let rendered):
+            guard seek.request == request else { return nil }
+            position = rendered
         }
         pending = nil
         return (seek.request, position.isFinite ? position : seek.departure)
     }
 
     mutating func observe(seeking: Bool, picture: Double?, position: Double) -> Double? {
-        guard ticket != nil, !seeking, let picture, picture.isFinite, position.isFinite else {
+        guard case .active = submission, !seeking, let picture, picture.isFinite, position.isFinite else {
             previousPicture = nil
             previousPosition = nil
             return nil
@@ -317,12 +364,10 @@ struct PresentationProgress {
     /// The position last reported.
     private(set) var position: Double?
 
-    /// A new source or a reload: nothing is known about its picture. A reload keeps the position it
-    /// reports until its picture moves.
-    mutating func reset(keepingPosition: Bool = false) {
-        let kept = keepingPosition ? position : nil
+    /// Forget the previous source's presentation history and seed the new cursor.
+    mutating func restart(at position: Double?) {
         self = Self()
-        position = kept
+        self.position = position
     }
 
     /// Starved, and the position to report: where the picture is, never ahead of it and never back.

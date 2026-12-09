@@ -6,7 +6,7 @@ import Foundation
         // Old playback is still moving before the engine accepts the command.
         precondition(seek.observe(seeking: false, picture: 59, position: 59) == nil)
         precondition(seek.observe(seeking: false, picture: 60, position: 60) == nil)
-        seek.dispatch()
+        precondition(seek.takeTarget(request: seek.request, ready: true) == 50)
         seek.began(ticket: 11)
 
         // A backward skip from 60 to 50 actually lands at 54, without a landing event.
@@ -17,7 +17,7 @@ import Foundation
 
         // A moving clock over a held frame cannot complete a seek.
         var held = LocalSeekLanding(request: UUID(), target: 104, departure: 100)
-        held.dispatch()
+        precondition(held.takeTarget(request: held.request, ready: true) == 104)
         held.began(ticket: 12)
         precondition(held.observe(seeking: false, picture: 100, position: 104) == nil)
         precondition(held.observe(seeking: false, picture: 100, position: 105) == nil)
@@ -28,7 +28,7 @@ import Foundation
 
         let latest = UUID()
         var pending: LocalSeekLanding? = LocalSeekLanding(request: latest, target: 40, departure: 54)
-        pending?.dispatch()
+        precondition(pending?.takeTarget(request: latest, ready: true) == 40)
         pending?.began(ticket: 13)
         precondition(LocalSeekLanding.finish(&pending, .landed(ticket: 11, position: 54)) == nil)
         precondition(LocalSeekLanding.finish(&pending, .interrupted(ticket: 11)) == nil)
@@ -57,12 +57,57 @@ import Foundation
         // rejection clears this request, while a deferred rejection matches its ticket.
         var rejected: LocalSeekLanding? = LocalSeekLanding(request: latest, target: 75, departure: 54)
         precondition(LocalSeekLanding.finish(&rejected, .rejected(ticket: 16, target: 75)) == nil)
-        rejected?.dispatch()
+        precondition(rejected?.takeTarget(request: latest, ready: true) == 75)
         precondition(LocalSeekLanding.finish(&rejected, .rejected(ticket: 16, target: 73)) == nil)
         let declined = LocalSeekLanding.finish(&rejected, .rejected(ticket: 17, target: 75))
         precondition(declined?.request == latest && declined?.position == 54 && rejected == nil)
         var deferred: LocalSeekLanding? = seek
         precondition(LocalSeekLanding.finish(&deferred, .rejected(ticket: 11, target: 49))?.position == 60)
         precondition(deferred == nil)
+
+        // Readiness can trigger multiple drain attempts. An older scheduled drain cannot
+        // submit to the engine once the user has replaced the queued request.
+        let first = UUID()
+        var queued = LocalSeekLanding(request: first, target: 40, departure: 90)
+        precondition(queued.takeTarget(request: first, ready: false) == nil && queued.queued)
+        queued = LocalSeekLanding(request: latest, target: 30, departure: 90)
+        precondition(queued.takeTarget(request: first, ready: true) == nil && queued.queued)
+        precondition(queued.takeTarget(request: latest, ready: true) == 30)
+        precondition(queued.takeTarget(request: latest, ready: true) == nil)
+
+        // The deferred ticket is a placeholder. A paused seek can land solely via the
+        // successor's explicit landing, even with no advancing frames to infer it from.
+        var handoff: LocalSeekLanding? = queued
+        handoff?.began(ticket: 18, deferred: true)
+        precondition(handoff?.superseded(ticket: 18) == false && handoff?.request == latest)
+        handoff?.began(ticket: 19)
+        precondition(LocalSeekLanding.finish(&handoff, .landed(ticket: 18, position: 30)) == nil)
+        precondition(LocalSeekLanding.finish(&handoff, .landed(ticket: 19, position: 33))?.position == 33)
+
+        // A native seek can stop seeking while still recovering on the same ticket.
+        // The parked clock never completes the request and a late landing still can.
+        var recovering: LocalSeekLanding? = seek
+        recovering?.stalled(ticket: 11)
+        precondition(recovering?.request == seek.request)
+        precondition(recovering?.observe(seeking: false, picture: 60, position: 50) == nil)
+        precondition(recovering?.observe(seeking: false, picture: 60, position: 50) == nil)
+        let late = LocalSeekLanding.finish(&recovering, .landed(ticket: 11, position: 53))
+        precondition(late?.request == seek.request && late?.position == 53 && recovering == nil)
+
+        // A read retry starts at the departure, even when the presentation tracker cached
+        // the optimistic target. Waiting for the reopened source must keep the same cursor.
+        var presentation = PresentationProgress()
+        var reading = PresentationProgress.Reading(clock: 40, sourceClock: 90, now: 1,
+                                                   playing: true, seeking: true, waiting: true,
+                                                   framesExpected: true, newestFrame: nil)
+        precondition(presentation.observe(reading).position == 40)
+        presentation.restart(at: 90)
+        reading.clock = .nan
+        reading.seeking = false
+        precondition(presentation.observe(reading).position == 90)
+        var newest: LocalSeekLanding? = queued
+        precondition(LocalSeekLanding.finish(&newest, .presented(request: first, position: 40)) == nil)
+        precondition(newest?.request == latest)
+
     }
 }
