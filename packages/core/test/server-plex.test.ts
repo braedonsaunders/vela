@@ -32,9 +32,11 @@ test('approved Plex PIN exchanges only with the selected Ether and saves Vela to
   try {
     await auth.startPlex();
     expect(box.get().auth.plex?.code).toBe('ABCD');
-    await Bun.sleep(2150);
-    expect(requests).toHaveLength(3);
-    expect(requests[2]).toBe('https://selected.test/vela/v0/auth/plex');
+    // The PIN is polled on a timer: wait for the exchange, not for a count of polls a slow runner can exceed.
+    for (const deadline = Date.now() + 5000; saved === undefined && Date.now() < deadline;) await Bun.sleep(25);
+    const exchanges = requests.filter(url => url.includes('/auth/plex'));
+    expect(exchanges).toEqual(['https://selected.test/vela/v0/auth/plex']);
+    expect(requests.filter(url => !url.includes('/auth/plex')).every(url => new URL(url).hostname === 'plex.tv')).toBe(true);
     expect(saved).toEqual(issued);
     expect(reset).toBe(true);
   } finally {auth.cancelPlex(); globalThis.fetch = original;}
