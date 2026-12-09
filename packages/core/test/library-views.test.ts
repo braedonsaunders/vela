@@ -555,7 +555,11 @@ describe('forgetting a server', () => {
   });
 
   test('Forget of the selected Plex server whose library views cannot be reset, with the host\'s own server listed and signed in, keeps the Plex server listed, selected and active, and a retry removes it', async () => {
-    routeFetch({});
+    // Selecting the signed-in fallback reads capabilities. An unrouted 404 puts Auth offline
+    // and leaves a reconnect timer running after the test.
+    routeFetch({
+      'GET /vela/v0/capabilities': { server: { name: 'Vela' }, features: {} },
+    });
     try {
       const host = 'http://host.test';
       const ether = { id: 'ether', name: 'Vela', kind: 'ether' as const, origin: host, basePath: '/' };
@@ -587,6 +591,7 @@ describe('forgetting a server', () => {
       expect(await vela.servers.remove(TWO)).toEqual({ id: TWO, error: '' });
       expect(new ServerRegistry(secrets, host).read()).toEqual({ selectedId: 'ether', servers: [ether] });
       expect(vela.getState().servers.selectedId).toBe('ether');
+      expect(vela.getState().auth).toMatchObject({ phase: 'signed-in', retryAt: 0 });
     } finally {
       restoreFetch();
     }

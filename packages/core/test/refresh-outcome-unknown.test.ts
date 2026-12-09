@@ -16,6 +16,10 @@ const unknownOutcome = () => Response.json({ error: { class: 'conflict', code: '
   message: 'The outcome of an earlier request with this idempotency key is unknown', retry: { allowed: false } } }, { status: 409 });
 const keyOf = (request: Seen) => (request.body as { idempotencyKey: string }).idempotencyKey;
 
+async function settle() {
+  for (let i = 0; i < 30; i++) await Promise.resolve();
+}
+
 /** A server that has lost the outcome of the keys in `dead` and rotates under any other key. */
 function server(dead: Set<string>) {
   const seen = routeFetch({
@@ -45,21 +49,34 @@ test('only a mutation_outcome_unknown that allows no retry is a dead key, and it
 });
 
 test('a refresh still running on the server (409 with retry allowed) is asked again under the same key after its wait', async () => {
+  jest.useFakeTimers();
   const keys: string[] = [];
-  let calls = 0;
   routeFetch({
     'POST /vela/v0/auth/refresh': (r: Seen) => {
       keys.push(keyOf(r));
-      return ++calls === 1 ? Response.json({ error: { class: 'conflict', code: 'mutation_outcome_unknown', message: 'In progress',
-        retry: { allowed: true, afterSeconds: 1 } } }, { status: 409, headers: { 'Retry-After': '1' } }) : tokens('rotated');
+      return keys.length === 1 ? Response.json({ error: { class: 'conflict', code: 'mutation_outcome_unknown', message: 'In progress',
+        retry: { allowed: true, afterSeconds: 1 } } }, { status: 409, headers: { 'Retry-After': '2' } }) : tokens('rotated');
     },
     'GET /vela/v0/libraries': (r: Seen) => r.headers.get('authorization') === 'Bearer rotated'
       ? { items: [], continuation: 'exhausted' } : new Response('', { status: 401 }),
   });
-  const started = Date.now();
-  await new EtherAdapter(ORIGIN, new FakeCredentials(tokens('saved')), 'web-1').libraries({});
-  expect(Date.now() - started).toBeGreaterThanOrEqual(900);
-  expect(keys).toEqual([refreshIdempotencyKey('saved'), refreshIdempotencyKey('saved')]);
+  const key = refreshIdempotencyKey('saved');
+  const credentials = new FakeCredentials(tokens('saved'));
+  const adapter = new EtherAdapter(ORIGIN, credentials, 'web-1');
+  const first = adapter.libraries({});
+  await settle(); // Let the 409 finish processing and arm the retry timer.
+  expect(keys).toEqual([key]);
+
+  jest.advanceTimersByTime(1999);
+  const second = adapter.libraries({});
+  await settle();
+  expect(keys).toEqual([key]);
+
+  jest.advanceTimersByTime(1);
+  await settle();
+  expect(keys).toEqual([key, key]);
+  await Promise.all([first, second]);
+  expect(credentials.current?.accessToken).toBe('rotated');
 });
 
 test('restoring after a 409 outcome-unknown asks again at once under a new key, and the session recovers', async () => {
@@ -120,7 +137,7 @@ function heldServer() {
 async function abandonOnce(adapter: EtherAdapter) {
   jest.useFakeTimers();
   const validating = adapter.validateSession().catch(error => error);
-  for (let i = 0; i < 30; i++) await Promise.resolve();
+  await settle();
   jest.advanceTimersByTime(REFRESH_ATTEMPT_TIMEOUT_MS);
   expect((await validating).message).toContain('did not answer within 15 seconds');
   jest.useRealTimers();
