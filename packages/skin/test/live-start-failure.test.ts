@@ -233,7 +233,7 @@ test('a session that ends during start keeps the server reason and a compatibili
 });
 
 test('exhausted preparing and preparation_pending starts replace the server in-progress message', () => {
-  const expected = 'The server is still preparing this title. Try again in a moment.';
+  const expected = 'Your server is still preparing playback. Try again in a moment.';
   const title = { kind: 'title', id: 'film' } as const;
   expect(startFailureOf({ code: 'preparation_pending', message: 'Playback is being prepared', errorClass: 'transient' }, title))
     .toEqual({ capacity: false, starting: true, message: expected });

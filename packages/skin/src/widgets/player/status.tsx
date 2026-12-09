@@ -76,7 +76,7 @@ export function Status({ look, layout, failed, waiting, waitingLabel, retrying, 
         <View accessibilityLiveRegion="polite" testID={preparing ? 'player-preparing' : 'player-retrying'} style={{ alignItems: 'center', gap: look.size(layout.compact ? 4 : 6) }}>
           <Text style={[look.text(layout.compact ? 15 : 16, 600, look.ink), { textAlign: 'center' }]}>{heading}</Text>
           {retrying.message ? (
-            <Text style={[look.text(layout.messageSize, 400, look.inkSecondary), { textAlign: 'center', lineHeight: layout.messageLineHeight }]}>{retrying.message}</Text>
+            <Text style={[look.text(13, 400, look.inkSecondary), { textAlign: 'center', lineHeight: look.size(layout.compact ? 18 : 20) }]}>{retrying.message}</Text>
           ) : null}
         </View>
       ) : null}
