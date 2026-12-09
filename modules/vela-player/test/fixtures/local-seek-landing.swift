@@ -109,5 +109,43 @@ import Foundation
         precondition(LocalSeekLanding.finish(&newest, .presented(request: first, position: 40)) == nil)
         precondition(newest?.request == latest)
 
+        // A retry interrupts the in-flight seek. Requests received during backoff belong
+        // to the replacement load, which opens at the latest target.
+        var backoff: LocalSeekLanding? = seek
+        precondition(LocalSeekLanding.openingPosition(backoff, at: 60, adoptingQueuedSeek: true,
+                                                     supportsInitialPosition: true) == 60)
+        precondition(LocalSeekLanding.finish(&backoff, .reloaded(position: 60))?.position == 60)
+        backoff = LocalSeekLanding(request: first, target: 40, departure: 60)
+        let loading = LocalSeekLanding.LoadPhase.loading
+        precondition(backoff?.takeTarget(request: first, ready: loading.acceptsSeek) == nil)
+        backoff = LocalSeekLanding(request: latest, target: 25, departure: 60)
+        precondition(LocalSeekLanding.openingPosition(backoff, at: 60, adoptingQueuedSeek: false,
+                                                     supportsInitialPosition: true) == 60)
+        guard let retryStart = LocalSeekLanding.openingPosition(backoff, at: 60, adoptingQueuedSeek: true,
+                                                               supportsInitialPosition: true) else {
+            preconditionFailure("The replacement VOD load must be able to open at the latest target")
+        }
+        let reopened = LocalSeekLanding.finish(&backoff, .reloaded(position: retryStart))
+        precondition(retryStart == 25 && reopened?.request == latest && reopened?.position == 25 && backoff == nil)
+
+        // The first resolved URL can also carry a request accepted before the load started.
+        let startup = LocalSeekLanding(request: latest, target: 35, departure: 0)
+        precondition(LocalSeekLanding.openingPosition(startup, at: 80, adoptingQueuedSeek: true,
+                                                     supportsInitialPosition: true) == 35)
+        var liveBackoff: LocalSeekLanding? = startup
+        precondition(LocalSeekLanding.openingPosition(liveBackoff, at: 80, adoptingQueuedSeek: true,
+                                                     supportsInitialPosition: false) == nil)
+        precondition(liveBackoff?.takeTarget(request: latest, ready: true) == 35)
+
+        // A ready engine can take the newer seek while the older audio correction awaits
+        // landing. The correction's ticket must not claim or settle the user request.
+        var duringCorrection: LocalSeekLanding? = LocalSeekLanding(request: latest, target: 120, departure: 90)
+        let correctingAudio = LocalSeekLanding.LoadPhase.correctingAudio
+        precondition(duringCorrection?.takeTarget(request: latest, ready: correctingAudio.acceptsSeek) == 120)
+        precondition(duringCorrection?.superseded(ticket: 20) == false)
+        duringCorrection?.began(ticket: 21)
+        precondition(LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 20, position: 90)) == nil)
+        let corrected = LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 21, position: 123))
+        precondition(corrected?.request == latest && corrected?.position == 123 && duringCorrection == nil)
     }
 }

@@ -213,6 +213,14 @@ struct PresentationOutput {
 
 /// An engine ticket can finish explicitly or through resumed presentation after its seek gate falls.
 struct LocalSeekLanding {
+    enum LoadPhase {
+        case loading
+        case correctingAudio
+        case loaded
+
+        var acceptsSeek: Bool { self != .loading }
+    }
+
     enum Ending {
         case landed(ticket: UInt64, position: Double)
         case interrupted(ticket: UInt64)
@@ -251,6 +259,14 @@ struct LocalSeekLanding {
     var queued: Bool {
         if case .queued = submission { return true }
         return false
+    }
+
+    /// A queued request accepted for an upcoming load can be built into its initial position.
+    /// If the load cannot place the initial cursor, keep the request queued for dispatch after opening.
+    static func openingPosition(_ pending: Self?, at start: Double, adoptingQueuedSeek: Bool,
+                                supportsInitialPosition: Bool) -> Double? {
+        guard adoptingQueuedSeek, let pending, pending.queued else { return start }
+        return supportsInitialPosition ? pending.target : nil
     }
 
     mutating func takeTarget(request: UUID, ready: Bool) -> Double? {

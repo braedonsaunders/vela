@@ -70,11 +70,10 @@ final class PlaybackClient {
     /// Aether's reader is reconnecting to the source (`playbackPhase` stalled): logged, not a stall by
     /// itself while what it buffered still plays.
     private var readerStalled = false
-    /// Reloading after a read failure: waiting, at the position it failed at, until the new load is up.
-    private var reloading = false
-    /// The current load returned: until then the engine's published values belong to the load before
-    /// (a reused engine) and say nothing about this one.
-    private var engineLoaded = false
+    /// A reused engine can still publish the outgoing item's values until the new item loads.
+    /// During audio correction the new item can accept a seek before setup finishes.
+    private var loadPhase = LocalSeekLanding.LoadPhase.loading
+    private var engineLoaded: Bool { loadPhase == .loaded }
     private var reportedStarved: Bool?
     private var subscriptions = Set<AnyCancellable>()
     private var liveRateObservation: NSKeyValueObservation?
@@ -187,7 +186,7 @@ final class PlaybackClient {
     /// A paused audio pick can rebuild while the engine clock still reads the outgoing item.
     /// Reopen with the watched position explicitly, including a seek that is still landing.
     func selectAudio(_ index: Int64, resumingAt position: Double) {
-        guard let url, engineLoaded || audioReload != nil, !failed else {
+        guard let url, loadPhase.acceptsSeek || audioReload != nil, !failed else {
             set("aid", String(index))
             return
         }
@@ -195,7 +194,7 @@ final class PlaybackClient {
         audio = Int(index)
         start = position
         audioReload = AudioReloadCursor(position: position)
-        reloading = true
+        loadPhase = .loading
         emit("aid", index)
         reportPresentation()
         load(url)
@@ -233,12 +232,15 @@ final class PlaybackClient {
         switch args.first {
         case "loadfile":
             guard args.count > 1, let url = URL(string: args[1]) else { return }
+            let firstLoad = self.url == nil
             audioReload = nil
             self.url = url
             if let flags = args.last?.split(separator: ",") {
                 for flag in flags where flag.hasPrefix("start=") { start = Double(flag.dropFirst(6)) ?? 0 }
             }
-            if ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") { load(url) }
+            if ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") {
+                load(url, adoptingQueuedSeek: firstLoad)
+            }
             else { failPath() }
         case "seek":
             let departure = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
@@ -275,10 +277,10 @@ final class PlaybackClient {
     /// Keep the latest user seek in Vela until Aether can accept it. Aether can schedule
     /// a deferred replay that would otherwise run after a more recent command.
     private func dispatchLocalSeek() {
-        guard engineLoaded, localSeek?.queued == true, let request = localSeek?.request else { return }
+        guard loadPhase.acceptsSeek, localSeek?.queued == true, let request = localSeek?.request else { return }
         Task { @MainActor [weak self] in
             guard let self, let engine = self.engine else { return }
-            let ready = self.engineLoaded && !self.reloading && engine.isSessionReady && engine.state != .loading
+            let ready = self.loadPhase.acceptsSeek && engine.isSessionReady && engine.state != .loading
             guard let target = self.localSeek?.takeTarget(request: request, ready: ready) else { return }
             await self.performSeek(to: target, command: request, engine: engine)
         }
@@ -300,13 +302,18 @@ final class PlaybackClient {
         #endif
     }
 
-    private func load(_ url: URL) {
-        seekCommand = nil
-        engineLoaded = false
+    private func load(_ url: URL, adoptingQueuedSeek: Bool = false) {
+        loadPhase = .loading
         #if os(iOS) || os(tvOS)
         subtitleSeek = nil
         #endif
-        finishLocalSeek(.reloaded(position: start))
+        if let opening = LocalSeekLanding.openingPosition(localSeek, at: start,
+                                                          adoptingQueuedSeek: adoptingQueuedSeek,
+                                                          supportsInitialPosition: !isLive) {
+            seekCommand = nil
+            start = opening
+            finishLocalSeek(.reloaded(position: opening))
+        }
         loadTask = Task { @MainActor [weak self] in
             guard let self, !self.dead else { return }
             self.liveRateObservation = nil
@@ -521,11 +528,12 @@ final class PlaybackClient {
                 }
                 if let reload = self.audioReload, self.localSeek == nil,
                    !self.audioReloadLanded(reload, engine: engine) {
+                    // The new item can already accept a user seek while this correction awaits landing.
+                    self.loadPhase = .correctingAudio
                     await engine.seek(to: reload.position, exact: true)
                     guard !Task.isCancelled, !self.dead, !self.failed else { return }
                 }
-                self.reloading = false
-                self.engineLoaded = true
+                self.loadPhase = .loaded
                 self.readHLSVariant()
                 self.startPresentationTimer()
                 self.reportPresentation()
@@ -560,7 +568,7 @@ final class PlaybackClient {
                 self.onEvent?(.fileLoaded)
                 self.dispatchLocalSeek()
             } catch is CancellationError {} catch {
-                guard !self.dead else { return }
+                guard !Task.isCancelled, !self.dead else { return }
                 self.failPath()
             }
         }
@@ -810,9 +818,11 @@ final class PlaybackClient {
             readRetryStarted = began
             if let wait = mediaRetryWait(attempt: readRetryAttempt, elapsed: now - began, retryAfter: nil, live: isLive) {
                 readRetryAttempt += 1
+                loadTask?.cancel()
                 start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
                 reconnecting = true
-                reloading = true
+                loadPhase = .loading
+                audioReload = nil
                 presentation.restart(at: start)
                 finishLocalSeek(.reloaded(position: start))
                 emit("reconnecting", true)
@@ -825,7 +835,7 @@ final class PlaybackClient {
                     do { try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } catch { return }
                     guard let self, !self.dead else { return }
                     self.reconnecting = false
-                    self.load(url)
+                    self.load(url, adoptingQueuedSeek: true)
                 }
                 return
             }
@@ -901,10 +911,10 @@ final class PlaybackClient {
         let starved: Bool
         let position: Double
         var seekLanding: (UUID, Double)?
-        if let reload = audioReload, let engine, engineLoaded, !reloading, audioReloadLanded(reload, engine: engine) {
+        if let reload = audioReload, let engine, engineLoaded, audioReloadLanded(reload, engine: engine) {
             audioReload = nil
         }
-        if reloading || audioReload != nil || !engineLoaded || engine == nil {
+        if !loadPhase.acceptsSeek || audioReload != nil || engine == nil {
             // Loading, or between loads: nothing plays yet, at the start or where the last load reached.
             starved = true
             position = audioReload?.position ?? start
@@ -973,7 +983,7 @@ final class PlaybackClient {
             // Without URLs: whether the picture moves, for a slow or dead start in the device log.
             print("[vela-player] presentation \(starved ? "starved" : "moving") at \(String(format: "%.2f", position))"
                   + " clock=\(String(format: "%.2f", engine?.clock.currentTime ?? .nan)) frame=\(String(format: "%.2f", frames.newest ?? .nan))"
-                  + " buffering=\(engineBuffering) reader=\(readerStalled) reloading=\(reloading) route=\(engine?.videoRoute.rawValue ?? "none")")
+                  + " buffering=\(engineBuffering) reader=\(readerStalled) reloading=\(!engineLoaded) route=\(engine?.videoRoute.rawValue ?? "none")")
         }
         reportedStarved = starved
     }
