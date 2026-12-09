@@ -62,8 +62,9 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
         const strip = element.getBoundingClientRect();
         const scrub = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
         const close = document.querySelector('[data-testid="player-close"]')?.getBoundingClientRect();
+        const hugsShortCast = Math.abs(strip.left - scrub!.left) <= 1 && (innerWidth < 640 || strip.width < scrub!.width * 0.65);
         return !!scrub && !!close && strip.height > 0 && strip.top >= close.bottom
-          && strip.bottom <= scrub.top && strip.left >= 0 && strip.right <= innerWidth;
+          && strip.bottom <= scrub.top && strip.left >= 0 && strip.right <= innerWidth && hugsShortCast;
       }), { message: `Cast clearance at ${viewport.width}×${viewport.height}` }).toBe(true);
       await expect.poll(() => page.getByTestId('player-paused-cast').evaluate(element => {
         const stage = element.closest('[data-testid="watch-stage"]');
@@ -158,6 +159,11 @@ test('an episode uses its billing, falls back to the show, and an empty film has
       await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       if (index === 0) {
         await expect(strip.getByText('Nora Pike', { exact: true })).toBeVisible();
+        expect(await browser.evaluate(() => {
+          const cast = document.querySelector('[data-testid="player-paused-cast"]')?.getBoundingClientRect();
+          const scrub = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
+          return !!cast && !!scrub && cast.width > 0 && cast.width < scrub.width * 0.3 && Math.abs(cast.left - scrub.left) <= 1;
+        })).toBe(true);
         await app.screenshot('paused-episode-cast');
       }
       else if (index === 1) await expect(strip.getByText('Jules Fox', { exact: true })).toBeVisible();
