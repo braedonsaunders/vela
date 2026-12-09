@@ -16,6 +16,8 @@ export interface TileView {
   presented?: boolean;
   channelId: string;
   muted: boolean;
+  /** The viewer's mute choice, if they used the preview's mute control. */
+  viewerMuted?: boolean;
   fullscreen: boolean;
   /** The session to draw, while connecting or playing. */
   plan: PlaybackPlan | null;
@@ -27,9 +29,9 @@ export interface TileView {
   retrying: { seconds: number; message: string } | null;
 }
 
-/** Fullscreen claims the tile before a fresh tune has a plan or an explicit mute command. */
+/** Carry a viewer choice even when Select opens a channel whose tune is still pending. */
 export function initialWatchMute(tile: TileView | null): boolean | undefined {
-  return tile && (tile.fullscreen || tile.plan || tile.command) ? tile.muted : undefined;
+  return tile?.viewerMuted;
 }
 
 /** What the tile is allowed to want right now, decided by the controller. */
@@ -76,7 +78,7 @@ export class Tile {
   private playing = false;
   private presentedSession: string | null = null;
   private audioClock?: AudioClock;
-  private muted = true;
+  private viewerMuted?: boolean;
   private commandId = 0;
   private command: Command | null = null;
   private fullscreen = false;
@@ -117,7 +119,8 @@ export class Tile {
       state: this.state(),
       presented: !!this.held && this.presentedSession === this.held.sessionId,
       channelId: this.target,
-      muted: this.muted,
+      muted: this.viewerMuted ?? true,
+      viewerMuted: this.viewerMuted,
       fullscreen: this.fullscreen,
       plan: this.wanted ? this.held : null,
       command: this.command,
@@ -283,9 +286,9 @@ export class Tile {
   }
 
   toggleMute(): void {
-    this.muted = !this.muted;
+    this.viewerMuted = !(this.viewerMuted ?? true);
     this.commandId += 1;
-    this.command = { id: this.commandId, type: 'mute', muted: this.muted };
+    this.command = { id: this.commandId, type: 'mute', muted: this.viewerMuted };
     this.changed();
   }
 
@@ -355,7 +358,7 @@ export class Tile {
 
   private release(): void {
     this.drop();
-    this.muted = true;
+    this.viewerMuted = undefined;
     this.command = null;
   }
 

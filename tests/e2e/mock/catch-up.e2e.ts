@@ -104,55 +104,65 @@ describe('Live TV catch-up release gate', () => {
     }
   });
 
-  test('Select opens a different channel muted and Back restores its programme and focus', async ({ app, browser, screen }) => {
-    await signInMockViewer(app, screen);
-    const page = runningBrowserPage(new URL(await browser.url()).origin);
-    await page.emulateMedia({ reducedMotion: 'no-preference' });
-    const starts: string[] = [];
-    page.on('request', request => {
-      if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
-      const channel = request.postDataJSON()?.channelId;
-      if (typeof channel === 'string') starts.push(channel);
+  for (const [name, explicitMute] of [
+    ['Select carries an explicit preview mute to another channel and Back restores focus', true],
+    ['Select opens another channel unmuted from a default-muted preview', false],
+  ] as const) {
+    test(name, async ({ app, browser, screen }) => {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      const starts: string[] = [];
+      page.on('request', request => {
+        if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
+        const channel = request.postDataJSON()?.channelId;
+        if (typeof channel === 'string') starts.push(channel);
+      });
+      const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
+      }).then(reply => reply.ok), ms);
+      await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
+      await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+      if (explicitMute) {
+        await screen.getByRole('button', 'Unmute preview').tap();
+        await screen.getByRole('button', 'Mute preview').tap();
+        await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
+      }
+      expect(starts).toEqual(['channel-1']);
+      expect(await delayTune(8_000)).toBe(true);
+      try {
+        const channel = 'channel-3';
+        const now = Date.now();
+        const programme = guide(now, now + 1, [channel])[0]!;
+        const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
+        await cell.press('Enter');
+        await expect.poll(() => starts).toEqual(['channel-1', channel]);
+        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
+        const mute = screen.getByTestId('player-mute');
+        // A retrying attribute assertion could pass after the muted browser reports its first frame.
+        expect(await page.getByTestId('player-mute').getAttribute('aria-label')).toBe(explicitMute ? 'Unmute' : 'Mute');
+        await app.screenshot(explicitMute ? 'guide-other-channel-muted-starting' : 'guide-other-channel-unmuted-starting');
+        const scrubber = page.getByTestId('player-scrub');
+        await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
+        await expect(screen.getByTestId('player-scrub')).toBeEnabled();
+        const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
+        const start = await position();
+        await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
+        await browser.mouse.move(720, 440);
+        if (explicitMute) await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        await screen.getByTestId('player-close').tap();
+        await expect(screen.getByTestId('watch-stage')).toBeHidden();
+        const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+        await expect.poll(() => heading.innerText()).toBe(programme.name);
+        await expect.poll(() => cell.evaluate(node => node === document.activeElement)).toBe(true);
+        expect(starts).toEqual(['channel-1', channel]);
+      } finally {
+        await app.open('/vela/');
+        expect(await delayTune(0)).toBe(true);
+      }
     });
-    const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
-    }).then(reply => reply.ok), ms);
-    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
-    await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
-    await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
-    expect(starts).toEqual(['channel-1']);
-    expect(await delayTune(8_000)).toBe(true);
-    try {
-      const channel = 'channel-3';
-      const now = Date.now();
-      const programme = guide(now, now + 1, [channel])[0]!;
-      const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
-      await cell.press('Enter');
-      await expect.poll(() => starts).toEqual(['channel-1', channel]);
-      await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
-      const mute = screen.getByTestId('player-mute');
-      // A retrying attribute assertion could pass after the muted browser reports its first frame.
-      expect(await page.getByTestId('player-mute').getAttribute('aria-label')).toBe('Unmute');
-      await app.screenshot('guide-other-channel-muted-starting');
-      const scrubber = page.getByTestId('player-scrub');
-      await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
-      await expect(screen.getByTestId('player-scrub')).toBeEnabled();
-      const position = async () => Number(await scrubber.getAttribute('aria-valuenow'));
-      const start = await position();
-      await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
-      await browser.mouse.move(720, 440);
-      await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-      await screen.getByTestId('player-close').tap();
-      await expect(screen.getByTestId('watch-stage')).toBeHidden();
-      const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
-      await expect.poll(() => heading.innerText()).toBe(programme.name);
-      await expect.poll(() => cell.evaluate(node => node === document.activeElement)).toBe(true);
-      expect(starts).toEqual(['channel-1', channel]);
-    } finally {
-      await app.open('/vela/');
-      expect(await delayTune(0)).toBe(true);
-    }
-  });
+  }
 
   test('mute stays visible while Next and Previous channel are starting', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
@@ -174,12 +184,11 @@ describe('Live TV catch-up release gate', () => {
         ['player-channel-down', 'channel-2', 'next'],
         ['player-channel-up', 'channel-1', 'previous'],
       ] as const) {
-        if (name === 'previous') {
-          await mute.tap();
-          await expect(mute).toHaveAttribute('aria-label', 'Mute');
-          await mute.tap();
-          await expect(mute).toHaveAttribute('aria-label', 'Unmute');
-        }
+        await mute.tap();
+        await expect(mute).toHaveAttribute('aria-label', 'Mute');
+        if (name === 'next') await mute.tap();
+        const label = name === 'next' ? 'Unmute' : 'Mute';
+        await expect(mute).toHaveAttribute('aria-label', label);
         const starting = page.waitForRequest(request => playbackRoute.test(new URL(request.url()).pathname)
           && request.method() === 'POST' && request.postDataJSON().channelId === channel);
         await browser.mouse.move(730, 450);
@@ -187,11 +196,11 @@ describe('Live TV catch-up release gate', () => {
         await starting;
         await expect(status).toBeVisible();
         await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
-        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        await expect(mute).toHaveAttribute('aria-label', label);
         await app.screenshot(`live-mute-${name}-starting`);
         await waitForVideoPlayback(browser, screen);
         await browser.mouse.move(720, 440);
-        await expect(mute).toHaveAttribute('aria-label', 'Unmute');
+        await expect(mute).toHaveAttribute('aria-label', label);
       }
     } finally {
       expect(await delayTune(0)).toBe(true);

@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { initialWatchMute, Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
+import { present } from '../src/widgets/player/present';
 
 test('preview, fullscreen and back retain exactly one live session', async () => {
   let starts = 0, stops = 0, opened = '';
@@ -18,7 +19,10 @@ test('preview, fullscreen and back retain exactly one live session', async () =>
   const frame = { sessionId: plan.sessionId, state: 'playing', waiting: false, videoPresented: true, totalFrames: 1 } as import('@vela/player-api').Snapshot;
   tile.snapshot(frame, 'preview');
   expect(tile.view().state).toBe('playing');
+  expect(tile.view().muted).toBe(true);
   tile.watch('a');
+  expect(initialWatchMute(tile.view())).toBeUndefined();
+  expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(false);
   tile.update({ ...inputs, open: false });
   expect(opened).toBe('a');
   expect(tile.view().presented).toBe(true);
@@ -135,7 +139,11 @@ test('the picture is connecting until a decoded frame is reported; stale snapsho
   tile.dispose();
 });
 
-test.each([true, false])('Select carries mute=%s to another channel while its tune is pending', async (muted) => {
+test.each([
+  { choice: 'default preview mute', toggles: 0, watchMute: undefined },
+  { choice: 'explicit unmute', toggles: 1, watchMute: false },
+  { choice: 'explicit mute', toggles: 2, watchMute: true },
+])('Select hands off $choice while another channel tunes', async ({ toggles, watchMute }) => {
   const starts: string[] = [], stops: string[] = [], opened: string[] = [];
   let resolveTune!: (plan: PlaybackPlan) => void;
   const source = {
@@ -149,11 +157,13 @@ test.each([true, false])('Select carries mute=%s to another channel while its tu
   const tile = new Tile(source, () => {}, id => opened.push(id));
   tile.update({ open: true, canPreview: true, quiet: false, order: ['a', 'b'], remembered: '' });
   await Promise.resolve();
-  if (!muted) tile.toggleMute();
+  for (let i = 0; i < toggles; i++) tile.toggleMute();
+  expect(tile.view().muted).toBe(watchMute ?? true);
   tile.watch('b');
   expect(opened).toEqual(['b']);
   expect(tile.view()).toMatchObject({ channelId: 'b', fullscreen: true, plan: null });
-  expect(initialWatchMute(tile.view())).toBe(muted);
+  expect(initialWatchMute(tile.view())).toBe(watchMute);
+  expect(present(null, null, { muted: initialWatchMute(tile.view()) }).muted).toBe(watchMute ?? false);
   await Promise.resolve();
   expect(starts).toEqual(['a', 'b']);
   resolveTune({ sessionId: 'b' } as PlaybackPlan);
