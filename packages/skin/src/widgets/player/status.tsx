@@ -47,7 +47,6 @@ export function Status({ look, layout, failed, waiting, waitingLabel, retrying, 
         style={{
           alignItems: 'center',
           gap: layout.dialGap,
-          maxHeight: layout.availableHeight > 0 ? layout.availableHeight : undefined,
         }}
         pointerEvents="box-none"
       >
@@ -156,7 +155,8 @@ function FailureCard({
         gap: layout.compact ? undefined : layout.gap,
         marginHorizontal: layout.marginHorizontal,
         maxWidth: layout.maxWidth,
-        maxHeight: layout.availableHeight > 0 ? layout.availableHeight : undefined,
+        // Bounded only where its content scrolls: a card is never clipped with no way to reach a button.
+        maxHeight: layout.compact && layout.availableHeight > 0 ? layout.availableHeight : undefined,
         paddingVertical: layout.compact ? 0 : layout.paddingVertical,
         paddingHorizontal: layout.compact ? 0 : layout.paddingHorizontal,
         borderRadius: Math.min(look.radiusPanel, look.size(24)),

@@ -561,7 +561,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const controlsTop = chromeUp && !failed && barHeight > fade ? barBottom - barHeight + fade : Infinity;
   const topBarFade = topFade(look);
   const topClearance = topBarHeight > topBarFade ? Math.max(top, topBarHeight - topBarFade + look.size(8)) : top;
-  const bottomBarVisible = idle.visible && (!failed || opened === 'quality');
+  // A failure card's menus float over it: opening one does not move or resize the card.
+  const bottomBarVisible = idle.visible && !failed;
   const bottomClearance = surfaces.lift + (bottomBarVisible && barHeight > fade ? barHeight - fade : 0);
   const centerStatus = statusLayout({
     width: Math.max(0, width - frame.left - frame.right),
