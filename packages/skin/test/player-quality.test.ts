@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { localeContext, withLocale } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { automaticQualityCommand, automaticQualitySelected, cappedAutomaticSelected, labelResolution, present, qualityReached, qualityRowState } from '../src/widgets/player/present';
 
@@ -44,6 +45,9 @@ test('Quality explains why a 4K selection is playing at 1080p', () => {
   expect(present(source, null).qualityExplanation).toBe('');
   source.paths[1]!.decisionReason = 'transcode; HEVC video codec hevc not supported, 2160p exceeds 1080p limit';
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: this device can’t play 4K from this version here.');
+  const locale = { ...localeContext(), formatLocale: 'en-u-nu-arab' };
+  expect(withLocale(locale, () => present(source, snapshot).qualityExplanation))
+    .toBe('Playing 1080p: this device can’t play 4K from this version here.');
   source.qualityLimitations = [{ height: 2160, reason: 'owner_policy' }];
   expect(present(source, snapshot).qualityExplanation).toBe('Playing 1080p: Limited by the server owner');
   source.qualityLimitations = [{ height: 2160, reason: 'future_server_code' }];
@@ -60,6 +64,21 @@ test('Quality explains why a 4K selection is playing at 1080p', () => {
   source.qualityLimitations = undefined;
   expect(present(source, { ...snapshot, sourceId: 'primary' }).qualityExplanation)
     .toBe('The server supplied a 1080p source for the 4K selection.');
+});
+
+test('Quality accepts a narrower 1080-line picture for a 1080p release', () => {
+  const source = plan();
+  source.selectedVersionId = '1080p';
+  source.versions = [{ id: '1080p', label: '1080p', availability: 'instant', recommended: true, resolution: '1080p' }];
+  const video = { width: 1440, height: 1080, codec: 'h264', dynamicRange: null };
+  expect(present(source, aether('primary', { video })).qualityExplanation).toBe('');
+});
+
+test('Quality accepts the native size of an unlabelled portrait original', () => {
+  const source = plan();
+  const video = { width: 1080, height: 1920, codec: 'h264', dynamicRange: null };
+  source.paths[0]!.originalVideo = video;
+  expect(present(source, aether('primary', { video })).qualityExplanation).toBe('');
 });
 
 test('auto selection shows the server’s explanation or a readable fallback', async () => {
@@ -288,19 +307,28 @@ test('while the adaptive path plays on a native player, Automatic is offered and
   expect(present(adaptivePlan(), null).qualityAuto).toBe(true);
 });
 
-test('Automatic follows AVPlayer’s indicated variant through switches with stale dimensions', () => {
+test('Automatic follows AVPlayer’s indicated variant while Info keeps the decoded size', () => {
   const plan = adaptivePlan();
   const video = { width: 852, height: 480, codec: 'h264', dynamicRange: null };
   for (const [bitrate, resolution, id] of [[9_830_000, '1080p', 'rung-1080'], [4_200_000, '720p', 'rung-720']] as const) {
     const view = present(plan, aether('adaptive-hls', { video, currentBitrateBps: bitrate, throughputBps: 63_756_577 }));
     expect(view.qualityId).toBe(id);
     expect(view.quality).toContain(resolution);
-    expect(view.stats.resolution).toBe(resolution);
+    expect(view.stats.resolution).toBe('480p');
     expect(automaticQualitySelected(view)).toBe(true);
     const row = view.qualities.find(q => q.resolution === resolution)!;
     expect(row.aliases).toContain(id);
     expect(qualityRowState(view, row, false).selected).toBe(false);
   }
+});
+
+test('AVPlayer can indicate a Quality rung before there is a decoded resolution', () => {
+  const plan = { ...adaptivePlan(), playingLabel: 'Active release' };
+  const view = present(plan, aether('adaptive-hls', { video: null, currentBitrateBps: 4_200_000 }));
+  expect(view.qualityId).toBe('rung-720');
+  expect(view.quality).toBe('720p · 4.2 Mbps');
+  expect(view.stats.resolution).toBe('');
+  expect(view.source?.delivery).toBe('Transcode');
 });
 
 test('Automatic falls back to dimensions for missing or unmatched peak rates and Media3 video-only rates', () => {

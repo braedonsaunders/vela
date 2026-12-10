@@ -32,7 +32,7 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
     [msg('player.info.buffer'), s.buffer],
     [msg('player.info.resolution'), s.resolution],
     [msg('player.info.video'), view.format.video ? '' : s.video],
-    [msg('player.info.delivery'), view.path || s.delivery],
+    [msg('player.info.delivery'), view.facts.delivery?.label ?? ''],
     [msg('player.info.dropped'), s.dropped],
   ];
   const known = facts.filter(([, value]) => value !== '');

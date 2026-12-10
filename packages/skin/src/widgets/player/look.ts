@@ -11,6 +11,7 @@ import { useHost } from '../../host';
 import { watchFrames, watchWidth } from './fold-layout';
 import { phoneControlLayout } from './phone-layout';
 import { tvControlScale } from '../../tv-scale';
+import { isTvFormFactor } from '../../tv-focus';
 
 type Colours = {
   -readonly [K in keyof typeof uiDefaults as (typeof uiDefaults)[K] extends string ? K : never]: string;
@@ -22,6 +23,8 @@ export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   /** Phones: tighter gutters, no volume slider, full-width panels. */
   small: boolean;
   showSteps: boolean;
+  stackFacts: boolean;
+  frameWidth: number;
   short: boolean;
   /** Television: larger type and targets, focus instead of hover. */
   tv: boolean;
@@ -56,9 +59,10 @@ export function usePlayerLook(): PlayerLook {
   const tv = Platform.isTV;
   const { chrome } = watchFrames(viewport);
   const width = watchWidth(viewport) - chrome.left - chrome.right;
-  const { compact: small, gutter, short, showSteps } = phoneControlLayout(
+  const { compact: small, gutter, short, showSteps, stackFacts } = phoneControlLayout(
     width, viewport.height - chrome.top - chrome.bottom, playerUsesHandheldGeometry(), tv, watchWidth(viewport), viewport.height,
   );
+  const stackPlayerFacts = stackFacts && !isTvFormFactor();
   return useMemo(() => {
     const ui = resolveUi(doc.document.ui);
     const colours = {} as Colours;
@@ -88,6 +92,8 @@ export function usePlayerLook(): PlayerLook {
       small,
       short,
       showSteps,
+      stackFacts: stackPlayerFacts,
+      frameWidth: width,
       tv,
       still: env.still,
       gutter: size(gutter),
@@ -96,5 +102,5 @@ export function usePlayerLook(): PlayerLook {
       text,
       display,
     };
-  }, [doc, tv, small, short, showSteps, gutter, env.still, viewport.height]);
+  }, [doc, tv, small, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
 }

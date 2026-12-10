@@ -297,8 +297,10 @@ final class PlayerReport {
     }
 
     private func video(_ state: PlayerState) -> [String: Any]? {
-        guard let width = state.hlsVariant?.width ?? state.videoParams["w"] as? Int64,
-              let height = state.hlsVariant?.height ?? state.videoParams["h"] as? Int64 else {
+        // Remote HLS source metadata can still describe the first AVPlayer variant.
+        let (width, height) = state.hlsVariant.map { ($0.width, $0.height) }
+            ?? (state.videoParams["w"] as? Int64, state.videoParams["h"] as? Int64)
+        guard let width, let height else {
             return nil
         }
         return [

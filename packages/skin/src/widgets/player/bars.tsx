@@ -4,7 +4,7 @@
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
 import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { findNodeHandle, Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
@@ -15,8 +15,9 @@ import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
 import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
-import { MenuAction, MenuPanel } from './menu';
+import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
+import { fitBarFacts, type BarFacts } from './bar-facts';
 import { automaticQualitySelected, scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
@@ -87,8 +88,99 @@ function InfoButton({ look, open, nextFocusForward }: { nextFocusForward?: numbe
     onActivate={() => open(lastInput())} />;
 }
 
+type FactChipValue = NonNullable<BarFacts['delivery']> | BarFacts['output'][number];
+type MeasuredBarFacts = { chips: FactChipValue[]; widths: number[] };
+
+function MeasureBarFacts({ look, chips, onMeasured }: {
+  look: PlayerLook; chips: FactChipValue[]; onMeasured(value: MeasuredBarFacts): void;
+}) {
+  const [widths, setWidths] = useState<Partial<Record<FactChipValue['kind'], number>>>({});
+  useLayoutEffect(() => {
+    const sizes = chips.map(chip => widths[chip.kind]);
+    if (sizes.every(size => size !== undefined)) onMeasured({ chips, widths: sizes });
+  }, [chips, onMeasured, widths]);
+  return (
+    <View aria-hidden pointerEvents="none" style={{ position: 'absolute', top: 0, start: 0, width: 0, height: 0, overflow: 'hidden' }}>
+      {/* Measure intrinsic chip widths even before the lane has been laid out. */}
+      <View style={{ width: 4096, flexDirection: 'row', alignItems: 'flex-start' }}>
+        {chips.map(chip => (
+          <FactChip key={chip.kind} look={look} label={chip.label} compact
+            onLayout={event => {
+              const width = event.nativeEvent.layout.width;
+              if (width <= 0) return;
+              setWidths(previous => previous[chip.kind] === width ? previous : { ...previous, [chip.kind]: width });
+            }} />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** Keep measured chips that the current snapshot still confirms. */
+function BarFactRow({ look, facts, openInfo, start, available, fade }: {
+  look: PlayerLook; facts: BarFacts; openInfo?: TopProps['openInfo']; start: number;
+  available: number | null; fade: number;
+}) {
+  const chips = useMemo(() => facts.delivery ? [facts.delivery, ...facts.output] : facts.output, [facts]);
+  const [measured, setMeasured] = useState<MeasuredBarFacts | null>(null);
+  const gap = look.size(5);
+  const font = look.text(10, 600);
+  const measurementKey = JSON.stringify([font.fontFamily, font.fontSize, look.size(6), chips]);
+  const confirmed = measured?.chips.flatMap((chip, index) =>
+    chips.some(current => current.kind === chip.kind && current.label === chip.label)
+      ? [{ chip, width: measured.widths[index]! }] : []) ?? [];
+  const hasDelivery = !!facts.delivery && confirmed[0]?.chip.kind === facts.delivery.kind;
+  const stacked = look.stackFacts;
+  // Inline chips reserve their fitted width in the header. Allow for layout events
+  // that round down to the nearest whole point before the chips are drawn.
+  const widths = confirmed.map(chip => chip.width + (stacked ? 0 : 0.5));
+  const fit = available === null ? 0 : fitBarFacts(widths, available, gap, hasDelivery);
+  const visible = confirmed.slice(0, fit);
+  const lineHeight = look.size(16);
+  const fittedWidth = widths.slice(0, fit).reduce((sum, width) => sum + width, 0) + Math.max(0, fit - 1) * gap;
+  // In the stacked layout a narrow delivery tag can borrow leading space on its own line.
+  const width = stacked ? Math.max(available ?? 0, hasDelivery && fit ? widths[0]! + 0.5 : 0) : fittedWidth;
+  const leading = Math.max(0, start - (width - (available ?? 0)));
+  return (
+    <View pointerEvents="box-none" style={stacked
+      ? { position: 'absolute', bottom: fade, left: 0, right: 0, flexDirection: 'row' }
+      : fit ? { flexDirection: 'row' } : { position: 'absolute' }}>
+      {stacked ? <View pointerEvents="none" style={{ width: leading }} /> : null}
+      <View
+        accessible={fit > 0}
+        aria-hidden={!fit}
+        role="group"
+        accessibilityLabel={visible.map(({ chip }) => chip.label).join(', ')}
+        testID="player-bar-facts"
+        pointerEvents="box-none"
+        style={{ width, height: lineHeight }}
+      >
+        <View aria-hidden pointerEvents="box-none" style={{
+          flexDirection: 'row', gap, height: lineHeight,
+          alignItems: stacked ? 'flex-start' : 'center', justifyContent: stacked ? 'flex-start' : 'flex-end',
+        }}>
+          {visible.map(({ chip }, index) => {
+            const delivery = index === 0 && hasDelivery;
+            const badge = <FactChip look={look} label={chip.label} compact testID={delivery ? 'player-delivery' : 'player-output-fact'} />;
+            return delivery && openInfo ? (
+              <Pressable key="delivery" focusable={false} accessible={false}
+                hitSlop={{ top: look.size(stacked ? 2 : 4), bottom: stacked ? 0 : look.size(4), left: look.size(4), right: look.size(4) }}
+                onPointerDown={event => event.preventDefault()} onPress={() => openInfo(lastInput())}
+                style={{ height: lineHeight, justifyContent: stacked ? 'flex-start' : 'center' }}>
+                {badge}
+              </Pressable>
+            ) : <View key={delivery ? 'delivery' : chip.kind} pointerEvents="none">{badge}</View>;
+          })}
+        </View>
+        <MeasureBarFacts key={measurementKey} look={look} chips={chips} onMeasured={setMeasured} />
+      </View>
+    </View>
+  );
+}
+
 interface TopProps {
   closeButton: React.RefObject<Focusable | null>;
+  facts: BarFacts;
   openInfo?(input: InfoInput): void;
   look: PlayerLook;
   title: string;
@@ -100,8 +192,22 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo, closeButton }: TopProps) {
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo, closeButton, facts }: TopProps) {
+  const showFacts = !!facts.delivery || facts.output.length > 0;
+  const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
+  const [barWidth, setBarWidth] = useState<number | null>(null);
+  const gap = look.size(look.small ? 14 : 20);
+  const closeSize = 46;
+  const titleStart = look.gutter + look.size(closeSize) + gap;
+  const endInset = look.gutter + (nonTvInfo ? gap + look.size(PLAYER_BUTTON_WIDTH) : 0);
+  // During rotation use the smaller of the last measurement and the new frame width.
+  const end = barWidth === null ? null : Math.max(0, Math.min(barWidth, look.frameWidth) - endInset);
+  const factsStart = end === null ? titleStart : Math.min(titleStart, end);
+  const space = end === null ? null : end - factsStart;
+  // Leave the title 160 design points, or half the space when the bar is tighter.
+  const factsWidth = space === null || look.stackFacts ? space : Math.max(0, space - Math.min(look.size(160), Math.floor(space / 2)) - gap);
+  const reserve = look.stackFacts ? look.size(4) + look.size(16) : 0;
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
   return (
@@ -114,30 +220,33 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
       />
     }>
       <View
+        testID="player-top-bar"
+        onLayout={event => setBarWidth(event.nativeEvent.layout.width)}
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          gap: look.size(look.small ? 14 : 20),
+          gap,
           paddingTop: look.small ? (look.short ? 4 : 18) : look.size(30),
           paddingHorizontal: look.gutter,
-          paddingBottom: fade,
+          paddingBottom: fade + reserve,
         }}
       >
         <ChromeButton
           look={look}
           icon="back"
           label={msg('ui.closePlayer')}
-          size={46}
+          size={closeSize}
           onPress={onClose}
           testID="player-close" buttonRef={closeButton}
         />
-        <View style={{ flexShrink: 1, minWidth: 0, gap: 4 }}>
+        <View style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, gap: 4 }}>
           <Text
             style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
           >
             {msg('ui.nowPlaying')}
           </Text>
           <Text
+            testID="player-title"
             numberOfLines={1}
             style={[
               look.display(look.small ? 24 : 34),
@@ -147,7 +256,9 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
             {title}
           </Text>
         </View>
-        {!isTvFormFactor() && openInfo ? <InfoButton look={look} open={openInfo} /> : null}
+        {showFacts ? <BarFactRow look={look} facts={facts} openInfo={nonTvInfo} start={factsStart}
+          available={factsWidth} fade={fade} /> : null}
+        {nonTvInfo ? <InfoButton look={look} open={nonTvInfo} /> : null}
       </View>
     </FocusZone>
   );

@@ -36,10 +36,12 @@ export function watchSideInsets(width: number, height: number, portraitIPhone: b
 export function phoneControlLayout(width: number, height: number, handheld: boolean, tv: boolean, windowWidth = width, windowHeight = height) {
   const compact = !tv && (width < PHONE_BREAKPOINT || (handheld && Math.min(windowWidth, windowHeight) < PHONE_BREAKPOINT));
   const gutter = compact ? PHONE_GUTTER : 40;
+  const controls = compactChromeRow(width - gutter * 2);
   return {
     compact,
     gutter,
-    ...compactChromeRow(width - gutter * 2),
+    ...controls,
+    stackFacts: compact && (windowHeight > windowWidth || controls.wrap),
     short: compact && height < 420,
   };
 }

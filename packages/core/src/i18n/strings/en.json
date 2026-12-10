@@ -921,6 +921,7 @@
   "player.info.dropped": "Dropped frames",
   "player.info.source": "Source",
   "player.info.originalFile": "Original file",
+  "player.delivery.directPlay": "Direct Play",
   "player.info.transcode": "Transcode",
   "player.info.videoOut": "Display",
   "player.info.audio": "Audio",
