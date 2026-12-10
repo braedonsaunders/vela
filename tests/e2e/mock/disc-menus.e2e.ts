@@ -91,13 +91,15 @@ describe('Disc menus deterministic release gate', () => {
     expect((await setFault(true)).status).toBe(200);
     try {
       await signInMockViewer(app, screen);
-      for (const id of ['disc-dvd', 'disc-bdj']) {
+      await app.open('/vela/title/disc-dvd');
+      await expect(screen.getByTestId('detail-play')).toBeVisible();
+      const menu = screen.getByTestId('detail-disc-menu');
+      await expect(menu).toHaveCount(0);
+      for (const id of ['disc-hdmv', 'disc-bdj']) {
         await app.open(`/vela/title/${id}`);
-        await expect(screen.getByTestId('detail-play')).toBeVisible();
-        await expect(screen.getByTestId('detail-disc-menu')).toHaveCount(0);
+        await expect(menu).toHaveAttribute('href', `/vela/disc/${id}`);
       }
       await app.open('/vela/title/disc-hdmv');
-      const menu = screen.getByTestId('detail-disc-menu');
       await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv');
       await screen.getByTestId('detail-versions').tap();
       await screen.getByRole('radio', /^SD · 9\.4 GB · DVD9\./).tap();

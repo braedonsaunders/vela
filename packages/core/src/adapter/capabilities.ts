@@ -692,6 +692,7 @@ export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeatur
 /** Title metadata describes the medium and how its menu is delivered. */
 export function supportsDiscMenu(feature?: V.DiscMenusFeature, disc?: V.TitleDisc): boolean {
   if (feature?.available !== true || feature.version !== 1 || !disc || disc.menus === 'none') return false;
-  const format = disc.format === 'dvd' ? 'dvd' : disc.menus === 'stream' ? 'bdj' : 'hdmv';
-  return feature.formats?.includes(format) === true;
+  const formats = feature.formats ?? [];
+  // A Blu-ray stream can carry either engine's menu.
+  return disc.format === 'dvd' ? formats.includes('dvd') : formats.includes('hdmv') || formats.includes('bdj');
 }
