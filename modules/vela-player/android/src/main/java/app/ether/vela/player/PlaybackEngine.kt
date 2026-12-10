@@ -123,7 +123,7 @@ internal class Media3Engine(
   private val extractors: ExtractorsFactory =
     if (preview) DefaultExtractorsFactory() else TappedExtractorsFactory(DefaultExtractorsFactory(), taps)
   private val displayHdr = PlayerCapabilities.displayHdr(context)
-  /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt); previews carry no audio. */
+  /** Decoded PCM shaped for a low-RAM device or an unknown sink (PcmFit.kt). */
   private val pcmLimit = if (preview) null else runCatching { AudioRoute.pcmLimit(context) }.getOrNull()
   private val bitstreamStall = BitstreamStall()
   private val audioRecovery = AudioSinkRecovery()
@@ -327,6 +327,7 @@ internal class Media3Engine(
       }
       override fun onTracksChanged(tracks: Tracks) {
         if (refused) return
+        if (preview && tracks.isTypeSelected(C.TRACK_TYPE_AUDIO)) Log.i("vela-media3", "preview audio track selected")
         updateTracks(tracks)
         // ExoPlayer can otherwise play supported audio while silently omitting unsupported video.
         val video = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -645,7 +646,13 @@ internal class Media3Engine(
     updateStartupActivity(playing)
     player.playWhenReady = playing
   }
-  override fun volume(value: Float) { player.volume = value }
+  override fun volume(value: Float) {
+    player.volume = value
+    // Ambient views start with audio disabled. Enable the track when a viewer unmutes the preview.
+    if (preview && value > 0f && selector.parameters.disabledTrackTypes.contains(C.TRACK_TYPE_AUDIO)) {
+      selector.parameters = selector.buildUponParameters().setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, false).build()
+    }
+  }
   override fun subtitleOffset(seconds: Double) {
     subtitleDelay.set(seconds)
     windowed.seek()

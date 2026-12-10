@@ -15,7 +15,7 @@ import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from '
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
 import { ownedStartFailure, startFailure, startRetrying } from './start-failure';
-import { playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
+import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
 import { failedVersionSwitch, selectedRecoveryVersion, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
@@ -35,6 +35,7 @@ export interface LiveSessionOwner {
   presented?: boolean;
   /** Sound of the guide preview when it passes its session to the fullscreen view. */
   initialSound?: PlaybackSound;
+  defaultMuted?: boolean;
   /** Why the owner could not start the channel, once it gave up. */
   failure: StartRefusal | null;
   /** The owner is asking again on the server's terms. */
@@ -78,11 +79,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const latestSnapshot = useCallback(() => latest.current, []);
   const [failure, setFailure] = useState<Failure | null>(null);
   const [refused, setRefused] = useState('');
-  const [sound, setSound] = useState<PlaybackSound | undefined>(() => {
-    const previewSound = owner?.initialSound;
-    return forcedMute() || (previewSound?.muted === undefined && quietPlayback())
-      ? { ...previewSound, muted: true } : previewSound;
-  });
+  const startupSound = () => initialPlaybackSound(owner?.initialSound, owner?.defaultMuted, quietPlayback(), forcedMute());
+  const guideSound = target.kind === 'channel' || target.kind === 'programme' || target.kind === 'library-live';
+  const [soundScope, setSoundScope] = useState(guideSound);
+  const [sound, setSound] = useState(startupSound);
+  if (soundScope !== guideSound) {
+    setSoundScope(guideSound);
+    setSound(startupSound());
+  }
   // A transport command belongs to the session it was sent on.
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
   const nextId = useRef(0);

@@ -108,6 +108,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     plan: tile?.plan ?? null,
     presented: tile?.presented,
     initialSound: { muted: initialWatchMute(tile) },
+    defaultMuted: tile?.fullscreen ? false : undefined,
     failure: tile?.failure ?? null,
     retrying: tile?.retrying ?? null,
     snapshot: (value: Parameters<typeof live.controller.tileSnapshot>[0]) => live.controller.tileSnapshot(value, 'watch'),
