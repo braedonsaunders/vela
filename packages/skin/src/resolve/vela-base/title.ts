@@ -222,6 +222,7 @@ const detailPlay: Node = {
         {
           type: 'box',
           when: [{ test: 'detail.hasResume' }],
+          testId: 'detail-resume-progress',
           small: { display: 'none' },
           style: {
             width: '44px',
@@ -753,6 +754,7 @@ const seasonHeader: Node = {
           style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
         },
         { ...detailPlay, style: { ...detailPlay.style, 'align-self': 'flex-start' } },
+        { type: 'widget', widget: 'titleActions' },
         clientLaunchUnavailable,
         clientRestart,
         clientResume,

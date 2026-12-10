@@ -154,7 +154,7 @@ export class Catalogue {
     const api = (await this.session.ready()).adapter;
     return hasTitleManagement(api) ? api.titleActions(id) : null;
   }
-  async setTitleWatch(id: string, change: Omit<V.WatchRequest, 'idempotencyKey'>) {
+  async setTitleWatch(id: string, change: Omit<V.WatchRequest, 'idempotencyKey'>, title?: Pick<Card, 'kind' | 'showId' | 'seasonNumber'>) {
     const epoch = this.session.epoch;
     const api = (await this.session.ready()).adapter;
     this.session.check?.(epoch, 'watch action');
@@ -168,7 +168,8 @@ export class Catalogue {
         throw new Error(msg('cardMenu.actionFailed'));
       }
     }
-    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, change);
+    const optimisticChange = title?.kind === 'season' && change.played === false ? { ...change, season: title } : change;
+    const { next, rollback } = optimisticTitleWatch(this.box.get(), id, optimisticChange);
     this.box.replace(next);
     try {
       const result = await api.setTitleWatch(id, { ...change, idempotencyKey: this.session.key() });
@@ -191,7 +192,7 @@ export class Catalogue {
           for (const [key, part] of held) {
             const value = part.value as PageRows | null | undefined;
             if (!key.startsWith('rows\u0000') || !value) continue;
-            next.set(key, { ...part, value: { ...value, rows: value.rows.map(row => watchRow(row, id, change)) } });
+            next.set(key, { ...part, value: { ...value, rows: value.rows.map(row => watchRow(row, id, optimisticChange)) } });
           }
           return next;
         });

@@ -163,3 +163,18 @@ test('reconciliation retries in the current epoch and cancels scheduled reads on
     jest.useRealTimers();
   }
 });
+
+test('marking unwatched immediately clears resume and Continue Watching across known episodes', () => {
+  const state = stateWithCards();
+  const detail = state.titles.target!.value!;
+  detail.title = [{ ...card('target'), kind: 'episode', showId: 'show', seasonNumber: 1 }];
+  state.home.value!.rows[0]!.items[0] = detail.title[0]!;
+  for (const id of ['target', 'show', 'season']) {
+    const next = optimisticWatchState(state, id, { played: false, ...(id === 'season' ? { season: { showId: 'show', seasonNumber: 1 } } : {}) });
+    expect(next.home.value!.rows[0]!.items.map(value => value.id)).toEqual(['keep']);
+    expect(next.titles.target!.value).toMatchObject({
+      title: [{ played: false, progressSeconds: 0, progressLabel: '' }],
+      resumeSeconds: 0, resumePosition: '',
+    });
+  }
+});

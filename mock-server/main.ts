@@ -126,7 +126,7 @@ const ownerSwitches = {
 };
 let capabilitiesRevision = 0;
 const disabledByOwner = { available: false, reason: 'disabled_by_owner' } as const;
-const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], get revision() { return capabilitiesRevision; }, protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', plexHomeProfiles: ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''), features: {
+const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds: [{ id: 'movie', label: 'Movies' }, { id: 'show', label: 'Shows' }, { id: 'game', label: 'Video games' }], searchSorts: [{ id: 'relevance', directions: [] }, ...(['title', 'released'] as const).map(id => ({ id, directions: ['asc', 'desc'] as V.SearchDirection[] }))], get revision() { return capabilitiesRevision; }, protocolVersion: 0, compatibleClientBuilds: { minInclusive: '0.1.0', maxExclusive: '0.3.0' }, server: { id: 'ether-mock', name: 'Demo Server', version: 'mock-v0' }, plexAccountSignIn: process.env.VELA_MOCK_NO_PLEX !== '1', get plexHomeProfiles() { return faults.plexHomeProfiles || ['1', 'large'].includes(process.env.VELA_MOCK_PLEX_HOME ?? ''); }, features: {
   get calendar() { return calendarFeature(); },
   get favorites() { return ownerSwitches.favorites ? yes : disabledByOwner; },
   get playlists() {
@@ -737,6 +737,17 @@ function unprocessable(code: string, message: string): never {
   throw Response.json({ error: { class: 'request', code, message, retry: { allowed: false } } } satisfies V.ErrorResponse,
     { status: 422, headers: { 'Cache-Control': 'no-store' } });
 }
+function applyWatchChange(watch: V.WatchState, body: Partial<V.WatchRequest>): void {
+  if (typeof body.played === 'boolean') {
+    watch.played = body.played;
+    watch.positionSeconds = 0;
+    delete watch.reading;
+  }
+  for (const key of ['favorite', 'watchlisted'] as const) {
+    if (typeof body[key] === 'boolean') watch[key] = body[key];
+  }
+}
+
 function revoke(g: Grant) { g.revoked = true; closeViewerDiscs(g.id); for (const p of previewSessions.values()) if (p.owner === g.id) p.ended = true; for (const s of sessions.values()) if (s.owner === g.id) { for (const close of s.listeners.values()) close(); s.listeners.clear(); } }
 const plexSelections = new Map<string, { expires: number; deviceId: string; old?: Grant; consumed: boolean; attempts: number }>();
 const plexProfiles: V.PlexHomeProfile[] = [
@@ -1430,7 +1441,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       if (typeof body.favorite === 'boolean' && !ownerSwitches.favorites) fail('policy', 'feature_unavailable', 'Favorites are unavailable', {}, 403);
       if (g.viewer.id === 'viewer-second') {
         const watch = { ...secondViewerDefaultWatch, ...secondViewerWatch.get(t.id) };
-        for (const key of ['played', 'favorite', 'watchlisted'] as const) if (typeof body[key] === 'boolean') watch[key] = body[key];
+        applyWatchChange(watch, body);
         secondViewerWatch.set(t.id, watch);
         return json({ accepted: true, watch } satisfies V.WatchResponse);
       }
@@ -1439,7 +1450,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         if (applyOfflineWatch(t.watch, body)) feedChanged();
         return json({ accepted: true } satisfies V.Ack);
       }
-      for (const key of ['played','favorite','watchlisted'] as const) if (typeof body[key] === 'boolean') t.watch[key] = body[key];
+      applyWatchChange(t.watch, body);
+      if (typeof body.played === 'boolean' && (t.kind === 'show' || t.kind === 'season')) {
+        for (const episode of playlistTitles([t.id])) {
+          episode.watch ??= { ...secondViewerDefaultWatch };
+          applyWatchChange(episode.watch, { played: body.played });
+        }
+      }
       if (body.continueWatching === false) removedContinue.add(t.id);
       if (body.watchlisted === true) watchlistedAt.set(t.id, ++watchlistOrder);
       if (body.watchlisted === false) watchlistedAt.delete(t.id);
