@@ -15,6 +15,7 @@ import { fieldKeyboardKind } from './field-keyboard';
 import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
 import { FieldEntry } from './field-entry';
 import { fillFieldEditor, splitFieldStyle } from './field-entry-layout';
+import { useSheetEntryFocus } from './sheet-modal';
 
 type Input = ComponentRef<typeof TextInput>;
 
@@ -27,9 +28,11 @@ type FieldProps = TextInputProps & {
   frameStyle?: StyleProp<ViewStyle>;
   /** This screen supplies its own keyboard opener or is itself a keyboard editor. */
   keyboardManaged?: boolean;
+  /** This editor participates in the sheet's initial native focus search. */
+  sheetEntry?: 'initial' | 'field';
 };
 
-export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, ...props }, ref) {
+export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, sheetEntry, ...props }, ref) {
   useFocusStyles();
   const reveal = useRevealKeyboardField();
   const input = useRef<Input | null>(null);
@@ -37,6 +40,9 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const [editorFocused, setEditorFocused] = useState(false);
   const [entryFocused, setEntryFocused] = useState(false);
   const ownKeyboard = useOwnTvKeyboard();
+  const entry = useSheetEntryFocus(sheetEntry === 'initial', true);
+  const focusable = sheetEntry ? entry.focusable ?? props.focusable : props.focusable;
+  const entryBlocked = sheetEntry !== undefined && entry.focusable === false;
   const fallback = ownKeyboard && !keyboardManaged && props.editable !== false && !!props.onChangeText;
   // A native editor by itself may be skipped by the D-pad focus engine.
   const selectToEdit = !keyboardManaged && guidedTvFocus() && props.editable !== false && props.focusable !== false;
@@ -80,12 +86,14 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
   const bounds = focusBounds ?? frame;
   const field = <NativeField {...props}
-    hasTVPreferredFocus={!wrapped && props.hasTVPreferredFocus}
-    focusable={fallback ? false : props.focusable}
-    showSoftInputOnFocus={fallback ? false : props.showSoftInputOnFocus}
+    hasTVPreferredFocus={!entryBlocked && !wrapped && props.hasTVPreferredFocus}
+    focusable={fallback ? false : focusable}
+    editable={entryBlocked ? false : props.editable}
+    showSoftInputOnFocus={fallback || entryBlocked ? false : props.showSoftInputOnFocus}
     accessible={fallback ? false : props.accessible}
     testID={fallback ? undefined : props.testID}
     onFocus={event => {
+      if (sheetEntry) entry.onEntryFocus?.();
       if (framed || wrapped) setEditorFocused(true);
       props.onFocus?.(event);
       if (input.current) reveal?.(input.current, bounds.current);
@@ -101,7 +109,7 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   if (wrapped) {
     const label = props.accessibilityLabel ?? props.placeholder ?? msg('ui.velaSearchKeyboard');
     const painted = <FieldEntry ref={opener} fill={framed} accessibilityRole="button" accessibilityLabel={label}
-      testID={fallback ? props.testID : undefined} hasTVPreferredFocus={props.hasTVPreferredFocus}
+      testID={fallback ? props.testID : undefined} focusable={entryBlocked ? false : undefined} hasTVPreferredFocus={!entryBlocked && props.hasTVPreferredFocus}
       onPress={fallback ? () => setTyping(true) : () => input.current?.focus()}
       onFocus={event => { setEntryFocused(true); props.onFocus?.(event as never); }}
       onBlur={event => { setEntryFocused(false); props.onBlur?.(event as never); }}

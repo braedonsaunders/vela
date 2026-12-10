@@ -70,7 +70,7 @@ export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClos
       <View style={{ flexDirection: short ? 'column-reverse' : 'row', width: sideWidth || undefined, justifyContent: short ? 'flex-end' : undefined, alignItems: 'center', paddingHorizontal: look.size(12) }}>
         <Text accessibilityRole="header" style={[look.text(16, 650), short ? { textAlign: 'center' } : { flex: 1 }]}>{msg('player.info')}</Text>
         <Pressable ref={closeRef as never} testID={INFO_CLOSE} accessibilityRole="button" accessibilityLabel={msg('player.info.close')}
-          onFocus={closeEntry.onEntryFocus} onPress={onClose} style={({ focused }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+          focusable={closeEntry.focusable} onFocus={closeEntry.onEntryFocus} onPress={onClose} style={({ focused }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
             borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : 'transparent' })}>
           {({ focused }) => <PlayerIcon name="close" size={22} color={focused ? look.inkInverse : look.ink} />}
         </Pressable>

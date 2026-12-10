@@ -13,7 +13,7 @@ import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
 import { PlaybackActivity } from '../src/playback-activity';
-import { captureNativePointer } from '../src/data/platform';
+import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
 appRenderTier();
@@ -36,7 +36,7 @@ export default function Layout() {
   return (
     <KeyboardFrameProvider>
       {captureNativePointer
-        ? <View pointerEvents="box-none" style={{ flex: 1 }} onPointerDownCapture={captureNativePointer}>{viewport}</View>
+        ? <View pointerEvents="box-none" style={{ flex: 1 }} onTouchStart={noteNativeTouch} onPointerDownCapture={captureNativePointer}>{viewport}</View>
         : viewport}
     </KeyboardFrameProvider>
   );

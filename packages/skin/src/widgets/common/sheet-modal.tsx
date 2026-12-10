@@ -8,18 +8,18 @@ import Animated, { useReducedMotion } from 'react-native-reanimated';
 import { focusElement, type Focusable } from '../../escape';
 import { modalFocus, type InputModality } from '../../tv-focus';
 import { useModalClose } from './use-modal-close';
-import { entersSheet } from './sheet-focus';
+import { sheetEntry, sheetEntryFocusable } from './sheet-focus';
 import { SheetPortal } from './sheet-portal';
 import { MOTION, presenceStyle, usePresence } from '../../presence';
 
-const SheetEntry = createContext<{ pending: boolean; landed(): void } | null>(null);
+const SheetEntry = createContext<{ windowEntry: ReturnType<typeof sheetEntry>['windowEntry']; landed(): void } | null>(null);
 
-/** Keep a modal's other controls out of the initial focus search until its target receives focus. */
-export function useSheetEntryFocus(target: boolean) {
+/** Restrict the native window's initial focus search to the controls allowed by the sheet policy. */
+export function useSheetEntryFocus(target: boolean, editor = false) {
   const entry = useContext(SheetEntry);
   return {
-    focusable: entry?.pending ? target : undefined,
-    onEntryFocus: target ? entry?.landed : undefined,
+    focusable: sheetEntryFocusable(entry?.windowEntry, target, editor),
+    onEntryFocus: target && entry?.windowEntry === 'target' ? entry.landed : undefined,
   };
 }
 
@@ -50,16 +50,21 @@ export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still
   const [entered, setEntered] = useState(false);
   const [opening, setOpening] = useState({ open, input: openedBy });
   if (opening.open !== open) setOpening({ open, input: openedBy });
-  const enter = entersSheet(opening.input);
-  const documentFocus = modalFocus() === 'document';
+  const { enter, documentFocus, windowEntry } = sheetEntry(modalFocus(), opening.input);
   const restore = useRef<() => boolean>(undefined);
-  const pendingEntry = !documentFocus && open && enter && !!initialFocus && !entered;
+  const pendingEntry = open && initialFocus && !entered ? windowEntry : undefined;
   const landEntry = useCallback(() => setEntered(true), []);
   const noteShown = useCallback(() => setShown(true), []);
   useEffect(() => { if (!mounted) setShown(false); }, [mounted]);
   useEffect(() => { if (!open) setEntered(false); }, [open]);
   useEffect(() => {
-    if (!visible || !shown || !pendingEntry || !initialFocus) return;
+    if (!shown || !pendingEntry || !initialFocus) return;
+    if (pendingEntry === 'skip-target') {
+      // Native Modal acquires window focus on show. Re-enable the entry controls afterward.
+      const frame = requestAnimationFrame(landEntry);
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!visible) return;
     const frame = requestAnimationFrame(() => {
       const target = initialFocus.current;
       if (target?.requestTVFocus) target.requestTVFocus();
@@ -80,8 +85,8 @@ export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, presenceStyle(visible, { opacity: 0 }, quiet)]} />
       {open && dismissOnBackdrop ? <Pressable testID="sheet-backdrop" accessible={false} focusable={false} tabIndex={-1}
         onPress={onRequestClose} style={StyleSheet.absoluteFill} /> : null}
-      <Animated.View pointerEvents={open ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, presenceStyle(visible, { opacity: open && initialFocus ? 1 : 0, y: 24, scale: 0.98 }, quiet)]}>
-        <KeyboardViewport><SheetEntry.Provider value={{ pending: pendingEntry, landed: landEntry }}>{children}</SheetEntry.Provider></KeyboardViewport>
+      <Animated.View pointerEvents={open ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, presenceStyle(visible, { opacity: 0, y: 24, scale: 0.98 }, quiet)]}>
+        <KeyboardViewport><SheetEntry.Provider value={{ windowEntry: pendingEntry, landed: landEntry }}>{children}</SheetEntry.Provider></KeyboardViewport>
       </Animated.View>
     </>
   );

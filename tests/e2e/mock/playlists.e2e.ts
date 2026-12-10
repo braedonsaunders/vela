@@ -22,6 +22,44 @@ test('A pointer open leaves focus outside Add to playlist until Tab', async ({ a
   await expect(screen.getByTestId('detail-add-playlist')).toBeFocused();
 });
 
+test('Add to playlist and the music playlist drawer fade in with an initial focus target', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+
+  for (const [route, openerId, contentId] of [
+    ['/vela/title/title-1-1', 'detail-add-playlist', 'new-playlist-name'],
+    ['/vela/library/music?m=title%3Aalbum-gapless-sweep-aac', 'music-new-playlist', 'playlist-drawer'],
+  ] as const) {
+    await app.open(route);
+    const opener = page.getByTestId(openerId);
+    const firstOpacity = await page.evaluateHandle(id => {
+      let resolve!: (opacity: string) => void;
+      const value = new Promise<string>(done => { resolve = done; });
+      const observer = new MutationObserver(() => {
+        const panel = document.querySelector(`[data-testid="${id}"]`);
+        const layer = panel?.closest('[role="dialog"][aria-modal="true"]')?.lastElementChild;
+        if (!layer) return;
+        observer.disconnect();
+        resolve(getComputedStyle(layer).opacity);
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+      return { value };
+    }, contentId);
+    await opener.click();
+    const content = page.getByTestId(contentId);
+    const opacity = () => content.evaluate(node => {
+      const dialog = node.closest('[role="dialog"][aria-modal="true"]');
+      return getComputedStyle(dialog!.lastElementChild!).opacity;
+    });
+    expect(await firstOpacity.evaluate(record => record.value)).toBe('0');
+    await firstOpacity.dispose();
+    await expect.poll(opacity).toBe('1');
+    await page.keyboard.press('Escape');
+    await content.waitFor({ state: 'hidden' });
+  }
+});
+
 describe('Playlists layout release gate', () => {
   test('a phone stacks the create row under a one-line heading and wraps three cards into two columns; wider screens keep one row and three columns', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);

@@ -1,11 +1,28 @@
 import { expect, test } from 'bun:test';
-import { entersSheet, restoreSheetFocus, sheetDismisses, sheetFocusChange, sheetReturnTarget } from '../src/widgets/common/sheet-focus';
+import { entersSheet, restoreSheetFocus, sheetDismisses, sheetEntry, sheetEntryFocusable, sheetFocusChange, sheetReturnTarget } from '../src/widgets/common/sheet-focus';
 
 test('only keyboard and remote opens move focus into a sheet', () => {
   expect(entersSheet('pointer')).toBe(false);
   expect(entersSheet('touch')).toBe(false);
   expect(entersSheet('keyboard')).toBe(true);
   expect(entersSheet('remote')).toBe(true);
+});
+
+test('entry uses the same input policy for document and window focus', () => {
+  for (const mode of ['document', 'window'] as const) {
+    for (const input of ['pointer', 'touch', 'keyboard', 'remote'] as const) {
+      const enter = input === 'keyboard' || input === 'remote';
+      const entry = sheetEntry(mode, input);
+      expect(entry.enter).toBe(enter);
+      expect(entry.documentFocus).toBe(mode === 'document');
+      if (mode === 'window') {
+        expect(sheetEntryFocusable(entry.windowEntry, true)).toBe(enter);
+        expect(sheetEntryFocusable(entry.windowEntry, false, true)).toBe(false);
+        expect(sheetEntryFocusable(entry.windowEntry, false)).toBe(enter ? false : undefined);
+      }
+      expect(sheetEntryFocusable(undefined, true)).toBeUndefined();
+    }
+  }
 });
 
 test('a pointer-opened sheet contains focus only after focus enters it', () => {

@@ -57,6 +57,8 @@ export const captureNativePointer: ViewProps['onPointerDownCapture'] = event => 
   const { pointerType } = event.nativeEvent;
   if (pointerType) noteInput(pointerType === 'touch' ? 'touch' : 'pointer');
 };
+// The native touch stream also carries mouse taps when pointer events are disabled.
+export const noteNativeTouch = () => noteInput('touch');
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.
 if (!globalThis.crypto?.getRandomValues) {

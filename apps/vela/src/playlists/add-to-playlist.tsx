@@ -1,10 +1,10 @@
 import { TextField } from '@vela/skin/src/widgets/common/text-field';
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { DismissScope } from '@vela/skin/src/escape';
-import { BottomSheet, SheetModal } from '@vela/skin/src/widgets/common/sheet-modal';
+import { BottomSheet, SheetModal, useSheetEntryFocus } from '@vela/skin/src/widgets/common/sheet-modal';
 import { lastInput } from '@vela/skin/src/tv-focus';
 import type { Viewport } from '@vela/skin/src/css';
 import { useReducedMotion } from 'react-native-reanimated';
@@ -28,7 +28,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close, insets }: { tit
   const content = <>
     <View style={styles.header}><View style={{ flex: 1 }}><Text style={styles.title}>Add to playlist</Text>
       {titleKind === 'show' || titleKind === 'season' ? <Text style={styles.hint}>All episodes will be added.</Text> : null}</View>
-      <Pressable ref={first} accessibilityRole="button" accessibilityLabel="Close" onPress={dismiss} style={styles.close}><Text style={styles.closeText}>×</Text></Pressable>
+      <CloseButton buttonRef={first} close={dismiss} />
     </View>
     {notice ? <Arrive key={notice} still={still}><Text accessibilityRole="alert" style={styles.error}>{notice}</Text></Arrive> : null}
     {memberships?.load === 'loading' && !memberships.value ? <Text style={styles.muted}>Loading playlists…</Text> : null}
@@ -44,7 +44,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close, insets }: { tit
       })}
     </List>
     <View style={styles.newRow}>
-      <TextField testID="new-playlist-name" accessibilityLabel="New playlist name" value={name} onChangeText={setName}
+      <TextField sheetEntry="field" testID="new-playlist-name" accessibilityLabel="New playlist name" value={name} onChangeText={setName}
         placeholder="New playlist name" placeholderTextColor="#8f939c" returnKeyType="done" onSubmitEditing={() => {
           const next = name; setName(''); void store.playlists.create(next, titleId);
         }} style={styles.input} />
@@ -61,6 +61,14 @@ export function AddToPlaylist({ titleId, titleKind, open, close, insets }: { tit
       </View>
     </SheetModal>
   </DismissScope>;
+}
+
+function CloseButton({ buttonRef, close }: { buttonRef: RefObject<ComponentRef<typeof Pressable> | null>; close(): void }) {
+  const { focusable, onEntryFocus } = useSheetEntryFocus(true);
+  return <Pressable ref={buttonRef} focusable={focusable} onFocus={onEntryFocus}
+    accessibilityRole="button" accessibilityLabel="Close" onPress={close} style={styles.close}>
+    <Text style={styles.closeText}>×</Text>
+  </Pressable>;
 }
 
 function List({ children }: { children: ReactNode }) {

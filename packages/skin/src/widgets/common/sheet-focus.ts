@@ -4,6 +4,19 @@ export function entersSheet(input: InputModality) {
   return input === 'keyboard' || input === 'remote';
 }
 
+export function sheetEntry(mode: TvHostFacts['modalFocus'], input: InputModality) {
+  const documentFocus = mode === 'document';
+  const enter = entersSheet(input);
+  const windowEntry = documentFocus ? undefined : enter ? 'target' : 'skip-target';
+  return { documentFocus, enter, windowEntry } as const;
+}
+
+export function sheetEntryFocusable(entry: ReturnType<typeof sheetEntry>['windowEntry'], target: boolean, editor = false) {
+  if (entry === 'target') return target;
+  if (entry === 'skip-target' && (target || editor)) return false;
+  return undefined;
+}
+
 export function sheetFocusChange(armed: boolean, inside: boolean, top: boolean) {
   return { armed: armed || (top && inside), contain: top && armed && !inside };
 }

@@ -22,6 +22,7 @@ if (typeof window !== 'undefined') {
   window.addEventListener('keydown', () => noteInput('keyboard'), true);
 }
 export const captureNativePointer = undefined;
+export const noteNativeTouch = undefined;
 setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)') === true);
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;
