@@ -17,6 +17,7 @@ import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
 import { playerBackAction } from './back-action';
 import { InfoCard } from './info-card';
+import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
@@ -124,6 +125,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   };
   const [opened, setOpened] = useState<Opened>(null);
   const [info, setInfo] = useState(false);
+  const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
   const [settlingSeek, setSettlingSeek] = useState(false);
@@ -597,7 +599,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   if (hasPanel) panels.push({
     left: panelRight - panelWidth, right: panelRight, bottom: panelBottom, top: panelBottom - panelHeight,
   });
-  if (info && !failed && infoBounds) panels.push({
+  const infoLayout = info && !failed ? playbackInfoLayout(
+    measuredControlsTop === undefined ? undefined : measuredControlsTop - frame.top,
+    look.size(12),
+    centerStatus.compact && topBarClearance > 0 ? topBarClearance : top,
+    centerStatus.compact && view.source && infoSourceHeight !== undefined
+      ? Math.ceil(infoSourceHeight) + look.size(12) + 2
+      : undefined,
+  ) : undefined;
+  if (infoLayout && infoBounds) panels.push({
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
   });
@@ -642,12 +652,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { menu: opened, width, height }),
   });
   const closeInfo = () => { setInfo(false); wake('toggle'); };
-  // A fading or hidden bar still owns its controls band. Wait for its first layout
-  // before opening the card, so a reveal cannot put the card over the timeline.
-  const infoTop = centerStatus.compact && topBarClearance > 0 ? topBarClearance : top;
-  const infoHeight = (measuredControlsTop ?? frame.top) - frame.top - infoTop - look.size(12);
-  const infoCard = info && !failed && infoHeight > 2 ? <InfoCard look={look} view={view} top={infoTop} compact={centerStatus.compact}
-    maxHeight={infoHeight}
+  const infoCard = infoLayout ? <InfoCard look={look} view={view} {...infoLayout} compact={centerStatus.compact}
+    onSourceLayout={event => setInfoSourceHeight(event.nativeEvent.layout.height)}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setInfoBounds(previous => previous?.left === x && previous.top === y &&

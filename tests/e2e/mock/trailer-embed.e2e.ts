@@ -14,6 +14,17 @@ async function trailerEmbed(browser: Browser, body: Record<string, string | numb
   })).json() as Promise<{ mode: string; player: string; errorCode: number }>, body);
 }
 
+async function setMockEmbedOrigin(browser: Browser) {
+  // Release HTML is inventoried by the service worker. Set the fixture in the DOM.
+  await browser.evaluate(() => {
+    const meta = document.createElement('meta');
+    meta.name = 'vela-mock-trailer-embed-origin';
+    meta.content = `http://127.0.0.1:${Number(location.port) + 1}`;
+    document.head.append(meta);
+    return null;
+  });
+}
+
 async function lastPlayback(browser: Browser) {
   return browser.evaluate(async () => {
     const response = await fetch('/__e2e/last-playback', { cache: 'no-store' });
@@ -33,6 +44,7 @@ describe('Trailer embed deterministic release gate', { session: 'mock-trailer-em
       // The stand-in reads its fault when the frame loads, so it is set before Watch trailer.
       expect(await trailerEmbed(browser, { reset: true })).toEqual({ mode: 'clientWhenPossible', player: 'play', errorCode: 150 });
       await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status);
+      await setMockEmbedOrigin(browser);
       await screen.getByTestId('detail-trailer').tap();
 
       const surface = screen.getByTestId('trailer-embed');
@@ -70,6 +82,7 @@ describe('Trailer embed deterministic release gate', { session: 'mock-trailer-em
       await expect(screen.getByRole('heading', 'A Map of Quiet Stars')).toBeVisible({ timeout: 30_000 });
       expect(await trailerEmbed(browser, { reset: true, player: 'error', errorCode: 150 })).toMatchObject({ player: 'error', errorCode: 150 });
       await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status);
+      await setMockEmbedOrigin(browser);
       await screen.getByTestId('detail-trailer').tap();
 
       // YouTube's onError 150 (the owner refused embedding): the server's extra plays instead.
@@ -98,6 +111,7 @@ describe('Trailer embed deterministic release gate', { session: 'mock-trailer-em
       await expect(screen.getByRole('heading', 'Signal from Europa')).toBeVisible({ timeout: 30_000 });
       expect(await trailerEmbed(browser, { reset: true, player: 'error', errorCode: 150 })).toMatchObject({ player: 'error' });
       await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status);
+      await setMockEmbedOrigin(browser);
       await screen.getByTestId('detail-trailer').tap();
 
       const surface = screen.getByTestId('trailer-embed');

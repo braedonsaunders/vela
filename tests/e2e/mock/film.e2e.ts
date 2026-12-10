@@ -216,7 +216,9 @@ describe('Film deterministic release gate', () => {
           const source = card.querySelector('[data-testid="player-info-source"]');
           const lastRow = source?.lastElementChild?.getBoundingClientRect();
           const bounds = card.getBoundingClientRect();
-          return !!lastRow && lastRow.height > 0 && lastRow.top >= bounds.top && lastRow.bottom <= bounds.bottom;
+          const scrubber = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
+          return !!lastRow && lastRow.height > 0 && lastRow.top >= bounds.top && lastRow.bottom <= bounds.bottom
+            && !!scrubber && scrubber.height > 0 && bounds.bottom <= scrubber.top;
         })).toBe(true);
         await app.screenshot(`playback-info-long-plugin-${viewport.width}x${viewport.height}`);
       }

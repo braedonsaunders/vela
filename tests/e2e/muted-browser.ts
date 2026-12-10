@@ -68,11 +68,10 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
     connect: options.connect,
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
-    // The e2e runner disables service workers whenever it injects headers.
-    // The mock proxy supplies the same headers while keeping the worker enabled.
-    ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {
-      headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
-    }),
+    ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {}),
+    // @e2e-dev/web sets Playwright's serviceWorkers: 'block' when headers are
+    // configured. Keep intercepted requests deterministic in the default context.
+    headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
     initScripts: [mutePageMedia, ...(tracingEnabled ? [observeWindowFocus] : []), ...(options.allowSoftwareVisualizer ? [() => {
       // Headless CI exposes WebGL through a software adapter. Exercise the actual scene renderer,
       // picker, persistence and fallback, but do not treat its frame timings as production data.

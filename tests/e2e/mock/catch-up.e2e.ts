@@ -3,6 +3,7 @@ import { describe, test } from '@e2e-dev/web';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { guide } from '@vela/protocol/fixtures/catalogue';
 import { runningBrowserPage } from '../muted-browser';
+import { waitForLaunchDismissal } from './launch-controls';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
@@ -31,7 +32,9 @@ describe('Live TV catch-up release gate', () => {
     });
     const reset = await guideFixture(page, false);
     try {
+      await waitForLaunchDismissal(screen);
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       const picture = screen.getByTestId('live-preview-playing');
       await expect(picture).toBeVisible({ timeout: 25_000 });
       expect(starts).toEqual(['channel-1']);

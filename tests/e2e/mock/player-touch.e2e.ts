@@ -330,6 +330,7 @@ describe('Player touch release gate', () => {
     const origin = new URL(await browser.url()).origin;
     // Touch is fixed when a context opens: this case opens its own, signed in afresh.
     const context = await runningBrowserPage(origin).context().browser()!.newContext({
+      serviceWorkers: 'block',
       viewport: { width: 1024, height: 768 }, hasTouch: true, reducedMotion: 'reduce', locale: 'en-US',
     });
     try {
