@@ -74,28 +74,38 @@ internal class PlayerController(
   private var awaitingDisplayFacts = false
   private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
   private var loggedOutput = false
-  /** A muted preview: no display matching, no screen-on, no observations. */
+  /** A preview: no display matching, no screen-on, no observations. */
   var ambient = false
     set(value) {
       if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
       field = value
       report.ambient = value
-      // Props arrive in any order: a view that became ambient after it started goes quiet.
-      engine?.volume(if (value || report.muted) 0f else report.volume.toFloat())
+      updateDefaultMute()
     }
 
   /** One tile of a multiview grid: muted until a mute command, never the display's mode. */
   var tile: Int? = null
     set(value) {
-      if (value != null && field == null) {
-        if (!muteCommanded) report.muted = true
-        clearPlaybackDisplay()
-      }
+      if (value != null && field == null) clearPlaybackDisplay()
       if (value != null) MediaSessionHub.release(this)
       field = value
+      updateDefaultMute()
     }
   private var muteCommanded = false
+
+  private fun updateDefaultMute() {
+    if (muteCommanded) return
+    val muted = ambient || tile != null
+    if (muted == report.muted) return
+    report.muted = muted
+    applyOutputVolume()
+  }
+
+  private fun applyOutputVolume() {
+    engine?.volume(if (report.muted) 0f else report.volume.toFloat())
+  }
+
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
   private val ownsDisplay: Boolean get() = !ambient && tile == null
 
@@ -258,7 +268,7 @@ internal class PlayerController(
     if (nextMuted == report.muted && nextVolume == report.volume) return
     report.muted = nextMuted
     report.volume = nextVolume
-    engine?.volume(if (ambient || nextMuted) 0f else nextVolume.toFloat())
+    applyOutputVolume()
     report.publish(state, pendingSeek, force = true)
   }
 
@@ -409,7 +419,7 @@ internal class PlayerController(
     host.surface?.let { client.attach(it) }
     if (path.isOriginalFile) client.state.format.declaredFrameRate = path.originalFrameRate
     if (ownsDisplay) preferPlaybackDisplay()
-    client.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+    applyOutputVolume()
     client.setForeground(foreground)
     client.play(wantsPlay)
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
@@ -615,12 +625,12 @@ internal class PlayerController(
       "volume" -> {
         val value = command.number("value") ?: return "volume needs a value"
         report.volume = max(0.0, min(1.0, value))
-        engine?.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+        applyOutputVolume()
       }
       "mute" -> {
         muteCommanded = true
         report.muted = command["muted"] as? Boolean ?: !report.muted
-        engine?.volume(if (ambient || report.muted) 0f else report.volume.toFloat())
+        applyOutputVolume()
       }
       "audio" -> return selectAudio(command.text("trackId"))
       "subtitle" -> return selectSubtitle(command.text("trackId"))

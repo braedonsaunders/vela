@@ -7,6 +7,7 @@ import { bundledRuntimeServices } from './host/bundled-runtime';
 import { ControllerMediaAccess } from './host/controller-access';
 import { createBrowserSurface, pageFullscreenContainer } from './host/surface';
 import { createViewEvents, publicFailure } from './host/view-events';
+import { usesSavedPlaybackSound } from './host/platform';
 
 /** Typed DOM seam shared by React Native Web and any other browser shell. */
 export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, options) => {
@@ -30,7 +31,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
   );
   // Fullscreen takes the whole page, so the player chrome drawn over the video stays visible.
   // A multiview tile plays beside others: muted until a command, never the viewer's saved volume.
-  const engine = new PlaybackEngine(surface.video, events, pageFullscreenContainer(element), ambient, media, runtimes, props.tile !== undefined);
+  const engine = new PlaybackEngine(surface.video, events, pageFullscreenContainer(element), ambient, media, runtimes,
+    props.tile !== undefined, usesSavedPlaybackSound(initialProps.plan, initialProps.session));
 
   async function applyCommand(command: NonNullable<VelaPlayerProps['command']>) {
     if (!Number.isSafeInteger(command.id)) {
@@ -66,6 +68,7 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
       if (next.serverError) engine.rejectCommand(publicFailure(next.serverError).message);
     }
     if (next.serverError) return;
+    if (next.plan || next.session) engine.setSoundPersistence(usesSavedPlaybackSound(next.plan, next.session));
     if (next.sound && next.sound !== lastSound) engine.setSound(next.sound);
     lastSound = next.sound;
     const input = next.plan ?? next.session;

@@ -1,5 +1,5 @@
 import { expect, jest, test } from 'bun:test';
-import type { DiscSession } from '../src/wire';
+import type { DiscSession, ProtocolError } from '../src/wire';
 import type { Session } from '../src/store/session';
 import type { VelaState } from '../src/store';
 import { VelaError } from '../src/adapter/errors';
@@ -8,6 +8,12 @@ import { StateBox } from '../src/store/state';
 
 const dvd: DiscSession = { id: 'dvd-session', titleId: 'movie', format: 'dvd', revision: 1,
   state: { mode: 'scene', scene: { id: 'dvd-top', width: 720, height: 480, aspect: '4:3', overlay: false, layers: [], buttons: [] } } };
+
+const missingJava = {
+  class: 'policy', code: 'feature_unavailable', detail: { reason: 'bdj_runtime_missing' },
+  message: 'this disc needs Blu-ray Java menus', retry: { allowed: false },
+} as const satisfies ProtocolError & { detail: { reason: string } };
+const missingJavaMessage = 'This disc needs Blu-ray Java menus, which this server can’t open.';
 
 function harness(openDiscSession: (request: unknown, signal: AbortSignal) => Promise<DiscSession>,
   read?: (revision: number) => Promise<DiscSession> | undefined) {
@@ -55,6 +61,9 @@ test.each([
   [new Error('unexpected internal path'), 'The disc menu could not be opened. Try again.'],
   [new VelaError({ class: 'source', code: 'disc_timeout', message: 'internal', retry: { allowed: false } }, 504),
     'The disc took too long to open. Try again.'],
+  [new VelaError(missingJava, 403), missingJavaMessage],
+  [new VelaError({ class: 'policy', code: 'forbidden', message: 'access denied', retry: { allowed: false } }, 403),
+    'This account cannot open the disc menu.'],
 ])('disc opening errors use viewer copy, then a retry can open a session', async (failure, error) => {
   let attempt = 0;
   const h = harness(async () => {
@@ -93,17 +102,22 @@ test('a preparing session remains in the opening state, ignores input and polls 
   expect(h.deleted).toEqual(['dvd-session']);
 });
 
-test('a terminal preparation error uses the same friendly message as a create timeout', async () => {
+const preparationTimeout: ProtocolError = {
+  class: 'transient', code: 'disc_start_timeout', message: 'internal worker error', retry: { allowed: true },
+};
+
+test.each([
+  [preparationTimeout, 'The disc took too long to open. Try again.'],
+  [missingJava, missingJavaMessage],
+] as const)('a terminal preparation error uses viewer copy', async (error, message) => {
   const failed = Promise.withResolvers<DiscSession>();
   const h = harness(async () => preparing, () => failed.promise);
   await h.open();
-  failed.resolve({ ...dvd, revision: 2, state: { mode: 'ended', reason: 'error', error: {
-    class: 'transient', code: 'disc_start_timeout', message: 'internal worker error', retry: { allowed: true },
-  } } });
+  failed.resolve({ ...dvd, revision: 2, state: { mode: 'ended', reason: 'error', error } });
   await failed.promise;
   await Promise.resolve();
   await Promise.resolve();
-  expect(h.box.get().disc).toEqual({ status: 'error', error: 'The disc took too long to open. Try again.' });
+  expect(h.box.get().disc).toEqual({ status: 'error', error: message });
   expect(h.deleted).toEqual(['dvd-session']);
 });
 

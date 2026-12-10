@@ -765,7 +765,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const viewerGrant = req.headers.has('authorization') ? authenticate(req) : undefined;
     const enroll = capabilities.plexHomeProfiles && process.env.VELA_MOCK_PLEX_ENROLL === '1';
     return cached(req, { ...capabilities, ...(enroll ? { plexHomeProfileEnroll: true } : {}),
-      features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id) } }, viewerGrant?.id ?? 'public');
+      features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id),
+        ...(discMenusEnabled && faults.discHDMVOnly ? { discMenus: { ...discMenusFeature, formats: ['hdmv'] } } : {}) } }, viewerGrant?.id ?? 'public');
   }
   if (method === 'GET' && path === '/appearance') return cached(req, appearance(), 'public');
   if (method === 'POST' && path === '/auth/plex') {

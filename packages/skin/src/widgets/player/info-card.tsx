@@ -10,7 +10,7 @@ import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import type { PlayerView } from './present';
 
-export function InfoCard({ look, view, top, maxHeight, onClose, onLayout }: { look: PlayerLook; view: PlayerView; top: number; maxHeight: number; onClose(): void; onLayout?: (event: LayoutChangeEvent) => void }) {
+export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayout }: { look: PlayerLook; view: PlayerView; top: number; maxHeight: number; compact: boolean; onClose(): void; onLayout?: (event: LayoutChangeEvent) => void }) {
   const s = view.stats;
   const facts: [string, string][] = [
     [msg('player.info.buffer'), s.buffer],
@@ -55,14 +55,18 @@ export function InfoCard({ look, view, top, maxHeight, onClose, onLayout }: { lo
     >
       <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: look.popover }]} />
-      <ScrollView style={{ flexShrink: 1 }} contentContainerStyle={{ padding: look.size(18), gap: look.size(14) }}>
+      <ScrollView
+        style={{ flexGrow: 0, flexShrink: 1 }}
+        contentContainerStyle={{ paddingHorizontal: look.size(18), paddingVertical: look.size(compact ? 12 : 18), gap: look.size(14) }}
+      >
         {view.source ? (
           <View testID="player-info-source" focusable={tv} style={{ gap: look.size(4) }}>
             <Text accessibilityRole="header" style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.9), textTransform: 'uppercase' }]}>
               {msg('player.info.source')}
             </Text>
             {view.source.label ? <Text style={look.text(14, 650)}>{view.source.label}</Text> : null}
-            {view.source.releaseName ? <Text style={look.text(13)}>{view.source.releaseName}</Text> : null}
+            {view.source.sourceOrigin ? <Text numberOfLines={1} style={[look.text(12, 400, look.inkSecondary), { writingDirection: 'auto' }]}>{view.source.sourceOrigin}</Text> : null}
+            {view.source.releaseName ? <Text numberOfLines={2} style={[look.text(13), { writingDirection: 'auto' }]}>{view.source.releaseName}</Text> : null}
             {view.source.details ? <Text style={look.text(12, 400, look.inkSecondary)}>{view.source.details}</Text> : null}
             {view.source.delivery ? <Text style={look.text(12)}>{view.source.delivery}</Text> : null}
           </View>

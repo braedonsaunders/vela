@@ -2158,6 +2158,7 @@ export class Playback {
       if (!ownsRead()) return 'superseded';
       if (snapshot.plan.sessionId !== sessionId) return 'gone';
       const raw = connection.plan(snapshot.plan);
+      if (olderThanShown(raw, this.newestShown())) return 'superseded';
       let plan = this.withLocalTracks(raw);
       if (plan.state === 'ended' && !this.watch?.presented) {
         this.acceptServerEnd(raw);
