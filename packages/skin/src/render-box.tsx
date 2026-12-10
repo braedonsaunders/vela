@@ -144,22 +144,27 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const items = useRef(new Map<string, FitItem>());
   const expected = useRef<readonly string[]>([]);
   const frame = useRef<number | null>(null);
+  const reportFit = useRef(report);
   const update = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
       const out = measuredNavOverflow(room.current, row.current, expected.current, items.current);
-      if (out !== undefined) report(out);
+      if (out !== undefined) reportFit.current(out);
     });
-  }, [report]);
-  useEffect(() => {
+  }, []);
+  // A new resolved shell can reuse cells at the same size, which will not fire onLayout again.
+  useLayoutEffect(() => {
+    reportFit.current = report;
     update();
+  }, [report, update]);
+  useEffect(() => {
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
-      report(undefined);
+      reportFit.current(undefined);
     };
-  }, [report, update]);
+  }, []);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
     expect(ids) { expected.current = ids; update(); },
