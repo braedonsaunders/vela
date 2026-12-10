@@ -7,7 +7,8 @@ export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number
 
 /** A completed press, counted once. tvOS reports a button tap when it ends (key-up, 1). Android
  * TV sends key-up, and key-down (0) as well only for a long press or when key-down events are
- * turned on, so a key-down never counts. Swipes carry no key action. */
+ * turned on, so a key-down never counts. Swipes and held-direction updates can carry no key
+ * action and still count as activity. */
 export function pressed(event: RemoteEvent): boolean {
   return Number(event.eventKeyAction ?? -1) !== 0;
 }

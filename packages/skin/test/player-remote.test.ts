@@ -43,6 +43,15 @@ test('directions only wake controls, even if visibility is stale during native f
   }
 });
 
+test('a held-direction update without a key action keeps the controls awake', () => {
+  const calls: string[] = [];
+  handleRemoteIdle({ eventType: 'longRight' }, {
+    wake: () => { calls.push('wake'); return true; },
+    stir: () => { calls.push('stir'); },
+  });
+  expect(calls).toEqual(['wake']);
+});
+
 test('dedicated transport presses retain their meaning', () => {
   const calls: (string | number)[] = [];
   const actions = { seekBack: 5, seekForward: 30, seekBy: (n: number) => calls.push(n), togglePlay: () => calls.push('toggle'), play: () => calls.push('play'), pause: () => calls.push('pause'), wake: () => calls.push('wake') } as unknown as Shortcuts;
