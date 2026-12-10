@@ -79,8 +79,10 @@ export class SubtitleWindowPoll {
     const signal = AbortSignal.any([this.live, ahead.signal]);
     this.ahead = ahead;
     try {
-      if (await this.read(base + subtitleWindowLength, base, signal) && !signal.aborted)
+      if (await this.read(base + subtitleWindowLength, base, signal) && !signal.aborted) {
         this.complete = true;
+        this.current?.abort();
+      }
     } catch {
       // The speculative window will become required when the playhead reaches it.
     } finally {

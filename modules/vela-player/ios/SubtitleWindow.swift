@@ -3,71 +3,6 @@ import Foundation
 import AetherEngine
 #endif
 
-/// Keep polling suspended during the current seek. Older completions may arrive
-/// after another seek has already taken ownership of the subtitle window.
-struct SubtitleSeekGate {
-    private static let renderedClockTolerance = 0.75
-
-    private var command: UUID?
-    private var ticket: UInt64?
-    private var deadline: TimeInterval = 0
-    private var target: Double?
-
-    // A stalled seek can start fetching at the target after the deadline.
-    // Keep ownership so that a late landing can release the hold.
-    func isHolding(at now: TimeInterval) -> Bool { command != nil && now < deadline }
-
-    mutating func mediaTime(sourceTime: Double, at now: TimeInterval) -> Double? {
-        guard !isHolding(at: now) else { return nil }
-        if let target {
-            // A landed event can arrive before AVPlayer updates its rendered clock.
-            guard abs(sourceTime - target) <= Self.renderedClockTolerance else { return target }
-            if command == nil { self.target = nil }
-        }
-        return sourceTime
-    }
-
-    mutating func begin(_ request: UUID, target: Double, at now: TimeInterval) {
-        reset()
-        command = request
-        self.target = target
-        deadline = now + 10
-    }
-
-    mutating func resumeQueued(_ request: UUID, target: Double, at now: TimeInterval) -> Bool {
-        guard command != request else { return false }
-        begin(request, target: target, at: now)
-        return true
-    }
-
-    mutating func began(ticket: UInt64, request: UUID) {
-        guard command == request, self.ticket == nil else { return }
-        self.ticket = ticket
-    }
-
-    mutating func landed(ticket: UInt64) -> Bool {
-        guard self.ticket == ticket, let command else { return false }
-        return finish(command, landed: true)
-    }
-
-    mutating func cancel(ticket: UInt64) -> Bool {
-        guard self.ticket == ticket else { return false }
-        reset()
-        return true
-    }
-
-    mutating func reset() { self = Self() }
-
-    @discardableResult
-    mutating func finish(_ request: UUID, landed: Bool = false) -> Bool {
-        guard command == request else { return false }
-        let landedTarget = landed ? target : nil
-        reset()
-        target = landedTarget
-        return true
-    }
-}
-
 struct SubtitleWindow {
     struct Cue {
         let start: Double
@@ -77,10 +12,8 @@ struct SubtitleWindow {
 
     let origin: Double
 
-    func cursor(mediaTime: Double, previous: Int64?) -> Int64 {
-        let now = Int64(max(0, (mediaTime + origin) * 1000).rounded(.down))
-        guard let previous, now >= previous, now - previous < 100_000 else { return now }
-        return previous
+    func cursor(mediaTime: Double) -> Int64 {
+        Int64(max(0, (mediaTime + origin) * 1000).rounded(.down))
     }
 
     static func url(_ source: URL, from: Int64) -> URL? {
@@ -137,10 +70,21 @@ struct SubtitleWindow {
 }
 
 struct SubtitleWindowPolling {
+    private static let windowLength: Int64 = 120_000
+    private var windowStart: Int64?
     private var failures = 0
     private var nextPoll: TimeInterval = 0
     private var complete = false
     private(set) var failed = false
+
+    mutating func nextRead(at cursor: Int64, now: TimeInterval, inFlight: Bool) -> (from: Int64, replacesWindow: Bool)? {
+        // Coverage takes precedence over a pending read, backoff, or a completed window.
+        let outside = windowStart.map { cursor < $0 || cursor - $0 >= Self.windowLength } ?? false
+        if outside { resetWindow() }
+        guard (!inFlight || outside), isDue(at: now) else { return nil }
+        windowStart = cursor
+        return (cursor, outside)
+    }
 
     func isDue(at now: TimeInterval) -> Bool { !complete && !failed && now >= nextPoll }
 
@@ -160,10 +104,7 @@ struct SubtitleWindowPolling {
     }
 
     mutating func resetWindow() {
-        complete = false
-        failed = false
-        failures = 0
-        nextPoll = 0
+        self = Self()
     }
 }
 
@@ -174,7 +115,6 @@ final class WindowedSubtitles {
     private let access: VelaMediaAuth?
     private let timeline: SubtitleWindow
     private var request: ScopedMediaRequest?
-    private var base: Int64?
     private var polling = SubtitleWindowPolling()
     var failed: Bool { polling.failed }
     private(set) var cues: [SubtitleCue] = []
@@ -186,18 +126,23 @@ final class WindowedSubtitles {
     }
 
     func reset() {
+        polling.resetWindow()
+        discardWindow()
+    }
+
+    private func discardWindow() {
         request?.cancel()
         request = nil
-        base = nil
-        polling.resetWindow()
         cues = []
     }
 
     func poll(mediaTime: Double, changed: @escaping @MainActor () -> Void) {
-        guard mediaTime.isFinite, request == nil,
-              polling.isDue(at: ProcessInfo.processInfo.systemUptime) else { return }
-        let from = timeline.cursor(mediaTime: mediaTime, previous: base)
-        guard let url = SubtitleWindow.url(source, from: from) else {
+        guard mediaTime.isFinite else { return }
+        let cursor = timeline.cursor(mediaTime: mediaTime)
+        guard let read = polling.nextRead(at: cursor, now: ProcessInfo.processInfo.systemUptime,
+                                         inFlight: request != nil) else { return }
+        if read.replacesWindow { discardWindow() }
+        guard let url = SubtitleWindow.url(source, from: read.from) else {
             polling.refused(URLError(.badURL) as NSError, at: ProcessInfo.processInfo.systemUptime)
             changed()
             return
@@ -216,7 +161,6 @@ final class WindowedSubtitles {
                 let now = ProcessInfo.processInfo.systemUptime
                 switch result {
                 case .success(let (parsed, complete)):
-                    self.base = from
                     self.polling.received(complete: complete, at: now)
                     self.cues = parsed.enumerated().map { index, cue in
                         SubtitleCue(id: index, startTime: cue.start, endTime: cue.end, body: .text(cue.text))

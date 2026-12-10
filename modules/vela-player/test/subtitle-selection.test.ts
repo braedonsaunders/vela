@@ -82,22 +82,26 @@ test('look-ahead refusals leave the current-window retry budget intact', async (
   expect(failures).toEqual([]);
 });
 
-test('a complete look-ahead stops polling and ignores a late current-window 503', async () => {
+test('a complete look-ahead aborts the current read and ignores its late 503', async () => {
   let now = 0;
   const ahead = Promise.withResolvers<boolean>(), current = Promise.withResolvers<boolean>();
   const attempts: number[] = [], failures: unknown[] = [];
-  const poll = new SubtitleWindowPoll(0, new AbortController().signal, (from) => {
+  let currentSignal: AbortSignal | undefined;
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, (from, _base, signal) => {
     attempts.push(from);
     if (from === 120_000) return ahead.promise;
     if (attempts.length === 1) return Promise.resolve(false);
+    currentSignal = signal;
     return current.promise;
   }, (error) => failures.push(error), () => now);
 
   await poll.poll(119_000);
   now += 1000;
   const pending = poll.poll(119_000);
+  expect(currentSignal?.aborted).toBe(false);
   ahead.resolve(true);
   await ahead.promise;
+  expect(currentSignal?.aborted).toBe(true);
   current.reject(new SubtitleHTTPError(503));
   await pending;
   for (let i = 0; i < 5; i++) {

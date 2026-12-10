@@ -3,6 +3,8 @@ import Foundation
 @main struct Probe {
     static func main() {
         subtitleWindowPolling()
+        subtitleClockFollowsBackwardLanding()
+        subtitleLandingResetsExhaustedBudget()
         var seek = LocalSeekLanding(request: UUID(), target: 50, departure: 60)
         // Old playback is still moving before the engine accepts the command.
         precondition(seek.observe(seeking: false, picture: 59, position: 59) == nil)
@@ -10,53 +12,15 @@ import Foundation
         precondition(seek.takeTarget(request: seek.request, ready: true) == 50)
         seek.began(ticket: 11)
 
-        // An AppKit or UIKit window follows the latest seek, even when
-        // presentation settles it before the async seek call returns.
-        let earlier = UUID()
-        var subtitles = SubtitleSeekGate()
-        subtitles.begin(earlier, target: 90, at: 10)
-        subtitles.begin(seek.request, target: seek.target, at: 11)
-        precondition(!subtitles.finish(earlier))
-        // AVPlayer can stall and return from seek while the ticket is still open.
+        // A backward skip can settle by presentation even without a landing event.
         seek.stalled(ticket: 11)
-        precondition(subtitles.isHolding(at: 14))
-        precondition(!subtitles.isHolding(at: 21))
-        // A backward skip from 60 to 50 actually lands at 54, without a landing event.
         precondition(seek.observe(seeking: true, picture: 60.1, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54.2, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54.4, position: 54.4) == 54.4)
         var presentingSeek: LocalSeekLanding? = seek
-        guard let seekResult = LocalSeekLanding.finish(&presentingSeek, .presented(request: seek.request, position: 54.4)) else {
-            preconditionFailure("Presentation should settle the current seek")
-        }
-        precondition(subtitles.finish(seekResult.request))
-        precondition(!subtitles.isHolding(at: 15))
-        let window = SubtitleWindow(origin: 60)
-        precondition(window.cursor(mediaTime: seekResult.position, previous: nil) == 114_400)
-        subtitles.begin(earlier, target: 300, at: 30)
-        subtitles.began(ticket: 20, request: seek.request)
-        subtitles.began(ticket: 21, request: earlier)
-        precondition(!subtitles.landed(ticket: 20))
-        precondition(subtitles.isHolding(at: 39))
-        // The landing opens the gate before the fallback deadline.
-        precondition(subtitles.landed(ticket: 21))
-        precondition(!subtitles.isHolding(at: 39))
-        // Aether 7.78 reports landing while AVPlayer still renders the old frame.
-        let landedAcquisition = subtitles.mediaTime(sourceTime: 54, at: 39)!
-        precondition(window.cursor(mediaTime: landedAcquisition, previous: nil) == 360_000)
-        precondition(subtitles.mediaTime(sourceTime: 54, at: 45) == 300)
-        precondition(subtitles.mediaTime(sourceTime: 299.5, at: 46) == 299.5)
-        precondition(subtitles.mediaTime(sourceTime: 304, at: 50) == 304)
-        // A tracked seek settles via the command UUID instead of the engine ticket.
-        subtitles.begin(seek.request, target: seek.target, at: 50)
-        precondition(subtitles.finish(seek.request, landed: true))
-        let acquisition = subtitles.mediaTime(sourceTime: 304, at: 51)!
-        precondition(window.cursor(mediaTime: acquisition, previous: nil) == 110_000)
-        precondition(subtitles.mediaTime(sourceTime: 50.2, at: 52) == 50.2)
-        subtitles.begin(earlier, target: 20, at: 50)
-        subtitles.reset()
-        precondition(!subtitles.isHolding(at: 51) && !subtitles.finish(earlier))
+        let result = LocalSeekLanding.finish(&presentingSeek, .presented(request: seek.request, position: 54.4))
+        precondition(result?.position == 54.4 && presentingSeek == nil)
 
         // A moving clock over a held frame cannot complete a seek.
         var held = LocalSeekLanding(request: UUID(), target: 104, departure: 100)
@@ -190,6 +154,62 @@ import Foundation
         precondition(LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 20, position: 90)) == nil)
         let corrected = LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 21, position: 123))
         precondition(corrected?.request == latest && corrected?.position == 123 && duringCorrection == nil)
+    }
+
+    static func subtitleClockFollowsBackwardLanding() {
+        let timeline = SubtitleWindow(origin: 0)
+        var polling = SubtitleWindowPolling()
+        var requested: [Int64] = []
+        func read(clock: Double, now: Double, inFlight: Bool = false, replacesWindow: Bool = false) {
+            let result = polling.nextRead(at: timeline.cursor(mediaTime: clock), now: now, inFlight: inFlight)
+            precondition(result?.replacesWindow == replacesWindow)
+            requested.append(result!.from)
+        }
+
+        // Aether accepts a seek from 60 to 50 at 54. The landing callback still sees 60.
+        var seek: LocalSeekLanding? = LocalSeekLanding(request: UUID(), target: 50, departure: 60)
+        let request = seek!.request
+        precondition(seek?.takeTarget(request: request, ready: true) == 50)
+        seek?.began(ticket: 11)
+        polling.resetWindow()
+        read(clock: 60, now: 0)
+        let landing = LocalSeekLanding.finish(&seek, .landed(ticket: 11, position: 54))
+        precondition(landing?.position == 54)
+        polling.resetWindow()
+        read(clock: 60, now: 1)
+        read(clock: 54, now: 1.01, inFlight: true, replacesWindow: true)
+        polling.received(complete: false, at: 1.01)
+        read(clock: 55, now: 2.01)
+        polling.received(complete: true, at: 2.01)
+
+        for clock in 56..<175 {
+            precondition(polling.nextRead(at: Int64(clock) * 1000, now: Double(clock), inFlight: false) == nil)
+        }
+        read(clock: 175, now: 175, replacesWindow: true)
+        polling.received(complete: false, at: 175)
+        read(clock: 176, now: 176)
+        precondition(requested == [60_000, 60_000, 54_000, 55_000, 175_000, 176_000])
+    }
+
+    static func subtitleLandingResetsExhaustedBudget() {
+        let unavailable = NSError(domain: "VelaMediaHTTP", code: 503)
+        var polling = SubtitleWindowPolling()
+        polling.resetWindow() // Seek starts, with the rendered clock parked at 60.
+        for time in [10.0, 11.0, 13.0, 17.0] {
+            precondition(polling.nextRead(at: 60_000, now: time, inFlight: false)?.from == 60_000)
+            polling.refused(unavailable, at: time)
+        }
+        precondition(polling.failed && polling.nextRead(at: 60_000, now: 18, inFlight: false) == nil)
+        polling.resetWindow() // Landing can arrive while the clock is still on the old frame.
+        precondition(!polling.failed)
+        for time in [18.0, 19.0, 21.0] {
+            precondition(polling.nextRead(at: 60_000, now: time, inFlight: false)?.from == 60_000)
+            polling.refused(unavailable, at: time)
+            precondition(!polling.failed)
+        }
+        precondition(polling.nextRead(at: 60_000, now: 25, inFlight: false)?.from == 60_000)
+        polling.received(complete: false, at: 25)
+        precondition(polling.nextRead(at: 61_000, now: 26, inFlight: false)?.from == 61_000)
     }
 
     static func subtitleWindowPolling() {
