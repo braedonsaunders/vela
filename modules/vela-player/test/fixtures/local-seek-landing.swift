@@ -15,6 +15,26 @@ import Foundation
         precondition(seek.observe(seeking: false, picture: 54.2, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54.4, position: 54.4) == 54.4)
 
+        // An AppKit or UIKit window follows the latest seek, even when
+        // presentation settles it before the async seek call returns.
+        let earlier = UUID()
+        var subtitles = SubtitleSeekGate()
+        subtitles.begin(earlier)
+        subtitles.begin(seek.request)
+        precondition(!subtitles.finish(earlier))
+        precondition(subtitles.isHolding)
+        var presentingSeek: LocalSeekLanding? = seek
+        guard let seekResult = LocalSeekLanding.finish(&presentingSeek, .presented(request: seek.request, position: 54.4)) else {
+            preconditionFailure("Presentation should settle the current seek")
+        }
+        precondition(subtitles.finish(seekResult.request))
+        precondition(!subtitles.isHolding)
+        let window = SubtitleWindow(origin: 60)
+        precondition(window.cursor(mediaTime: seekResult.position, previous: nil) == 114_400)
+        subtitles.begin(earlier)
+        subtitles.reset()
+        precondition(!subtitles.isHolding && !subtitles.finish(earlier))
+
         // A moving clock over a held frame cannot complete a seek.
         var held = LocalSeekLanding(request: UUID(), target: 104, departure: 100)
         precondition(held.takeTarget(request: held.request, ready: true) == 104)

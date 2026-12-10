@@ -1,7 +1,24 @@
 import Foundation
-#if os(iOS) || os(tvOS)
+#if canImport(AetherEngine)
 import AetherEngine
 #endif
+
+/// Keep polling suspended during the current seek. Older completions may arrive
+/// after another seek has already taken ownership of the subtitle window.
+struct SubtitleSeekGate {
+    private var command: UUID?
+    var isHolding: Bool { command != nil }
+
+    mutating func begin(_ request: UUID) { command = request }
+    mutating func reset() { command = nil }
+
+    @discardableResult
+    mutating func finish(_ request: UUID) -> Bool {
+        guard command == request else { return false }
+        reset()
+        return true
+    }
+}
 
 struct SubtitleWindow {
     struct Cue {
@@ -71,7 +88,7 @@ struct SubtitleWindow {
     }
 }
 
-#if os(iOS) || os(tvOS)
+#if canImport(AetherEngine)
 @MainActor
 final class WindowedSubtitles {
     private let source: URL
