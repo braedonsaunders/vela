@@ -17,6 +17,7 @@ export function onPicture(focus: string | undefined, visible: boolean): boolean 
  * the side presses step by the chosen intervals, each bringing the chrome up (on the timeline after a step,
  * so that further side presses keep stepping). */
 export function remotePress(type: string, actions: Shortcuts, focus?: string): void {
+  if (actions.infoOpen) return;
   switch (type) {
     case 'channelUp': actions.liveKey?.('ChannelUp'); actions.wake(); return;
     case 'channelDown': actions.liveKey?.('ChannelDown'); actions.wake(); return;

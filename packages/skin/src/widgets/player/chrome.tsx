@@ -5,7 +5,7 @@
 // playback runs untouched and comes back on any pointer, key or remote input.
 import { FocusPressable as Pressable } from '../../focus';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Modal, Platform, StyleSheet, TVFocusGuideView, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
+import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type PointerEvent } from 'react-native';
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
@@ -16,6 +16,9 @@ import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
 import { playerBackAction } from './back-action';
+import { SheetModal } from '../common/sheet-modal';
+import { INFO_BUTTON, infoAccess, type InfoInput, type InfoState } from './info-access';
+import { focusElement, type Focusable } from '../../escape';
 import { InfoCard } from './info-card';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
@@ -108,7 +111,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const latest = state.latestSnapshot?.();
   const snapshot = latest && state.snapshot && latest !== state.snapshot && belongs(latest, state.plan)
     && Math.abs(latest.position - state.snapshot.position) > 1.5 ? withClock(state.snapshot, latest, true) : state.snapshot;
-  const fullscreen = usePlayerFullscreen(state.routeFocused !== false);
+  const [panel, setPanel] = useState<InfoState>(null);
+  const info = !!panel;
+  const closeRef = useRef<Focusable>(null);
+  const returnFocus = useRef<string>(undefined);
+  const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info);
   const view = useMemo(() => {
     const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor);
     return {
@@ -123,7 +130,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
   };
   const [opened, setOpened] = useState<Opened>(null);
-  const [info, setInfo] = useState(false);
+
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
   const [settlingSeek, setSettlingSeek] = useState(false);
@@ -242,7 +249,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [watching]);
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
-    menuOpen: opened !== null, active, failed: !!failed,
+    menuOpen: opened !== null || info, active, failed: !!failed,
   }));
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
@@ -404,10 +411,20 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (menu === 'quality' && opened !== 'quality') state.refreshVersions?.();
     setOpened(current => (current === menu ? null : menu));
   };
-  const toggleInfo = () => {
+  useLayoutEffect(() => {
+    setPanel(null);
+    returnFocus.current = undefined;
+  }, [watching, !!failed, state.routeFocused, showUpNext]);
+  const handleInfo = (event: Parameters<typeof infoAccess>[1]) => {
+    const next = infoAccess(panel, event);
+    if (!next.consumed || showUpNext || failed || state.routeFocused === false) return;
+    returnFocus.current = next.returnFocus;
     setOpened(null);
-    setInfo(on => !on);
+    setPanel(next.state);
   };
+  const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
+  const toggleInfo = () => handleInfo({ type: 'shortcut', opener: globalThis.document?.activeElement?.getAttribute('data-testid') ?? undefined });
+  const closeInfo = () => handleInfo({ type: 'close' });
   // While a double click's undo waits, the picture is about to be back as it was before the double
   // click: a toggle starts from there, and an explicit play or pause is sent even when the view
   // already reads that way, since the undo it replaces would have changed it.
@@ -439,9 +456,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [idle.visible]);
 
   const guidedTV = guidedTvFocus();
-  const backAction = showUpNext && state.routeFocused !== false ? 'menu' : state.disc ? 'exit' : guidedTV
-    ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, idle.visible && !failed)
-    : opened !== null ? 'menu' : 'exit';
+  const backAction = showUpNext && state.routeFocused !== false ? 'menu'
+    : info || (guidedTV && !state.disc)
+      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed)
+      : opened !== null && !state.disc ? 'menu' : 'exit';
 
   useShortcuts({
     active: state.routeFocused !== false,
@@ -463,7 +481,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
-    closeInfo: () => setInfo(false),
+    closeInfo, infoOpen: info,
     hideControls: idle.hide,
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
@@ -634,24 +652,24 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Fade across the whole picture, including the area under side insets or a book's other pane.
   const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
   const steady = useSteady({
-    toggleFullscreen,
-    stepFrom: recentStep, seek, seekBy, toggle, toggleInfo, closeMenu: () => setOpened(null),
+    toggleFullscreen, openInfo,
+    stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
   });
-  const closeInfo = () => { setInfo(false); wake('toggle'); };
-  // Use the measured space just below the header when the controls leave a short band.
-  const infoTop = centerStatus.compact && topBarClearance > 0 ? topBarClearance : top;
-  const infoHeight = Math.min(controlsTop, barBottom) - frame.top - infoTop - look.size(12);
-  const infoCard = info && !failed && infoHeight > 2 ? <InfoCard look={look} view={view} top={infoTop} compact={centerStatus.compact}
-    maxHeight={infoHeight}
+  // Keep the close control reachable above the scrubber even in short windows.
+  const infoBottom = Math.min(controlsTop, barBottom) - frame.top - look.size(12);
+  const headerBottom = centerStatus.compact && topBarClearance > 0 ? topBarClearance : topClearance;
+  const infoTop = Math.max(0, Math.min(headerBottom, infoBottom - 46));
+  const infoCard = <InfoCard closeRef={closeRef} look={look} view={view} top={infoTop} compact={centerStatus.compact}
+    maxHeight={infoBottom - infoTop}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setInfoBounds(previous => previous?.left === x && previous.top === y &&
         previous.right === x + width && previous.bottom === y + height
         ? previous : { left: x, top: y, right: x + width, bottom: y + height });
-  }} /> : null;
+  }} />;
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
@@ -700,14 +718,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
+        <TopBar openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? top : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
-        <BottomBar
+        <BottomBar openInfo={steady.openInfo}
           look={look}
           state={controlsState}
           view={view}
@@ -728,7 +746,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           seekBy={steady.seekBy}
           toggle={steady.toggle}
           closeMenu={steady.closeMenu}
-          toggleInfo={steady.toggleInfo}
           onActive={setActive}
           live={live}
           overlay={overlay}
@@ -795,21 +812,27 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           <Text style={look.text(14, 500, look.ink)}>{state.liveRecoveryNotice || state.versionMessage || state.qualityNotice}</Text>
         </View>
       ) : null}
-      {!tv ? infoCard : null}
       </> : (
         <UpNextCard episode={card.episode} look={look} width={width - frame.left - frame.right} height={height - frame.top - frame.bottom}
           deadline={card.deadline} remainingMs={card.remainingMs} countdownMs={card.countdownMs} waitingForEnd={card.waitingForEnd}
           prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
       )}
       </View>
-      {tv && infoCard ? (
-        <Modal transparent animationType="none" onRequestClose={closeInfo}>
-          <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight
-            style={[StyleSheet.absoluteFill, frame]}>
-            {infoCard}
-          </TVFocusGuideView>
-        </Modal>
-      ) : null}
+      <SheetModal label={msg('player.info')} open={info && !showUpNext && !failed && state.routeFocused !== false} scrim="transparent" still={look.still}
+        onRequestClose={closeInfo} initialFocus={panel?.entryFocus ? closeRef : undefined}
+        onClosed={() => {
+          const id = returnFocus.current;
+          returnFocus.current = undefined;
+          if (!id) return;
+          const restored = focusElement(id);
+          const active = typeof document === 'undefined' ? undefined : document.activeElement;
+          if (!restored || (active !== undefined && (active?.getAttribute('data-testid') !== id ||
+            active.matches(':disabled, [aria-disabled="true"]')))) focusElement(INFO_BUTTON);
+        }}>
+        <View testID="sheet-backdrop" accessible={false} style={StyleSheet.absoluteFill}
+          onStartShouldSetResponder={() => true} onResponderRelease={closeInfo} />
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, frame]}>{infoCard}</View>
+      </SheetModal>
     </View>
   );
 }

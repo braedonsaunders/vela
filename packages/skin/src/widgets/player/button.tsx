@@ -3,9 +3,9 @@
 // with the ink and wears the ring too, so it reads from across the room and stands apart from
 // the play toggle, which is always filled.
 import { FocusPressable as Pressable } from '../../focus';
-import { useState, type ReactNode, type Ref } from 'react';
-import { Text, View, type ViewStyle } from 'react-native';
-import type { Focusable } from '../../escape';
+import { useCallback, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Text, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { focusTarget, type Focusable } from '../../escape';
 import { isFocusVisible } from '../../focus-visible';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
@@ -21,7 +21,8 @@ interface Props {
   label: string;
   /** A word drawn beside the icon: the button widens to fit it, with the same face and focus. */
   text?: string;
-  onPress(): void;
+  onPress?(): void;
+  onActivate?(event: GestureResponderEvent): void;
   /** The play toggle: filled with the ink. */
   primary?: boolean;
   disabled?: boolean;
@@ -34,7 +35,7 @@ interface Props {
   testID?: string;
   onFocusChange?(focused: boolean): void;
   /** The button's view, so the chrome can move TV focus onto it. */
-  buttonRef?: Ref<Focusable>;
+  buttonRef?: RefObject<Focusable | null>;
 }
 
 export function ChromeButton({
@@ -46,6 +47,7 @@ export function ChromeButton({
   label,
   text,
   onPress,
+  onActivate,
   primary,
   disabled,
   selected,
@@ -56,6 +58,12 @@ export function ChromeButton({
   onFocusChange,
   buttonRef,
 }: Props) {
+  const release = useRef<() => void>(undefined);
+  const ref = useCallback((target: Focusable | null) => {
+    release.current?.();
+    release.current = disabled ? undefined : focusTarget(testID)(target);
+    if (buttonRef) buttonRef.current = disabled ? null : target;
+  }, [testID, buttonRef, disabled]);
   const claim = useFocusClaim(preferred);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -90,7 +98,7 @@ export function ChromeButton({
   };
   return (
     <Pressable
-      ref={buttonRef as never}
+      ref={ref as never}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
@@ -99,7 +107,7 @@ export function ChromeButton({
       hasTVPreferredFocus={claim}
       testID={testID}
       {...(roomy ? { dataSet: { velaFocus: 'frame', velaPlayerAction: 'true' } } : {})}
-      onPress={onPress}
+      onPress={onActivate ?? onPress}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       onFocus={event => {

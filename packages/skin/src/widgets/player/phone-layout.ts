@@ -17,12 +17,13 @@ export function fitChromeRow(available: number, controlsWidth: number, sliderWid
 }
 
 /** Use the measured controls row, after safe areas and gutters. */
-export function compactChromeRow(available: number) {
-  const showSteps = available >= rowWidth(BASE_CONTROLS + STEP_CONTROLS);
+export function compactChromeRow(available: number, tenFoot = false) {
+  const base = BASE_CONTROLS + Number(tenFoot);
+  const showSteps = available >= rowWidth(base + STEP_CONTROLS);
   return {
     showSteps,
-    wrap: available < rowWidth(BASE_CONTROLS),
-    rowWidth: rowWidth(showSteps ? BASE_CONTROLS + STEP_CONTROLS : BASE_CONTROLS),
+    wrap: available < rowWidth(base),
+    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base),
   };
 }
 

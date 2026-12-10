@@ -20,7 +20,8 @@ export function useSheetEntryFocus(target: boolean) {
   };
 }
 
-export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdrop, onClosed, initialFocus, children }: {
+export function SheetModal({ label, open, scrim, onRequestClose, still, dismissOnBackdrop, onClosed, initialFocus, children }: {
+  label?: string;
   open: boolean;
   /** The scrim's colour. */
   scrim: string;
@@ -61,7 +62,7 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
   const finishClose = useModalClose(open, mounted, onClosed);
   useModalEscape(open, onRequestClose);
   return (
-    <Modal visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
+    <Modal accessibilityLabel={label} visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, presenceStyle(visible, { opacity: 0 }, quiet)]} />
       {open && dismissOnBackdrop ? <Pressable testID="sheet-backdrop" accessible={false} focusable={false} tabIndex={-1}
         onPress={onRequestClose} style={StyleSheet.absoluteFill} /> : null}

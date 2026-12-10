@@ -5,8 +5,10 @@
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
+import { isTvFormFactor } from '../../tv-focus';
 import { holdBack } from '../../menu-key';
 import { fromViewer, pressed, useRemote } from './remote';
+import { INFO_BUTTON } from './info-access';
 import { remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
@@ -36,6 +38,7 @@ export interface Shortcuts {
   closeMenu(): void;
   backAction: PlayerBackAction;
   closeInfo(): void;
+  infoOpen?: boolean;
   hideControls(): void;
   /** Live watch takes its own keys first (up and down dial channels); answers whether it took one. */
   liveKey?(key: string): boolean;
@@ -61,6 +64,14 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     const onKeyCapture = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      if (s.infoOpen) {
+        if (event.key.toLowerCase() === 'i') {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          if (!event.repeat) s.closeInfo();
+        }
+        return;
+      }
       const key = event.code || event.key;
       const action = chromeKeyAction(event, s.visible);
       if (action) s.wakeOnKey();
@@ -78,12 +89,21 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     const onKey = (event: KeyboardEvent) => {
       const s = latest.current;
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
+      if (s.infoOpen) return;
       s.activity?.();
       if (event.key === 'Escape' && s.menuOpen) {
         event.preventDefault();
         event.stopImmediatePropagation();
         s.closeMenu();
         return;
+      }
+      if (s.visible && !s.menuOpen && !event.shiftKey && isTvFormFactor() && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+        const active = document.activeElement;
+        const id = active?.getAttribute('data-testid');
+        let next = active?.nextElementSibling;
+        while (next?.matches(':disabled, [aria-disabled="true"]')) next = next.nextElementSibling;
+        if (event.key === 'ArrowRight' && (id === 'player-more-button' || next?.getAttribute('data-testid') === 'player-more-button')) return;
+        if (event.key === 'ArrowLeft' && id === INFO_BUTTON) return;
       }
       if (!s.menuOpen && s.liveKey?.(event.key)) {
         event.preventDefault();
@@ -156,7 +176,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
           return;
         case 'i':
         case 'I':
-          act(s.toggleInfo);
+          if (!event.repeat) act(s.toggleInfo);
           return;
         case 'f':
         case 'F':
@@ -199,4 +219,3 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     remotePress(event.eventType, latest.current, event.focus);
   });
 }
-

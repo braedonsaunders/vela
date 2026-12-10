@@ -4,13 +4,19 @@
 // format, frame rate, matching; channels, objects, lossless, passthrough or rendered, MAT). A fact the
 // engine does not report is left out, never guessed.
 import { BlurView } from 'expo-blur';
-import { Platform, ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import type { RefObject } from 'react';
+import type { Focusable } from '../../escape';
+import { isTvFormFactor } from '../../tv-focus';
+import { PlayerIcon } from './icons';
+import { useSheetEntryFocus } from '../common/sheet-modal';
+import { INFO_CLOSE } from './info-access';
+import { ScrollView, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { FocusPressable as Pressable } from '../../focus';
 import { msg } from '@vela/core';
 import type { PlayerLook } from './look';
 import type { PlayerView } from './present';
 
-export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayout }: { look: PlayerLook; view: PlayerView; top: number; maxHeight: number; compact: boolean; onClose(): void; onLayout?: (event: LayoutChangeEvent) => void }) {
+export function InfoCard({ look, view, top, maxHeight, compact, closeRef, onClose, onLayout }: { closeRef: RefObject<Focusable | null>; look: PlayerLook; view: PlayerView; top: number; maxHeight: number; compact: boolean; onClose(): void; onLayout?: (event: LayoutChangeEvent) => void }) {
   const s = view.stats;
   const facts: [string, string][] = [
     [msg('player.info.buffer'), s.buffer],
@@ -33,18 +39,24 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
     ? msg('player.info.versus', { measured: s.throughput, needed: s.required })
     : s.throughput;
   const sparkHeight = look.size(24);
-  const tv = look.tv && Platform.isTV;
+  const closeEntry = useSheetEntryFocus(true);
+  const factEntry = useSheetEntryFocus(false);
+  const tv = isTvFormFactor() && factEntry.focusable !== false;
+  const short = compact && maxHeight < look.size(200);
+  const sideWidth = short ? look.size(112) : 0;
   return (
     <View
-      accessibilityLabel={msg('player.info')}
+      accessibilityViewIsModal
+      onAccessibilityEscape={onClose}
       testID="player-info"
       onLayout={onLayout}
       style={{
         position: 'absolute',
+        flexDirection: short ? 'row-reverse' : 'column',
         top,
         right: look.small ? look.size(12) : look.gutter,
         left: look.small ? look.size(12) : undefined,
-        width: look.small ? undefined : look.size(view.format.video || view.format.audio ? 420 : 300),
+        width: look.small ? undefined : look.size(view.format.video || view.format.audio ? 420 : 300) + sideWidth,
         maxHeight,
         borderRadius: Math.min(look.radiusPanel, look.size(18)),
         borderWidth: 1,
@@ -55,12 +67,20 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
     >
       <BlurView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
       <View style={[StyleSheet.absoluteFill, { backgroundColor: look.popover }]} />
+      <View style={{ flexDirection: short ? 'column-reverse' : 'row', width: sideWidth || undefined, justifyContent: short ? 'flex-end' : undefined, alignItems: 'center', paddingHorizontal: look.size(12) }}>
+        <Text accessibilityRole="header" style={[look.text(16, 650), short ? { textAlign: 'center' } : { flex: 1 }]}>{msg('player.info')}</Text>
+        <Pressable ref={closeRef as never} testID={INFO_CLOSE} accessibilityRole="button" accessibilityLabel={msg('player.info.close')}
+          onFocus={closeEntry.onEntryFocus} onPress={onClose} style={({ focused }) => ({ width: 44, height: 44, alignItems: 'center', justifyContent: 'center',
+            borderRadius: look.radiusControl, backgroundColor: focused ? look.ink : 'transparent' })}>
+          {({ focused }) => <PlayerIcon name="close" size={22} color={focused ? look.inkInverse : look.ink} />}
+        </Pressable>
+      </View>
       <ScrollView
-        style={{ flexGrow: 0, flexShrink: 1 }}
+        style={{ flexGrow: short ? 1 : 0, flexShrink: 1 }}
         contentContainerStyle={{ paddingHorizontal: look.size(18), paddingVertical: look.size(compact ? 12 : 18), gap: look.size(14) }}
       >
         {view.source ? (
-          <View testID="player-info-source" focusable={tv} style={{ gap: look.size(4) }}>
+          <View testID="player-info-source" focusable={tv || undefined} style={{ gap: look.size(4) }}>
             <Text accessibilityRole="header" style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.9), textTransform: 'uppercase' }]}>
               {msg('player.info.source')}
             </Text>
@@ -71,8 +91,8 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
             {view.source.delivery ? <Text style={look.text(12)}>{view.source.delivery}</Text> : null}
           </View>
         ) : null}
-        <View
-          focusable={tv}
+        {s.bitrate ? <View
+          focusable={tv || undefined}
           style={{ flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: look.size(12) }}
         >
           <Text
@@ -80,10 +100,10 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
           >
             {msg('player.info.bitrate')}
           </Text>
-          <Text style={[look.display(26), { fontVariant: ['tabular-nums'] }]}>{s.bitrate || '–'}</Text>
-        </View>
+          <Text style={[look.display(26), { fontVariant: ['tabular-nums'] }]}>{s.bitrate}</Text>
+        </View> : null}
         {s.throughput ? (
-          <View focusable={tv} style={{ gap: look.size(8) }}>
+          <View focusable={tv || undefined} style={{ gap: look.size(8) }}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: look.size(12) }}>
               <Text style={look.text(12, 400, look.inkSecondary)}>{msg('player.info.connection')}</Text>
               <Text style={[look.text(12), { fontVariant: ['tabular-nums'] }]}>{connection}</Text>
@@ -110,11 +130,11 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
         {chain.length ? (
           <View style={{ gap: look.size(8) }} testID="player-info-format">
             {chain.map(([name, value]) => (
-              <View key={name} focusable={tv} style={{ gap: look.size(2) }}>
+              <View key={name} focusable={tv || undefined} style={{ gap: look.size(2) }}>
                 <Text style={[look.text(11, 650, look.inkQuiet), { letterSpacing: look.size(0.6), textTransform: 'uppercase' }]}>
                   {name}
                 </Text>
-                <Text numberOfLines={2} style={[look.text(12), { fontVariant: ['tabular-nums'] }]}>
+                <Text style={[look.text(12), { fontVariant: ['tabular-nums'] }]}>
                   {value}
                 </Text>
               </View>
@@ -124,10 +144,9 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
         {known.length ? (
           <View style={{ gap: look.size(6) }}>
             {known.map(([name, value]) => (
-              <View key={name} focusable={tv} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: look.size(16) }}>
+              <View key={name} focusable={tv || undefined} style={{ flexDirection: 'row', justifyContent: 'space-between', gap: look.size(16) }}>
                 <Text style={look.text(12, 400, look.inkQuiet)}>{name}</Text>
                 <Text
-                  numberOfLines={1}
                   style={[look.text(12), { flexShrink: 1, textAlign: 'right', fontVariant: ['tabular-nums'] }]}
                 >
                   {value}
@@ -137,14 +156,6 @@ export function InfoCard({ look, view, top, maxHeight, compact, onClose, onLayou
           </View>
         ) : null}
       </ScrollView>
-      {tv ? (
-        <Pressable accessibilityRole="button" onPress={onClose} hasTVPreferredFocus
-          style={({ focused }) => ({
-            padding: look.size(12), alignItems: 'center', backgroundColor: focused ? look.trackStrong : look.popover,
-          })}>
-          <Text style={look.text(14, 650)}>{msg('ui.close')}</Text>
-        </Pressable>
-      ) : null}
     </View>
   );
 }

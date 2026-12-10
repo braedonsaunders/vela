@@ -4,6 +4,8 @@ import { View } from 'react-native';
 import Svg, { Circle, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 export type PlayerIconName =
+  | 'info'
+  | 'close'
   | 'back'
   | 'play'
   | 'pause'
@@ -82,6 +84,10 @@ function Captions({ on, color }: { on: boolean; color: string }) {
 
 function Shape({ name, color, stepSeconds }: Omit<Props, 'size'>) {
   switch (name) {
+    case 'info':
+      return <><Circle cx={12} cy={12} r={9} stroke={color} {...STROKE} /><Path d="M12 11v6M12 7v.5" stroke={color} {...STROKE} /></>;
+    case 'close':
+      return <Path d="m6 6 12 12M18 6 6 18" stroke={color} {...STROKE} />;
     case 'back':
       return <Path d="M15 5l-7 7 7 7" stroke={color} {...STROKE} />;
     case 'play':

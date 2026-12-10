@@ -3,7 +3,7 @@
 // the clock, then icon transport and the screening controls with their menus). Both slide
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
@@ -23,7 +23,8 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
-import { isTvFocus } from '../../tv-focus';
+import { INFO_BUTTON, pressInput, type InfoInput } from './info-access';
+import { isTvFocus, isTvFormFactor } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
@@ -78,7 +79,13 @@ function FocusZone({ visible, style, backdrop, children }: {
   );
 }
 
+function InfoButton({ look, open }: { look: PlayerLook; open(input: InfoInput): void }) {
+  return <ChromeButton look={look} icon="info" label={msg('player.info')} testID={INFO_BUTTON}
+    onActivate={event => open(pressInput(event.nativeEvent, isTvFormFactor()))} />;
+}
+
 interface TopProps {
+  openInfo?(input: InfoInput): void;
   look: PlayerLook;
   title: string;
   visible: boolean;
@@ -89,7 +96,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose }: TopProps) {
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo }: TopProps) {
   const fade = topFade(look);
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
@@ -120,7 +127,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
           onPress={onClose}
           testID="player-close"
         />
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <View style={{ flexShrink: 1, minWidth: 0, gap: 4 }}>
           <Text
             style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
           >
@@ -136,12 +143,14 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
             {title}
           </Text>
         </View>
+        {!isTvFormFactor() && openInfo ? <InfoButton look={look} open={openInfo} /> : null}
       </View>
     </FocusZone>
   );
 });
 
 interface BottomProps {
+  openInfo(input: InfoInput): void;
   look: PlayerLook;
   state: PlayerChromeState;
   view: PlayerView;
@@ -163,7 +172,6 @@ interface BottomProps {
   seekBy(seconds: number): void;
   toggle(menu: Exclude<Opened, null>): void;
   closeMenu(): void;
-  toggleInfo(): void;
   onActive(active: boolean): void;
   live: LiveWatch;
   /** A plugin overlay the viewer toggles from the chrome (the scores ticker): its button. */
@@ -312,7 +320,6 @@ function Controls(props: BottomProps) {
     seek,
     toggle,
     closeMenu,
-    toggleInfo,
     onActive,
     live,
     visible,
@@ -330,7 +337,8 @@ function Controls(props: BottomProps) {
   const showMultiview = !timeline && !live.archive && !!live.channelId;
   const showTicker = !timeline && !!overlay?.available;
   // Reserve each touch target and the space for labels that can change during playback.
-  const iconCount = 4 + [ // Volume, subtitles, audio and quality.
+  const tenFoot = isTvFormFactor();
+  const iconCount = 4 + (tenFoot ? 2 : 0) + [ // Volume, subtitles, audio and quality.
     timeline || rewind, timeline || rewind, // The two seek buttons.
     timeline || (live.archive === 'startOver' && !!live.window),
     timeline && !!state.nextEpisode,
@@ -348,11 +356,13 @@ function Controls(props: BottomProps) {
   const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
   const overflow = fit === 'overflow';
   const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth);
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot);
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
   };
+  const [menuInput, setMenuInput] = useState<InfoInput>();
+  useLayoutEffect(() => setMenuInput(undefined), [opened, state.target?.kind, state.target?.id, state.plan?.sessionId]);
   const backHeld = useBackHeld();
   const afterMenu = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -400,7 +410,8 @@ function Controls(props: BottomProps) {
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
           useAutomaticVersion: state.useAutomaticVersion,
-          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
+          pendingQualityId: state.pendingQualityId, info, onInfo: event => setMenuInput(pressInput(event.nativeEvent, tenFoot)),
+          streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
           playbackChoices: state.playbackChoices, setPlaybackChoice: state.setPlaybackChoice,
         });
       case 'speed':
@@ -415,7 +426,8 @@ function Controls(props: BottomProps) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef} onClose={closeMenu} onPanelLayout={props.onMenuLayout}>
+    <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
+      onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
       {contents(menu)}
     </MenuPanel>
   ) : null;
@@ -467,6 +479,9 @@ function Controls(props: BottomProps) {
         compact label={names.volume} selected={opened === 'volume'}
         testID="player-volume-button" onPress={() => toggle('volume')} />;
   const channels = <LiveZap look={look} watch={live} disabled={!live.canZap} />;
+  const more = <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
+    testID="player-more-button" onPress={() => toggle('more')} />;
+  const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} /> : null;
   if (overflow) {
     return (
       <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
@@ -480,8 +495,8 @@ function Controls(props: BottomProps) {
           <View style={cluster}>
             {volume}
             {captions}
-            <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
-              testID="player-more-button" onPress={() => toggle('more')} />
+            {more}
+            {infoButton}
           </View>
         </View>
         {panel}
@@ -625,6 +640,7 @@ function Controls(props: BottomProps) {
         {view.fullscreen ? (
           <ChromeButton
             look={look}
+            testID="player-fullscreen"
             icon="fullscreen"
             compact
             label={msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen')}
@@ -632,6 +648,8 @@ function Controls(props: BottomProps) {
             onPress={props.toggleFullscreen}
           />
         ) : null}
+        {tenFoot ? more : null}
+        {infoButton}
       </View>
       {panel}
     </View>

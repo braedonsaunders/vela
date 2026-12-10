@@ -4,13 +4,14 @@ import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
 import { BlurView } from 'expo-blur';
 import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type TextStyle } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
+import { useModalClose } from '../common/use-modal-close';
 import { useFocusClaim } from '../common/focus-claim';
 
 const LARGE_MENU_TEXT_SCALE = 1.5;
@@ -34,6 +35,7 @@ export function MenuPanel({
   children,
   anchorRef,
   onClose,
+  onDismissed,
   onPanelLayout,
 }: {
   look: PlayerLook;
@@ -43,6 +45,7 @@ export function MenuPanel({
   children: ReactNode;
   anchorRef: RefObject<ComponentRef<typeof View> | null>;
   onClose(): void;
+  onDismissed?(): void;
   onPanelLayout?(width: number, height: number): void;
 }) {
   const { viewport } = useHost();
@@ -122,10 +125,12 @@ export function MenuPanel({
       </FocusTrap>
     </View>
   );
-  if (!native) return panel;
+  const visible = !onDismissed && (!native || anchor !== null);
+  const finishClose = useModalClose(!onDismissed, visible, onDismissed);
+  if (!native) return visible ? panel : null;
   // A native modal owns Menu/Back at the presented controller/dialog. A JS-only overlay
   // cannot stop tvOS's native stack from receiving that same Menu press and popping the film.
-  return <Modal visible={anchor !== null} transparent animationType="none" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+  return <Modal visible={visible} onDismiss={onDismissed ? finishClose : undefined} transparent animationType="none" onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
     <View style={StyleSheet.absoluteFill}>
       <Pressable accessible={false} focusable={false} onPress={onClose} style={StyleSheet.absoluteFill} />
       {panel}
@@ -168,7 +173,7 @@ interface Choice {
   /** The engine is switching to it. */
   pending?: boolean;
   enabled: boolean;
-  onChoose(): void;
+  onChoose(event: GestureResponderEvent): void;
   testID?: string;
   /** Takes TV focus when shown though not selected (the first row of a menu's new page). */
   focus?: boolean;

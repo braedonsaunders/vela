@@ -909,6 +909,7 @@
   "player.retrying": "Retrying…",
   "player.preparing": "Getting this ready…",
   "player.info": "Playback info",
+  "player.info.close": "Close playback info",
   "player.info.bitrate": "Bitrate",
   "player.info.connection": "Connection",
   "player.info.versus": "{measured} · needs {needed}",
