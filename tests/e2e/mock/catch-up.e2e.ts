@@ -37,6 +37,11 @@ describe('Live TV catch-up release gate', () => {
       expect(starts).toEqual(['channel-1']);
       const previewMute = screen.getByRole('button', 'Unmute preview');
       await expect(previewMute).toBeVisible({ timeout: 25_000 });
+      const watchBounds = await page.getByTestId('guide-tile').boundingBox();
+      const muteBounds = await page.getByTestId('guide-preview-mute').boundingBox();
+      expect(watchBounds).not.toBeNull();
+      expect(muteBounds).not.toBeNull();
+      expect(watchBounds!.x + watchBounds!.width).toBeLessThanOrEqual(muteBounds!.x + 1);
       await previewMute.tap();
       await screen.getByRole('button', 'Mute preview').tap();
       await expect(previewMute).toBeVisible();
@@ -132,6 +137,7 @@ describe('Live TV catch-up release gate', () => {
       // The previous on-demand watch left the browser's sound preference muted.
       await page.evaluate(() => {
         localStorage.setItem('vela.player.muted', 'true');
+        localStorage.setItem('vela.player.volume', '0');
         Reflect.set(globalThis, Symbol.for('vela.e2e.reportMediaMute'), true);
       });
       expect(starts).toEqual(['channel-1']);
@@ -155,9 +161,11 @@ describe('Live TV catch-up release gate', () => {
         const start = await position();
         await expect.poll(position, { timeout: 20_000 }).toBeGreaterThan(start);
         await expect.poll(async () => (await videoState(browser)).muted).toBe(explicitMute);
+        expect((await videoState(browser)).volume).toBe(1);
         await browser.mouse.move(720, 440);
         await expect(mute).toHaveAttribute('aria-label', label);
         expect(await page.evaluate(() => localStorage.getItem('vela.player.muted'))).toBe('true');
+        expect(await page.evaluate(() => localStorage.getItem('vela.player.volume'))).toBe('0');
         await screen.getByTestId('player-close').tap();
         await expect(screen.getByTestId('watch-stage')).toBeHidden();
         const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');

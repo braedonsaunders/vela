@@ -31,7 +31,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
   );
   // Fullscreen takes the whole page, so the player chrome drawn over the video stays visible.
   // A multiview tile plays beside others: muted until a command, never the viewer's saved volume.
-  const engine = new PlaybackEngine(surface.video, events, pageFullscreenContainer(element), ambient, media, runtimes, props.tile !== undefined);
+  const engine = new PlaybackEngine(surface.video, events, pageFullscreenContainer(element), ambient, media, runtimes,
+    props.tile !== undefined, usesSavedPlaybackSound(initialProps.plan, initialProps.session));
 
   async function applyCommand(command: NonNullable<VelaPlayerProps['command']>) {
     if (!Number.isSafeInteger(command.id)) {

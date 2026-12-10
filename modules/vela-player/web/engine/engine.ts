@@ -21,8 +21,9 @@ export class PlaybackEngine {
     mediaAccess: BrowserMediaAccess | undefined,
     runtimes: BrowserRuntimeServices,
     shared = false,
+    persistSound = true,
   ) {
-    this.context = createHostContext(video, deliver, fullscreenContainer, ambient, mediaAccess, runtimes, shared);
+    this.context = createHostContext(video, deliver, fullscreenContainer, ambient, mediaAccess, runtimes, shared, persistSound);
   }
   setCaptionInsets(insets: CaptionInsets | undefined) {
     this.context.surface.captionInsets = insets;

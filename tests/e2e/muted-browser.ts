@@ -23,6 +23,7 @@ export function mutePageMedia() {
   const volume = Object.getOwnPropertyDescriptor(media, 'volume');
   // Mock specs can observe the real mute state while the volume remains physically zero.
   const reportMute = () => Reflect.get(globalThis, Symbol.for('vela.e2e.reportMediaMute')) === true;
+  const requestedVolume = new WeakMap<HTMLMediaElement, number>();
   Object.defineProperty(media, 'muted', {
     configurable: true,
     get() { return reportMute() ? muted?.get?.call(this) : true; },
@@ -31,12 +32,13 @@ export function mutePageMedia() {
   const play = media.play;
   media.play = function () {
     if (!reportMute()) this.muted = true;
+    volume?.set?.call(this, 0);
     return play.call(this);
   };
   Object.defineProperty(media, 'volume', {
     configurable: true,
-    get() { return 0; },
-    set() { volume?.set?.call(this, 0); },
+    get() { return reportMute() ? requestedVolume.get(this) ?? 1 : 0; },
+    set(value) { requestedVolume.set(this, value); volume?.set?.call(this, 0); },
   });
 }
 

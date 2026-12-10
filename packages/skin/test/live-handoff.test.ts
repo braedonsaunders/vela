@@ -206,22 +206,22 @@ test('a default guide preview starts live playback with sound without changing t
   const tile = new Tile(source, () => {}, () => {});
   tile.update({ open: true, canPreview: true, quiet: false, order: ['a'], remembered: '' });
   tile.watch('a');
-  const saved = new Map([['vela.player.muted', 'true'], ['vela.player.volume', '0.35']]);
+  const saved = new Map([['vela.player.muted', 'true'], ['vela.player.volume', '0']]);
   const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
   Object.defineProperty(globalThis, 'localStorage', {
     configurable: true,
     value: { getItem: (key: string) => saved.get(key) ?? null, setItem: (key: string, value: string) => saved.set(key, value) },
   });
-  function host() {
+  function host(persist = true) {
     const video = { muted: false, volume: 1 } as HTMLVideoElement;
-    const context = createHostContext(video, () => {}, video, false, undefined, {} as never);
+    const context = createHostContext(video, () => {}, video, false, undefined, {} as never, false, persist);
     clearInterval(context.lifecycle.timer);
     return context;
   }
   try {
-    const live = host();
-    expect(live.surface.video.muted).toBe(true);
-    setSoundPersistence(live, usesSavedPlaybackSound({ channelId: 'a' } as PlaybackPlan));
+    const livePlan = { channelId: 'a' } as PlaybackPlan;
+    const live = host(usesSavedPlaybackSound(livePlan));
+    expect(live.surface.video).toMatchObject({ muted: false, volume: 1 });
     applyPlaybackSound(live, initialPlaybackSound({ muted: initialWatchMute(tile.view()) }, false, false, false) ?? {});
     expect(live.surface.video.muted).toBe(false);
     const archive = { catchUp: { channelId: 'a', startAt: '2026-12-09T12:00:00Z' } } as PlaybackPlan;
@@ -229,12 +229,15 @@ test('a default guide preview starts live playback with sound without changing t
       setSoundPersistence(live, usesSavedPlaybackSound(plan));
       applyPlaybackSound(live, { muted: false, volume: 0.8 });
       expect(saved.get('vela.player.muted')).toBe('true');
-      expect(saved.get('vela.player.volume')).toBe('0.35');
+      expect(saved.get('vela.player.volume')).toBe('0');
     }
     setSoundPersistence(live, usesSavedPlaybackSound({ titleId: 'movie' } as PlaybackPlan));
-    expect(live.surface.video).toMatchObject({ muted: true, volume: 0.35 });
+    expect(live.surface.video).toMatchObject({ muted: true, volume: 0 });
     applyPlaybackSound(live, { muted: false, volume: 0.7 });
     expect(saved.get('vela.player.muted')).toBe('false');
+    expect(saved.get('vela.player.volume')).toBe('0.7');
+    setSoundPersistence(live, usesSavedPlaybackSound(livePlan));
+    expect(live.surface.video).toMatchObject({ muted: false, volume: 1 });
     expect(saved.get('vela.player.volume')).toBe('0.7');
   } finally {
     if (original) Object.defineProperty(globalThis, 'localStorage', original);

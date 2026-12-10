@@ -11,7 +11,7 @@ import { checkWaiting } from './watchdog';
 import { adaptLive } from './live';
 import { adaptCoreQuality } from './quality';
 import { publishHostState } from './events';
-import { readSavedPlaybackSound } from './platform';
+import { defaultPlaybackSound, readSavedPlaybackSound } from './platform';
 export function createHostContext(
   video: ExtendedVideo,
   deliver: (event: EngineEvent) => void,
@@ -20,6 +20,7 @@ export function createHostContext(
   mediaAccess: BrowserMediaAccess | undefined,
   runtimes: BrowserRuntimeServices,
   shared = false,
+  persistSound = true,
 ): HostContext {
   const controller = new SessionController();
   const coreQuality = new CoreQuality();
@@ -117,7 +118,7 @@ export function createHostContext(
       fullscreenContainer: fullscreenContainer,
       ambient: ambient,
       shared: shared,
-      persistSound: true,
+      persistSound,
       mediaAccess: mediaAccess,
     },
     events: {
@@ -132,9 +133,9 @@ export function createHostContext(
     video.defaultMuted = true;
     video.muted = true;
   } else {
-    const saved = readSavedPlaybackSound();
-    video.volume = saved.volume;
-    video.muted = video.muted || saved.muted;
+    const initial = persistSound ? readSavedPlaybackSound() : defaultPlaybackSound;
+    video.volume = initial.volume;
+    video.muted = video.muted || initial.muted;
   }
   context.lifecycle.timer = setInterval(() => {
     checkWaiting(context);

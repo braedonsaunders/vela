@@ -1,6 +1,8 @@
 import { fullscreenHost, type PlaybackPlan, type PlaybackSession } from '@vela/player-api';
 import type { HostContext, NativeAudioTrack } from './state';
 
+export const defaultPlaybackSound = { muted: false, volume: 1 };
+
 export function usesSavedPlaybackSound(plan?: PlaybackPlan, session?: PlaybackSession): boolean {
   return !(plan?.channelId || plan?.live || plan?.catchUp || plan?.liveItemId || session?.live || session?.startOver);
 }
@@ -8,10 +10,10 @@ export function usesSavedPlaybackSound(plan?: PlaybackPlan, session?: PlaybackSe
 export function readSavedPlaybackSound(): { muted: boolean; volume: number } {
   try {
     const saved = localStorage.getItem('vela.player.volume');
-    const volume = saved !== null && Number.isFinite(Number(saved)) ? Math.max(0, Math.min(1, Number(saved))) : 1;
+    const volume = saved !== null && Number.isFinite(Number(saved)) ? Math.max(0, Math.min(1, Number(saved))) : defaultPlaybackSound.volume;
     return { muted: localStorage.getItem('vela.player.muted') === 'true', volume };
   } catch {
-    return { muted: false, volume: 1 };
+    return defaultPlaybackSound;
   }
 }
 
