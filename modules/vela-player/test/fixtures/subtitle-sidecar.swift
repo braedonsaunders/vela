@@ -8,12 +8,13 @@ struct PlaybackPreferences {
     let values: [String: String] = [:]
 }
 
-func plan(session: String = "s", revision: Int = 1, selected: String? = "sidecar", audio: String = "english", path: String = "hls") -> VelaPlan {
+func plan(session: String = "s", revision: Int = 1, selected: String? = "sidecar", audio: String = "english", path: String = "hls", source: Int = 1, seek: Int = 1, originalURL: String = "https://media.example/original") -> VelaPlan {
     VelaPlan.decode([
-        "sessionId": session, "revision": revision, "sourceGeneration": 1, "seekGeneration": 1,
+        "sessionId": session, "revision": revision, "sourceGeneration": source, "seekGeneration": seek,
         "positionSeconds": 0, "selectedPathId": path,
         "paths": [["id": "hls", "kind": "transcode", "transport": "hls", "readiness": "ready"],
-                  ["id": "original", "kind": "direct", "transport": "file", "readiness": "ready", "original": true]],
+                  ["id": "original", "kind": "direct", "transport": "file", "readiness": "ready", "original": true, "url": originalURL],
+                  ["id": "pending", "kind": "transcode", "transport": "hls", "readiness": "preparing"]],
         "audioTracks": [["id": "english", "name": "English", "streamIndex": 1], ["id": "spanish", "name": "Spanish", "streamIndex": 2],
                         ["id": "commentary", "name": "Commentary"]],
         "selectedAudioTrackId": audio,
@@ -193,8 +194,9 @@ func assFormatHint() {
 func reportedHLSDimensions() {
     var snapshot: [String: Any] = [:]
     let report = PlayerReport(snapshot: { snapshot = $0 }, observation: { _ in }, error: { _ in }, sessionCommand: { _ in })
-    report.adopt(plan(), newSession: true)
-    report.pathId = "hls"
+    let hls = plan()
+    report.adopt(hls, newSession: true)
+    report.bindSource(hls, path: hls.selectedPath!)
     var state = PlayerState()
     state.videoParams = ["w": Int64(1920), "h": Int64(1080)]
     state.format = ["video": ["width": 1920, "height": 1080, "codec": "h264"]]
@@ -228,8 +230,9 @@ func reportedHLSDimensions() {
         precondition(snapshot["currentBitrateBps"] is NSNull)
     }
 
-    report.adopt(plan(revision: 2, path: "original"), newSession: false)
-    report.pathId = "original"
+    let file = plan(revision: 2, path: "original")
+    report.adopt(file, newSession: false)
+    report.bindSource(file, path: file.selectedPath!)
     state.hlsVariant = nil
     state.videoParams = ["w": Int64(1920), "h": Int64(1080)]
     report.publish(state, seekTarget: nil, force: true)
@@ -238,9 +241,98 @@ func reportedHLSDimensions() {
     precondition(sourceVideo()?["width"] as? Int == 1920 && sourceVideo()?["height"] as? Int == 1080)
 }
 
+func sourceChangesKeepOldFactsOutOfNewSnapshots() {
+    var snapshot: [String: Any] = [:]
+    let report = PlayerReport(snapshot: { snapshot = $0 }, observation: { _ in }, error: { _ in }, sessionCommand: { _ in })
+    let file = plan(path: "original")
+    report.adopt(file, newSession: true)
+    report.bindSource(file, path: file.selectedPath!)
+    var state = PlayerState()
+    state.loaded = true
+    state.hasFrame = true
+    state.audioId = 1
+    state.videoParams = ["w": Int64(1920), "h": Int64(1080)]
+    state.format = ["audioOut": ["delivery": "passthrough", "immersive": "atmos"], "videoOut": ["range": "hdr10"]]
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["strategy"] as? String == "direct" && snapshot["audioTrackId"] as? String == "english")
+    precondition(snapshot["video"] is [String: Any] && snapshot["format"] is [String: Any])
+
+    let changedURL = plan(revision: 2, path: "original", originalURL: "https://media.example/replacement")
+    report.adopt(changedURL, newSession: false)
+    precondition(!report.hasSource(changedURL))
+    precondition(report.hasSource(file))
+    let unchangedURL = plan(revision: 3, path: "original", seek: 2)
+    precondition(report.hasSource(unchangedURL), "A local seek keeps the file attached")
+
+    report.adopt(plan(revision: 2, path: "pending", source: 2), newSession: false)
+    for _ in 0..<2 {
+        report.publish(state, seekTarget: nil, force: true)
+        precondition(snapshot["sourceGeneration"] as? Int == 2 && snapshot["seekGeneration"] as? Int == 1)
+        precondition(snapshot["format"] is NSNull, "The previous source's output was published under generation 2")
+        for key in ["sourceId", "strategy", "video", "audioTrackId", "currentBitrateBps"] {
+            precondition(snapshot[key] is NSNull, "The previous source's \(key) was published under generation 2")
+        }
+        precondition(snapshot["videoPresented"] as? Bool == false)
+    }
+
+    let replacement = plan(revision: 3, source: 2)
+    report.adopt(replacement, newSession: false)
+    report.bindSource(replacement, path: replacement.selectedPath!)
+    var newState = PlayerState()
+    newState.hlsVariant = HLSVariant(width: 1280, height: 720, bitrate: nil)
+    newState.format = ["audioOut": ["delivery": "decoded"]]
+    report.publish(newState, seekTarget: nil, force: true)
+    precondition(snapshot["strategy"] as? String == "transcode")
+    precondition((snapshot["video"] as? [String: Any])?["height"] as? Int64 == 720)
+    precondition(((snapshot["format"] as? [String: Any])?["audioOut"] as? [String: String])?["delivery"] == "decoded")
+
+    // A seek that reloads the VOD manifest also invalidates the attached media's facts.
+    report.adopt(plan(revision: 4, source: 2, seek: 2), newSession: false)
+    report.publish(newState, seekTarget: nil, force: true)
+    precondition(snapshot["video"] is NSNull && snapshot["format"] is NSNull)
+}
+
+func oldFailuresAndBackendsStayWithTheirLoad() {
+    var snapshot: [String: Any] = [:]
+    var errors: [String] = []
+    let report = PlayerReport(snapshot: { snapshot = $0 }, observation: { _ in },
+                              error: { if let message = $0["message"] as? String { errors.append(message) } },
+                              sessionCommand: { _ in })
+    let file = plan(path: "original")
+    report.adopt(file, newSession: true)
+    report.bindSource(file, path: file.selectedPath!)
+    report.backend = "aether-original"
+    var state = PlayerState()
+    state.failure = "Previous decoder failed"
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["backend"] as? String == "aether-original")
+    precondition(errors == ["Previous decoder failed"])
+
+    report.adopt(plan(revision: 2, path: "pending", source: 2), newSession: false)
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["state"] as? String == "loading" && snapshot["failure"] is NSNull)
+    precondition(errors == ["Previous decoder failed"])
+
+    state.failure = "Server refused the new path"
+    report.publish(state, seekTarget: nil, force: true, planFailure: true)
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["state"] as? String == "failed")
+    precondition(errors == ["Previous decoder failed", "Server refused the new path"])
+
+    // Authorization can bind the next path before a backend is created.
+    report.clearSource()
+    let hls = plan(revision: 3, source: 2)
+    report.adopt(hls, newSession: false)
+    report.bindSource(hls, path: hls.selectedPath!)
+    report.publish(PlayerState(), seekTarget: nil, force: true)
+    precondition(snapshot["state"] as? String == "loading" && snapshot["backend"] is NSNull)
+}
+
 @main struct Probe {
     static func main() {
         reportedHLSDimensions()
+        sourceChangesKeepOldFactsOutOfNewSnapshots()
+        oldFailuresAndBackendsStayWithTheirLoad()
         assFormatHint()
         sidecarSteps()
         adoption()

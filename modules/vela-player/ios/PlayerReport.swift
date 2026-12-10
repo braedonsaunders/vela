@@ -16,7 +16,7 @@ final class PlayerReport {
         }
     }
 
-    var pathId = ""
+    private var source: (key: String, url: String?)?
     var audioTrackId: String?
     var subtitleTrackId: String?
     var audioClientOnly = false
@@ -41,6 +41,7 @@ final class PlayerReport {
     private var lastPhase = ""
     private var lastObservation = Date.distantPast
     private var endedReported = ""
+    private var planFailureKey: String?
     private var failureReported = ""
     private var firstFrame = FirstFrameReport()
     /// Playback is behind live enough to tell the viewer (LiveTimeline.behind), held between snapshots.
@@ -106,6 +107,24 @@ final class PlayerReport {
         command["seekGeneration"] = plan.seekGeneration
         command["idempotencyKey"] = UUID().uuidString.lowercased()
         emitSessionCommand(["sessionId": plan.sessionId, "command": command])
+    }
+
+    /// The engine state belongs to this load, which can outlive a plan while the next path prepares.
+    func bindSource(_ plan: VelaPlan, path: VelaPlanPath) {
+        source = (plan.sourceKey(path), path.url)
+    }
+
+    func clearSource() {
+        source = nil
+        planFailureKey = nil
+        backend = nil
+    }
+
+    func hasSource(_ plan: VelaPlan) -> Bool { currentPath(plan) != nil }
+
+    private func currentPath(_ plan: VelaPlan) -> VelaPlanPath? {
+        guard let path = plan.selectedPath, source?.key == plan.sourceKey(path), source?.url == path.url else { return nil }
+        return path
     }
 
     /// A newer plan: the server's track choices, unless the viewer made their own on the device.
@@ -179,45 +198,47 @@ final class PlayerReport {
     }
 
     /// Reports the state: a snapshot when due or when the phase changed, an observation when due.
-    func publish(_ state: PlayerState, seekTarget: Double?, force: Bool = false) {
+    func publish(_ state: PlayerState, seekTarget: Double?, force: Bool = false, planFailure: Bool = false) {
         guard let plan else {
             return
         }
-        let phase = awaitsFrame(plan, state) && (state.phase == .playing || state.phase == .paused) ? "loading"
+        let path = currentPath(plan)
+        let failureKey = state.failure.map { "\(plan.sessionId):\(plan.sourceGeneration):\(plan.seekGeneration):\($0)" }
+        if planFailure { planFailureKey = failureKey }
+        let failure = path != nil || failureKey == planFailureKey ? state.failure : nil
+        let phase = path == nil && failure == nil ? "loading"
+            : awaitsFrame(plan, state) && (state.phase == .playing || state.phase == .paused) ? "loading"
             : seekTarget != nil && state.phase == .loading ? "buffering" : state.phase.rawValue
         let changed = phase != lastPhase
         if force || changed || Date().timeIntervalSince(lastSnapshot) >= 0.25 {
             lastSnapshot = Date()
             lastPhase = phase
-            emitSnapshot(snapshot(plan, state, phase: phase, seekTarget: seekTarget))
+            emitSnapshot(snapshot(plan, state, path: path, phase: phase, seekTarget: seekTarget, failure: failure))
         }
-        if let failure = state.failure {
-            let key = "\(plan.sessionId):\(plan.sourceGeneration):\(plan.seekGeneration):\(failure)"
-            if key != failureReported {
-                failureReported = key
-                self.failure(kind: state.failureKind, message: failure, recoverable: false)
-                observe(plan, state, force: true)
-                return
-            }
+        if let failure, let failureKey, failureKey != failureReported {
+            failureReported = failureKey
+            self.failure(kind: state.failureKind, message: failure, recoverable: false)
+            observe(plan, state, force: true)
+            return
         }
         observe(plan, state, force: false)
     }
 
     // MARK: Snapshot
 
-    private func snapshot(_ plan: VelaPlan, _ state: PlayerState, phase: String, seekTarget: Double?) -> [String: Any] {
+    private func snapshot(_ plan: VelaPlan, _ state: PlayerState, path: VelaPlanPath?, phase: String, seekTarget: Double?, failure: String?) -> [String: Any] {
         var out: [String: Any] = [
             "sessionId": plan.sessionId,
             "sourceGeneration": plan.sourceGeneration,
             "seekGeneration": plan.seekGeneration,
             "state": phase,
-            "videoPresented": state.hasFrame,
-            "audioOnlyOutput": state.audioOnlyOutput,
+            "videoPresented": path != nil && state.hasFrame,
+            "audioOnlyOutput": path != nil && state.audioOnlyOutput,
             "capabilities": ["pip": pip, "fullscreen": false, "audioSwitch": true],
             "qualityIds": [String](),
             "renditions": [Any](),
             "audioTracks": plan.audioTracks.map(\.snapshot),
-            "subtitleTracks": plan.subtitleTracks.map(\.snapshot) + discoveredSubtitles(plan, state).map(\.snapshot),
+            "subtitleTracks": plan.subtitleTracks.map(\.snapshot) + (path == nil ? [] : discoveredSubtitles(plan, state).map(\.snapshot)),
             "audioTrackIds": plan.audioTracks.map(\.id),
             "chapters": (plan.chapters ?? []).map(\.snapshot),
             "throughputHistory": state.cacheSpeed.map { [Double($0 * 8)] } ?? [],
@@ -239,16 +260,15 @@ final class PlayerReport {
             "position": seekTarget ?? state.position,
             "playable": playable(state).map { ["start": $0.start, "end": $0.end] },
         ]
-        let path = plan.paths.first { $0.id == pathId }
         let optional: [String: Any?] = [
-            "sourceId": pathId.isEmpty ? nil : pathId,
+            "sourceId": path?.id,
             "strategy": path?.kind,
-            "backend": backend,
+            "backend": path == nil ? nil : backend,
             "renditionId": nil,
             "lockedQuality": nil,
-            "video": video(state, remoteHLS: path?.transport == "hls"),
+            "video": path.flatMap { video(state, remoteHLS: $0.transport == "hls") },
             "format": reportedFormat(state, path: path),
-            "currentBitrateBps": state.hlsVariant?.bitrate,
+            "currentBitrateBps": path == nil ? nil : state.hlsVariant?.bitrate,
             "requiredBandwidthBps": nil,
             "bufferAheadSeconds": state.cacheAhead,
             "loadProgress": state.loadProgress,
@@ -262,10 +282,10 @@ final class PlayerReport {
             "throughputBps": state.cacheSpeed.map { Double($0 * 8) },
             "droppedFrames": state.droppedFrames,
             "totalFrames": nil,
-            "audioTrackId": effectiveAudioTrackId(plan, state),
+            "audioTrackId": path == nil ? nil : effectiveAudioTrackId(plan, state),
             "pendingAudioTrackId": nil,
             "subtitleTrackId": subtitleTrackId,
-            "failure": state.failure.map { ["kind": state.failureKind, "message": $0, "recoverable": false] },
+            "failure": failure.map { ["kind": state.failureKind, "message": $0, "recoverable": false] },
         ]
         for (key, value) in optional {
             out[key] = value ?? NSNull()
@@ -350,7 +370,7 @@ final class PlayerReport {
     }
 
     private func observe(_ plan: VelaPlan, _ state: PlayerState, force: Bool) {
-        guard !pathId.isEmpty else {
+        guard let path = currentPath(plan) else {
             return
         }
         let ended = state.phase == .ended
@@ -382,7 +402,7 @@ final class PlayerReport {
             "positionSeconds": state.position,
             "state": FirstFrameReport.state(state.phase, awaitingFrame: awaitingFrame) ?? observedState(state.phase),
             "playableRanges": playable(state).map { ["startSeconds": $0.start, "endSeconds": $0.end] },
-            "selectedPathId": pathId,
+            "selectedPathId": path.id,
         ]
         observation["throughputBps"] = state.cacheSpeed.map { Double($0 * 8) }
         observation["droppedFrames"] = state.droppedFrames

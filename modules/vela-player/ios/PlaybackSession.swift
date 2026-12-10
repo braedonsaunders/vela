@@ -271,16 +271,17 @@ final class PlaybackSession {
         let source = next.sourceKey(path)
         // A server may increment the source generation for a track choice even though the
         // original file is unchanged. player can apply its streams without loading that file again.
-        let sameFile = previous?.sessionId == next.sessionId && path.isOriginalFile &&
+        let sameFile = previous.map(report.hasSource) == true && path.isOriginalFile &&
             previous?.selectedPath?.isOriginalFile == true &&
             (previous?.selectedPath?.url == path.url || (path.sourceId != nil && previous?.selectedPath?.sourceId == path.sourceId && previous?.selectedPath?.timelineId == path.timelineId)) &&
             previous?.selectedPath?.id == path.id
         let tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId ||
             previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
         // A fresh media URL can carry a replacement grant for the same source.
-        let sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+        let sameLoad = source == activeSource && report.hasSource(next)
         if sameLoad || (!activeSource.isEmpty && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration) {
             activeSource = source
+            report.bindSource(next, path: path)
             if let previous, next.seekGeneration != previous.seekGeneration {
                 seekConfirmed(next.positionSeconds)
             }
@@ -320,7 +321,7 @@ final class PlaybackSession {
         state.failure = message
         state.failureKind = failure?["kind"] as? String ?? "source"
         player?.set("pause", flag: true)
-        report.publish(state, seekTarget: nil, force: true)
+        report.publish(state, seekTarget: nil, force: true, planFailure: true)
     }
 
     func setCommand(_ command: [String: Any]?) { pendingCommand = command }
@@ -370,7 +371,7 @@ final class PlaybackSession {
             stop()
             activeSource = source
             state = PlayerState()
-            report.pathId = path.id
+            report.bindSource(plan, path: path)
             event(.endFile(reason: 4, error: -1))
             return
         }
@@ -380,7 +381,7 @@ final class PlaybackSession {
             activeSource = source
             awaitingAuthorization = true
             state = PlayerState()
-            report.pathId = path.id
+            report.bindSource(plan, path: path)
             report.publish(state, seekTarget: nil, force: true)
             onMediaAuthorization([:])
             return
@@ -398,7 +399,7 @@ final class PlaybackSession {
         if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
         pendingLiveStart = plan.explicitLiveStart
-        report.pathId = path.id
+        report.bindSource(plan, path: path)
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
         if !ambient {
             host.activateAudio()
@@ -496,6 +497,7 @@ final class PlaybackSession {
     }
 
     func stop() {
+        report.clearSource()
         state = PlayerState()
         sourceTask?.cancel()
         sourceTask = nil
@@ -606,7 +608,7 @@ final class PlaybackSession {
             guard let self else { return }
             self.state.failure = "The server did not provide a playable replacement path"
             self.state.failureKind = "source"
-            self.report.publish(self.state, seekTarget: nil, force: true)
+            self.report.publish(self.state, seekTarget: nil, force: true, planFailure: true)
         }
         report.sessionCommand(command)
         return true
