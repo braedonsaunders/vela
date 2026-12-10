@@ -5,6 +5,7 @@ import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
 import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
 import { openSettings } from './settings-controls';
+import { waitForLaunchDismissal } from './launch-controls';
 import { signInMockViewer } from './sign-in';
 
 type Page = ReturnType<typeof runningBrowserPage>;
@@ -279,13 +280,15 @@ for (const installed of [false, true]) {
       await signInMockViewer(app, screen);
     }
     const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await waitForLaunchDismissal(screen);
     await openSettings(screen);
     const back = page.getByTestId('settings-back');
-    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await expect(screen.getByTestId('settings-back')).toBeFocused();
+    await back.evaluate((element: HTMLElement) => element.blur());
     await page.keyboard.press('ArrowDown');
-    expect(await back.evaluate(element => document.activeElement === element)).toBe(true);
+    await expect(screen.getByTestId('settings-back')).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    expect(await page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('radio');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('role'))).toBe('radio');
     await app.screenshot('settings-keyboard-focus');
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     if (installed) expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });

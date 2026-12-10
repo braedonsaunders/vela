@@ -129,7 +129,9 @@ describe('Live TV catch-up release gate', () => {
       const delayTune = (ms: number) => browser.evaluate(value => fetch('/__admin/faults', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ liveTuneDelayMs: value }),
       }).then(reply => reply.ok), ms);
+      await waitForLaunchDismissal(screen);
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
       await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
       if (explicitMute) {
