@@ -50,11 +50,17 @@ function transfer(origin as string, device as object, path as string, body as dy
         url.AsyncCancel()
         return { code: 0 }
     end if
+    headers = event.GetResponseHeaders()
     if raw
         result = { code: event.GetResponseCode(), text: event.GetString() }
-        headers = event.GetResponseHeaders()
         if headers <> invalid then result.complete = headers["X-Ether-Subtitle-Complete"]
         return result
     end if
-    return { code: event.GetResponseCode(), data: ParseJson(event.GetString()) }
+    result = { code: event.GetResponseCode(), data: ParseJson(event.GetString()) }
+    if headers <> invalid
+        for each name in headers
+            if LCase(name) = "retry-after" then result.retryAfter = headers[name]
+        end for
+    end if
+    return result
 end function
