@@ -1,19 +1,22 @@
 diff --git a/React/Base/RCTTVNavigationEventNotification.h b/React/Base/RCTTVNavigationEventNotification.h
-index fc98bb3c559e21ba0c899a3ecd16dd362a8b740e..8defc4484130449d1137d273046e8df3f105f90b 100644
+index fc98bb3c559e21ba0c899a3ecd16dd362a8b740e..6a44eacb0353907e0239dfb6a688cd5761c08a9e 100644
 --- a/React/Base/RCTTVNavigationEventNotification.h
 +++ b/React/Base/RCTTVNavigationEventNotification.h
-@@ -21,7 +21,8 @@
- - (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
-                                keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
+@@ -23,6 +23,12 @@
                                       tag:(NSNumber *_Nullable)eventTag
--                                  target:(NSNumber *_Nullable)eventTarget;
+                                   target:(NSNumber *_Nullable)eventTarget;
+
++- (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
++                               keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
++                                     tag:(NSNumber *_Nullable)eventTag
 +                                  target:(NSNumber *_Nullable)eventTarget
 +                        focusEnvironment:(UIView *_Nullable)focusEnvironment;
-
++
  - (void)postNavigationTouchEventWithType:(RCTTVRemoteEvent _Nonnull)eventType body:(NSDictionary *_Nullable)eventBody;
  @end
+
 diff --git a/React/Base/RCTTVNavigationEventNotification.mm b/React/Base/RCTTVNavigationEventNotification.mm
-index 40f9093faf3b8568be45c496b9f026c991bc5185..3b268c8326d291b60059c496b1ec8c640ecf95d4 100644
+index 40f9093faf3b8568be45c496b9f026c991bc5185..4571bf421ed6cb931b84950d15ececa33012a5c0 100644
 --- a/React/Base/RCTTVNavigationEventNotification.mm
 +++ b/React/Base/RCTTVNavigationEventNotification.mm
 @@ -13,7 +13,8 @@
@@ -26,7 +29,7 @@ index 40f9093faf3b8568be45c496b9f026c991bc5185..3b268c8326d291b60059c496b1ec8c64
  }
 
  - (void)postNavigationBlurEventWithTag:(NSNumber *_Nullable)eventTag target:(NSNumber *_Nullable)eventTarget
-@@ -22,20 +23,44 @@
+@@ -22,7 +23,8 @@
                                  keyAction:RCTTVRemoteEventKeyActionUnknown
                                        tag:eventTag
                                     target:eventTarget
@@ -36,12 +39,24 @@ index 40f9093faf3b8568be45c496b9f026c991bc5185..3b268c8326d291b60059c496b1ec8c64
  }
 
  - (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
-                                keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
+@@ -30,12 +32,47 @@
                                       tag:(NSNumber *_Nullable)eventTag
                                    target:(NSNumber *_Nullable)eventTarget
-+                        focusEnvironment:(UIView *_Nullable)focusEnvironment
  {
 -  [self postNavigationEventWithtEventType:eventType keyAction:eventKeyAction tag:eventTag target:eventTarget body:nil];
++  [self postNavigationPressEventWithType:eventType
++                               keyAction:eventKeyAction
++                                     tag:eventTag
++                                  target:eventTarget
++                        focusEnvironment:nil];
++}
++
++- (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
++                               keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
++                                     tag:(NSNumber *_Nullable)eventTag
++                                  target:(NSNumber *_Nullable)eventTarget
++                        focusEnvironment:(UIView *_Nullable)focusEnvironment
++{
 +  NSString *focus = nil;
 +#if TARGET_OS_TV
 +  // Read the originating view's focus system before posting, on the UIKit callback's thread.
@@ -74,7 +89,7 @@ index 40f9093faf3b8568be45c496b9f026c991bc5185..3b268c8326d291b60059c496b1ec8c64
  }
 
  #pragma mark - Private
-@@ -45,6 +70,7 @@
+@@ -45,6 +82,7 @@
                                        tag:(NSNumber *_Nullable)eventTag
                                     target:(NSNumber *_Nullable)eventTarget
                                       body:(NSDictionary *_Nullable)eventBody
@@ -82,7 +97,7 @@ index 40f9093faf3b8568be45c496b9f026c991bc5185..3b268c8326d291b60059c496b1ec8c64
 
  {
    NSMutableDictionary *payload = [@{RCTTVNavigationEventNotificationKeyEventType : eventType} mutableCopy];
-@@ -65,6 +91,10 @@
+@@ -65,6 +103,10 @@
      payload[RCTTVNavigationEventNotificationKeyBody] = eventBody;
    }
 

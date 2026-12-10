@@ -98,7 +98,7 @@ if [ -d "$root/apps/vela/ios" ] && ! grep -q '"EXPO_USE_PRECOMPILED_MODULES": "f
   prebuild=1
 fi
 # Older generated Podfiles can link prebuilt React Core without the native press-focus patch.
-if [ -d "$root/apps/vela/ios" ] && ! grep -Fq "ENV['RCT_USE_PREBUILT_RNCORE'] = '0'" "$root/apps/vela/ios/Podfile" 2>/dev/null; then
+if [ -d "$root/apps/vela/ios" ] && ! grep -Fq '"ios.buildReactNativeFromSource": "true"' "$root/apps/vela/ios/Podfile.properties.json" 2>/dev/null; then
   prebuild=1
 fi
 if [ "$prebuild" = 1 ] || [ ! -d "$root/apps/vela/ios" ]; then

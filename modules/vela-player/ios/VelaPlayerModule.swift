@@ -167,8 +167,11 @@ public final class VelaPlayerModule: Module {
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
         Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove")
         #if os(tvOS)
-        // The pinned React Native TV build includes focus in its own press event.
-        Constant("reportsPressFocus") { true }
+        Constant("reportsPressFocus") {
+            NotificationCenter.default.responds(to: NSSelectorFromString(
+                "postNavigationPressEventWithType:keyAction:tag:target:focusEnvironment:"
+            ))
+        }
         Constant("reportsFocusMoves") { true }
         OnStartObserving("onFocusMove") {
             self.stopObservingFocusMoves()
