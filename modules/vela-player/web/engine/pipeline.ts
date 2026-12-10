@@ -676,6 +676,7 @@ export class SegmentPipeline {
       if (!landing) return false;
       if (this.video.currentTime !== landing.position) this.video.currentTime = landing.position;
       playingPosition = null;
+      this.initialPositionPlaced = true;
       positioned?.();
       positioned = undefined;
       return true;

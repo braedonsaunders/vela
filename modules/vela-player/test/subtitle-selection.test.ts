@@ -207,3 +207,16 @@ test('a clamped landing replaces the target read after positioning ends', async 
   await pending;
   expect(poll.isComplete).toBe(false);
 });
+
+test('rolling into the prefetched window keeps loaded cues; a jump drops them', async () => {
+  let replaced = 0;
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, async () => false,
+    () => { throw new Error('Unexpected subtitle read failure'); }, () => 0, () => { replaced++; });
+  await poll.poll(10_000);
+  await poll.poll(120_100);
+  expect(replaced).toBe(0);
+  await poll.poll(500_000);
+  expect(replaced).toBe(1);
+  await poll.poll(400_000);
+  expect(replaced).toBe(2);
+});

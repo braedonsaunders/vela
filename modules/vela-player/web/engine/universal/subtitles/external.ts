@@ -38,12 +38,14 @@ export class SubtitleWindowPoll {
     // The media clock can still report the departure point during startup.
     stamp = positioning ? this.base : Math.max(0, stamp);
     if (stamp < this.base || stamp >= this.base + subtitleWindowLength) {
+      // Rolling into the prefetched window keeps the loaded cues; only a jump drops them.
+      const jumped = stamp < this.base || stamp >= this.base + 2 * subtitleWindowLength;
       this.ahead?.abort();
       this.current?.abort();
       this.ahead = this.current = undefined;
       this.base = stamp;
       this.failures = this.nextPoll = 0;
-      this.replaceWindow?.();
+      if (jumped) this.replaceWindow?.();
     }
     if (this.current || this.now() < this.nextPoll) return;
 
