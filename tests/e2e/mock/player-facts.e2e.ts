@@ -345,6 +345,7 @@ for (const name of ['Up', longTitle]) {
         for (const dir of directions) {
           await checkPlacement(page, layout, dir, true);
           await expect.poll(() => labels(page)).toEqual(fullSet);
+          await expect.poll(() => page.getByTestId('player-delivery').evaluate(chip => getComputedStyle(chip).fontSize)).toBe('10px');
           await expect.poll(() => headerBoxes(page, layout.name === 'portrait')).toEqual(baseline.get(`${layout.name}-${dir}`));
           await expect.poll(eyebrowVisible).toBe(true);
           if (name === 'Up' && dir === 'ltr' && index < layouts.length) await app.screenshot(`short-${layout.name}`);
@@ -376,6 +377,15 @@ for (const name of ['Up', longTitle]) {
     try {
       await setLayout(page, layouts[0]);
       await expect.poll(() => labels(page)).toEqual(fullSet);
+      await expect.poll(() => page.getByTestId('player-bar-facts').evaluate(row => {
+        const clock = Array.from(document.querySelectorAll('[data-testid="player-chrome"] div'))
+          .find(node => !node.childElementCount && /^-\d+:\d\d$/.test(node.textContent ?? ''));
+        return {
+          text: Array.from(row.querySelectorAll('[data-testid]'), chip => getComputedStyle(chip).fontSize),
+          clock: clock && getComputedStyle(clock).fontSize,
+          height: Math.round(row.getBoundingClientRect().height),
+        };
+      })).toEqual({ text: ['12px', '12px', '12px', '12px'], clock: '12px', height: 16 });
       for (const dir of directions) {
         await checkPlacement(page, layouts[0], dir, false);
         if (name === 'Up' && dir === 'ltr') await app.screenshot('short-ten-foot');

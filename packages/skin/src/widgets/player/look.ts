@@ -40,6 +40,8 @@ export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   text(px: number, weight?: number, color?: string): TextStyle;
   /** Display text (headings, the bitrate) in the document's display face. */
   display(px: number, color?: string): TextStyle;
+  /** Top-bar facts follow the control type scale on the active host. */
+  factText(color?: string): TextStyle;
 }
 
 const COLOUR_KEYS = Object.keys(uiDefaults).filter(
@@ -62,7 +64,8 @@ export function usePlayerLook(): PlayerLook {
   const { compact: small, gutter, short, showSteps, stackFacts } = phoneControlLayout(
     width, viewport.height - chrome.top - chrome.bottom, playerUsesHandheldGeometry(), tv, watchWidth(viewport), viewport.height,
   );
-  const stackPlayerFacts = stackFacts && !isTvFormFactor();
+  const tenFoot = tv || isTvFormFactor();
+  const stackPlayerFacts = stackFacts && !tenFoot;
   return useMemo(() => {
     const ui = resolveUi(doc.document.ui);
     const colours = {} as Colours;
@@ -101,6 +104,7 @@ export function usePlayerLook(): PlayerLook {
       size,
       text,
       display,
+      factText: (color = colours.inkQuiet) => text(tenFoot ? 12 : 10, 600, color),
     };
-  }, [doc, tv, small, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
+  }, [doc, tv, tenFoot, small, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
 }

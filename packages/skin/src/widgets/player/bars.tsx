@@ -124,7 +124,7 @@ function BarFactRow({ look, facts, openInfo, start, available, fade }: {
   const chips = useMemo(() => facts.delivery ? [facts.delivery, ...facts.output] : facts.output, [facts]);
   const [measured, setMeasured] = useState<MeasuredBarFacts | null>(null);
   const gap = look.size(5);
-  const font = look.text(10, 600);
+  const font = look.factText();
   const measurementKey = JSON.stringify([font.fontFamily, font.fontSize, look.size(6), chips]);
   const confirmed = measured?.chips.flatMap((chip, index) =>
     chips.some(current => current.kind === chip.kind && current.label === chip.label)

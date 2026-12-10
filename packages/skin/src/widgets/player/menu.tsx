@@ -269,7 +269,8 @@ export function FactChip({ look, label, lit, compact, onLayout, testID }: {
   onLayout?(event: LayoutChangeEvent): void;
   testID?: string;
 }) {
-  return <Text onLayout={onLayout} testID={testID} style={[look.text(10, 600, lit ? look.inkInverse : look.inkQuiet), {
+  const ink = lit ? look.inkInverse : look.inkQuiet;
+  return <Text onLayout={onLayout} testID={testID} style={[compact ? look.factText(ink) : look.text(10, 600, ink), {
     paddingHorizontal: look.size(6), paddingVertical: compact ? 0 : look.size(2), borderRadius: look.size(6),
     backgroundColor: lit ? 'transparent' : look.control, maxWidth: compact ? undefined : '100%',
     flexShrink: compact ? 0 : undefined,
