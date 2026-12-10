@@ -20,6 +20,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     /// ASS/SSA as authored through libass (built in by mac/build.mjs), as on tvOS and iOS.
     private lazy var styled = ASSSubtitles()
     private let styledCaption = CALayer()
+    private let placedCaption = CALayer()
     private var styledTrack: Int?
     private var bitmapStacks = CaptionGeometry.BitmapStacks()
     private var captionInsets = CaptionInsets()
@@ -102,6 +103,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         captions.isHidden = empty
         for layer in images.values { layer.isHidden = empty }
         if empty {
+            placedCaption.isHidden = true
             styledCaption.isHidden = true
             return
         }
@@ -113,6 +115,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             captions.stringValue = ""
             return
         }
+        placedCaption.isHidden = true
         styledCaption.isHidden = true
         // Mapped against the whole picture, so the controls never change their size; a dialogue stack moves up.
         let frames = cues.compactMap { cue -> (Int, CGImage, CGRect)? in
@@ -158,22 +161,30 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         if styledCaption.superlayer !== layer {
             styledCaption.zPosition = 2
             layer.addSublayer(styledCaption)
+            placedCaption.zPosition = 2
+            layer.addSublayer(placedCaption)
         }
         // Rendered at the whole picture's pixel size, at most 1920 wide (libass's cost grows with the area), so the
         // controls never change its proportions; the band they reserve is rounded inward.
         let scale = min(surface.window?.backingScaleFactor ?? 2, 1920 / picture.width)
         let pixels = CGSize(width: picture.width * scale, height: picture.height * scale)
+        let reserved = edge.map { ($0 - picture.minY) * scale }
         guard let (image, box) = styled.render(key: "\(track.id)|\(track.isExternal)", header: header, fonts: engine.fontAttachments,
-                                                cues: cues, time: time, pixels: pixels, storage: coded) else {
+                                                cues: cues, time: time, pixels: pixels, storage: coded, edge: reserved) else {
+            placedCaption.isHidden = true
             styledCaption.isHidden = true
             return true
         }
-        // Plain bottom dialogue alone moves up clear of the controls, as rendered; anything else stays as authored.
-        let reserved = edge.map { (($0 - picture.minY) * scale).rounded(.down) }
-        let lift = styled.plainBottom.map { CaptionGeometry.lift(top: box.minY, bottom: CGFloat($0), edge: reserved, ceiling: 0) } ?? 0
-        styledCaption.contents = image
-        styledCaption.frame = down(CGRect(x: picture.minX + box.minX / scale, y: picture.minY + (box.minY - lift) / scale,
-                                          width: box.width / scale, height: box.height / scale), surface.bounds)
+        func show(_ layer: CALayer, image: CGImage, box: CGRect) {
+            if (layer.contents as AnyObject?) !== image { layer.contents = image }
+            let frame = CGRect(x: picture.minX + box.minX / scale, y: picture.minY + box.minY / scale,
+                               width: box.width / scale, height: box.height / scale)
+            let position = down(frame, surface.bounds)
+            if layer.frame != position { layer.frame = position }
+        }
+        show(styledCaption, image: image, box: box)
+        if let (sign, position) = styled.placedImage { show(placedCaption, image: sign, box: position) }
+        placedCaption.isHidden = styled.placedImage == nil
         styledCaption.isHidden = false
         return true
     }
@@ -182,6 +193,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     func removeSurface() {
         subscriptions.removeAll()
         images.values.forEach { $0.removeFromSuperlayer() }; images.removeAll()
+        placedCaption.removeFromSuperlayer()
         styledCaption.removeFromSuperlayer(); if styledTrack != nil { styled?.clear() }; styledTrack = nil
         surface?.removeFromSuperview(); surface = nil; engine = nil
     }

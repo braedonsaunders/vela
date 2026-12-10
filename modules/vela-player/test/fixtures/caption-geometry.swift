@@ -40,6 +40,20 @@ enum CaptionGeometryProbe {
         check(lift(250, 346, 300) == 46 && lift(250, 290, 300) == 0 && lift(250, 346, nil) == 0, "overlap")
         check(lift(20, 346, 300) == 20 && lift(0, 346, 300) == 0, "capped at the top")
 
+        let sign: [UInt32] = [10, 0, 0, 0], dialogue: [UInt32] = [0, 0, 0, 20]
+        let base: [UInt32] = [10, 0, 0, 20]
+        check(CaptionGeometry.blockedLifts(base: base, dialogue: dialogue, signs: sign, width: 1) == IndexSet(integersIn: 2...4), "only the colliding lift is blocked")
+        check(CaptionGeometry.blockedLifts(base: [0, 10, 0, 20], dialogue: dialogue, signs: sign, width: 1) == nil, "sign relaid out")
+
+        check(CaptionGeometry.blockedLifts(base: [1,0,0,2], dialogue: [0,0,0,2], signs: [1,0,0,0], width: 2) == nil, "diagonal source neighbours")
+        check(CaptionGeometry.blockedLifts(base: [1,0,0,0,0,0,0,2], dialogue: [0,0,0,0,0,0,0,2], signs: [1,0,0,0,0,0,0,0], width: 2)
+              == IndexSet(integersIn: 2...4), "diagonal destination guard")
+        // Two-pixel runs separated by a clear row, with a sign in the neighbouring column.
+        let columns: [UInt32] = [1, 1, 1, 0, 0, 0, 2, 0, 2, 0]
+        check(CaptionGeometry.blockedLifts(base: columns, dialogue: columns.map { $0 == 2 ? $0 : 0 },
+                                          signs: columns.map { $0 == 1 ? $0 : 0 }, width: 2)
+              == IndexSet(integersIn: 1...5), "column run collision distances")
+
         // Touching lines form one stack, while separate columns clear the band independently.
         check(lifts([rect(270, 295), rect(305, 340)]) == [40, 40], "two-line stack")
         check(lifts([rect(20, 60), rect(150, 190), rect(305, 340)]) == [0, 0, 40], "sign and middle stay")

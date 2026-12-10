@@ -39,6 +39,43 @@ enum CaptionGeometry {
         return max(0, min(bottom - edge, top - ceiling))
     }
 
+    /// All three rasters use the same frame coordinates. Only move dialogue when the independent passes
+    /// reproduce the original exactly and translation preserves every visible sign pixel.
+    static func blockedLifts(base: [UInt32], dialogue: [UInt32], signs: [UInt32], width: Int) -> IndexSet? {
+        for i in base.indices {
+            guard (dialogue[i] == 0 || signs[i] == 0), base[i] == (dialogue[i] | signs[i]) else { return nil }
+        }
+        let height = base.count / width
+        // In one column two runs touch for every offset from (dialogue top - sign bottom)
+        // through (dialogue bottom - sign top). Store these distances once for the whole frame.
+        func runs(_ pixels: [UInt32], x: Int) -> [ClosedRange<Int>] {
+            var spans: [ClosedRange<Int>] = [], y = 0
+            while y < height {
+                if pixels[y * width + x] == 0 { y += 1; continue }
+                let first = y
+                repeat { y += 1 } while y < height && pixels[y * width + x] != 0
+                spans.append(first...(y - 1))
+            }
+            return spans
+        }
+        var blocked = IndexSet()
+        for x in 0..<width {
+            let placed = runs(signs, x: x)
+            if placed.isEmpty { continue }
+            for neighbour in max(0, x - 1)...min(width - 1, x + 1) {
+                for text in runs(dialogue, x: neighbour) {
+                    for sign in placed {
+                        let first = text.lowerBound - sign.upperBound - 1, last = text.upperBound - sign.lowerBound + 1
+                        if last < 0 { continue }
+                        guard first > 0 else { return nil }
+                        blocked.insert(integersIn: first...last)
+                    }
+                }
+            }
+        }
+        return blocked
+    }
+
     struct BitmapStacks {
         private var frames: [CGRect] = []
         private var seeds: Set<Int> = []
