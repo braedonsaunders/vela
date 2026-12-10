@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import {
   INFO_BUTTON, INFO_ROW_DESTINATION, ROW_INFO_MOVE_MAX_AGE_MS, infoAccess, restoreInfoFocus,
-  rowInfoAllowed, rowInfoFromMove,
+  rowInfoAllowed, rowInfoFromMove, advanceRowInfoHandoff, rowInfoDeadline,
+  type RowInfoHandoff, type RowInfoHandoffEvent,
 } from '../src/widgets/player/info-access';
 import { holdsChrome } from '../src/widgets/player/hold';
 import type { Shortcuts } from '../src/widgets/player/keys';
@@ -65,6 +66,91 @@ test('a native pair expires from the first event in either order even if the tim
     expect(rowInfoFromMove(move, { ...ready, timing: pair(deadline) })).toBe(from);
     expect(rowInfoFromMove(move, { ...ready, timing: pair(deadline + 1) })).toBeUndefined();
   }
+});
+
+const opener = 'player-toggle';
+const down = { direction: 'down', from: opener, to: INFO_ROW_DESTINATION } as const;
+
+function blurredRow() {
+  let state: RowInfoHandoff = null;
+  const dispatch = (event: RowInfoHandoffEvent, available = true) => {
+    const next = advanceRowInfoHandoff(state, event, { supported: true, available, controls: new Set([opener, INFO_BUTTON]) });
+    state = next.state;
+    return { opener: state?.opener, deadline: rowInfoDeadline(state), action: next.action };
+  };
+  dispatch({ type: 'row focus', id: opener });
+  expect(dispatch({ type: 'opener blur', id: opener, at: 0 }).deadline).toBe(500);
+  return dispatch;
+}
+
+for (const first of ['report', 'arrival'] as const) {
+  test(`the blur deadline gives way to the first ${first} in an Info handoff`, () => {
+    const dispatch = blurredRow();
+    const event = first === 'report' ? { type: 'report', move: down } as const : { type: 'arrival' } as const;
+    const other = first === 'report' ? { type: 'arrival' } as const : { type: 'report', move: down } as const;
+    expect(dispatch({ ...event, at: 100 }).deadline).toBe(600);
+    expect(dispatch({ type: 'expiry', at: 500 })).toEqual({ opener, deadline: 600, action: undefined });
+    expect(dispatch({ ...other, at: 550 }).action).toEqual({ type: 'open', opener });
+  });
+
+  test(`a late second event after ${first} recovers even before the timer runs`, () => {
+    const dispatch = blurredRow();
+    if (first === 'report') dispatch({ type: 'report', move: down, at: 100 });
+    else dispatch({ type: 'arrival', at: 100 });
+    const late = first === 'report' ? { type: 'arrival', at: 601 } as const : { type: 'report', move: down, at: 601 } as const;
+    expect(dispatch(late).action).toEqual({ type: 'recover', opener });
+  });
+}
+
+test('a blur alone disarms at 500 ms and a queued arrival recovers to the row', () => {
+  const dispatch = blurredRow();
+  expect(dispatch({ type: 'expiry', at: 499 }).opener).toBe(opener);
+  expect(dispatch({ type: 'expiry', at: 500 })).toEqual({ opener: undefined, deadline: undefined, action: undefined });
+  expect(dispatch({ type: 'arrival', at: 550 }).action).toEqual({ type: 'recover', opener: undefined });
+});
+
+test('a report before opener blur keeps its own deadline', () => {
+  const context = { supported: true, available: true, controls: new Set([opener]) };
+  const focused = advanceRowInfoHandoff(null, { type: 'row focus', id: opener }, context);
+  const reported = advanceRowInfoHandoff(focused.state, { type: 'report', move: down, at: 100 }, context);
+  const blurred = advanceRowInfoHandoff(reported.state, { type: 'opener blur', id: opener, at: 150 }, context);
+  expect(rowInfoDeadline(blurred.state)).toBe(600);
+});
+
+test('row focus clears the previous report even when the same control is refocused', () => {
+  const dispatch = blurredRow();
+  dispatch({ type: 'report', move: down, at: 100 });
+  expect(dispatch({ type: 'row focus', id: opener }).deadline).toBeUndefined();
+  dispatch({ type: 'opener blur', id: opener, at: 200 });
+  expect(dispatch({ type: 'arrival', at: 300 }).action).toBeUndefined();
+  expect(dispatch({ type: 'expiry', at: 800 }).action).toEqual({ type: 'recover', opener });
+});
+
+test('two reports do not extend the deadline or open Info twice', () => {
+  const dispatch = blurredRow();
+  expect(dispatch({ type: 'report', move: down, at: 100 }).deadline).toBe(600);
+  expect(dispatch({ type: 'report', move: down, at: 450 }).deadline).toBe(600);
+  expect(dispatch({ type: 'arrival', at: 550 }).action).toEqual({ type: 'open', opener });
+  expect(dispatch({ type: 'report', move: down, at: 560 }).deadline).toBeUndefined();
+  expect(dispatch({ type: 'arrival', at: 570 }).action).toBeUndefined();
+});
+
+test('a focus move off the row disarms and losing availability recovers a pending arrival', () => {
+  const dispatch = blurredRow();
+  expect(dispatch({ type: 'report', move: { ...down, to: '' }, at: 100 }).opener).toBeUndefined();
+  dispatch({ type: 'row focus', id: INFO_BUTTON });
+  dispatch({ type: 'arrival', at: 200 });
+  expect(dispatch({ type: 'availability', origin: undefined }, false)).toEqual({
+    opener: undefined, deadline: undefined, action: { type: 'recover', opener: INFO_BUTTON },
+  });
+});
+
+test('unmount clears the pending deadline silently', () => {
+  const dispatch = blurredRow();
+  expect(dispatch({ type: 'arrival', at: 100 }).deadline).toBe(600);
+  const disarmed = { opener: undefined, deadline: undefined, action: undefined };
+  expect(dispatch({ type: 'unmount' })).toEqual(disarmed);
+  expect(dispatch({ type: 'expiry', at: 600 })).toEqual(disarmed);
 });
 
 test('a rejected handoff restores an enabled opener, Info, More or Play in order', () => {

@@ -23,8 +23,11 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
-import { INFO_BUTTON, INFO_ROW_DESTINATION, ROW_INFO_MOVE_MAX_AGE_MS, type InfoInput, type RowInfoTiming } from './info-access';
-import { isTvFocus, isTvFormFactor, lastInput, reportsFocusMoves, subscribeFocusMoves, type FocusMove } from '../../tv-focus';
+import {
+  INFO_BUTTON, INFO_ROW_DESTINATION, advanceRowInfoHandoff, rowInfoDeadline,
+  type InfoInput, type RowInfoHandoff, type RowInfoHandoffEvent,
+} from './info-access';
+import { isTvFocus, isTvFormFactor, lastInput, reportsFocusMoves, subscribeFocusMoves } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
@@ -156,7 +159,7 @@ interface BottomProps {
   nextTab?: number;
   rowOrigin: React.RefObject<string | undefined>;
   rowControls: React.RefObject<Set<string>>;
-  enterRowInfo(move: FocusMove, origin: string | undefined, timing: RowInfoTiming): boolean;
+  openRowInfo(opener: string): void;
   recoverRowInfo(opener: string | undefined): void;
   openInfo(input: InfoInput): void;
   look: PlayerLook;
@@ -196,59 +199,43 @@ export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
   const fade = bottomFade(look);
-  const { rowOrigin, rowControls, enterRowInfo, recoverRowInfo } = props;
+  const { rowOrigin, rowControls, openRowInfo, recoverRowInfo } = props;
   const nativeEntry = reportsFocusMoves();
   const entryAvailable = useRef(props.rowInfoAvailable);
   entryAvailable.current = props.rowInfoAvailable;
   const [rowArmed, setRowArmed] = useState(false);
-  const lastRowControl = useRef<string>(undefined);
-  const report = useRef<{ move: FocusMove; at: number }>(undefined);
-  const arrival = useRef<number>(undefined);
-  const deadline = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const clearArrival = useCallback(() => {
-    clearTimeout(deadline.current);
-    deadline.current = undefined;
-    arrival.current = undefined;
-    report.current = undefined;
-  }, []);
-  const disarm = useCallback(() => {
-    clearArrival();
-    lastRowControl.current = undefined;
-    setRowArmed(false);
-  }, [clearArrival]);
-  const settleArrival = useCallback(() => {
-    const candidate = report.current;
-    const arrivedAt = arrival.current;
-    const opener = lastRowControl.current;
-    clearArrival();
-    if (!candidate || arrivedAt === undefined ||
-      !enterRowInfo(candidate.move, opener, { reportedAt: candidate.at, arrivedAt, now: performance.now() })) recoverRowInfo(opener);
-  }, [clearArrival, enterRowInfo, recoverRowInfo]);
-  useLayoutEffect(() => {
-    if (!nativeEntry) return;
-    const unsubscribe = subscribeFocusMoves((move, at) => {
-      if (move.from !== lastRowControl.current && move.from !== INFO_ROW_DESTINATION) return;
-      if (move.to !== INFO_ROW_DESTINATION) {
-        if (rowControls.current.has(move.to)) clearArrival();
-        else disarm();
-        return;
-      }
-      if (!entryAvailable.current) return;
-      report.current = { move, at };
-      if (arrival.current !== undefined) settleArrival();
+  const handoff = useRef<RowInfoHandoff>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sendHandoff = useCallback(function send(event: RowInfoHandoffEvent) {
+    const previous = handoff.current;
+    const { state, action } = advanceRowInfoHandoff(previous, event, {
+      supported: isTvFormFactor(), available: entryAvailable.current, controls: rowControls.current,
     });
-    return () => { unsubscribe(); clearArrival(); lastRowControl.current = undefined; };
-  }, [clearArrival, disarm, nativeEntry, rowControls, settleArrival]);
+    handoff.current = state;
+    const deadline = rowInfoDeadline(state);
+    if (deadline !== rowInfoDeadline(previous)) {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    }
+    if (timer.current === undefined && deadline !== undefined) {
+      timer.current = setTimeout(() => {
+        timer.current = undefined;
+        send({ type: 'expiry', at: performance.now() });
+      }, Math.ceil(deadline - performance.now()));
+    }
+    if (event.type === 'unmount') return;
+    setRowArmed(!!state);
+    if (action?.type === 'open') openRowInfo(action.opener);
+    if (action?.type === 'recover') recoverRowInfo(action.opener);
+  }, [openRowInfo, recoverRowInfo, rowControls]);
   useLayoutEffect(() => {
     if (!nativeEntry) return;
-    if (!props.rowInfoAvailable) {
-      if (arrival.current !== undefined) settleArrival();
-      disarm();
-    } else {
-      lastRowControl.current = rowOrigin.current;
-    }
-    setRowArmed(props.rowInfoAvailable && rowOrigin.current !== undefined);
-  }, [disarm, nativeEntry, props.rowInfoAvailable, rowOrigin, settleArrival]);
+    const unsubscribe = subscribeFocusMoves((move, at) => sendHandoff({ type: 'report', move, at }));
+    return () => { unsubscribe(); sendHandoff({ type: 'unmount' }); };
+  }, [nativeEntry, sendHandoff]);
+  useLayoutEffect(() => {
+    if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current });
+  }, [nativeEntry, props.rowInfoAvailable, rowOrigin, sendHandoff]);
   const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
     if (event === 'attach') {
       rowControls.current.add(id);
@@ -256,20 +243,13 @@ export function BottomBar(props: BottomProps) {
     }
     if (event === 'detach') rowControls.current.delete(id);
     if (event === 'focus') {
-      clearArrival();
       rowOrigin.current = id;
-      lastRowControl.current = id;
-      if (nativeEntry && entryAvailable.current) setRowArmed(true);
+      if (nativeEntry) sendHandoff({ type: 'row focus', id });
     } else if (rowOrigin.current === id) {
       rowOrigin.current = undefined;
-      // Keep the target alive for the native handoff. A blur with no reported
-      // destination still disarms the row, including non-directional focus changes.
-      if (nativeEntry && lastRowControl.current === id && arrival.current === undefined) {
-        clearTimeout(deadline.current);
-        deadline.current = setTimeout(disarm, ROW_INFO_MOVE_MAX_AGE_MS);
-      }
+      if (nativeEntry) sendHandoff({ type: 'opener blur', id, at: performance.now() });
     }
-  }, [clearArrival, disarm, nativeEntry, rowControls, rowOrigin]);
+  }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
@@ -324,16 +304,8 @@ export function BottomBar(props: BottomProps) {
         {nativeEntry && rowArmed && props.rowInfoAvailable ? (
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
-            onFocus={() => {
-              arrival.current = performance.now();
-              if (report.current) settleArrival();
-              else {
-                // The focus event and the host report can reach JS in either order.
-                clearTimeout(deadline.current);
-                deadline.current = setTimeout(settleArrival, ROW_INFO_MOVE_MAX_AGE_MS);
-              }
-            }}
-            onBlur={() => { if (rowOrigin.current === undefined) disarm(); }}
+            onFocus={() => sendHandoff({ type: 'arrival', at: performance.now() })}
+            onBlur={() => sendHandoff({ type: 'destination blur', origin: rowOrigin.current })}
             style={{ position: 'absolute', bottom: 0, left: look.gutter, right: look.gutter, height: 2 }} />
         ) : null}
       </View>
