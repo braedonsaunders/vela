@@ -86,24 +86,20 @@ export async function selectSubtitleFromCommand(
     }
   >,
 ) {
-  if (command.trackId === context.tracks.subtitle) return true;
   const selected = command.trackId
     ? context.session.current?.subtitleTracks.find((t) => t.id === command.trackId)
     : null;
   if (command.trackId && !selected) throw new Error('Unknown subtitle track');
   const current = context.session.current?.subtitleTracks.find((t) => t.id === context.tracks.subtitle);
-  if (
-    requiresServerSubtitleSelection(
-      !!context.session.current?.serverControlled,
-      context.media.source,
-      selected,
-    ) ||
-    requiresServerSubtitleSelection(
-      !!context.session.current?.serverControlled,
-      context.media.source,
-      current,
-    )
-  ) {
+  const serverControlled = !!context.session.current?.serverControlled;
+  const serverSelects = requiresServerSubtitleSelection(serverControlled, context.media.source, selected);
+  if (command.trackId === context.tracks.subtitle) {
+    const { overlay, nativeTrack } = context.tracks;
+    if (command.trackId === null || (!overlay?.error && overlay?.selected === command.trackId) || overlay?.pending === command.trackId ||
+      (!overlay?.error && serverSelects) || (nativeTrack && nativeTrack.readyState !== HTMLTrackElement.ERROR))
+      return true;
+  }
+  if (serverSelects || requiresServerSubtitleSelection(serverControlled, context.media.source, current)) {
     requestTracks(context, { subtitle: command.trackId });
     return true;
   }

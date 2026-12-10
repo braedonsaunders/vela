@@ -79,7 +79,10 @@ export function SubtitlesMenu({ look, view, blocked, send, overlays }: Props & {
           enabled={!blocked}
           selected={view.subtitleId === track.id}
           pending={view.pendingSubtitleId === track.id}
-          onChoose={() => { if (view.subtitleId !== track.id && view.pendingSubtitleId !== track.id) send({ type: 'subtitle', trackId: track.id }); }}
+          onChoose={() => {
+            if (view.pendingSubtitleId !== track.id && (view.subtitleId !== track.id || view.subtitleError))
+              send({ type: 'subtitle', trackId: track.id });
+          }}
         />
       ))}
       <SubtitleSearchEntry look={look} enabled={!blocked} onOpen={() => setSearching(true)} />

@@ -21,6 +21,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     private lazy var styled = ASSSubtitles()
     private let styledCaption = CALayer()
     private var styledTrack: Int?
+    private var windowedSubtitleCues: [SubtitleCue]?
     private var captionInsets = CaptionInsets()
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     init(host: NSView) { self.host = host }
@@ -82,11 +83,13 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         options.matchContentEnabled = fullscreen && !preview
         if !fullscreen || preview { options.displayCriteriaOwner = .host }
     }
+    func setWindowedSubtitleCues(_ cues: [SubtitleCue]?) { windowedSubtitleCues = cues }
+
     func drawCaptions(engine: AetherEngine, offset: Double) {
         configureDynamicRange(engine: engine)
         guard let surface else { return }
         let time = engine.clock.sourceTime - offset
-        let cues = engine.subtitleCues.filter { $0.startTime <= time && time < $0.endTime }
+        let cues = (windowedSubtitleCues ?? engine.subtitleCues).filter { $0.startTime <= time && time < $0.endTime }
         let ids = Set(cues.map(\.id))
         for id in Array(images.keys) where !ids.contains(id) { images.removeValue(forKey: id)?.removeFromSuperlayer() }
         let coded = CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
@@ -104,7 +107,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             styledCaption.isHidden = true
             return
         }
-        if drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
             captions.stringValue = ""
             return
         }

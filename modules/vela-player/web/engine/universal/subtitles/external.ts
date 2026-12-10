@@ -5,6 +5,105 @@ export class SubtitleHTTPError extends Error {
     super(`Subtitle document HTTP ${status}`);
   }
 }
+const subtitleWindowRetryDelays = [1000, 2000, 4000];
+const subtitleWindowRecoveryDelay = 30_000;
+const subtitleWindowLength = 120_000;
+
+/** Schedule required reads and speculative reads independently. */
+export class SubtitleWindowPoll {
+  private failures = 0;
+  private nextPoll = 0;
+  private complete = false;
+  private current?: AbortController;
+  private ahead?: AbortController;
+  private base: number;
+
+  constructor(
+    start: number,
+    private readonly live: AbortSignal,
+    private readonly read: (from: number, base: number, signal: AbortSignal) => Promise<boolean>,
+    private readonly fail: (error: unknown) => void,
+    private readonly now = () => performance.now(),
+    private readonly replaceWindow?: () => void,
+  ) {
+    this.base = start;
+  }
+
+  get isComplete() {
+    return this.complete;
+  }
+
+  async poll(stamp: number, positioning = false) {
+    if (this.complete || this.live.aborted) return;
+    // The media clock can still report the departure point during startup.
+    stamp = positioning ? this.base : Math.max(0, stamp);
+    if (stamp < this.base || stamp >= this.base + subtitleWindowLength) {
+      // Rolling into the prefetched window keeps the loaded cues; only a jump drops them.
+      const jumped = stamp < this.base || stamp >= this.base + 2 * subtitleWindowLength;
+      this.ahead?.abort();
+      this.current?.abort();
+      this.ahead = this.current = undefined;
+      this.base = stamp;
+      this.failures = this.nextPoll = 0;
+      if (jumped) this.replaceWindow?.();
+    }
+    if (this.current || this.now() < this.nextPoll) return;
+
+    const current = new AbortController();
+    const signal = AbortSignal.any([this.live, current.signal]);
+    const base = this.base;
+    this.current = current;
+    try {
+      const complete = await this.read(base, base, signal);
+      if (signal.aborted || this.complete) return;
+      this.received(complete);
+      if (complete) {
+        this.ahead?.abort();
+      } else if (!this.ahead && stamp >= base + 100_000) {
+        void this.lookAhead(base);
+      }
+    } catch (error) {
+      if (signal.aborted || this.complete) return;
+      const delay = error instanceof SubtitleHTTPError && error.status === 503
+        ? subtitleWindowRetryDelays[this.failures]
+        : undefined;
+      if (delay === undefined) {
+        this.failures = subtitleWindowRetryDelays.length;
+        this.nextPoll = this.now() + subtitleWindowRecoveryDelay;
+        this.ahead?.abort();
+        this.fail(error);
+      } else {
+        this.failures++;
+        this.nextPoll = this.now() + delay;
+      }
+    } finally {
+      if (this.current === current) this.current = undefined;
+    }
+  }
+
+  private received(complete: boolean) {
+    this.failures = 0;
+    this.nextPoll = this.now() + 1000;
+    this.complete = complete;
+  }
+
+  private async lookAhead(base: number) {
+    const ahead = new AbortController();
+    const signal = AbortSignal.any([this.live, ahead.signal]);
+    this.ahead = ahead;
+    try {
+      const complete = await this.read(base + subtitleWindowLength, base, signal);
+      if (signal.aborted || this.complete) return;
+      this.received(complete);
+      if (complete) this.current?.abort();
+    } catch {
+      // The speculative window will become required when the playhead reaches it.
+    } finally {
+      if (this.ahead === ahead) this.ahead = undefined;
+    }
+  }
+}
+
 export interface SubtitleDocumentResponse {
   bytes: Uint8Array;
   complete: boolean | null;

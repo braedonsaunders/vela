@@ -1,7 +1,7 @@
 import type { ByteReader } from '../../core/types';
 import { MatroskaSubtitles } from './matroska';
 import { MP4Subtitles } from './mp4';
-import { readSubtitleDocument, readSubtitleDocumentResponse, SubtitleHTTPError } from './external';
+import { readSubtitleDocument, readSubtitleDocumentResponse, SubtitleWindowPoll } from './external';
 import { assEvent, decodeSubtitleText, tx3gCue, utf8Cue, wvttCues } from './cues';
 import { SubtitleCueIndex, parseTextSubtitles, type SubtitleTextCue } from './text';
 import { paintPGS, paintText, type SubtitleViewport } from './canvas';
@@ -33,6 +33,7 @@ export interface SubtitleSessionOptions {
   source: SubtitleSource;
   epoch: number;
   clock: () => number;
+  positioning?: () => boolean;
   assetBaseURL?: string;
   describedTracks?: readonly SubtitleDescription[];
   signal: AbortSignal;
@@ -44,6 +45,7 @@ export interface SubtitleSessionOptions {
 interface Prepared {
   canvas: HTMLCanvasElement;
   end: number;
+  readonly complete?: boolean;
   render(time: number): void;
   dispose(): void;
 }
@@ -181,8 +183,9 @@ export class SubtitleSession {
     }
     return true;
   }
-  async select(trackId: string | null): Promise<void> {
-    return this.activate(trackId);
+  async select(trackId: string | null, position?: number): Promise<void> {
+    if (trackId !== null && trackId === this.selected && this.active?.complete) return;
+    return this.activate(trackId, position === undefined ? undefined : position - this.preferences.offsetSeconds);
   }
   private async activate(trackId: string | null, position?: number): Promise<void> {
     this.ensure();
@@ -212,19 +215,20 @@ export class SubtitleSession {
       else if (this.operation === operation) throw error;
     }
   }
-  /** Clears immediately, including paused seeks. Borrowed reader/source cache survives. */
+  /** Reacquires partial windows, including on paused seeks. Whole tracks stay installed. */
   async seek(position: number, epoch: number): Promise<void> {
     this.ensure();
     if (!Number.isFinite(position) || position < 0 || !Number.isSafeInteger(epoch))
       throw new Error('Invalid subtitle seek');
     if (epoch < this.epoch) throw aborted();
     this.epoch = epoch;
+    if (this.active?.complete) return;
     const trackId = this.pending ?? this.selected;
     if (trackId === null) {
       this.begin();
       return;
     }
-    await this.activate(trackId, position - this.preferences.offsetSeconds);
+    await this.select(trackId, position);
   }
   setPreferences(value: SubtitlePreferences | string): void {
     const offset = this.preferences.offsetSeconds;
@@ -236,7 +240,8 @@ export class SubtitleSession {
     // report a deselected track, including while a paused viewer is choosing a size or background.
     this.appearanceRevision++;
     const id = this.pending ?? this.selected;
-    if (id !== null && offset !== this.preferences.offsetSeconds) void this.activate(id);
+    if (id !== null && offset !== this.preferences.offsetSeconds && !this.active?.complete)
+      void this.activate(id);
     this.changed();
   }
   private now() {
@@ -534,70 +539,68 @@ export class SubtitleSession {
     if (!context) throw new Error('Subtitle overlay canvas unavailable');
     const controller = new AbortController(),
       live = AbortSignal.any([signal, controller.signal]);
-    let base = Math.max(0, Math.floor(time * 1000)),
-      nextPoll = 0,
-      inflight = false,
-      complete = false,
-      revision = 0,
+    let revision = 0,
       lastRevision = -1,
       appearance = -1,
       last = NaN;
-    const cues = new Map<string, SubtitleTextCue>();
+    let cues = new Map<string, SubtitleTextCue>();
     let index = new SubtitleCueIndex([]);
-    const fetchWindow = async (from: number) => {
+    const clearWindow = () => {
+      cues.clear();
+      index = new SubtitleCueIndex([]);
+      revision++;
+    };
+    const fetchWindow = async (from: number, base: number, requestSignal: AbortSignal) => {
       const target = new URL(url, location.href);
       target.searchParams.set('ether_window', '1');
       target.searchParams.set('from_ms', String(from));
-      try {
-        const response = await readSubtitleDocumentResponse(
-          target.href,
-          live,
-          8 * 1024 * 1024,
-          this.options.mediaRequests,
-        );
-        live.throwIfAborted();
-        const parsed = parseTextSubtitles(decodeSubtitleText(response.bytes), 'webvtt');
-        if (response.complete === true) cues.clear();
-        for (const cue of parsed) {
-          const key = JSON.stringify([cue.start, cue.end, cue.runs]);
-          cues.set(key, cue);
-        }
-        let size = 0;
-        for (const [key, cue] of cues) {
-          if (cue.end < base / 1000) cues.delete(key);
-          else size += key.length;
-        }
-        if (cues.size > 10000 || size > 8 * 1024 * 1024)
-          throw new Error('Progressive subtitle window exceeds bound');
-        index = new SubtitleCueIndex([...cues.values()].sort((a, b) => a.start - b.start || a.end - b.end));
-        complete = response.complete === true;
-        revision++;
-      } catch (error) {
-        if (error instanceof SubtitleHTTPError && error.status === 503) return;
-        throw error;
+      const response = await readSubtitleDocumentResponse(
+        target.href,
+        requestSignal,
+        8 * 1024 * 1024,
+        this.options.mediaRequests,
+      );
+      requestSignal.throwIfAborted();
+      const parsed = parseTextSubtitles(decodeSubtitleText(response.bytes), 'webvtt');
+      const updated = new Map<string, SubtitleTextCue>();
+      if (response.complete !== true) {
+        for (const [key, cue] of cues) if (cue.end >= base / 1000) updated.set(key, cue);
       }
+      for (const cue of parsed) {
+        if (response.complete !== true && cue.end < base / 1000) continue;
+        const key = JSON.stringify([cue.start, cue.end, cue.runs]);
+        updated.set(key, cue);
+      }
+      let size = 0;
+      for (const key of updated.keys()) size += key.length;
+      if (updated.size > 10000 || size > 8 * 1024 * 1024)
+        throw new Error('Progressive subtitle window exceeds bound');
+      cues = updated;
+      index = new SubtitleCueIndex([...cues.values()].sort((a, b) => a.start - b.start || a.end - b.end));
+      revision++;
+      if (this.error !== null) {
+        this.error = null;
+        this.changed();
+      }
+      return response.complete === true;
     };
-    const poll = (stamp: number) => {
-      if (complete || inflight || performance.now() < nextPoll) return;
-      if (stamp * 1000 >= base + 120000) base = Math.floor(stamp * 1000);
-      inflight = true;
-      nextPoll = performance.now() + 1000;
-      (async () => {
-        await fetchWindow(base);
-        if (!complete && stamp * 1000 >= base + 100000) await fetchWindow(base + 120000);
-      })()
-        .catch((error) => {
-          if (!live.aborted) this.fail(track.id, error);
-        })
-        .finally(() => {
-          inflight = false;
-        });
-    };
+    const requests = new SubtitleWindowPoll(
+      Math.max(0, Math.floor(time * 1000)),
+      live,
+      fetchWindow,
+      (error) => {
+        clearWindow();
+        this.fail(track.id, error, true);
+      },
+      undefined,
+      clearWindow,
+    );
     return {
       canvas: surface.canvas,
       end: Infinity,
+      get complete() { return requests.isComplete; },
       render: (stamp) => {
-        poll(stamp);
+        void requests.poll(Math.floor(stamp * 1000), this.options.positioning?.());
         const resized = surface.resize();
         if (last !== stamp || resized || lastRevision !== revision || appearance !== this.appearanceRevision) {
           context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
@@ -647,10 +650,12 @@ export class SubtitleSession {
       this.fail(this.selected, error);
     }
   };
-  private fail(trackId: string, error: unknown) {
+  private fail(trackId: string, error: unknown, keepRendering = false) {
     const track = this.tracks.find((item) => item.id === trackId);
-    this.begin();
-    this.selected = null;
+    if (!keepRendering) {
+      this.begin();
+      this.selected = null;
+    }
     this.pending = null;
     this.error = (error instanceof Error ? error.message : 'Subtitle preparation failed')
       .replace(/https?:\/\/\S+/g, '[source]')

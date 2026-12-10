@@ -3,12 +3,12 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-(process.platform === 'darwin' ? test : test.skip)('Apple local seek settles at advancing presentation or its own landing ticket', async () => {
+(process.platform === 'darwin' ? test : test.skip)('Apple local seek and windowed subtitle polling follow the current request', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'vela-local-seek-'));
   try {
     const ios = join(import.meta.dir, '../ios');
     const compile = Bun.spawn(['xcrun', 'swiftc', '-module-cache-path', join(scratch, 'modules'),
-      join(ios, 'PlayerState.swift'), join(import.meta.dir, 'fixtures/local-seek-landing.swift'), '-o', join(scratch, 'probe')], {
+      join(ios, 'PlayerState.swift'), join(ios, 'SubtitleWindow.swift'), join(import.meta.dir, 'fixtures/local-seek-landing.swift'), '-o', join(scratch, 'probe')], {
       env: { ...process.env, DEVELOPER_DIR: '/Applications/Xcode.app/Contents/Developer' }, stdout: 'pipe', stderr: 'pipe',
     });
     const errors = await new Response(compile.stderr).text();

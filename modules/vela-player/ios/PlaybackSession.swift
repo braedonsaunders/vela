@@ -549,7 +549,8 @@ final class PlaybackSession {
             pendingLiveStart = nil
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
-        report.publish(state, seekTarget: pendingSeek, force: name == "hls-variant" || hadFrame != state.hasFrame)
+        report.publish(state, seekTarget: pendingSeek,
+                       force: name == "hls-variant" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
 
@@ -671,12 +672,10 @@ final class PlaybackSession {
         let selected = plan?.subtitleTrack(report.subtitleTrackId)
         switch sidecar.step(selected, url: selected?.externalURL.flatMap(resolve), loaded: state.loaded) {
         case .add(let url):
-            #if os(iOS) || os(tvOS)
             if selected?.delivery?.format == "webvtt-window" {
                 player?.selectWindowedSubtitle(url, origin: timeline.origin)
                 return
             }
-            #endif
             player?.command(["sub-add", url.absoluteString, "select", selected?.externalFormatHint ?? ""])
         case .clear:
             player?.set("sid", "no")
@@ -916,7 +915,10 @@ final class PlaybackSession {
         // The server may have selected a sidecar it just added before this choice of it arrives:
         // that one is still to be added to the engine.
         let unadded = id.flatMap { plan?.subtitleTrack($0) }.map { $0.isExternal && sidecar.added != $0.id } ?? false
-        if id == report.subtitleTrackId && !unadded { return nil }
+        if id == report.subtitleTrackId && !unadded {
+            guard id != nil, state.subtitleError != nil else { return nil }
+            sidecar.forget()
+        }
         if playsOriginal, let id, id.hasPrefix("mpv-sub-"), let trackId = Int64(id.dropFirst(8)),
            state.tracks.contains(where: { $0["type"] as? String == "sub" && $0["id"] as? Int64 == trackId }) {
             report.chooseSubtitle(id)
@@ -936,6 +938,7 @@ final class PlaybackSession {
             report.chooseSubtitle(nil)
             sidecar.forget()
             player?.set("sid", "no")
+            report.publish(state, seekTarget: pendingSeek, force: true)
             return nil
         }
         guard let track = plan?.subtitleTrack(id) else {
