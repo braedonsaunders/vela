@@ -66,9 +66,17 @@ describe('Sports deterministic release gate', () => {
       await picture.waitFor({ state: 'visible', timeout: 30_000 });
       await picture.locator('canvas, video').first().waitFor({ state: 'attached' });
       const bounds = await picture.boundingBox();
-      // The watch target stops short of the speaker; the picture fills the whole tile around both.
-      const tile = await guide.getByTestId('guide-tile').locator('..').boundingBox();
-      expect(bounds).toEqual(tile);
+      // The picture fills the tile inside its border, including behind the speaker.
+      const interior = await guide.getByTestId('guide-tile-container').evaluate(el => {
+        const rect = el.getBoundingClientRect();
+        const style = getComputedStyle(el);
+        const left = parseFloat(style.borderLeftWidth);
+        const right = parseFloat(style.borderRightWidth);
+        const top = parseFloat(style.borderTopWidth);
+        const bottom = parseFloat(style.borderBottomWidth);
+        return { x: rect.x + left, y: rect.y + top, width: rect.width - left - right, height: rect.height - top - bottom };
+      });
+      expect(bounds).toEqual(interior);
       expect(bounds?.width).toBeGreaterThan(0);
       expect(await picture.evaluate(el => getComputedStyle(el).overflow)).toBe('hidden');
 
