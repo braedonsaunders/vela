@@ -245,6 +245,9 @@ final class PlaybackClient {
             let command = seekRequest ?? UUID()
             seekCommand = command
             localSeek = seekRequest.map { LocalSeekLanding(request: $0, target: target, departure: departure) }
+            subtitleSeek.begin(command, target: target, at: ProcessInfo.processInfo.systemUptime)
+            resetSubtitleWindow()
+            drawCaptions()
             if seekRequest != nil {
                 dispatchLocalSeek()
             } else if let engine {
@@ -281,9 +284,10 @@ final class PlaybackClient {
     private func performSeek(to target: Double, command: UUID, engine: AetherEngine) async {
         guard seekCommand == command, self.engine === engine, !dead, !failed else { return }
         audioReload = nil
-        subtitleSeek.begin(command, at: ProcessInfo.processInfo.systemUptime)
-        resetSubtitleWindow()
-        drawCaptions()
+        if subtitleSeek.resumeQueued(command, target: target, at: ProcessInfo.processInfo.systemUptime) {
+            resetSubtitleWindow()
+            drawCaptions()
+        }
         await engine.seek(to: target)
     }
 
@@ -709,8 +713,9 @@ final class PlaybackClient {
     private func drawCaptions() {
         guard let engine else { return }
         if let windowedSubtitles {
-            if !subtitleSeek.isHolding(at: ProcessInfo.processInfo.systemUptime) {
-                windowedSubtitles.poll(mediaTime: engine.clock.sourceTime - subtitleOffset) { [weak self] in
+            if let mediaTime = subtitleSeek.mediaTime(sourceTime: engine.clock.sourceTime,
+                                                       at: ProcessInfo.processInfo.systemUptime) {
+                windowedSubtitles.poll(mediaTime: mediaTime - subtitleOffset) { [weak self] in
                     guard let self else { return }
                     self.drawCaptions()
                     if self.windowedSubtitles?.failed == true {
@@ -877,6 +882,8 @@ final class PlaybackClient {
         case .superseded:
             if localSeek?.superseded(ticket: event.id) == true {
                 finishLocalSeek(.interrupted(ticket: event.id))
+            } else if subtitleSeek.cancel(ticket: event.id) {
+                resetSubtitleWindow()
             }
         case .stalled:
             if engine?.currentAVPlayer != nil {
@@ -886,9 +893,10 @@ final class PlaybackClient {
             }
         case .rejected where event.origin == .deferred || (event.origin == .programmatic && event.departure != nil):
             finishLocalSeek(.rejected(ticket: event.id, target: event.target))
+            if subtitleSeek.cancel(ticket: event.id) { resetSubtitleWindow() }
         case .landed(let rendered):
             finishLocalSeek(.landed(ticket: event.id, position: rendered))
-            if subtitleSeek.landed(ticket: event.id) { resetSubtitleWindow() }
+            if subtitleSeek.landed(ticket: event.id) { drawCaptions() }
         default:
             break
         }
@@ -897,7 +905,11 @@ final class PlaybackClient {
     private func finishLocalSeek(_ ending: LocalSeekLanding.Ending) {
         guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return }
         seekCommand = nil
-        if subtitleSeek.finish(result.request) { resetSubtitleWindow() }
+        if case .landed = ending {
+            if subtitleSeek.finish(result.request, landed: true) { drawCaptions() }
+        } else if subtitleSeek.finish(result.request) {
+            resetSubtitleWindow()
+        }
         properties["time-pos"] = result.position
         onEvent?(.localSeekDone(request: result.request, position: result.position))
     }

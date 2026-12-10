@@ -14,8 +14,8 @@ import Foundation
         // presentation settles it before the async seek call returns.
         let earlier = UUID()
         var subtitles = SubtitleSeekGate()
-        subtitles.begin(earlier, at: 10)
-        subtitles.begin(seek.request, at: 11)
+        subtitles.begin(earlier, target: 90, at: 10)
+        subtitles.begin(seek.request, target: seek.target, at: 11)
         precondition(!subtitles.finish(earlier))
         // AVPlayer can stall and return from seek while the ticket is still open.
         seek.stalled(ticket: 11)
@@ -34,14 +34,27 @@ import Foundation
         precondition(!subtitles.isHolding(at: 15))
         let window = SubtitleWindow(origin: 60)
         precondition(window.cursor(mediaTime: seekResult.position, previous: nil) == 114_400)
-        subtitles.begin(earlier, at: 30)
+        subtitles.begin(earlier, target: 300, at: 30)
         subtitles.began(ticket: 20, request: seek.request)
         subtitles.began(ticket: 21, request: earlier)
         precondition(!subtitles.landed(ticket: 20))
         precondition(subtitles.isHolding(at: 39))
-        // A late landing still owns the window after the timeout permits polling again.
-        precondition(!subtitles.isHolding(at: 40) && subtitles.landed(ticket: 21))
-        subtitles.begin(earlier, at: 50)
+        // The landing opens the gate before the fallback deadline.
+        precondition(subtitles.landed(ticket: 21))
+        precondition(!subtitles.isHolding(at: 39))
+        // Aether 7.78 reports landing while AVPlayer still renders the old frame.
+        let landedAcquisition = subtitles.mediaTime(sourceTime: 54, at: 39)!
+        precondition(window.cursor(mediaTime: landedAcquisition, previous: nil) == 360_000)
+        precondition(subtitles.mediaTime(sourceTime: 54, at: 45) == 300)
+        precondition(subtitles.mediaTime(sourceTime: 299.5, at: 46) == 299.5)
+        precondition(subtitles.mediaTime(sourceTime: 304, at: 50) == 304)
+        // A tracked seek settles via the command UUID instead of the engine ticket.
+        subtitles.begin(seek.request, target: seek.target, at: 50)
+        precondition(subtitles.finish(seek.request, landed: true))
+        let acquisition = subtitles.mediaTime(sourceTime: 304, at: 51)!
+        precondition(window.cursor(mediaTime: acquisition, previous: nil) == 110_000)
+        precondition(subtitles.mediaTime(sourceTime: 50.2, at: 52) == 50.2)
+        subtitles.begin(earlier, target: 20, at: 50)
         subtitles.reset()
         precondition(!subtitles.isHolding(at: 51) && !subtitles.finish(earlier))
 

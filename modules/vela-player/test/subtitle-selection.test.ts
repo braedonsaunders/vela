@@ -45,28 +45,92 @@ describe('server subtitle selection', () => {
 });
 
 test('four consecutive current-window refusals exhaust the subtitle budget', async () => {
-  const poll = new SubtitleWindowPoll();
-  const refused = async () => { throw new SubtitleHTTPError(503); };
-  let lookAheadAttempts = 0;
-  const ahead = async () => { lookAheadAttempts++; };
-  for (const delay of [1000, 2000, 4000])
-    expect(await poll.read(refused, ahead)).toBe(delay);
-  await expect(poll.read(refused, ahead)).rejects.toThrow('Subtitle document HTTP 503');
-  expect(lookAheadAttempts).toBe(0);
+  let now = 0;
+  const attempts: number[] = [], failures: unknown[] = [];
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, async (from) => {
+    attempts.push(from);
+    throw new SubtitleHTTPError(503);
+  }, (error) => failures.push(error), () => now);
+
+  await poll.poll(119_000);
+  for (const [index, delay] of [1000, 2000, 4000].entries()) {
+    now += delay - 1;
+    await poll.poll(119_000);
+    expect(attempts).toHaveLength(index + 1);
+    now++;
+    await poll.poll(119_000);
+  }
+  expect(attempts).toEqual([0, 0, 0, 0]);
+  expect(failures).toEqual([new SubtitleHTTPError(503)]);
 });
 
-test('successful current windows reset backoff even when look-ahead keeps returning 503', async () => {
-  const poll = new SubtitleWindowPoll();
-  const refused = async () => { throw new SubtitleHTTPError(503); };
-  let currentLoaded = 0, lookAheadAttempts = 0;
-  const current = async () => { currentLoaded++; };
-  const ahead = async () => { lookAheadAttempts++; await refused(); };
-  expect(await poll.read(refused, ahead)).toBe(1000);
-  expect(await poll.read(refused, ahead)).toBe(2000);
-  for (let i = 0; i < 5; i++) expect(await poll.read(current, ahead)).toBeUndefined();
-  expect(currentLoaded).toBe(5);
-  expect(lookAheadAttempts).toBe(5);
-  expect(await poll.read(refused, ahead)).toBe(1000);
+test('look-ahead refusals leave the current-window retry budget intact', async () => {
+  let now = 0, currentAttempts = 0, lookAheadAttempts = 0;
+  const failures: unknown[] = [];
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, async (from) => {
+    if (from === 0) {
+      if (++currentAttempts !== 3) throw new SubtitleHTTPError(503);
+      return false;
+    }
+    lookAheadAttempts++;
+    throw new SubtitleHTTPError(503);
+  }, (error) => failures.push(error), () => now);
+
+  for (now of [0, 1000, 3000, 4000, 5000]) await poll.poll(119_000);
+  expect(currentAttempts).toBe(5);
+  expect(lookAheadAttempts).toBe(1);
+  expect(failures).toEqual([]);
+});
+
+test('a complete look-ahead stops polling and ignores a late current-window 503', async () => {
+  let now = 0;
+  const ahead = Promise.withResolvers<boolean>(), current = Promise.withResolvers<boolean>();
+  const attempts: number[] = [], failures: unknown[] = [];
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, (from) => {
+    attempts.push(from);
+    if (from === 120_000) return ahead.promise;
+    if (attempts.length === 1) return Promise.resolve(false);
+    return current.promise;
+  }, (error) => failures.push(error), () => now);
+
+  await poll.poll(119_000);
+  now += 1000;
+  const pending = poll.poll(119_000);
+  ahead.resolve(true);
+  await ahead.promise;
+  current.reject(new SubtitleHTTPError(503));
+  await pending;
+  for (let i = 0; i < 5; i++) {
+    now += 5000;
+    await poll.poll(121_000);
+  }
+  expect(attempts).toEqual([0, 120_000, 0]);
+  expect(failures).toEqual([]);
+});
+
+test('rollover starts the required window while look-ahead is still pending', async () => {
+  const ahead = Promise.withResolvers<boolean>();
+  const attempts: number[] = [], failures: unknown[] = [];
+  let now = 0;
+  let speculativeSignal: AbortSignal | undefined;
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, (from, _base, signal) => {
+    attempts.push(from);
+    if (from !== 120_000) return Promise.resolve(false);
+    speculativeSignal = signal;
+    return ahead.promise;
+  }, (error) => failures.push(error), () => now);
+
+  await poll.poll(119_000);
+  expect(speculativeSignal?.aborted).toBe(false);
+  await poll.poll(121_000);
+  expect(attempts).toEqual([0, 120_000, 121_000]);
+  expect(speculativeSignal?.aborted).toBe(true);
+  ahead.resolve(true);
+  await ahead.promise;
+  now += 1000;
+  await poll.poll(121_000);
+  expect(attempts).toEqual([0, 120_000, 121_000, 121_000]);
+  expect(failures).toEqual([]);
 });
 
 test('re-picking a healthy overlay or burned track leaves the current renderer in place', async () => {

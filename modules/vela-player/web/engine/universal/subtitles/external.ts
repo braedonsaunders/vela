@@ -10,24 +10,82 @@ export function subtitleWindowRetryDelay(failures: number): number | undefined {
   return [1000, 2000, 4000][failures - 1];
 }
 
-/** Only the current window can spend the retry budget. */
+const subtitleWindowLength = 120_000;
+
+/** Schedule required reads and speculative reads independently. */
 export class SubtitleWindowPoll {
   private failures = 0;
+  private nextPoll = 0;
+  private complete = false;
+  private current?: AbortController;
+  private ahead?: AbortController;
+  private base: number;
 
-  async read(current: () => Promise<void>, lookAhead: () => Promise<void>): Promise<number | undefined> {
+  constructor(
+    start: number,
+    private readonly live: AbortSignal,
+    private readonly read: (from: number, base: number, signal: AbortSignal) => Promise<boolean>,
+    private readonly fail: (error: unknown) => void,
+    private readonly now = () => performance.now(),
+  ) {
+    this.base = start;
+  }
+
+  async poll(stamp: number) {
+    if (this.complete || this.live.aborted) return;
+    if (stamp >= this.base + subtitleWindowLength) {
+      this.ahead?.abort();
+      this.current?.abort();
+      this.ahead = this.current = undefined;
+      this.base = stamp;
+      this.failures = this.nextPoll = 0;
+    }
+    if (this.current || this.now() < this.nextPoll) return;
+
+    const current = new AbortController();
+    const signal = AbortSignal.any([this.live, current.signal]);
+    const base = this.base;
+    this.current = current;
+    this.nextPoll = this.now() + 1000;
     try {
-      await current();
+      const complete = await this.read(base, base, signal);
+      if (signal.aborted || this.complete) return;
+      this.failures = 0;
+      if (complete) {
+        this.complete = true;
+        this.ahead?.abort();
+      } else if (!this.ahead && stamp >= base + 100_000) {
+        void this.lookAhead(base);
+      }
     } catch (error) {
+      if (signal.aborted || this.complete) return;
       const delay = error instanceof SubtitleHTTPError && error.status === 503
         ? subtitleWindowRetryDelay(++this.failures)
         : undefined;
-      if (delay === undefined) throw error;
-      return delay;
+      if (delay === undefined) {
+        this.complete = true;
+        this.ahead?.abort();
+        this.fail(error);
+      } else {
+        this.nextPoll = this.now() + delay;
+      }
+    } finally {
+      if (this.current === current) this.current = undefined;
     }
-    this.failures = 0;
-    await lookAhead().catch(() => {
+  }
+
+  private async lookAhead(base: number) {
+    const ahead = new AbortController();
+    const signal = AbortSignal.any([this.live, ahead.signal]);
+    this.ahead = ahead;
+    try {
+      if (await this.read(base + subtitleWindowLength, base, signal) && !signal.aborted)
+        this.complete = true;
+    } catch {
       // The speculative window will become required when the playhead reaches it.
-    });
+    } finally {
+      if (this.ahead === ahead) this.ahead = undefined;
+    }
   }
 }
 

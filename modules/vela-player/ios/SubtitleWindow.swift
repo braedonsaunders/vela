@@ -6,18 +6,38 @@ import AetherEngine
 /// Keep polling suspended during the current seek. Older completions may arrive
 /// after another seek has already taken ownership of the subtitle window.
 struct SubtitleSeekGate {
+    private static let renderedClockTolerance = 0.75
+
     private var command: UUID?
     private var ticket: UInt64?
     private var deadline: TimeInterval = 0
+    private var target: Double?
 
-    // The presentation timer can resume polling after the deadline. Keep ownership
-    // so that a late landing still invalidates any fetch started in the meantime.
+    // A stalled seek can start fetching at the target after the deadline.
+    // Keep ownership so that a late landing can release the hold.
     func isHolding(at now: TimeInterval) -> Bool { command != nil && now < deadline }
 
-    mutating func begin(_ request: UUID, at now: TimeInterval) {
+    mutating func mediaTime(sourceTime: Double, at now: TimeInterval) -> Double? {
+        guard !isHolding(at: now) else { return nil }
+        if let target {
+            // A landed event can arrive before AVPlayer updates its rendered clock.
+            guard abs(sourceTime - target) <= Self.renderedClockTolerance else { return target }
+            if command == nil { self.target = nil }
+        }
+        return sourceTime
+    }
+
+    mutating func begin(_ request: UUID, target: Double, at now: TimeInterval) {
         reset()
         command = request
+        self.target = target
         deadline = now + 10
+    }
+
+    mutating func resumeQueued(_ request: UUID, target: Double, at now: TimeInterval) -> Bool {
+        guard command != request else { return false }
+        begin(request, target: target, at: now)
+        return true
     }
 
     mutating func began(ticket: UInt64, request: UUID) {
@@ -26,6 +46,11 @@ struct SubtitleSeekGate {
     }
 
     mutating func landed(ticket: UInt64) -> Bool {
+        guard self.ticket == ticket, let command else { return false }
+        return finish(command, landed: true)
+    }
+
+    mutating func cancel(ticket: UInt64) -> Bool {
         guard self.ticket == ticket else { return false }
         reset()
         return true
@@ -34,9 +59,11 @@ struct SubtitleSeekGate {
     mutating func reset() { self = Self() }
 
     @discardableResult
-    mutating func finish(_ request: UUID) -> Bool {
+    mutating func finish(_ request: UUID, landed: Bool = false) -> Bool {
         guard command == request else { return false }
+        let landedTarget = landed ? target : nil
         reset()
+        target = landedTarget
         return true
     }
 }

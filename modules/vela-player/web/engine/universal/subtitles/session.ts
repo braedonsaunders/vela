@@ -533,29 +533,24 @@ export class SubtitleSession {
       context = surface.canvas.getContext('2d');
     if (!context) throw new Error('Subtitle overlay canvas unavailable');
     const controller = new AbortController(),
-      live = AbortSignal.any([signal, controller.signal]),
-      requests = new SubtitleWindowPoll();
-    let base = Math.max(0, Math.floor(time * 1000)),
-      nextPoll = 0,
-      inflight = false,
-      complete = false,
-      revision = 0,
+      live = AbortSignal.any([signal, controller.signal]);
+    let revision = 0,
       lastRevision = -1,
       appearance = -1,
       last = NaN;
     let cues = new Map<string, SubtitleTextCue>();
     let index = new SubtitleCueIndex([]);
-    const fetchWindow = async (from: number) => {
+    const fetchWindow = async (from: number, base: number, requestSignal: AbortSignal) => {
       const target = new URL(url, location.href);
       target.searchParams.set('ether_window', '1');
       target.searchParams.set('from_ms', String(from));
       const response = await readSubtitleDocumentResponse(
         target.href,
-        live,
+        requestSignal,
         8 * 1024 * 1024,
         this.options.mediaRequests,
       );
-      live.throwIfAborted();
+      requestSignal.throwIfAborted();
       const parsed = parseTextSubtitles(decodeSubtitleText(response.bytes), 'webvtt');
       const updated = new Map<string, SubtitleTextCue>();
       for (const [key, cue] of cues) if (cue.end >= base / 1000) updated.set(key, cue);
@@ -570,37 +565,20 @@ export class SubtitleSession {
         throw new Error('Progressive subtitle window exceeds bound');
       cues = updated;
       index = new SubtitleCueIndex([...cues.values()].sort((a, b) => a.start - b.start || a.end - b.end));
-      if (from === base) complete = response.complete === true;
       revision++;
+      return response.complete === true;
     };
-    const poll = (stamp: number) => {
-      if (complete || inflight || performance.now() < nextPoll) return;
-      if (stamp * 1000 >= base + 120000) base = Math.floor(stamp * 1000);
-      inflight = true;
-      nextPoll = performance.now() + 1000;
-      requests.read(
-        () => fetchWindow(base),
-        async () => {
-          if (!complete && stamp * 1000 >= base + 100000) await fetchWindow(base + 120000);
-        },
-      )
-        .then((delay) => {
-          if (delay !== undefined) nextPoll = performance.now() + delay;
-        })
-        .catch((error) => {
-          if (live.aborted) return;
-          complete = true;
-          this.fail(track.id, error, true);
-        })
-        .finally(() => {
-          inflight = false;
-        });
-    };
+    const requests = new SubtitleWindowPoll(
+      Math.max(0, Math.floor(time * 1000)),
+      live,
+      fetchWindow,
+      (error) => this.fail(track.id, error, true),
+    );
     return {
       canvas: surface.canvas,
       end: Infinity,
       render: (stamp) => {
-        poll(stamp);
+        void requests.poll(Math.floor(stamp * 1000));
         const resized = surface.resize();
         if (last !== stamp || resized || lastRevision !== revision || appearance !== this.appearanceRevision) {
           context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
