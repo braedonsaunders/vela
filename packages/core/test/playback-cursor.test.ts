@@ -2809,7 +2809,7 @@ test('a stale seek from another version cannot move the replacement at its resum
 
 test('a seek conflict exposing a new source blocks retry before its version switch reply', async () => {
   await watch(async ({ playback, sessionId, plan, adapter, publish }) => {
-    await publish(2, 80, { selectedVersionId: 'a', revision: 2 });
+    await publish(2, 80, { selectedVersionId: 'a', playingVersionId: 'a', revision: 2 });
     const send = adapter.command;
     const generations: number[] = [];
     const seekReceived = Promise.withResolvers<void>();
@@ -2825,11 +2825,16 @@ test('a seek conflict exposing a new source blocks retry before its version swit
     };
     const switchedOnServer = Promise.withResolvers<void>();
     const versionResponse = Promise.withResolvers<PlaybackPlan>();
+    let reads = 0;
     Object.assign(adapter, {
       titleVersions: async () => ({ versions: [] }),
       clearVersionChoice: async () => {},
+      sessionSnapshot: async () => {
+        reads++;
+        return { plan: serverPlan };
+      },
       switchVersion: () => {
-        serverPlan = { ...serverPlan, selectedVersionId: 'b', revision: 3, sourceGeneration: 2, seekGeneration: 3 };
+        serverPlan = { ...serverPlan, selectedVersionId: 'b', playingVersionId: 'b', revision: 3, sourceGeneration: 2, seekGeneration: 3 };
         switchedOnServer.resolve();
         return versionResponse.promise;
       },
@@ -2847,6 +2852,7 @@ test('a seek conflict exposing a new source blocks retry before its version swit
     }, 409));
     expect(await seek).toBe(false);
     expect(generations).toEqual([1]);
+    expect(reads).toBe(1);
     expect(plan()?.selectedVersionId).toBe('a');
 
     versionResponse.resolve(serverPlan);
