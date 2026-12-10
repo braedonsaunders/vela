@@ -36,9 +36,24 @@ final class ASSSubtitles {
         let sign: Frame?
         let top: CGFloat
         let bottom: Int
-        let blocked: IndexSet?
+        var blocked: IndexSet?
     }
-    private var mixedCache: (packets: [Packet], frame: MixedFrame?)?
+    private struct RoleRun {
+        let packets: [Packet]
+        let boxes: [CGRect]
+        let sourceIndices: [Int]?
+    }
+    private struct Layout {
+        let active: [Packet]
+        let boxes: [CGRect]
+        let runs: [RoleRun]
+        let distinct: [(Int, Int)]
+        let dialogue: IndexSet
+        let blocked: IndexSet
+    }
+    private var layout: Layout?
+    private var buffer = [UInt8]()
+    private var mixedCache: (packets: [Packet], time: Int64, frame: MixedFrame?)?
     private var fontsLoaded = 0
     private var size = (pixels: CGSize.zero, storage: CGSize.zero)
     private var image: (CGImage, CGRect)?
@@ -78,6 +93,9 @@ final class ASSSubtitles {
                     ass_add_font(library, font.filename, UnsafeMutableRawPointer(mutating: base).assumingMemoryBound(to: CChar.self), Int32(bytes.count))
                 }
             }
+            layout = nil
+            mixedCache = nil
+            image = nil
             fontsLoaded = fonts.count
             if let splitRenderer { setFonts(splitRenderer) }
             setFonts(renderer)
@@ -107,6 +125,8 @@ final class ASSSubtitles {
         let width = Int(pixels.width.rounded()), height = Int(pixels.height.rounded())
         guard width > 0, height > 0 else { return nil }
         if pixels != size.pixels || storage != size.storage {
+            layout = nil
+            mixedCache = nil
             size = (pixels, storage)
             image = nil
             ass_set_frame_size(renderer, Int32(width), Int32(height))
@@ -114,25 +134,40 @@ final class ASSSubtitles {
         }
         var change: Int32 = 0
         let first = ass_render_frame(renderer, track, now, &change)
-        if change != 0 || image == nil {
+        if change != 0 {
             mixedCache = nil
-            image = first.flatMap { composite($0, width: width, height: height) }
+            image = nil
         }
         placedImage = nil
-        guard let first, let image else { return nil }
-        guard let edge = edge?.rounded(.down), CGFloat(bottom) > edge else { return image }
+        guard let first else { return nil }
+        func original() -> Frame? {
+            if image == nil { image = composite(first, width: width, height: height) }
+            return image
+        }
+        guard let edge = edge?.rounded(.down) else { return original() }
+        let nodes = sequence(first: first) { $0.pointee.next }.map { $0.pointee }
+        let boxes = nodes.map(rect)
+        let bounds = boxes.filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }.intersection(CGRect(x: 0, y: 0, width: width, height: height))
+        guard !bounds.isNull, bounds.maxY > edge, image == nil || CGFloat(bottom) > edge else { return original() }
         let active = blocks.flatMap { level, buckets in buckets[now >> level] ?? [] }.sorted().map { packets[$0] }
         guard active.contains(where: { !$0.plain }) else {
+            guard let image = original() else { return nil }
             let lift = CaptionGeometry.lift(top: image.1.minY, bottom: CGFloat(bottom), edge: edge, ceiling: 0)
             return (image.0, image.1.offsetBy(dx: 0, dy: -lift))
         }
-        guard active.contains(where: { $0.plain }) else { return image }
-        if mixedCache?.packets != active {
-            mixedCache = (active, layers(active, header: header, now: now, original: image, first: first))
+        guard active.contains(where: { $0.plain }) else { return original() }
+        if mixedCache?.packets != active || mixedCache?.time != now {
+            let verified = verify(active, now: now, authored: nodes, boxes: boxes)
+            if mixedCache?.packets == active, verified != nil {
+                mixedCache?.time = now
+            } else {
+                mixedCache = (active, now, layers(active, header: header, now: now, authored: nodes,
+                                                  boxes: boxes, bounds: bounds, verified: verified))
+            }
         }
-        guard let cache = mixedCache?.frame, let blocked = cache.blocked else { return image }
+        guard let cache = mixedCache?.frame, let blocked = cache.blocked else { return original() }
         let lift = CaptionGeometry.lift(top: cache.top, bottom: CGFloat(cache.bottom), edge: edge, ceiling: 0)
-        guard lift > 0, !blocked.contains(Int(lift)) else { return image }
+        guard lift > 0, !blocked.contains(Int(lift)) else { return original() }
         placedImage = cache.sign
         return (cache.dialogue.0, cache.dialogue.1.offsetBy(dx: 0, dy: -lift))
     }
@@ -143,6 +178,8 @@ final class ASSSubtitles {
         track = nil
         trackKey = ""
         placedImage = nil
+        layout = nil
+        buffer.removeAll()
         packets.removeAll()
         if let scratch { ass_free_track(scratch) }
         scratch = nil
@@ -229,7 +266,38 @@ final class ASSSubtitles {
         ass_set_fonts(target, nil, "Helvetica Neue", Int32(ASS_FONTPROVIDER_AUTODETECT.rawValue), nil, 1)
     }
 
-    private func layers(_ active: [Packet], header: String, now: Int64, original: Frame, first: UnsafeMutablePointer<ASS_Image>) -> MixedFrame? {
+    private func rect(_ node: ASS_Image) -> CGRect {
+        CGRect(x: Int(node.dst_x), y: Int(node.dst_y), width: Int(node.w), height: Int(node.h))
+    }
+
+    private func isolated(_ group: [Packet], now: Int64) -> [ASS_Image]? {
+        guard let scratch, let splitRenderer, let track else { return nil }
+        ass_flush_events(scratch)
+        for packet in group { feed(packet.line, packet.interval, into: scratch) }
+        guard Int(scratch.pointee.n_events) == group.count else { return nil }
+        for (i, packet) in group.enumerated() {
+            let source = track.pointee.events[packet.index], copy = scratch.pointee.events[i]
+            guard source.Style == copy.Style, source.Layer == copy.Layer, source.ReadOrder == copy.ReadOrder,
+                  source.MarginL == copy.MarginL, source.MarginR == copy.MarginR, source.MarginV == copy.MarginV,
+                  string(source.Text) == string(copy.Text), string(source.Effect) == string(copy.Effect) else { return nil }
+        }
+        let head = ass_render_frame(splitRenderer, scratch, now, nil)
+        return head.map { sequence(first: $0) { $0.pointee.next }.map { $0.pointee } } ?? []
+    }
+
+    private func verify(_ active: [Packet], now: Int64, authored: [ASS_Image], boxes: [CGRect]) -> Layout? {
+        guard let layout, layout.active == active, layout.boxes == boxes,
+              layout.distinct.allSatisfy({ i, j in !sameMask(authored[i], authored[j]) }),
+              layout.runs.allSatisfy({ run in
+                  guard let masks = isolated(run.packets, now: now), masks.map(rect) == run.boxes else { return false }
+                  guard let indices = run.sourceIndices else { return true }
+                  return zip(masks, indices).allSatisfy { sameMask($0, authored[$1]) }
+              }) else { return nil }
+        return layout
+    }
+
+    private func layers(_ active: [Packet], header: String, now: Int64, authored: [ASS_Image],
+                        boxes: [CGRect], bounds: CGRect, verified: Layout?) -> MixedFrame? {
         if splitRenderer == nil {
             splitRenderer = ass_renderer_init(library)
             if let splitRenderer { setFonts(splitRenderer) }
@@ -239,12 +307,53 @@ final class ASSSubtitles {
             scratch = newTrack(header)
             ass_set_extract_fonts(library, 1)
         }
-        guard let scratch, let splitRenderer, let track else { return nil }
+        guard scratch != nil, let splitRenderer, let track else { return nil }
         let width = Int(size.pixels.width.rounded()), height = Int(size.pixels.height.rounded())
         ass_set_frame_size(splitRenderer, Int32(width), Int32(height))
         ass_set_storage_size(splitRenderer, Int32(size.storage.width), Int32(size.storage.height))
         let originalBottom = bottom
         defer { bottom = originalBottom }
+
+        // Render current authored nodes, including changes to colour, coverage and karaoke fill.
+        // Pad both crops for interpolation, clamped to the original composite's texture boundary.
+        func split(_ dialogue: IndexSet, blocked: IndexSet?, sharedCanvas: Bool = false) -> MixedFrame? {
+            let text = dialogue.map { authored[$0] }
+            let signs = authored.indices.compactMap { dialogue.contains($0) ? nil : authored[$0] }
+            func paint(_ masks: [ASS_Image]) -> Frame? {
+                let box = masks.map(rect).filter { !$0.isEmpty }.reduce(CGRect.null) { $0.union($1) }
+                guard !box.isNull else { return nil }
+                let canvas = sharedCanvas ? bounds : box.insetBy(dx: -2, dy: -2).intersection(bounds)
+                return composite(masks, width: width, height: height, canvas: canvas)
+            }
+            guard let dialogueImage = paint(text), let top = text.filter({ $0.w > 0 && $0.h > 0 }).map({ $0.dst_y }).min() else { return nil }
+            let dialogueBottom = bottom
+            return MixedFrame(dialogue: dialogueImage, sign: paint(signs), top: CGFloat(max(0, top)), bottom: dialogueBottom, blocked: blocked)
+        }
+
+        // Initial validation and cache hits use exactly the same coverage rule.
+        func present(_ layout: Layout, prepared: MixedFrame? = nil) -> MixedFrame? {
+            guard !layout.blocked.contains(0) else { return nil }
+            if var prepared {
+                prepared.blocked = layout.blocked
+                return prepared
+            }
+            return split(layout.dialogue, blocked: layout.blocked)
+        }
+
+        func inkGuard(_ frame: MixedFrame) -> IndexSet? {
+            func raster(_ layer: Frame) -> [UInt32] {
+                var pixels = [UInt32](repeating: 0, count: layer.0.width * layer.0.height)
+                _ = pixels.withUnsafeMutableBytes { (layer.0.dataProvider!.data! as Data).copyBytes(to: $0) }
+                return pixels
+            }
+            let pixels = raster(frame.dialogue)
+            return CaptionGeometry.blockedLifts(base: image.map(raster), dialogue: pixels,
+                                                signs: frame.sign.map(raster) ?? Array(repeating: 0, count: pixels.count), width: frame.dialogue.0.width)
+        }
+
+        if let verified { return present(verified) }
+        layout = nil
+        // Validate ownership against the actual authored paint list before caching a layout.
         // In libass 0.17.5 collision handling translates/clips nodes without changing their count.
         // ass_render_frame concatenates events by (Layer, ReadOrder). Isolate contiguous single-role
         // runs together to preserve their internal collisions, and check mixed-role ties separately.
@@ -263,24 +372,18 @@ final class ASSSubtitles {
             previousRole = role
             remaining = remaining.dropFirst(tied.count)
         }
-        let authored = sequence(first: first) { $0.pointee.next }.map { $0.pointee }
+        let groups = slices.map { Dictionary(grouping: $0, by: \.plain) }
+        var runs: [RoleRun] = [], distinct: [(Int, Int)] = [], complexTie = false
         var cursor = 0
-        var textMasks: [ASS_Image] = [], signMasks: [ASS_Image] = []
-        for slice in slices {
-            let roles = Dictionary(grouping: slice, by: \.plain)
+        var dialogue = IndexSet()
+        for roles in groups {
             var owners: [Int: Bool] = [:]
             for (plain, group) in roles {
-                ass_flush_events(scratch)
-                for packet in group { feed(packet.line, packet.interval, into: scratch) }
-                guard Int(scratch.pointee.n_events) == group.count else { return nil }
-                for (i, packet) in group.enumerated() {
-                    let source = track.pointee.events[packet.index], copy = scratch.pointee.events[i]
-                    guard source.Style == copy.Style, source.Layer == copy.Layer, source.ReadOrder == copy.ReadOrder,
-                          source.MarginL == copy.MarginL, source.MarginR == copy.MarginR, source.MarginV == copy.MarginV,
-                          string(source.Text) == string(copy.Text), string(source.Effect) == string(copy.Effect) else { return nil }
-                }
-                var node = ass_render_frame(splitRenderer, scratch, now, nil)
-                while let mask = node?.pointee {
+                guard let masks = isolated(group, now: now) else { return nil }
+                var indices: [Int] = []
+                // For a mixed tie the per-event node counts must be known to reuse its paint order.
+                if roles.count > 1 && (active.count != 2 || masks.isEmpty) { complexTie = true }
+                for mask in masks {
                     // Tied events have no specified relative order. Match exact positioned nodes;
                     // indistinguishable masks across roles could exchange places in a collision.
                     func matches(_ i: Int) -> Bool {
@@ -289,38 +392,73 @@ final class ASSSubtitles {
                     }
                     let i: Int
                     if roles.count > 1 {
-                        guard !owners.contains(where: { $0.value != plain && sameMask(mask, authored[$0.key]) }),
-                              let match = (cursor..<authored.count).first(where: { owners[$0] == nil && matches($0) }) else { return nil }
+                        guard let match = (cursor..<authored.count).first(where: { owners[$0] == nil && matches($0) }) else { return nil }
                         i = match
+                        // Equal-sized masks across roles can become identical as alpha or fill changes.
+                        // Check those pairs on reuse even if all rectangles stay fixed.
+                        for (index, role) in owners where role != plain {
+                            let other = authored[index]
+                            if mask.w == other.w && mask.h == other.h {
+                                guard !sameMask(mask, other) else { return nil }
+                                distinct.append((i, index))
+                            }
+                        }
                     } else {
                         i = cursor + owners.count
                         guard i < authored.count, matches(i) else { return nil }
                     }
                     owners[i] = plain
-                    node = mask.next
+                    indices.append(i)
                 }
+                runs.append(RoleRun(packets: group, boxes: masks.map(rect), sourceIndices: indices))
             }
             // A tied slice must consume precisely its contiguous segment of the authored list.
             for i in cursor..<(cursor + owners.count) {
                 guard let plain = owners[i] else { return nil }
-                if plain { textMasks.append(authored[i]) } else { signMasks.append(authored[i]) }
+                if plain { dialogue.insert(i) }
             }
             cursor += owners.count
         }
-        guard cursor == authored.count,
-              let top = textMasks.filter({ $0.w > 0 && $0.h > 0 }).map({ $0.dst_y }).min(),
-              let dialogue = composite(textMasks, width: width, height: height, canvas: original.1) else { return nil }
-        let dialogueBottom = bottom
-        let sign = composite(signMasks, width: width, height: height, canvas: original.1)
-        func raster(_ layer: Frame) -> [UInt32] {
-            var pixels = [UInt32](repeating: 0, count: layer.0.width * layer.0.height)
-            _ = pixels.withUnsafeMutableBytes { (layer.0.dataProvider!.data! as Data).copyBytes(to: $0) }
-            return pixels
+        guard cursor == authored.count else { return nil }
+        // Disjoint node rectangles prove exact reconstruction for every possible mask inside
+        // them, even pixels that are fully transparent on this frame and become opaque later.
+        var blocked = IndexSet()
+        for i in dialogue where !boxes[i].isEmpty {
+            let text = boxes[i]
+            for j in boxes.indices where !dialogue.contains(j) && !boxes[j].isEmpty {
+                let sign = boxes[j]
+                guard text.maxX >= sign.minX && sign.maxX >= text.minX else { continue }
+                let low = Int(text.minY - sign.maxY), high = Int(text.maxY - sign.minY)
+                if high >= 0 { blocked.insert(integersIn: max(0, low)...high) }
+            }
         }
-        let base = raster(original)
-        let blocked = CaptionGeometry.blockedLifts(base: base, dialogue: raster(dialogue),
-                                                 signs: sign.map(raster) ?? Array(repeating: 0, count: base.count), width: original.0.width)
-        return MixedFrame(dialogue: dialogue, sign: sign, top: CGFloat(max(0, top)), bottom: dialogueBottom, blocked: blocked)
+        // With more events in a mixed tie, certify each event's contribution as well.
+        // Fixed contributing events and node counts preserve the pinned sort's paint order.
+        if complexTie {
+            let singletons = Set(runs.filter { $0.packets.count == 1 }.map { $0.packets[0].index })
+            for packet in active where !singletons.contains(packet.index) {
+                guard let masks = isolated([packet], now: now) else { return nil }
+                // An empty list is a contribution too: a newly visible node invalidates this key.
+                runs.append(RoleRun(packets: [packet], boxes: masks.map(rect), sourceIndices: nil))
+            }
+        }
+        var prepared: MixedFrame?
+        // Static masks can fit through transparent padding (e.g. a three-line caption).
+        // Allow only literal text and these time-independent escapes. Exclude full-height nodes:
+        // an integer collision shift could change their clipped rows without changing their box.
+        if complexTie && !blocked.isEmpty && !blocked.contains(0) && boxes.allSatisfy({ $0.height < CGFloat(height) }),
+           active.allSatisfy({ packet in
+               let event = track.pointee.events[packet.index]
+               return string(event.Effect).isEmpty &&
+                   string(event.Text).range(of: #"\\(?![Nnh]|an[1-9]|[1-4]?c&H[0-9A-Fa-f]+&|pos\([-0-9., ]+\))"#, options: .regularExpression) == nil
+           }) {
+            guard let frame = split(dialogue, blocked: nil, sharedCanvas: true) else { return nil }
+            prepared = frame
+            blocked = inkGuard(frame) ?? IndexSet(integer: 0)
+        }
+        let validated = Layout(active: active, boxes: boxes, runs: runs, distinct: distinct, dialogue: dialogue, blocked: blocked)
+        layout = validated
+        return present(validated, prepared: prepared)
     }
 
     private func sameMask(_ a: ASS_Image, _ b: ASS_Image) -> Bool {
@@ -347,38 +485,42 @@ final class ASSSubtitles {
         }
         minX = max(0, minX); minY = max(0, minY); maxX = min(width, maxX); maxY = min(height, maxY)
         guard maxX > minX, maxY > minY else { return nil }
-        // Split layers share the authored texture boundary so interpolation samples the same neighbours.
+        // The caller supplies the padded crop or shared validation canvas for split layers.
         if let canvas {
             minX = Int(canvas.minX); maxX = Int(canvas.maxX)
             minY = Int(canvas.minY); maxY = Int(canvas.maxY)
         }
         let boxWidth = maxX - minX, boxHeight = maxY - minY
         let stride = boxWidth * 4
-        var pixels = [UInt8](repeating: 0, count: stride * boxHeight)
+        let count = stride * boxHeight
+        if buffer.count < count { buffer = [UInt8](repeating: 0, count: count) }
+        else { _ = buffer.withUnsafeMutableBytes { memset($0.baseAddress!, 0, count) } }
         var lowest = -1
-        for image in nodes {
-            let red = UInt32((image.color >> 24) & 0xFF), green = UInt32((image.color >> 16) & 0xFF)
-            let blue = UInt32((image.color >> 8) & 0xFF), opacity = 255 - UInt32(image.color & 0xFF)
-            for row in 0..<Int(image.h) {
-                let y = Int(image.dst_y) + row - minY
-                guard y >= 0, y < boxHeight else { continue }
-                for column in 0..<Int(image.w) {
-                    let x = Int(image.dst_x) + column - minX
-                    guard x >= 0, x < boxWidth else { continue }
-                    let coverage = UInt32(image.bitmap[row * Int(image.stride) + column]) * opacity / 255
-                    guard coverage > 0 else { continue }
-                    lowest = max(lowest, y)
-                    let o = y * stride + x * 4
-                    let keep = 255 - coverage
-                    pixels[o] = UInt8((blue * coverage + UInt32(pixels[o]) * keep) / 255)
-                    pixels[o + 1] = UInt8((green * coverage + UInt32(pixels[o + 1]) * keep) / 255)
-                    pixels[o + 2] = UInt8((red * coverage + UInt32(pixels[o + 2]) * keep) / 255)
-                    pixels[o + 3] = UInt8(coverage + UInt32(pixels[o + 3]) * keep / 255)
+        buffer.withUnsafeMutableBufferPointer { pixels in
+            for image in nodes {
+                let red = UInt32((image.color >> 24) & 0xFF), green = UInt32((image.color >> 16) & 0xFF)
+                let blue = UInt32((image.color >> 8) & 0xFF), opacity = 255 - UInt32(image.color & 0xFF)
+                for row in 0..<Int(image.h) {
+                    let y = Int(image.dst_y) + row - minY
+                    guard y >= 0, y < boxHeight else { continue }
+                    for column in 0..<Int(image.w) {
+                        let x = Int(image.dst_x) + column - minX
+                        guard x >= 0, x < boxWidth else { continue }
+                        let coverage = UInt32(image.bitmap[row * Int(image.stride) + column]) * opacity / 255
+                        guard coverage > 0 else { continue }
+                        lowest = max(lowest, y)
+                        let o = y * stride + x * 4
+                        let keep = 255 - coverage
+                        pixels[o] = UInt8((blue * coverage + UInt32(pixels[o]) * keep) / 255)
+                        pixels[o + 1] = UInt8((green * coverage + UInt32(pixels[o + 1]) * keep) / 255)
+                        pixels[o + 2] = UInt8((red * coverage + UInt32(pixels[o + 2]) * keep) / 255)
+                        pixels[o + 3] = UInt8(coverage + UInt32(pixels[o + 3]) * keep / 255)
+                    }
                 }
             }
         }
         let info = CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        guard let provider = CGDataProvider(data: Data(buffer.prefix(count)) as CFData) else { return nil }
         guard let picture = CGImage(width: boxWidth, height: boxHeight, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: stride,
                                     space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: info, provider: provider,
                                     decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }

@@ -41,11 +41,12 @@ enum CaptionGeometry {
 
     /// All three rasters use the same frame coordinates. Only move dialogue when the independent passes
     /// reproduce the original exactly and translation preserves every visible sign pixel.
-    static func blockedLifts(base: [UInt32], dialogue: [UInt32], signs: [UInt32], width: Int) -> IndexSet? {
-        for i in base.indices {
-            guard (dialogue[i] == 0 || signs[i] == 0), base[i] == (dialogue[i] | signs[i]) else { return nil }
+    static func blockedLifts(base: [UInt32]?, dialogue: [UInt32], signs: [UInt32], width: Int) -> IndexSet? {
+        for i in dialogue.indices {
+            guard dialogue[i] == 0 || signs[i] == 0 else { return nil }
+            if let base, base[i] != dialogue[i] | signs[i] { return nil }
         }
-        let height = base.count / width
+        let height = dialogue.count / width
         // In one column two runs touch for every offset from (dialogue top - sign bottom)
         // through (dialogue bottom - sign top). Store these distances once for the whole frame.
         func runs(_ pixels: [UInt32], x: Int) -> [ClosedRange<Int>] {
