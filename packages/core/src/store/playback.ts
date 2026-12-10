@@ -29,7 +29,7 @@ import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
-import { carriedTrack, fileOf, sourceOf, trackChoice, type TrackChoice } from './track-match';
+import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
 import { episodeAfter, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
@@ -242,8 +242,6 @@ export class Playback {
    * answer (once; a plan on a newer source ends that for seeks sent on an older one). */
   private seeking = new Set<WaitingSeek>();
   private viewerSeekSequence = 0;
-  /** Source generations the host could have used to issue a seek on the file and version still shown. */
-  private readonly seekSourceGenerations = new Set<number>();
   /** The generations of the seek, version or reopen the restart position last followed: until a report is the
    * restart position, a report there that does not present is the engine's old clock. */
   private settling: { sourceGeneration: number; seekGeneration: number } | undefined;
@@ -640,14 +638,14 @@ export class Playback {
             kind: 'tracks', audioTrackId: audio, subtitleTrackId: subtitle,
             sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
             idempotencyKey: this.session.key(),
-          }, 'viewer', { sentPlan: plan }));
+          }, 'viewer', { trackPlan: plan }));
         } catch {
           // Subtitles off refused together with an audio change are asked for on their own: a
           // stream with burned-in subtitles cannot have them removed by the engine. Not once the
           // viewer has moved on: on Plex, Off is also stored as the part's subtitle preference.
           const off = this.run === run && subtitle === null && audio !== undefined && (plan.selectedSubtitleTrackId ?? null) !== null
             ? await this.send(connection.adapter, plan.sessionId, { kind: 'tracks', subtitleTrackId: null, sourceGeneration: plan.sourceGeneration,
-              seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() }, 'viewer', { sentPlan: plan }).catch(() => undefined)
+              seekGeneration: plan.seekGeneration, idempotencyKey: this.session.key() }, 'viewer', { trackPlan: plan }).catch(() => undefined)
             : undefined;
           // Some servers leave track selection to the engines. Their plan still describes the
           // available tracks, so carry the viewer's choices, as matched on the new file, into the new engine session; not when
@@ -1411,19 +1409,11 @@ export class Playback {
       ? { sessionId, seconds: command.positionSeconds, sourceGeneration: command.sourceGeneration,
         seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
-    const viewerSeeking = seek !== undefined && origin === 'viewer';
-    // The host stamps the generation when it issues the seek. A queued command can arrive
-    // with an older stamp after the store has already published another version.
-    const seekAt = at && (at.sourceGeneration === command.sourceGeneration ||
-      this.seekSourceGenerations.has(command.sourceGeneration)) ? at : undefined;
-    const viewerSeek = viewerSeeking && seekAt ? ++this.viewerSeekSequence : undefined;
-    // Retry only while the same file and viewer intent are current.
-    const canRetry = !viewerSeeking ? undefined : () => {
-      const shown = this.box.get().playback.plan;
-      return viewerSeek !== undefined && this.viewerSeekSequence === viewerSeek && this.run === run
-        && shown?.sessionId === sessionId && this.versionsTaken === sent.versions && sourceOf(shown) === sourceOf(seekAt)
-        && shown?.selectedVersionId === seekAt?.selectedVersionId && shown?.playingVersionId === seekAt?.playingVersionId;
-    };
+    const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
+    // A late stale response must not send an older viewer target again at the
+    // newer seek's generations, even if the newer seek has already completed.
+    const canRetry = viewerSeek === undefined ? undefined : () =>
+      this.viewerSeekSequence === viewerSeek && this.run === run && this.box.get().playback.sessionId === sessionId;
     let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;
@@ -1448,9 +1438,7 @@ export class Playback {
       } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, {
-        sentPlan: viewerSeeking ? seekAt : at, pickKinds: retry, onRetry, trackCursor, canRetry,
-      })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1852,7 +1840,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => boolean | Promise<boolean>; sentPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
@@ -1869,26 +1857,9 @@ export class Playback {
       if ((!absolute && !wanted) || !generations) throw error;
       const allowed = options?.canRetry?.();
       if (allowed === false || (allowed instanceof Promise && !(await allowed))) throw error;
-      if (command.kind === 'seek' && origin === 'viewer' && generations.sourceGeneration !== command.sourceGeneration) {
-        // A 409 can announce a version switch before its reply or plan event. A same-file reopen
-        // can also increment this generation. Require a plan that proves which file it is.
-        const at = options?.sentPlan;
-        const file = fileOf(at);
-        if (!at || !file) throw error;
-        const provesFile = (plan: V.PlaybackPlan | null | undefined) =>
-          plan?.sessionId === sessionId && plan.sourceGeneration === generations.sourceGeneration
-          && plan.seekGeneration === generations.seekGeneration && fileOf(plan) === file
-          && plan.selectedVersionId === at.selectedVersionId && plan.playingVersionId === at.playingVersionId;
-        if (!provesFile(this.box.get().playback.plan)) {
-          const read = await api.sessionSnapshot(sessionId)
-            .then(snapshot => withPlaying(snapshot.plan, snapshot)).catch(() => undefined);
-          const stillAllowed = options?.canRetry?.();
-          if (!provesFile(read) || stillAllowed === false || (stillAllowed instanceof Promise && !(await stillAllowed))) throw error;
-        }
-      }
       let retry: V.SessionCommand | undefined = { ...command, ...generations };
       if (command.kind === 'tracks') {
-        const at = options?.sentPlan;
+        const at = options?.trackPlan;
         const file = fileOf(at);
         if (!at || !file) throw error;
         const read = await api.sessionSnapshot(sessionId)
@@ -3012,13 +2983,6 @@ export class Playback {
         }
       }
       this.takePick(change.plan);
-      // Bind generation stamps before notifying hosts. A same-file reopen keeps the previous
-      // stamps valid; a version or file change invalidates every stamp it replaces.
-      if (before?.sessionId !== change.plan.sessionId || sourceOf(before) !== sourceOf(change.plan)
-        || before.selectedVersionId !== change.plan.selectedVersionId || before.playingVersionId !== change.plan.playingVersionId) {
-        this.seekSourceGenerations.clear();
-      }
-      this.seekSourceGenerations.add(change.plan.sourceGeneration);
     }
     this.box.update('playback', playback => ({ ...playback, ...change }));
   }

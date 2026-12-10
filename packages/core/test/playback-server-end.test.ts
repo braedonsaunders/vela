@@ -502,8 +502,8 @@ test.each([
 ] as const)(
   'a stale_generation retry of End answered with ended finishes the title (%s)',
   async (_name, currentGenerations, publishBeforeRetry, pausedAfterFrame) => {
-    const initial = terminalPlan({ playingVersionId: 'version-a' });
-    const bumped = { ...initial, ...currentGenerations, revision: 2, positionSeconds: pausedAfterFrame ? 60 : 0 };
+    const initial = terminalPlan();
+    const bumped = terminalPlan({ ...currentGenerations, revision: 2, positionSeconds: pausedAfterFrame ? 60 : 0 });
     const ended = terminalPlan({
       sourceGeneration: currentGenerations.sourceGeneration,
       seekGeneration: currentGenerations.seekGeneration + 1,
@@ -572,8 +572,8 @@ test.each([
 ] as const)(
   'SSE ended arriving before the retried End seek reply finishes the title (%s)',
   async (_name, streamUpdatedToRetry) => {
-    const initial = terminalPlan({ playingVersionId: 'version-a' });
-    const bumped = { ...initial, sourceGeneration: 2, seekGeneration: 1, revision: 2, positionSeconds: 10 };
+    const initial = terminalPlan();
+    const bumped = terminalPlan({ sourceGeneration: 2, seekGeneration: 1, revision: 2, positionSeconds: 10 });
     const ended = terminalPlan({ sourceGeneration: 2, seekGeneration: 2, revision: 4, state: 'ended', positionSeconds: 600 });
     const stream = Promise.withResolvers<(event: { data: string }) => Promise<void>>();
     const retryReply = Promise.withResolvers<PlaybackPlan>();
@@ -582,10 +582,7 @@ test.each([
     let key = 0;
     const adapter = {
       startPlayback: async () => initial,
-      sessionSnapshot: async () => {
-        const plan = calls > 0 ? bumped : initial;
-        return { plan, revision: plan.revision, cursor: String(plan.revision) };
-      },
+      sessionSnapshot: async () => ({ plan: initial, revision: initial.revision, cursor: String(initial.revision) }),
       command: () => {
         calls++;
         if (calls === 1) {
