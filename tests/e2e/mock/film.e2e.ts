@@ -1,6 +1,6 @@
 import { expect, type App, type Locator, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
-import type { PlaybackPlan } from '@vela/protocol/types';
+import type { PlaybackPlan, PlayerObservation } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
@@ -456,8 +456,16 @@ describe('Film deterministic release gate', () => {
     const restore = await preserveWatchState(browser, [title]);
     expect(await admin(browser, 'faults', { limit4kDelivery: true })).toBe(200);
     try {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      // Both native and WebGPU playback report frames and progress to the server.
+      const playing = page.waitForResponse(response => {
+        const request = response.request();
+        if (!response.ok() || request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;
+        const sample = request.postDataJSON() as PlayerObservation;
+        return sample.state === 'playing' && sample.positionSeconds > 0 && (sample.totalFrames ?? 0) > 0;
+      }, { timeout: 45_000 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000001`);
-      await waitForVideoPlayback(browser, screen);
+      await playing;
       await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByText(/Playing (?:720p|540p|360p): this device can’t play 4K from this version here\./)).toBeVisible();
