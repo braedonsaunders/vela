@@ -242,6 +242,8 @@ export class Playback {
    * answer (once; a plan on a newer source ends that for seeks sent on an older one). */
   private seeking = new Set<WaitingSeek>();
   private viewerSeekSequence = 0;
+  /** Source generations the host could have used to issue a seek on the file and version still shown. */
+  private readonly seekSourceGenerations = new Set<number>();
   /** The generations of the seek, version or reopen the restart position last followed: until a report is the
    * restart position, a report there that does not present is the engine's old clock. */
   private settling: { sourceGeneration: number; seekGeneration: number } | undefined;
@@ -1409,13 +1411,18 @@ export class Playback {
       ? { sessionId, seconds: command.positionSeconds, sourceGeneration: command.sourceGeneration,
         seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
-    const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
+    const viewerSeeking = seek !== undefined && origin === 'viewer';
+    // The host stamps the generation when it issues the seek. A queued command can arrive
+    // with an older stamp after the store has already published another version.
+    const seekAt = at && (at.sourceGeneration === command.sourceGeneration ||
+      this.seekSourceGenerations.has(command.sourceGeneration)) ? at : undefined;
+    const viewerSeek = viewerSeeking && seekAt ? ++this.viewerSeekSequence : undefined;
     // Retry only while the same file and viewer intent are current.
-    const canRetry = viewerSeek === undefined ? undefined : () => {
+    const canRetry = !viewerSeeking ? undefined : () => {
       const shown = this.box.get().playback.plan;
-      return this.viewerSeekSequence === viewerSeek && this.run === run
-        && shown?.sessionId === sessionId && this.versionsTaken === sent.versions && sourceOf(shown) === sourceOf(at)
-        && shown?.selectedVersionId === at?.selectedVersionId && shown?.playingVersionId === at?.playingVersionId;
+      return viewerSeek !== undefined && this.viewerSeekSequence === viewerSeek && this.run === run
+        && shown?.sessionId === sessionId && this.versionsTaken === sent.versions && sourceOf(shown) === sourceOf(seekAt)
+        && shown?.selectedVersionId === seekAt?.selectedVersionId && shown?.playingVersionId === seekAt?.playingVersionId;
     };
     let endedPlan: V.PlaybackPlan | undefined;
     try {
@@ -1441,7 +1448,9 @@ export class Playback {
       } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { sentPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, {
+        sentPlan: viewerSeeking ? seekAt : at, pickKinds: retry, onRetry, trackCursor, canRetry,
+      })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -3003,6 +3012,13 @@ export class Playback {
         }
       }
       this.takePick(change.plan);
+      // Bind generation stamps before notifying hosts. A same-file reopen keeps the previous
+      // stamps valid; a version or file change invalidates every stamp it replaces.
+      if (before?.sessionId !== change.plan.sessionId || sourceOf(before) !== sourceOf(change.plan)
+        || before.selectedVersionId !== change.plan.selectedVersionId || before.playingVersionId !== change.plan.playingVersionId) {
+        this.seekSourceGenerations.clear();
+      }
+      this.seekSourceGenerations.add(change.plan.sourceGeneration);
     }
     this.box.update('playback', playback => ({ ...playback, ...change }));
   }

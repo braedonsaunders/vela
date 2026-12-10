@@ -176,11 +176,18 @@ import Foundation
         precondition(polling.isDue(at: 10))
         for (time, delay) in [(10.0, 1.0), (11.0, 2.0), (13.0, 4.0)] {
             polling.refused(unavailable, at: time)
-            polling.resetWindow()
             precondition(!polling.failed && !polling.isDue(at: time + delay - 0.01))
             precondition(polling.isDue(at: time + delay))
         }
-        polling.refused(unavailable, at: 17)
+        // A seek during the third backoff starts a new window immediately, with its own budget.
+        polling.resetWindow()
+        precondition(polling.isDue(at: 14))
+        for (time, delay) in [(14.0, 1.0), (15.0, 2.0), (17.0, 4.0)] {
+            polling.refused(unavailable, at: time)
+            precondition(!polling.failed && !polling.isDue(at: time + delay - 0.01))
+            precondition(polling.isDue(at: time + delay))
+        }
+        polling.refused(unavailable, at: 21)
         polling.resetWindow()
         precondition(polling.failed && !polling.isDue(at: 100))
 
@@ -198,6 +205,5 @@ import Foundation
 
         polling.refused(NSError(domain: "VelaMediaHTTP", code: 403), at: 200)
         precondition(polling.failed && !polling.isDue(at: 201))
-
     }
 }

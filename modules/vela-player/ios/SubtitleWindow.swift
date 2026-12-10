@@ -113,8 +113,8 @@ struct SubtitleWindowPolling {
 
     mutating func resetWindow() {
         complete = false
-        // Moving the cursor must not bypass an in-progress backoff or revive a failed track.
-        if failures == 0 { nextPoll = 0 }
+        failures = 0
+        nextPoll = 0
     }
 }
 
