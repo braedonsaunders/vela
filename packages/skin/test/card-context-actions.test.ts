@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Card, TitleActions } from '@vela/core';
-import { cardContextActions } from '../src/card-context-actions';
+import { cardContextActions, playedActions } from '../src/card-context-actions';
 
 const card = (extra: Partial<Card> = {}): Card => ({
   id: 'episode-1', kind: 'episode', name: 'Pilot', summary: '', airDate: '', year: 2026,
@@ -47,7 +47,7 @@ test('adapter-backed mutations are included and unsupported mutations are absent
   expect(continuing.find(action => action.id === 'remove-continue')?.command)
     .toEqual({ kind: 'watch', change: { continueWatching: false } });
   expect(continuing.at(-1)).toMatchObject({ id: 'remove-continue', icon: 'remove', group: 'remove', tone: 'warning' });
-  expect(continuing.map(action => action.group)).toEqual(['play', 'play', 'details', 'details', 'details', 'watch', 'watch', 'remove']);
+  expect(continuing.map(action => action.group)).toEqual(['play', 'play', 'details', 'details', 'details', 'watch', 'watch', 'watch', 'remove']);
   expect(cardContextActions(card(), { action: 'play', arg: 'episode-1' }, management).some(action => action.id === 'remove-continue')).toBe(false);
 });
 
@@ -124,4 +124,19 @@ test('liked songs, saved albums and followed artists read as liked from either s
 test('outside the music app a song still waits on its title actions for the like entry', () => {
   expect(favourite(cardContextActions(song(), press, undefined))).toBeUndefined();
   expect(favourite(cardContextActions(song(), press, watch(true)))?.label).toBe('Remove from Liked Songs');
+});
+
+test('both watched actions are available during progress and show and season use group labels', () => {
+  const fresh = { played: false, positionSeconds: 0 };
+  const inProgress = { played: false, positionSeconds: 1 };
+  expect(playedActions('movie', fresh)).toEqual([{ played: true, label: 'Mark watched' }]);
+  expect(playedActions('movie', inProgress)).toEqual([
+    { played: true, label: 'Mark watched' }, { played: false, label: 'Mark unwatched' },
+  ]);
+  expect(playedActions('episode', { ...fresh, played: true })).toEqual([{ played: false, label: 'Mark unwatched' }]);
+  for (const kind of ['show', 'season']) {
+    expect(playedActions(kind, fresh, true)).toEqual([
+      { played: true, label: 'Mark show watched' }, { played: false, label: 'Mark show unwatched' },
+    ]);
+  }
 });

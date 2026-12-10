@@ -32,7 +32,7 @@ export function PlexProfileDialog({ profiles, currentProfileId, error, onChoose,
   if (fullscreen) return <Dialog label="Who's watching?" onClose={onClose} width={680} opaque fullscreen>
     <ProfilePicker tv profiles={profiles} currentProfileId={currentProfileId} busy={busy}
       textPin={provider === 'Silo'} error={error} onBack={onClose}
-      onChoose={(id, pin) => void run(() => onChoose(id, pin))} />
+      onChoose={(id, pin) => run(() => onChoose(id, pin))} />
   </Dialog>;
   return <Dialog label={`Switch ${provider} profile`} onClose={onClose} width={680}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -40,7 +40,7 @@ export function PlexProfileDialog({ profiles, currentProfileId, error, onChoose,
       <Pill label="Close" disabled={busy} onPress={onClose} testID="plex-profile-close" />
     </View>
     {profiles.length ? <ProfilePicker profiles={profiles} currentProfileId={currentProfileId} busy={busy} textPin={provider === 'Silo'}
-      onChoose={(id, pin) => void run(() => onChoose(id, pin))} /> : null}
+      onChoose={(id, pin) => run(() => onChoose(id, pin))} /> : null}
     {error ? <Alert>{error}</Alert> : null}
     {!profiles.length && !error ? <Waiting>{`Loading ${provider} profiles…`}</Waiting> : null}
     {!profiles.length && error ? <ScrollView contentContainerStyle={{ gap: 12 }}>{onRelink

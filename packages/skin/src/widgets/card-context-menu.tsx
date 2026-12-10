@@ -21,6 +21,8 @@ import { DismissScope, notePress, type Focusable } from '../escape';
 import Reanimated from 'react-native-reanimated';
 import { MOTION, presenceStyle } from '../presence';
 import { FocusPressable } from '../focus';
+import { InsetFocusRing } from '../focus-ring';
+import { supportsOutsetFocusShadow } from '../tv-focus';
 import { episodeSpoilerCard } from '../episode-spoilers';
 import { useHost } from '../host';
 import { useMultiview } from './multiview/context';
@@ -162,7 +164,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
         dismiss();
         return;
       }
-      await vela.catalogue.setTitleWatch(card.id, change);
+      await vela.catalogue.setTitleWatch(card.id, change, card);
       if (change.notInterested === true) showFeedback(card.id, card.name, management?.watch.thumbsUp === true);
       // A like from here shows in Liked Songs and Your Library as one from the heart does: their
       // lists are read again (they were read once and kept, so the new like never appeared).
@@ -175,7 +177,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
       setError(cause instanceof Error ? cause.message : msg('cardMenu.actionFailed'));
       setBusy(false);
     }
-  }, [busy, card.id, card.name, card.media?.role, favorite, host, management, opener, primary.action, primary.arg, showFeedback, vela]);
+  }, [busy, card, favorite, host, management, opener, primary.action, primary.arg, showFeedback, vela]);
 
   return <AnchoredContextMenu title={card.name} meta={episodeLine(card)} anchor={anchor} mode={mode}
     opener={opener} actions={actions} busy={busy} error={error} close={close} run={run} />;
@@ -414,6 +416,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   const [focus, setFocus] = useState(false);
   const [pressed, setPressed] = useState(false);
   const highlighted = hover || focus;
+  const insetRing = focus && !supportsOutsetFocusShadow();
   const warning = action.tone === 'warning';
   const colour = warning ? look.ui.live : look.ui.ink;
   const symbols: Record<MenuAction['icon'], string> = {
@@ -454,7 +457,8 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
           'min-height': '40px', padding: '7px 10px', 'justify-content': 'center',
           'border-radius': `${radius}px`,
           ...(highlighted ? { 'background-color': '$ui.controlHover' } : {}),
-          ...(focus ? { border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 0px 0px 2px $ui.accent' } : { border: '1px solid transparent' }),
+          border: focus ? '1px solid $ui.glassEdgeStrong' : '1px solid transparent',
+          ...(focus && !insetRing ? { 'box-shadow': '0px 0px 0px 2px $ui.accent' } : {}),
         }),
         web ? ({ outlineStyle: 'none' } as unknown as ViewStyle) : null,
         pressed ? { opacity: 0.7, transform: [{ scale: 0.985 }] } : null,
@@ -467,6 +471,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
         </View>
         <Text style={[look.text({ 'font-size': '14px', 'font-weight': bold || highlighted ? '650' : '480', color: '$ui.ink' }), warning ? { color: colour, opacity: 0.88 } : null]}>{action.label}</Text>
       </View>
+      {insetRing && <InsetFocusRing corners={{ borderRadius: radius }} />}
     </FocusPressable>
   );
 });

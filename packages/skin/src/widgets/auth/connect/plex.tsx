@@ -53,7 +53,7 @@ export function PlexStep({
   error: string;
   onStart(): void;
   onChoose(id: string): void;
-  onChooseProfile?(id: string, pin?: string): void;
+  onChooseProfile?(id: string, pin?: string): Promise<unknown>;
   onCancel(): void;
   backRef?: RefObject<(() => void) | null>;
   /** After a refusal: sign in to this server with a username and password instead. */
@@ -85,8 +85,8 @@ export function PlexStep({
   }
   if (link?.state === 'profiles') {
     if (immersive) return <ProfilePicker tv backRef={backRef} onBack={onCancel} error={error}
-      profiles={link.profiles ?? []} busy={busy} onChoose={onChooseProfile ?? (() => {})} />;
-    return <StepFrame title={title} body={<><ProfilePicker labelled={false} backRef={backRef} profiles={link.profiles ?? []} busy={busy} onChoose={onChooseProfile ?? (() => {})} />{failure}</>} />;
+      profiles={link.profiles ?? []} busy={busy} onChoose={onChooseProfile ?? (async () => {})} />;
+    return <StepFrame title={title} body={<><ProfilePicker labelled={false} backRef={backRef} profiles={link.profiles ?? []} busy={busy} onChoose={onChooseProfile ?? (async () => {})} />{failure}</>} />;
   }
   if (link?.state === 'linked') {
     return <StepFrame title={title} subtitle={subtitle} body={<>

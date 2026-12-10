@@ -195,14 +195,14 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
       body={<><ServerList servers={servers} brandingName={brandingName} canRemoveSelected={auth?.phase !== 'signed-in'} busy={busy} onSelect={select} onRemove={id => void run(() => actions.remove(id))} />{alert}</>}
       actions={<Pill label="Add a server" testID="auth-add" height={controlHeight} onPress={() => send({type: 'add'})} />} />;
   } else if (step.page === 'server-plex') {
-    page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={auth?.plex ?? null} busy={busy} starting={busy && !auth?.plex} error={error || auth?.error || ''} onStart={() => void run(() => authActions!.startPlex())} onChoose={() => {}} onChooseProfile={(id, pin) => void run(() => authActions!.choosePlexProfile(id, pin))} backRef={pinBack} onCancel={back}
+    page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={auth?.plex ?? null} busy={busy} starting={busy && !auth?.plex} error={error || auth?.error || ''} onStart={() => void run(() => authActions!.startPlex())} onChoose={() => {}} onChooseProfile={(id, pin) => run(() => authActions!.choosePlexProfile(id, pin))} backRef={pinBack} onCancel={back}
       onPassword={auth?.passwordAvailable ? () => { setTyping(true); back(); } : undefined} />;
   } else if (offline) {
     page = <StepFrame title={savedOffline ? title : `Reconnecting to ${name}`}
       body={<Reconnecting name={name} auth={auth!} busy={busy} onChooseServer={chooseServer} onDownloads={onDownloads} onRetry={() => void run(() => authActions?.retry?.() ?? Promise.resolve())} onSignInAgain={authActions?.signInAgain ? () => void run(() => authActions.signInAgain!()) : undefined} />} />;
     if (titleLabel) page = <View accessibilityLabel={titleLabel} style={{ flexGrow: 1 }}>{page}</View>;
   } else if (plexPage) {
-    page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={servers.plex} busy={busy} starting={busy && !servers.plex} error={error} onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => void run(() => actions.plexChooseProfile(id, pin))} backRef={pinBack} onCancel={back} />;
+    page = <PlexStep title={copy.title} subtitle={copy.subtitle} link={servers.plex} busy={busy} starting={busy && !servers.plex} error={error} onStart={() => void run(() => actions.plexStart())} onChoose={id => void run(async () => { const result = await actions.plexChoose(id); if (!result.error && result.id) { setNote(result.note ?? ''); setAdded({id: result.id, name: 'server', kind: result.note ? 'ether' : 'plex'}); send({type: 'server', serverId: result.id}); } return result; })} onChooseProfile={(id, pin) => run(() => actions.plexChooseProfile(id, pin))} backRef={pinBack} onCancel={back} />;
   } else if (step.page === 'code') {
     const codeError = error || quick?.error || (!quick && auth?.error) || '';
     const ended = quick?.status === 'expired' || quick?.status === 'denied' || (!quick && !!codeError && !busy);

@@ -14,6 +14,11 @@ export function nextProfilePin(pin: string, key: string): string {
   return /^\d$/.test(key) && pin.length < 4 ? pin + key : pin;
 }
 
+export function profilePinInput(pin: string, key: string, busy: boolean) {
+  const next = busy ? pin : nextProfilePin(pin, key);
+  return { pin: next, submit: next !== pin && next.length === 4 };
+}
+
 /** Fit whole cards inside the TV stage's safe horizontal padding, up to six per row. */
 export function tvProfileGrid(width: number, height = width * 9 / 16) {
   const available = Math.max(1, width - 64);
