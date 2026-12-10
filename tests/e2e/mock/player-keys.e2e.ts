@@ -1,8 +1,8 @@
 import { test } from '@e2e-dev/web';
-import { expect } from 'e2e';
+import { expect, type Screen } from 'e2e';
 import { PLAYER_CHROME_IDLE_MS } from '../../../packages/skin/src/widgets/player/idle-visibility';
 import { runningBrowserPage } from '../muted-browser';
-import { waitForVideoPlayback } from './player-ready';
+import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 test('Tab wakes the sleeping chrome and a focused button renews its idle deadline', async ({ app, browser, screen }) => {
@@ -51,4 +51,211 @@ test('Tab wakes the sleeping chrome and a focused button renews its idle deadlin
       method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
     })).status, { path: watch, saved })).toBe(200);
   }
+});
+
+test('Info owns idle and Escape', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const watch = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), watch);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.clock.install();
+  const hiddenZones = () => page.locator('[data-player-focus-zone][inert]').count();
+  try {
+    await app.open('/vela/watch/title-1-1?positionSeconds=0');
+    await waitForVideoPlayback(browser, screen);
+    const info = page.getByTestId('player-info-button');
+    const dialog = screen.getByRole('dialog', 'Playback info');
+    await page.mouse.move(720, 700);
+    await app.screenshot('desktop-controls');
+    await info.click();
+    await expect(dialog).toBeVisible();
+    await page.clock.fastForward(4000);
+    expect(await hiddenZones()).toBe(0);
+    await app.screenshot('desktop-info');
+    await page.mouse.click(8, 8);
+    await expect(dialog).toBeHidden();
+    expect((await videoState(browser)).paused).toBe(false);
+    await expect.poll(hiddenZones).toBe(2);
+    await page.mouse.move(730, 700);
+    await tabTo(page, info);
+    await page.keyboard.press('Enter');
+    await expect(screen.getByTestId('player-info-close')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByTestId('player-info-button')).toBeFocused();
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(false);
+    await page.getByTestId('player-fullscreen').click();
+    await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
+    await tabTo(page, info);
+    await page.keyboard.press('Enter');
+    await expect(screen.getByTestId('player-info-close')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByTestId('player-info-button')).toBeFocused();
+    expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(await browser.evaluate(() => /Chrome/.test(navigator.userAgent)));
+    await page.keyboard.press('i');
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('i');
+    await expect(dialog).toBeHidden();
+    await page.getByTestId('player-quality-button').click();
+    await page.getByTestId('player-info-toggle').click();
+    await expect(dialog).toBeVisible();
+    await expect(screen.getByTestId('player-menu')).toBeHidden();
+    await page.keyboard.press('Escape');
+    await expect(screen.getByTestId('player-info-button')).toBeFocused();
+  } finally {
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path: watch, saved })).toBe(200);
+  }
+});
+
+function infoCase(name: string, run: (page: ReturnType<typeof runningBrowserPage>, screen: Screen) => Promise<void>, episode = false) {
+  test(name, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const ids = episode ? ['episode-1-3', 'episode-1-4'] : ['title-1-1'];
+    const saved = await browser.evaluate(async ids => Promise.all(ids.map(async id => {
+      const path = '/__admin/download-watch/' + id;
+      return { path, value: await (await fetch(path)).json() };
+    })), ids);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    try {
+      await app.open('/vela/watch/' + ids[0] + '?positionSeconds=' + (episode ? 162 : 0));
+      if (!episode) {
+        await waitForVideoPlayback(browser, screen);
+        await page.mouse.move(720, 700);
+      }
+      await run(page, screen);
+    } finally {
+      await app.open('/vela/');
+      for (const record of saved) {
+        expect(await browser.evaluate(async ({ path, value }) => (await fetch(path, {
+          method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value),
+        })).status, record)).toBe(200);
+      }
+    }
+  });
+}
+
+infoCase('interrupting Quality before Info opens leaves Quality available', async (page, screen) => {
+  await page.clock.install();
+  const quality = page.getByTestId('player-quality-button');
+  await quality.click();
+  const handoff = await page.getByTestId('player-info-toggle').evaluateHandle(button => {
+    let interrupted = false;
+    let opened = false;
+    const close = '[data-testid="player-info-close"]';
+    const observer = new MutationObserver(records => {
+      opened ||= records.some(record => Array.from(record.addedNodes).some(node =>
+        node instanceof Element && (node.matches(close) || node.querySelector(close))));
+      if (!button.isConnected && !interrupted) {
+        interrupted = true;
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true });
+    (button as HTMLElement).click();
+    return () => { observer.disconnect(); return { interrupted, opened }; };
+  });
+  await page.clock.runFor(250);
+  await quality.click();
+  await expect(screen.getByTestId('player-menu')).toBeVisible();
+  expect(await handoff.evaluate(read => read())).toEqual({ interrupted: true, opened: false });
+  await handoff.dispose();
+});
+
+infoCase('Info sits beside the title', async page => {
+  const title = page.getByText('The Last Observatory', { exact: true }).last();
+  const gap = await title.evaluate(el => {
+    const text = document.createRange();
+    text.selectNodeContents(el);
+    return document.querySelector('[data-testid="player-info-button"]')!.getBoundingClientRect().left - text.getBoundingClientRect().right;
+  });
+  expect(Math.round(gap)).toBe(20);
+});
+
+infoCase('Up Next keeps its controls when I is pressed', async (page, screen) => {
+  const next = screen.getByTestId('player-up-next-title');
+  await expect(next).toHaveText('A Distant Light', { timeout: 30_000 });
+  await page.keyboard.press('i');
+  await expect(next).toBeVisible();
+  await expect(screen.getByTestId('player-info-close')).toBeHidden();
+}, true);
+
+infoCase('Playback info has one named dialog', async (page, screen) => {
+  await tabTo(page, page.getByTestId('player-info-button'));
+  await page.keyboard.press('Enter');
+  await expect(screen.getByTestId('player-info-close')).toBeFocused();
+  expect(await page.getByRole('dialog').count()).toBe(1);
+  await expect(screen.getByRole('dialog', 'Playback info')).toBeVisible();
+});
+
+infoCase('Tab stays on the visible dialog control', async (page, screen) => {
+  const x = screen.getByTestId('player-info-close');
+  await tabTo(page, page.getByTestId('player-info-button'));
+  await page.keyboard.press('Enter');
+  await expect(x).toBeFocused();
+  for (const key of ['Tab', 'Shift+Tab', 'Shift+Tab']) {
+    await page.keyboard.press(key);
+    await expect(x).toBeFocused();
+  }
+});
+
+for (const change of ['removed', 'disabled']) {
+  infoCase(`Info restores the bar button when its opener is ${change}`, async (page, screen) => {
+    const id = change === 'removed' ? 'player-fullscreen' : 'player-pip-button';
+    const video = page.locator('[data-testid="watch-stage"] video');
+    if (change === 'disabled') {
+      // Model a PiP-capable browser, including on the Linux WebKit runner.
+      await video.evaluate(element => {
+        Object.defineProperty(document, 'pictureInPictureEnabled', { configurable: true, value: true });
+        HTMLVideoElement.prototype.requestPictureInPicture ??= () => Promise.reject(new Error('Unexpected PiP activation'));
+        element.dispatchEvent(new Event('volumechange'));
+      });
+      await expect(screen.getByTestId(id)).toBeEnabled();
+    }
+    const opener = page.getByTestId(id);
+    await tabTo(page, opener);
+    await expect(screen.getByTestId(id)).toBeFocused();
+    await page.keyboard.press('i');
+    await expect(screen.getByTestId('player-info-close')).toBeFocused();
+    if (change === 'removed') {
+      await page.setViewportSize({ width: 390, height: 844 });
+      await expect(screen.getByTestId('player-fullscreen')).toBeHidden();
+    } else {
+      await video.evaluate(element => {
+        (element as HTMLVideoElement).disablePictureInPicture = true;
+        element.dispatchEvent(new Event('volumechange'));
+      });
+      await expect(screen.getByTestId(id)).toBeDisabled();
+    }
+    await page.keyboard.press('Escape');
+    await expect(screen.getByTestId('player-info-button')).toBeFocused();
+  });
+}
+
+infoCase('page-delivered Escape dismisses Info before toggling the injected fullscreen adapter', async (page, screen) => {
+  await page.evaluate(() => {
+    let active = false;
+    window.__VELA_WINDOW_FULLSCREEN__ = {
+      getActive: () => active,
+      toggle() {
+        active = !active;
+        window.dispatchEvent(new Event('vela:fullscreen'));
+      },
+    };
+  });
+  await page.getByTestId('player-fullscreen').click();
+  const fullscreen = () => page.evaluate(() => window.__VELA_WINDOW_FULLSCREEN__!.getActive());
+  await expect.poll(fullscreen).toBe(true);
+  await page.keyboard.press('i');
+  await expect(screen.getByTestId('player-info-close')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+  await expect(screen.getByTestId('player-fullscreen')).toBeFocused();
+  expect(await fullscreen()).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect.poll(fullscreen).toBe(false);
 });

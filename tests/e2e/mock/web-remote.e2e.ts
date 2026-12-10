@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { runningBrowserPage } from '../muted-browser';
-import { waitForVideoPlayback } from './player-ready';
+import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
 import { openSettings } from './settings-controls';
 import { signInMockViewer } from './sign-in';
 
@@ -291,5 +291,157 @@ test('webOS opens the selected Search channel and returns to Search on Back', as
     await expect(field).toHaveValue('music');
   } finally {
     if (await screen.getByTestId('watch-stage').isVisible()) await app.open('/vela/');
+  }
+});
+
+for (const installed of [false, true]) {
+  test(`Down keeps player volume, menu navigation and idle wake on ${installed ? 'webOS' : 'web'}`, async ({ app, browser, screen }) => {
+    if (installed) await app.open('/vela/');
+    else await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: 640, height: 640 });
+    if (installed) await signInRemote(page);
+    const path = '/__admin/download-watch/title-1-1';
+    const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), path);
+    try {
+      await app.open('/vela/watch/title-1-1?positionSeconds=30');
+      await waitForVideoPlayback(browser, screen);
+      // Observe the requested level before the mock browser's volume setter clamps it to zero.
+      const video = page.locator('[data-testid="watch-stage"] video');
+      await video.evaluate(element => {
+        const volume = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'volume')!;
+        Object.defineProperty(element, 'volume', { get: volume.get, set(value: number) {
+          element.setAttribute('data-requested-volume', String(value));
+          volume.set!.call(this, value);
+        } });
+      });
+      const play = page.getByTestId('player-toggle');
+      await play.click();
+      await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
+      const timeline = page.getByTestId('player-scrub');
+      for (const target of [timeline, play]) {
+        await tabTo(page, target);
+        await page.keyboard.press('ArrowUp');
+        await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0.05');
+        await page.keyboard.press('ArrowDown');
+        await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0');
+        expect(await target.evaluate(el => document.activeElement === el)).toBe(true);
+        await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+      }
+      await page.getByTestId('player-more-button').click();
+      const menu = page.getByTestId('player-menu');
+      await tabTo(page, menu.getByTestId('player-start-over'));
+      await page.keyboard.press('ArrowDown');
+      expect(await menu.getByTestId(installed ? 'player-audio-button' : 'player-start-over').evaluate(el => document.activeElement === el)).toBe(true);
+      await expect(screen.getByTestId('player-menu')).toBeVisible();
+      await page.keyboard.press('Escape');
+      await play.click();
+      const hidden = () => page.locator('[data-player-focus-zone][inert]').count();
+      await expect.poll(hidden).toBe(2);
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(hidden).toBe(0);
+      const awakeFocus = await page.evaluateHandle(() => document.activeElement);
+      await page.keyboard.press('ArrowUp');
+      await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0.05');
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0');
+      expect(await awakeFocus.evaluate(el => document.activeElement === el)).toBe(true);
+      await awakeFocus.dispose();
+      await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+    } finally {
+      await app.open('/vela/');
+      expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+        method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+      })).status, { path, saved })).toBe(200);
+    }
+  });
+}
+
+test('the remote reaches Playback info through More on wide and compact rows', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signInRemote(page);
+  const path = '/__admin/download-watch/title-1-1';
+  const saved = await browser.evaluate(async path => (await (await fetch(path)).json()), path);
+  try {
+    await app.open('/vela/watch/title-1-1?positionSeconds=30');
+    await waitForVideoPlayback(browser, screen);
+    const watchURL = page.url();
+    const info = 'player-info-button';
+    const more = 'player-more-button';
+    await page.mouse.move(720, 700);
+    const play = page.getByTestId('player-toggle');
+    await play.click();
+    await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
+    const chromium = await browser.evaluate(() => /Chrome/.test(navigator.userAgent));
+    let position = Math.round((await videoState(browser)).position);
+    const buttons = ['player-toggle', 'player-back-10', 'player-forward-10', 'player-start-over', 'player-mute',
+      'player-cc-button', 'player-audio-button', 'player-quality-button', 'player-speed-button', 'player-chapters-button',
+      'player-sleep-button', 'player-pip-button', 'player-fullscreen', more, info];
+    for (const id of buttons) {
+      const button = page.getByTestId(id);
+      const pip = id === 'player-pip-button';
+      if (pip && !chromium && !(await button.count())) continue;
+      for (const key of ['ArrowRight', 'ArrowLeft']) {
+        let destination = id;
+        if (key === 'ArrowRight' && id === 'player-fullscreen') destination = more;
+        if (key === 'ArrowRight' && id === more) destination = info;
+        if (key === 'ArrowLeft' && id === info) destination = more;
+        if (destination === id) position += key === 'ArrowRight' ? 10 : -10;
+        if (pip) await expect(screen.getByTestId(id)).toBeEnabled();
+        await tabTo(page, button);
+        await page.keyboard.press(key);
+        await expect.poll(async () => Math.round((await videoState(browser)).position)).toBe(position);
+        // Seeking temporarily disables Picture in picture and releases its browser focus.
+        if (pip) expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+        else await expect(screen.getByTestId(destination)).toBeFocused();
+      }
+    }
+    const dialog = screen.getByRole('dialog', 'Playback info');
+    for (const [width, start] of [[1440, 'player-fullscreen'], [640, 'player-cc-button']] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      await tabTo(page, page.getByTestId(start));
+      if (start === 'player-cc-button') {
+        await page.keyboard.press('Shift+ArrowRight');
+        position += 10;
+        await expect.poll(async () => Math.round((await videoState(browser)).position)).toBe(position);
+        await expect(screen.getByTestId(start)).toBeFocused();
+      }
+      for (const [key, destination] of [['ArrowRight', more], ['ArrowRight', info], ['ArrowLeft', more], ['ArrowRight', info]]) {
+        await page.keyboard.press(key);
+        await expect(screen.getByTestId(destination)).toBeFocused();
+        expect(Math.round((await videoState(browser)).position)).toBe(position);
+      }
+      const row = page.getByTestId(more).locator('..');
+      expect(await row.getByRole('button').last().getAttribute('aria-label')).toBe('Playback info');
+      if (width === 1440) await app.screenshot('tv-controls');
+      await page.keyboard.press('Enter');
+      await expect(screen.getByTestId('player-info-close')).toBeFocused();
+      if (width === 1440) await app.screenshot('tv-info');
+      expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+      await expect(dialog).toBeHidden();
+      await expect(screen.getByTestId(info)).toBeFocused();
+      expect(page.url()).toBe(watchURL);
+    }
+    if (chromium) {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.locator('[data-testid="watch-stage"] video').evaluate(element => {
+        Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
+        (element as HTMLVideoElement).disablePictureInPicture = true;
+        element.dispatchEvent(new Event('volumechange'));
+      });
+      await expect(screen.getByTestId('player-fullscreen')).toBeHidden();
+      await expect(screen.getByTestId('player-pip-button')).toBeDisabled();
+      await tabTo(page, page.getByTestId('player-sleep-button'));
+      await page.keyboard.press('ArrowRight');
+      await expect(screen.getByTestId(more)).toBeFocused();
+      expect(Math.round((await videoState(browser)).position)).toBe(position);
+    }
+  } finally {
+    await app.open('/vela/');
+    expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(saved),
+    })).status, { path, saved })).toBe(200);
   }
 });
