@@ -190,8 +190,9 @@ describe('Film deterministic release gate', () => {
       const plan = await (await started).json() as PlaybackPlan;
       expect(plan.paths.find(path => path.id === plan.selectedPathId)?.releaseName).toBe(firstReleaseName);
       expect(plan.versions?.find(version => version.id === plan.playingVersionId)?.releaseName).toBeUndefined();
-      await waitForVideoReady(browser, screen);
+      await waitForVideoPlayback(browser, screen);
       await page.keyboard.press('i');
+      const openedAt = (await videoState(browser)).position;
       await expect(screen.getByTestId('player-info-source')).toBeVisible();
       await expect(firstOrigin).toBeVisible();
       await expect(firstRelease).toBeVisible();
@@ -220,14 +221,21 @@ describe('Film deterministic release gate', () => {
         await app.screenshot(`playback-info-long-plugin-${viewport.width}x${viewport.height}`);
       }
 
+      // Exercise the card after the normal 3.5 s controls idle deadline.
+      await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(openedAt + 4);
       await browser.setViewport({ width: 667, height: 201 });
       await expect.poll(() => page.getByTestId('player-info').evaluate(card => {
         const scrubber = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
         const bounds = card.getBoundingClientRect();
-        return !!scrubber && scrubber.height > 0 && bounds.height > 0 && bounds.bottom <= scrubber.top;
+        return !!scrubber && scrubber.height > 0 && bounds.height > 2 && bounds.bottom <= scrubber.top;
       })).toBe(true);
 
+      await app.screenshot('playback-info-667x201');
+      await browser.setViewport({ width: 667, height: 90 });
+      await expect(screen.getByTestId('player-info')).toBeHidden();
+
       await browser.setViewport({ width: 844, height: 390 });
+      await expect(firstOrigin).toBeVisible();
       expect(await admin(browser, 'failover', {})).toBe(200);
       const rtlOriginName = 'أرشيف الأفلام المستقلة';
       const rtlReleaseName = 'The.Last.Observatory.1080p.WEB-DL.mkv';
