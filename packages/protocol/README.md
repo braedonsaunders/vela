@@ -413,6 +413,13 @@ Comments are heartbeat keepalives, never state changes. Recheck authorization on
 reconnect and while streaming; revoked credentials close the stream. Ended sessions
 retain a final snapshot for bounded reconnection; `ended` closes the stream.
 
+`PlaybackPlan.sourceOrigin?: string` gives the display name of the service supplying
+the active source, such as Real-Debrid, Usenet, Debrid, Local file, or a plugin's
+display name.
+Show it alongside the release name in Playback info. Use the latest plan after a
+version switch, source failover, or original-file replacement. Ether omits the
+field when the value is missing or rejected.
+
 ### Subtitle search
 
 `features.subtitleSearch: {available, languages}` lets a running session add a subtitle

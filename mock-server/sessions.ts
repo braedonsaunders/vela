@@ -69,6 +69,21 @@ export function setPlaying(plan: PlaybackPlan, versionId?: string) {
   const versions = plan.versions ?? [];
   const auto = versions[0]?.id === plan.selectedVersionId;
   const playing = versions.find(v => v.id === (versionId ?? (auto ? versions[1]?.id : plan.selectedVersionId)));
+  if (plan.titleId === 'title-1-1') {
+    const source = playing?.source === 'Remux' ? {
+      origin: 'North Atlantic Independent Film, Television, and Documentary Archive Collection Connector',
+      releaseName: 'The.Last.Observatory.2026.Extended.Theatrical.Edition.2160p.Dolby.Vision.HDR.TrueHD.Atmos.7.1.BluRay.Remux.mkv',
+    } : playing?.source === 'WEB-DL' ? {
+      origin: 'أرشيف الأفلام المستقلة',
+      releaseName: 'The.Last.Observatory.1080p.WEB-DL.mkv',
+    } : undefined;
+    if (source) plan.sourceOrigin = source.origin;
+    else delete plan.sourceOrigin;
+    for (const path of plan.paths) {
+      if (source) path.releaseName = source.releaseName;
+      else delete path.releaseName;
+    }
+  }
   if (!playing) { delete plan.playingVersionId; delete plan.playingLabel; return; }
   plan.playingVersionId = playing.id;
   plan.playingLabel = playing.label;
@@ -177,7 +192,6 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       quality: { width: rung.width, height: rung.height, codec: 'h264', bitrate: rung.bitrate, averageBitrate: Math.round(rung.bitrate * 0.8) },
       qualities: [], boundaries: adaptive.boundaries });
   }
-  if (plan.versions?.length) setPlaying(plan);
   const selectedVersion = plan.versions?.find(version => version.id === plan.selectedVersionId);
   const converted = plan.paths.find(path => path.id === 'transcode');
   if (faults.limit4kDelivery && selectedVersion?.resolution === '4K' && converted) {
@@ -250,6 +264,7 @@ export async function createSession(owner: string, request: PlaybackRequest, pen
       plan.selectedAudioTrackId = tracks[0]!.id;
     }
   }
+  if (plan.versions?.length) setPlaying(plan);
   if (faults.audioLanguageVersions && request.titleId === 'episode-1-3' && !request.extraId) {
     const remux = plan.paths.find(path => path.id === 'remux');
     if (remux?.readiness === 'ready') {

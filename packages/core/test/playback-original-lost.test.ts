@@ -51,6 +51,37 @@ test('a pinned lost original holds position and offers versions without ending',
   await h.playback.stop();
 });
 
+test('a late original-loss snapshot cannot restore the origin cleared by a newer plan', async () => {
+  const opening = plan(1, { sourceOrigin: 'Usenet' });
+  const latest = plan(1, { revision: 3, state: 'paused' });
+  const reading = Promise.withResolvers<void>();
+  const stale = Promise.withResolvers<PlaybackPlan>();
+  let reads = 0;
+  const h = harness(latest, async () => {
+    if (++reads === 1) return opening;
+    reading.resolve();
+    return stale.promise;
+  });
+  h.adapter.startPlayback.mockImplementation(async () => opening);
+  await h.start();
+  const lost = h.playback.originalLost('watch', 46.5);
+  const oldPlan = plan(1, { revision: 2, sourceOrigin: 'Usenet', sourceFailure: 'version_unavailable' });
+  try {
+    await reading.promise;
+    expect(await h.playback.command('watch', { kind: 'pause', sourceGeneration: 1,
+      seekGeneration: 1, idempotencyKey: 'pause' })).toBe(true);
+    expect(h.box.get().playback.plan?.revision).toBe(3);
+    stale.resolve(oldPlan);
+    expect(await lost).toBe('superseded');
+    expect(h.box.get().playback.plan).toMatchObject({ revision: 3, state: 'paused' });
+    expect(h.box.get().playback.plan?.sourceOrigin).toBeUndefined();
+  } finally {
+    stale.resolve(oldPlan);
+    await lost;
+    await h.playback.stop();
+  }
+});
+
 test('an original-loss read cannot reopen a session while its replacement is preparing', async () => {
   const reading = Promise.withResolvers<void>();
   const stale = Promise.withResolvers<PlaybackPlan>();

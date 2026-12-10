@@ -1,5 +1,6 @@
 import { expect, type App, type Locator, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
+import type { PlaybackPlan } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
@@ -167,6 +168,81 @@ describe('Film deterministic release gate', () => {
       expect((await replacement).ok()).toBe(true);
     } finally {
       await page.unroute(playback);
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
+  test('Playback info updates the source origin and release name after failover', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const firstReleaseName = 'The.Last.Observatory.2026.Extended.Theatrical.Edition.2160p.Dolby.Vision.HDR.TrueHD.Atmos.7.1.BluRay.Remux.mkv';
+    const longOriginName = 'North Atlantic Independent Film, Television, and Documentary Archive Collection Connector';
+    const firstOrigin = screen.getByText(longOriginName, { exact: true });
+    const firstRelease = screen.getByText(firstReleaseName, { exact: true });
+    try {
+      await browser.setViewport({ width: 844, height: 390 });
+      const started = page.waitForResponse(response => response.ok() && response.request().method() === 'POST'
+        && new URL(response.url()).pathname === '/vela/v0/playback');
+      await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000000`);
+      const plan = await (await started).json() as PlaybackPlan;
+      expect(plan.paths.find(path => path.id === plan.selectedPathId)?.releaseName).toBe(firstReleaseName);
+      expect(plan.versions?.find(version => version.id === plan.playingVersionId)?.releaseName).toBeUndefined();
+      await waitForVideoReady(browser, screen);
+      await page.keyboard.press('i');
+      await expect(screen.getByTestId('player-info-source')).toBeVisible();
+      await expect(firstOrigin).toBeVisible();
+      await expect(firstRelease).toBeVisible();
+      expect(await page.getByText(longOriginName, { exact: true }).evaluate(text => ({
+        overflows: text.scrollWidth > text.clientWidth,
+        textOverflow: getComputedStyle(text).textOverflow,
+        whiteSpace: getComputedStyle(text).whiteSpace,
+      }))).toEqual({ overflows: true, textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
+      await expect(screen.getByText('4K Dolby Vision Remux · TrueHD Atmos 7.1', { exact: true })).toBeVisible();
+      await expect(screen.getByText('HEVC · Theatrical · 63.1 GB', { exact: true })).toBeVisible();
+      await expect(screen.getByText('Original file', { exact: true })).toBeVisible();
+      for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }]) {
+        await browser.setViewport(viewport);
+        await expect.poll(() => page.getByText(firstReleaseName, { exact: true }).evaluate(text => {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const bottom = text.getBoundingClientRect().bottom;
+          return new Set(Array.from(range.getClientRects()).filter(rect => rect.top < bottom).map(rect => rect.top)).size;
+        })).toBe(2);
+        await expect.poll(() => page.getByTestId('player-info').evaluate(card => {
+          const source = card.querySelector('[data-testid="player-info-source"]');
+          const lastRow = source?.lastElementChild?.getBoundingClientRect();
+          const bounds = card.getBoundingClientRect();
+          return !!lastRow && lastRow.height > 0 && lastRow.top >= bounds.top && lastRow.bottom <= bounds.bottom;
+        })).toBe(true);
+        await app.screenshot(`playback-info-long-plugin-${viewport.width}x${viewport.height}`);
+      }
+
+      await browser.setViewport({ width: 667, height: 201 });
+      await expect.poll(() => page.getByTestId('player-info').evaluate(card => {
+        const scrubber = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
+        const bounds = card.getBoundingClientRect();
+        return !!scrubber && scrubber.height > 0 && bounds.height > 0 && bounds.bottom <= scrubber.top;
+      })).toBe(true);
+
+      await browser.setViewport({ width: 844, height: 390 });
+      expect(await admin(browser, 'failover', {})).toBe(200);
+      const rtlOriginName = 'أرشيف الأفلام المستقلة';
+      const rtlReleaseName = 'The.Last.Observatory.1080p.WEB-DL.mkv';
+      await expect(screen.getByText(rtlOriginName, { exact: true })).toBeVisible();
+      await expect(screen.getByText(rtlReleaseName, { exact: true })).toBeVisible();
+      expect(await page.getByText(rtlOriginName, { exact: true }).evaluate(text => getComputedStyle(text).direction)).toBe('rtl');
+      expect(await page.getByText(rtlReleaseName, { exact: true }).evaluate(text => ({
+        direction: getComputedStyle(text).direction,
+        fits: text.scrollWidth <= text.clientWidth && text.scrollHeight <= text.clientHeight,
+      }))).toEqual({ direction: 'ltr', fits: true });
+      await expect(firstOrigin).toBeHidden();
+      await expect(firstRelease).toBeHidden();
+      await app.screenshot('playback-info-rtl-origin');
+    } finally {
+      await browser.setViewport({ width: 1280, height: 800 });
       await app.open('/vela/');
       await restore();
     }
