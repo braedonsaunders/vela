@@ -76,63 +76,33 @@ enum CaptionGeometry {
         return blocked
     }
 
-    struct BitmapStacks {
-        private var frames: [CGRect] = []
-        private var seeds: Set<Int> = []
-        private var groups: [[Int]] = []
-
-        mutating func lifts(_ boxes: [CGRect], edge: CGFloat?, screen: CGRect) -> [CGFloat] {
-            var amounts = boxes.map { _ in CGFloat.zero }
-            guard let edge else { return amounts }
-            let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
-            let touching = Set(boxes.indices.filter { !boxes[$0].intersection(band).isEmpty })
-            guard !touching.isEmpty else { return amounts }
-            if boxes != frames || touching != seeds {
-                frames = boxes
-                seeds = touching
-                groups = stacks()
-            }
-            for group in groups {
-                let amount = lift(top: group.map { boxes[$0].minY }.min()!, bottom: group.map { boxes[$0].maxY }.max()!,
-                                  edge: edge, ceiling: screen.minY)
-                for i in group { amounts[i] = amount }
-            }
-            // A veto can leave an obstacle for a second group. Repeat until every destination is clear.
-            while true {
-                let moved = zip(boxes, amounts).map { $0.offsetBy(dx: 0, dy: -$1) }
-                let blocked = groups.filter { group in
-                    amounts[group[0]] > 0 && group.contains { i in
-                        boxes.indices.contains { j in !group.contains(j) && !moved[i].intersection(moved[j]).isEmpty }
-                    }
-                }
-                if blocked.isEmpty { return amounts }
-                for group in blocked { for i in group { amounts[i] = 0 } }
+    /// Anchor the lift to the lowest bitmap intersecting the band, with a pixel of clearance.
+    static func bitmapLifts(_ boxes: [CGRect], forced: IndexSet, edge: CGFloat?, screen: CGRect) -> [CGFloat] {
+        var amounts = boxes.map { _ in CGFloat.zero }
+        guard let edge else { return amounts }
+        let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
+        // A forced-only track still carries dialogue. Protect forced objects in a mixed display set.
+        let mixed = !forced.isEmpty && forced.count < boxes.count
+        let inBand = boxes.indices.filter { !boxes[$0].intersection(band).isEmpty }
+        // At equal bottoms choose the taller piece, then the leftmost, regardless of flags.
+        guard let anchor = inBand.max(by: { a, b in
+            let lhs = boxes[a], rhs = boxes[b]
+            return (lhs.maxY, lhs.height, -lhs.minX) < (rhs.maxY, rhs.height, -rhs.minX)
+        }), !(mixed && forced.contains(anchor)) else { return amounts }
+        let lowest = boxes[anchor]
+        let moving = IndexSet(inBand.filter { boxes[$0].maxY > lowest.minY && !(mixed && forced.contains($0)) })
+        let stationary = boxes.indices.filter { !moving.contains($0) && !boxes[$0].isEmpty }.map { boxes[$0] }
+        var distance = lowest.maxY - edge
+        for i in moving {
+            let box = boxes[i]
+            distance = min(distance, box.minY - screen.minY)
+            for other in stationary where other.minY < box.maxY &&
+                min(other.maxX, box.maxX) >= max(other.minX, box.minX) {
+                distance = min(distance, box.minY - other.maxY - 1)
             }
         }
-
-        private func stacks() -> [[Int]] {
-            var result: [[Int]] = []
-            // Lower lines establish a column. A wide caption spanning two columns belongs to neither.
-            for i in frames.indices.sorted(by: { frames[$0].maxY > frames[$1].maxY }) {
-                let box = frames[i]
-                let candidates = result.indices.filter { group in
-                    let members = result[group]
-                    guard members.allSatisfy({ min(frames[$0].maxX, box.maxX) > max(frames[$0].minX, box.minX) }),
-                          seeds.contains(i) || members.filter(seeds.contains).contains(where: { box.height <= 2 * frames[$0].height })
-                    else { return false }
-                    return members.contains { below in
-                        let gap = frames[below].minY - box.maxY
-                        return gap >= 0 && gap <= frames[below].height / 2
-                    }
-                }
-                if candidates.count == 1, let group = candidates.first, result[group].allSatisfy({ j in
-                    let other = frames[j]
-                    return min(other.maxX, box.maxX) - max(other.minX, box.minX) >= min(other.width, box.width) / 2
-                }) { result[group].append(i) }
-                else if seeds.contains(i) { result.append([i]) }
-            }
-            return result
-        }
+        for i in moving { amounts[i] = max(0, distance) }
+        return amounts
     }
 
     /// Whether a libass event is plain bottom dialogue, the only kind lifted. Its first explicit alignment or resolved style anchors it at the

@@ -27,7 +27,6 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     private var styledTrack: Int?
     private let retainPausedPicture: Bool
     private var aspectFill = false
-    private var bitmapStacks = CaptionGeometry.BitmapStacks()
     private var captionInsets = CaptionInsets()
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     private var displayCriteriaObservation: NSKeyValueObservation?
@@ -127,15 +126,16 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         }
         placedCaption.isHidden = true
         styledCaption.isHidden = true
-        // Mapped against the whole picture, so the controls never change their size; a dialogue stack moves up.
-        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect)? in
+        // Mapped against the whole picture, so the controls never change their size. Only band-intersecting images move.
+        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect, Bool)? in
             guard case .image(let image) = cue.body else { return nil }
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0) }
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0, image.isForced) }
         }
         let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
-        let lifts = bitmapStacks.lifts(frames.map(\.2), edge: bitmapEdge, screen: surface.bounds)
-        for ((id, image, frame), lift) in zip(frames, lifts) {
+        let forced = IndexSet(frames.indices.filter { frames[$0].3 })
+        let lifts = CaptionGeometry.bitmapLifts(frames.map(\.2), forced: forced, edge: bitmapEdge, screen: surface.bounds)
+        for ((id, image, frame, _), lift) in zip(frames, lifts) {
             let view = bitmapCaptions[id] ?? UIImageView()
             if bitmapCaptions[id] == nil {
                 view.layer.zPosition = 1
@@ -304,6 +304,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         displayObservers.removeAll()
         bitmapCaptions.values.forEach { $0.removeFromSuperview() }
         bitmapCaptions.removeAll()
+        styledCaption.image = nil
+        placedCaption.image = nil
         placedCaption.removeFromSuperview()
         styledCaption.removeFromSuperview()
         if styledTrack != nil { styled?.clear() }

@@ -22,7 +22,6 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     private let styledCaption = CALayer()
     private let placedCaption = CALayer()
     private var styledTrack: Int?
-    private var bitmapStacks = CaptionGeometry.BitmapStacks()
     private var captionInsets = CaptionInsets()
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     init(host: NSView) { self.host = host }
@@ -117,15 +116,16 @@ final class AppKitPlaybackRendering: PlaybackRendering {
         }
         placedCaption.isHidden = true
         styledCaption.isHidden = true
-        // Mapped against the whole picture, so the controls never change their size; a dialogue stack moves up.
-        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect)? in
+        // Mapped against the whole picture, so the controls never change their size. Only band-intersecting images move.
+        let frames = cues.compactMap { cue -> (Int, CGImage, CGRect, Bool)? in
             guard case .image(let image) = cue.body else { return nil }
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: top).map { (cue.id, image.cgImage, $0) }
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: top).map { (cue.id, image.cgImage, $0, image.isForced) }
         }
         let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
-        let lifts = bitmapStacks.lifts(frames.map(\.2), edge: bitmapEdge, screen: surface.bounds)
-        for ((id, image, frame), lift) in zip(frames, lifts) {
+        let forced = IndexSet(frames.indices.filter { frames[$0].3 })
+        let lifts = CaptionGeometry.bitmapLifts(frames.map(\.2), forced: forced, edge: bitmapEdge, screen: surface.bounds)
+        for ((id, image, frame, _), lift) in zip(frames, lifts) {
             let layer = images[id] ?? CALayer()
             if images[id] == nil { layer.zPosition = 1; surface.layer?.addSublayer(layer); images[id] = layer }
             layer.contents = image
@@ -193,6 +193,8 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     func removeSurface() {
         subscriptions.removeAll()
         images.values.forEach { $0.removeFromSuperlayer() }; images.removeAll()
+        styledCaption.contents = nil
+        placedCaption.contents = nil
         placedCaption.removeFromSuperlayer()
         styledCaption.removeFromSuperlayer(); if styledTrack != nil { styled?.clear() }; styledTrack = nil
         surface?.removeFromSuperview(); surface = nil; engine = nil

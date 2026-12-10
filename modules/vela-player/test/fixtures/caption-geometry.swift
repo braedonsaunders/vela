@@ -12,9 +12,8 @@ let picture = CGRect(x: 0, y: 0, width: 640, height: 360), bounds = picture
 func edge(_ insets: [String: Any], in frame: CGRect = picture, bounds: CGRect = bounds) -> CGFloat? {
     CaptionGeometry.reservedEdge(picture: frame, available: CaptionInsets(insets).fit(frame, in: bounds))
 }
-func lifts(_ frames: [CGRect], _ edge: CGFloat? = 300, screen: CGRect = bounds) -> [CGFloat] {
-    var stacks = CaptionGeometry.BitmapStacks()
-    let amounts = stacks.lifts(frames, edge: edge, screen: screen)
+func lifts(_ frames: [CGRect], _ edge: CGFloat? = 300, screen: CGRect = bounds, forced: [Bool] = []) -> [CGFloat] {
+    let amounts = CaptionGeometry.bitmapLifts(frames, forced: IndexSet(forced.indices.filter { forced[$0] }), edge: edge, screen: screen)
     let moved = zip(frames, amounts).map { $0.offsetBy(dx: 0, dy: -$1) }
     for i in moved.indices {
         for j in moved.indices where j < i {
@@ -54,21 +53,39 @@ enum CaptionGeometryProbe {
                                           signs: columns.map { $0 == 1 ? $0 : 0 }, width: 2)
               == IndexSet(integersIn: 1...5), "column run collision distances")
 
-        // Touching lines form one stack, while separate columns clear the band independently.
-        check(lifts([rect(270, 295), rect(305, 340)]) == [40, 40], "two-line stack")
+        let mixed = [rect(295, 312), rect(320, 340)]
+        check(lifts(mixed, forced: [true, false]) == [0, 7], "forced sign inside band")
+        check(lifts(mixed, forced: [true, true]) == [0, 7] && lifts(mixed) == [0, 7], "uniform forced flags")
+        check(lifts(mixed, forced: [false, true]) == [0, 0], "forced anchor keeps both bitmaps stationary")
+        check(lifts([rect(295, 305), rect(312, 320), rect(330, 350)], forced: [false, false, true]) == [0, 0, 0], "forced anchor keeps upper rows stationary")
+        check(lifts([rect(296, 312, x0: 0, x1: 80), rect(312, 335, x0: 100, x1: 200), rect(325, 340, x0: 210, x1: 300)])
+              == [0, 40, 40], "side-by-side pieces sharing the lowest rows")
+        check(lifts([rect(293, 316, x0: 0, x1: 80), rect(312, 335, x0: 100, x1: 200), rect(325, 340, x0: 210, x1: 300)])
+              == [0, 40, 40], "row membership is direct")
+        let anchor = rect(312, 340, x0: 0, x1: 100)
+        check(lifts([anchor, rect(306, 330, x0: 110, x1: 200)], forced: [false, true]) == [40, 0], "forced row piece stays put")
+        check(lifts([anchor, rect(306, 330, x0: 100, x1: 200)], forced: [false, true]) == [0, 0], "abutting forced row piece blocks the lift")
+        let tiedPiece = rect(312, 340, x0: 110, x1: 200)
+        check(lifts([anchor, tiedPiece], forced: [false, true]) == [40, 0] &&
+              lifts([tiedPiece, anchor], forced: [true, false]) == [0, 40], "equal-bottom anchor is independent of cue order")
+        let adjacent = [rect(275, 290, x0: 0, x1: 100), rect(300, 340, x0: 100, x1: 200)]
+        check(lifts(adjacent) == [0, 9], "abutting bitmap columns")
+        // Only the anchored row can move. A stationary line limits its travel.
+        check(lifts([rect(252, 272), rect(280, 310)]) == [0, 7], "eight-point sign gap")
+        check(lifts([rect(270, 295), rect(305, 340)]) == [0, 9], "two-line gap")
         check(lifts([rect(20, 60), rect(150, 190), rect(305, 340)]) == [0, 0, 40], "sign and middle stay")
         check(lifts([rect(305, 340, x0: 20, x1: 200), rect(305, 340, x0: 400, x1: 600)]) == [40, 40], "disjoint columns")
-        check(lifts([rect(200, 260), rect(270, 340)]) == [40, 40] && lifts([rect(230, 300)]) == [0], "across the cut")
-        check(lifts([rect(180, 280, x0: 0, x1: 101), rect(300, 350, x0: 100, x1: 500)]) == [0, 0], "one-pixel column overlap")
+        check(lifts([rect(200, 260), rect(270, 340)]) == [0, 9] && lifts([rect(230, 300)]) == [0], "across the cut")
+        check(lifts([rect(180, 280, x0: 0, x1: 101), rect(300, 350, x0: 100, x1: 500)]) == [0, 19], "one-pixel column overlap")
         check(lifts([rect(50, 270), rect(270, 340)]) == [0, 0], "tall sign blocks lift")
-        check(lifts([rect(200, 270), rect(270, 340)]) == [40, 40], "touching line-sized bitmaps")
+        check(lifts([rect(200, 270), rect(270, 340)]) == [0, 0], "touching line-sized bitmaps")
         check(lifts([rect(250, 290)]) == [0] && lifts([rect(305, 340)], nil) == [0], "clear, no band")
-        check(lifts([rect(250, 280, x0: 100, x1: 500), rect(300, 340, x0: 20, x1: 150), rect(300, 340, x0: 400, x1: 550)]) == [0, 0, 0],
+        check(lifts([rect(250, 280, x0: 100, x1: 500), rect(300, 340, x0: 20, x1: 150), rect(300, 340, x0: 400, x1: 550)]) == [0, 19, 19],
               "no shared column")
         let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
-        check(lifts([rect(930, 971), rect(972, 1026)], screen.maxY - 80, screen: screen) == [26, 26], "stack in the bar below")
+        check(lifts([rect(930, 971), rect(972, 1026)], screen.maxY - 80, screen: screen) == [0, 0], "stack in the bar below")
         check(lifts([rect(365, 390)]) == [0], "below the screen")
-        check(lifts([rect(240, 340)], 60) == [240] && lifts([rect(250, 280), rect(290, 340)], 200) == [140, 140], "stack capped at the top")
+        check(lifts([rect(240, 340)], 60) == [240] && lifts([rect(250, 280), rect(290, 340)], 200) == [0, 9], "screen top and gap caps")
 
         // Only plain bottom dialogue is lifted: formatting tags from an allowlist, nothing that places it.
         func plain(_ text: String, effect: String = "", marginV: Int = 0, alignment: Int = 2, styleMargin: Int = 10,
