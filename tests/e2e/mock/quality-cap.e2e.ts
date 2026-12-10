@@ -52,7 +52,8 @@ describe('Quality-cap deterministic release gate', () => {
     });
 
     await waitForVideoPlayback(browser, screen, 720);
-    await expect(screen.getByTestId('player-quality')).toHaveText(/^720p(?:$| ·)/);
+    await expect(screen.getByTestId('player-quality')).toHaveCount(0);
+    await expect(screen.getByTestId('player-output-fact')).toHaveText('720p');
     await screen.getByTestId('player-quality-button').tap();
     await expect(capped).toHaveAttribute('aria-checked', 'true');
     await original.press('Enter');

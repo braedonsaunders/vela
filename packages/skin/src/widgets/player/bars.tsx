@@ -18,7 +18,7 @@ import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PL
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
-import { automaticQualitySelected, scrubberReach, type PlayerView } from './present';
+import { scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
@@ -40,7 +40,6 @@ function focusLater(target: { current: Focusable | null }): void {
   requestAnimationFrame(() => target.current?.requestTVFocus?.());
 }
 
-const QUALITY_BADGE_WIDTH = 152;
 const LIVE_LABEL_WIDTH = 140;
 const START_OVER_LABEL_WIDTH = 144;
 
@@ -543,7 +542,7 @@ function Controls(props: BottomProps) {
     timeline, timeline, timeline && !!state.sleep, // Speed, chapters and sleep.
     !!state.picture, view.pip, view.fullscreen,
   ].filter(Boolean).length;
-  const labelWidths = [QUALITY_BADGE_WIDTH, ...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
+  const labelWidths = [...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
   const controlsWidth = look.size(52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
     + labelWidths.reduce((width, label) => width + look.size(label), 0)
@@ -718,27 +717,6 @@ function Controls(props: BottomProps) {
         {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       </View>
       <View style={[cluster, { marginLeft: 'auto', justifyContent: 'flex-end' }]}>
-        <Text
-          numberOfLines={1}
-          testID="player-quality"
-          style={[
-            look.text(11, 600, look.inkSecondary),
-            {
-              alignSelf: 'center',
-              flexShrink: 0,
-              maxWidth: look.size(QUALITY_BADGE_WIDTH),
-              letterSpacing: look.size(0.4),
-              paddingHorizontal: look.size(10),
-              paddingVertical: look.size(4),
-              borderWidth: 1,
-              borderColor: look.glassEdge,
-              borderRadius: look.size(6),
-            },
-          ]}
-        >
-          {view.nativeQualityPath && automaticQualitySelected(view) && view.quality
-            ? `${msg('player.quality.automatic')} (${view.quality})` : view.quality || view.path}
-        </Text>
         {!timeline && overlay?.available ? (
           <ChromeButton
             look={look}
