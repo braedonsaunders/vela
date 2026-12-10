@@ -401,6 +401,8 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     const dialog = screen.getByRole('dialog', 'Playback info');
     for (const [width, start] of [[1440, 'player-fullscreen'], [640, 'player-cc-button']] as const) {
       await page.setViewportSize({ width, height: 900 });
+      if (width === 640) await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
+      else await expect(screen.getByTestId('player-fullscreen')).toBeVisible();
       await tabTo(page, page.getByTestId(start));
       if (start === 'player-cc-button') {
         await page.keyboard.press('Shift+ArrowRight');
@@ -426,6 +428,7 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     }
     if (chromium) {
       await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(screen.getByTestId('player-fullscreen')).toBeVisible();
       await page.locator('[data-testid="watch-stage"] video').evaluate(element => {
         Object.defineProperty(document, 'fullscreenEnabled', { value: false, configurable: true });
         (element as HTMLVideoElement).disablePictureInPicture = true;
