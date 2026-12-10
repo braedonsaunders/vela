@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Source, Track } from '../web/engine/model';
-import { subtitleWindowRetryDelay } from '../web/engine/universal/subtitles/external';
+import { SubtitleHTTPError, SubtitleWindowPoll } from '../web/engine/universal/subtitles/external';
 import type { HostContext } from '../web/engine/host/state';
 import { requiresServerSubtitleSelection, selectSubtitleFromCommand } from '../web/engine/host/command-tracks';
 
@@ -44,8 +44,29 @@ describe('server subtitle selection', () => {
   });
 });
 
-test('windowed subtitles back off and stop after three retries', () => {
-  expect([1, 2, 3, 4, 5].map(subtitleWindowRetryDelay)).toEqual([1000, 2000, 4000, undefined, undefined]);
+test('four consecutive current-window refusals exhaust the subtitle budget', async () => {
+  const poll = new SubtitleWindowPoll();
+  const refused = async () => { throw new SubtitleHTTPError(503); };
+  let lookAheadAttempts = 0;
+  const ahead = async () => { lookAheadAttempts++; };
+  for (const delay of [1000, 2000, 4000])
+    expect(await poll.read(refused, ahead)).toBe(delay);
+  await expect(poll.read(refused, ahead)).rejects.toThrow('Subtitle document HTTP 503');
+  expect(lookAheadAttempts).toBe(0);
+});
+
+test('successful current windows reset backoff even when look-ahead keeps returning 503', async () => {
+  const poll = new SubtitleWindowPoll();
+  const refused = async () => { throw new SubtitleHTTPError(503); };
+  let currentLoaded = 0, lookAheadAttempts = 0;
+  const current = async () => { currentLoaded++; };
+  const ahead = async () => { lookAheadAttempts++; await refused(); };
+  expect(await poll.read(refused, ahead)).toBe(1000);
+  expect(await poll.read(refused, ahead)).toBe(2000);
+  for (let i = 0; i < 5; i++) expect(await poll.read(current, ahead)).toBeUndefined();
+  expect(currentLoaded).toBe(5);
+  expect(lookAheadAttempts).toBe(5);
+  expect(await poll.read(refused, ahead)).toBe(1000);
 });
 
 test('re-picking a healthy overlay or burned track leaves the current renderer in place', async () => {

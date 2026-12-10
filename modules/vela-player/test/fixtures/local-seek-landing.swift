@@ -10,31 +10,40 @@ import Foundation
         precondition(seek.takeTarget(request: seek.request, ready: true) == 50)
         seek.began(ticket: 11)
 
+        // An AppKit or UIKit window follows the latest seek, even when
+        // presentation settles it before the async seek call returns.
+        let earlier = UUID()
+        var subtitles = SubtitleSeekGate()
+        subtitles.begin(earlier, at: 10)
+        subtitles.begin(seek.request, at: 11)
+        precondition(!subtitles.finish(earlier))
+        // AVPlayer can stall and return from seek while the ticket is still open.
+        seek.stalled(ticket: 11)
+        precondition(subtitles.isHolding(at: 14))
+        precondition(!subtitles.isHolding(at: 21))
         // A backward skip from 60 to 50 actually lands at 54, without a landing event.
         precondition(seek.observe(seeking: true, picture: 60.1, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54.2, position: 50) == nil)
         precondition(seek.observe(seeking: false, picture: 54.4, position: 54.4) == 54.4)
-
-        // An AppKit or UIKit window follows the latest seek, even when
-        // presentation settles it before the async seek call returns.
-        let earlier = UUID()
-        var subtitles = SubtitleSeekGate()
-        subtitles.begin(earlier)
-        subtitles.begin(seek.request)
-        precondition(!subtitles.finish(earlier))
-        precondition(subtitles.isHolding)
         var presentingSeek: LocalSeekLanding? = seek
         guard let seekResult = LocalSeekLanding.finish(&presentingSeek, .presented(request: seek.request, position: 54.4)) else {
             preconditionFailure("Presentation should settle the current seek")
         }
         precondition(subtitles.finish(seekResult.request))
-        precondition(!subtitles.isHolding)
+        precondition(!subtitles.isHolding(at: 15))
         let window = SubtitleWindow(origin: 60)
         precondition(window.cursor(mediaTime: seekResult.position, previous: nil) == 114_400)
-        subtitles.begin(earlier)
+        subtitles.begin(earlier, at: 30)
+        subtitles.began(ticket: 20, request: seek.request)
+        subtitles.began(ticket: 21, request: earlier)
+        precondition(!subtitles.landed(ticket: 20))
+        precondition(subtitles.isHolding(at: 39))
+        // A late landing still owns the window after the timeout permits polling again.
+        precondition(!subtitles.isHolding(at: 40) && subtitles.landed(ticket: 21))
+        subtitles.begin(earlier, at: 50)
         subtitles.reset()
-        precondition(!subtitles.isHolding && !subtitles.finish(earlier))
+        precondition(!subtitles.isHolding(at: 51) && !subtitles.finish(earlier))
 
         // A moving clock over a held frame cannot complete a seek.
         var held = LocalSeekLanding(request: UUID(), target: 104, departure: 100)
@@ -188,12 +197,13 @@ import Foundation
             precondition(polling.isDue(at: time + delay))
         }
         polling.refused(unavailable, at: 21)
-        polling.resetWindow()
         precondition(polling.failed && !polling.isDue(at: 100))
-
-        // Picking the failed track starts a fresh reader. A success resets the response count.
-        polling = SubtitleWindowPolling()
+        polling.resetWindow()
+        precondition(!polling.failed && polling.isDue(at: 100))
         polling.refused(unavailable, at: 100)
+        precondition(!polling.failed && !polling.isDue(at: 100.99) && polling.isDue(at: 101))
+
+        // A success resets the response count.
         polling.received(complete: false, at: 101)
         precondition(!polling.isDue(at: 101.99) && polling.isDue(at: 102))
         polling.refused(unavailable, at: 102)

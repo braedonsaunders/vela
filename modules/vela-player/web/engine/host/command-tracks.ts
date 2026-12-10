@@ -95,7 +95,7 @@ export async function selectSubtitleFromCommand(
   const serverSelects = requiresServerSubtitleSelection(serverControlled, context.media.source, selected);
   if (command.trackId === context.tracks.subtitle) {
     const { overlay, nativeTrack } = context.tracks;
-    if (command.trackId === null || overlay?.selected === command.trackId || overlay?.pending === command.trackId ||
+    if (command.trackId === null || (!overlay?.error && overlay?.selected === command.trackId) || overlay?.pending === command.trackId ||
       (!overlay?.error && serverSelects) || (nativeTrack && nativeTrack.readyState !== HTMLTrackElement.ERROR))
       return true;
   }

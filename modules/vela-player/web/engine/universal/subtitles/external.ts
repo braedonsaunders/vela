@@ -10,6 +10,27 @@ export function subtitleWindowRetryDelay(failures: number): number | undefined {
   return [1000, 2000, 4000][failures - 1];
 }
 
+/** Only the current window can spend the retry budget. */
+export class SubtitleWindowPoll {
+  private failures = 0;
+
+  async read(current: () => Promise<void>, lookAhead: () => Promise<void>): Promise<number | undefined> {
+    try {
+      await current();
+    } catch (error) {
+      const delay = error instanceof SubtitleHTTPError && error.status === 503
+        ? subtitleWindowRetryDelay(++this.failures)
+        : undefined;
+      if (delay === undefined) throw error;
+      return delay;
+    }
+    this.failures = 0;
+    await lookAhead().catch(() => {
+      // The speculative window will become required when the playhead reaches it.
+    });
+  }
+}
+
 export interface SubtitleDocumentResponse {
   bytes: Uint8Array;
   complete: boolean | null;

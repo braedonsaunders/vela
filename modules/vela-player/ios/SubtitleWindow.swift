@@ -7,10 +7,31 @@ import AetherEngine
 /// after another seek has already taken ownership of the subtitle window.
 struct SubtitleSeekGate {
     private var command: UUID?
-    var isHolding: Bool { command != nil }
+    private var ticket: UInt64?
+    private var deadline: TimeInterval = 0
 
-    mutating func begin(_ request: UUID) { command = request }
-    mutating func reset() { command = nil }
+    // The presentation timer can resume polling after the deadline. Keep ownership
+    // so that a late landing still invalidates any fetch started in the meantime.
+    func isHolding(at now: TimeInterval) -> Bool { command != nil && now < deadline }
+
+    mutating func begin(_ request: UUID, at now: TimeInterval) {
+        reset()
+        command = request
+        deadline = now + 10
+    }
+
+    mutating func began(ticket: UInt64, request: UUID) {
+        guard command == request, self.ticket == nil else { return }
+        self.ticket = ticket
+    }
+
+    mutating func landed(ticket: UInt64) -> Bool {
+        guard self.ticket == ticket else { return false }
+        reset()
+        return true
+    }
+
+    mutating func reset() { self = Self() }
 
     @discardableResult
     mutating func finish(_ request: UUID) -> Bool {
@@ -113,6 +134,7 @@ struct SubtitleWindowPolling {
 
     mutating func resetWindow() {
         complete = false
+        failed = false
         failures = 0
         nextPoll = 0
     }
