@@ -30,7 +30,7 @@ export class SubtitleWindowPoll {
 
   async poll(stamp: number) {
     if (this.complete || this.live.aborted) return;
-    if (stamp < this.base || stamp >= this.base + subtitleWindowLength) {
+    if (stamp >= this.base + subtitleWindowLength) {
       this.ahead?.abort();
       this.current?.abort();
       this.ahead = this.current = undefined;

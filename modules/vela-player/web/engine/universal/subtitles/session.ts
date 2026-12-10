@@ -589,7 +589,7 @@ export class SubtitleSession {
       canvas: surface.canvas,
       end: Infinity,
       render: (stamp) => {
-        void requests.poll(Math.max(0, Math.floor(stamp * 1000)));
+        void requests.poll(Math.floor(stamp * 1000));
         const resized = surface.resize();
         if (last !== stamp || resized || lastRevision !== revision || appearance !== this.appearanceRevision) {
           context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
