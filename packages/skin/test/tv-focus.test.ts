@@ -6,11 +6,10 @@ import {
   guidedTvFocus,
   isTvFocus,
   offersTvKeyboardPreference,
-  pressFocus,
+  menuPressReachesBackHandler,
   receivesRemoteSearch,
   remoteEventSource,
   reportFocusMove,
-  reportPressFocus,
   reportsFocusMoves,
   reportsPressFocus,
   setTvHostFacts,
@@ -89,28 +88,21 @@ describe('host-supplied TV focus and keyboard facts', () => {
     }
   });
 
-  test('keeps the latest press focus only for a host declaring the capability', () => {
+  test('declares per-press focus, completed focus moves and Menu delivery independently', () => {
     const host = { tvFocus: 'system', tvKeyboard: false } as const;
     setTvHostFacts({ ...host, focusMoves: true });
     expect(reportsPressFocus()).toBe(false);
-    reportPressFocus('player-toggle');
-    expect(pressFocus()).toBeUndefined();
+    expect(menuPressReachesBackHandler()).toBe(false);
 
     setTvHostFacts({ ...host, pressFocus: true });
     expect(reportsPressFocus()).toBe(true);
     expect(reportsFocusMoves()).toBe(false);
-    expect(pressFocus()).toBeUndefined();
-    for (const id of ['player-stage-input', 'player-toggle', '', 'none']) {
-      reportPressFocus(id);
-      expect(pressFocus()).toBe(id);
-    }
+    expect(menuPressReachesBackHandler()).toBe(false);
 
-    setTvHostFacts({ ...host, pressFocus: true, tvKeyboard: true });
-    expect(pressFocus()).toBe('none');
-    setTvHostFacts(host);
-    expect(pressFocus()).toBeUndefined();
-    setTvHostFacts({ ...host, pressFocus: true });
-    expect(pressFocus()).toBeUndefined();
+    setTvHostFacts({ ...host, menuPressReachesBackHandler: true });
+    expect(menuPressReachesBackHandler()).toBe(true);
+    expect(reportsPressFocus()).toBe(false);
+    expect(reportsFocusMoves()).toBe(false);
   });
 
   test('lets guided hosts opt out of imperative updates without changing the TV focus mode', () => {

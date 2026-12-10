@@ -2,7 +2,7 @@
 import { useEffect, useRef } from 'react';
 import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
 import { DeviceEventEmitter, useTVEventHandler } from 'react-native';
-import { withPressFocus, type RemoteEvent } from './remote-event';
+import type { RemoteEvent } from './remote-event';
 
 export { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
@@ -17,14 +17,10 @@ function useAndroidRemote(handler: (event: RemoteEvent) => void) {
   }, []);
 }
 
-function useSystemRemote(handler: (event: RemoteEvent) => void) {
-  useTVEventHandler(event => handler(withPressFocus(event)));
-}
-
 /** Android activity capture survives native focus consumption; tvOS uses its navigation emitter. */
 export function useRemote(handler: (event: RemoteEvent) => void) {
   const source = remoteEventSource();
-  const useHostRemote = source === 'android' ? useAndroidRemote : source === 'system' ? useSystemRemote : none;
+  const useHostRemote = source === 'android' ? useAndroidRemote : source === 'system' ? useTVEventHandler : none;
   useHostRemote(handler);
 }
 

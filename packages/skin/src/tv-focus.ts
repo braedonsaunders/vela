@@ -23,8 +23,10 @@ export interface TvHostFacts {
   modalFocus?: 'document' | 'window';
   /** The host reports completed directional focus moves with the two control IDs. */
   focusMoves?: boolean;
-  /** The host reports native focus for remote presses that carry no focus of their own. */
+  /** The host attaches native focus to the remote press itself. */
   pressFocus?: boolean;
+  /** A remote Menu event is also delivered to BackHandler. */
+  menuPressReachesBackHandler?: boolean;
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -59,13 +61,11 @@ export interface FocusMove {
 }
 
 let facts: TvHostFacts = { tvFocus: 'none', tvKeyboard: false };
-let focusedForPress: string | undefined;
 
 /** Called once at host startup to declare this host's TV focus and keyboard capabilities. */
 export function setTvHostFacts(next: TvHostFacts): void {
   const changed = facts.tvKeyboard !== next.tvKeyboard;
   facts = { ...next };
-  if (!reportsPressFocus()) focusedForPress = undefined;
   if (changed) keyboardListeners.forEach(notify => notify());
 }
 
@@ -130,13 +130,8 @@ export function reportsPressFocus(): boolean {
   return facts.pressFocus === true;
 }
 
-/** A native view's ID, an empty ID for an unidentified focus target, or 'none' for no focus. */
-export function reportPressFocus(id: string): void {
-  if (reportsPressFocus()) focusedForPress = id;
-}
-
-export function pressFocus(): string | undefined {
-  return focusedForPress;
+export function menuPressReachesBackHandler(): boolean {
+  return facts.menuPressReachesBackHandler === true;
 }
 
 /** On a TV, a focused control's outline, drawn outside it so a filled control still shows it; Android

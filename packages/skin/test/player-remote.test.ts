@@ -1,35 +1,13 @@
 import { expect, test } from 'bun:test';
-import { pressFocus, reportPressFocus, setTvHostFacts } from '../src/tv-focus';
+import { setTvHostFacts } from '../src/tv-focus';
 import { onPicture, PICTURE_TEST_ID, remotePress } from '../src/widgets/player/remote-actions';
-import { handleRemoteIdle, withPressFocus } from '../src/widgets/player/remote-event';
+import { handleRemoteIdle, type RemoteEvent } from '../src/widgets/player/remote-event';
 import type { Shortcuts } from '../src/widgets/player/keys';
 
-test('the system remote fills missing focus only when the host reports it', () => {
-  const host = { tvFocus: 'system', tvKeyboard: false } as const;
-  const press = { eventType: 'left', eventKeyAction: 1, tag: 42 };
+test('Menu leaves hidden controls alone only when the host also delivers it to BackHandler', () => {
   try {
-    setTvHostFacts({ ...host, pressFocus: true });
-    reportPressFocus(PICTURE_TEST_ID);
-    expect(withPressFocus(press)).toEqual({ ...press, focus: PICTURE_TEST_ID });
-    for (const focus of ['player-toggle', '', 'none']) {
-      const explicit = { ...press, focus };
-      expect(withPressFocus(explicit)).toEqual(explicit);
-    }
-
-    setTvHostFacts(host);
-    reportPressFocus(PICTURE_TEST_ID);
-    expect(withPressFocus(press)).toBe(press);
-    const explicit = { ...press, focus: '' };
-    expect(withPressFocus(explicit)).toBe(explicit);
-  } finally {
-    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
-  }
-});
-
-test('system Menu leaves hidden controls alone and guided Menu still wakes them', () => {
-  try {
-    for (const tvFocus of ['system', 'guided'] as const) {
-      setTvHostFacts({ tvFocus, tvKeyboard: false });
+    for (const [tvFocus, menuPressReachesBackHandler] of [['system', true], ['system', false], ['guided', false]] as const) {
+      setTvHostFacts({ tvFocus, tvKeyboard: false, menuPressReachesBackHandler });
       const activity: string[] = [];
       const idle = {
         wake: () => { activity.push('wake'); return false; },
@@ -37,7 +15,7 @@ test('system Menu leaves hidden controls alone and guided Menu still wakes them'
       };
 
       handleRemoteIdle({ eventType: 'menu', eventKeyAction: 1 }, idle);
-      expect(activity).toEqual(tvFocus === 'system' ? [] : ['wake']);
+      expect(activity).toEqual(menuPressReachesBackHandler ? [] : ['wake']);
       activity.length = 0;
 
       const presses = ['left', 'right', 'up', 'down', 'select', 'playPause'];
@@ -137,19 +115,30 @@ test('a live channel has nothing to step through from the picture', () => {
   expect(calls).toEqual(['wake', 'toggle', 'wake:toggle']);
 });
 
-test('system TV focus reports distinguish the picture from controls and a visible chrome without focus', () => {
+test('each system TV press uses only the focus carried on that event', () => {
+  const sendPresses = (actions: Shortcuts, focused?: { focus: string }) => {
+    for (const eventType of ['right', 'left', 'select']) {
+      const event: RemoteEvent = { eventType, eventKeyAction: 1, ...focused };
+      remotePress(event.eventType, actions, event.focus);
+    }
+  };
+
   setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
   try {
+    for (const focus of ['player-toggle', '', 'none']) {
+      const shown = recorder(true);
+      sendPresses(shown.actions, { focus });
+      expect(shown.calls).toEqual(['wake', 'wake']);
+    }
+
     const picture = recorder(false);
-    reportPressFocus(PICTURE_TEST_ID);
-    for (const key of ['right', 'left', 'select']) remotePress(key, picture.actions, pressFocus());
+    sendPresses(picture.actions, { focus: PICTURE_TEST_ID });
     expect(picture.calls).toEqual([5, 'wake:timeline', -15, 'wake:timeline', 'toggle', 'wake:toggle']);
 
-    for (const id of ['player-toggle', '', 'none']) {
-      const shown = recorder(true);
-      reportPressFocus(id);
-      for (const key of ['right', 'left', 'select']) remotePress(key, shown.actions, pressFocus());
-      expect(shown.calls).toEqual(['wake', 'wake']);
+    for (const visible of [false, true]) {
+      const missing = recorder(visible);
+      sendPresses(missing.actions);
+      expect(missing.calls).toEqual(['wake', 'wake']);
     }
   } finally {
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });

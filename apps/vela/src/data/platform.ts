@@ -5,8 +5,8 @@ import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
 import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, onPlayerFocus, onPlayerFocusMove, reportsPlayerFocus, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
-import { noteInput, reportFocusMove, reportPressFocus, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, reportsPlayerPressFocus, VelaPlayer, velaDownloads } from '@vela/player';
+import { noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
@@ -15,7 +15,7 @@ import { preferences } from './preferences';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
-const playerFocus = Platform.isTV && reportsPlayerFocus();
+const appleTv = Platform.isTV && Platform.OS === 'ios';
 const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
 function storedTvKeyboard(): boolean {
@@ -32,10 +32,11 @@ export function setTvKeyboardPreference(enabled: boolean): void {
 // Expo's Android blur needs a BlurTargetView. This host does not mount one.
 setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
-  tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
+  tvFocus: !Platform.isTV ? 'none' : appleTv ? 'system' : 'guided',
   modalFocus: 'window',
   focusMoves: androidTv || playerFocusMoves,
-  pressFocus: playerFocus,
+  pressFocus: Platform.isTV && reportsPlayerPressFocus(),
+  menuPressReachesBackHandler: appleTv,
   tvKeyboard: androidTv && storedTvKeyboard(),
   tvKeyboardPreference: androidTv,
   remoteSearch: androidTv,
@@ -45,7 +46,6 @@ const tvFacts: TvHostFacts = {
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
-if (playerFocus) onPlayerFocus(reportPressFocus);
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
 else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
 noteInput(Platform.isTV ? 'remote' : 'touch');

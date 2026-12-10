@@ -8,6 +8,7 @@ const { withAppDelegate, withInfoPlist, withPodfile, withPodfileProperties, with
 // tvOS to carry as Dolby MAT, and a Profile 7 FEL enhancement layer folded into its 8.1 RPU.
 const AETHER_TRAITS = ['TrueHDObjectAudio', 'DTSXObjectAudio', 'DolbyVisionFelCurves'];
 const TRAITS_MARKER = '# @vela/apple-player: AetherEngine package traits';
+const TV_CORE_SOURCE = "ENV['RCT_USE_PREBUILT_RNCORE'] = '0' # @vela/apple-player: patched tvOS remote events";
 const traitsHook = String.raw`${TRAITS_MARKER}
 # The Pods project is saved again after integration, so the traits live on the in-memory reference.
 Xcodeproj::Project::Object::XCRemoteSwiftPackageReference.class_eval do
@@ -41,15 +42,25 @@ function withReleaseWarnings(contents) {
   const at = launch.index + launch[0].length;
   return contents.slice(0, at) + logThreshold + contents.slice(at);
 }
+
+function applePlayerPodfile(contents, tv) {
+  const start = contents.indexOf(TRAITS_MARKER);
+  const kept = (start < 0 ? contents : contents.slice(0, start)).trimEnd();
+  const sourceLine = TV_CORE_SOURCE + '\n';
+  const base = kept.startsWith(sourceLine) ? kept.slice(sourceLine.length) : kept;
+  // Expo's template otherwise defaults to a prebuilt React Core, which lacks the press patch.
+  return `${tv ? sourceLine : ''}${base}\n\n${traitsHook}`;
+}
+
 module.exports = withApplePlayer;
 module.exports.AETHER_TRAITS = AETHER_TRAITS;
 module.exports.withReleaseWarnings = withReleaseWarnings;
+module.exports.applePlayerPodfile = applePlayerPodfile;
 function withApplePlayer(config) {
   config = withPodfile(config, mod => {
     const podfile = mod.modResults;
-    const start = podfile.contents.indexOf(TRAITS_MARKER);
-    const kept = start < 0 ? podfile.contents : podfile.contents.slice(0, start).trimEnd() + '\n';
-    podfile.contents = `${kept.trimEnd()}\n\n${traitsHook}`;
+    const tv = /^(1|true|yes|on)$/i.test(process.env.EXPO_TV ?? '');
+    podfile.contents = applePlayerPodfile(podfile.contents, tv);
     return mod;
   });
   config = withAppDelegate(config, mod => {

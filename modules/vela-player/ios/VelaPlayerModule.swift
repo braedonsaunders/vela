@@ -99,13 +99,7 @@ private final class DiscSounds {
 public final class VelaPlayerModule: Module {
     private var displayObservers: [NSObjectProtocol] = []
     #if os(tvOS)
-    private var focusObserver: NSObjectProtocol?
     private var focusMoveObserver: NSObjectProtocol?
-
-    private func stopObservingFocus() {
-        if let observer = focusObserver { NotificationCenter.default.removeObserver(observer) }
-        focusObserver = nil
-    }
 
     private func stopObservingFocusMoves() {
         if let observer = focusMoveObserver { NotificationCenter.default.removeObserver(observer) }
@@ -173,16 +167,8 @@ public final class VelaPlayerModule: Module {
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
         Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove")
         #if os(tvOS)
-        Events("onFocus")
-        Constant("reportsFocus") { true }
-        OnStartObserving("onFocus") {
-            self.stopObservingFocus()
-            self.focusObserver = TVFocusMoves.observeFocus { [weak self] id in
-                self?.sendEvent("onFocus", ["id": id])
-            }
-        }
-        OnStopObserving("onFocus") { self.stopObservingFocus() }
-
+        // The pinned React Native TV build includes focus in its own press event.
+        Constant("reportsPressFocus") { true }
         Constant("reportsFocusMoves") { true }
         OnStartObserving("onFocusMove") {
             self.stopObservingFocusMoves()
@@ -197,7 +183,6 @@ public final class VelaPlayerModule: Module {
         OnDestroy {
             self.stopObservingDisplay()
             #if os(tvOS)
-            self.stopObservingFocus()
             self.stopObservingFocusMoves()
             #endif
         }
