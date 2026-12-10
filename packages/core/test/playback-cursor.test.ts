@@ -2747,3 +2747,30 @@ test('a subtitle download\'s reply behind an accepted seek gives no track when t
     expect(await downloaded).toBeNull();
   }, 1800);
 });
+
+test('a stale skip cannot retry after the newer skip has landed', async () => {
+  await watch(async ({ playback, sessionId, plan, adapter }) => {
+    const send = adapter.command;
+    const targets: number[] = [];
+    let rejectFirst!: (error: Error) => void;
+    const firstResponse = new Promise<never>((_, reject) => { rejectFirst = reject; });
+    adapter.command = async (id, command) => {
+      if (command.kind !== 'seek') return send(id, command);
+      targets.push(command.positionSeconds);
+      return targets.length === 1 ? firstResponse : send(id, command);
+    };
+    const seek = (positionSeconds: number) => playback.command(sessionId(), {
+      kind: 'seek', positionSeconds, sourceGeneration: 1, seekGeneration: 1, idempotencyKey: String(positionSeconds),
+    });
+
+    const first = seek(90);
+    expect(await seek(100)).toBe(true);
+    rejectFirst(new VelaError({
+      class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+      currentGenerations: { sourceGeneration: 2, seekGeneration: 2 },
+    }, 409));
+    expect(await first).toBe(false);
+    expect(targets).toEqual([90, 100]);
+    expect(plan()?.positionSeconds).toBe(100);
+  }, 80);
+});
