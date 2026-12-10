@@ -44,6 +44,8 @@ export function SectionScene({ children, current, visible = true, animated, dire
     <SceneView
       testID={testID}
       pointerEvents={current ? 'auto' : 'none'}
+      aria-hidden={!current}
+      {...(Platform.OS === 'web' ? { inert: !current } : {})}
       accessibilityElementsHidden={!current}
       importantForAccessibility={current ? 'auto' : 'no-hide-descendants'}
       style={{

@@ -56,7 +56,7 @@ import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } fr
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
-import { fitKey, measureCopy, measuredNavOverflow, type FitItem } from './nav-fit';
+import { fitKey, measureCopy, measuredNavOverflow, type NavFitCell } from './nav-fit';
 import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
@@ -143,16 +143,21 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const copy = useMemo(() => measureCopy(node), [node]);
   const room = useRef(0);
   const row = useRef(0);
-  const items = useRef(new Map<string, FitItem>());
-  const expected = useRef<readonly string[]>([]);
+  const widths = useRef(new Map<string, number>());
+  const expected = useRef<readonly NavFitCell[]>([]);
+  const gap = useRef(0);
+  const hasFit = useRef(false);
   const frame = useRef<number | null>(null);
   const reportFit = useRef(report);
   const update = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const out = measuredNavOverflow(room.current, row.current, expected.current, items.current);
-      if (out !== undefined) reportFit.current(out);
+      const out = measuredNavOverflow(room.current, row.current, gap.current, expected.current, widths.current, hasFit.current);
+      if (out !== undefined) {
+        hasFit.current = true;
+        reportFit.current(out);
+      }
     });
   }, []);
   // A new resolved shell can reuse cells at the same size, which will not fire onLayout again.
@@ -164,14 +169,15 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
+      hasFit.current = false;
       reportFit.current(undefined);
     };
   }, []);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
-    expect(ids) { expected.current = ids; update(); },
-    item(key, item) {
-      if (item) items.current.set(key, item); else items.current.delete(key);
+    expect(cells, columnGap) { expected.current = cells; gap.current = columnGap; update(); },
+    item(id, width) {
+      if (width === null) widths.current.delete(id); else widths.current.set(id, width);
       update();
     },
   }), [update]);
@@ -203,20 +209,28 @@ function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string 
   return undefined;
 }
 
-interface FitMeasure { row(width: number): void; expect(ids: readonly string[]): void; item(key: string, item: FitItem | null): void }
+interface FitMeasure {
+  row(width: number): void;
+  expect(cells: readonly NavFitCell[], gap: number): void;
+  item(id: string, width: number | null): void;
+}
 
-function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactElement[]; measure: FitMeasure }) {
+type FitCellProps = { id: string; fit: string | null; measure: FitMeasure; children: ReactNode };
+
+function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactElement<FitCellProps>[]; measure: FitMeasure }) {
   useLayoutEffect(() => {
-    measure.expect(cells.map(cell => String(cell.key)));
-  }, [measure, cells]);
+    // A non-numeric gap is already included in the natural row width. Keep that space reserved.
+    const gap = typeof style.columnGap === 'number' ? style.columnGap : 0;
+    measure.expect(cells.map(({ props }) => ({ id: props.id, key: props.fit })), gap);
+  }, [measure, cells, style.columnGap]);
   return <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>;
 }
 
 /** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */
-function FitCell({ id, fit, measure, children }: { id: string; fit: string | null; measure: FitMeasure; children: ReactNode }) {
-  useEffect(() => () => measure.item(id, null), [id, measure]);
+function FitCell({ id, measure, children }: FitCellProps) {
+  useLayoutEffect(() => () => measure.item(id, null), [id, measure]);
   return (
-    <View onLayout={event => { const { x, width } = event.nativeEvent.layout; measure.item(id, { key: fit, x, width }); }}>
+    <View onLayout={event => measure.item(id, event.nativeEvent.layout.width)}>
       {children}
     </View>
   );
@@ -767,7 +781,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (measuring) {
     // The measuring copy: layout only (no button, name, hover or motion). Its root draws each item,
     // a repeat's one by one, in a cell that reports the item's extent.
-    const cell = (child: RNode, c: Ctx, id: string) => (
+    const cell = (child: RNode, c: Ctx, id: string): ReactElement<FitCellProps> => (
       <FitCell key={id} id={id} fit={fitKey(child, drawnPress(child, c, env), c.dest?.id)} measure={measure!}>
         <SkinNode node={child} ctx={c} />
       </FitCell>
@@ -775,11 +789,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const cells = measure ? node.children.flatMap((child, i) => child.kind === 'repeat'
       ? items(child, ctx, env).filter(c => holds(child.when, c, env) && holds(child.item.when, c, env))
         .map(c => cell(child.item, c, `${i}:${itemKey(child, c, env)}`))
-      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : children;
+      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : [];
     return (
       <Inherited.Provider value={text}>
         <Direction.Provider value={String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column'}>
-          {measure ? <FitRow style={style} cells={cells as ReactElement[]} measure={measure} /> : <View style={style}>{cells}</View>}
+          {measure ? <FitRow style={style} cells={cells} measure={measure} /> : <View style={style}>{children}</View>}
         </Direction.Provider>
       </Inherited.Provider>
     );
