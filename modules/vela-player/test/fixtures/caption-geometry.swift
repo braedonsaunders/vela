@@ -55,7 +55,9 @@ enum CaptionGeometryProbe {
 
         let mixed = [rect(295, 312), rect(320, 340)]
         check(lifts(mixed, forced: [true, false]) == [0, 7], "forced sign inside band")
-        check(lifts(mixed, forced: [true, true]) == [0, 7] && lifts(mixed) == [0, 7], "uniform forced flags")
+        check(lifts(mixed, forced: [true, true]) == [0, 0], "all-forced display set stays stationary")
+        check(lifts(mixed) == [0, 7], "unforced display set lifts the bottom row")
+        check(lifts([rect(320, 340)], forced: [true]) == [0], "sole forced bitmap stays stationary")
         check(lifts(mixed, forced: [false, true]) == [0, 0], "forced anchor keeps both bitmaps stationary")
         check(lifts([rect(295, 305), rect(312, 320), rect(330, 350)], forced: [false, false, true]) == [0, 0, 0], "forced anchor keeps upper rows stationary")
         check(lifts([rect(296, 312, x0: 0, x1: 80), rect(312, 335, x0: 100, x1: 200), rect(325, 340, x0: 210, x1: 300)])

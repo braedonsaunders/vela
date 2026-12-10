@@ -82,16 +82,14 @@ enum CaptionGeometry {
         var amounts = boxes.map { _ in CGFloat.zero }
         guard let edge else { return amounts }
         let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
-        // A forced-only track still carries dialogue. Protect forced objects in a mixed display set.
-        let mixed = !forced.isEmpty && forced.count < boxes.count
         let inBand = boxes.indices.filter { !boxes[$0].intersection(band).isEmpty }
         // At equal bottoms choose the taller piece, then the leftmost, regardless of flags.
         guard let anchor = inBand.max(by: { a, b in
             let lhs = boxes[a], rhs = boxes[b]
             return (lhs.maxY, lhs.height, -lhs.minX) < (rhs.maxY, rhs.height, -rhs.minX)
-        }), !(mixed && forced.contains(anchor)) else { return amounts }
+        }), !forced.contains(anchor) else { return amounts }
         let lowest = boxes[anchor]
-        let moving = IndexSet(inBand.filter { boxes[$0].maxY > lowest.minY && !(mixed && forced.contains($0)) })
+        let moving = IndexSet(inBand.filter { boxes[$0].maxY > lowest.minY && !forced.contains($0) })
         let stationary = boxes.indices.filter { !moving.contains($0) && !boxes[$0].isEmpty }.map { boxes[$0] }
         var distance = lowest.maxY - edge
         for i in moving {
