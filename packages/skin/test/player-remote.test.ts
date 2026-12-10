@@ -1,6 +1,60 @@
 import { expect, test } from 'bun:test';
+import { pressFocus, reportPressFocus, setTvHostFacts } from '../src/tv-focus';
 import { onPicture, PICTURE_TEST_ID, remotePress } from '../src/widgets/player/remote-actions';
+import { handleRemoteIdle, withPressFocus } from '../src/widgets/player/remote-event';
 import type { Shortcuts } from '../src/widgets/player/keys';
+
+test('the system remote fills missing focus only when the host reports it', () => {
+  const host = { tvFocus: 'system', tvKeyboard: false } as const;
+  const press = { eventType: 'left', eventKeyAction: 1, tag: 42 };
+  try {
+    setTvHostFacts({ ...host, pressFocus: true });
+    reportPressFocus(PICTURE_TEST_ID);
+    expect(withPressFocus(press)).toEqual({ ...press, focus: PICTURE_TEST_ID });
+    for (const focus of ['player-toggle', '', 'none']) {
+      const explicit = { ...press, focus };
+      expect(withPressFocus(explicit)).toEqual(explicit);
+    }
+
+    setTvHostFacts(host);
+    reportPressFocus(PICTURE_TEST_ID);
+    expect(withPressFocus(press)).toBe(press);
+    const explicit = { ...press, focus: '' };
+    expect(withPressFocus(explicit)).toBe(explicit);
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('system Menu leaves hidden controls alone and guided Menu still wakes them', () => {
+  try {
+    for (const tvFocus of ['system', 'guided'] as const) {
+      setTvHostFacts({ tvFocus, tvKeyboard: false });
+      const activity: string[] = [];
+      const idle = {
+        wake: () => { activity.push('wake'); return false; },
+        stir: () => { activity.push('stir'); },
+      };
+
+      handleRemoteIdle({ eventType: 'menu', eventKeyAction: 1 }, idle);
+      expect(activity).toEqual(tvFocus === 'system' ? [] : ['wake']);
+      activity.length = 0;
+
+      const presses = ['left', 'right', 'up', 'down', 'select', 'playPause'];
+      for (const eventType of presses) handleRemoteIdle({ eventType, eventKeyAction: 1 }, idle);
+      handleRemoteIdle({ eventType: 'swipeLeft' }, idle);
+      expect(activity).toEqual(Array(presses.length + 1).fill('wake'));
+      activity.length = 0;
+
+      handleRemoteIdle({ eventType: 'left', eventKeyAction: 0 }, idle);
+      handleRemoteIdle({ eventType: 'focus' }, idle);
+      handleRemoteIdle({ eventType: 'blur' }, idle);
+      expect(activity).toEqual(['stir', 'stir']);
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
 
 test('directions only wake controls, even if visibility is stale during native focus transfer', () => {
   for (const visible of [false, true]) {
@@ -81,6 +135,32 @@ test('a live channel has nothing to step through from the picture', () => {
   remotePress('right', actions, PICTURE_TEST_ID);
   remotePress('select', actions, PICTURE_TEST_ID);
   expect(calls).toEqual(['wake', 'toggle', 'wake:toggle']);
+});
+
+test('system TV focus reports distinguish the picture from controls and a visible chrome without focus', () => {
+  setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+  try {
+    const picture = recorder(false);
+    reportPressFocus(PICTURE_TEST_ID);
+    for (const key of ['right', 'left', 'select']) remotePress(key, picture.actions, pressFocus());
+    expect(picture.calls).toEqual([5, 'wake:timeline', -15, 'wake:timeline', 'toggle', 'wake:toggle']);
+
+    for (const id of ['player-toggle', '', 'none']) {
+      const shown = recorder(true);
+      reportPressFocus(id);
+      for (const key of ['right', 'left', 'select']) remotePress(key, shown.actions, pressFocus());
+      expect(shown.calls).toEqual(['wake', 'wake']);
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('a picture press only steps a live channel with a rewind window', () => {
+  const { calls, actions } = recorder(false, true);
+  remotePress('left', actions, PICTURE_TEST_ID);
+  remotePress('left', { ...actions, liveSteps: true }, PICTURE_TEST_ID);
+  expect(calls).toEqual(['wake', -15, 'wake:timeline']);
 });
 
 test('only the picture and nothing at all count as the picture', () => {

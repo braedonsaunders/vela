@@ -3,10 +3,9 @@ import type { Shortcuts } from './keys';
 /** The picture's focus target (chrome.tsx): focused only while the chrome is hidden. */
 export const PICTURE_TEST_ID = 'player-stage-input';
 
-/** Whether a press reached the picture rather than a control. Android TV reports the native
- * focus with each press (android-tv-keys.js): the picture's target, or nothing at all while the
- * chrome is hidden. No control can take such a press, so the player acts on it without trusting a
- * visibility flag that may be a render behind native focus. Other hosts report no focus. */
+/** Whether a press reached the picture rather than a control. The native focus must be on the
+ * picture's target, or on nothing at all while the chrome is hidden. Visibility alone cannot
+ * identify a press on the picture. */
 export function onPicture(focus: string | undefined, visible: boolean): boolean {
   return focus === PICTURE_TEST_ID || (focus === 'none' && !visible);
 }

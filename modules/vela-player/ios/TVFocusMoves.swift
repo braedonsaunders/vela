@@ -2,6 +2,16 @@
 import UIKit
 
 enum TVFocusMoves {
+    static func observeFocus(_ report: @escaping (String) -> Void) -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
+            MainActor.assumeIsolated {
+                guard let context = note.userInfo?[UIFocusSystem.focusUpdateContextUserInfoKey] as? UIFocusUpdateContext else { return }
+                let id = context.nextFocusedItem == nil ? "none" : context.nextFocusedView?.accessibilityIdentifier ?? ""
+                report(id)
+            }
+        }
+    }
+
     static func observe(_ report: @escaping ([String: String]) -> Void) -> NSObjectProtocol {
         NotificationCenter.default.addObserver(forName: UIFocusSystem.didUpdateNotification, object: nil, queue: .main) { note in
             MainActor.assumeIsolated {

@@ -160,6 +160,8 @@ export type { VelaPlayerViewProps, MediaAccess };
 
 /** The web player owns no system media key; the page hears its keys itself. */
 export const claimPlayPause = (_onPress: () => void): (() => void) => () => {};
+export const reportsPlayerFocus = (): boolean => false;
+export const onPlayerFocus = (_listener: (id: string) => void): (() => void) => () => {};
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
 

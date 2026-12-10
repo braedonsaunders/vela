@@ -15,7 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
-import { playerBackAction } from './back-action';
+import { watchBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
 import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
@@ -50,7 +50,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, reportsPressFocus, type FocusMove } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -494,10 +494,16 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [idle.visible]);
 
   const guidedTV = guidedTvFocus();
-  const backAction = showUpNext && state.routeFocused !== false ? 'menu'
-    : info || (guidedTV && !state.disc)
-      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed)
-      : opened !== null && !state.disc ? 'menu' : 'exit';
+  const backAction = watchBackAction({
+    tv: isTvFocus(),
+    routeFocused: state.routeFocused !== false,
+    upNext: showUpNext,
+    menuOpen: opened !== null,
+    info,
+    failed: !!failed,
+    disc: !!state.disc,
+    controlsVisible: idle.visible,
+  });
 
   useShortcuts({
     active: state.routeFocused !== false,
@@ -723,9 +729,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {!showUpNext && !failed && (!Platform.isTV || !idle.visible) && <Pressable
         accessible={false}
         testID={PICTURE_TEST_ID}
-        // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
-        // or pauses there, which a press here would undo.
-        onPress={guidedTV ? undefined : tapStage}
+        // The remote shortcut owns Select on the picture when the host supplies its focus.
+        onPress={guidedTV || reportsPressFocus() ? undefined : tapStage}
         onPointerDown={pictureDown}
         onPointerUp={pictureUp}
         onPointerCancel={pictureCancel}
