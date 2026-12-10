@@ -1414,7 +1414,7 @@ export class Playback {
     const canRetry = viewerSeek === undefined ? undefined : () => {
       const shown = this.box.get().playback.plan;
       return this.viewerSeekSequence === viewerSeek && this.run === run
-        && this.stillOn(sent, shown) && sourceOf(shown) === sourceOf(at)
+        && shown?.sessionId === sessionId && this.versionsTaken === sent.versions && sourceOf(shown) === sourceOf(at)
         && shown?.selectedVersionId === at?.selectedVersionId && shown?.playingVersionId === at?.playingVersionId;
     };
     let endedPlan: V.PlaybackPlan | undefined;
