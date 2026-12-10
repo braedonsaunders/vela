@@ -688,3 +688,10 @@ export function hasDiscMenus(adapter: ServerAdapter, feature?: V.DiscMenusFeatur
   return typeof methods.openDiscSession === 'function' && typeof methods.discSessionState === 'function'
     && typeof methods.discSessionInput === 'function' && typeof methods.closeDiscSession === 'function';
 }
+
+/** Title metadata describes the medium and how its menu is delivered. */
+export function supportsDiscMenu(feature?: V.DiscMenusFeature, disc?: V.TitleDisc): boolean {
+  if (feature?.available !== true || feature.version !== 1 || !disc || disc.menus === 'none') return false;
+  const format = disc.format === 'dvd' ? 'dvd' : disc.menus === 'stream' ? 'bdj' : 'hdmv';
+  return feature.formats?.includes(format) === true;
+}

@@ -80,6 +80,34 @@ async function expectChapterStart(page: Page) {
 }
 
 describe('Disc menus deterministic release gate', () => {
+  test('disc actions honor the server format list on title and version details', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const setFault = (discHDMVOnly: boolean) => fetch(new URL('/__admin/faults', origin), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ discHDMVOnly }),
+    });
+    expect((await setFault(true)).status).toBe(200);
+    try {
+      await signInMockViewer(app, screen);
+      for (const id of ['disc-dvd', 'disc-bdj']) {
+        await app.open(`/vela/title/${id}`);
+        await expect(screen.getByTestId('detail-play')).toBeVisible();
+        await expect(screen.getByTestId('detail-disc-menu')).toHaveCount(0);
+      }
+      await app.open('/vela/title/disc-hdmv');
+      const menu = screen.getByTestId('detail-disc-menu');
+      await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv');
+      await screen.getByTestId('detail-versions').tap();
+      await screen.getByRole('radio', /^SD · 9\.4 GB · DVD9\./).tap();
+      await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', '/vela/watch/disc-hdmv?versionId=disc-hdmv-dvd');
+      await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv');
+    } finally {
+      expect((await setFault(false)).status).toBe(200);
+    }
+  });
+
   test('capacity retry respects Retry-After and pagehide deletes the live disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
