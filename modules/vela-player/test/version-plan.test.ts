@@ -32,6 +32,8 @@ test('a sidecar opening after a source change does not report subtitles Off', ()
   expect(observation({ ...snapshot, pendingSubtitleTrackId: null, subtitleTrackId: 'sub-b' }, 3))
     .toHaveProperty('subtitleTrackId', 'sub-b');
   expect(observation({ ...snapshot, pendingSubtitleTrackId: null }, 4)).toHaveProperty('subtitleTrackId', null);
+  expect(observation({ ...snapshot, pendingSubtitleTrackId: null, subtitleError: 'Could not load subtitle' }, 5))
+    .not.toHaveProperty('subtitleTrackId');
 });
 
 test('startup recovery offers brokered HLS on the same source, timeline and edition', () => {

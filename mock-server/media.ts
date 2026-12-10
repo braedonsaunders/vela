@@ -37,6 +37,7 @@ export async function probeOriginalFixture(name: string): Promise<Pick<typeof or
 const originalTypes: Record<string, string> = { mkv: 'video/x-matroska', webm: 'video/webm', mp4: 'video/mp4', mov: 'video/quicktime' };
 export const originalFixtureName = /^[\w.()-]+\.(mkv|webm|mp4|mov)$/;
 export interface Faults {
+  subtitleWindowFailures: number;
   audioLanguageVersions: boolean;
   limit4kDelivery: boolean;
   failVersionSwitchOnce: boolean;
@@ -123,7 +124,7 @@ export interface Faults {
   typeAheadSearch: boolean;
   typeAheadUpdateDelayMs: number;
 }
-export const faults: Faults = { audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, overlappingHomeProgress: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
+export const faults: Faults = { subtitleWindowFailures: 0, audioLanguageVersions: false, limit4kDelivery: false, failVersionSwitchOnce: false, keepVersionOnSwitchOnce: false, versionSwitchStallMs: 0, versionSwitchUnavailableOnce: 0, versionRestartUnavailableOnce: false, liveTuneDelayMs: 0, audioOnlyChannel: false, videoStartDelayOnceMs: 0, bootstrapDelayMs: 0, discCreateDelayMs: 0, discStreamPlaylist503s: 0, discCreateTimeouts: 0, discViewerLimit: false, discPointerUnsupported: false, discCapacityFailures: 0, discPrepareDelayMs: 0, discIndexStepMs: 0, discPrepareTimeouts: 0, rangeFailSeconds: 0, bandwidthBps: 0, failEvery: 0, truncateEvery: 0, stallMs: 0, fallbackUnavailable: false, capacityExhausted: false, serverHandoffObservations: 0, originalMkv: false, ignoreRemuxSwitch: false, unindexedMkv: false, originalLost409: 0, originalLostAfterSeek: false, originalLostTruncate: 0, originalRangeDelayMs: 0, originalResumeHang: 0, downloadTruncate: 0, originalLostVersionUnavailable: false, refreshFailSeconds: 0, refreshFailStatus: 500, refreshStallMs: 0, refreshAbandonMs: 0, audioStartPending: 0, videoStartPending: 0, endVideoAtStart: 0, endVideoOnTerminalSeek: false, unsupportedClientBuild: false, videoStartPreparing: 0, bootstrapStaleReads: 0, bootstrapChangedReads: 0, libraryBrowseFailures: 0, deleteFixtureCollection: false, bootstrapEmpty: false, catchUpFixture: false, guideMidnightEpochMinute: 0, guideFirstChannelGap: false, startStoppedSession: 0, noLiveChannels: false, guideProgrammeArtwork: false, screenDocumentDelayMs: 0, noLiveLibrary: false, tallTitleHeader: false, overlappingHomeProgress: false, typeAheadSearch: process.env.VELA_MOCK_TYPEAHEAD_SEARCH === '1', typeAheadUpdateDelayMs: 250 };
 let segmentCount = 0;
 let rangeFailureUntil = 0;
 let rangeFailureSetting = 0;
@@ -135,6 +136,10 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   if (req.headers.has('range') && rangeFailureSetting > 0 && Date.now() < rangeFailureUntil)
     return new Response('Injected temporary range failure', { status: 503 });
   if (resource === 'subtitles/window.vtt') {
+    if (req.method === 'GET' && faults.subtitleWindowFailures > 0) {
+      faults.subtitleWindowFailures--;
+      return new Response('Injected subtitle window failure', { status: 500 });
+    }
     const query = new URL(req.url).searchParams;
     const cursor = query.get('from_ms') ?? '';
     const from = Number(cursor);

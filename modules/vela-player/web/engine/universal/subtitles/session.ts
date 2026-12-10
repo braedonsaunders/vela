@@ -181,8 +181,8 @@ export class SubtitleSession {
     }
     return true;
   }
-  async select(trackId: string | null): Promise<void> {
-    return this.activate(trackId);
+  async select(trackId: string | null, position?: number): Promise<void> {
+    return this.activate(trackId, position === undefined ? undefined : position - this.preferences.offsetSeconds);
   }
   private async activate(trackId: string | null, position?: number): Promise<void> {
     this.ensure();
@@ -224,7 +224,7 @@ export class SubtitleSession {
       this.begin();
       return;
     }
-    await this.activate(trackId, position - this.preferences.offsetSeconds);
+    await this.select(trackId, position);
   }
   setPreferences(value: SubtitlePreferences | string): void {
     const offset = this.preferences.offsetSeconds;

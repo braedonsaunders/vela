@@ -86,7 +86,6 @@ export async function selectSubtitleFromCommand(
     }
   >,
 ) {
-  if (command.trackId === context.tracks.subtitle) return true;
   const selected = command.trackId
     ? context.session.current?.subtitleTracks.find((t) => t.id === command.trackId)
     : null;

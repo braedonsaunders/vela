@@ -148,7 +148,7 @@ export function subtitleFailed(context: HostContext, failure: SubtitleFailure) {
       failure: { kind: 'action', message: failure.message, recoverable: true },
     });
 }
-export function applySubtitle(context: HostContext) {
+export function applySubtitle(context: HostContext, position?: number) {
   context.tracks.nativeTrack?.remove();
   context.tracks.nativeTrack = undefined;
   if (context.tracks.overlay) {
@@ -157,7 +157,7 @@ export function applySubtitle(context: HostContext) {
       void context.tracks.overlay.select(null);
       return;
     }
-    void context.tracks.overlay.select(context.tracks.subtitle).catch(() => {});
+    void context.tracks.overlay.select(context.tracks.subtitle, position).catch(() => {});
     return;
   }
   if (!context.tracks.subtitle) return;
@@ -167,7 +167,7 @@ export function applySubtitle(context: HostContext) {
   const id = context.tracks.subtitle;
   void ensureOverlay(context)
     .then(() => {
-      if (source === context.media.source && id === context.tracks.subtitle) applySubtitle(context);
+      if (source === context.media.source && id === context.tracks.subtitle) applySubtitle(context, position);
     })
     .catch((error) => {
       if (

@@ -223,7 +223,8 @@ export async function activateSource(
         ? finiteTailTarget(target, 0, video.duration)
         : target;
     }
-    applySubtitle(context);
+    // MSE can expose metadata before placing the video at the authorized position.
+    applySubtitle(context, position);
     applyNativeAudio(context);
     context.playback.status = context.playback.wantsPlay ? 'loading' : 'paused';
     // Media already at an authorized seek's target is not sought again (above, and the segment pipeline's
