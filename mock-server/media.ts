@@ -138,7 +138,7 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
   if (resource === 'subtitles/window.vtt') {
     if (req.method === 'GET' && faults.subtitleWindowFailures > 0) {
       faults.subtitleWindowFailures--;
-      return new Response('Injected subtitle window failure', { status: 500 });
+      return new Response('Injected subtitle window unavailable', { status: 503 });
     }
     const query = new URL(req.url).searchParams;
     const cursor = query.get('from_ms') ?? '';

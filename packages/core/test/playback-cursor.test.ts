@@ -2774,3 +2774,35 @@ test('a stale skip cannot retry after the newer skip has landed', async () => {
     expect(plan()?.positionSeconds).toBe(100);
   }, 80);
 });
+
+test('a stale seek from another version cannot move the replacement at its resume point', async () => {
+  await watch(async ({ playback, sessionId, plan, adapter, publish }) => {
+    await publish(2, 80, { selectedVersionId: 'a' });
+    const send = adapter.command;
+    const targets: number[] = [];
+    let rejectFirst!: (error: Error) => void;
+    const firstResponse = new Promise<never>((_, reject) => { rejectFirst = reject; });
+    adapter.command = async (id, command) => {
+      if (command.kind !== 'seek') return send(id, command);
+      targets.push(command.positionSeconds);
+      return targets.length === 1 ? firstResponse : send(id, command);
+    };
+    const versions = adapter as unknown as Record<string, unknown>;
+    versions.titleVersions = async () => ({ versions: [] });
+    versions.clearVersionChoice = async () => {};
+    versions.switchVersion = async () => ({ ...plan()!, selectedVersionId: 'b',
+      positionSeconds: 80, sourceGeneration: 2, seekGeneration: 3 });
+
+    const first = playback.command(sessionId(), { kind: 'seek', positionSeconds: 90,
+      sourceGeneration: 1, seekGeneration: 2, idempotencyKey: 'seek-version-a' });
+    await playback.switchVersion(sessionId(), 'b', 80);
+    expect(plan()?.selectedVersionId).toBe('b');
+    rejectFirst(new VelaError({
+      class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+      currentGenerations: { sourceGeneration: 2, seekGeneration: 3 },
+    }, 409));
+    expect(await first).toBe(false);
+    expect(targets).toEqual([90]);
+    expect(plan()?.positionSeconds).toBe(80);
+  }, 80);
+});

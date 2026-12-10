@@ -1892,6 +1892,11 @@ async function dispatch(req: Request): Promise<Response> {
     }
     // A dropped connection leaves the watch intact. Expiry also makes its next snapshot read return 404.
     // freeze-media leaves the session and its playlists alone; its media segments stop answering.
+    const subtitleSelection = /^\/__admin\/sessions\/([^/]+)\/subtitle-selection$/.exec(url.pathname);
+    if (req.method === 'GET' && subtitleSelection) {
+      const plan = sessions.get(subtitleSelection[1]!)?.plan;
+      return plan ? json({ trackId: plan.selectedSubtitleTrackId ?? null }) : new Response(null, { status: 404 });
+    }
     const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version)$/.exec(url.pathname);
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);

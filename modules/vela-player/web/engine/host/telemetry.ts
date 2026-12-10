@@ -52,9 +52,9 @@ export function snapshotHost(context: HostContext): Snapshot {
     !context.tracks.overlay?.tracks.some(
       (track) => track.id === context.tracks.subtitle && track.delivery.kind === 'embedded',
     );
-  const subtitleId =
-    context.tracks.overlay && !burned ? context.tracks.overlay.selected : context.tracks.subtitle;
   const subtitleError = context.tracks.overlay?.error ?? null;
+  const subtitleId =
+    context.tracks.overlay && !burned && !subtitleError ? context.tracks.overlay.selected : context.tracks.subtitle;
   const selectedSubtitle = context.tracks.overlay?.tracks.find((track) => track.id === subtitleId);
   const audioId =
     context.media.runtime?.readout.audioTrackId ??

@@ -29,7 +29,7 @@ import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
-import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
+import { carriedTrack, fileOf, sourceOf, trackChoice, type TrackChoice } from './track-match';
 import { episodeAfter, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
@@ -1410,10 +1410,13 @@ export class Playback {
         seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
     const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
-    // A late stale response must not send an older viewer target again at the
-    // newer seek's generations, even if the newer seek has already completed.
-    const canRetry = viewerSeek === undefined ? undefined : () =>
-      this.viewerSeekSequence === viewerSeek && this.run === run && this.box.get().playback.sessionId === sessionId;
+    // Retry only while the same file and viewer intent are current.
+    const canRetry = viewerSeek === undefined ? undefined : () => {
+      const shown = this.box.get().playback.plan;
+      return this.viewerSeekSequence === viewerSeek && this.run === run
+        && this.stillOn(sent, shown) && sourceOf(shown) === sourceOf(at)
+        && shown?.selectedVersionId === at?.selectedVersionId && shown?.playingVersionId === at?.playingVersionId;
+    };
     let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;

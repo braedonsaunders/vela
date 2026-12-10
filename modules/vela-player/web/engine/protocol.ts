@@ -154,7 +154,7 @@ export function observation(snapshot: Snapshot, sequence: number): PlayerObserva
       ? {}
       : { audioTrackId: snapshot.audioTrackId }),
     // An opening or failed renderer leaves the server selection intact.
-    ...(snapshot.subtitleClientOnly || (snapshot.subtitleTrackId === null && (snapshot.pendingSubtitleTrackId || snapshot.subtitleError))
+    ...(snapshot.subtitleClientOnly || snapshot.subtitleError || (snapshot.subtitleTrackId === null && snapshot.pendingSubtitleTrackId)
       ? {}
       : { subtitleTrackId: snapshot.subtitleReportingId ?? snapshot.subtitleTrackId }),
     ...(snapshot.failure

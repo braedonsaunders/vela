@@ -5,6 +5,11 @@ export class SubtitleHTTPError extends Error {
     super(`Subtitle document HTTP ${status}`);
   }
 }
+/** Delay after each consecutive 503. A fourth failure ends acquisition. */
+export function subtitleWindowRetryDelay(failures: number): number | undefined {
+  return [1000, 2000, 4000][failures - 1];
+}
+
 export interface SubtitleDocumentResponse {
   bytes: Uint8Array;
   complete: boolean | null;

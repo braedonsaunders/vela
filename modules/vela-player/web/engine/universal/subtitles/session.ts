@@ -1,7 +1,7 @@
 import type { ByteReader } from '../../core/types';
 import { MatroskaSubtitles } from './matroska';
 import { MP4Subtitles } from './mp4';
-import { readSubtitleDocument, readSubtitleDocumentResponse, SubtitleHTTPError } from './external';
+import { readSubtitleDocument, readSubtitleDocumentResponse, SubtitleHTTPError, subtitleWindowRetryDelay } from './external';
 import { assEvent, decodeSubtitleText, tx3gCue, utf8Cue, wvttCues } from './cues';
 import { SubtitleCueIndex, parseTextSubtitles, type SubtitleTextCue } from './text';
 import { paintPGS, paintText, type SubtitleViewport } from './canvas';
@@ -537,6 +537,7 @@ export class SubtitleSession {
     let base = Math.max(0, Math.floor(time * 1000)),
       nextPoll = 0,
       inflight = false,
+      failures = 0,
       complete = false,
       revision = 0,
       lastRevision = -1,
@@ -548,34 +549,29 @@ export class SubtitleSession {
       const target = new URL(url, location.href);
       target.searchParams.set('ether_window', '1');
       target.searchParams.set('from_ms', String(from));
-      try {
-        const response = await readSubtitleDocumentResponse(
-          target.href,
-          live,
-          8 * 1024 * 1024,
-          this.options.mediaRequests,
-        );
-        live.throwIfAborted();
-        const parsed = parseTextSubtitles(decodeSubtitleText(response.bytes), 'webvtt');
-        if (response.complete === true) cues.clear();
-        for (const cue of parsed) {
-          const key = JSON.stringify([cue.start, cue.end, cue.runs]);
-          cues.set(key, cue);
-        }
-        let size = 0;
-        for (const [key, cue] of cues) {
-          if (cue.end < base / 1000) cues.delete(key);
-          else size += key.length;
-        }
-        if (cues.size > 10000 || size > 8 * 1024 * 1024)
-          throw new Error('Progressive subtitle window exceeds bound');
-        index = new SubtitleCueIndex([...cues.values()].sort((a, b) => a.start - b.start || a.end - b.end));
-        complete = response.complete === true;
-        revision++;
-      } catch (error) {
-        if (error instanceof SubtitleHTTPError && error.status === 503) return;
-        throw error;
+      const response = await readSubtitleDocumentResponse(
+        target.href,
+        live,
+        8 * 1024 * 1024,
+        this.options.mediaRequests,
+      );
+      live.throwIfAborted();
+      const parsed = parseTextSubtitles(decodeSubtitleText(response.bytes), 'webvtt');
+      if (response.complete === true) cues.clear();
+      for (const cue of parsed) {
+        const key = JSON.stringify([cue.start, cue.end, cue.runs]);
+        cues.set(key, cue);
       }
+      let size = 0;
+      for (const [key, cue] of cues) {
+        if (cue.end < base / 1000) cues.delete(key);
+        else size += key.length;
+      }
+      if (cues.size > 10000 || size > 8 * 1024 * 1024)
+        throw new Error('Progressive subtitle window exceeds bound');
+      index = new SubtitleCueIndex([...cues.values()].sort((a, b) => a.start - b.start || a.end - b.end));
+      complete = response.complete === true;
+      revision++;
     };
     const poll = (stamp: number) => {
       if (complete || inflight || performance.now() < nextPoll) return;
@@ -585,9 +581,15 @@ export class SubtitleSession {
       (async () => {
         await fetchWindow(base);
         if (!complete && stamp * 1000 >= base + 100000) await fetchWindow(base + 120000);
+        failures = 0;
       })()
         .catch((error) => {
-          if (!live.aborted) this.fail(track.id, error);
+          if (live.aborted) return;
+          const delay = error instanceof SubtitleHTTPError && error.status === 503
+            ? subtitleWindowRetryDelay(++failures)
+            : undefined;
+          if (delay === undefined) this.fail(track.id, error);
+          else nextPoll = performance.now() + delay;
         })
         .finally(() => {
           inflight = false;
