@@ -13,8 +13,8 @@ export const multiDiscVersions: TitleVersions = {
   titleId: 'disc-hdmv',
   selectedVersionId: hdmvVersionId,
   versions: [
-    { id: hdmvVersionId, label: '1080p Blu-ray', recommended: true, availability: 'instant', disc: { format: 'bluray', menus: 'scene' } },
-    { id: 'disc-hdmv-dvd', label: 'SD · 9.4 GB · DVD9 · 9.4 GB', sizeBytes: 10_093_173_146, recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene' } },
+    { id: hdmvVersionId, label: '1080p Blu-ray', recommended: true, availability: 'instant', disc: { format: 'bluray', menus: 'scene', menuFormat: 'hdmv' } },
+    { id: 'disc-hdmv-dvd', label: 'SD · 9.4 GB · DVD9 · 9.4 GB', sizeBytes: 10_093_173_146, recommended: false, availability: 'instant', disc: { format: 'dvd', menus: 'scene', menuFormat: 'dvd' } },
     { id: 'disc-hdmv-file', label: '720p WEB-DL', recommended: false, availability: 'instant' },
   ],
 };
@@ -22,7 +22,7 @@ export const discTitles: Title[] = discMenusEnabled ? discMenusFeature.formats.m
   id: `disc-${format}`, kind: 'movie', name: names[format], year: 2026, durationSeconds: 8,
   summary: `Synthetic ${format.toUpperCase()} disc menu and short feature.`, genres: ['Adventure'],
   artwork: [artwork(`disc-${format}`), artwork(`disc-${format}`, 'backdrop')],
-  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene', ...(format === 'hdmv' ? { versionId: hdmvVersionId } : {}) },
+  disc: { format: format === 'dvd' ? 'dvd' : 'bluray', menus: format === 'bdj' ? 'stream' : 'scene', menuFormat: format },
 })) : [];
 
 type Page = 'top' | 'chapters' | 'popup';
@@ -301,7 +301,8 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
         { status: 503, headers: { ...noStore, 'Retry-After': '5' } });
     }
     const id = crypto.randomUUID();
-    const format = version?.disc?.format === 'dvd' ? 'dvd' : title.id.slice(5) as DiscFormat;
+    const format = version?.disc?.menuFormat ?? title.disc?.menuFormat;
+    if (!format) return refusal(404, 'disc_not_found', 'Disc menu format not found');
     const media = mediaSession(owner, title.id, format === 'bdj' ? 'bdj.m3u8' : 'dvd-loop.mp4', format === 'bdj' ? undefined : 3);
     if (format !== 'bdj') media.plan.purpose = 'preview';
     const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
