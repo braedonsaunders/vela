@@ -211,7 +211,7 @@ final class PlaybackClient {
             // Aether keeps decoded cues this far either side of the clock for the overlay's offset.
             engine?.maximumSubtitleOffsetSeconds = abs(subtitleOffset)
             emit("sub-delay", subtitleOffset)
-            windowedSubtitles?.reset()
+            resetSubtitleWindow()
             drawCaptions()
         }
         if name == "speed" {
