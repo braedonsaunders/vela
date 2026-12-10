@@ -643,8 +643,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const closeInfo = () => { setInfo(false); wake('toggle'); };
   // Use the measured space just below the header when the controls leave a short band.
   const infoTop = centerStatus.compact && topBarClearance > 0 ? topBarClearance : top;
-  const infoCard = info && !failed ? <InfoCard look={look} view={view} top={infoTop} compact={centerStatus.compact}
-    maxHeight={Math.max(44, Math.min(controlsTop, barBottom) - frame.top - infoTop - look.size(12))}
+  const infoHeight = Math.min(controlsTop, barBottom) - frame.top - infoTop - look.size(12);
+  const infoCard = info && !failed && infoHeight > 2 ? <InfoCard look={look} view={view} top={infoTop} compact={centerStatus.compact}
+    maxHeight={infoHeight}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setInfoBounds(previous => previous?.left === x && previous.top === y &&

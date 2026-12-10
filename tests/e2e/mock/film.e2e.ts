@@ -220,6 +220,13 @@ describe('Film deterministic release gate', () => {
         await app.screenshot(`playback-info-long-plugin-${viewport.width}x${viewport.height}`);
       }
 
+      await browser.setViewport({ width: 667, height: 201 });
+      await expect.poll(() => page.getByTestId('player-info').evaluate(card => {
+        const scrubber = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
+        const bounds = card.getBoundingClientRect();
+        return !!scrubber && scrubber.height > 0 && bounds.height > 0 && bounds.bottom <= scrubber.top;
+      })).toBe(true);
+
       await browser.setViewport({ width: 844, height: 390 });
       expect(await admin(browser, 'failover', {})).toBe(200);
       const rtlOriginName = 'أرشيف الأفلام المستقلة';
