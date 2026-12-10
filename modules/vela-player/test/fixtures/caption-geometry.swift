@@ -12,8 +12,8 @@ let picture = CGRect(x: 0, y: 0, width: 640, height: 360), bounds = picture
 func edge(_ insets: [String: Any], in frame: CGRect = picture, bounds: CGRect = bounds) -> CGFloat? {
     CaptionGeometry.reservedEdge(picture: frame, available: CaptionInsets(insets).fit(frame, in: bounds))
 }
-func lifts(_ frames: [CGRect], _ edge: CGFloat? = 300, screen: CGRect = bounds, forced: [Bool] = []) -> [CGFloat] {
-    let amounts = CaptionGeometry.bitmapLifts(frames, forced: IndexSet(forced.indices.filter { forced[$0] }), edge: edge, screen: screen)
+func lifts(_ frames: [CGRect], _ edge: CGFloat? = 300, screen: CGRect = bounds, pixel: CGFloat = 1, forced: [Bool] = []) -> [CGFloat] {
+    let amounts = CaptionGeometry.bitmapLifts(frames, forced: IndexSet(forced.indices.filter { forced[$0] }), edge: edge, screen: screen, pixel: pixel)
     let moved = zip(frames, amounts).map { $0.offsetBy(dx: 0, dy: -$1) }
     for i in moved.indices {
         for j in moved.indices where j < i {
@@ -70,8 +70,10 @@ enum CaptionGeometryProbe {
               lifts([tiedPiece, anchor], forced: [true, false]) == [0, 40], "equal-bottom anchor is independent of cue order")
         let adjacent = [rect(275, 290, x0: 0, x1: 100), rect(300, 340, x0: 100, x1: 200)]
         check(lifts(adjacent) == [0, 9], "abutting bitmap columns")
+        check(abs(lifts(adjacent, pixel: 1/2.88)[1] - (10 - 1/2.88)) < 1e-10, "physical clearance at native scale")
         // Only the anchored row can move. A stationary line limits its travel.
         check(lifts([rect(252, 272), rect(280, 310)]) == [0, 7], "eight-point sign gap")
+        check(lifts([rect(276, 286), rect(290, 305)], pixel: 0.5) == [0, 3.5], "eight-pixel sign gap at double scale")
         check(lifts([rect(270, 295), rect(305, 340)]) == [0, 9], "two-line gap")
         check(lifts([rect(20, 60), rect(150, 190), rect(305, 340)]) == [0, 0, 40], "sign and middle stay")
         check(lifts([rect(305, 340, x0: 20, x1: 200), rect(305, 340, x0: 400, x1: 600)]) == [40, 40], "disjoint columns")

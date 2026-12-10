@@ -78,7 +78,7 @@ enum CaptionGeometry {
     }
 
     /// Anchor the lift to the lowest bitmap intersecting the band, with a pixel of clearance.
-    static func bitmapLifts(_ boxes: [CGRect], forced: IndexSet, edge: CGFloat?, screen: CGRect) -> [CGFloat] {
+    static func bitmapLifts(_ boxes: [CGRect], forced: IndexSet, edge: CGFloat?, screen: CGRect, pixel: CGFloat) -> [CGFloat] {
         var amounts = boxes.map { _ in CGFloat.zero }
         guard let edge else { return amounts }
         let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
@@ -99,7 +99,7 @@ enum CaptionGeometry {
             distance = min(distance, box.minY - screen.minY)
             for other in stationary where other.minY < box.maxY &&
                 min(other.maxX, box.maxX) >= max(other.minX, box.minX) {
-                distance = min(distance, box.minY - other.maxY - 1)
+                distance = min(distance, box.minY - other.maxY - pixel)
             }
         }
         for i in moving { amounts[i] = max(0, distance) }

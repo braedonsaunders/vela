@@ -133,8 +133,9 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0, image.isForced) }
         }
         let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let pixel = 1 / (surface.window?.screen.nativeScale ?? 1)
         let forced = IndexSet(frames.indices.filter { frames[$0].3 })
-        let lifts = CaptionGeometry.bitmapLifts(frames.map(\.2), forced: forced, edge: bitmapEdge, screen: surface.bounds)
+        let lifts = CaptionGeometry.bitmapLifts(frames.map(\.2), forced: forced, edge: bitmapEdge, screen: surface.bounds, pixel: pixel)
         for ((id, image, frame, _), lift) in zip(frames, lifts) {
             let view = bitmapCaptions[id] ?? UIImageView()
             if bitmapCaptions[id] == nil {
