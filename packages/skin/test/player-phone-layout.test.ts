@@ -46,3 +46,8 @@ test('the measured toolbar yields its slider before moving secondary controls in
   expect(fitChromeRow(883, 884, 116)).toBe('overflow');
   expect(fitChromeRow(288, 884, 116)).toBe('overflow');
 });
+
+test('the remote row reserves Info before fitting the seek steps', () => {
+  expect(compactChromeRow(336, true)).toMatchObject({ showSteps: true, rowWidth: 336 });
+  expect(compactChromeRow(335, true).showSteps).toBe(false);
+});

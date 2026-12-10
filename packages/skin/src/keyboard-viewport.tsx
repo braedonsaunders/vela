@@ -25,7 +25,9 @@ export function useKeyboardInset() {
 }
 
 /** A navigator or a modal window owns one surface. Its measured bounds include host resizing. */
-export function KeyboardViewport({ children, style }: { children: ReactNode; style?: ViewStyle }) {
+export function KeyboardViewport({ children, style }: {
+  children: ReactNode; style?: ViewStyle;
+}) {
   const keyboard = useContext(KeyboardFrame);
   const view = useRef<ComponentRef<typeof View>>(null);
   const [surface, setSurface] = useState<KeyboardRect>();

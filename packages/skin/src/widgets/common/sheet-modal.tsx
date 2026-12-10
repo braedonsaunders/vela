@@ -5,22 +5,27 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { KeyboardScrollRegion, KeyboardViewport } from '../../keyboard-viewport';
 import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { useModalEscape } from './modal-escape';
+import { focusElement, type Focusable } from '../../escape';
+import { modalFocus, type InputModality } from '../../tv-focus';
 import { useModalClose } from './use-modal-close';
+import { sheetEntry, sheetEntryFocusable } from './sheet-focus';
+import { SheetPortal } from './sheet-portal';
 import { MOTION, presenceStyle, usePresence } from '../../presence';
 
-const SheetEntry = createContext<{ pending: boolean; landed(): void } | null>(null);
+const SheetEntry = createContext<{ windowEntry: ReturnType<typeof sheetEntry>['windowEntry']; landed(): void } | null>(null);
 
-/** Keep a modal's other controls out of the initial focus search until its target receives focus. */
-export function useSheetEntryFocus(target: boolean) {
+/** Restrict the native window's initial focus search to the controls allowed by the sheet policy. */
+export function useSheetEntryFocus(target: boolean, editor = false) {
   const entry = useContext(SheetEntry);
   return {
-    focusable: entry?.pending ? target : undefined,
-    onEntryFocus: target ? entry?.landed : undefined,
+    focusable: sheetEntryFocusable(entry?.windowEntry, target, editor),
+    onEntryFocus: target && entry?.windowEntry === 'target' ? entry.landed : undefined,
   };
 }
 
-export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdrop, onClosed, initialFocus, children }: {
+export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still, dismissOnBackdrop, onClosed, initialFocus, returnFocus, children }: {
+  label?: string;
+  openedBy: InputModality;
   open: boolean;
   /** The scrim's colour. */
   scrim: string;
@@ -30,9 +35,11 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
   /** Whether pressing the scrim outside the sheet closes it. */
   dismissOnBackdrop?: boolean;
   /** Handoff after the modal gives back focus. */
-  onClosed?(): void;
+  onClosed?(restored: boolean): void;
+  /** Fallback control if the opener is no longer available. */
+  returnFocus?: string;
   /** The control that receives focus once the modal owns the focus window. */
-  initialFocus?: RefObject<{ requestTVFocus?(): void; focus?(): void } | null>;
+  initialFocus?: RefObject<Focusable | null>;
   /** The sheet laid out over the whole screen. */
   children: ReactNode;
 }) {
@@ -41,13 +48,23 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
   const { mounted, visible } = usePresence(open, MOTION.exit, quiet);
   const [shown, setShown] = useState(false);
   const [entered, setEntered] = useState(false);
-  const pendingEntry = open && !!initialFocus && !entered;
+  const [opening, setOpening] = useState({ open, input: openedBy });
+  if (opening.open !== open) setOpening({ open, input: openedBy });
+  const { enter, documentFocus, windowEntry } = sheetEntry(modalFocus(), opening.input, !!initialFocus);
+  const restore = useRef<() => boolean>(undefined);
+  const pendingEntry = open && !entered ? windowEntry : undefined;
   const landEntry = useCallback(() => setEntered(true), []);
   const noteShown = useCallback(() => setShown(true), []);
   useEffect(() => { if (!mounted) setShown(false); }, [mounted]);
   useEffect(() => { if (!open) setEntered(false); }, [open]);
   useEffect(() => {
-    if (!visible || !shown || !pendingEntry || !initialFocus) return;
+    if (!shown || !pendingEntry) return;
+    if (pendingEntry === 'skip-target') {
+      // Native Modal acquires window focus on show. Re-enable the entry controls afterward.
+      const frame = requestAnimationFrame(landEntry);
+      return () => cancelAnimationFrame(frame);
+    }
+    if (!visible || !initialFocus) return;
     const frame = requestAnimationFrame(() => {
       const target = initialFocus.current;
       if (target?.requestTVFocus) target.requestTVFocus();
@@ -58,18 +75,26 @@ export function SheetModal({ open, scrim, onRequestClose, still, dismissOnBackdr
     const timer = setTimeout(landEntry, MOTION.enter);
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
   }, [visible, shown, pendingEntry, initialFocus, landEntry]);
-  const finishClose = useModalClose(open, mounted, onClosed);
-  useModalEscape(open, onRequestClose);
-  return (
-    <Modal visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
+  const finishClose = useModalClose(open, mounted, () => {
+    const restored = documentFocus ? restore.current?.() === true : !!returnFocus && focusElement(returnFocus);
+    onClosed?.(restored);
+  });
+  useEffect(() => { if (documentFocus && !mounted) finishClose(); }, [documentFocus, finishClose, mounted]);
+  const content = (
+    <>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, presenceStyle(visible, { opacity: 0 }, quiet)]} />
       {open && dismissOnBackdrop ? <Pressable testID="sheet-backdrop" accessible={false} focusable={false} tabIndex={-1}
         onPress={onRequestClose} style={StyleSheet.absoluteFill} /> : null}
-      <Animated.View pointerEvents={open ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, presenceStyle(visible, { opacity: open && initialFocus ? 1 : 0, y: 24, scale: 0.98 }, quiet)]}>
-        <KeyboardViewport><SheetEntry.Provider value={{ pending: pendingEntry, landed: landEntry }}>{children}</SheetEntry.Provider></KeyboardViewport>
+      <Animated.View pointerEvents={open ? 'box-none' : 'none'} style={[StyleSheet.absoluteFill, presenceStyle(visible, { opacity: 0, y: 24, scale: 0.98 }, quiet)]}>
+        <KeyboardViewport><SheetEntry.Provider value={{ windowEntry: pendingEntry, landed: landEntry }}>{children}</SheetEntry.Provider></KeyboardViewport>
       </Animated.View>
-    </Modal>
+    </>
   );
+  if (documentFocus) return <SheetPortal open={open} mounted={mounted} label={label} enter={enter}
+    initialFocus={initialFocus} returnFocus={returnFocus} onRequestClose={onRequestClose} restore={restore}>{content}</SheetPortal>;
+  return <Modal accessibilityLabel={label} visible={mounted} transparent animationType="none" onShow={windowEntry ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed || returnFocus ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
+    {content}
+  </Modal>;
 }
 
 /** A bottom-aligned surface inside a SheetModal. The inset frame also bounds the scroller

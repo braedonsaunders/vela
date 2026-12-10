@@ -1,7 +1,7 @@
 import { getRandomValues } from 'expo-crypto';
 import type { VelaPlatform } from '@vela/core';
 import { VelaPlayer } from '@vela/player';
-import { setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../../vela/src/render-tier';
 import { config } from './config';
@@ -10,8 +10,9 @@ import { secrets } from './storage';
 // Vega OS drives D-pad focus in app code and uses Vela's built-in TV keyboard.
 setBackdropBlurSupported(false);
 setTvHostFacts({
-  tvFocus: 'guided', tvKeyboard: true, staticDocumentMotion: true, imperativeNativeProps: false,
+  tvFocus: 'guided', modalFocus: 'window', tvKeyboard: true, staticDocumentMotion: true, imperativeNativeProps: false,
 });
+noteInput('remote');
 
 if (!globalThis.crypto?.getRandomValues) {
   Object.defineProperty(globalThis, 'crypto', { value: { ...globalThis.crypto, getRandomValues }, configurable: true });

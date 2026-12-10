@@ -98,6 +98,14 @@ private final class DiscSounds {
 
 public final class VelaPlayerModule: Module {
     private var displayObservers: [NSObjectProtocol] = []
+    #if os(tvOS)
+    private var focusMoveObserver: NSObjectProtocol?
+
+    private func stopObservingFocusMoves() {
+        if let observer = focusMoveObserver { NotificationCenter.default.removeObserver(observer) }
+        focusMoveObserver = nil
+    }
+    #endif
 
     private func stopObservingDisplay() {
         displayObservers.forEach(NotificationCenter.default.removeObserver)
@@ -157,10 +165,25 @@ public final class VelaPlayerModule: Module {
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
         // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
-        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged")
+        Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove")
+        #if os(tvOS)
+        Constant("reportsFocusMoves") { true }
+        OnStartObserving("onFocusMove") {
+            self.stopObservingFocusMoves()
+            self.focusMoveObserver = TVFocusMoves.observe { [weak self] move in
+                self?.sendEvent("onFocusMove", move)
+            }
+        }
+        OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
+        #endif
         OnStartObserving("onCapabilitiesChanged") { self.observeDisplay() }
         OnStopObserving("onCapabilitiesChanged") { self.stopObservingDisplay() }
-        OnDestroy { self.stopObservingDisplay() }
+        OnDestroy {
+            self.stopObservingDisplay()
+            #if os(tvOS)
+            self.stopObservingFocusMoves()
+            #endif
+        }
         Function("networkMetered") { [weak self] () -> Bool in
             let path = NetworkPath.shared
             path.changed = { metered in self?.sendEvent("onNetwork", ["metered": metered]) }

@@ -15,7 +15,7 @@ import { monthEventSplit } from './month-capacity';
 import { focusPressed, notePress, trackButton } from '../../escape';
 import type { SkinHost } from '../../host';
 import { resolveUi } from '../../resolve/ui';
-import { supportsImperativeNativeProps } from '../../tv-focus';
+import { supportsImperativeNativeProps, lastInput } from '../../tv-focus';
 import { SheetModal } from '../common/sheet-modal';
 import { guideLook, type GuideLook } from '../guide/look';
 
@@ -180,7 +180,7 @@ export function CalendarWidget(props: Props) {
         </View>
       </>}
     </Region>
-    <SheetModal open={filtersOpen} onRequestClose={() => setFiltersOpen(false)}
+    <SheetModal openedBy={lastInput()} open={filtersOpen} onRequestClose={() => setFiltersOpen(false)}
       dismissOnBackdrop still={host.env.still} scrim={look.shadow}>
       {filtersOpen ? <View pointerEvents="box-none" style={styles.sheetFrame}>
         <View role="dialog" accessibilityViewIsModal accessibilityLabel={msg('calendar.filters')}
@@ -195,7 +195,7 @@ export function CalendarWidget(props: Props) {
         </View>
       </View> : null}
     </SheetModal>
-    <SheetModal open={sheetDay !== null} onRequestClose={closeDay} onClosed={afterSheet}
+    <SheetModal openedBy={lastInput()} open={sheetDay !== null} onRequestClose={closeDay} onClosed={afterSheet}
       dismissOnBackdrop still={host.env.still} scrim={look.shadow}>
       {sheetDay !== null ? <View role="dialog" accessibilityViewIsModal accessibilityLabel={sheetLabel}
         testID="calendar-day-sheet" pointerEvents="box-none" style={styles.sheetFrame}>

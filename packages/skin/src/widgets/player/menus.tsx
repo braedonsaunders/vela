@@ -3,6 +3,7 @@
 // card's switch) and speed. Items the engine cannot switch to right now stay listed, dimmed.
 import { SubtitleSearch, SubtitleSearchEntry } from './subtitle-search';
 import { clock, msg, number, sleepLeftMs, type StreamingQuality, type StreamingSettings } from '@vela/core';
+import type { GestureResponderEvent } from 'react-native';
 import { useEffect } from 'react';
 import { useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
@@ -226,7 +227,7 @@ interface QualityProps extends Props {
   switchVersion(id: string): void;
   useAutomaticVersion?(): void;
   info: boolean;
-  onInfo(): void;
+  onInfo(event: GestureResponderEvent): void;
 }
 
 export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion, pendingVersionId, versionMessage, useAutomaticVersion, info, onInfo, pendingQualityId, streaming, autoplay, playbackChoices, setPlaybackChoice }: QualityProps): ReactNode[] {
@@ -326,6 +327,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       detail={look.tv ? '' : 'I'}
       selected={info}
       enabled
+      preservePointerFocus
       onChoose={onInfo}
       testID="player-info-toggle"
     />,

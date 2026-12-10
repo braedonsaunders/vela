@@ -27,6 +27,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../focus';
 import { DismissScope } from '../escape';
 import { SheetModal } from '../widgets/common/sheet-modal';
+import { lastInput } from '../tv-focus';
 import { NO_RING, Glyph, useInteraction } from '../widgets/common/controls';
 import { alpha, Cover, useMediaLook } from '../widgets/media/parts';
 import { MediaGlyph } from '../widgets/media/icons';
@@ -496,7 +497,7 @@ export function RewindShareModal({ open, close, recap, viewer, accent, labels }:
 
   return (
     <DismissScope open={open} dismiss={close}>
-      <SheetModal open={open} scrim="rgba(3,5,8,0.72)" onRequestClose={close}>
+      <SheetModal openedBy={lastInput()} open={open} scrim="rgba(3,5,8,0.72)" onRequestClose={close}>
         <View style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 20 }]} accessibilityViewIsModal>
           <Pressable accessible={false} focusable={false} onPress={close} style={StyleSheet.absoluteFill} />
           <View testID="music-rewind-share-card"
