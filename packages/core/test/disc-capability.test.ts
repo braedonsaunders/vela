@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { supportsDiscMenu } from '../src/adapter/capabilities';
 import type { DiscMenusFeature, TitleDisc } from '../src/wire';
 
-test('disc actions require support for the medium regardless of menu delivery', () => {
+test('disc actions fall back to the medium when the menu format is absent', () => {
   const dvd: TitleDisc = { format: 'dvd', menus: 'scene' };
   const hdmv: TitleDisc = { format: 'bluray', menus: 'scene' };
   const bdj: TitleDisc = { format: 'bluray', menus: 'stream' };
@@ -21,4 +21,18 @@ test('disc actions require support for the medium regardless of menu delivery', 
   expect(supportsDiscMenu({ ...feature, available: false }, dvd)).toBe(false);
   expect(supportsDiscMenu(feature, { ...dvd, menus: 'none' })).toBe(false);
   expect(supportsDiscMenu(feature)).toBe(false);
+});
+
+test('disc actions require the exact advertised menu format regardless of delivery', () => {
+  const hdmvOnly: DiscMenusFeature = { available: true, version: 1, formats: ['hdmv'] };
+  const bdjOnly: DiscMenusFeature = { ...hdmvOnly, formats: ['bdj'] };
+  const hdmv: TitleDisc = { format: 'bluray', menus: 'stream', menuFormat: 'hdmv' };
+  const bdj: TitleDisc = { format: 'bluray', menus: 'stream', menuFormat: 'bdj' };
+  const dvd: TitleDisc = { format: 'dvd', menus: 'scene', menuFormat: 'dvd' };
+  expect(supportsDiscMenu(hdmvOnly, hdmv)).toBe(true);
+  expect(supportsDiscMenu(hdmvOnly, bdj)).toBe(false);
+  expect(supportsDiscMenu(bdjOnly, hdmv)).toBe(false);
+  expect(supportsDiscMenu(bdjOnly, bdj)).toBe(true);
+  expect(supportsDiscMenu({ ...hdmvOnly, formats: ['dvd'] }, dvd)).toBe(true);
+  expect(supportsDiscMenu(hdmvOnly, { ...hdmv, menus: 'none' })).toBe(false);
 });

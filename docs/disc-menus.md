@@ -17,7 +17,9 @@ A session is always in one of four modes:
 
 `features.discMenus?: Feature & { version: 1; formats: ('dvd' | 'hdmv' | 'bdj')[] }`. A Vela build uses disc sessions only when the feature is available and its version is 1. Otherwise discs play their main feature as today.
 
-`Title.disc?: { format: 'dvd' | 'bluray'; menus: 'scene' | 'stream' | 'none'; versionId? }` marks a title that has a version whose menus can run. It's set even when Auto plays another version (a remux). Vela offers **Disc menu** next to **Play**, and Play keeps its usual default version. A session request without `versionId` opens the title's disc version.
+`Title.disc` and `TitleVersions.versions[].disc` use `TitleDisc`. It describes the medium (`format: 'dvd' | 'bluray'`), menu delivery (`menus: 'scene' | 'stream' | 'none'`), and, when known, the required menu engine (`menuFormat?: 'dvd' | 'hdmv' | 'bdj'`). Vela checks `menuFormat` against the server's advertised formats. When the engine is unknown, DVD requires `dvd` and Blu-ray requires either `hdmv` or `bdj`.
+
+A title can offer **Disc menu** even when **Play** defaults to a different version, such as a remux. An unverified title offer can omit `Title.disc.versionId`. The title's Disc menu request leaves out `versionId` so Ether can choose a disc backup and try another if needed. An explicit choice in **Versions** sends the selected version's ID.
 
 ## Endpoints
 

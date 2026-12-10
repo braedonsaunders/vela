@@ -91,14 +91,29 @@ describe('Disc menus deterministic release gate', () => {
     expect((await setFault(true)).status).toBe(200);
     try {
       await signInMockViewer(app, screen);
-      await app.open('/vela/title/disc-dvd');
-      await expect(screen.getByTestId('detail-play')).toBeVisible();
+      const page = runningBrowserPage(origin);
       const menu = screen.getByTestId('detail-disc-menu');
-      await expect(menu).toHaveCount(0);
-      for (const id of ['disc-hdmv', 'disc-bdj']) {
+      for (const id of ['disc-dvd', 'disc-bdj']) {
         await app.open(`/vela/title/${id}`);
-        await expect(menu).toHaveAttribute('href', `/vela/disc/${id}`);
+        await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
+        await expect(menu).toHaveCount(0);
       }
+      await app.screenshot('hdmv-only-bdj-title');
+
+      const created = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/disc-sessions');
+      await openDisc(app, screen, page, 'disc-hdmv');
+      const response = await created;
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({ titleId: 'disc-hdmv' });
+      expect(response.request().postDataJSON()).not.toHaveProperty('versionId');
+      expect(await response.json()).toMatchObject({ format: 'hdmv', state: { mode: 'scene' } });
+      await expect(screen.getByTestId('disc-scene')).toBeVisible();
+      await app.screenshot('hdmv-title-menu');
+      const deletion = discResponse(page, 'DELETE');
+      await screen.getByTestId('disc-stage').press('Escape');
+      expect((await deletion).status()).toBe(204);
+
       await app.open('/vela/title/disc-hdmv');
       await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv');
       await screen.getByTestId('detail-versions').tap();
