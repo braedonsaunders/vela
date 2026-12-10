@@ -4,10 +4,12 @@ export function entersSheet(input: InputModality) {
   return input === 'keyboard' || input === 'remote';
 }
 
-export function sheetEntry(mode: TvHostFacts['modalFocus'], input: InputModality) {
+export function sheetEntry(mode: TvHostFacts['modalFocus'], input: InputModality, hasInitialFocus: boolean) {
   const documentFocus = mode === 'document';
   const enter = entersSheet(input);
-  const windowEntry = documentFocus ? undefined : enter ? 'target' : 'skip-target';
+  const windowEntry = !documentFocus && (!enter || hasInitialFocus)
+    ? enter ? 'target' : 'skip-target'
+    : undefined;
   return { documentFocus, enter, windowEntry } as const;
 }
 

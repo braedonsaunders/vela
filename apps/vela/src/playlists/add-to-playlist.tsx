@@ -44,7 +44,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close, insets }: { tit
       })}
     </List>
     <View style={styles.newRow}>
-      <TextField sheetEntry="field" testID="new-playlist-name" accessibilityLabel="New playlist name" value={name} onChangeText={setName}
+      <TextField testID="new-playlist-name" accessibilityLabel="New playlist name" value={name} onChangeText={setName}
         placeholder="New playlist name" placeholderTextColor="#8f939c" returnKeyType="done" onSubmitEditing={() => {
           const next = name; setName(''); void store.playlists.create(next, titleId);
         }} style={styles.input} />

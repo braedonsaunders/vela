@@ -28,11 +28,11 @@ type FieldProps = TextInputProps & {
   frameStyle?: StyleProp<ViewStyle>;
   /** This screen supplies its own keyboard opener or is itself a keyboard editor. */
   keyboardManaged?: boolean;
-  /** This editor participates in the sheet's initial native focus search. */
-  sheetEntry?: 'initial' | 'field';
+  /** This editor is the sheet's designated initial focus target. */
+  initialSheetFocus?: boolean;
 };
 
-export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, sheetEntry, ...props }, ref) {
+export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, initialSheetFocus = false, ...props }, ref) {
   useFocusStyles();
   const reveal = useRevealKeyboardField();
   const input = useRef<Input | null>(null);
@@ -40,9 +40,9 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const [editorFocused, setEditorFocused] = useState(false);
   const [entryFocused, setEntryFocused] = useState(false);
   const ownKeyboard = useOwnTvKeyboard();
-  const entry = useSheetEntryFocus(sheetEntry === 'initial', true);
-  const focusable = sheetEntry ? entry.focusable ?? props.focusable : props.focusable;
-  const entryBlocked = sheetEntry !== undefined && entry.focusable === false;
+  const entry = useSheetEntryFocus(initialSheetFocus, true);
+  const focusable = entry.focusable ?? props.focusable;
+  const entryBlocked = entry.focusable === false;
   const fallback = ownKeyboard && !keyboardManaged && props.editable !== false && !!props.onChangeText;
   // A native editor by itself may be skipped by the D-pad focus engine.
   const selectToEdit = !keyboardManaged && guidedTvFocus() && props.editable !== false && props.focusable !== false;
@@ -93,7 +93,7 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     accessible={fallback ? false : props.accessible}
     testID={fallback ? undefined : props.testID}
     onFocus={event => {
-      if (sheetEntry) entry.onEntryFocus?.();
+      entry.onEntryFocus?.();
       if (framed || wrapped) setEditorFocused(true);
       props.onFocus?.(event);
       if (input.current) reveal?.(input.current, bounds.current);

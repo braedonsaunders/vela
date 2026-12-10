@@ -50,21 +50,21 @@ export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still
   const [entered, setEntered] = useState(false);
   const [opening, setOpening] = useState({ open, input: openedBy });
   if (opening.open !== open) setOpening({ open, input: openedBy });
-  const { enter, documentFocus, windowEntry } = sheetEntry(modalFocus(), opening.input);
+  const { enter, documentFocus, windowEntry } = sheetEntry(modalFocus(), opening.input, !!initialFocus);
   const restore = useRef<() => boolean>(undefined);
-  const pendingEntry = open && initialFocus && !entered ? windowEntry : undefined;
+  const pendingEntry = open && !entered ? windowEntry : undefined;
   const landEntry = useCallback(() => setEntered(true), []);
   const noteShown = useCallback(() => setShown(true), []);
   useEffect(() => { if (!mounted) setShown(false); }, [mounted]);
   useEffect(() => { if (!open) setEntered(false); }, [open]);
   useEffect(() => {
-    if (!shown || !pendingEntry || !initialFocus) return;
+    if (!shown || !pendingEntry) return;
     if (pendingEntry === 'skip-target') {
       // Native Modal acquires window focus on show. Re-enable the entry controls afterward.
       const frame = requestAnimationFrame(landEntry);
       return () => cancelAnimationFrame(frame);
     }
-    if (!visible) return;
+    if (!visible || !initialFocus) return;
     const frame = requestAnimationFrame(() => {
       const target = initialFocus.current;
       if (target?.requestTVFocus) target.requestTVFocus();
@@ -92,7 +92,7 @@ export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still
   );
   if (documentFocus) return <SheetPortal open={open} mounted={mounted} label={label} enter={enter}
     initialFocus={initialFocus} returnFocus={returnFocus} onRequestClose={onRequestClose} restore={restore}>{content}</SheetPortal>;
-  return <Modal accessibilityLabel={label} visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed || returnFocus ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
+  return <Modal accessibilityLabel={label} visible={mounted} transparent animationType="none" onShow={windowEntry ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed || returnFocus ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
     {content}
   </Modal>;
 }

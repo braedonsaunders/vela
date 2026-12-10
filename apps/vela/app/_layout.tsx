@@ -36,7 +36,7 @@ export default function Layout() {
   return (
     <KeyboardFrameProvider>
       {captureNativePointer
-        ? <View pointerEvents="box-none" style={{ flex: 1 }} onTouchStart={noteNativeTouch} onPointerDownCapture={captureNativePointer}>{viewport}</View>
+        ? <View pointerEvents="box-none" style={{ flex: 1 }} onTouchStartCapture={noteNativeTouch} onPointerDownCapture={captureNativePointer}>{viewport}</View>
         : viewport}
     </KeyboardFrameProvider>
   );

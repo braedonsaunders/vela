@@ -12,7 +12,7 @@ test('entry uses the same input policy for document and window focus', () => {
   for (const mode of ['document', 'window'] as const) {
     for (const input of ['pointer', 'touch', 'keyboard', 'remote'] as const) {
       const enter = input === 'keyboard' || input === 'remote';
-      const entry = sheetEntry(mode, input);
+      const entry = sheetEntry(mode, input, true);
       expect(entry.enter).toBe(enter);
       expect(entry.documentFocus).toBe(mode === 'document');
       if (mode === 'window') {
@@ -23,6 +23,22 @@ test('entry uses the same input policy for document and window focus', () => {
       expect(sheetEntryFocusable(undefined, true)).toBeUndefined();
     }
   }
+});
+
+test('a sheet without an initial focus target still protects its default editors on pointer or touch entry', () => {
+  for (const mode of ['document', 'window'] as const) {
+    for (const input of ['pointer', 'touch', 'keyboard', 'remote'] as const) {
+      const enter = input === 'keyboard' || input === 'remote';
+      for (const hasInitialFocus of [false, true]) {
+        const entry = sheetEntry(mode, input, hasInitialFocus);
+        const windowEntry = mode === 'window' ? enter ? hasInitialFocus ? 'target' : undefined : 'skip-target' : undefined;
+        expect(entry.windowEntry).toBe(windowEntry);
+        expect(sheetEntryFocusable(entry.windowEntry, false, true)).toBe(windowEntry ? false : undefined);
+        expect(entry.enter).toBe(enter);
+      }
+    }
+  }
+  expect(sheetEntryFocusable(undefined, false, true)).toBeUndefined();
 });
 
 test('a pointer-opened sheet contains focus only after focus enters it', () => {
