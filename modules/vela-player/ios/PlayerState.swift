@@ -136,6 +136,12 @@ struct HLSVariant: Equatable {
     let width: Int64?
     let height: Int64?
     let bitrate: Double?
+    var demuxed = false
+
+    static func demuxedStream(width: Int32, height: Int32) -> HLSVariant? {
+        guard width > 0, height > 0 else { return nil }
+        return HLSVariant(width: Int64(width), height: Int64(height), bitrate: nil, demuxed: true)
+    }
 }
 
 /// A live stream's retained window as the engine reports it, on the same axis as `time-pos`.

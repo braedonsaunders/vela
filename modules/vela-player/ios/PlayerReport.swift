@@ -239,14 +239,15 @@ final class PlayerReport {
             "position": seekTarget ?? state.position,
             "playable": playable(state).map { ["start": $0.start, "end": $0.end] },
         ]
+        let path = plan.paths.first { $0.id == pathId }
         let optional: [String: Any?] = [
             "sourceId": pathId.isEmpty ? nil : pathId,
-            "strategy": plan.paths.first { $0.id == pathId }?.kind,
+            "strategy": path?.kind,
             "backend": backend,
             "renditionId": nil,
             "lockedQuality": nil,
-            "video": video(state),
-            "format": state.format,
+            "video": video(state, remoteHLS: path?.transport == "hls"),
+            "format": reportedFormat(state, path: path),
             "currentBitrateBps": state.hlsVariant?.bitrate,
             "requiredBandwidthBps": nil,
             "bufferAheadSeconds": state.cacheAhead,
@@ -296,10 +297,23 @@ final class PlayerReport {
         return out.mapValues { $0 ?? NSNull() }
     }
 
-    private func video(_ state: PlayerState) -> [String: Any]? {
-        // Remote HLS source metadata can still describe the first AVPlayer variant.
-        let (width, height) = state.hlsVariant.map { ($0.width, $0.height) }
-            ?? (state.videoParams["w"] as? Int64, state.videoParams["h"] as? Int64)
+    private func reportedFormat(_ state: PlayerState, path: VelaPlanPath?) -> [String: Any]? {
+        guard let path, var format = state.format else { return nil }
+        // The first variant's raster is not reliable source metadata for an adaptive stream.
+        // Playback Info gets its confirmed size from the presented picture.
+        if path.transport == "hls", var sourceVideo = format["video"] as? [String: Any] {
+            let demuxed = state.hlsVariant.flatMap { $0.demuxed ? $0 : nil }
+            sourceVideo["width"] = demuxed?.width
+            sourceVideo["height"] = demuxed?.height
+            format["video"] = sourceVideo
+        }
+        return format
+    }
+
+    private func video(_ state: PlayerState, remoteHLS: Bool) -> [String: Any]? {
+        // The path identifies AVPlayer's HLS load before its first variant sample exists.
+        let (width, height) = remoteHLS ? (state.hlsVariant?.width, state.hlsVariant?.height)
+            : (state.videoParams["w"] as? Int64, state.videoParams["h"] as? Int64)
         guard let width, let height else {
             return nil
         }

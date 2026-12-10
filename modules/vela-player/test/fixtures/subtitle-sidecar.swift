@@ -190,8 +190,57 @@ func assFormatHint() {
     precondition((decoded.subtitleTrack("ass")?.snapshot["delivery"] as? [String: Any])?["format"] as? String == "ass")
 }
 
+func reportedHLSDimensions() {
+    var snapshot: [String: Any] = [:]
+    let report = PlayerReport(snapshot: { snapshot = $0 }, observation: { _ in }, error: { _ in }, sessionCommand: { _ in })
+    report.adopt(plan(), newSession: true)
+    report.pathId = "hls"
+    var state = PlayerState()
+    state.videoParams = ["w": Int64(1920), "h": Int64(1080)]
+    state.format = ["video": ["width": 1920, "height": 1080, "codec": "h264"]]
+    func sourceVideo() -> [String: Any]? { (snapshot["format"] as? [String: Any])?["video"] as? [String: Any] }
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["video"] is NSNull, "Startup HLS reported the first variant's metadata: \(String(describing: snapshot["video"]))")
+    precondition(sourceVideo()?["width"] == nil && sourceVideo()?["height"] == nil,
+                 "Startup HLS exposed the first variant's dimensions in the Info video details")
+    precondition(sourceVideo()?["codec"] as? String == "h264")
+    state.loaded = true
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["video"] is NSNull, "A loaded bypass item still needs a presented size")
+    state.hlsVariant = HLSVariant(width: nil, height: nil, bitrate: 4_200_000)
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["video"] is NSNull && snapshot["currentBitrateBps"] as? Double == 4_200_000)
+    state.hlsVariant = HLSVariant(width: 1280, height: 720, bitrate: 4_200_000)
+    report.publish(state, seekTarget: nil, force: true)
+    let presented = snapshot["video"] as? [String: Any]
+    precondition(presented?["width"] as? Int64 == 1280 && presented?["height"] as? Int64 == 720)
+
+    precondition(sourceVideo()?["width"] == nil && sourceVideo()?["height"] == nil)
+
+    // Both software fallback and loopback ingest can report what the new demuxer opened.
+    precondition(HLSVariant.demuxedStream(width: 0, height: 540) == nil)
+    for (width, height) in [(960 as Int32, 540 as Int32), (1440 as Int32, 1080 as Int32)] {
+        state.hlsVariant = .demuxedStream(width: width, height: height)
+        report.publish(state, seekTarget: nil, force: true)
+        let decoded = snapshot["video"] as? [String: Any]
+        precondition(decoded?["width"] as? Int64 == Int64(width) && decoded?["height"] as? Int64 == Int64(height))
+        precondition(sourceVideo()?["width"] as? Int64 == Int64(width) && sourceVideo()?["height"] as? Int64 == Int64(height))
+        precondition(snapshot["currentBitrateBps"] is NSNull)
+    }
+
+    report.adopt(plan(revision: 2, path: "original"), newSession: false)
+    report.pathId = "original"
+    state.hlsVariant = nil
+    state.videoParams = ["w": Int64(1920), "h": Int64(1080)]
+    report.publish(state, seekTarget: nil, force: true)
+    let original = snapshot["video"] as? [String: Any]
+    precondition(original?["width"] as? Int64 == 1920 && original?["height"] as? Int64 == 1080)
+    precondition(sourceVideo()?["width"] as? Int == 1920 && sourceVideo()?["height"] as? Int == 1080)
+}
+
 @main struct Probe {
     static func main() {
+        reportedHLSDimensions()
         assFormatHint()
         sidecarSteps()
         adoption()

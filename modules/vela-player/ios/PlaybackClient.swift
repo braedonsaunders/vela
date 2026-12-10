@@ -997,18 +997,26 @@ final class PlaybackClient {
                       seeking: engine.isSeeking)
     }
 
-    /// Remote HLS is adaptive inside AVPlayer. Aether's source metadata can retain the
-    /// dimensions of the first variant, so sample the current item on the presentation timer.
+    /// Sample AVPlayer's presented variant on remote bypass. Other video routes
+    /// reopen and probe the stream they feed to the decoder, including HLS ingest.
     private func readHLSVariant() {
-        guard engineLoaded, !dead, !failed, remoteHLS, !preview else { return }
-        let item = engine?.videoRoute == .remoteBypass ? engine?.currentAVPlayer?.currentItem : nil
-        let size = item?.presentationSize ?? .zero
-        let indicated = item?.accessLog()?.events.last?.indicatedBitrate ?? 0
-        let presented = size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
-        let variant = item.map { _ in
-            HLSVariant(width: presented ? Int64(size.width.rounded()) : nil,
-                       height: presented ? Int64(size.height.rounded()) : nil,
-                       bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+        guard engineLoaded, !dead, !failed, remoteHLS, !preview, let engine else { return }
+        let variant: HLSVariant?
+        switch engine.videoRoute {
+        case .remoteBypass:
+            let item = engine.currentAVPlayer?.currentItem
+            let size = item?.presentationSize ?? .zero
+            let indicated = item?.accessLog()?.events.last?.indicatedBitrate ?? 0
+            let presented = size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
+            variant = item.map { _ in
+                HLSVariant(width: presented ? Int64(size.width.rounded()) : nil,
+                           height: presented ? Int64(size.height.rounded()) : nil,
+                           bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+            }
+        case .software, .loopback:
+            variant = .demuxedStream(width: engine.sourceVideoWidth, height: engine.sourceVideoHeight)
+        case .none, .audio:
+            variant = nil
         }
         if variant != (properties["hls-variant"] as? HLSVariant) {
             emit("hls-variant", variant)
