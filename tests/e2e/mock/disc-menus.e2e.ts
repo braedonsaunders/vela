@@ -333,6 +333,24 @@ describe('Disc menus deterministic release gate', () => {
     });
   });
 
+  test('a BD-J disc explains when the server cannot open its Java menus', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const setFault = (discJavaUnavailable: boolean) => page.request.post(
+      new URL('/__admin/faults', page.url()).href, { data: { discJavaUnavailable } });
+    expect((await setFault(true)).status()).toBe(200);
+    try {
+      await openDisc(app, screen, page, 'disc-bdj');
+      await expect(screen.getByText('This disc needs Blu-ray Java menus, which this server can’t open.',
+        { exact: true })).toBeVisible();
+      await app.screenshot('disc-bdj-java-unavailable');
+      await screen.getByRole('button', 'Back').tap();
+      await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    } finally {
+      expect((await setFault(false)).status()).toBe(200);
+    }
+  });
+
   test('the server preparing still uses native opening controls and a terminal error offers recovery', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await withWatchState(browser, 'disc-dvd', async () => {

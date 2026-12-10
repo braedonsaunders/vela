@@ -501,6 +501,9 @@ function discProblemKey(problem?: ProtocolError, status?: number): string {
   if (problem?.code === 'feature_unavailable' && detail?.reason === 'menu_resources_missing') {
     return 'ui.discMenuGraphicsMissing';
   }
+  if (problem?.code === 'feature_unavailable' && detail?.reason === 'bdj_runtime_missing') {
+    return 'ui.discMenuJavaUnavailable';
+  }
   if (status === 503 || problem?.class === 'capacity') return 'ui.discMenuServerUnavailable';
   if (status === 401 || problem?.class === 'auth') return 'ui.discSignIn';
   if (status === 403 || problem?.class === 'policy') return 'ui.discForbidden';

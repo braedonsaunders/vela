@@ -300,9 +300,15 @@ export async function discEndpoint(req: Request, url: URL, owner: string, body: 
         message: 'The server is already running as many disc menus as it can.', retry: { allowed: true } } },
         { status: 503, headers: { ...noStore, 'Retry-After': '5' } });
     }
-    const id = crypto.randomUUID();
     const format = version?.disc?.menuFormat ?? title.disc?.menuFormat;
     if (!format) return refusal(404, 'disc_not_found', 'Disc menu format not found');
+    if (format === 'bdj' && faults.discJavaUnavailable) {
+      return Response.json({ error: {
+        class: 'policy', code: 'feature_unavailable', detail: { reason: 'bdj_runtime_missing' },
+        message: 'this disc needs Blu-ray Java menus', retry: { allowed: false },
+      } }, { status: 403, headers: noStore });
+    }
+    const id = crypto.randomUUID();
     const media = mediaSession(owner, title.id, format === 'bdj' ? 'bdj.m3u8' : 'dvd-loop.mp4', format === 'bdj' ? undefined : 3);
     if (format !== 'bdj') media.plan.purpose = 'preview';
     const run: Run = { owner, pointer: request.pointer, menu: media, wake: new Set(), expires: 0,
