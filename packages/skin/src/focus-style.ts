@@ -41,13 +41,27 @@ export function focusStyle(transform?: unknown, still = false, around = false) {
   };
 }
 
+type Corners = Pick<ViewStyle, 'borderRadius' | 'borderTopLeftRadius' | 'borderTopRightRadius'
+  | 'borderBottomRightRadius' | 'borderBottomLeftRadius'>;
+
+function insetRadii(style: Corners, inset: number): Corners {
+  const radius = (value: ViewStyle['borderRadius']) => {
+    const corner = value ?? style.borderRadius ?? 0;
+    return typeof corner === 'number' ? Math.max(0, corner - inset) : corner;
+  };
+  return {
+    borderTopLeftRadius: radius(style.borderTopLeftRadius),
+    borderTopRightRadius: radius(style.borderTopRightRadius),
+    borderBottomRightRadius: radius(style.borderBottomRightRadius),
+    borderBottomLeftRadius: radius(style.borderBottomLeftRadius),
+  };
+}
+
 /** Paint over artwork without affecting layout or relying on the frame's background drawable. */
-export function insetFocusBorders(radius: ViewStyle['borderRadius']): [ViewStyle, ViewStyle] {
-  const outerRadius = radius ?? 0;
-  const innerRadius = typeof outerRadius === 'number' ? Math.max(0, outerRadius - 3) : outerRadius;
+export function insetFocusBorders(style: Corners): [ViewStyle, ViewStyle] {
   return [
-    { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: outerRadius, borderWidth: 3, borderColor: '#ffffff' },
-    { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3, borderRadius: innerRadius, borderWidth: 2, borderColor: '#101216' },
+    { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, ...insetRadii(style, 0), borderWidth: 3, borderColor: '#ffffff' },
+    { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3, ...insetRadii(style, 3), borderWidth: 2, borderColor: '#101216' },
   ];
 }
 

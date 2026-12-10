@@ -471,7 +471,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
         </View>
         <Text style={[look.text({ 'font-size': '14px', 'font-weight': bold || highlighted ? '650' : '480', color: '$ui.ink' }), warning ? { color: colour, opacity: 0.88 } : null]}>{action.label}</Text>
       </View>
-      {insetRing && <InsetFocusRing radius={radius} />}
+      {insetRing && <InsetFocusRing corners={{ borderRadius: radius }} />}
     </FocusPressable>
   );
 });

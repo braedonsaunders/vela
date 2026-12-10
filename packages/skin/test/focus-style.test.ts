@@ -54,8 +54,8 @@ test('native group paint admits a complete visual look and leaves layout or text
 });
 
 test('the inset ring uses two nested borders without changing the control layout', () => {
-  const [light, dark] = insetFocusBorders(12);
-  expect(light).toMatchObject({ position: 'absolute', top: 0, borderRadius: 12, borderWidth: 3, borderColor: '#ffffff' });
-  expect(dark).toMatchObject({ position: 'absolute', top: 3, borderRadius: 9, borderWidth: 2, borderColor: '#101216' });
-  expect(insetFocusBorders(1)[1].borderRadius).toBe(0);
+  const [light, dark] = insetFocusBorders({ borderRadius: 12, borderTopRightRadius: 4 });
+  expect(light).toMatchObject({ position: 'absolute', top: 0, borderTopLeftRadius: 12, borderTopRightRadius: 4, borderWidth: 3, borderColor: '#ffffff' });
+  expect(dark).toMatchObject({ position: 'absolute', top: 3, borderTopLeftRadius: 9, borderTopRightRadius: 1, borderWidth: 2, borderColor: '#101216' });
+  expect(insetFocusBorders({ borderBottomLeftRadius: 1 })[1].borderBottomLeftRadius).toBe(0);
 });

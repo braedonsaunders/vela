@@ -1145,7 +1145,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
         {button}
         {stopButton}
-        {insetRing && <InsetFocusRing radius={style.borderRadius} />}
+        {insetRing && <InsetFocusRing corners={style} />}
       </Frame>
     );
   }

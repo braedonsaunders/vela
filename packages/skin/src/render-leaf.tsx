@@ -343,7 +343,7 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
   return (
     <Inherited.Provider value={text}>
       <WidgetInteractionContext.Provider value={interaction}>
-        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} />{insetRing && <InsetFocusRing radius={(style as ViewStyle).borderRadius} />}</Frame>
+        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} />{insetRing && <InsetFocusRing corners={style as ViewStyle} />}</Frame>
       </WidgetInteractionContext.Provider>
     </Inherited.Provider>
   );
