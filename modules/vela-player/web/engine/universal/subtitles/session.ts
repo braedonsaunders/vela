@@ -33,6 +33,7 @@ export interface SubtitleSessionOptions {
   source: SubtitleSource;
   epoch: number;
   clock: () => number;
+  positioning?: () => boolean;
   assetBaseURL?: string;
   describedTracks?: readonly SubtitleDescription[];
   signal: AbortSignal;
@@ -44,6 +45,7 @@ export interface SubtitleSessionOptions {
 interface Prepared {
   canvas: HTMLCanvasElement;
   end: number;
+  readonly complete?: boolean;
   render(time: number): void;
   dispose(): void;
 }
@@ -182,6 +184,7 @@ export class SubtitleSession {
     return true;
   }
   async select(trackId: string | null, position?: number): Promise<void> {
+    if (trackId !== null && trackId === this.selected && this.active?.complete) return;
     return this.activate(trackId, position === undefined ? undefined : position - this.preferences.offsetSeconds);
   }
   private async activate(trackId: string | null, position?: number): Promise<void> {
@@ -212,13 +215,14 @@ export class SubtitleSession {
       else if (this.operation === operation) throw error;
     }
   }
-  /** Clears immediately, including paused seeks. Borrowed reader/source cache survives. */
+  /** Reacquires partial windows, including on paused seeks. Whole tracks stay installed. */
   async seek(position: number, epoch: number): Promise<void> {
     this.ensure();
     if (!Number.isFinite(position) || position < 0 || !Number.isSafeInteger(epoch))
       throw new Error('Invalid subtitle seek');
     if (epoch < this.epoch) throw aborted();
     this.epoch = epoch;
+    if (this.active?.complete) return;
     const trackId = this.pending ?? this.selected;
     if (trackId === null) {
       this.begin();
@@ -236,7 +240,8 @@ export class SubtitleSession {
     // report a deselected track, including while a paused viewer is choosing a size or background.
     this.appearanceRevision++;
     const id = this.pending ?? this.selected;
-    if (id !== null && offset !== this.preferences.offsetSeconds) void this.activate(id);
+    if (id !== null && offset !== this.preferences.offsetSeconds && !this.active?.complete)
+      void this.activate(id);
     this.changed();
   }
   private now() {
@@ -540,6 +545,11 @@ export class SubtitleSession {
       last = NaN;
     let cues = new Map<string, SubtitleTextCue>();
     let index = new SubtitleCueIndex([]);
+    const clearWindow = () => {
+      cues.clear();
+      index = new SubtitleCueIndex([]);
+      revision++;
+    };
     const fetchWindow = async (from: number, base: number, requestSignal: AbortSignal) => {
       const target = new URL(url, location.href);
       target.searchParams.set('ether_window', '1');
@@ -579,17 +589,18 @@ export class SubtitleSession {
       live,
       fetchWindow,
       (error) => {
-        cues.clear();
-        index = new SubtitleCueIndex([]);
-        revision++;
+        clearWindow();
         this.fail(track.id, error, true);
       },
+      undefined,
+      clearWindow,
     );
     return {
       canvas: surface.canvas,
       end: Infinity,
+      get complete() { return requests.isComplete; },
       render: (stamp) => {
-        void requests.poll(Math.floor(stamp * 1000));
+        void requests.poll(Math.floor(stamp * 1000), this.options.positioning?.());
         const resized = surface.resize();
         if (last !== stamp || resized || lastRevision !== revision || appearance !== this.appearanceRevision) {
           context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);

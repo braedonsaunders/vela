@@ -83,7 +83,7 @@ test('windowed sidecars are advertised on offset HLS and use absolute, overlappi
   const afterSeek = await fetchWindow('92000');
   expect(afterSeek.headers.get('X-Ether-Subtitle-Complete')).toBe('1');
   const later = await afterSeek.text();
-  expect(later).not.toContain('00:01:02.000');
+  expect(later).toContain('00:01:02.000 --> 00:01:05.000');
   expect(later).toContain('00:01:29.000 --> 00:01:36.000');
   expect(later).toContain('00:03:14.000 --> 00:03:18.000');
   expect((await fetchWindow('-1')).status).toBe(400);

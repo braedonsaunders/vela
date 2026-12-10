@@ -61,6 +61,9 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
       },
       epoch: ++context.tracks.overlayEpoch,
       clock: () => readPosition(context),
+      positioning: () => context.surface.video.seeking ||
+        context.media.pipeline?.initialPositionPlaced === false ||
+        (!!context.media.runtime && !!context.session.pendingSeek?.authorized),
       signal: job.signal,
       describedTracks: describedSubtitles(session),
       getViewport: () => {

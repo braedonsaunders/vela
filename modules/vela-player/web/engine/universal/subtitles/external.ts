@@ -24,18 +24,26 @@ export class SubtitleWindowPoll {
     private readonly read: (from: number, base: number, signal: AbortSignal) => Promise<boolean>,
     private readonly fail: (error: unknown) => void,
     private readonly now = () => performance.now(),
+    private readonly replaceWindow?: () => void,
   ) {
     this.base = start;
   }
 
-  async poll(stamp: number) {
+  get isComplete() {
+    return this.complete;
+  }
+
+  async poll(stamp: number, positioning = false) {
     if (this.complete || this.live.aborted) return;
-    if (stamp >= this.base + subtitleWindowLength) {
+    // The media clock can still report the departure point during startup.
+    stamp = positioning ? this.base : Math.max(0, stamp);
+    if (stamp < this.base || stamp >= this.base + subtitleWindowLength) {
       this.ahead?.abort();
       this.current?.abort();
       this.ahead = this.current = undefined;
       this.base = stamp;
       this.failures = this.nextPoll = 0;
+      this.replaceWindow?.();
     }
     if (this.current || this.now() < this.nextPoll) return;
 

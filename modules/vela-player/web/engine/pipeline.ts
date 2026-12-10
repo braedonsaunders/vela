@@ -98,6 +98,7 @@ export class SegmentPipeline {
   partHoldBack: number | null = null;
   startLiveAtEdge = true;
   startupPositionPending = false;
+  initialPositionPlaced = false;
   private pendingLiveSeek: number | null = null;
 
   seekLive(position: number): boolean {
@@ -638,9 +639,9 @@ export class SegmentPipeline {
         if (this.video.currentTime !== start) this.video.currentTime = start;
         first = false;
       }
-      if (!first && positioned) {
-        positioned();
-        positioned = undefined;
+      if (!first && !this.initialPositionPlaced) {
+        this.initialPositionPlaced = true;
+        positioned?.();
       }
       sequence++;
       const retain = live ? 15 : 30;

@@ -152,11 +152,12 @@ export async function serveMedia(req: Request, resource: string, truncateOrigina
       { start: 89_000, end: 96_000, vtt: '00:01:29.000 --> 00:01:36.000\nVela subtitle across a seek.' },
       { start: 194_000, end: 198_000, vtt: '00:03:14.000 --> 00:03:18.000\nVela subtitle in a later window.' },
     ];
-    const selected = cues.filter(cue => cue.end > from && cue.start < from + 120_000);
+    const complete = from + 120_000 >= 198_000;
+    const selected = complete ? cues : cues.filter(cue => cue.end > from && cue.start < from + 120_000);
     const body = `WEBVTT\n\n${selected.map(cue => cue.vtt).join('\n\n')}\n`;
     return new Response(req.method === 'HEAD' ? null : body, { headers: {
       'Content-Type': 'text/vtt; charset=utf-8', 'Cache-Control': 'no-store',
-      'X-Ether-Subtitle-Complete': from + 120_000 >= 198_000 ? '1' : '0',
+      'X-Ether-Subtitle-Complete': complete ? '1' : '0',
     } });
   }
   if (resource === 'version-subtitles.vtt') {

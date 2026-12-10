@@ -186,3 +186,24 @@ test('re-picking a healthy overlay or burned track leaves the current renderer i
     expect(await selectSubtitleFromCommand(context, command)).toBe(true);
   }
 });
+
+test('a clamped landing replaces the target read after positioning ends', async () => {
+  const target = Promise.withResolvers<boolean>();
+  const reads: { from: number; signal: AbortSignal }[] = [];
+  const poll = new SubtitleWindowPoll(90_000, new AbortController().signal, (from, _base, signal) => {
+    reads.push({ from, signal });
+    return from === 90_000 ? target.promise : Promise.resolve(false);
+  }, () => { throw new Error('Unexpected subtitle read failure'); });
+
+  const pending = poll.poll(63_000, true);
+  await poll.poll(87_000, true);
+  expect(reads.map(({ from }) => from)).toEqual([90_000]);
+  expect(reads[0].signal.aborted).toBe(false);
+
+  await poll.poll(88_000);
+  expect(reads[0].signal.aborted).toBe(true);
+  expect(reads.map(({ from }) => from)).toEqual([90_000, 88_000]);
+  target.resolve(true);
+  await pending;
+  expect(poll.isComplete).toBe(false);
+});
