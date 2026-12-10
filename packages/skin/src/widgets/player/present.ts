@@ -357,8 +357,7 @@ function stats(snapshot: Snapshot | null): PlayerStats {
     headroom: throughput && required ? throughput / required : 0,
     history: peak ? samples.map(v => v / peak) : [],
     buffer: ahead == null ? '' : second(ahead, 1),
-    resolution: video && video.width > 0 && video.height > 0
-      ? resolutionOf({ width: Math.max(video.width, video.height), height: Math.min(video.width, video.height) }) : '',
+    resolution: resolutionClass(video),
     video: [codecName(video?.codec), rangeName(video?.dynamicRange ?? undefined)].filter(Boolean).join(' · '),
     delivery: snapshot?.strategy
       ? msg(snapshot.strategy === 'direct' ? 'data.statsDirect' : 'data.statsConverted')
@@ -644,14 +643,10 @@ function widthIs(width: number, named: string): boolean {
   return decoded === named1080 || (decoded === 'SD' && ['576p', '480p', 'SD'].includes(named1080));
 }
 
-function playingQuality(snapshot: Snapshot | null, s: PlayerStats, path: Path | undefined, release: string): string {
-  // Playing a release as it is, the badge names it as its label does when the picture is that
-  // release's size: a 1920×800 scope picture is the "1080p" release the menus name, not "800p".
-  // A lower rung of the release's ladder keeps its own size.
-  const named = playsRelease(path) ? labelResolution(release) : '';
-  const width = snapshot?.video?.width ?? 0;
-  if (named && (!width || widthIs(width, named))) return [named, s.bitrate].filter(Boolean).join(' · ');
+function playingQuality(snapshot: Snapshot | null, s: Pick<PlayerStats, 'resolution' | 'bitrate'>, path: Path | undefined, release: string): string {
   if (s.resolution) return [s.resolution, s.bitrate].filter(Boolean).join(' · ');
+  const named = playsRelease(path) ? labelResolution(release) : '';
+  if (named) return [named, s.bitrate].filter(Boolean).join(' · ');
   const picked = path?.qualities.find(q => q.id === snapshot?.renditionId) ?? path?.quality;
   if (picked) return `${number(picked.height, { useGrouping: false })}p`;
   if (path?.id === 'primary' || path?.kind === 'direct') return msg('data.original');
@@ -832,16 +827,20 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
     ? snapshot!.renditionId! : path ? `path:${path.id}` : '');
   let rows = qualityOptions(plan, path, snapshot?.renditions, snapshot?.unplayablePaths, !native, native ? snapshot?.video ?? null : null);
   let qualityId = reportedQualityId;
-  const quality = activeRung ? [resolutionOf(activeRung), decoded.bitrate].filter(Boolean).join(' · ')
-    : playingQuality(snapshot, decoded, path, playing?.label ?? '');
+  // Quality names exact rasters so the selection still matches the server's offered rungs.
+  const video = snapshot?.video;
+  const qualityRaster = video && video.width > 0 && video.height > 0
+    ? resolutionOf({ width: Math.max(video.width, video.height), height: Math.min(video.width, video.height) }) : '';
+  const playingResolution = decoded.resolution || resolutionClass(activeRung);
+  const quality = playingQuality(snapshot, { resolution: playingResolution, bitrate: decoded.bitrate }, path, playing?.label ?? '');
   const cap = rate(pathCap(path));
   const currentQuality = [quality, cap ? `≤ ${cap}` : ''].filter(Boolean).join(' · ');
-  if (native && path?.kind === 'transcode' && !adapts(path) && decoded.resolution) {
+  if (native && path?.kind === 'transcode' && !adapts(path) && qualityRaster) {
     const selected = rows.find(row => row.aliases.includes(reportedQualityId));
     const advertised = path.quality ?? path.qualities.find(rung => rung.id === snapshot?.renditionId);
     // Decoded width also recognizes scope content whose height is smaller than its nominal rung.
-    if (!selected || (selected.resolution !== decoded.resolution && advertised?.width !== snapshot?.video?.width)) {
-      const actual = rows.find(row => !row.original && row.resolution === decoded.resolution);
+    if (!selected || (selected.resolution !== qualityRaster && advertised?.width !== snapshot?.video?.width)) {
+      const actual = rows.find(row => !row.original && row.resolution === qualityRaster);
       if (actual) qualityId = actual.id;
       else {
         qualityId = 'current-output';

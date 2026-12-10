@@ -45,8 +45,13 @@ test('decoded size ignores orientation and preserves intermediate rasters', () =
     .toEqual([]);
 });
 
-test('Playback info and bar facts preserve intermediate raster sizes in either orientation', () => {
-  for (const [width, height, label] of [[1600, 900, '900p'], [900, 1600, '900p'], [1280, 960, '960p'], [1920, 1200, '1200p'], [2560, 1600, '1600p']] as const) {
+test('Playback info and bar facts agree on reported scope, ultrawide, 4:3, portrait and intermediate sizes', () => {
+  for (const [width, height, label] of [
+    [1920, 800, '1080p'], [3840, 1600, '4K'], [2560, 1080, '1440p'],
+    [1440, 1080, '1080p'], [1400, 1050, '1080p'], [960, 720, '720p'],
+    [1080, 1920, '1080p'], [900, 1600, '900p'],
+    [1600, 900, '900p'], [1280, 960, '960p'], [1920, 1200, '1200p'], [2560, 1600, '1600p'],
+  ] as const) {
     const view = present(plan, snapshot({ video: { width, height, codec: 'h264', dynamicRange: null } }));
     expect(view.stats.resolution).toBe(label);
     expect(view.facts.output).toEqual([{ kind: 'resolution', label }]);
