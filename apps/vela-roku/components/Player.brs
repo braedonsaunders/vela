@@ -23,7 +23,13 @@ end sub
 
 sub retryPlayerStart()
     player = m.playing
-    if player = invalid or player.closing or player.startRequest = invalid or m.task <> invalid then return
+    if player = invalid or player.closing or player.startRequest = invalid then return
+    if m.task <> invalid
+        ' Another request is still in flight: ask again shortly rather than dropping the start.
+        m.startRetryTimer.duration = 1
+        m.startRetryTimer.control = "start"
+        return
+    end if
     player.retries = player.retries + 1
     request("/playback", player.startRequest, "plan")
 end sub
