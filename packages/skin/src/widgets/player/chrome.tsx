@@ -697,7 +697,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Keep the close control reachable above the scrubber even in short windows.
   const infoBottom = Math.min(controlsTop, barBottom) - frame.top - look.size(12);
   const headerBottom = centerStatus.compact && topBarClearance > 0 ? topBarClearance : topClearance;
-  const infoTop = Math.max(0, Math.min(headerBottom, infoBottom - 46));
+  // In a compact layout the card can use the title's space to show the source
+  // block, including a two-line release name, before the scrollable statistics.
+  const infoHeight = centerStatus.compact && view.source ? look.size(164) : 46;
+  const infoTop = Math.max(0, Math.min(headerBottom, infoBottom - infoHeight));
   const infoCard = <InfoCard closeRef={closeRef} look={look} view={view} top={infoTop} compact={centerStatus.compact}
     maxHeight={infoBottom - infoTop}
     onClose={closeInfo} onLayout={event => {
