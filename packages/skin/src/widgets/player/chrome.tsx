@@ -17,8 +17,9 @@ import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
-import { INFO_BUTTON, infoAccess, type InfoInput, type InfoState } from './info-access';
-import { focusElement, type Focusable } from '../../escape';
+import { infoAccess, restoreInfoFocus, rowInfoAllowed, type InfoInput, type InfoState } from './info-access';
+import type { Focusable } from '../../escape';
+import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
@@ -114,6 +115,11 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [panel, setPanel] = useState<InfoState>(null);
   const info = !!panel;
   const closeRef = useRef<Focusable>(null);
+  const rowOrigin = useRef<string>(undefined);
+  const closeButton = useRef<Focusable>(null);
+  const previousFocus = useRef<{ node: HTMLElement; id?: string } | null>(null);
+  const rowRecoveryFrame = useRef<number>(undefined);
+  const [infoPresented, setInfoPresented] = useState(false);
   const returnFocus = useRef<string>(undefined);
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info);
   const view = useMemo(() => {
@@ -414,15 +420,47 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useLayoutEffect(() => {
     setPanel(null);
     returnFocus.current = undefined;
+    previousFocus.current = null;
   }, [watching, !!failed, state.routeFocused, showUpNext]);
+  useLayoutEffect(() => () => {
+    if (rowRecoveryFrame.current !== undefined) cancelAnimationFrame(rowRecoveryFrame.current);
+  }, []);
   const handleInfo = (event: Parameters<typeof infoAccess>[1]) => {
     const next = infoAccess(panel, event);
     if (!next.consumed || showUpNext || failed || state.routeFocused === false) return;
+    if (next.state) {
+      setInfoPresented(true);
+      const node = globalThis.document?.activeElement as HTMLElement | null | undefined;
+      previousFocus.current = node && !next.state.entryFocus
+        ? { node, id: node.getAttribute('data-testid') ?? undefined } : null;
+    }
     returnFocus.current = next.returnFocus;
     setOpened(null);
     setPanel(next.state);
   };
   const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
+  const rowInfoAvailable = rowInfoAllowed({ visible: idle.visible, presented: infoPresented || !!opened, upNext: showUpNext, failed: !!failed, active: state.routeFocused !== false });
+  const enterRowInfo = (id: string, nativeArrival = false) => {
+    if (rowInfoAvailable && rowOrigin.current === id) {
+      handleInfo({ type: 'activate', input: 'remote', opener: id });
+      return true;
+    }
+    if (nativeArrival && rowRecoveryFrame.current === undefined) {
+      if (!idle.visible) idle.wake();
+      rowRecoveryFrame.current = requestAnimationFrame(() => steady.recoverRowInfo(id));
+    }
+    return false;
+  };
+  const recoverRowInfo = (id: string) => {
+    rowRecoveryFrame.current = undefined;
+    // An open native menu owns focus through its modal and focus guide.
+    if (state.routeFocused === false || opened) return;
+    if (showUpNext) focusPlayerButton('player-up-next-play');
+    else if (failed) focusPlayerButton('player-close');
+    else if (info) closeRef.current?.requestTVFocus?.();
+    else if (infoPresented) returnFocus.current ??= id;
+    else restoreInfoFocus(focusPlayerButton, id);
+  };
   const toggleInfo = () => handleInfo({ type: 'shortcut', opener: globalThis.document?.activeElement?.getAttribute('data-testid') ?? undefined });
   const closeInfo = () => handleInfo({ type: 'close' });
   // While a double click's undo waits, the picture is about to be back as it was before the double
@@ -477,7 +515,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     seekBy,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
-    toggleInfo,
+    toggleInfo, enterRowInfo,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
@@ -652,7 +690,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Fade across the whole picture, including the area under side insets or a book's other pane.
   const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
   const steady = useSteady({
-    toggleFullscreen, openInfo,
+    toggleFullscreen, openInfo, enterRowInfo, recoverRowInfo,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
@@ -718,14 +756,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
+        <TopBar closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? top : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
-        <BottomBar openInfo={steady.openInfo}
+        <BottomBar rowOrigin={rowOrigin} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable} enterRowInfo={steady.enterRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}
           view={view}
@@ -818,16 +856,22 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
       )}
       </View>
-      <SheetModal label={msg('player.info')} open={info && !showUpNext && !failed && state.routeFocused !== false} scrim="transparent" still={look.still}
+      <SheetModal inlineWeb label={msg('player.info')} open={info && !showUpNext && !failed && state.routeFocused !== false} scrim="transparent" still={look.still}
         onRequestClose={closeInfo} initialFocus={panel?.entryFocus ? closeRef : undefined}
         onClosed={() => {
+          setInfoPresented(false);
+          const prior = previousFocus.current;
           const id = returnFocus.current;
+          previousFocus.current = null;
           returnFocus.current = undefined;
-          if (!id) return;
-          const restored = focusElement(id);
-          const active = typeof document === 'undefined' ? undefined : document.activeElement;
-          if (!restored || (active !== undefined && (active?.getAttribute('data-testid') !== id ||
-            active.matches(':disabled, [aria-disabled="true"]')))) focusElement(INFO_BUTTON);
+          if (prior?.node.isConnected && !prior.node.matches(':disabled, [aria-disabled="true"]')) {
+            if (document.activeElement !== prior.node) {
+              if (prior.node === document.body) (document.activeElement as HTMLElement | null)?.blur();
+              else prior.node.focus({ preventScroll: true });
+            }
+            if (document.activeElement === prior.node) return;
+          }
+          if (prior || id) restoreInfoFocus(focusPlayerButton, prior?.id ?? id);
         }}>
         <View testID="sheet-backdrop" accessible={false} style={StyleSheet.absoluteFill}
           onStartShouldSetResponder={() => true} onResponderRelease={closeInfo} />

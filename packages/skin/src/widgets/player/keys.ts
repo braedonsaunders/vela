@@ -34,6 +34,7 @@ export interface Shortcuts {
   volumeBy(delta: number): void;
   toggleMute(): void;
   toggleInfo(): void;
+  enterRowInfo?(id: string): boolean;
   fullscreen(): void;
   closeMenu(): void;
   backAction: PlayerBackAction;
@@ -104,6 +105,14 @@ export function useShortcuts(shortcuts: Shortcuts): void {
         while (next?.matches(':disabled, [aria-disabled="true"]')) next = next.nextElementSibling;
         if (event.key === 'ArrowRight' && (id === 'player-more-button' || next?.getAttribute('data-testid') === 'player-more-button')) return;
         if (event.key === 'ArrowLeft' && id === INFO_BUTTON) return;
+      }
+      if (event.key === 'ArrowDown' && !event.shiftKey && s.visible && !s.menuOpen && isTvFormFactor()) {
+        const button = document.activeElement;
+        const id = button?.getAttribute('data-testid');
+        if (button === event.target && id && s.enterRowInfo?.(id)) {
+          event.preventDefault();
+          return;
+        }
       }
       if (!s.menuOpen && s.liveKey?.(event.key)) {
         event.preventDefault();

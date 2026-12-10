@@ -173,6 +173,7 @@ interface Choice {
   /** The engine is switching to it. */
   pending?: boolean;
   enabled: boolean;
+  preservePointerFocus?: boolean;
   onChoose(event: GestureResponderEvent): void;
   testID?: string;
   /** Takes TV focus when shown though not selected (the first row of a menu's new page). */
@@ -180,7 +181,7 @@ interface Choice {
 }
 
 /** One choice: a check on the active item (a spinner while the engine switches), its name and one muted detail. */
-export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, focus: preferred }: Choice) {
+export function ChoiceRow({ look, name, detail, selected, pending, enabled, onChoose, testID, preservePointerFocus, focus: preferred }: Choice) {
   const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
   const claim = useFocusClaim(enabled && (selected || preferred));
   const [hover, setHover] = useState(false);
@@ -214,6 +215,7 @@ export function ChoiceRow({ look, name, detail, selected, pending, enabled, onCh
       disabled={!enabled}
       hasTVPreferredFocus={claim}
       testID={testID}
+      onPointerDown={preservePointerFocus && typeof document !== 'undefined' ? event => event.preventDefault() : undefined}
       onPress={onChoose}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}

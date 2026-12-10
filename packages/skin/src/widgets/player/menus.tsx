@@ -324,6 +324,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
       detail={look.tv ? '' : 'I'}
       selected={info}
       enabled
+      preservePointerFocus
       onChoose={onInfo}
       testID="player-info-toggle"
     />,

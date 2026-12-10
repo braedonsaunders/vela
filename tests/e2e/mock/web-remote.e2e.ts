@@ -319,17 +319,20 @@ for (const installed of [false, true]) {
       await play.click();
       await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
       const timeline = page.getByTestId('player-scrub');
-      for (const target of [timeline, play]) {
+      for (const target of [timeline, installed ? page.getByTestId('player-close') : play]) {
         await tabTo(page, target);
         await page.keyboard.press('ArrowUp');
         await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0.05');
+        expect(await target.evaluate(el => document.activeElement === el)).toBe(true);
         await page.keyboard.press('ArrowDown');
         await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0');
         expect(await target.evaluate(el => document.activeElement === el)).toBe(true);
         await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+        expect(await page.locator('#player-info-entry').count()).toBe(0);
       }
       await page.getByTestId('player-more-button').click();
       const menu = page.getByTestId('player-menu');
+      expect(await page.locator('#player-info-entry').count()).toBe(0);
       await tabTo(page, menu.getByTestId('player-start-over'));
       await page.keyboard.press('ArrowDown');
       expect(await menu.getByTestId(installed ? 'player-audio-button' : 'player-start-over').evaluate(el => document.activeElement === el)).toBe(true);
@@ -338,8 +341,18 @@ for (const installed of [false, true]) {
       await play.click();
       const hidden = () => page.locator('[data-player-focus-zone][inert]').count();
       await expect.poll(hidden).toBe(2);
+      await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+      expect(await page.locator('#player-info-entry').count()).toBe(0);
+      await video.evaluate(el => el.removeAttribute('data-requested-volume'));
       await page.keyboard.press('ArrowDown');
       await expect.poll(hidden).toBe(0);
+      await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
+      await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0');
+      await video.evaluate(el => el.removeAttribute('data-requested-volume'));
+      await page.keyboard.press('ArrowDown');
+      await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0');
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true);
       const awakeFocus = await page.evaluateHandle(() => document.activeElement);
       await page.keyboard.press('ArrowUp');
       await expect.poll(() => video.getAttribute('data-requested-volume')).toBe('0.05');
@@ -374,6 +387,14 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     const play = page.getByTestId('player-toggle');
     await play.click();
     await expect.poll(async () => (await videoState(browser)).paused).toBe(true);
+    expect(await page.locator('#player-info-entry').count()).toBe(0);
+    for (const id of ['player-toggle', 'player-mute', more, info]) {
+      await tabTo(page, page.getByTestId(id));
+      await page.keyboard.press('ArrowDown');
+      await expect(screen.getByTestId('player-info-close')).toBeFocused();
+      expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+      await expect(screen.getByTestId(id)).toBeFocused();
+    }
     const chromium = await browser.evaluate(() => /Chrome/.test(navigator.userAgent));
     let position = Math.round((await videoState(browser)).position);
     const buttons = ['player-toggle', 'player-back-10', 'player-forward-10', 'player-start-over', 'player-mute',
@@ -400,10 +421,12 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     }
     const dialog = screen.getByRole('dialog', 'Playback info');
     for (const [width, start] of [[1440, 'player-fullscreen'], [640, 'player-cc-button']] as const) {
+      if (width === 640) await tabTo(page, page.getByTestId(start));
       await page.setViewportSize({ width, height: 900 });
       if (width === 640) await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
       else await expect(screen.getByTestId('player-fullscreen')).toBeVisible();
-      await tabTo(page, page.getByTestId(start));
+      if (width === 640) await expect(screen.getByTestId(start)).toBeFocused();
+      else await tabTo(page, page.getByTestId(start));
       if (start === 'player-cc-button') {
         await page.keyboard.press('Shift+ArrowRight');
         position += 10;
@@ -440,6 +463,10 @@ test('the remote reaches Playback info through More on wide and compact rows', a
       await page.keyboard.press('ArrowRight');
       await expect(screen.getByTestId(more)).toBeFocused();
       expect(Math.round((await videoState(browser)).position)).toBe(position);
+      await tabTo(page, page.getByTestId('player-sleep-button'));
+      await page.setViewportSize({ width: 640, height: 900 });
+      await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
+      await expect(screen.getByTestId(more)).toBeFocused();
     }
   } finally {
     await app.open('/vela/');

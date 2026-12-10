@@ -14,12 +14,15 @@ type InfoEvent =
   | { type: 'shortcut'; opener?: string }
   | { type: 'close' };
 
-const bindings = {
-  touch: { enter: false, restore: false },
-  pointer: { enter: false, restore: true },
-  keyboard: { enter: true, restore: true },
-  remote: { enter: true, restore: true },
-};
+export function rowInfoAllowed(state: { visible: boolean; presented: boolean; upNext: boolean; failed: boolean; active: boolean }) {
+  return state.visible && state.active && !state.presented && !state.upNext && !state.failed;
+}
+
+export function restoreInfoFocus(focus: (id: string) => boolean, opener?: string) {
+  if (opener && focus(opener)) return;
+  if (opener !== INFO_BUTTON && focus(INFO_BUTTON)) return;
+  if (!focus('player-more-button')) focus('player-toggle');
+}
 
 export function infoAccess(state: InfoState, event: InfoEvent) {
   if (event.type === 'close' || (state && event.type === 'shortcut')) {
@@ -28,6 +31,6 @@ export function infoAccess(state: InfoState, event: InfoEvent) {
   if (state) return { state, consumed: false };
   const input = event.type === 'shortcut' ? 'keyboard' : event.input;
   const opener = event.opener || INFO_BUTTON;
-  const { enter, restore } = bindings[input];
-  return { state: { entryFocus: enter ? INFO_CLOSE : undefined, returnFocus: restore ? opener : undefined }, consumed: true };
+  const focus = input === 'keyboard' || input === 'remote';
+  return { state: { entryFocus: focus ? INFO_CLOSE : undefined, returnFocus: focus ? opener : undefined }, consumed: true };
 }

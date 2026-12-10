@@ -68,13 +68,34 @@ test('Info owns idle and Escape', async ({ app, browser, screen }) => {
     const dialog = screen.getByRole('dialog', 'Playback info');
     await page.mouse.move(720, 700);
     await app.screenshot('desktop-controls');
+    const play = page.getByTestId('player-toggle');
+    await tabTo(page, play);
     await info.click();
     await expect(dialog).toBeVisible();
+    expect(await page.getByRole('dialog', { name: 'Playback info' }).evaluate(el =>
+      el.hasAttribute('aria-live') || !!el.querySelector('[aria-live]'))).toBe(false);
+    await expect(screen.getByTestId('player-toggle')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(screen.getByTestId('player-toggle')).toBeFocused();
+    await info.click();
+    await expect(dialog).toBeVisible();
+    await expect(screen.getByTestId('player-toggle')).toBeFocused();
+    for (const modifier of ['altKey', 'ctrlKey', 'metaKey']) {
+      expect(await page.evaluate(modifier => document.activeElement!.dispatchEvent(new KeyboardEvent('keydown',
+        { key: 'Tab', bubbles: true, cancelable: true, [modifier]: true })), modifier)).toBe(true);
+      await expect(screen.getByTestId('player-toggle')).toBeFocused();
+    }
+    const openedDialog = await page.getByRole('dialog', { name: 'Playback info' }).elementHandle();
+    await page.keyboard.press('Tab');
+    expect(await openedDialog!.evaluate(el => el.isConnected && document.querySelectorAll('[role="dialog"]').length === 1)).toBe(true);
+    await expect(screen.getByTestId('player-info-close')).toBeFocused();
     await page.clock.fastForward(4000);
     expect(await hiddenZones()).toBe(0);
     await app.screenshot('desktop-info');
     await page.mouse.click(8, 8);
     await expect(dialog).toBeHidden();
+    await expect(screen.getByTestId('player-toggle')).toBeFocused();
     expect((await videoState(browser)).paused).toBe(false);
     await expect.poll(hiddenZones).toBe(2);
     await page.mouse.move(730, 700);
@@ -99,11 +120,15 @@ test('Info owns idle and Escape', async ({ app, browser, screen }) => {
     await page.keyboard.press('i');
     await expect(dialog).toBeHidden();
     await page.getByTestId('player-quality-button').click();
+    const beforeQualityInfo = await page.evaluateHandle(() => document.activeElement);
     await page.getByTestId('player-info-toggle').click();
     await expect(dialog).toBeVisible();
     await expect(screen.getByTestId('player-menu')).toBeHidden();
+    expect(await beforeQualityInfo.evaluate(el => document.activeElement === el)).toBe(true);
     await page.keyboard.press('Escape');
-    await expect(screen.getByTestId('player-info-button')).toBeFocused();
+    await expect(dialog).toBeHidden();
+    expect(await beforeQualityInfo.evaluate(el => document.activeElement === el)).toBe(true);
+    await beforeQualityInfo.dispose();
   } finally {
     await app.open('/vela/');
     expect(await browser.evaluate(async ({ path, saved }) => (await fetch(path, {
@@ -202,6 +227,30 @@ infoCase('Tab stays on the visible dialog control', async (page, screen) => {
     await expect(x).toBeFocused();
   }
 });
+
+for (const [openerId, returnId] of [
+  ['player-cc-button', 'player-cc-button'],
+  ['player-sleep-button', 'player-info-button'],
+] as const) {
+  infoCase(`Pointer Info restores focus after resizing from ${openerId}`, async (page, screen) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await expect(screen.getByTestId('player-sleep-button')).toBeVisible();
+    const opener = page.getByTestId(openerId);
+    await tabTo(page, opener);
+    const wideButton = await opener.elementHandle();
+    await page.getByTestId('player-info-button').click();
+    expect(await wideButton!.evaluate(el => document.activeElement === el)).toBe(true);
+    await page.keyboard.press('Tab');
+    await expect(screen.getByTestId('player-info-close')).toBeFocused();
+    await page.setViewportSize({ width: 640, height: 640 });
+    await expect(screen.getByTestId('player-phone-controls')).toBeVisible();
+    expect(await wideButton!.evaluate(el => el.isConnected)).toBe(false);
+    await page.keyboard.press('Escape');
+    await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+    await expect(screen.getByTestId(returnId)).toBeFocused();
+    await wideButton!.dispose();
+  });
+}
 
 for (const change of ['removed', 'disabled']) {
   infoCase(`Info restores the bar button when its opener is ${change}`, async (page, screen) => {

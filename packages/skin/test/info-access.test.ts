@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { INFO_BUTTON, INFO_CLOSE, infoAccess, pressInput } from '../src/widgets/player/info-access';
+import { INFO_BUTTON, INFO_CLOSE, infoAccess, pressInput, restoreInfoFocus, rowInfoAllowed } from '../src/widgets/player/info-access';
 import { holdsChrome } from '../src/widgets/player/hold';
 import type { Shortcuts } from '../src/widgets/player/keys';
 import { remotePress } from '../src/widgets/player/remote-actions';
@@ -10,11 +10,21 @@ test('activation and dismissal respect the input that opened Info', () => {
     expect(opened.state?.entryFocus).toBe(['keyboard', 'remote'].includes(input) ? INFO_CLOSE : undefined);
     expect(infoAccess(opened.state, { type: 'activate', input }).consumed).toBe(false);
     const closed = infoAccess(opened.state, { type: 'close' });
-    expect(closed.returnFocus).toBe(input === 'touch' ? undefined : INFO_BUTTON);
+    expect(closed.returnFocus).toBe(['keyboard', 'remote'].includes(input) ? INFO_BUTTON : undefined);
     expect(infoAccess(closed.state, { type: 'close' }).consumed).toBe(false);
   }
+  const remote = infoAccess(null, { type: 'activate', input: 'remote', opener: 'player-mute' });
+  expect(remote.state).toEqual({ entryFocus: INFO_CLOSE, returnFocus: 'player-mute' });
   const opened = infoAccess(null, { type: 'shortcut', opener: 'player-close' });
   expect(infoAccess(opened.state, { type: 'shortcut' }).returnFocus).toBe('player-close');
+});
+
+test('row entry belongs to the active visible chrome until another surface takes focus', () => {
+  const ready = { visible: true, active: true, presented: false, upNext: false, failed: false };
+  expect(rowInfoAllowed(ready)).toBe(true);
+  for (const field of ['visible', 'active', 'presented', 'upNext', 'failed'] as const) {
+    expect(rowInfoAllowed({ ...ready, [field]: !ready[field] })).toBe(false);
+  }
 });
 
 test('the active input supplies its own focus behaviour on a ten-foot host', () => {
@@ -23,6 +33,18 @@ test('the active input supplies its own focus behaviour on a ten-foot host', () 
   expect(pressInput({}, true)).toBe('remote');
   expect(pressInput({}, false)).toBe('keyboard');
   expect(pressInput({ touches: [] }, false)).toBe('touch');
+});
+
+test('a rejected handoff restores an enabled opener, Info, More or Play in order', () => {
+  const candidates = ['player-sleep-button', INFO_BUTTON, 'player-more-button', 'player-toggle'];
+  for (const [index, enabled] of candidates.entries()) {
+    const attempted: string[] = [];
+    restoreInfoFocus(id => {
+      attempted.push(id);
+      return id === enabled;
+    }, candidates[0]);
+    expect(attempted).toEqual(candidates.slice(0, index + 1));
+  }
 });
 
 test('Info holds playing controls and owns transport shortcuts until dismissal', () => {

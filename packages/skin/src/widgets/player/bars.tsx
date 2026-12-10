@@ -3,12 +3,12 @@
 // the clock, then icon transport and the screening controls with their menus). Both slide
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { findNodeHandle, Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
-import { ChromeButton } from './button';
+import { ChromeButton, focusPlayerButton, RowFocus, type RowFocusEvent } from './button';
 import { ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
 import type { CommandInput, PlayerChromeState } from './context';
@@ -79,12 +79,13 @@ function FocusZone({ visible, style, backdrop, children }: {
   );
 }
 
-function InfoButton({ look, open }: { look: PlayerLook; open(input: InfoInput): void }) {
-  return <ChromeButton look={look} icon="info" label={msg('player.info')} testID={INFO_BUTTON}
+function InfoButton({ look, open, nextFocusForward }: { nextFocusForward?: number; look: PlayerLook; open(input: InfoInput): void }) {
+  return <ChromeButton look={look} icon="info" label={msg('player.info')} testID={INFO_BUTTON} nextFocusForward={nextFocusForward}
     onActivate={event => open(pressInput(event.nativeEvent, isTvFormFactor()))} />;
 }
 
 interface TopProps {
+  closeButton: React.RefObject<Focusable | null>;
   openInfo?(input: InfoInput): void;
   look: PlayerLook;
   title: string;
@@ -96,7 +97,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo }: TopProps) {
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo, closeButton }: TopProps) {
   const fade = topFade(look);
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
@@ -125,7 +126,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
           label={msg('ui.closePlayer')}
           size={46}
           onPress={onClose}
-          testID="player-close"
+          testID="player-close" buttonRef={closeButton}
         />
         <View style={{ flexShrink: 1, minWidth: 0, gap: 4 }}>
           <Text
@@ -150,6 +151,11 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
 });
 
 interface BottomProps {
+  closeButton: React.RefObject<Focusable | null>;
+  rowInfoAvailable: boolean;
+  nextTab?: number;
+  rowOrigin: React.RefObject<string | undefined>;
+  enterRowInfo(id: string, nativeArrival?: boolean): boolean;
   openInfo(input: InfoInput): void;
   look: PlayerLook;
   state: PlayerChromeState;
@@ -188,6 +194,38 @@ export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
   const fade = bottomFade(look);
+  const { rowOrigin } = props;
+  const [rowFocus, setRowFocus] = useState<string>();
+  const blurFrame = useRef<number>(undefined);
+  const cancelBlur = useCallback(() => {
+    if (blurFrame.current !== undefined) cancelAnimationFrame(blurFrame.current);
+    blurFrame.current = undefined;
+  }, []);
+  useLayoutEffect(() => cancelBlur, [cancelBlur]);
+  const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
+    if (event !== 'focus' && rowOrigin.current !== id) return;
+    cancelBlur();
+    if (event === 'focus') {
+      rowOrigin.current = id;
+      if (isTvFocus()) setRowFocus(id);
+    } else if (!isTvFocus()) {
+      rowOrigin.current = undefined;
+    } else {
+      // Native delivers the row's blur before the strip's focus. A detached or disabled
+      // opener cannot open Info, but the strip still needs to handle an in-flight arrival.
+      if (event === 'detach') rowOrigin.current = undefined;
+      blurFrame.current = requestAnimationFrame(() => {
+        blurFrame.current = undefined;
+        if (event === 'blur') rowOrigin.current = undefined;
+        setRowFocus(undefined);
+      });
+    }
+  }, [cancelBlur, rowOrigin]);
+  useLayoutEffect(() => {
+    if (!props.rowInfoAvailable && isTvFocus()) setRowFocus(undefined);
+  }, [props.rowInfoAvailable]);
+  // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
+  const nextTab = rowFocus && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
   const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
   return (
@@ -234,7 +272,20 @@ export function BottomBar(props: BottomProps) {
         ) : (
           <Timeline {...props} />
         )}
-        <SteadyControls {...props} />
+        <RowFocus.Provider value={noteRowFocus}>
+          <SteadyControls {...props} nextTab={nextTab ?? undefined} />
+        </RowFocus.Provider>
+        {rowFocus && props.rowInfoAvailable ? (
+          <View nativeID="player-info-entry" accessible={false} accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
+            onFocus={() => {
+              cancelBlur();
+              props.enterRowInfo(rowFocus, true);
+              rowOrigin.current = undefined;
+              setRowFocus(undefined);
+            }}
+            style={{ position: 'absolute', bottom: 0, left: look.gutter, right: look.gutter, height: 2 }} />
+        ) : null}
       </View>
     </FocusZone>
   );
@@ -302,6 +353,17 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
       </View>
     </View>
   );
+}
+
+// Read the live button before React replaces either layout, then focus its replacement after commit.
+class RowLayout extends Component<{ compact: boolean; origin: BottomProps['rowOrigin']; children: ReactNode }> {
+  getSnapshotBeforeUpdate(previous: Readonly<typeof this.props>) {
+    return previous.compact !== this.props.compact ? this.props.origin.current ?? null : null;
+  }
+  componentDidUpdate(_previous: unknown, _state: unknown, id: string | null) {
+    if (id && !focusPlayerButton(id) && !focusPlayerButton('player-more-button')) focusPlayerButton('player-toggle');
+  }
+  render() { return this.props.children; }
 }
 
 const SteadyControls = memo(Controls, sameControls);
@@ -426,10 +488,12 @@ function Controls(props: BottomProps) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
-      onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
-      {contents(menu)}
-    </MenuPanel>
+    <RowFocus.Provider value={null}>
+      <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
+        onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
+        {contents(menu)}
+      </MenuPanel>
+    </RowFocus.Provider>
   ) : null;
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
@@ -481,29 +545,26 @@ function Controls(props: BottomProps) {
   const channels = <LiveZap look={look} watch={live} disabled={!live.canZap} />;
   const more = <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
     testID="player-more-button" onPress={() => toggle('more')} />;
-  const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} /> : null;
-  if (overflow) {
-    return (
-      <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
-        {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
-        <View testID="player-phone-controls"
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
-          <View style={cluster}>
-            {play}
-            {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
-          </View>
-          <View style={cluster}>
-            {volume}
-            {captions}
-            {more}
-            {infoButton}
-          </View>
+  const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
+  const row = overflow ? (
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
+      {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
+      <View testID="player-phone-controls"
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
+        <View style={cluster}>
+          {play}
+          {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
         </View>
-        {panel}
+        <View style={cluster}>
+          {volume}
+          {captions}
+          {more}
+          {infoButton}
+        </View>
       </View>
-    );
-  }
-  return (
+      {panel}
+    </View>
+  ) : (
     <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap }}>
       <View style={cluster}>
         {play}
@@ -654,6 +715,7 @@ function Controls(props: BottomProps) {
       {panel}
     </View>
   );
+  return <RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout>;
 }
 
 function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {
