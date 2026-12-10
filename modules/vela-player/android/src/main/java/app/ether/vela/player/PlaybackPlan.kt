@@ -2,7 +2,7 @@
 // the `plan` prop (React Native passes JSON numbers as Double).
 package app.ether.vela.player
 
-import java.time.Instant
+import java.time.OffsetDateTime
 
 internal class PlaybackPlan(
   val sessionId: String,
@@ -248,8 +248,8 @@ private fun Map<String, Any?>.timeshiftClock(): TimeshiftClock? {
   val edge = number("liveEdgeSeconds")?.takeIf { it.isFinite() } ?: return null
   val start = number("windowStartSeconds")?.takeIf { it.isFinite() } ?: return null
   val at = text("edgeAt") ?: return null
-  // Android core library desugaring supplies Instant on API 25.
-  val atMs = runCatching { Instant.parse(at).toEpochMilli() }.getOrNull() ?: return null
+  // The desugared Instant parser only accepts Z. Parse the offset before converting to an instant.
+  val atMs = runCatching { OffsetDateTime.parse(at).toInstant().toEpochMilli() }.getOrNull() ?: return null
   return TimeshiftClock(edge, atMs, start)
 }
 

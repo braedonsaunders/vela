@@ -103,7 +103,8 @@ internal object PictureInPicture {
     }
 
     fun update(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?) {
-      runCatching { activity.setPictureInPictureParams(params(activity, playing, width, height, hint)) }
+      val parameters = params(activity, playing, width, height, hint)
+      runCatching { activity.setPictureInPictureParams(parameters) }
         .onFailure { Log.w("vela-media3", "picture-in-picture params refused: ${it.message}") }
     }
 

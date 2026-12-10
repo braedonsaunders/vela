@@ -35,9 +35,9 @@ build. Release APKs still include armeabi-v7a, arm64-v8a and x86_64. For the
 building the archives and use it with `VELA_ANDROID_ABI=x86` for a standalone
 test APK.
 
-The Android app enables core library desugaring for the live clock's
-`Instant` parser. The default desugaring library preserves the standard
-timestamp parsing and rounding without a second parser. Offline transfers
+The Android app enables core library desugaring for the live clock.
+`OffsetDateTime` parses both UTC and numeric offsets before conversion to
+epoch milliseconds. Offline transfers
 use Android's POSIX rename directly so the destination is atomically replaced
 after the staged file is written.
 
