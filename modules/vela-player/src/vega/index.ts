@@ -1,5 +1,6 @@
 import type { PlayerCapabilities, VelaPlayerModule, VelaPlayerViewProps } from '@vela/player-api';
 import type { VelaEmbedViewProps } from '../embed/types';
+import type { PlayerFocusMove } from '../VelaPlayerView';
 import { setBrokerOrigin, setMediaAccess } from './media-access';
 export { VelaPlayerView } from './view';
 export type { MediaAccess, VelaPlayerViewProps } from '@vela/player-api';
@@ -26,6 +27,8 @@ export const pictureInPicture = () => false;
 export const deviceProfile = () => ({ totalMemoryMiB: 975, is64Bit: false });
 export const sampleUIFrames = async (_enabled: boolean) => undefined;
 export const claimPlayPause = (_listener: () => void) => () => {};
+export const reportsPlayerFocusMoves = (): boolean => false;
+export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
 export const onNetwork = (listener: (metered: boolean) => void) => {
   listener(false);
   return () => {};
