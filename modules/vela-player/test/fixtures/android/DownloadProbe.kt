@@ -12,6 +12,7 @@ private class Seen(val path: String, val authorization: String?, val range: Stri
 
 fun main() {
   rules()
+  atomicFiles()
   val seen = mutableListOf<Seen>()
   val otherSeen = mutableListOf<Seen>()
   var body = ByteArray(1000) { (it % 251).toByte() }
@@ -205,4 +206,29 @@ private fun rules() {
     mapOf("trackId" to "en", "url" to "javascript:alert(1)"), mapOf("trackId" to "fr", "format" to "VTT", "url" to "https://example.com/fr")))).sidecars
   check(sidecars.map { it.trackId to it.format } == listOf("fr" to "vtt"))
   check(DownloadRequest.from(base + ("posterUrl" to "file:///etc/passwd")).posterUrl == null)
+}
+
+private fun atomicFiles() {
+  val directory = kotlin.io.path.createTempDirectory("vela-atomic-files-").toFile()
+  try {
+    val target = File(directory, "metadata.json").apply { writeText("old") }
+    AtomicFiles.write(target, "new".encodeToByteArray())
+    check(target.readText() == "new")
+    check(directory.list()!!.toList() == listOf("metadata.json"))
+
+    val staged = File(directory, "media.part").apply { writeText("completed download") }
+    AtomicFiles.replace(staged, target)
+    check(target.readText() == "completed download" && !staged.exists())
+
+    val failure = runCatching { AtomicFiles.replace(staged, target) }.exceptionOrNull()
+    check(failure is IOException)
+    check(target.readText() == "completed download")
+
+    val occupiedDirectory = File(directory, "occupied").apply { mkdir() }
+    check(runCatching { AtomicFiles.write(occupiedDirectory, byteArrayOf(1)) }.exceptionOrNull() is IOException)
+    check(occupiedDirectory.isDirectory)
+    check(directory.list()!!.toSet() == setOf("metadata.json", "occupied"))
+  } finally {
+    directory.deleteRecursively()
+  }
 }

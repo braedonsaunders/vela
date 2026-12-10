@@ -8,15 +8,18 @@ group = 'app.ether.vela'
 version = '0.1.0'
 
 def media3Version = '1.11.1'
+def nativeBuildRoot = System.getenv('VELA_ANDROID_NATIVE_BUILD_ROOT') ?: "${System.getProperty('user.home')}/.scratch/vela-build/api25"
 def ffmpegDir = file(project.findProperty('velaMedia3Dir')
-  ?: "${System.getProperty('user.home')}/.scratch/vela-build/media3/${media3Version}/libraries/decoder_ffmpeg/src/main")
+  ?: "${nativeBuildRoot}/media3/${media3Version}/libraries/decoder_ffmpeg/src/main")
 def doviDir = file(project.findProperty('velaDoviDir')
-  ?: "${System.getProperty('user.home')}/.scratch/vela-build/dovi/3.4.0")
-def assDir = file(project.findProperty('velaAssDir') ?: "${System.getProperty('user.home')}/.scratch/vela-build/ass/1")
+  ?: "${nativeBuildRoot}/dovi/3.4.0")
+def assDir = file(project.findProperty('velaAssDir') ?: "${nativeBuildRoot}/ass/1")
 def supportedAbis = ['armeabi-v7a', 'arm64-v8a', 'x86_64']
 def requestedAbis = (project.findProperty('reactNativeArchitectures') ?: supportedAbis.join(',')).split(',')
+// The Android TV API 25 emulator requires 32-bit x86. Release defaults stay ARM and x86_64.
+def allowedAbis = System.getenv('VELA_ANDROID_EMULATOR_X86') == '1' && requestedAbis.toList() == ['x86'] ? ['x86'] : supportedAbis
 requestedAbis.each { abi ->
-  if (!supportedAbis.contains(abi) || !new File(ffmpegDir, "jni/ffmpeg/android-libs/${abi}/libavcodec.a").exists()) {
+  if (!allowedAbis.contains(abi) || !new File(ffmpegDir, "jni/ffmpeg/android-libs/${abi}/libavcodec.a").exists()) {
     throw new GradleException("Build the LGPL Media3 audio extension for ${abi} with modules/vela-player/android/ffmpeg/build.sh first")
   }
   if (!new File(doviDir, "${abi}/libdolby_vision.a").exists()) {
@@ -34,6 +37,7 @@ def visualizerAssets = tasks.register('copyVisualizerAssets', Sync) {
 tasks.named('preBuild').configure { dependsOn(visualizerAssets) }
 
 android {
+  compileOptions { coreLibraryDesugaringEnabled true }
   buildFeatures { prefab true }
   sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/visualizerAssets').get().asFile)
   namespace 'app.ether.vela.player'
@@ -41,7 +45,7 @@ android {
     versionCode 1
     versionName '0.1.0'
     consumerProguardFiles 'proguard-rules.pro'
-    ndk { abiFilters 'armeabi-v7a', 'arm64-v8a', 'x86_64' }
+    ndk { abiFilters(*requestedAbis) }
     externalNativeBuild {
       cmake { arguments '-DANDROID_STL=c++_shared', '-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON', "-DVELA_MEDIA3_DIR=${ffmpegDir}", "-DVELA_DOVI_DIR=${doviDir}", "-DVELA_ASS_DIR=${assDir}" }
     }
@@ -55,6 +59,7 @@ android {
   sourceSets.main.java.srcDirs += [new File(ffmpegDir, 'java')]
 }
 dependencies {
+  coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.5'
   implementation 'com.facebook.react:react-android'
   implementation 'com.facebook.react:hermes-android'
   compileOnly 'org.checkerframework:checker-qual:3.13.0'
