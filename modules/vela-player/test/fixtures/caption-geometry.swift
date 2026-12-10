@@ -12,7 +12,17 @@ let picture = CGRect(x: 0, y: 0, width: 640, height: 360), bounds = picture
 func edge(_ insets: [String: Any], in frame: CGRect = picture, bounds: CGRect = bounds) -> CGFloat? {
     CaptionGeometry.reservedEdge(picture: frame, available: CaptionInsets(insets).fit(frame, in: bounds))
 }
-func lifts(_ frames: [CGRect], _ edge: CGFloat? = 300) -> [CGFloat] { CaptionGeometry.stackLift(frames, edge: edge, picture: picture) }
+func lifts(_ frames: [CGRect], _ edge: CGFloat? = 300, screen: CGRect = bounds) -> [CGFloat] {
+    var stacks = CaptionGeometry.BitmapStacks()
+    let amounts = stacks.lifts(frames, edge: edge, screen: screen)
+    let moved = zip(frames, amounts).map { $0.offsetBy(dx: 0, dy: -$1) }
+    for i in moved.indices {
+        for j in moved.indices where j < i {
+            check(moved[i].intersection(moved[j]).isEmpty, "bitmap collision: \(frames) lifts \(amounts)")
+        }
+    }
+    return amounts
+}
 
 @main
 enum CaptionGeometryProbe {
@@ -30,17 +40,20 @@ enum CaptionGeometryProbe {
         check(lift(250, 346, 300) == 46 && lift(250, 290, 300) == 0 && lift(250, 346, nil) == 0, "overlap")
         check(lift(20, 346, 300) == 20 && lift(0, 346, 300) == 0, "capped at the top")
 
-        // Image cues: one stack in the lower third moves together by the deepest overlap, keeping its spacing and
-        // sizes; middle cues, side-by-side columns and stacks across the cut stay.
+        // Touching lines form one stack, while separate columns clear the band independently.
         check(lifts([rect(270, 295), rect(305, 340)]) == [40, 40], "two-line stack")
         check(lifts([rect(20, 60), rect(150, 190), rect(305, 340)]) == [0, 0, 40], "sign and middle stay")
-        check(lifts([rect(305, 340, x0: 20, x1: 200), rect(305, 340, x0: 400, x1: 600)]) == [0, 0], "disjoint columns")
-        check(lifts([rect(200, 260), rect(270, 340)]) == [0, 0] && lifts([rect(230, 300)]) == [0], "across the cut")
+        check(lifts([rect(305, 340, x0: 20, x1: 200), rect(305, 340, x0: 400, x1: 600)]) == [40, 40], "disjoint columns")
+        check(lifts([rect(200, 260), rect(270, 340)]) == [40, 40] && lifts([rect(230, 300)]) == [0], "across the cut")
+        check(lifts([rect(180, 280, x0: 0, x1: 101), rect(300, 350, x0: 100, x1: 500)]) == [0, 0], "one-pixel column overlap")
+        check(lifts([rect(50, 270), rect(270, 340)]) == [0, 0], "tall sign blocks lift")
+        check(lifts([rect(200, 270), rect(270, 340)]) == [40, 40], "touching line-sized bitmaps")
         check(lifts([rect(250, 290)]) == [0] && lifts([rect(305, 340)], nil) == [0], "clear, no band")
         check(lifts([rect(250, 280, x0: 100, x1: 500), rect(300, 340, x0: 20, x1: 150), rect(300, 340, x0: 400, x1: 550)]) == [0, 0, 0],
               "no shared column")
-        let letterboxed = CGRect(x: 0, y: 140, width: 1920, height: 800)
-        check(CaptionGeometry.stackLift([rect(972, 1026)], edge: 900, picture: letterboxed) == [0], "stack in the bar below")
+        let screen = CGRect(x: 0, y: 0, width: 1920, height: 1080)
+        check(lifts([rect(930, 971), rect(972, 1026)], screen.maxY - 80, screen: screen) == [26, 26], "stack in the bar below")
+        check(lifts([rect(365, 390)]) == [0], "below the screen")
         check(lifts([rect(240, 340)], 60) == [240] && lifts([rect(250, 280), rect(290, 340)], 200) == [140, 140], "stack capped at the top")
 
         // Only plain bottom dialogue is lifted: formatting tags from an allowlist, nothing that places it.
@@ -49,13 +62,13 @@ enum CaptionGeometryProbe {
             CaptionGeometry.plainDialogue(text: text, effect: effect, marginV: marginV,
                                           style: (alignment, styleMargin, angle, font), playResY: playResY)
         }
-        for text in ["Plain line\\Nsecond", "{\\fad(200,300)\\i1}Fading{\\i0}", "{\\alpha&H80&\\b1\\u1\\s0}x", "{\\c&H0000FF&\\3c&H000000&\\1a&HFF&}x",
+        for text in ["{\\an2\\an8}First bottom", "{\\an1}Left", "{\\an2}Centre", "{\\an3}Right", "Plain line\\Nsecond", "{\\fad(200,300)\\i1}Fading{\\i0}", "{\\alpha&H80&\\b1\\u1\\s0}x", "{\\c&H0000FF&\\3c&H000000&\\1a&HFF&}x",
                      "{\\blur2\\be1\\bord3\\xshad2\\fs40\\fsp-1\\fscx90\\q2}x", "{\\fnArial Black}x", "{\\fn}x", "{\\k20}ka{\\kf30}ra{\\K10\\ko5}ke",
                      "{\\fade(255,0,255,0,100,900,1000)}x", "{\\t(0,500,\\c&HFF&\\fs30)}x", "{\\t(\\alpha&HFF&)}x", "{a comment}x",
                      "\\pos is text outside a block"] {
             check(plain(text), "plain: \(text)")
         }
-        for text in ["{\\an8}Top", "{\\an2}Explicit bottom", "{\\an 8}Spaced", "{\\an+8}Signed", "{\\a6}Legacy", "{\\a 6}x",
+        for text in ["{\\an8\\an2}First top", "{\\t(\\an2)}Transformed", "{\\an8}Top", "{\\an2\\pos(0,0)}Placed", "{\\an 8}Spaced", "{\\an+8}Signed", "{\\a6}Legacy", "{\\a 6}x",
                      "{\\pos(320,50)}Sign", "{\\posgarbage(320,100)}x", "{\\i1}a{\\pos(1,1)}b", "{\\k10\\pos(1,1)}x", "{\\move(0,0,9,9)}x",
                      "{\\org(1,1)}x", "{\\clip(0,0,9,9)}x", "{\\t(\\clip(0,0,9,9))}x", "{\\t(\\an8)}x", "{\\t(0,500,\\frz45)}x",
                      "{\\p1}m 0 0 l 9 9{\\p0}", "{\\p 1}m 0 0", "{\\pbo5}x", "{\\r}x", "{\\rSign}x", "{\\frz90}x", "{\\fr10}x", "{\\fax0.2}x",
@@ -63,6 +76,7 @@ enum CaptionGeometryProbe {
             check(!plain(text), "placed: \(text)")
         }
         check(!plain("Top style", alignment: 6) && !plain("Middle style", alignment: 10) && !plain("Ticker", effect: "Banner;5"), "style, effect")
+        check(plain("{\\an2}Bottom", alignment: 6) && plain("{\\an1}Bottom", alignment: 10), "bottom override on top and middle styles")
         check(!plain("Raised", marginV: 170) && !plain("High style", styleMargin: 170) && plain("Usual", styleMargin: 120), "margins")
         // libass only works out a missing PlayResY when it first renders: until then any style margin counts as placed.
         check(!plain("Unknown height", playResY: 0) && plain("No margin", styleMargin: 0, playResY: 0) && !plain("Below", styleMargin: -5), "unknown PlayResY")
@@ -78,6 +92,11 @@ enum CaptionGeometryProbe {
         let low = CaptionGeometry.bitmapFrame(position: CGRect(x: 0.3, y: 0.9, width: 0.4, height: 0.05),
                                               canvas: CGSize(width: 1920, height: 1080), coded: CGSize(width: 1920, height: 800), picture: cropped)!
         check(abs(low.minY - 972) < 1e-9 && abs(low.height - 54) < 1e-9, "bar cue: \(low)")
+
+        let scope = CGRect(x: 0, y: (1080 - 1920 / CGFloat(2.39)) / 2, width: 1920, height: 1920 / CGFloat(2.39))
+        let bar = CaptionGeometry.bitmapFrame(position: CGRect(x: 0.3, y: 0.9, width: 0.4, height: 0.05),
+                                              canvas: screen.size, coded: scope.size, picture: scope)!
+        check(abs(lifts([bar], 1000, screen: screen)[0] - 26) < 1e-9, "scope film with controls wholly in bar")
 
         // Unflipped AppKit: the bottom inset counts from the bottom edge; flipped once it gives the same band.
         let up = CaptionInsets(["bottom": 60]).fit(picture, in: bounds, flipped: false)

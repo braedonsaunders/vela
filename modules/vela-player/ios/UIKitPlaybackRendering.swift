@@ -26,6 +26,7 @@ final class UIKitPlaybackRendering: PlaybackRendering {
     private var styledTrack: Int?
     private let retainPausedPicture: Bool
     private var aspectFill = false
+    private var bitmapStacks = CaptionGeometry.BitmapStacks()
     private var captionInsets = CaptionInsets()
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     private var displayCriteriaObservation: NSKeyValueObservation?
@@ -129,8 +130,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
             return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0) }
         }
-        let edge = CaptionGeometry.reservedEdge(picture: picture, available: rect)
-        let lifts = CaptionGeometry.stackLift(frames.map(\.2), edge: edge, picture: picture)
+        let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let lifts = bitmapStacks.lifts(frames.map(\.2), edge: bitmapEdge, screen: surface.bounds)
         for ((id, image, frame), lift) in zip(frames, lifts) {
             let view = bitmapCaptions[id] ?? UIImageView()
             if bitmapCaptions[id] == nil {

@@ -21,6 +21,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
     private lazy var styled = ASSSubtitles()
     private let styledCaption = CALayer()
     private var styledTrack: Int?
+    private var bitmapStacks = CaptionGeometry.BitmapStacks()
     private var captionInsets = CaptionInsets()
     func setCaptionInsets(_ insets: CaptionInsets) { captionInsets = insets }
     init(host: NSView) { self.host = host }
@@ -119,7 +120,8 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
             return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: top).map { (cue.id, image.cgImage, $0) }
         }
-        let lifts = CaptionGeometry.stackLift(frames.map(\.2), edge: edge, picture: top)
+        let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
+        let lifts = bitmapStacks.lifts(frames.map(\.2), edge: bitmapEdge, screen: surface.bounds)
         for ((id, image, frame), lift) in zip(frames, lifts) {
             let layer = images[id] ?? CALayer()
             if images[id] == nil { layer.zPosition = 1; surface.layer?.addSublayer(layer); images[id] = layer }

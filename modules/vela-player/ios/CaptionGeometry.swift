@@ -39,40 +39,88 @@ enum CaptionGeometry {
         return max(0, min(bottom - edge, top - ceiling))
     }
 
-    /// How far each image cue moves up. Those reaching into the lower third of the picture move together, by the
-    /// deepest one's overlap with the band (capped at the picture's top), only when they form one stack wholly inside it (not in a bar below the
-    /// picture) that shares a column. Cues higher up, side-by-side ones and stacks across the cut stay where they are.
-    static func stackLift(_ frames: [CGRect], edge: CGFloat?, picture: CGRect) -> [CGFloat] {
-        let cut = picture.maxY - picture.height / 3
-        let stack = frames.filter { $0.maxY > cut }
-        guard !stack.isEmpty, stack.allSatisfy({ $0.minY >= cut && $0.maxY <= picture.maxY }),
-              stack.map(\.maxX).min()! > stack.map(\.minX).max()! else { return frames.map { _ in 0 } }
-        let lift = lift(top: stack.map(\.minY).min()!, bottom: stack.map(\.maxY).max()!, edge: edge, ceiling: picture.minY)
-        return frames.map { $0.maxY > cut ? lift : 0 }
+    struct BitmapStacks {
+        private var frames: [CGRect] = []
+        private var seeds: Set<Int> = []
+        private var groups: [[Int]] = []
+
+        mutating func lifts(_ boxes: [CGRect], edge: CGFloat?, screen: CGRect) -> [CGFloat] {
+            var amounts = boxes.map { _ in CGFloat.zero }
+            guard let edge else { return amounts }
+            let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
+            let touching = Set(boxes.indices.filter { !boxes[$0].intersection(band).isEmpty })
+            guard !touching.isEmpty else { return amounts }
+            if boxes != frames || touching != seeds {
+                frames = boxes
+                seeds = touching
+                groups = stacks()
+            }
+            for group in groups {
+                let amount = lift(top: group.map { boxes[$0].minY }.min()!, bottom: group.map { boxes[$0].maxY }.max()!,
+                                  edge: edge, ceiling: screen.minY)
+                for i in group { amounts[i] = amount }
+            }
+            // A veto can leave an obstacle for a second group. Repeat until every destination is clear.
+            while true {
+                let moved = zip(boxes, amounts).map { $0.offsetBy(dx: 0, dy: -$1) }
+                let blocked = groups.filter { group in
+                    amounts[group[0]] > 0 && group.contains { i in
+                        boxes.indices.contains { j in !group.contains(j) && !moved[i].intersection(moved[j]).isEmpty }
+                    }
+                }
+                if blocked.isEmpty { return amounts }
+                for group in blocked { for i in group { amounts[i] = 0 } }
+            }
+        }
+
+        private func stacks() -> [[Int]] {
+            var result: [[Int]] = []
+            // Lower lines establish a column. A wide caption spanning two columns belongs to neither.
+            for i in frames.indices.sorted(by: { frames[$0].maxY > frames[$1].maxY }) {
+                let box = frames[i]
+                let candidates = result.indices.filter { group in
+                    let members = result[group]
+                    guard members.allSatisfy({ min(frames[$0].maxX, box.maxX) > max(frames[$0].minX, box.minX) }),
+                          seeds.contains(i) || members.filter(seeds.contains).contains(where: { box.height <= 2 * frames[$0].height })
+                    else { return false }
+                    return members.contains { below in
+                        let gap = frames[below].minY - box.maxY
+                        return gap >= 0 && gap <= frames[below].height / 2
+                    }
+                }
+                if candidates.count == 1, let group = candidates.first, result[group].allSatisfy({ j in
+                    let other = frames[j]
+                    return min(other.maxX, box.maxX) - max(other.minX, box.minX) >= min(other.width, box.width) / 2
+                }) { result[group].append(i) }
+                else if seeds.contains(i) { result.append([i]) }
+            }
+            return result
+        }
     }
 
-    /// Whether a libass event is plain bottom dialogue, the only kind lifted. Its resolved style anchors it at the
+    /// Whether a libass event is plain bottom dialogue, the only kind lifted. Its first explicit alignment or resolved style anchors it at the
     /// bottom (alignment as libass stores it, VALIGN bits clear; MarginV within the lower third of `playResY`, or 0 while that is unknown (0); no
     /// angle; no vertical @ font), it has no margin or effect of its own, and every override tag is formatting that
     /// cannot move it: an allowlist, so anything else (\an \pos \move \org \clip \p \r \fr…, unknown or malformed
-    /// tags, `{\an 8}`) counts as placed. An explicit {\an2} does too: one rule, no values parsed.
+    /// tags, `{\an 8}`) counts as placed.
     static func plainDialogue(text: String, effect: String, marginV: Int,
                               style: (alignment: Int, marginV: Int, angle: Double, font: String), playResY: Int) -> Bool {
-        guard style.alignment & 12 == 0, marginV == 0, style.marginV >= 0, style.marginV * 3 <= playResY, style.angle == 0,
+        guard marginV == 0, style.marginV >= 0, style.marginV * 3 <= playResY, style.angle == 0,
               !style.font.hasPrefix("@"), effect.allSatisfy(\.isWhitespace) else { return false }
         // Scanned by Unicode scalar, as libass reads bytes: a brace followed by a combining mark still opens a block.
+        var aligned = false
         var rest = Substring(text).unicodeScalars
         while let open = rest.firstIndex(of: "{") {
             guard let close = rest[open...].firstIndex(of: "}"),
-                  formatting(rest[rest.index(after: open)..<close], transform: true) else { return false }
+                  formatting(rest[rest.index(after: open)..<close], transform: true, aligned: &aligned) else { return false }
             rest = rest[rest.index(after: close)...]
         }
-        return true
+        return aligned || style.alignment & 12 == 0
     }
 
     /// Whether every tag in an override block (comment text before the first is ignored, as libass does) is an
     /// allowlisted formatting tag; \t(...) only when `transform`, and only with such tags inside.
-    private static func formatting(_ block: Substring.UnicodeScalarView, transform: Bool) -> Bool {
+    private static func formatting(_ block: Substring.UnicodeScalarView, transform: Bool, aligned: inout Bool) -> Bool {
         guard var start = block.firstIndex(of: "\\") else { return true }
         var tags: [Substring] = [], depth = 0
         for i in block.indices.dropFirst(block.distance(from: block.startIndex, to: start) + 1) {
@@ -81,12 +129,16 @@ enum CaptionGeometry {
         }
         tags.append(Substring(block[block.index(after: start)...]))
         return tags.allSatisfy { tag in
+            if transform, tag.count == 3, tag.hasPrefix("an"), let digit = tag.last, "123456789".contains(digit) {
+                defer { aligned = true }
+                return aligned || "123".contains(digit)
+            }
             if tag.range(of: formattingTag, options: .regularExpression) != nil { return true }
             guard transform, tag.hasPrefix("t("), tag.hasSuffix(")"),
                   let inner = tag.dropFirst(2).dropLast().firstIndex(of: "\\") else { return false }
             let times = tag[tag.index(tag.startIndex, offsetBy: 2)..<inner].split(separator: ",", omittingEmptySubsequences: false)
             return times.count <= 4 && times.dropLast().allSatisfy { $0.range(of: #"^-?\d+(\.\d+)?$"#, options: .regularExpression) != nil }
-                && times.last!.isEmpty && formatting(tag[inner..<tag.index(before: tag.endIndex)].unicodeScalars, transform: false)
+                && times.last!.isEmpty && formatting(tag[inner..<tag.index(before: tag.endIndex)].unicodeScalars, transform: false, aligned: &aligned)
         }
     }
     private static let formattingTag = #"^(b\d*|[ius][01]?|[1-4]?c(&H[0-9A-Fa-f]{1,8}&?)?|([1-4]a|alpha)(&H[0-9A-Fa-f]{1,2}&?)?"#
