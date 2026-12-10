@@ -44,24 +44,57 @@ describe('server subtitle selection', () => {
   });
 });
 
-test('four consecutive current-window refusals exhaust the subtitle budget', async () => {
+test.each(['recovery cadence', 'window boundary'])('four subtitle refusals recover on the %s', async (trigger) => {
   let now = 0;
+  let recovered = false;
   const attempts: number[] = [], failures: unknown[] = [];
   const poll = new SubtitleWindowPoll(0, new AbortController().signal, async (from) => {
     attempts.push(from);
-    throw new SubtitleHTTPError(503);
+    if (!recovered) throw new SubtitleHTTPError(503);
+    return false;
   }, (error) => failures.push(error), () => now);
 
-  await poll.poll(119_000);
+  await poll.poll(99_000);
   for (const [index, delay] of [1000, 2000, 4000].entries()) {
     now += delay - 1;
-    await poll.poll(119_000);
+    await poll.poll(99_000);
     expect(attempts).toHaveLength(index + 1);
     now++;
-    await poll.poll(119_000);
+    await poll.poll(99_000);
   }
   expect(attempts).toEqual([0, 0, 0, 0]);
   expect(failures).toEqual([new SubtitleHTTPError(503)]);
+
+  recovered = true;
+  const nextWindow = trigger === 'window boundary';
+  now += nextWindow ? 10_000 : 29_999;
+  await poll.poll(119_999);
+  expect(attempts).toHaveLength(4);
+  if (!nextWindow) now++;
+  const stamp = nextWindow ? 120_000 : 99_000;
+  await poll.poll(stamp);
+  expect(attempts).toEqual([0, 0, 0, 0, nextWindow ? 120_000 : 0]);
+
+  recovered = false;
+  now += 1000;
+  await poll.poll(stamp);
+  expect(failures).toHaveLength(1);
+  now += 1000;
+  await poll.poll(stamp);
+  expect(attempts).toHaveLength(7);
+  expect(failures).toHaveLength(1);
+});
+
+test('a terminal subtitle error enters the 30 second cadence even if the next error is a 503', async () => {
+  let now = 0, attempts = 0;
+  const failures: unknown[] = [];
+  const poll = new SubtitleWindowPoll(0, new AbortController().signal, async () => {
+    throw new SubtitleHTTPError(++attempts === 1 ? 404 : 503);
+  }, (error) => failures.push(error), () => now);
+
+  for (now of [0, 1000, 29_999, 30_000, 31_000, 59_999]) await poll.poll(0);
+  expect(attempts).toBe(2);
+  expect(failures).toEqual([new SubtitleHTTPError(404), new SubtitleHTTPError(503)]);
 });
 
 test('look-ahead refusals leave the current-window retry budget intact', async () => {

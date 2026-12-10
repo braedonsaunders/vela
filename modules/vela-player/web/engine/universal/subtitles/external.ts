@@ -5,11 +5,8 @@ export class SubtitleHTTPError extends Error {
     super(`Subtitle document HTTP ${status}`);
   }
 }
-/** Delay after each consecutive 503. A fourth failure ends acquisition. */
-export function subtitleWindowRetryDelay(failures: number): number | undefined {
-  return [1000, 2000, 4000][failures - 1];
-}
-
+const subtitleWindowRetryDelays = [1000, 2000, 4000];
+const subtitleWindowRecoveryDelay = 30_000;
 const subtitleWindowLength = 120_000;
 
 /** Schedule required reads and speculative reads independently. */
@@ -33,7 +30,7 @@ export class SubtitleWindowPoll {
 
   async poll(stamp: number) {
     if (this.complete || this.live.aborted) return;
-    if (stamp >= this.base + subtitleWindowLength) {
+    if (stamp < this.base || stamp >= this.base + subtitleWindowLength) {
       this.ahead?.abort();
       this.current?.abort();
       this.ahead = this.current = undefined;
@@ -46,13 +43,11 @@ export class SubtitleWindowPoll {
     const signal = AbortSignal.any([this.live, current.signal]);
     const base = this.base;
     this.current = current;
-    this.nextPoll = this.now() + 1000;
     try {
       const complete = await this.read(base, base, signal);
       if (signal.aborted || this.complete) return;
-      this.failures = 0;
+      this.received(complete);
       if (complete) {
-        this.complete = true;
         this.ahead?.abort();
       } else if (!this.ahead && stamp >= base + 100_000) {
         void this.lookAhead(base);
@@ -60,13 +55,15 @@ export class SubtitleWindowPoll {
     } catch (error) {
       if (signal.aborted || this.complete) return;
       const delay = error instanceof SubtitleHTTPError && error.status === 503
-        ? subtitleWindowRetryDelay(++this.failures)
+        ? subtitleWindowRetryDelays[this.failures]
         : undefined;
       if (delay === undefined) {
-        this.complete = true;
+        this.failures = subtitleWindowRetryDelays.length;
+        this.nextPoll = this.now() + subtitleWindowRecoveryDelay;
         this.ahead?.abort();
         this.fail(error);
       } else {
+        this.failures++;
         this.nextPoll = this.now() + delay;
       }
     } finally {
@@ -74,15 +71,21 @@ export class SubtitleWindowPoll {
     }
   }
 
+  private received(complete: boolean) {
+    this.failures = 0;
+    this.nextPoll = this.now() + 1000;
+    this.complete = complete;
+  }
+
   private async lookAhead(base: number) {
     const ahead = new AbortController();
     const signal = AbortSignal.any([this.live, ahead.signal]);
     this.ahead = ahead;
     try {
-      if (await this.read(base + subtitleWindowLength, base, signal) && !signal.aborted) {
-        this.complete = true;
-        this.current?.abort();
-      }
+      const complete = await this.read(base + subtitleWindowLength, base, signal);
+      if (signal.aborted || this.complete) return;
+      this.received(complete);
+      if (complete) this.current?.abort();
     } catch {
       // The speculative window will become required when the playhead reaches it.
     } finally {

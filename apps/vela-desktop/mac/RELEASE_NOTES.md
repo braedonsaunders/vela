@@ -1,6 +1,6 @@
 # Vela 0.3.2 for macOS
 
-- Ether's windowed subtitles reload after seeking. If the server stays unavailable, Vela stops retrying and lets you select the same track to try again. Turning subtitles off clears a visible cue while paused.
+- Ether's windowed subtitles reload after seeking. If the server stays unavailable, Vela keeps the track selected and retries every 30 seconds after reporting the error. Entering a new subtitle window or selecting the track again retries immediately. Turning subtitles off clears a visible cue while paused.
 - macOS now uses AetherEngine 7.78, matching iOS and tvOS. The update from 7.70 also changes AC-3 and E-AC-3 dynamic range control, inverse telecine, VC-1 decoder threading, and seek and startup behavior.
 
 ## macOS release gate

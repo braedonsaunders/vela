@@ -100,6 +100,15 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
 
     await captions.press('Enter');
     await failWindow(91);
+    await write(faults, { subtitleWindowFailures: 0 });
+    await expect.poll(captionIsDrawn, { timeout: 40_000 }).toBe(true);
+    await expect(unavailable).toBeHidden();
+    await expect(choice).toHaveAttribute('aria-checked', 'true');
+    expect(await serverTrack()).toBe('sub-en');
+    await app.screenshot('subtitle-window-auto-recovered');
+
+    await captions.press('Enter');
+    await failWindow(63.5);
     await off.press('Enter');
     await expect(off).toHaveAttribute('aria-checked', 'true');
     await expect(unavailable).toBeHidden();

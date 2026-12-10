@@ -553,9 +553,11 @@ export class SubtitleSession {
       requestSignal.throwIfAborted();
       const parsed = parseTextSubtitles(decodeSubtitleText(response.bytes), 'webvtt');
       const updated = new Map<string, SubtitleTextCue>();
-      for (const [key, cue] of cues) if (cue.end >= base / 1000) updated.set(key, cue);
+      if (response.complete !== true) {
+        for (const [key, cue] of cues) if (cue.end >= base / 1000) updated.set(key, cue);
+      }
       for (const cue of parsed) {
-        if (cue.end < base / 1000) continue;
+        if (response.complete !== true && cue.end < base / 1000) continue;
         const key = JSON.stringify([cue.start, cue.end, cue.runs]);
         updated.set(key, cue);
       }
@@ -566,19 +568,28 @@ export class SubtitleSession {
       cues = updated;
       index = new SubtitleCueIndex([...cues.values()].sort((a, b) => a.start - b.start || a.end - b.end));
       revision++;
+      if (this.error !== null) {
+        this.error = null;
+        this.changed();
+      }
       return response.complete === true;
     };
     const requests = new SubtitleWindowPoll(
       Math.max(0, Math.floor(time * 1000)),
       live,
       fetchWindow,
-      (error) => this.fail(track.id, error, true),
+      (error) => {
+        cues.clear();
+        index = new SubtitleCueIndex([]);
+        revision++;
+        this.fail(track.id, error, true);
+      },
     );
     return {
       canvas: surface.canvas,
       end: Infinity,
       render: (stamp) => {
-        void requests.poll(Math.floor(stamp * 1000));
+        void requests.poll(Math.max(0, Math.floor(stamp * 1000)));
         const resized = surface.resize();
         if (last !== stamp || resized || lastRevision !== revision || appearance !== this.appearanceRevision) {
           context.clearRect(0, 0, surface.canvas.width, surface.canvas.height);
