@@ -11,7 +11,19 @@ import { loadSession } from './session';
 import { readPosition, readDuration } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { catchUpTarget } from './live';
-import { saveVolume, pipCapabilities, fullscreenAvailable } from './platform';
+import { defaultPlaybackSound, readSavedPlaybackSound, saveVolume, pipCapabilities, fullscreenAvailable } from './platform';
+
+export function setSoundPersistence(context: HostContext, persist: boolean) {
+  const { surface } = context;
+  if (persist === surface.persistSound) return;
+  if (!surface.ambient && !surface.shared) {
+    // Restoring either source's starting sound must not overwrite the saved film preference.
+    surface.persistSound = false;
+    applyPlaybackSound(context, persist ? readSavedPlaybackSound() : defaultPlaybackSound);
+  }
+  surface.persistSound = persist;
+}
+
 export function applyPlaybackSound(context: HostContext, sound: PlaybackSound) {
   const { video } = context.surface;
   if (sound.muted === true) {

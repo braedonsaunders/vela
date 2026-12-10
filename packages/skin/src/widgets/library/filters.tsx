@@ -11,7 +11,7 @@ import { controlHeightRows } from '../../control-height';
 import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
 import { holdBack } from '../../menu-key';
-import { systemTvFocus } from '../../tv-focus';
+import { systemTvFocus, lastInput } from '../../tv-focus';
 import { Glyph } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { ContentLoader } from '../common/loading';
@@ -75,7 +75,7 @@ function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380
   const chrome = [surface, Platform.OS === 'web' ? { backdropFilter: 'blur(28px) saturate(1.4)', WebkitBackdropFilter: 'blur(28px) saturate(1.4)' } as never : null];
   const contentStyle = { padding: 16, gap: 14 };
   const accessibility = { accessibilityViewIsModal: true, accessibilityRole: Platform.OS === 'web' ? 'dialog' as never : undefined, accessibilityLabel: label };
-  return <SheetModal open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={systemTvFocus() ? () => close.current() : goBack}>
+  return <SheetModal openedBy={lastInput()} open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={systemTvFocus() ? () => close.current() : goBack}>
     <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: 20 } : null]}>
       <FocusPressable style={StyleSheet.absoluteFill} focusable={false} accessibilityLabel={msg('ui.close')} onPress={onClose} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})} />
       {placement === 'sheet'

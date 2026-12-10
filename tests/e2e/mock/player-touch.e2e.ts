@@ -330,6 +330,7 @@ describe('Player touch release gate', () => {
     const origin = new URL(await browser.url()).origin;
     // Touch is fixed when a context opens: this case opens its own, signed in afresh.
     const context = await runningBrowserPage(origin).context().browser()!.newContext({
+      serviceWorkers: 'block',
       viewport: { width: 1024, height: 768 }, hasTouch: true, reducedMotion: 'reduce', locale: 'en-US',
     });
     try {
@@ -378,3 +379,45 @@ describe('Player touch release gate', () => {
     }
   });
 });
+
+for (const [name, width, height] of [['portrait', 390, 844], ['landscape', 844, 390]] as const) {
+  test(`one tap opens Playback info in ${name}`, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    test.skip(!await browser.evaluate(() => /Chrome/.test(navigator.userAgent)), 'Touches are sent through Chromium');
+    const restore = await watchState(browser);
+    const touch = await touchScreen(browser);
+    try {
+      await touch.page.setViewportSize({ width, height });
+      await app.open('/vela/watch/' + FILM + '?positionSeconds=0');
+      await waitForVideoPlayback(browser, screen);
+      await expect(screen.getByTestId('vela-launch')).toBeHidden();
+      const button = screen.getByTestId('player-info-button');
+      const dialog = screen.getByRole('dialog', 'Playback info');
+      await app.screenshot(name + '-controls');
+      const focused = await touch.page.evaluateHandle(() => document.activeElement);
+      const bounds = await button.boundingBox();
+      expect(bounds).not.toBeNull();
+      await touch.tap(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2);
+      await expect(dialog).toBeVisible();
+      expect(await focused.evaluate(el => document.activeElement === el)).toBe(true);
+      await expect(screen.getByTestId('player-menu')).toBeHidden();
+      await screen.getByRole('heading', 'Playback info').tap();
+      await expect(dialog).toBeVisible();
+      await app.screenshot(name + '-info');
+      await screen.getByRole('button', 'Close playback info').tap();
+      await expect(dialog).toBeHidden();
+      await expect.poll(() => focused.evaluate(el => document.activeElement === el)).toBe(true);
+      await focused.dispose();
+      expect((await videoState(browser)).paused).toBe(false);
+      await button.tap();
+      await expect(dialog).toBeVisible();
+      await touch.tap(8, 8);
+      await expect(dialog).toBeHidden();
+      expect((await videoState(browser)).paused).toBe(false);
+    } finally {
+      await touch.restore();
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+}

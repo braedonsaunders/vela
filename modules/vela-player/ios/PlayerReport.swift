@@ -252,7 +252,7 @@ final class PlayerReport {
             "bufferAheadSeconds": state.cacheAhead,
             "loadProgress": state.loadProgress,
             "pendingSubtitleTrackId": nil,
-            "subtitleError": nil,
+            "subtitleError": state.subtitleError,
             "subtitleStyle": SubtitleAppearance.current.snapshot.merging(["offsetSeconds": state.subtitleOffset]) { $1 },
             "live": plan.isLive ? live(state, seekTarget: seekTarget) : nil,
             "seekTarget": seekTarget,

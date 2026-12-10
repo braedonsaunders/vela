@@ -78,11 +78,10 @@ import Foundation
                 }
                 if args[3] == "subtitle-window" {
                     let clock = SubtitleWindow(origin: 60.5)
-                    let first = clock.cursor(mediaTime: 2.5, previous: nil)
+                    let first = clock.cursor(mediaTime: 2.5)
                     let target = SubtitleWindow.url(URL(string: args[2])!, from: first)!
-                    guard first == 63_000, clock.cursor(mediaTime: 102.499, previous: first) == first,
-                          clock.cursor(mediaTime: 102.5, previous: first) == 163_000,
-                          clock.cursor(mediaTime: 40, previous: nil) == 100_500,
+                    guard first == 63_000, clock.cursor(mediaTime: 102.5) == 163_000,
+                          clock.cursor(mediaTime: 40) == 100_500,
                           target.query == "ether_window=1&ticket=demo%2Bticket&from_ms=63000" else { exit(2) }
                     let response = try ScopedMediaRequest(url: target, access: access, offset: nil, count: 1024).run()
                     let cues = try clock.cues(response.data)

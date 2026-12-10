@@ -10,6 +10,7 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
   const url = new URL(await browser.url());
   const engine = runningBrowserPage(url.origin).context().browser()!;
   const context = await engine.newContext({
+    serviceWorkers: 'block',
     viewport: { width: 1200, height: 1920 },
     hasTouch: true,
     locale: 'en-US',

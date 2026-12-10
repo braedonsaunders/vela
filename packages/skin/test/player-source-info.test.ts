@@ -67,6 +67,33 @@ test('Ether release names follow the latest selected path across a version switc
     .toBe('Backup row');
 });
 
+test('Playback info trims the source origin and shows it alongside the release name', () => {
+  const p = plan({ sourceOrigin: '  Usenet  ', paths: [{ ...original, releaseName: ' Feature.mkv ' }] });
+  expect(playbackSourceInfo(p)).toMatchObject({ sourceOrigin: 'Usenet', releaseName: 'Feature.mkv' });
+  expect(playbackSourceInfo(plan({ sourceOrigin: 'Local file' }))?.sourceOrigin).toBe('Local file');
+});
+
+test('Playback info omits missing, blank and duplicate source origins', () => {
+  for (const sourceOrigin of [undefined, '', '  ', ' Feature.mkv ']) {
+    const p = plan({ sourceOrigin, paths: [{ ...original, releaseName: 'Feature.mkv' }] });
+    const source = playbackSourceInfo(p);
+    expect(source?.releaseName).toBe('Feature.mkv');
+    expect(source).not.toHaveProperty('sourceOrigin');
+  }
+});
+
+test('Playback info uses only the latest plan for the source origin', () => {
+  const initial = plan({ playingLabel: '1080p', sourceOrigin: 'Real-Debrid' });
+  const switched = { ...initial, revision: 2, sourceGeneration: 1, sourceOrigin: 'Usenet' };
+  const failedOver = { ...switched, revision: 3, sourceOrigin: 'Debrid' };
+  const replacement = { ...failedOver, revision: 4, sourceGeneration: 2, sourceOrigin: undefined };
+
+  expect(playbackSourceInfo(initial)?.sourceOrigin).toBe('Real-Debrid');
+  expect(playbackSourceInfo(switched)?.sourceOrigin).toBe('Usenet');
+  expect(playbackSourceInfo(failedOver)?.sourceOrigin).toBe('Debrid');
+  expect(playbackSourceInfo(replacement)?.sourceOrigin).toBeUndefined();
+});
+
 test('Plex keeps server directories private and names a remux independently of its source edition', () => {
   const version = plexVersion({
     id: 42, videoResolution: '1080', videoCodec: 'hevc',

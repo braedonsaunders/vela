@@ -1,6 +1,17 @@
 import type { Command, PlaybackSound, Snapshot, VelaPlayerProps } from '@vela/player-api';
 import { viewCommand } from './present';
 
+/** The viewer's explicit preview choice takes precedence over quiet startup. */
+export function initialPlaybackSound(
+  choice: PlaybackSound | undefined,
+  defaultMuted: boolean | undefined,
+  quiet: boolean,
+  forced: boolean,
+): PlaybackSound | undefined {
+  const muted = forced ? true : choice?.muted ?? (quiet ? true : defaultMuted);
+  return muted === choice?.muted ? choice : { ...choice, muted };
+}
+
 /** Sound belongs to the watch, including while there is no player view to receive a command. */
 export function playbackSound(
   current: PlaybackSound | undefined,

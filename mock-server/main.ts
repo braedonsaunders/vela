@@ -765,7 +765,8 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const viewerGrant = req.headers.has('authorization') ? authenticate(req) : undefined;
     const enroll = capabilities.plexHomeProfiles && process.env.VELA_MOCK_PLEX_ENROLL === '1';
     return cached(req, { ...capabilities, ...(enroll ? { plexHomeProfileEnroll: true } : {}),
-      features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id) } }, viewerGrant?.id ?? 'public');
+      features: { ...capabilities.features, downloads: downloadFeature(viewerGrant?.viewer.id),
+        ...(discMenusEnabled && faults.discHDMVOnly ? { discMenus: { ...discMenusFeature, formats: ['hdmv'] } } : {}) } }, viewerGrant?.id ?? 'public');
   }
   if (method === 'GET' && path === '/appearance') return cached(req, appearance(), 'public');
   if (method === 'POST' && path === '/auth/plex') {
@@ -1892,6 +1893,11 @@ async function dispatch(req: Request): Promise<Response> {
     }
     // A dropped connection leaves the watch intact. Expiry also makes its next snapshot read return 404.
     // freeze-media leaves the session and its playlists alone; its media segments stop answering.
+    const subtitleSelection = /^\/__admin\/sessions\/([^/]+)\/subtitle-selection$/.exec(url.pathname);
+    if (req.method === 'GET' && subtitleSelection) {
+      const plan = sessions.get(subtitleSelection[1]!)?.plan;
+      return plan ? json({ trackId: plan.selectedSubtitleTrackId ?? null }) : new Response(null, { status: 404 });
+    }
     const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version)$/.exec(url.pathname);
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);

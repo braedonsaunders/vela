@@ -21,20 +21,24 @@ export function mutePageMedia() {
   const media = HTMLMediaElement.prototype;
   const muted = Object.getOwnPropertyDescriptor(media, 'muted');
   const volume = Object.getOwnPropertyDescriptor(media, 'volume');
+  // Mock specs can observe the real mute state while the volume remains physically zero.
+  const reportMute = () => Reflect.get(globalThis, Symbol.for('vela.e2e.reportMediaMute')) === true;
+  const requestedVolume = new WeakMap<HTMLMediaElement, number>();
   Object.defineProperty(media, 'muted', {
     configurable: true,
-    get() { return true; },
-    set() { muted?.set?.call(this, true); },
+    get() { return reportMute() ? muted?.get?.call(this) : true; },
+    set(value) { muted?.set?.call(this, reportMute() ? value : true); },
   });
   const play = media.play;
   media.play = function () {
-    this.muted = true;
+    if (!reportMute()) this.muted = true;
+    volume?.set?.call(this, 0);
     return play.call(this);
   };
   Object.defineProperty(media, 'volume', {
     configurable: true,
-    get() { return 0; },
-    set() { volume?.set?.call(this, 0); },
+    get() { return reportMute() ? requestedVolume.get(this) ?? 1 : 0; },
+    set(value) { requestedVolume.set(this, value); volume?.set?.call(this, 0); },
   });
 }
 
@@ -64,11 +68,10 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
     connect: options.connect,
     viewport: { width: 1440, height: 900 },
     reducedMotion: 'reduce',
-    // The e2e runner disables service workers whenever it injects headers.
-    // The mock proxy supplies the same headers while keeping the worker enabled.
-    ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {
-      headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
-    }),
+    ...(options.allowSoftwareVisualizer ? { locale: 'en-US' } : {}),
+    // @e2e-dev/web sets Playwright's serviceWorkers: 'block' when headers are
+    // configured. Keep intercepted requests deterministic in the default context.
+    headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
     initScripts: [mutePageMedia, ...(tracingEnabled ? [observeWindowFocus] : []), ...(options.allowSoftwareVisualizer ? [() => {
       // Headless CI exposes WebGL through a software adapter. Exercise the actual scene renderer,
       // picker, persistence and fallback, but do not treat its frame timings as production data.

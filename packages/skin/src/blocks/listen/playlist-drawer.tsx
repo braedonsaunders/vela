@@ -9,6 +9,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { DismissScope } from '../../escape';
 import { sheetInsets } from '../../widgets/common/sheet-layout';
 import { BottomSheet, SheetModal } from '../../widgets/common/sheet-modal';
+import { lastInput } from '../../tv-focus';
 import { useHost } from '../../host';
 import { NO_RING } from '../../widgets/common/controls';
 import { alpha, useMediaLook } from '../../widgets/media/parts';
@@ -35,8 +36,6 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
     setName(request.mode === 'edit' ? request.name : '');
     setSummary(request.mode === 'edit' ? request.summary : '');
     setConfirmDelete(false);
-    const frame = requestAnimationFrame(() => first.current?.focus());
-    return () => cancelAnimationFrame(frame);
   }, [request]);
   const compact = compactMusic(m);
   const bottom = compact && !Platform.isTV;
@@ -67,7 +66,7 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
     <Text accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': '30px', color: '$ui.ink' })}>{editing ? msg('music.editDetails') : msg('music.newPlaylist')}</Text>
     <View style={{ gap: 8 }}>
       <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.12em', 'text-transform': 'uppercase', color: '$ui.inkQuiet' })}>{msg('music.playlistName')}</Text>
-      <TextField ref={first} testID="playlist-drawer-name" value={name} onChangeText={setName} maxLength={200} placeholder={msg('music.playlistNamePlaceholder')} placeholderTextColor={m.ui.inkQuiet}
+      <TextField ref={first} initialSheetFocus testID="playlist-drawer-name" value={name} onChangeText={setName} maxLength={200} placeholder={msg('music.playlistNamePlaceholder')} placeholderTextColor={m.ui.inkQuiet}
         onSubmitEditing={() => void save()} returnKeyType="done" accessibilityLabel={msg('music.playlistName')}
         style={[field({}), { minHeight: 50, borderRadius: 12, paddingHorizontal: 14, backgroundColor: alpha(m.ui.ink, 0.06), borderWidth: 1, borderColor: m.ui.glassEdge }, NO_RING]} />
     </View>
@@ -95,7 +94,7 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
   </>;
   return (
     <DismissScope open={!!request} dismiss={close}>
-      <SheetModal open={!!request} scrim="rgba(3,5,8,0.6)" onRequestClose={close}>
+      <SheetModal openedBy={lastInput()} open={!!request} scrim="rgba(3,5,8,0.6)" onRequestClose={close} initialFocus={first}>
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { flexDirection: 'row', justifyContent: 'flex-end' }, Platform.isTV ? { justifyContent: 'center', alignItems: 'center' } : {}]} accessibilityViewIsModal>
           <Pressable accessible={false} focusable={false} onPress={close} style={StyleSheet.absoluteFill} />
           {bottom

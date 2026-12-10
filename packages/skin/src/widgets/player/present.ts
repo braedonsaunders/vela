@@ -185,6 +185,7 @@ function codecName(codec: string | undefined): string {
 export interface PlaybackSourceInfo {
   label: string;
   releaseName: string;
+  sourceOrigin?: string;
   details: string;
   delivery: string;
 }
@@ -203,7 +204,9 @@ export function playbackSourceInfo(
   const version = selectedVersion(plan.versions, versionId ?? undefined);
   const label = plan.playingLabel?.trim() || version?.label.trim() || '';
   const releaseName = selectedPath?.releaseName?.trim() || version?.releaseName?.trim() || '';
-  if (!version && !label && !releaseName) return undefined;
+  const origin = plan.sourceOrigin?.trim();
+  const sourceOrigin = origin && origin !== releaseName && origin !== label ? origin : undefined;
+  if (!version && !label && !releaseName && !sourceOrigin) return undefined;
 
   const original = path?.originalVideo;
   const originalFacts = original && videoInfo(original);
@@ -235,7 +238,7 @@ export function playbackSourceInfo(
   } else if (path?.kind === 'direct' && (path.original ?? path.transport === 'file')) {
     delivery = msg('player.info.originalFile');
   }
-  return { label, releaseName: releaseName === label ? '' : releaseName, details, delivery };
+  return { label, releaseName: releaseName === label ? '' : releaseName, ...(sourceOrigin ? { sourceOrigin } : {}), details, delivery };
 }
 
 /** A track from the plan (named) or the engine (labelled). */

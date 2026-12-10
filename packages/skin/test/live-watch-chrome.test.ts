@@ -32,17 +32,23 @@ test('reconnecting, a delivery gap and a real lag are each told, most pressing f
 });
 
 test('the chrome rests on a playing channel whatever its delivery says, and a stall does not hold it', () => {
-  const resting = { state: 'playing', started: true, menuOpen: false, active: false, failed: false } as const;
+  const resting = { state: 'playing', started: true, panelOpen: false, active: false, failed: false } as const;
   expect(holdsChrome(resting)).toBe(false);
   for (const state of ['buffering', 'recovering', 'loading', 'idle'] as const) expect(holdsChrome({ ...resting, state })).toBe(false);
   for (const state of ['paused', 'ended', 'failed'] as const) expect(holdsChrome({ ...resting, state })).toBe(true);
-  expect(holdsChrome({ ...resting, menuOpen: true })).toBe(true);
   expect(holdsChrome({ ...resting, active: true })).toBe(true);
   expect(holdsChrome({ ...resting, failed: true })).toBe(true);
 });
 
+test('an open player panel holds the controls during playback and stalls', () => {
+  const playing = { state: 'playing', started: true, panelOpen: true, active: false, failed: false } as const;
+  expect(holdsChrome(playing)).toBe(true);
+  expect(holdsChrome({ ...playing, state: 'buffering' })).toBe(true);
+  expect(holdsChrome({ ...playing, panelOpen: false })).toBe(false);
+});
+
 test('a session that has yet to play keeps the chrome up until it does', () => {
-  const starting = { started: false, menuOpen: false, active: false, failed: false };
+  const starting = { started: false, panelOpen: false, active: false, failed: false };
   for (const state of ['idle', 'loading', 'buffering', 'recovering'] as const) expect(holdsChrome({ ...starting, state })).toBe(true);
   expect(holdsChrome({ ...starting, state: 'playing' })).toBe(false);
 });

@@ -19,7 +19,7 @@ import type { SkinDocument } from '@vela/protocol/skin';
 import { msg } from '@vela/core';
 import { useFocusClaim } from '@vela/skin/src/widgets/common/focus-claim';
 import { SheetModal, useSheetEntryFocus } from '@vela/skin/src/widgets/common/sheet-modal';
-import { guidedTvFocus, isTvFocus } from '@vela/skin/src/tv-focus';
+import { lastInput, guidedTvFocus, isTvFocus } from '@vela/skin/src/tv-focus';
 import { FocusBoundary } from './focus-boundary';
 import { pickerRevealOffset } from './picker-scroll';
 
@@ -65,7 +65,7 @@ export function AppearancePicker({ documents, current, locked, image, branding, 
   };
 
   return (
-    <SheetModal open scrim="rgba(5, 6, 8, 0.86)" onRequestClose={onClose} initialFocus={enterAtClose ? close : undefined}>
+    <SheetModal openedBy={lastInput()} open scrim="rgba(5, 6, 8, 0.86)" onRequestClose={onClose} initialFocus={enterAtClose ? close : undefined}>
       <FocusBoundary active trap style={[styles.frame, { paddingTop: insets.top, paddingRight: insets.right, paddingBottom: insets.bottom, paddingLeft: insets.left }]} accessibilityViewIsModal>
         <View style={[styles.panel, small && styles.panelSmall]}>
           <View style={styles.header}>

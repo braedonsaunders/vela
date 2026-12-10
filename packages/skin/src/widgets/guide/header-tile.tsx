@@ -30,8 +30,12 @@ interface TileProps {
 
 export function GuideTile({ look, tile, channelName, height, small, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
+  const speakerSize = small ? 26 : 30;
+  const speakerInset = small ? 4 : 8;
+  const hasSpeaker = tile.state === 'playing';
   return (
     <View
+      testID="guide-tile-container"
       style={{
         position: 'relative',
         height,
@@ -46,7 +50,8 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
     >
       <TilePicture />
       {tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null}
-      <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch} />
+      <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
+        reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
       <View
         style={[styles.top, { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
@@ -64,8 +69,8 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
           </Line>
         ) : null}
       </View>
-      {tile.state === 'playing' ? (
-        <Speaker look={look} muted={tile.muted} small={small} onPress={() => controller.toggleMute()} />
+      {hasSpeaker ? (
+        <Speaker look={look} muted={tile.muted} size={speakerSize} inset={speakerInset} onPress={() => controller.toggleMute()} />
       ) : null}
     </View>
   );
@@ -78,7 +83,8 @@ function TileAction({
   channelName,
   controller,
   onWatch,
-}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'>) {
+  reserveRight,
+}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number }) {
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
   if (tile.state === 'stuck' || tile.state === 'unavailable') {
     return (
@@ -130,7 +136,8 @@ function TileAction({
       testID="guide-tile"
       style={({ hovered, focused }) => [
         StyleSheet.absoluteFill,
-        { backgroundColor: hovered ? look.scrimSoft : 'transparent', boxShadow: inset(focused) },
+        // Keep the speaker outside the watch target's focus rectangle so Right can reach it.
+        { right: reserveRight, backgroundColor: hovered ? look.scrimSoft : 'transparent', boxShadow: inset(focused) },
       ]}
     >
       {null}
@@ -173,29 +180,31 @@ function Tuning({ look, still, channelName }: { look: GuideLook; still: boolean;
 function Speaker({
   look,
   muted,
-  small,
+  size,
+  inset,
   onPress,
 }: {
   look: GuideLook;
   muted: boolean;
-  small: boolean;
+  size: number;
+  inset: number;
   onPress(): void;
 }) {
-  const size = small ? 26 : 30;
   return (
     <Press
       label={muted ? msg('live.unmutePreview') : msg('live.mutePreview')}
       selected={!muted}
       role="button"
+      testID="guide-preview-mute"
       toggled={!muted}
       onPress={onPress}
       style={({ hovered, focused }) => ({
         position: 'absolute',
-        right: small ? 4 : 8,
-        bottom: small ? 4 : 8,
+        right: inset,
+        bottom: inset,
         width: size,
         height: size,
-        padding: small ? 6 : 7,
+        padding: inset === 4 ? 6 : 7,
         borderRadius: 999,
         borderWidth: 1,
         borderColor: look.edge,
@@ -203,7 +212,7 @@ function Speaker({
         boxShadow: focused ? `0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      <Glyph name={muted ? 'speaker-mute' : 'speaker'} size={size - (small ? 12 : 14)} color={look.ink} />
+      <Glyph name={muted ? 'speaker-mute' : 'speaker'} size={inset === 4 ? 14 : 16} color={look.ink} />
     </Press>
   );
 }

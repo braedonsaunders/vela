@@ -3,14 +3,24 @@
 // with the ink and wears the ring too, so it reads from across the room and stands apart from
 // the play toggle, which is always filled.
 import { FocusPressable as Pressable } from '../../focus';
-import { useState, type ReactNode, type Ref } from 'react';
-import { Text, View, type ViewStyle } from 'react-native';
-import type { Focusable } from '../../escape';
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Text, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { focusElement, focusTarget, type Focusable } from '../../escape';
 import { isFocusVisible } from '../../focus-visible';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { useFocusClaim } from '../common/focus-claim';
+
+export type RowFocusEvent = 'attach' | 'focus' | 'blur' | 'detach';
+export const RowFocus = createContext<((id: string, event: RowFocusEvent) => void) | null>(null);
+
+export function focusPlayerButton(id: string): boolean {
+  if (!focusElement(id)) return false;
+  const active = globalThis.document?.activeElement;
+  return active === undefined || (active?.getAttribute('data-testid') === id &&
+    !active.matches(':disabled, [aria-disabled="true"]'));
+}
 
 interface Props {
   look: PlayerLook;
@@ -21,7 +31,8 @@ interface Props {
   label: string;
   /** A word drawn beside the icon: the button widens to fit it, with the same face and focus. */
   text?: string;
-  onPress(): void;
+  onPress?(): void;
+  onActivate?(event: GestureResponderEvent): void;
   /** The play toggle: filled with the ink. */
   primary?: boolean;
   disabled?: boolean;
@@ -33,8 +44,9 @@ interface Props {
   preferred?: boolean;
   testID?: string;
   onFocusChange?(focused: boolean): void;
+  nextFocusForward?: number;
   /** The button's view, so the chrome can move TV focus onto it. */
-  buttonRef?: Ref<Focusable>;
+  buttonRef?: RefObject<Focusable | null>;
 }
 
 export function ChromeButton({
@@ -46,6 +58,7 @@ export function ChromeButton({
   label,
   text,
   onPress,
+  onActivate,
   primary,
   disabled,
   selected,
@@ -54,8 +67,17 @@ export function ChromeButton({
   preferred,
   testID,
   onFocusChange,
+  nextFocusForward,
   buttonRef,
 }: Props) {
+  const rowFocus = useContext(RowFocus);
+  const release = useRef<() => void>(undefined);
+  const ref = useCallback((target: Focusable | null) => {
+    if (testID && !disabled) rowFocus?.(testID, target ? 'attach' : 'detach');
+    release.current?.();
+    release.current = disabled ? undefined : focusTarget(testID)(target);
+    if (buttonRef) buttonRef.current = disabled ? null : target;
+  }, [testID, buttonRef, disabled, rowFocus]);
   const claim = useFocusClaim(preferred);
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
@@ -90,24 +112,30 @@ export function ChromeButton({
   };
   return (
     <Pressable
-      ref={buttonRef as never}
+      ref={ref as never}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled, selected }}
       disabled={disabled}
       focusable={!disabled}
+      nextFocusForward={nextFocusForward}
       hasTVPreferredFocus={claim}
       testID={testID}
       {...(roomy ? { dataSet: { velaFocus: 'frame', velaPlayerAction: 'true' } } : {})}
-      onPress={onPress}
+      onPress={onActivate ?? onPress}
       onHoverIn={() => setHover(true)}
       onHoverOut={() => setHover(false)}
       onFocus={event => {
+        if (testID && !disabled) rowFocus?.(testID, 'focus');
         setFocus(isFocusVisible(event.currentTarget));
         onFocusChange?.(true);
       }}
-      onPointerDown={() => setFocus(false)}
+      onPointerDown={event => {
+        if (onActivate && typeof document !== 'undefined') event.preventDefault();
+        setFocus(false);
+      }}
       onBlur={() => {
+        if (testID) rowFocus?.(testID, 'blur');
         setFocus(false);
         onFocusChange?.(false);
       }}

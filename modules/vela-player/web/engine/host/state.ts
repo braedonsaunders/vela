@@ -142,6 +142,8 @@ export interface HostSurfaceState {
   ambient: boolean;
   /** One tile of a multiview grid: starts muted and never reads or writes the viewer's volume. */
   shared: boolean;
+  /** A live channel keeps its sound in the watch without replacing the saved on-demand sound. */
+  persistSound: boolean;
   mediaAccess?: BrowserMediaAccess;
 }
 export interface HostEventsState {

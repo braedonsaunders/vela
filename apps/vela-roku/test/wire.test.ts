@@ -3,6 +3,8 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { VelaError } from '../../../packages/core/src/adapter/errors';
+import { startRetry } from '../../../packages/core/src/store/start-retry';
 
 const app = fileURLToPath(new URL('../', import.meta.url));
 
@@ -12,7 +14,7 @@ function evaluate(expression: string) {
   try {
     const program = join(directory, 'test.brs');
     writeFileSync(program, `sub Main()\n${expression}\nend sub\n`);
-    const result = Bun.spawnSync(['brs', '--root', directory, join(app, 'source/wire.brs'), join(app, 'source/captions.brs'), join(app, 'components/Player.brs'), join(app, 'components/Browse.brs'), program]);
+    const result = Bun.spawnSync(['brs', '--root', directory, join(app, 'source/wire.brs'), join(app, 'source/start-retry.brs'), join(app, 'source/captions.brs'), join(app, 'components/Player.brs'), join(app, 'components/Browse.brs'), program]);
     expect(result.stderr.toString()).toBe('');
     expect(result.exitCode).toBe(0);
     return result.stdout.toString().trim();
@@ -92,4 +94,46 @@ test('only flagged credits with a next episode end playback', () => {
     entries = playerActions()
     print entries[0].kind
   `)).toBe('seek\ntrue\nseek\nfinish-next\nseek');
+});
+
+
+test('Roku and core make the same playback start retry decisions', () => {
+  const cases = [
+    [503, 'preparing', { allowed: true, afterSeconds: 2, maxAttempts: 120 }, '5', 118, 5],
+    [503, 'preparing', { allowed: true, maxAttempts: 400 }, '95', 118, 60],
+    [503, 'preparing', { allowed: true, maxAttempts: 400 }, '95', 119, 0],
+    [503, 'preparation_pending', { allowed: true, afterSeconds: 1.25 }, null, 1, 2],
+    [503, 'preparation_pending', { allowed: true }, '2', 2, 0],
+    [503, 'preparation_pending', { allowed: true, maxAttempts: 2.9 }, null, 1, 0],
+    [503, 'preparing', { allowed: true, afterSeconds: -2 }, '-5', 0, 1],
+    [503, 'preparing', { allowed: false }, '5', 0, 0],
+    [503, 'playback_capacity', { allowed: true, maxAttempts: 100 }, '3', 0, 3],
+    [503, 'playback_capacity', { allowed: true, maxAttempts: 100 }, '3', 3, 8],
+    [503, 'playback_capacity', { allowed: true, maxAttempts: 100 }, '3', 4, 0],
+    [502, 'track_source_unavailable', { allowed: true, afterSeconds: 2 }, '2', 0, 2],
+    [503, 'playback_capacity', { allowed: true }, '60', 0, 60],
+    [503, 'playback_capacity', { allowed: true }, '60.1', 0, 0],
+    [503, 'playback_capacity', { allowed: true }, '61 seconds', 1, 2],
+    [503, 'catchup_unavailable', { allowed: true }, '4', 0, 30],
+    [409, 'title_unreleased', { allowed: true }, '2', 0, 0],
+    [409, 'not_available', null, '2', 0, 0],
+    [0, '', null, null, 0, 0],
+    [503, 'preparing', { allowed: 'true', afterSeconds: 4 }, '5', 0, 0],
+    [503, 'preparing', { allowed: true, afterSeconds: '55', maxAttempts: '1' }, '2', 0, 2],
+  ] as const;
+  const inputs = cases.map(([status, code, retry, header, retries]) => ({
+    detail: status ? { class: 'source', code, message: code, ...(retry ? { retry } : {}) } : null,
+    status, header, retries,
+  }));
+  const expected = cases.map(entry => entry[5]);
+  const core = inputs.map(({ detail, status, header, retries }) =>
+    startRetry(detail ? new VelaError(detail as ConstructorParameters<typeof VelaError>[0], status, header) : new Error('timeout'), retries));
+  expect(core).toEqual(expected);
+
+  const json = JSON.stringify(inputs).replaceAll('"', '""');
+  expect(evaluate(`
+    for each refusal in ParseJson("${json}")
+      print playbackRetryDelay(refusal.detail, refusal.header, refusal.retries).ToStr()
+    end for
+  `).split('\n').map(Number)).toEqual(core);
 });

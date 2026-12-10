@@ -3,10 +3,10 @@
 // (libmpv) says it plays.
 import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
-import { Platform } from 'react-native';
+import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, VelaPlayer, velaDownloads } from '@vela/player';
-import { setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
+import { noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
@@ -15,6 +15,7 @@ import { preferences } from './preferences';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
+const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
 function storedTvKeyboard(): boolean {
   try { return preferences.get(TV_KEYBOARD) === '1'; }
@@ -31,6 +32,8 @@ export function setTvKeyboardPreference(enabled: boolean): void {
 setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
+  modalFocus: 'window',
+  focusMoves: androidTv || playerFocusMoves,
   tvKeyboard: androidTv && storedTvKeyboard(),
   tvKeyboardPreference: androidTv,
   remoteSearch: androidTv,
@@ -40,6 +43,28 @@ const tvFacts: TvHostFacts = {
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
+if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
+else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
+noteInput(Platform.isTV ? 'remote' : 'touch');
+if (Platform.isTV) {
+  const noteRemote = ({ eventType }: { eventType: string }) => {
+    if (eventType !== 'focus' && eventType !== 'blur') noteInput('remote');
+  };
+  if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
+  else TVEventHandler.addListener(noteRemote);
+}
+let pointerPressedAt: number | undefined;
+export const captureNativePointer: ViewProps['onPointerDownCapture'] = event => {
+  const { pointerType } = event.nativeEvent;
+  if (!pointerType) return;
+  const input = pointerType === 'touch' ? 'touch' : 'pointer';
+  pointerPressedAt = input === 'pointer' ? event.timeStamp : undefined;
+  noteInput(input);
+};
+// The native touch stream also carries mouse taps when pointer events are disabled.
+export const noteNativeTouch: ViewProps['onTouchStartCapture'] = event => {
+  if (event.timeStamp !== pointerPressedAt) noteInput('touch');
+};
 
 // Hermes has no Web Crypto; core's IDs and idempotency keys need getRandomValues.
 if (!globalThis.crypto?.getRandomValues) {

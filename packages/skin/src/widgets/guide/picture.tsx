@@ -11,12 +11,12 @@ import { useLiveContext, useLiveTile } from './live';
 type Picture = { key: number; plan: PlaybackPlan };
 const freeze: Command = { id: Number.MAX_SAFE_INTEGER, type: 'pause' };
 
-export const TilePicture = memo(function TilePicture() {
+export const TilePicture = memo(function TilePicture({ silent = false }: { silent?: boolean }) {
   const tile = useLiveTile();
-  return tile.fullscreen ? null : <PreviewPictures />;
+  return tile.fullscreen ? null : <PreviewPictures silent={silent} />;
 });
 
-function PreviewPictures() {
+function PreviewPictures({ silent }: { silent: boolean }) {
   const live = useLiveContext();
   const tile = useLiveTile();
   const { env } = useHost();
@@ -29,7 +29,7 @@ function PreviewPictures() {
     setPictures(old => [...old.filter(p => p.key === displayed.current).slice(-1), { key: ++sequence.current, plan: tile.plan! }]);
   }
   const commands = useRef(new PreviewMuteCommands()).current;
-  const command = commands.next(tile.command?.id, tile.muted, false);
+  const command = commands.next(tile.command?.id, tile.muted, silent);
   const Player = live?.Player;
   const showing = tile.state === 'connecting' || tile.state === 'playing';
   if (!live || !Player || !showing) return null;

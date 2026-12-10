@@ -563,6 +563,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
    * chosen). Absent when nothing plays or the server does not say; a mid-stream failover to
    * another release publishes a plan of a higher revision. */
   playingVersionId?: ID | null; playingLabel?: string;
+  /** Display name of the service supplying the active source. Read it from the latest plan. */
+  sourceOrigin?: string;
   /** Why the selected release cannot produce another source. `version_unavailable` keeps an
    * explicit version pick pinned; clients offer the version picker at the held position. */
   sourceFailure?: 'version_unavailable';

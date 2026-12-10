@@ -3,12 +3,12 @@
 // the clock, then icon transport and the screening controls with their menus). Both slide
 // and fade with the chrome's visibility.
 import { LinearGradient } from 'expo-linear-gradient';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { Component, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { findNodeHandle, Platform, Text, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
-import { ChromeButton } from './button';
+import { ChromeButton, focusPlayerButton, RowFocus, type RowFocusEvent } from './button';
 import { ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
 import type { CommandInput, PlayerChromeState } from './context';
@@ -23,7 +23,11 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
-import { isTvFocus } from '../../tv-focus';
+import {
+  INFO_BUTTON, INFO_ROW_DESTINATION, advanceRowInfoHandoff, rowInfoDeadline,
+  type InfoInput, type RowInfoHandoff, type RowInfoHandoffEvent,
+} from './info-access';
+import { isTvFocus, isTvFormFactor, lastInput, reportsFocusMoves, subscribeFocusMoves } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
@@ -78,7 +82,14 @@ function FocusZone({ visible, style, backdrop, children }: {
   );
 }
 
+function InfoButton({ look, open, nextFocusForward }: { nextFocusForward?: number; look: PlayerLook; open(input: InfoInput): void }) {
+  return <ChromeButton look={look} icon="info" label={msg('player.info')} testID={INFO_BUTTON} nextFocusForward={nextFocusForward}
+    onActivate={() => open(lastInput())} />;
+}
+
 interface TopProps {
+  closeButton: React.RefObject<Focusable | null>;
+  openInfo?(input: InfoInput): void;
   look: PlayerLook;
   title: string;
   visible: boolean;
@@ -89,7 +100,7 @@ interface TopProps {
 export const topFade = (look: PlayerLook) => look.small ? (look.short ? 44 : 72) : look.size(140);
 
 /** Drawn again only when its props change (not for the clock). */
-export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose }: TopProps) {
+export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClose, openInfo, closeButton }: TopProps) {
   const fade = topFade(look);
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
@@ -118,9 +129,9 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
           label={msg('ui.closePlayer')}
           size={46}
           onPress={onClose}
-          testID="player-close"
+          testID="player-close" buttonRef={closeButton}
         />
-        <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+        <View style={{ flexShrink: 1, minWidth: 0, gap: 4 }}>
           <Text
             style={[look.text(10, 650, look.inkQuiet), { letterSpacing: look.size(1.4), textTransform: 'uppercase' }]}
           >
@@ -136,12 +147,21 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
             {title}
           </Text>
         </View>
+        {!isTvFormFactor() && openInfo ? <InfoButton look={look} open={openInfo} /> : null}
       </View>
     </FocusZone>
   );
 });
 
 interface BottomProps {
+  closeButton: React.RefObject<Focusable | null>;
+  rowInfoAvailable: boolean;
+  nextTab?: number;
+  rowOrigin: React.RefObject<string | undefined>;
+  rowControls: React.RefObject<Set<string>>;
+  openRowInfo(opener: string): void;
+  recoverRowInfo(opener: string | undefined): void;
+  openInfo(input: InfoInput): void;
   look: PlayerLook;
   state: PlayerChromeState;
   view: PlayerView;
@@ -163,7 +183,6 @@ interface BottomProps {
   seekBy(seconds: number): void;
   toggle(menu: Exclude<Opened, null>): void;
   closeMenu(): void;
-  toggleInfo(): void;
   onActive(active: boolean): void;
   live: LiveWatch;
   /** A plugin overlay the viewer toggles from the chrome (the scores ticker): its button. */
@@ -180,6 +199,59 @@ export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
   const fade = bottomFade(look);
+  const { rowOrigin, rowControls, openRowInfo, recoverRowInfo } = props;
+  const nativeEntry = reportsFocusMoves();
+  const entryAvailable = useRef(props.rowInfoAvailable);
+  entryAvailable.current = props.rowInfoAvailable;
+  const [rowArmed, setRowArmed] = useState(false);
+  const handoff = useRef<RowInfoHandoff>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const sendHandoff = useCallback(function send(event: RowInfoHandoffEvent) {
+    const previous = handoff.current;
+    const { state, action } = advanceRowInfoHandoff(previous, event, {
+      supported: isTvFormFactor(), available: entryAvailable.current, controls: rowControls.current,
+    });
+    handoff.current = state;
+    const deadline = rowInfoDeadline(state);
+    if (deadline !== rowInfoDeadline(previous)) {
+      clearTimeout(timer.current);
+      timer.current = undefined;
+    }
+    if (timer.current === undefined && deadline !== undefined) {
+      timer.current = setTimeout(() => {
+        timer.current = undefined;
+        send({ type: 'expiry', at: performance.now() });
+      }, Math.ceil(deadline - performance.now()));
+    }
+    if (event.type === 'unmount') return;
+    setRowArmed(!!state);
+    if (action?.type === 'open') openRowInfo(action.opener);
+    if (action?.type === 'recover') recoverRowInfo(action.opener);
+  }, [openRowInfo, recoverRowInfo, rowControls]);
+  useLayoutEffect(() => {
+    if (!nativeEntry) return;
+    const unsubscribe = subscribeFocusMoves((move, at) => sendHandoff({ type: 'report', move, at }));
+    return () => { unsubscribe(); sendHandoff({ type: 'unmount' }); };
+  }, [nativeEntry, sendHandoff]);
+  useLayoutEffect(() => {
+    if (nativeEntry) sendHandoff({ type: 'availability', origin: rowOrigin.current });
+  }, [nativeEntry, props.rowInfoAvailable, rowOrigin, sendHandoff]);
+  const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
+    if (event === 'attach') {
+      rowControls.current.add(id);
+      return;
+    }
+    if (event === 'detach') rowControls.current.delete(id);
+    if (event === 'focus') {
+      rowOrigin.current = id;
+      if (nativeEntry) sendHandoff({ type: 'row focus', id });
+    } else if (rowOrigin.current === id) {
+      rowOrigin.current = undefined;
+      if (nativeEntry) sendHandoff({ type: 'opener blur', id, at: performance.now() });
+    }
+  }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
+  // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
+  const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
   const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
   return (
@@ -226,7 +298,16 @@ export function BottomBar(props: BottomProps) {
         ) : (
           <Timeline {...props} />
         )}
-        <SteadyControls {...props} />
+        <RowFocus.Provider value={noteRowFocus}>
+          <SteadyControls {...props} nextTab={nextTab ?? undefined} />
+        </RowFocus.Provider>
+        {nativeEntry && rowArmed && props.rowInfoAvailable ? (
+          <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
+            onFocus={() => sendHandoff({ type: 'arrival', at: performance.now() })}
+            onBlur={() => sendHandoff({ type: 'destination blur', origin: rowOrigin.current })}
+            style={{ position: 'absolute', bottom: 0, left: look.gutter, right: look.gutter, height: 2 }} />
+        ) : null}
       </View>
     </FocusZone>
   );
@@ -296,6 +377,17 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
   );
 }
 
+// Read the live button before React replaces either layout, then focus its replacement after commit.
+class RowLayout extends Component<{ compact: boolean; origin: BottomProps['rowOrigin']; children: ReactNode }> {
+  getSnapshotBeforeUpdate(previous: Readonly<typeof this.props>) {
+    return previous.compact !== this.props.compact ? this.props.origin.current ?? null : null;
+  }
+  componentDidUpdate(_previous: unknown, _state: unknown, id: string | null) {
+    if (id && !focusPlayerButton(id) && !focusPlayerButton('player-more-button')) focusPlayerButton('player-toggle');
+  }
+  render() { return this.props.children; }
+}
+
 const SteadyControls = memo(Controls, sameControls);
 
 function Controls(props: BottomProps) {
@@ -312,7 +404,6 @@ function Controls(props: BottomProps) {
     seek,
     toggle,
     closeMenu,
-    toggleInfo,
     onActive,
     live,
     visible,
@@ -330,7 +421,8 @@ function Controls(props: BottomProps) {
   const showMultiview = !timeline && !live.archive && !!live.channelId;
   const showTicker = !timeline && !!overlay?.available;
   // Reserve each touch target and the space for labels that can change during playback.
-  const iconCount = 4 + [ // Volume, subtitles, audio and quality.
+  const tenFoot = isTvFormFactor();
+  const iconCount = 4 + (tenFoot ? 2 : 0) + [ // Volume, subtitles, audio and quality.
     timeline || rewind, timeline || rewind, // The two seek buttons.
     timeline || (live.archive === 'startOver' && !!live.window),
     timeline && !!state.nextEpisode,
@@ -348,11 +440,13 @@ function Controls(props: BottomProps) {
   const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
   const overflow = fit === 'overflow';
   const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth);
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot);
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
   };
+  const [menuInput, setMenuInput] = useState<InfoInput>();
+  useLayoutEffect(() => setMenuInput(undefined), [opened, state.target?.kind, state.target?.id, state.plan?.sessionId]);
   const backHeld = useBackHeld();
   const afterMenu = useRef<(() => void) | null>(null);
   useEffect(() => {
@@ -400,7 +494,8 @@ function Controls(props: BottomProps) {
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
           useAutomaticVersion: state.useAutomaticVersion,
-          pendingQualityId: state.pendingQualityId, info, onInfo: toggleInfo, streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
+          pendingQualityId: state.pendingQualityId, info, onInfo: () => setMenuInput(lastInput()),
+          streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
           playbackChoices: state.playbackChoices, setPlaybackChoice: state.setPlaybackChoice,
         });
       case 'speed':
@@ -415,9 +510,12 @@ function Controls(props: BottomProps) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef} onClose={closeMenu} onPanelLayout={props.onMenuLayout}>
-      {contents(menu)}
-    </MenuPanel>
+    <RowFocus.Provider value={null}>
+      <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
+        onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
+        {contents(menu)}
+      </MenuPanel>
+    </RowFocus.Provider>
   ) : null;
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
@@ -467,28 +565,28 @@ function Controls(props: BottomProps) {
         compact label={names.volume} selected={opened === 'volume'}
         testID="player-volume-button" onPress={() => toggle('volume')} />;
   const channels = <LiveZap look={look} watch={live} disabled={!live.canZap} />;
-  if (overflow) {
-    return (
-      <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
-        {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
-        <View testID="player-phone-controls"
-          style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
-          <View style={cluster}>
-            {play}
-            {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
-          </View>
-          <View style={cluster}>
-            {volume}
-            {captions}
-            <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
-              testID="player-more-button" onPress={() => toggle('more')} />
-          </View>
+  const more = <ChromeButton look={look} icon="more" compact label={names.more} selected={opened === 'more'}
+    testID="player-more-button" onPress={() => toggle('more')} />;
+  const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
+  const row = overflow ? (
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
+      {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
+      <View testID="player-phone-controls"
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
+        <View style={cluster}>
+          {play}
+          {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
         </View>
-        {panel}
+        <View style={cluster}>
+          {volume}
+          {captions}
+          {more}
+          {infoButton}
+        </View>
       </View>
-    );
-  }
-  return (
+      {panel}
+    </View>
+  ) : (
     <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap }}>
       <View style={cluster}>
         {play}
@@ -625,6 +723,7 @@ function Controls(props: BottomProps) {
         {view.fullscreen ? (
           <ChromeButton
             look={look}
+            testID="player-fullscreen"
             icon="fullscreen"
             compact
             label={msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen')}
@@ -632,10 +731,13 @@ function Controls(props: BottomProps) {
             onPress={props.toggleFullscreen}
           />
         ) : null}
+        {tenFoot ? more : null}
+        {infoButton}
       </View>
       {panel}
     </View>
   );
+  return <RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout>;
 }
 
 function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {

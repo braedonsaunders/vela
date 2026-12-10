@@ -1,5 +1,16 @@
 import { expect, type Screen } from 'e2e';
 import type { Browser } from '@e2e-dev/web';
+import type { runningBrowserPage } from '../muted-browser';
+
+type Page = ReturnType<typeof runningBrowserPage>;
+
+export async function tabTo(page: Page, button: ReturnType<Page['locator']>) {
+  for (let step = 0; step < 32; step++) {
+    if (await button.evaluate(el => document.activeElement === el)) return;
+    await page.keyboard.press('Tab');
+  }
+  throw new Error('Tab did not reach ' + await button.getAttribute('data-testid'));
+}
 
 export function videoState(browser: Browser) {
   return browser.evaluate(() => {
@@ -9,12 +20,14 @@ export function videoState(browser: Browser) {
       if (video) return {
         hasFrame: video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
         paused: video.paused,
+        muted: video.muted,
+        volume: video.volume,
         seeking: video.seeking,
         position: video.currentTime,
         height: video.videoHeight,
       };
     }
-    return { hasFrame: false, paused: true, seeking: false, position: 0, height: 0 };
+    return { hasFrame: false, paused: true, muted: null, volume: null, seeking: false, position: 0, height: 0 };
   });
 }
 
