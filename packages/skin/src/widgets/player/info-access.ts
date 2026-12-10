@@ -1,14 +1,11 @@
+import type { InputModality } from '../../tv-focus';
+import { entersSheet } from '../common/sheet-focus';
+
 export const INFO_BUTTON = 'player-info-button';
 export const INFO_CLOSE = 'player-info-close';
 
-export type InfoInput = 'touch' | 'pointer' | 'keyboard' | 'remote';
-export function pressInput(event: { pointerType?: string; touches?: unknown; detail?: number }, tenFoot: boolean): InfoInput {
-  if (event.pointerType === 'touch') return 'touch';
-  if (event.pointerType || event.detail) return 'pointer';
-  return tenFoot ? 'remote' : event.touches ? 'touch' : 'keyboard';
-}
-
-export type InfoState = { entryFocus?: string; returnFocus?: string } | null;
+export type InfoInput = InputModality;
+export type InfoState = { openedBy: InputModality; returnFocus?: string } | null;
 type InfoEvent =
   | { type: 'activate'; input: InfoInput; opener?: string }
   | { type: 'shortcut'; opener?: string }
@@ -30,7 +27,6 @@ export function infoAccess(state: InfoState, event: InfoEvent) {
   }
   if (state) return { state, consumed: false };
   const input = event.type === 'shortcut' ? 'keyboard' : event.input;
-  const opener = event.opener || INFO_BUTTON;
-  const focus = input === 'keyboard' || input === 'remote';
-  return { state: { entryFocus: focus ? INFO_CLOSE : undefined, returnFocus: focus ? opener : undefined }, consumed: true };
+  const opener = event.opener ?? (entersSheet(input) ? INFO_BUTTON : undefined);
+  return { state: { openedBy: input, returnFocus: opener }, consumed: true };
 }

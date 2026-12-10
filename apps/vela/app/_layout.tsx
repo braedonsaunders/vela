@@ -2,7 +2,7 @@ import { Stack } from 'expo-router';
 import { useMemo } from 'react';
 import { KeyboardFrameProvider, KeyboardViewport } from '@vela/skin/src/keyboard-viewport';
 import { StatusBar } from 'expo-status-bar';
-import { Platform, processColor } from 'react-native';
+import { Platform, processColor, View } from 'react-native';
 import { useSideInsets, useVela, VelaProvider } from '../src/vela';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { systemBarStyle } from '../src/system-bar-style';
@@ -13,25 +13,31 @@ import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
 import { PlaybackActivity } from '../src/playback-activity';
+import { captureNativePointer } from '../src/data/platform';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
 appRenderTier();
 
 export default function Layout() {
+  const viewport = (
+    <KeyboardViewport style={{ backgroundColor: '#090b0e' }}>
+      <VelaProvider>
+        <SurfaceProvider>
+          <VisualizerProvider>
+            <SystemBar />
+            <AudioDock>
+              <Screens />
+            </AudioDock>
+          </VisualizerProvider>
+        </SurfaceProvider>
+      </VelaProvider>
+    </KeyboardViewport>
+  );
   return (
     <KeyboardFrameProvider>
-      <KeyboardViewport style={{ backgroundColor: '#090b0e' }}>
-        <VelaProvider>
-          <SurfaceProvider>
-            <VisualizerProvider>
-              <SystemBar />
-              <AudioDock>
-                <Screens />
-              </AudioDock>
-            </VisualizerProvider>
-          </SurfaceProvider>
-        </VelaProvider>
-      </KeyboardViewport>
+      {captureNativePointer
+        ? <View pointerEvents="box-none" style={{ flex: 1 }} onPointerDownCapture={captureNativePointer}>{viewport}</View>
+        : viewport}
     </KeyboardFrameProvider>
   );
 }

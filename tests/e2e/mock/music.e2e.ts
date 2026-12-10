@@ -46,6 +46,23 @@ async function openVisualizer(browser: Browser, screen: Screen) {
     { timeout: 30_000 }).toBe(true);
 }
 
+test('A pointer open leaves focus outside the music playlist drawer until Tab', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await openGaplessAlbum(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const opener = page.getByTestId('music-new-playlist');
+  await opener.focus();
+  await opener.click();
+  await expect(screen.getByTestId('playlist-drawer')).toBeVisible();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(screen.getByTestId('music-new-playlist')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(screen.getByTestId('playlist-drawer-name')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(screen.getByTestId('playlist-drawer')).toBeHidden();
+  await expect(screen.getByTestId('music-new-playlist')).toBeFocused();
+});
+
 describe('Music deterministic release gate', () => {
   test('503 preparation retry, gapless change, paused seek, queue, and visualizer scenes', async ({ app, browser, screen }) => {
     // Keep the real WebGL render targets small on the runner's software adapter.

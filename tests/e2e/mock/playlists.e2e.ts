@@ -1,6 +1,26 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
+
+test('A pointer open leaves focus outside Add to playlist until Tab', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await app.open('/vela/title/title-1-1');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const opener = page.getByTestId('detail-add-playlist');
+  await opener.focus();
+  await opener.click();
+  await expect(screen.getByTestId('new-playlist-name')).toBeVisible();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await expect(screen.getByTestId('detail-add-playlist')).toBeFocused();
+  await page.keyboard.press('Tab');
+  const sheet = page.getByTestId('new-playlist-name').locator('xpath=ancestor::*[@aria-modal="true"][1]');
+  const close = sheet.getByRole('button', { name: 'Close', exact: true });
+  await expect.poll(() => close.evaluate(node => node === document.activeElement)).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(screen.getByTestId('new-playlist-name')).toBeHidden();
+  await expect(screen.getByTestId('detail-add-playlist')).toBeFocused();
+});
 
 describe('Playlists layout release gate', () => {
   test('a phone stacks the create row under a one-line heading and wraps three cards into two columns; wider screens keep one row and three columns', async ({ app, browser, screen }) => {

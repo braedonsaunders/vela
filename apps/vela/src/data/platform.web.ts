@@ -4,7 +4,7 @@
 import { Dimensions, PixelRatio, Platform } from 'react-native';
 import { clientLaunchOrigin, platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, VelaPlayer } from '@vela/player';
-import { isTvFormFactor, setTvHostFacts } from '@vela/skin/src/tv-focus';
+import { isTvFormFactor, setTvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
@@ -15,7 +15,13 @@ import { webDownloads } from './downloads-web';
 export const rootBackLeavesApp = false;
 export const exitConfirmationRequired = false;
 export const sectionBackNeedsHomeFallback = false;
-setTvHostFacts(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false });
+setTvHostFacts({ ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
+if (typeof window !== 'undefined') {
+  noteInput('keyboard');
+  window.addEventListener('pointerdown', event => noteInput(event.pointerType === 'touch' ? 'touch' : 'pointer'), true);
+  window.addEventListener('keydown', () => noteInput('keyboard'), true);
+}
+export const captureNativePointer = undefined;
 setBackdropBlurSupported(globalThis.CSS?.supports('backdrop-filter', 'blur(1px)') === true);
 
 let handoff: { code?: string; consoleUrl?: string } | undefined;

@@ -17,7 +17,9 @@ import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
-import { infoAccess, restoreInfoFocus, rowInfoAllowed, type InfoInput, type InfoState } from './info-access';
+import { sheetReturnTarget } from '../common/sheet-focus';
+import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, type InfoInput, type InfoState } from './info-access';
+import { lastInput, guidedTvFocus, isTvFocus, modalFocus } from '../../tv-focus';
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
@@ -48,7 +50,6 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
-import { guidedTvFocus, isTvFocus } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -117,7 +118,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const closeRef = useRef<Focusable>(null);
   const rowOrigin = useRef<string>(undefined);
   const closeButton = useRef<Focusable>(null);
-  const previousFocus = useRef<{ node: HTMLElement; id?: string } | null>(null);
   const rowRecoveryFrame = useRef<number>(undefined);
   const [infoPresented, setInfoPresented] = useState(false);
   const returnFocus = useRef<string>(undefined);
@@ -420,7 +420,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   useLayoutEffect(() => {
     setPanel(null);
     returnFocus.current = undefined;
-    previousFocus.current = null;
   }, [watching, !!failed, state.routeFocused, showUpNext]);
   useLayoutEffect(() => () => {
     if (rowRecoveryFrame.current !== undefined) cancelAnimationFrame(rowRecoveryFrame.current);
@@ -428,13 +427,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const handleInfo = (event: Parameters<typeof infoAccess>[1]) => {
     const next = infoAccess(panel, event);
     if (!next.consumed || showUpNext || failed || state.routeFocused === false) return;
-    if (next.state) {
-      setInfoPresented(true);
-      const node = globalThis.document?.activeElement as HTMLElement | null | undefined;
-      previousFocus.current = node && !next.state.entryFocus
-        ? { node, id: node.getAttribute('data-testid') ?? undefined } : null;
-    }
-    returnFocus.current = next.returnFocus;
+    if (next.state) setInfoPresented(true);
+    returnFocus.current = next.state?.returnFocus ?? next.returnFocus;
     setOpened(null);
     setPanel(next.state);
   };
@@ -461,7 +455,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     else if (infoPresented) returnFocus.current ??= id;
     else restoreInfoFocus(focusPlayerButton, id);
   };
-  const toggleInfo = () => handleInfo({ type: 'shortcut', opener: globalThis.document?.activeElement?.getAttribute('data-testid') ?? undefined });
+  const toggleInfo = () => handleInfo({ type: 'shortcut' });
   const closeInfo = () => handleInfo({ type: 'close' });
   // While a double click's undo waits, the picture is about to be back as it was before the double
   // click: a toggle starts from there, and an explicit play or pause is sent even when the view
@@ -856,22 +850,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           prompt={card.prompt} preferPlay play={card.play} dismiss={dismissUpNext} />
       )}
       </View>
-      <SheetModal inlineWeb label={msg('player.info')} open={info && !showUpNext && !failed && state.routeFocused !== false} scrim="transparent" still={look.still}
-        onRequestClose={closeInfo} initialFocus={panel?.entryFocus ? closeRef : undefined}
-        onClosed={() => {
+      <SheetModal openedBy={panel?.openedBy ?? lastInput()} label={msg('player.info')}
+        open={info && !showUpNext && !failed && state.routeFocused !== false} scrim="transparent" still={look.still}
+        onRequestClose={closeInfo} initialFocus={closeRef}
+        returnFocus={!showUpNext && !failed && state.routeFocused !== false
+          ? sheetReturnTarget(modalFocus(), returnFocus.current, INFO_BUTTON) : undefined}
+        onClosed={restored => {
           setInfoPresented(false);
-          const prior = previousFocus.current;
-          const id = returnFocus.current;
-          previousFocus.current = null;
+          const id = sheetReturnTarget(modalFocus(), returnFocus.current, INFO_BUTTON);
           returnFocus.current = undefined;
-          if (prior?.node.isConnected && !prior.node.matches(':disabled, [aria-disabled="true"]')) {
-            if (document.activeElement !== prior.node) {
-              if (prior.node === document.body) (document.activeElement as HTMLElement | null)?.blur();
-              else prior.node.focus({ preventScroll: true });
-            }
-            if (document.activeElement === prior.node) return;
+          if (!restored && id && !showUpNext && !failed && state.routeFocused !== false) {
+            restoreInfoFocus(focusPlayerButton, id);
           }
-          if (prior || id) restoreInfoFocus(focusPlayerButton, prior?.id ?? id);
         }}>
         <View testID="sheet-backdrop" accessible={false} style={StyleSheet.absoluteFill}
           onStartShouldSetResponder={() => true} onResponderRelease={closeInfo} />

@@ -13,6 +13,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
 import { confirmAction } from './common/confirm';
 import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
+import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
 import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
@@ -66,12 +67,12 @@ export function TitleVersionsScope({ id, host, children }: {
     },
     href: host.href && ((action, arg) => host.href?.(action, argument(action, arg))),
   };
-  const restoreFocus = useCallback(() => {
+  const restoreFocus = useCallback((restored: boolean) => {
     const closedAt = Date.now();
     focusFrame.current = requestAnimationFrame(() => {
       if (viewerPressedSince(closedAt)) return;
       if (returnToPlay.current && focusPressDoing([`play:${id}`])) return;
-      focusPressDoing(['openVersions:']);
+      if (!restored) focusPressDoing(['openVersions:']);
     });
   }, [id]);
 
@@ -93,7 +94,7 @@ export function TitleVersionsScope({ id, host, children }: {
 
 export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, onChoose, onAutomatic }: {
   id: string; data: TitleVersions; open: boolean; currentId?: string;
-  onClose(): void; onClosed(): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
+  onClose(): void; onClosed(restored: boolean): void; onChoose(version: VersionItem): void; onAutomatic(data: TitleVersions): void;
 }) {
   const vela = useVela();
   const look = useLook();
@@ -112,7 +113,7 @@ export function VersionsSheet({ id, data, open, currentId, onClose, onClosed, on
     finally { setBusy(false); }
   };
   return (
-    <SheetModal open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
+    <SheetModal openedBy={lastInput()} open={open} dismissOnBackdrop scrim={look.ui.scrim} still={look.still}
       onRequestClose={onClose} onClosed={onClosed} initialFocus={entry}>
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { justifyContent: 'center', alignItems: 'center', padding: 16 }]}>
         <ScrollView testID="versions-sheet" style={{ flexGrow: 0, flexShrink: 1, maxHeight: '92%', width: 800, maxWidth: '100%', backgroundColor: look.ui.page, borderRadius: look.ui.radiusPanel }}

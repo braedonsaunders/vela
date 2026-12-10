@@ -5,6 +5,7 @@ import { router } from '../router';
 import { useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { SheetModal } from '@vela/skin/src/widgets/common/sheet-modal';
+import { lastInput } from '@vela/skin/src/tv-focus';
 import { useVela } from '../vela';
 import { useReducedMotion } from 'react-native-reanimated';
 import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
@@ -50,7 +51,7 @@ export function PlaylistManager({ playlistId }: { playlistId: string }) {
   };
   return <>
     <Pressable testID="manage-playlist" accessibilityRole="button" onPress={() => { setName(model.name); setOpen(true); }} style={styles.entry}><Text style={styles.entryText}>{model.smart ? 'Smart playlist' : 'Manage playlist'}</Text></Pressable>
-    <SheetModal open={open} scrim={SCRIM} onRequestClose={close}>
+    <SheetModal openedBy={lastInput()} open={open} scrim={SCRIM} onRequestClose={close}>
       <View style={styles.scrim} accessibilityViewIsModal><Pressable accessible={false} focusable={false} onPress={close} style={StyleSheet.absoluteFill} />
         <View style={styles.sheet}>
           <View style={styles.header}><View style={{ flex: 1 }}><Text style={styles.title}>{model.name}</Text><Text style={styles.sub}>{model.items.length} entries{model.smart ? ' · Smart playlist · Read only' : ''}</Text></View>

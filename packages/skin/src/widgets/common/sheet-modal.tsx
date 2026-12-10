@@ -1,13 +1,15 @@
 // A dialog over the page (Versions, playlists, a library filter): its scrim dissolves in while the
 // sheet rises a little and settles, and both leave the same way, quicker, before the modal closes.
 // The shared motion of presence.tsx; under reduced motion it simply appears and goes.
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode, type RefObject } from 'react';
 import { KeyboardScrollRegion, KeyboardViewport } from '../../keyboard-viewport';
 import { Modal, Pressable, ScrollView, StyleSheet, View, type ScrollViewProps } from 'react-native';
 import Animated, { useReducedMotion } from 'react-native-reanimated';
-import { useModalEscape } from './modal-escape';
+import { focusElement, type Focusable } from '../../escape';
+import { modalFocus, type InputModality } from '../../tv-focus';
 import { useModalClose } from './use-modal-close';
-import { usesInlineSheet } from './sheet-layout';
+import { entersSheet } from './sheet-focus';
+import { SheetPortal } from './sheet-portal';
 import { MOTION, presenceStyle, usePresence } from '../../presence';
 
 const SheetEntry = createContext<{ pending: boolean; landed(): void } | null>(null);
@@ -21,10 +23,9 @@ export function useSheetEntryFocus(target: boolean) {
   };
 }
 
-export function SheetModal({ label, inlineWeb, open, scrim, onRequestClose, still, dismissOnBackdrop, onClosed, initialFocus, children }: {
+export function SheetModal({ label, openedBy, open, scrim, onRequestClose, still, dismissOnBackdrop, onClosed, initialFocus, returnFocus, children }: {
   label?: string;
-  /** Keep a web pointer open from moving focus. Keyboard opens still use initialFocus. */
-  inlineWeb?: boolean;
+  openedBy: InputModality;
   open: boolean;
   /** The scrim's colour. */
   scrim: string;
@@ -34,9 +35,11 @@ export function SheetModal({ label, inlineWeb, open, scrim, onRequestClose, stil
   /** Whether pressing the scrim outside the sheet closes it. */
   dismissOnBackdrop?: boolean;
   /** Handoff after the modal gives back focus. */
-  onClosed?(): void;
+  onClosed?(restored: boolean): void;
+  /** Fallback control if the opener is no longer available. */
+  returnFocus?: string;
   /** The control that receives focus once the modal owns the focus window. */
-  initialFocus?: RefObject<{ requestTVFocus?(): void; focus?(): void } | null>;
+  initialFocus?: RefObject<Focusable | null>;
   /** The sheet laid out over the whole screen. */
   children: ReactNode;
 }) {
@@ -45,15 +48,18 @@ export function SheetModal({ label, inlineWeb, open, scrim, onRequestClose, stil
   const { mounted, visible } = usePresence(open, MOTION.exit, quiet);
   const [shown, setShown] = useState(false);
   const [entered, setEntered] = useState(false);
-  const inline = usesInlineSheet(inlineWeb, typeof document !== 'undefined');
-  const dialog = useRef<ComponentRef<typeof View>>(null);
-  const pendingEntry = open && !!initialFocus && !entered;
+  const [opening, setOpening] = useState({ open, input: openedBy });
+  if (opening.open !== open) setOpening({ open, input: openedBy });
+  const enter = entersSheet(opening.input);
+  const documentFocus = modalFocus() === 'document';
+  const restore = useRef<() => boolean>(undefined);
+  const pendingEntry = !documentFocus && open && enter && !!initialFocus && !entered;
   const landEntry = useCallback(() => setEntered(true), []);
   const noteShown = useCallback(() => setShown(true), []);
   useEffect(() => { if (!mounted) setShown(false); }, [mounted]);
   useEffect(() => { if (!open) setEntered(false); }, [open]);
   useEffect(() => {
-    if (!visible || (!inline && !shown) || !pendingEntry || !initialFocus) return;
+    if (!visible || !shown || !pendingEntry || !initialFocus) return;
     const frame = requestAnimationFrame(() => {
       const target = initialFocus.current;
       if (target?.requestTVFocus) target.requestTVFocus();
@@ -63,46 +69,12 @@ export function SheetModal({ label, inlineWeb, open, scrim, onRequestClose, stil
     // sees the target alone. Release the other rows even if the host has no focus to transfer.
     const timer = setTimeout(landEntry, MOTION.enter);
     return () => { cancelAnimationFrame(frame); clearTimeout(timer); };
-  }, [visible, shown, inline, pendingEntry, initialFocus, landEntry]);
-  useLayoutEffect(() => {
-    const root = dialog.current as unknown as HTMLElement | null;
-    if (!open || !inline || !root) return;
-    const controls = () => Array.from(root.querySelectorAll<HTMLElement>('button, [tabindex], a[href]'))
-      .filter(el => el.tabIndex >= 0 && !el.matches(':disabled,[aria-disabled="true"]') && el.getClientRects().length);
-    const contain = (event: FocusEvent) => {
-      if (!root.contains(event.target as Node)) controls()[0]?.focus();
-    };
-    const key = (event: KeyboardEvent) => {
-      if (event.altKey || event.metaKey || event.ctrlKey) return;
-      const active = document.activeElement;
-      if (event.key === 'Tab') {
-        const stops = controls();
-        const current = stops.indexOf(active as HTMLElement);
-        const next = current < 0 ? 0 : (current + (event.shiftKey ? -1 : 1) + stops.length) % stops.length;
-        event.preventDefault();
-        event.stopPropagation();
-        stops[next]?.focus();
-      } else if ((event.key === 'Enter' || event.key === ' ') && !root.contains(active)) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
-    };
-    // A browser leaving fullscreen may deliver only the release, as it does to RN Web's Modal.
-    const released = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) onRequestClose();
-    };
-    document.addEventListener('keyup', released);
-    window.addEventListener('keydown', key, true);
-    document.addEventListener('focusin', contain);
-    return () => {
-      window.removeEventListener('keydown', key, true);
-      document.removeEventListener('focusin', contain);
-      document.removeEventListener('keyup', released);
-    };
-  }, [open, inline, mounted, onRequestClose]);
-  const finishClose = useModalClose(open, mounted, onClosed);
-  useEffect(() => { if (inline && !mounted) finishClose(); }, [finishClose, inline, mounted]);
-  useModalEscape(open, onRequestClose);
+  }, [visible, shown, pendingEntry, initialFocus, landEntry]);
+  const finishClose = useModalClose(open, mounted, () => {
+    const restored = documentFocus ? restore.current?.() === true : !!returnFocus && focusElement(returnFocus);
+    onClosed?.(restored);
+  });
+  useEffect(() => { if (documentFocus && !mounted) finishClose(); }, [documentFocus, finishClose, mounted]);
   const content = (
     <>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: scrim }, presenceStyle(visible, { opacity: 0 }, quiet)]} />
@@ -113,10 +85,9 @@ export function SheetModal({ label, inlineWeb, open, scrim, onRequestClose, stil
       </Animated.View>
     </>
   );
-  // RN Web's Modal moves focus at mount, including for a pointer open.
-  if (inline) return mounted ? <View ref={dialog} role="dialog" aria-modal accessibilityLabel={label}
-    style={[StyleSheet.absoluteFill, { zIndex: 1000 }]}>{content}</View> : null;
-  return <Modal accessibilityLabel={label} visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
+  if (documentFocus) return <SheetPortal open={open} mounted={mounted} label={label} enter={enter}
+    initialFocus={initialFocus} returnFocus={returnFocus} onRequestClose={onRequestClose} restore={restore}>{content}</SheetPortal>;
+  return <Modal accessibilityLabel={label} visible={mounted} transparent animationType="none" onShow={initialFocus ? noteShown : undefined} onRequestClose={onRequestClose} onDismiss={onClosed || returnFocus ? finishClose : undefined} supportedOrientations={['portrait', 'landscape']}>
     {content}
   </Modal>;
 }

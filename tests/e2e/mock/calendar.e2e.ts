@@ -3,6 +3,35 @@ import { describe, test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
+test('A closing Calendar sheet immediately hands Tab and Escape to the sheet below', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await browser.setViewport({ width: 390, height: 844 });
+  await app.open('/vela/calendar');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.getByRole('button', { name: 'Month', exact: true }).click();
+  const day = page.getByTestId('calendar-month').locator('[role="button"][data-testid^="calendar-day-"]').first();
+  await day.waitFor();
+  await page.getByTestId('calendar-filter-menu').click();
+  const filter = page.getByTestId('calendar-filter-sheet');
+  await filter.waitFor();
+  // Open the day as if its request arrived while the filters were already open.
+  await day.evaluate(node => (node as HTMLElement).click());
+  const closeDay = page.getByRole('button', { name: 'Close day' });
+  await closeDay.waitFor();
+  const time = new Date();
+  await page.clock.install({ time });
+  await page.clock.pauseAt(new Date(time.getTime() + 1000));
+  await page.keyboard.press('Escape');
+  expect(await closeDay.count()).toBe(0);
+  expect(await filter.evaluate(node => [...document.querySelectorAll('[aria-modal="true"]')]
+    .filter(layer => !layer.contains(node) && !node.contains(layer)).length)).toBe(0);
+  await page.keyboard.press('Tab');
+  expect(await filter.evaluate(node => node.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(screen.getByTestId('calendar-filter-sheet')).toBeHidden();
+});
+
 describe('Viewer Calendar', () => {
   test('starts in Week, uses an inline Month grid and day sheet, and opens title detail', async ({ app, browser, screen }) => {
     await browser.setViewport({ width: 1920, height: 1080 });

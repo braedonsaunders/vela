@@ -78,6 +78,8 @@ test('Info owns idle and Escape', async ({ app, browser, screen }) => {
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
     await expect(screen.getByTestId('player-toggle')).toBeFocused();
+    await page.mouse.move(730, 700);
+    await expect.poll(hiddenZones).toBe(0);
     await info.click();
     await expect(dialog).toBeVisible();
     await expect(screen.getByTestId('player-toggle')).toBeFocused();
@@ -86,6 +88,8 @@ test('Info owns idle and Escape', async ({ app, browser, screen }) => {
         { key: 'Tab', bubbles: true, cancelable: true, [modifier]: true })), modifier)).toBe(true);
       await expect(screen.getByTestId('player-toggle')).toBeFocused();
     }
+    await page.getByTestId('player-close').focus();
+    await expect(screen.getByTestId('player-close')).toBeFocused();
     const openedDialog = await page.getByRole('dialog', { name: 'Playback info' }).elementHandle();
     await page.keyboard.press('Tab');
     expect(await openedDialog!.evaluate(el => el.isConnected && document.querySelectorAll('[role="dialog"]').length === 1)).toBe(true);
@@ -215,6 +219,40 @@ infoCase('Playback info has one named dialog', async (page, screen) => {
   await expect(screen.getByTestId('player-info-close')).toBeFocused();
   expect(await page.getByRole('dialog').count()).toBe(1);
   await expect(screen.getByRole('dialog', 'Playback info')).toBeVisible();
+});
+
+infoCase('Enter focuses Playback info Close even when its click reports mouse input', async (page, screen) => {
+  const info = page.getByTestId('player-info-button');
+  await tabTo(page, info);
+  await info.evaluate(node => node.addEventListener('click', event => {
+    Object.defineProperty(event, 'pointerType', { value: 'mouse' });
+  }, { capture: true, once: true }));
+  await page.keyboard.press('Enter');
+  await expect(screen.getByTestId('player-info-close')).toBeFocused();
+});
+
+infoCase('Escape leaves focus on a background control after a pointer Info open', async (page, screen) => {
+  await page.getByTestId('player-toggle').focus();
+  await page.getByTestId('player-info-button').click();
+  await page.getByTestId('player-close').focus();
+  await expect(screen.getByTestId('player-close')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(screen.getByRole('dialog', 'Playback info')).toBeHidden();
+  await expect(screen.getByTestId('player-close')).toBeFocused();
+});
+
+infoCase('A click during the Info exit keeps its focus', async (page, screen) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await tabTo(page, page.getByTestId('player-info-button'));
+  await page.keyboard.press('Enter');
+  await expect(screen.getByTestId('player-info-close')).toBeFocused();
+  await page.clock.install();
+  const bounds = (await page.getByTestId('player-toggle').boundingBox())!;
+  await page.keyboard.press('Escape');
+  expect(await page.getByTestId('player-info-close').count()).toBe(1);
+  await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  await page.clock.runFor(250);
+  await expect(screen.getByTestId('player-toggle')).toBeFocused();
 });
 
 infoCase('Tab stays on the visible dialog control', async (page, screen) => {

@@ -23,8 +23,8 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
-import { INFO_BUTTON, pressInput, type InfoInput } from './info-access';
-import { isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { INFO_BUTTON, type InfoInput } from './info-access';
+import { lastInput, isTvFocus, isTvFormFactor } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
@@ -81,7 +81,7 @@ function FocusZone({ visible, style, backdrop, children }: {
 
 function InfoButton({ look, open, nextFocusForward }: { nextFocusForward?: number; look: PlayerLook; open(input: InfoInput): void }) {
   return <ChromeButton look={look} icon="info" label={msg('player.info')} testID={INFO_BUTTON} nextFocusForward={nextFocusForward}
-    onActivate={event => open(pressInput(event.nativeEvent, isTvFormFactor()))} />;
+    onActivate={() => open(lastInput())} />;
 }
 
 interface TopProps {
@@ -472,7 +472,7 @@ function Controls(props: BottomProps) {
           look, view, plan: state.plan, blocked, send, switchVersion: state.switchVersion,
           pendingVersionId: state.pendingVersionId, versionMessage: state.versionMessage,
           useAutomaticVersion: state.useAutomaticVersion,
-          pendingQualityId: state.pendingQualityId, info, onInfo: event => setMenuInput(pressInput(event.nativeEvent, tenFoot)),
+          pendingQualityId: state.pendingQualityId, info, onInfo: () => setMenuInput(lastInput()),
           streaming: state.streaming, autoplay: state.episode ? state.autoplay : undefined,
           playbackChoices: state.playbackChoices, setPlaybackChoice: state.setPlaybackChoice,
         });

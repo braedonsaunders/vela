@@ -19,6 +19,8 @@ export type TvFocusMode = 'guided' | 'system' | 'none';
 export interface TvHostFacts {
   /** How D-pad focus is driven on this host. */
   tvFocus: TvFocusMode;
+  /** Whether a presented sheet shares the page's focus or owns a separate window. */
+  modalFocus?: 'document' | 'window';
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -57,6 +59,10 @@ export function tvFocus(): TvFocusMode {
   return facts.tvFocus;
 }
 
+export function modalFocus() {
+  return facts.modalFocus ?? 'window';
+}
+
 /** True when the host drives D-pad focus itself (Android TV, Vega OS). */
 export function guidedTvFocus(): boolean {
   return facts.tvFocus === 'guided';
@@ -75,6 +81,19 @@ export function isTvFormFactor(): boolean {
 /** True with a native TV focus mode (`'guided'` or `'system'`). */
 export function isTvFocus(): boolean {
   return facts.tvFocus !== 'none';
+}
+
+export type InputModality = 'pointer' | 'touch' | 'keyboard' | 'remote';
+
+let input: InputModality = 'touch';
+
+/** The host supplies the input it received, before it dispatches activation. */
+export function noteInput(next: InputModality) {
+  input = next;
+}
+
+export function lastInput(): InputModality {
+  return input;
 }
 
 /** On a TV, a focused control's outline, drawn outside it so a filled control still shows it; Android

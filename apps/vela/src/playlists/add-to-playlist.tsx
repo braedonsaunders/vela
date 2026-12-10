@@ -5,6 +5,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '@vela/skin/src/focus';
 import { DismissScope } from '@vela/skin/src/escape';
 import { BottomSheet, SheetModal } from '@vela/skin/src/widgets/common/sheet-modal';
+import { lastInput } from '@vela/skin/src/tv-focus';
 import type { Viewport } from '@vela/skin/src/css';
 import { useReducedMotion } from 'react-native-reanimated';
 import { Arrive } from '@vela/skin/src/presence';
@@ -22,11 +23,6 @@ export function AddToPlaylist({ titleId, titleKind, open, close, insets }: { tit
   const [name, setName] = useState('');
   const first = useRef<ComponentRef<typeof Pressable> | null>(null);
   useEffect(() => { void Promise.all([store.playlists.load(), store.playlists.memberships(titleId, true)]); }, [store, titleId]);
-  useEffect(() => {
-    if (!open) return;
-    const frame = requestAnimationFrame(() => (first.current as unknown as { focus?(): void; requestTVFocus?(): void } | null)?.focus?.());
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
   if (!playlistsAvailable) return null;
   const dismiss = () => { store.playlists.clearNotice(); close(); };
   const content = <>
@@ -56,7 +52,7 @@ export function AddToPlaylist({ titleId, titleKind, open, close, insets }: { tit
     </View>
   </>;
   return <DismissScope open={open} dismiss={dismiss}>
-    <SheetModal open={open} scrim={SCRIM} onRequestClose={dismiss}>
+    <SheetModal openedBy={lastInput()} open={open} scrim={SCRIM} onRequestClose={dismiss} initialFocus={first}>
       <View pointerEvents="box-none" style={styles.scrim} accessibilityViewIsModal>
         <Pressable accessible={false} focusable={false} onPress={dismiss} style={StyleSheet.absoluteFill} />
         {Platform.isTV

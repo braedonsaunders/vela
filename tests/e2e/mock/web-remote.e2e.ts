@@ -21,7 +21,7 @@ async function waitForPaint(target: ReturnType<Page['locator']>) {
 async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
-  await page.addInitScript({ content: host });
+  await page.addInitScript({ content: host + '\nif (sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
   await page.addInitScript(() => {
     const state = { fallbacks: 0, exits: 0 };
     Object.assign(window, { remoteBackState: state, PalmSystem: {
@@ -58,6 +58,29 @@ async function signInRemote(page: Page) {
   await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
   await page.getByRole('navigation').waitFor();
 }
+
+test('The TV keyboard is interactive above a playlist sheet', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await page.evaluate(() => sessionStorage.setItem('e2e-own-keyboard', '1'));
+  await app.open('/vela/title/title-1-1');
+  await page.getByTestId('detail-add-playlist').click();
+  const field = page.getByTestId('new-playlist-name');
+  await field.click();
+  const keyboard = page.getByTestId('new-playlist-name-keyboard');
+  await keyboard.waitFor();
+  const letter = keyboard.getByRole('button', { name: 'q', exact: true });
+  await letter.waitFor();
+  // A notification with the same fullscreen parent must preserve portal order.
+  await page.evaluate(() => document.dispatchEvent(new Event('fullscreenchange')));
+  expect(await letter.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return node.contains(document.elementFromPoint(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2));
+  })).toBe(true);
+  await letter.click();
+  expect(await keyboard.getByTestId('new-playlist-name-keyboard-line').inputValue()).toBe('q');
+});
 
 test('Escape closes Appearance and leaves the profile menu open', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
@@ -159,19 +182,20 @@ test('TV direction enters the Versions sheet from retained title focus', async (
   await signInRemote(page);
   await app.open('/vela/title/disc-dvd');
   const versions = page.getByTestId('detail-versions');
+  await versions.focus();
   await versions.click();
   const sheet = page.getByTestId('versions-sheet');
   await expect(screen.getByTestId('versions-sheet')).toBeVisible();
-  // The sheet mounts before onShow hands focus to its entry control.
-  await expect.poll(() => sheet.evaluate(element => element.contains(document.activeElement))).toBe(true);
-  // Recreate stale route focus without RN Web's focus trap immediately correcting it.
-  await versions.evaluate(element => {
-    const suppressTrap = (event: Event) => event.stopPropagation();
-    window.addEventListener('focus', suppressTrap, true);
-    try { (element as HTMLElement).focus(); }
-    finally { window.removeEventListener('focus', suppressTrap, true); }
-  });
   expect(await versions.evaluate(element => element === document.activeElement)).toBe(true);
+  await page.keyboard.press('Tab');
+  expect(await sheet.evaluate(element => element.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+  await expect(screen.getByTestId('detail-versions')).toBeFocused();
+
+  await versions.click();
+  await expect(screen.getByTestId('versions-sheet')).toBeVisible();
+  await expect(screen.getByTestId('detail-versions')).toBeFocused();
   await page.keyboard.press('ArrowDown');
   expect(await sheet.evaluate(element => element.contains(document.activeElement))).toBe(true);
   await app.screenshot('webos-versions-focus');

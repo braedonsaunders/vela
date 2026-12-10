@@ -9,6 +9,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { DismissScope } from '../../escape';
 import { sheetInsets } from '../../widgets/common/sheet-layout';
 import { BottomSheet, SheetModal } from '../../widgets/common/sheet-modal';
+import { lastInput } from '../../tv-focus';
 import { useHost } from '../../host';
 import { NO_RING } from '../../widgets/common/controls';
 import { alpha, useMediaLook } from '../../widgets/media/parts';
@@ -35,8 +36,6 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
     setName(request.mode === 'edit' ? request.name : '');
     setSummary(request.mode === 'edit' ? request.summary : '');
     setConfirmDelete(false);
-    const frame = requestAnimationFrame(() => first.current?.focus());
-    return () => cancelAnimationFrame(frame);
   }, [request]);
   const compact = compactMusic(m);
   const bottom = compact && !Platform.isTV;
@@ -95,7 +94,7 @@ export function PlaylistDrawer({ request, close }: { request: PlaylistDrawerRequ
   </>;
   return (
     <DismissScope open={!!request} dismiss={close}>
-      <SheetModal open={!!request} scrim="rgba(3,5,8,0.6)" onRequestClose={close}>
+      <SheetModal openedBy={lastInput()} open={!!request} scrim="rgba(3,5,8,0.6)" onRequestClose={close} initialFocus={first}>
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { flexDirection: 'row', justifyContent: 'flex-end' }, Platform.isTV ? { justifyContent: 'center', alignItems: 'center' } : {}]} accessibilityViewIsModal>
           <Pressable accessible={false} focusable={false} onPress={close} style={StyleSheet.absoluteFill} />
           {bottom
