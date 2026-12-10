@@ -178,7 +178,7 @@ describe('Film deterministic release gate', () => {
     const title = 'title-1-1';
     const restore = await preserveWatchState(browser, [title]);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    const firstReleaseName = 'The.Last.Observatory.2160p.Dolby.Vision.TrueHD.Atmos.BluRay.Remux.mkv';
+    const firstReleaseName = 'The.Last.Observatory.2026.Extended.Theatrical.Edition.2160p.Dolby.Vision.HDR.TrueHD.Atmos.7.1.BluRay.Remux.mkv';
     const longOriginName = 'North Atlantic Independent Film, Television, and Documentary Archive Collection Connector';
     const firstOrigin = screen.getByText(longOriginName, { exact: true });
     const firstRelease = screen.getByText(firstReleaseName, { exact: true });
@@ -200,14 +200,27 @@ describe('Film deterministic release gate', () => {
         textOverflow: getComputedStyle(text).textOverflow,
         whiteSpace: getComputedStyle(text).whiteSpace,
       }))).toEqual({ overflows: true, textOverflow: 'ellipsis', whiteSpace: 'nowrap' });
-      expect(await page.getByText(firstReleaseName, { exact: true }).evaluate(text => {
-        const range = document.createRange();
-        range.selectNodeContents(text);
-        const bottom = text.getBoundingClientRect().bottom;
-        return new Set(Array.from(range.getClientRects()).filter(rect => rect.top < bottom).map(rect => rect.top)).size;
-      })).toBe(2);
-      await app.screenshot('playback-info-long-plugin-origin');
+      await expect(screen.getByText('4K Dolby Vision Remux · TrueHD Atmos 7.1', { exact: true })).toBeVisible();
+      await expect(screen.getByText('HEVC · Theatrical · 63.1 GB', { exact: true })).toBeVisible();
+      await expect(screen.getByText('Original file', { exact: true })).toBeVisible();
+      for (const viewport of [{ width: 844, height: 390 }, { width: 667, height: 375 }]) {
+        await browser.setViewport(viewport);
+        await expect.poll(() => page.getByText(firstReleaseName, { exact: true }).evaluate(text => {
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const bottom = text.getBoundingClientRect().bottom;
+          return new Set(Array.from(range.getClientRects()).filter(rect => rect.top < bottom).map(rect => rect.top)).size;
+        })).toBe(2);
+        await expect.poll(() => page.getByTestId('player-info').evaluate(card => {
+          const source = card.querySelector('[data-testid="player-info-source"]');
+          const lastRow = source?.lastElementChild?.getBoundingClientRect();
+          const bounds = card.getBoundingClientRect();
+          return !!lastRow && lastRow.height > 0 && lastRow.top >= bounds.top && lastRow.bottom <= bounds.bottom;
+        })).toBe(true);
+        await app.screenshot(`playback-info-long-plugin-${viewport.width}x${viewport.height}`);
+      }
 
+      await browser.setViewport({ width: 844, height: 390 });
       expect(await admin(browser, 'failover', {})).toBe(200);
       const rtlOriginName = 'أرشيف الأفلام المستقلة';
       const rtlReleaseName = 'The.Last.Observatory.1080p.WEB-DL.mkv';

@@ -560,7 +560,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const barBottom = height - frame.bottom - surfaces.lift;
   const controlsTop = chromeUp && !failed && barHeight > fade ? barBottom - barHeight + fade : Infinity;
   const topBarFade = topFade(look);
-  const topClearance = topBarHeight > topBarFade ? Math.max(top, topBarHeight - topBarFade + look.size(8)) : top;
+  const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
+  const topClearance = Math.max(top, topBarClearance);
   // A failure card's menus float over it: opening one does not move or resize the card.
   const bottomBarVisible = idle.visible && !failed;
   const bottomClearance = surfaces.lift + (bottomBarVisible && barHeight > fade ? barHeight - fade : 0);
@@ -640,8 +641,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { menu: opened, width, height }),
   });
   const closeInfo = () => { setInfo(false); wake('toggle'); };
-  const infoCard = info && !failed ? <InfoCard look={look} view={view} top={top}
-    maxHeight={Math.max(44, Math.min(controlsTop, barBottom) - frame.top - top - look.size(12))}
+  // Use the measured space just below the header when the controls leave a short band.
+  const infoTop = centerStatus.compact && topBarClearance > 0 ? topBarClearance : top;
+  const infoCard = info && !failed ? <InfoCard look={look} view={view} top={infoTop} compact={centerStatus.compact}
+    maxHeight={Math.max(44, Math.min(controlsTop, barBottom) - frame.top - infoTop - look.size(12))}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setInfoBounds(previous => previous?.left === x && previous.top === y &&

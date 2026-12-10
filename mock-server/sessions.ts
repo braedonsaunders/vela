@@ -72,7 +72,7 @@ export function setPlaying(plan: PlaybackPlan, versionId?: string) {
   if (plan.titleId === 'title-1-1') {
     const source = playing?.source === 'Remux' ? {
       origin: 'North Atlantic Independent Film, Television, and Documentary Archive Collection Connector',
-      releaseName: 'The.Last.Observatory.2160p.Dolby.Vision.TrueHD.Atmos.BluRay.Remux.mkv',
+      releaseName: 'The.Last.Observatory.2026.Extended.Theatrical.Edition.2160p.Dolby.Vision.HDR.TrueHD.Atmos.7.1.BluRay.Remux.mkv',
     } : playing?.source === 'WEB-DL' ? {
       origin: 'أرشيف الأفلام المستقلة',
       releaseName: 'The.Last.Observatory.1080p.WEB-DL.mkv',
