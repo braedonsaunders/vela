@@ -164,7 +164,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
         dismiss();
         return;
       }
-      await vela.catalogue.setTitleWatch(card.id, change);
+      await vela.catalogue.setTitleWatch(card.id, change, card);
       if (change.notInterested === true) showFeedback(card.id, card.name, management?.watch.thumbsUp === true);
       // A like from here shows in Liked Songs and Your Library as one from the heart does: their
       // lists are read again (they were read once and kept, so the new like never appeared).
@@ -177,7 +177,7 @@ export function CardContextMenu({ card: item, primary, href, anchor, mode, opene
       setError(cause instanceof Error ? cause.message : msg('cardMenu.actionFailed'));
       setBusy(false);
     }
-  }, [busy, card.id, card.name, card.media?.role, favorite, host, management, opener, primary.action, primary.arg, showFeedback, vela]);
+  }, [busy, card, favorite, host, management, opener, primary.action, primary.arg, showFeedback, vela]);
 
   return <AnchoredContextMenu title={card.name} meta={episodeLine(card)} anchor={anchor} mode={mode}
     opener={opener} actions={actions} busy={busy} error={error} close={close} run={run} />;

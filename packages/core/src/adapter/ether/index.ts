@@ -342,7 +342,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const feedback = capabilities.features.notInterested;
     const actions = detail.title.presentation?.viewerActions;
     const allows = (action: V.TitleViewerAction) => !Array.isArray(actions) || actions.includes(action);
+    const series = detail.title.kind === 'show' || detail.title.kind === 'season';
+    const hasEpisodeProgress = series && [...detail.episodes ?? [], ...detail.seasons ?? [], detail.nextUp]
+      .some(item => item?.watch?.played || (item?.watch?.positionSeconds ?? 0) > 0);
     return {
+      hasEpisodeProgress,
       watched: allows('watched'), favorite: allows('favorite'), watchlist: allows('watchlist'),
       removeFromContinue: allows('resume') && capabilities.features.removeFromContinue?.available === true,
       notInterested: allows('rating') && feedback?.available === true,

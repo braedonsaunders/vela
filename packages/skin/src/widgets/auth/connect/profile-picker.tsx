@@ -1,14 +1,14 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Image } from 'expo-image';
 import { Platform, ScrollView, View, useWindowDimensions, type DimensionValue, type PressableProps } from 'react-native';
 import { GRID_DRAWN } from '../../../grid-focus';
-import { Alert, APressable, Field, Glyph, Heading, Label, NO_RING, overlaid, Pill, useInteraction, Words } from '../../common/controls';
+import { Alert, APressable, Field, Glyph, Heading, Label, NO_RING, overlaid, Pill, Waiting, useInteraction, Words } from '../../common/controls';
 import { useFocusClaim } from '../../common/focus-claim';
 import { useLook } from '../../common/look';
 import { useAuthLayout } from '../layout-context';
 import { ProfileName } from '../profile-name';
 import { tvControlScale } from '../../../tv-scale';
-import { nextProfilePin, profileGridColumns, profileInitials, tvProfileGrid, tvProfileNeighbor } from './plex-profile';
+import { profilePinInput, profileGridColumns, profileInitials, tvProfileGrid, tvProfileNeighbor } from './plex-profile';
 
 interface ProfilePickerProps {
   profiles: Profile[];
@@ -20,7 +20,7 @@ interface ProfilePickerProps {
   error?: string;
   backRef?: RefObject<(() => void) | null>;
   onBack?(): void;
-  onChoose(id: string, pin?: string): void;
+  onChoose(id: string, pin?: string): Promise<unknown>;
 }
 
 export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = false, labelled = true, textPin = false, error, backRef, onBack, onChoose }: ProfilePickerProps) {
@@ -30,39 +30,68 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
   const [protectedId, setProtectedId] = useState('');
   const [returnId, setReturnId] = useState('');
   const [pin, setPin] = useState('');
+  const digits = useRef('');
+  const submitting = useRef(false);
   const chosen = profiles.find(profile => profile.id === protectedId);
-  const leavePin = () => { setProtectedId(''); setPin(''); };
+  const leavePin = () => {
+    if (submitting.current || busy) return;
+    digits.current = '';
+    setProtectedId('');
+    setPin('');
+  };
   useLayoutEffect(() => {
     if (!backRef || !chosen) return;
     backRef.current = leavePin;
     return () => { backRef.current = null; };
-  }, [backRef, chosen]);
-  const pinReady = !busy && (textPin ? pin.length > 0 : pin.length === 4);
-  const submit = () => { if (chosen && pinReady) onChoose(chosen.id, pin); };
+  }, [backRef, chosen, busy]);
+  const pinReady = !busy && pin.length > 0;
+  const submit = useCallback(async (value: string) => {
+    if (!protectedId || busy || submitting.current) return;
+    submitting.current = true;
+    try {
+      await onChoose(protectedId, value);
+    } finally {
+      if (!textPin) {
+        digits.current = '';
+        setPin('');
+      }
+      submitting.current = false;
+    }
+  }, [protectedId, busy, onChoose, textPin]);
+  const enterDigit = useCallback((key: string) => {
+    const next = profilePinInput(digits.current, key, busy || submitting.current);
+    digits.current = next.pin;
+    setPin(next.pin);
+    if (next.submit) void submit(next.pin);
+  }, [busy, submit]);
   useEffect(() => {
-    if (Platform.OS !== 'web' || !chosen || textPin) return;
+    if (Platform.OS !== 'web' || !protectedId || textPin) return;
     const key = (event: KeyboardEvent) => {
-      if (/^\d$/.test(event.key)) { event.preventDefault(); setPin(value => nextProfilePin(value, event.key)); }
-      else if (event.key === 'Backspace' || event.key === 'Delete') { event.preventDefault(); setPin(value => nextProfilePin(value, 'delete')); }
-      else if (event.key === 'Enter' && pin.length === 4) { event.preventDefault(); submit(); }
+      if (/^\d$/.test(event.key)) {
+        event.preventDefault();
+        if (!event.repeat) enterDigit(event.key);
+      } else if (event.key === 'Backspace' || event.key === 'Delete') {
+        event.preventDefault();
+        enterDigit('delete');
+      }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, [chosen, pin, busy, textPin]);
+  }, [protectedId, textPin, enterDigit]);
   const choose = (profile: Profile) => {
     if (busy) return;
     if (profile.protected) {
       setReturnId(profile.id);
       setProtectedId(profile.id);
-    } else onChoose(profile.id);
+    } else void onChoose(profile.id);
   };
   const keypad = chosen && textPin ? <View style={{ gap: 12 }}>
-    <Field label={`PIN for ${chosen.name}`} kind="password" value={pin} onChangeText={setPin} onSubmit={submit} preferred />
-    <Pill label="Unlock profile" primary disabled={!pinReady} onPress={submit} />
+    <Field label={`PIN for ${chosen.name}`} kind="password" value={pin} onChangeText={setPin} onSubmit={() => { if (pinReady) void submit(pin); }} preferred />
+    <Pill label="Unlock profile" primary disabled={!pinReady} onPress={() => void submit(pin)} />
     <Pill label="Back" disabled={busy} onPress={leavePin} />
   </View> : chosen ? <PinPad profile={chosen} pin={pin} busy={busy} tv={tv}
-    onDigit={digit => setPin(value => nextProfilePin(value, digit))}
-    onDelete={() => setPin(value => nextProfilePin(value, 'delete'))} onSubmit={submit} onBack={leavePin} /> : null;
+    onDigit={enterDigit}
+    onDelete={() => enterDigit('delete')} onBack={leavePin} /> : null;
   if (tv) return <View onLayout={event => setStageWidth(event.nativeEvent.layout.width)} style={{ flex: 1, minHeight: 0, paddingHorizontal: 32, paddingTop: 20, paddingBottom: 16, gap: 12 }}>
     <Pill label="Back" align="flex-start" height={Math.round(52 * scale)} labelSize={Math.round(18 * scale)} onPress={chosen ? leavePin : onBack ?? (() => {})} testID="auth-back" />
     {chosen ? <ScrollView style={{ flex: 1 }} contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingVertical: 8 }}>
@@ -179,7 +208,7 @@ const PIN_ROWS = [
 ];
 const PIN_KEY_SIZE = { width: '78px', height: '48px' };
 
-function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onSubmit, onBack }: { profile: Profile; pin: string; busy: boolean; tv: boolean; onDigit(value: string): void; onDelete(): void; onSubmit(): void; onBack(): void }) {
+function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onBack }: { profile: Profile; pin: string; busy: boolean; tv: boolean; onDigit(value: string): void; onDelete(): void; onBack(): void }) {
   const look = useLook();
   const { height } = useWindowDimensions();
   const landscape = !!useAuthLayout()?.landscape;
@@ -208,7 +237,7 @@ function PinPad({ profile, pin, busy, tv, onDigit, onDelete, onSubmit, onBack }:
       </View>
     </View>
     <View style={{ flexDirection: landscape ? 'row' : 'column', justifyContent: 'center', gap: 8 }}>
-      <Pill primary label="Continue" height={landscape ? 44 : undefined} disabled={busy || pin.length !== 4} busy={busy} onPress={onSubmit} testID="plex-profile-continue" />
+      {busy ? <Waiting>Unlocking profile…</Waiting> : null}
       {!tv ? <Pill label="Choose another profile" height={landscape ? 44 : undefined} disabled={busy} onPress={onBack} testID="plex-profile-back" /> : null}
     </View>
   </View>;
