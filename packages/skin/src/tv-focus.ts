@@ -21,6 +21,8 @@ export interface TvHostFacts {
   tvFocus: TvFocusMode;
   /** Whether a presented sheet shares the page's focus or owns a separate window. */
   modalFocus?: 'document' | 'window';
+  /** The host reports completed directional focus moves with the two control IDs. */
+  focusMoves?: boolean;
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -44,6 +46,15 @@ export interface TvHostFacts {
 }
 
 const keyboardListeners = new Set<() => void>();
+type FocusMoveListener = (move: FocusMove, receivedAt: number) => void;
+const focusMoveListeners = new Set<FocusMoveListener>();
+
+export interface FocusMove {
+  direction: 'up' | 'down' | 'left' | 'right';
+  from: string;
+  /** Empty when the focus engine moved to a view without an id. */
+  to: string;
+}
 
 let facts: TvHostFacts = { tvFocus: 'none', tvKeyboard: false };
 
@@ -94,6 +105,21 @@ export function noteInput(next: InputModality) {
 
 export function lastInput(): InputModality {
   return input;
+}
+
+export function reportsFocusMoves(): boolean {
+  return facts.focusMoves === true;
+}
+
+export function reportFocusMove(move: FocusMove): void {
+  if (!reportsFocusMoves()) return;
+  const receivedAt = performance.now();
+  for (const listener of focusMoveListeners) listener(move, receivedAt);
+}
+
+export function subscribeFocusMoves(listener: FocusMoveListener): () => void {
+  focusMoveListeners.add(listener);
+  return () => { focusMoveListeners.delete(listener); };
 }
 
 /** On a TV, a focused control's outline, drawn outside it so a filled control still shows it; Android

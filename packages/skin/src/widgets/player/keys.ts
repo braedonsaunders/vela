@@ -5,10 +5,10 @@
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
-import { isTvFormFactor } from '../../tv-focus';
+import { isTvFormFactor, type FocusMove } from '../../tv-focus';
 import { holdBack } from '../../menu-key';
 import { fromViewer, pressed, useRemote } from './remote';
-import { INFO_BUTTON } from './info-access';
+import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
 import { remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
@@ -34,7 +34,7 @@ export interface Shortcuts {
   volumeBy(delta: number): void;
   toggleMute(): void;
   toggleInfo(): void;
-  enterRowInfo?(id: string): boolean;
+  enterRowInfo?(move: FocusMove): boolean;
   fullscreen(): void;
   closeMenu(): void;
   backAction: PlayerBackAction;
@@ -109,7 +109,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       if (event.key === 'ArrowDown' && !event.shiftKey && s.visible && !s.menuOpen && isTvFormFactor()) {
         const button = document.activeElement;
         const id = button?.getAttribute('data-testid');
-        if (button === event.target && id && s.enterRowInfo?.(id)) {
+        if (button === event.target && id && s.enterRowInfo?.({ direction: 'down', from: id, to: INFO_ROW_DESTINATION })) {
           event.preventDefault();
           return;
         }

@@ -8,7 +8,10 @@ import {
   offersTvKeyboardPreference,
   receivesRemoteSearch,
   remoteEventSource,
+  reportFocusMove,
+  reportsFocusMoves,
   setTvHostFacts,
+  subscribeFocusMoves,
   supportsImperativeNativeProps,
   systemTvFocus,
   tvFocus,
@@ -63,6 +66,24 @@ describe('host-supplied TV focus and keyboard facts', () => {
     expect(capturesTvRemote()).toBe(false);
     setTvHostFacts({ tvFocus: 'guided', tvKeyboard: true, capturedRemote: true });
     expect(capturesTvRemote()).toBe(true);
+  });
+
+  test('forwards completed focus moves only from a host declaring the capability', () => {
+    const move = { direction: 'down', from: 'player-toggle', to: 'player-info-entry' } as const;
+    const received: unknown[] = [];
+    const unsubscribe = subscribeFocusMoves(value => received.push(value));
+    try {
+      setTvHostFacts({ tvFocus: 'guided', tvKeyboard: false });
+      expect(reportsFocusMoves()).toBe(false);
+      reportFocusMove(move);
+      expect(received).toEqual([]);
+      setTvHostFacts({ tvFocus: 'guided', tvKeyboard: false, focusMoves: true });
+      expect(reportsFocusMoves()).toBe(true);
+      reportFocusMove(move);
+      expect(received).toEqual([move]);
+    } finally {
+      unsubscribe();
+    }
   });
 
   test('lets guided hosts opt out of imperative updates without changing the TV focus mode', () => {

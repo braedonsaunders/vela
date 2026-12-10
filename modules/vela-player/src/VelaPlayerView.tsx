@@ -34,6 +34,7 @@ interface NativeMediaAccess {
 
 interface NativeModule {
   liveScrubSeek?: boolean;
+  reportsFocusMoves?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
@@ -48,7 +49,10 @@ interface NativeModule {
   addListener?(event: 'onClaimedPlayPause', listener: () => void): { remove(): void };
   addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
+  addListener?(event: 'onFocusMove', listener: (move: PlayerFocusMove) => void): { remove(): void };
 }
+
+export type PlayerFocusMove = { direction: 'up' | 'down' | 'left' | 'right'; from: string; to: string };
 
 interface NativeViewProps {
   plan?: PlaybackPlan & { usesDefaultLiveStart: boolean; joinsLiveEdge: boolean };
@@ -80,6 +84,12 @@ const nativeModule = requireNativeModule<NativeModule>('VelaPlayer');
 const NativeView = requireNativeViewManager<NativeViewProps>('VelaPlayer');
 const apple = Platform.OS === 'ios';
 export const liveScrubSeek = (_props: VelaPlayerViewProps) => nativeModule.liveScrubSeek === true;
+export const reportsPlayerFocusMoves = () => nativeModule.reportsFocusMoves === true;
+
+export function onPlayerFocusMove(listener: (move: PlayerFocusMove) => void): () => void {
+  const subscription = nativeModule.addListener?.('onFocusMove', listener);
+  return () => subscription?.remove();
+}
 
 /** UI display-link intervals for opt-in benchmarks; missed opportunities are not GPU measurements. */
 export const sampleUIFrames = (enabled: boolean): Promise<Record<string, number> | undefined> =>

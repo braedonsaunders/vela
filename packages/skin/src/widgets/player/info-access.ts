@@ -1,8 +1,10 @@
-import type { InputModality } from '../../tv-focus';
+import type { FocusMove, InputModality } from '../../tv-focus';
 import { entersSheet } from '../common/sheet-focus';
 
 export const INFO_BUTTON = 'player-info-button';
 export const INFO_CLOSE = 'player-info-close';
+export const INFO_ROW_DESTINATION = 'player-info-entry';
+export const ROW_INFO_MOVE_MAX_AGE_MS = 500;
 
 export type InfoInput = InputModality;
 export type InfoState = { openedBy: InputModality; returnFocus?: string } | null;
@@ -13,6 +15,19 @@ type InfoEvent =
 
 export function rowInfoAllowed(state: { visible: boolean; presented: boolean; upNext: boolean; failed: boolean; active: boolean }) {
   return state.visible && state.active && !state.presented && !state.upNext && !state.failed;
+}
+
+export function rowInfoFromMove(move: FocusMove, state: {
+  supported: boolean;
+  available: boolean;
+  origin: string | undefined;
+  controls: ReadonlySet<string>;
+  age: number;
+}) {
+  if (state.supported && state.available && state.age >= 0 && state.age <= ROW_INFO_MOVE_MAX_AGE_MS
+    && move.direction === 'down' && move.to === INFO_ROW_DESTINATION
+    && move.from === state.origin && state.controls.has(move.from)) return move.from;
+  return undefined;
 }
 
 export function restoreInfoFocus(focus: (id: string) => boolean, opener?: string) {

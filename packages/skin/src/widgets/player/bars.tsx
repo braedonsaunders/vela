@@ -23,8 +23,8 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
-import { INFO_BUTTON, type InfoInput } from './info-access';
-import { lastInput, isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { INFO_BUTTON, INFO_ROW_DESTINATION, ROW_INFO_MOVE_MAX_AGE_MS, type InfoInput } from './info-access';
+import { isTvFocus, isTvFormFactor, lastInput, reportsFocusMoves, subscribeFocusMoves, type FocusMove } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
@@ -155,7 +155,9 @@ interface BottomProps {
   rowInfoAvailable: boolean;
   nextTab?: number;
   rowOrigin: React.RefObject<string | undefined>;
-  enterRowInfo(id: string, nativeArrival?: boolean): boolean;
+  rowControls: React.RefObject<Set<string>>;
+  enterRowInfo(move: FocusMove, origin: string | undefined, age: number): boolean;
+  recoverRowInfo(opener: string | undefined): void;
   openInfo(input: InfoInput): void;
   look: PlayerLook;
   state: PlayerChromeState;
@@ -194,38 +196,80 @@ export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
   const fade = bottomFade(look);
-  const { rowOrigin } = props;
-  const [rowFocus, setRowFocus] = useState<string>();
-  const blurFrame = useRef<number>(undefined);
-  const cancelBlur = useCallback(() => {
-    if (blurFrame.current !== undefined) cancelAnimationFrame(blurFrame.current);
-    blurFrame.current = undefined;
+  const { rowOrigin, rowControls, enterRowInfo, recoverRowInfo } = props;
+  const nativeEntry = reportsFocusMoves();
+  const entryAvailable = useRef(props.rowInfoAvailable);
+  entryAvailable.current = props.rowInfoAvailable;
+  const [rowArmed, setRowArmed] = useState(false);
+  const lastRowControl = useRef<string>(undefined);
+  const report = useRef<{ move: FocusMove; at: number }>(undefined);
+  const arrival = useRef(false);
+  const deadline = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const clearArrival = useCallback(() => {
+    clearTimeout(deadline.current);
+    deadline.current = undefined;
+    arrival.current = false;
+    report.current = undefined;
   }, []);
-  useLayoutEffect(() => cancelBlur, [cancelBlur]);
-  const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
-    if (event !== 'focus' && rowOrigin.current !== id) return;
-    cancelBlur();
-    if (event === 'focus') {
-      rowOrigin.current = id;
-      if (isTvFocus()) setRowFocus(id);
-    } else if (!isTvFocus()) {
-      rowOrigin.current = undefined;
-    } else {
-      // Native delivers the row's blur before the strip's focus. A detached or disabled
-      // opener cannot open Info, but the strip still needs to handle an in-flight arrival.
-      if (event === 'detach') rowOrigin.current = undefined;
-      blurFrame.current = requestAnimationFrame(() => {
-        blurFrame.current = undefined;
-        if (event === 'blur') rowOrigin.current = undefined;
-        setRowFocus(undefined);
-      });
-    }
-  }, [cancelBlur, rowOrigin]);
+  const disarm = useCallback(() => {
+    clearArrival();
+    lastRowControl.current = undefined;
+    setRowArmed(false);
+  }, [clearArrival]);
+  const settleArrival = useCallback(() => {
+    const candidate = report.current;
+    const opener = lastRowControl.current;
+    clearArrival();
+    if (!candidate || !enterRowInfo(candidate.move, opener, performance.now() - candidate.at)) recoverRowInfo(opener);
+  }, [clearArrival, enterRowInfo, recoverRowInfo]);
   useLayoutEffect(() => {
-    if (!props.rowInfoAvailable && isTvFocus()) setRowFocus(undefined);
-  }, [props.rowInfoAvailable]);
+    if (!nativeEntry) return;
+    const unsubscribe = subscribeFocusMoves((move, at) => {
+      if (move.from !== lastRowControl.current && move.from !== INFO_ROW_DESTINATION) return;
+      if (move.to !== INFO_ROW_DESTINATION) {
+        if (rowControls.current.has(move.to)) clearArrival();
+        else disarm();
+        return;
+      }
+      if (!entryAvailable.current) return;
+      report.current = { move, at };
+      if (arrival.current) settleArrival();
+    });
+    return () => { unsubscribe(); clearArrival(); lastRowControl.current = undefined; };
+  }, [clearArrival, disarm, nativeEntry, rowControls, settleArrival]);
+  useLayoutEffect(() => {
+    if (!nativeEntry) return;
+    if (!props.rowInfoAvailable) {
+      if (arrival.current) settleArrival();
+      disarm();
+    } else {
+      lastRowControl.current = rowOrigin.current;
+    }
+    setRowArmed(props.rowInfoAvailable && rowOrigin.current !== undefined);
+  }, [disarm, nativeEntry, props.rowInfoAvailable, rowOrigin, settleArrival]);
+  const noteRowFocus = useCallback((id: string, event: RowFocusEvent) => {
+    if (event === 'attach') {
+      rowControls.current.add(id);
+      return;
+    }
+    if (event === 'detach') rowControls.current.delete(id);
+    if (event === 'focus') {
+      clearArrival();
+      rowOrigin.current = id;
+      lastRowControl.current = id;
+      if (nativeEntry && entryAvailable.current) setRowArmed(true);
+    } else if (rowOrigin.current === id) {
+      rowOrigin.current = undefined;
+      // Keep the target alive for the native handoff. A blur with no reported
+      // destination still disarms the row, including non-directional focus changes.
+      if (nativeEntry && lastRowControl.current === id && !arrival.current) {
+        clearTimeout(deadline.current);
+        deadline.current = setTimeout(disarm, ROW_INFO_MOVE_MAX_AGE_MS);
+      }
+    }
+  }, [clearArrival, disarm, nativeEntry, rowControls, rowOrigin]);
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
-  const nextTab = rowFocus && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
+  const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
   const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
   return (
@@ -275,15 +319,20 @@ export function BottomBar(props: BottomProps) {
         <RowFocus.Provider value={noteRowFocus}>
           <SteadyControls {...props} nextTab={nextTab ?? undefined} />
         </RowFocus.Provider>
-        {rowFocus && props.rowInfoAvailable ? (
-          <View nativeID="player-info-entry" accessible={false} accessibilityElementsHidden
+        {nativeEntry && rowArmed && props.rowInfoAvailable ? (
+          <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
             onFocus={() => {
-              cancelBlur();
-              props.enterRowInfo(rowFocus, true);
-              rowOrigin.current = undefined;
-              setRowFocus(undefined);
+              const candidate = report.current;
+              if (candidate && performance.now() - candidate.at <= ROW_INFO_MOVE_MAX_AGE_MS) settleArrival();
+              else {
+                clearArrival();
+                // The focus event and the host report can reach JS in either order.
+                arrival.current = true;
+                deadline.current = setTimeout(settleArrival, ROW_INFO_MOVE_MAX_AGE_MS);
+              }
             }}
+            onBlur={() => { if (rowOrigin.current === undefined) disarm(); }}
             style={{ position: 'absolute', bottom: 0, left: look.gutter, right: look.gutter, height: 2 }} />
         ) : null}
       </View>

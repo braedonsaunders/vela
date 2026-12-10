@@ -18,8 +18,7 @@ import { useScreenAwake } from './wake-lock';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
-import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, type InfoInput, type InfoState } from './info-access';
-import { lastInput, guidedTvFocus, isTvFocus, modalFocus } from '../../tv-focus';
+import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
@@ -50,6 +49,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -117,6 +117,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const info = !!panel;
   const closeRef = useRef<Focusable>(null);
   const rowOrigin = useRef<string>(undefined);
+  const rowControls = useRef(new Set<string>());
   const closeButton = useRef<Focusable>(null);
   const rowRecoveryFrame = useRef<number>(undefined);
   const [infoPresented, setInfoPresented] = useState(false);
@@ -434,18 +435,21 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   };
   const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
   const rowInfoAvailable = rowInfoAllowed({ visible: idle.visible, presented: infoPresented || !!opened, upNext: showUpNext, failed: !!failed, active: state.routeFocused !== false });
-  const enterRowInfo = (id: string, nativeArrival = false) => {
-    if (rowInfoAvailable && rowOrigin.current === id) {
-      handleInfo({ type: 'activate', input: 'remote', opener: id });
-      return true;
-    }
-    if (nativeArrival && rowRecoveryFrame.current === undefined) {
-      if (!idle.visible) idle.wake();
-      rowRecoveryFrame.current = requestAnimationFrame(() => steady.recoverRowInfo(id));
-    }
-    return false;
+  const enterRowInfo = (move: FocusMove, origin: string | undefined, age = 0) => {
+    const opener = rowInfoFromMove(move, {
+      supported: isTvFormFactor() && (!isTvFocus() || reportsFocusMoves()),
+      available: rowInfoAvailable, origin, age, controls: rowControls.current,
+    });
+    if (!opener) return false;
+    handleInfo({ type: 'activate', input: 'remote', opener });
+    return true;
   };
-  const recoverRowInfo = (id: string) => {
+  const recoverRowInfo = (id: string | undefined) => {
+    if (rowRecoveryFrame.current !== undefined || state.routeFocused === false) return;
+    if (!idle.visible) idle.wake();
+    rowRecoveryFrame.current = requestAnimationFrame(() => steady.restoreRowInfo(id));
+  };
+  const restoreRowInfo = (id: string | undefined) => {
     rowRecoveryFrame.current = undefined;
     // An open native menu owns focus through its modal and focus guide.
     if (state.routeFocused === false || opened) return;
@@ -509,7 +513,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     seekBy,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
-    toggleInfo, enterRowInfo,
+    toggleInfo, enterRowInfo: move => enterRowInfo(move, rowOrigin.current),
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => setOpened(null),
     backAction,
@@ -684,7 +688,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   // Fade across the whole picture, including the area under side insets or a book's other pane.
   const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
   const steady = useSteady({
-    toggleFullscreen, openInfo, enterRowInfo, recoverRowInfo,
+    toggleFullscreen, openInfo, enterRowInfo, recoverRowInfo, restoreRowInfo,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
@@ -757,7 +761,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
-        <BottomBar rowOrigin={rowOrigin} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable} enterRowInfo={steady.enterRowInfo} openInfo={steady.openInfo}
+        <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
+          enterRowInfo={steady.enterRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
           state={controlsState}
           view={view}

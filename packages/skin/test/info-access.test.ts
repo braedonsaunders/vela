@@ -1,5 +1,8 @@
 import { expect, test } from 'bun:test';
-import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed } from '../src/widgets/player/info-access';
+import {
+  INFO_BUTTON, INFO_ROW_DESTINATION, ROW_INFO_MOVE_MAX_AGE_MS, infoAccess, restoreInfoFocus,
+  rowInfoAllowed, rowInfoFromMove,
+} from '../src/widgets/player/info-access';
 import { holdsChrome } from '../src/widgets/player/hold';
 import type { Shortcuts } from '../src/widgets/player/keys';
 import { remotePress } from '../src/widgets/player/remote-actions';
@@ -25,6 +28,26 @@ test('row entry belongs to the active visible chrome until another surface takes
   for (const field of ['visible', 'active', 'presented', 'upNext', 'failed'] as const) {
     expect(rowInfoAllowed({ ...ready, [field]: !ready[field] })).toBe(false);
   }
+});
+
+test('only a current Down move from an enabled row control to the Info destination opens Info', () => {
+  const from = 'player-toggle';
+  const move = { direction: 'down', from, to: INFO_ROW_DESTINATION } as const;
+  const ready = { supported: true, available: true, origin: from, controls: new Set([from, 'player-mute']), age: 0 };
+  expect(rowInfoFromMove(move, ready)).toBe(from);
+  expect(rowInfoFromMove(move, { ...ready, age: 400 })).toBe(from);
+  expect(rowInfoFromMove(move, { ...ready, origin: undefined, age: 400 })).toBeUndefined();
+  expect(rowInfoFromMove({ ...move, to: '' }, ready)).toBeUndefined();
+  for (const direction of ['up', 'left', 'right'] as const) {
+    expect(rowInfoFromMove({ ...move, direction }, ready)).toBeUndefined();
+  }
+  expect(rowInfoFromMove({ ...move, to: 'player-close' }, ready)).toBeUndefined();
+  expect(rowInfoFromMove({ ...move, from: 'player-timeline' }, ready)).toBeUndefined();
+  expect(rowInfoFromMove({ ...move, from: 'player-mute' }, ready)).toBeUndefined();
+  expect(rowInfoFromMove(move, { ...ready, controls: new Set() })).toBeUndefined();
+  expect(rowInfoFromMove(move, { ...ready, age: ROW_INFO_MOVE_MAX_AGE_MS + 1 })).toBeUndefined();
+  expect(rowInfoFromMove(move, { ...ready, available: false })).toBeUndefined();
+  expect(rowInfoFromMove(move, { ...ready, supported: false })).toBeUndefined();
 });
 
 test('a rejected handoff restores an enabled opener, Info, More or Play in order', () => {

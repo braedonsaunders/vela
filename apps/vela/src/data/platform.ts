@@ -5,8 +5,8 @@ import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
 import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, VelaPlayer, velaDownloads } from '@vela/player';
-import { setTvHostFacts, type TvHostFacts, noteInput } from '@vela/skin/src/tv-focus';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
+import { noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
@@ -15,6 +15,7 @@ import { preferences } from './preferences';
 
 const TV_KEYBOARD = 'tv-keyboard';
 const androidTv = Platform.isTV && Platform.OS === 'android';
+const playerFocusMoves = Platform.isTV && reportsPlayerFocusMoves();
 
 function storedTvKeyboard(): boolean {
   try { return preferences.get(TV_KEYBOARD) === '1'; }
@@ -32,6 +33,7 @@ setBackdropBlurSupported(Platform.OS === 'ios');
 const tvFacts: TvHostFacts = {
   tvFocus: !Platform.isTV ? 'none' : Platform.OS === 'ios' ? 'system' : 'guided',
   modalFocus: 'window',
+  focusMoves: androidTv || playerFocusMoves,
   tvKeyboard: androidTv && storedTvKeyboard(),
   tvKeyboardPreference: androidTv,
   remoteSearch: androidTv,
@@ -41,6 +43,8 @@ const tvFacts: TvHostFacts = {
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
 setTvHostFacts(tvFacts);
+if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
+else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
 noteInput(Platform.isTV ? 'remote' : 'touch');
 if (Platform.isTV) {
   const noteRemote = ({ eventType }: { eventType: string }) => {

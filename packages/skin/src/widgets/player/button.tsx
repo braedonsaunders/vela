@@ -12,7 +12,7 @@ import type { PlayerLook } from './look';
 import { PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { useFocusClaim } from '../common/focus-claim';
 
-export type RowFocusEvent = 'focus' | 'blur' | 'detach';
+export type RowFocusEvent = 'attach' | 'focus' | 'blur' | 'detach';
 export const RowFocus = createContext<((id: string, event: RowFocusEvent) => void) | null>(null);
 
 export function focusPlayerButton(id: string): boolean {
@@ -73,7 +73,7 @@ export function ChromeButton({
   const rowFocus = useContext(RowFocus);
   const release = useRef<() => void>(undefined);
   const ref = useCallback((target: Focusable | null) => {
-    if (!target && testID) rowFocus?.(testID, 'detach');
+    if (testID && !disabled) rowFocus?.(testID, target ? 'attach' : 'detach');
     release.current?.();
     release.current = disabled ? undefined : focusTarget(testID)(target);
     if (buttonRef) buttonRef.current = disabled ? null : target;
