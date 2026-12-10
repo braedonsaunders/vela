@@ -1,6 +1,9 @@
-import { useEffect, useRef, type Ref } from 'react';
+import { createContext, useEffect, useRef, type Ref } from 'react';
 import { TVFocusGuideView, View, type ViewProps } from 'react-native';
 import { tvFocus, type TvFocusGuideRef } from './tv-focus';
+
+/** Native destination for Down from the shell's overflow trigger. */
+export const SectionBodyFocus = createContext<number | undefined>(undefined);
 
 type Props = Omit<ViewProps, 'safePadding'> & {
   active: boolean;
