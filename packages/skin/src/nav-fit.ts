@@ -49,6 +49,20 @@ export function navOverflow(room: number, rowWidth: number, items: FitItem[]): s
   return destinations.slice(shown).map(item => item.key!);
 }
 
+/** Publish a fit once every cell in the current row has reported a layout. */
+export function measuredNavOverflow(room: number, rowWidth: number, ids: readonly string[], measurements: ReadonlyMap<string, FitItem>): string[] | undefined {
+  if (room <= 0 || rowWidth <= 0 || ids.length === 0) return undefined;
+  const laidOut: FitItem[] = [];
+  for (const id of ids) {
+    const item = measurements.get(id);
+    if (!item) return undefined;
+    laidOut.push(item);
+  }
+  laidOut.sort((a, b) => a.x - b.x);
+  if (!laidOut.some(item => item.width > 0)) return undefined;
+  return navOverflow(room, rowWidth, laidOut);
+}
+
 /** Whether two answers are the same (the renderer re-draws the shell only on a change). */
 export function sameOverflow(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((key, i) => key === b[i]);

@@ -6,7 +6,8 @@
 // page keeps its scroll by its key. The active skin's overrides of the experience apply to both
 // (resolveScreenDocument). The app shows this only where the experience has a shell.
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
-import { StyleSheet, TVFocusGuideView, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { FocusBoundary } from '../focus-boundary';
 import { ScreenActive } from '../screen-active';
 import type { SkinHost } from '../host';
 import { usePageTop } from '../page-header';
@@ -138,10 +139,10 @@ function RetainedPage({ shown, active, children }: { shown: boolean; active: boo
   }, [shown, active]);
   // Preserve the covered page's layout and native focus memory while it is off screen.
   return (
-    <TVFocusGuideView ref={guide} autoFocus focusable={shown && active} pointerEvents={shown ? 'auto' : 'none'}
+    <FocusBoundary guideRef={guide} active={shown && active}
       accessibilityElementsHidden={!shown} importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
       style={[StyleSheet.absoluteFill, { opacity: shown ? 1 : 0 }]}>
       <ScreenActive.Provider value={shown && active}>{children}</ScreenActive.Provider>
-    </TVFocusGuideView>
+    </FocusBoundary>
   );
 }

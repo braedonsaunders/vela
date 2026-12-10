@@ -1,7 +1,7 @@
 // A navigation row kept to one line (`fit: 'nav'`): which destinations leave for More, the copy
 // that measures the row, the bindings documents read, and the skins whose top bars use it.
 import { describe, expect, test } from 'bun:test';
-import { fitKey, hasNavFit, initialNavOverflow, measureCopy, navMenuFrame, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
+import { fitKey, hasNavFit, initialNavOverflow, measureCopy, measuredNavOverflow, navMenuFrame, navOverflow, sameOverflow, type FitItem } from '../src/nav-fit';
 import { holds, resolveDocument, type RNode } from '../src/resolve';
 import { accessor, type Env } from '../src/vocabulary';
 import { navItem } from '../src/resolve/vela-base/shell';
@@ -62,6 +62,16 @@ describe('navOverflow', () => {
 
   test('Home always stays, however little room there is', () => {
     expect(navOverflow(10, bar.row, bar.items)).toEqual(['movies', 'shows', 'world', 'live', 'books']);
+  });
+
+  test('keeps the previous fit until every current cell has measured', () => {
+    const ids = bar.items.map((_, index) => String(index));
+    const measurements = new Map(ids.slice(0, 2).map((id, index) => [id, bar.items[index]!]));
+    expect(measuredNavOverflow(498, bar.row, ids, measurements)).toBeUndefined();
+    for (const [index, id] of ids.entries()) measurements.set(id, bar.items[index]!);
+    measurements.set('removed', { key: 'removed', x: 10, width: 2000 });
+    expect(measuredNavOverflow(498, bar.row, ids, measurements)).toEqual(['world', 'live', 'books']);
+    expect(measuredNavOverflow(0, bar.row, ids, measurements)).toBeUndefined();
   });
 
   test('nothing measured or no room yet reports nothing out', () => {

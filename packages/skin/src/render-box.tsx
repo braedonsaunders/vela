@@ -54,7 +54,7 @@ import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } fr
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
-import { fitKey, measureCopy, navOverflow, type FitItem } from './nav-fit';
+import { fitKey, measureCopy, measuredNavOverflow, type FitItem } from './nav-fit';
 import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
@@ -142,15 +142,14 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const room = useRef(0);
   const row = useRef(0);
   const items = useRef(new Map<string, FitItem>());
+  const expected = useRef<readonly string[]>([]);
   const frame = useRef<number | null>(null);
   const update = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
-      // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
-      if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
-      report(navOverflow(room.current, row.current, measured));
+      const out = measuredNavOverflow(room.current, row.current, expected.current, items.current);
+      if (out !== undefined) report(out);
     });
   }, [report]);
   useEffect(() => {
@@ -163,6 +162,7 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   }, [report, update]);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
+    expect(ids) { expected.current = ids; update(); },
     item(key, item) {
       if (item) items.current.set(key, item); else items.current.delete(key);
       update();
@@ -196,7 +196,14 @@ function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string 
   return undefined;
 }
 
-interface FitMeasure { row(width: number): void; item(key: string, item: FitItem | null): void }
+interface FitMeasure { row(width: number): void; expect(ids: readonly string[]): void; item(key: string, item: FitItem | null): void }
+
+function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactElement[]; measure: FitMeasure }) {
+  useLayoutEffect(() => {
+    measure.expect(cells.map(cell => String(cell.key)));
+  }, [measure, cells]);
+  return <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>;
+}
 
 /** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */
 function FitCell({ id, fit, measure, children }: { id: string; fit: string | null; measure: FitMeasure; children: ReactNode }) {
@@ -758,9 +765,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     return (
       <Inherited.Provider value={text}>
         <Direction.Provider value={String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column'}>
-          <View style={style as ViewStyle} onLayout={measure ? event => measure.row(event.nativeEvent.layout.width) : undefined}>
-            {cells}
-          </View>
+          {measure ? <FitRow style={style} cells={cells as ReactElement[]} measure={measure} /> : <View style={style}>{cells}</View>}
         </Direction.Provider>
       </Inherited.Provider>
     );

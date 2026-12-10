@@ -104,10 +104,10 @@ function SectionsContent() {
   const content = useMemo(() => (
     <SurfaceToastLayer active={focused}>
       <View style={{ flex: 1, overflow: 'hidden' }}>
-        <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} reducedMotionSetting={reducedMotionSetting} transition={transition.current} />
+        <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} transition={transition.current} />
       </View>
     </SurfaceToastLayer>
-  ), [session, focused, key, reducedMotion, reducedMotionSetting, transition.current]);
+  ), [session, focused, key, reducedMotion, transition.current]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
@@ -122,11 +122,10 @@ function SectionsContent() {
 }
 
 /** Keep visited sections mounted; only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, reducedMotion, reducedMotionSetting, transition }: {
+function SectionScenes({ focused, sectionKey, reducedMotion, transition }: {
   focused: boolean;
   sectionKey: string;
   reducedMotion: boolean;
-  reducedMotionSetting: boolean;
   transition: { direction: SectionDirection; animated: boolean };
 }) {
   const { state, descriptors } = Navigator.useContext();
@@ -170,7 +169,6 @@ function SectionScenes({ focused, sectionKey, reducedMotion, reducedMotionSettin
             current={isCurrent}
             visible={visible}
             animated={transition.animated && !reducedMotion}
-            fade={Platform.isTV && !reducedMotionSetting}
             direction={transition.direction}
             transitionKey={sectionKey}
           >
