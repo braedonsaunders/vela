@@ -33,10 +33,10 @@ test('row entry belongs to the active visible chrome until another surface takes
 test('only a current Down move from an enabled row control to the Info destination opens Info', () => {
   const from = 'player-toggle';
   const move = { direction: 'down', from, to: INFO_ROW_DESTINATION } as const;
-  const ready = { supported: true, available: true, origin: from, controls: new Set([from, 'player-mute']), age: 0 };
+  const ready = { supported: true, available: true, origin: from, controls: new Set([from, 'player-mute']) };
   expect(rowInfoFromMove(move, ready)).toBe(from);
-  expect(rowInfoFromMove(move, { ...ready, age: 400 })).toBe(from);
-  expect(rowInfoFromMove(move, { ...ready, origin: undefined, age: 400 })).toBeUndefined();
+  expect(rowInfoFromMove(move, { ...ready, timing: { reportedAt: 0, arrivedAt: 400, now: 400 } })).toBe(from);
+  expect(rowInfoFromMove(move, { ...ready, origin: undefined, timing: { reportedAt: 0, arrivedAt: 400, now: 400 } })).toBeUndefined();
   expect(rowInfoFromMove({ ...move, to: '' }, ready)).toBeUndefined();
   for (const direction of ['up', 'left', 'right'] as const) {
     expect(rowInfoFromMove({ ...move, direction }, ready)).toBeUndefined();
@@ -45,9 +45,26 @@ test('only a current Down move from an enabled row control to the Info destinati
   expect(rowInfoFromMove({ ...move, from: 'player-timeline' }, ready)).toBeUndefined();
   expect(rowInfoFromMove({ ...move, from: 'player-mute' }, ready)).toBeUndefined();
   expect(rowInfoFromMove(move, { ...ready, controls: new Set() })).toBeUndefined();
-  expect(rowInfoFromMove(move, { ...ready, age: ROW_INFO_MOVE_MAX_AGE_MS + 1 })).toBeUndefined();
+  expect(rowInfoFromMove(move, { ...ready, timing: { reportedAt: 0, arrivedAt: 400, now: ROW_INFO_MOVE_MAX_AGE_MS + 1 } })).toBeUndefined();
   expect(rowInfoFromMove(move, { ...ready, available: false })).toBeUndefined();
   expect(rowInfoFromMove(move, { ...ready, supported: false })).toBeUndefined();
+});
+
+test('a native pair expires from the first event in either order even if the timer has not run', () => {
+  const from = 'player-toggle';
+  const move = { direction: 'down', from, to: INFO_ROW_DESTINATION } as const;
+  const ready = { supported: true, available: true, origin: from, controls: new Set([from]) };
+
+  const deadline = 100 + ROW_INFO_MOVE_MAX_AGE_MS;
+  for (const reportFirst of [true, false]) {
+    const pair = (later: number) => ({
+      reportedAt: reportFirst ? 100 : later,
+      arrivedAt: reportFirst ? later : 100,
+      now: later,
+    });
+    expect(rowInfoFromMove(move, { ...ready, timing: pair(deadline) })).toBe(from);
+    expect(rowInfoFromMove(move, { ...ready, timing: pair(deadline + 1) })).toBeUndefined();
+  }
 });
 
 test('a rejected handoff restores an enabled opener, Info, More or Play in order', () => {

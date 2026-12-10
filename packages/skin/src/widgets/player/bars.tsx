@@ -23,7 +23,7 @@ import { Scrubber } from './scrubber';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
-import { INFO_BUTTON, INFO_ROW_DESTINATION, ROW_INFO_MOVE_MAX_AGE_MS, type InfoInput } from './info-access';
+import { INFO_BUTTON, INFO_ROW_DESTINATION, ROW_INFO_MOVE_MAX_AGE_MS, type InfoInput, type RowInfoTiming } from './info-access';
 import { isTvFocus, isTvFormFactor, lastInput, reportsFocusMoves, subscribeFocusMoves, type FocusMove } from '../../tv-focus';
 import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
@@ -156,7 +156,7 @@ interface BottomProps {
   nextTab?: number;
   rowOrigin: React.RefObject<string | undefined>;
   rowControls: React.RefObject<Set<string>>;
-  enterRowInfo(move: FocusMove, origin: string | undefined, age: number): boolean;
+  enterRowInfo(move: FocusMove, origin: string | undefined, timing: RowInfoTiming): boolean;
   recoverRowInfo(opener: string | undefined): void;
   openInfo(input: InfoInput): void;
   look: PlayerLook;
@@ -203,12 +203,12 @@ export function BottomBar(props: BottomProps) {
   const [rowArmed, setRowArmed] = useState(false);
   const lastRowControl = useRef<string>(undefined);
   const report = useRef<{ move: FocusMove; at: number }>(undefined);
-  const arrival = useRef(false);
+  const arrival = useRef<number>(undefined);
   const deadline = useRef<ReturnType<typeof setTimeout>>(undefined);
   const clearArrival = useCallback(() => {
     clearTimeout(deadline.current);
     deadline.current = undefined;
-    arrival.current = false;
+    arrival.current = undefined;
     report.current = undefined;
   }, []);
   const disarm = useCallback(() => {
@@ -218,9 +218,11 @@ export function BottomBar(props: BottomProps) {
   }, [clearArrival]);
   const settleArrival = useCallback(() => {
     const candidate = report.current;
+    const arrivedAt = arrival.current;
     const opener = lastRowControl.current;
     clearArrival();
-    if (!candidate || !enterRowInfo(candidate.move, opener, performance.now() - candidate.at)) recoverRowInfo(opener);
+    if (!candidate || arrivedAt === undefined ||
+      !enterRowInfo(candidate.move, opener, { reportedAt: candidate.at, arrivedAt, now: performance.now() })) recoverRowInfo(opener);
   }, [clearArrival, enterRowInfo, recoverRowInfo]);
   useLayoutEffect(() => {
     if (!nativeEntry) return;
@@ -233,14 +235,14 @@ export function BottomBar(props: BottomProps) {
       }
       if (!entryAvailable.current) return;
       report.current = { move, at };
-      if (arrival.current) settleArrival();
+      if (arrival.current !== undefined) settleArrival();
     });
     return () => { unsubscribe(); clearArrival(); lastRowControl.current = undefined; };
   }, [clearArrival, disarm, nativeEntry, rowControls, settleArrival]);
   useLayoutEffect(() => {
     if (!nativeEntry) return;
     if (!props.rowInfoAvailable) {
-      if (arrival.current) settleArrival();
+      if (arrival.current !== undefined) settleArrival();
       disarm();
     } else {
       lastRowControl.current = rowOrigin.current;
@@ -262,7 +264,7 @@ export function BottomBar(props: BottomProps) {
       rowOrigin.current = undefined;
       // Keep the target alive for the native handoff. A blur with no reported
       // destination still disarms the row, including non-directional focus changes.
-      if (nativeEntry && lastRowControl.current === id && !arrival.current) {
+      if (nativeEntry && lastRowControl.current === id && arrival.current === undefined) {
         clearTimeout(deadline.current);
         deadline.current = setTimeout(disarm, ROW_INFO_MOVE_MAX_AGE_MS);
       }
@@ -323,12 +325,11 @@ export function BottomBar(props: BottomProps) {
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
             onFocus={() => {
-              const candidate = report.current;
-              if (candidate && performance.now() - candidate.at <= ROW_INFO_MOVE_MAX_AGE_MS) settleArrival();
+              arrival.current = performance.now();
+              if (report.current) settleArrival();
               else {
-                clearArrival();
                 // The focus event and the host report can reach JS in either order.
-                arrival.current = true;
+                clearTimeout(deadline.current);
                 deadline.current = setTimeout(settleArrival, ROW_INFO_MOVE_MAX_AGE_MS);
               }
             }}

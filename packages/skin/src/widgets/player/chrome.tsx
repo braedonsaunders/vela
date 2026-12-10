@@ -18,7 +18,7 @@ import { useScreenAwake } from './wake-lock';
 import { playerBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
-import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
+import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState, type RowInfoTiming } from './info-access';
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
@@ -435,10 +435,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   };
   const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
   const rowInfoAvailable = rowInfoAllowed({ visible: idle.visible, presented: infoPresented || !!opened, upNext: showUpNext, failed: !!failed, active: state.routeFocused !== false });
-  const enterRowInfo = (move: FocusMove, origin: string | undefined, age = 0) => {
+  const enterRowInfo = (move: FocusMove, origin: string | undefined, timing?: RowInfoTiming) => {
     const opener = rowInfoFromMove(move, {
       supported: isTvFormFactor() && (!isTvFocus() || reportsFocusMoves()),
-      available: rowInfoAvailable, origin, age, controls: rowControls.current,
+      available: rowInfoAvailable, origin, timing, controls: rowControls.current,
     });
     if (!opener) return false;
     handleInfo({ type: 'activate', input: 'remote', opener });

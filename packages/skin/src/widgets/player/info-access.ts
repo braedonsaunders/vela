@@ -6,6 +6,7 @@ export const INFO_CLOSE = 'player-info-close';
 export const INFO_ROW_DESTINATION = 'player-info-entry';
 export const ROW_INFO_MOVE_MAX_AGE_MS = 500;
 
+export type RowInfoTiming = { reportedAt: number; arrivedAt: number; now: number };
 export type InfoInput = InputModality;
 export type InfoState = { openedBy: InputModality; returnFocus?: string } | null;
 type InfoEvent =
@@ -22,9 +23,12 @@ export function rowInfoFromMove(move: FocusMove, state: {
   available: boolean;
   origin: string | undefined;
   controls: ReadonlySet<string>;
-  age: number;
+  timing?: RowInfoTiming;
 }) {
-  if (state.supported && state.available && state.age >= 0 && state.age <= ROW_INFO_MOVE_MAX_AGE_MS
+  const { timing } = state;
+  const fresh = !timing || (timing.now >= Math.max(timing.reportedAt, timing.arrivedAt)
+    && timing.now - Math.min(timing.reportedAt, timing.arrivedAt) <= ROW_INFO_MOVE_MAX_AGE_MS);
+  if (state.supported && state.available && fresh
     && move.direction === 'down' && move.to === INFO_ROW_DESTINATION
     && move.from === state.origin && state.controls.has(move.from)) return move.from;
   return undefined;
