@@ -25,6 +25,7 @@ struct PlayerState {
     var tracks: [[String: Any]] = []
     var audioId: Int64?
     var subtitleId: Int64?
+    var subtitleError: String?
     var videoParams: [String: Any] = [:]
     var hlsVariant: HLSVariant?
     var frameRate: Double?
@@ -83,6 +84,7 @@ struct PlayerState {
         case "track-list": tracks = value as? [[String: Any]] ?? []
         case "aid": audioId = value as? Int64
         case "sid": subtitleId = value as? Int64
+        case "subtitle-error": subtitleError = value as? String
         case "video-params": videoParams = value as? [String: Any] ?? [:]
         case "hls-variant": hlsVariant = value as? HLSVariant
         case "container-fps": frameRate = value as? Double

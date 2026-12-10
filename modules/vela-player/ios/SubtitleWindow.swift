@@ -88,6 +88,36 @@ struct SubtitleWindow {
     }
 }
 
+struct SubtitleWindowPolling {
+    private var failures = 0
+    private var nextPoll: TimeInterval = 0
+    private var complete = false
+    private(set) var failed = false
+
+    func isDue(at now: TimeInterval) -> Bool { !complete && !failed && now >= nextPoll }
+
+    mutating func received(complete: Bool, at now: TimeInterval) {
+        failures = 0
+        nextPoll = now + 1
+        self.complete = complete
+    }
+
+    mutating func refused(_ error: NSError, at now: TimeInterval) {
+        if error.domain == "VelaMediaHTTP", error.code == 503, failures < 3 {
+            nextPoll = now + Double(1 << failures)
+            failures += 1
+        } else {
+            failed = true
+        }
+    }
+
+    mutating func resetWindow() {
+        complete = false
+        // Moving the cursor must not bypass an in-progress backoff or revive a failed track.
+        if failures == 0 { nextPoll = 0 }
+    }
+}
+
 #if canImport(AetherEngine)
 @MainActor
 final class WindowedSubtitles {
@@ -96,8 +126,8 @@ final class WindowedSubtitles {
     private let timeline: SubtitleWindow
     private var request: ScopedMediaRequest?
     private var base: Int64?
-    private var nextPoll: TimeInterval = 0
-    private var complete = false
+    private var polling = SubtitleWindowPolling()
+    var failed: Bool { polling.failed }
     private(set) var cues: [SubtitleCue] = []
 
     init(url: URL, origin: Double, access: VelaMediaAuth?) {
@@ -110,31 +140,42 @@ final class WindowedSubtitles {
         request?.cancel()
         request = nil
         base = nil
-        nextPoll = 0
-        complete = false
+        polling.resetWindow()
         cues = []
     }
 
     func poll(mediaTime: Double, changed: @escaping @MainActor () -> Void) {
-        guard mediaTime.isFinite, !complete, request == nil,
-              ProcessInfo.processInfo.systemUptime >= nextPoll else { return }
+        guard mediaTime.isFinite, request == nil,
+              polling.isDue(at: ProcessInfo.processInfo.systemUptime) else { return }
         let from = timeline.cursor(mediaTime: mediaTime, previous: base)
-        guard let url = SubtitleWindow.url(source, from: from) else { return }
+        guard let url = SubtitleWindow.url(source, from: from) else {
+            polling.refused(URLError(.badURL) as NSError, at: ProcessInfo.processInfo.systemUptime)
+            changed()
+            return
+        }
         let operation = ScopedMediaRequest(url: url, access: access, offset: nil, count: 8 * 1024 * 1024)
         request = operation
         let timeline = timeline
         DispatchQueue.global(qos: .utility).async { [weak self] in
-            let result = try? operation.run()
-            let parsed = result.flatMap { try? timeline.cues($0.data) }
+            let result = Result {
+                let response = try operation.run()
+                return (try timeline.cues(response.data), response.subtitleComplete)
+            }
             Task { @MainActor [weak self] in
                 guard let self, self.request === operation else { return }
                 self.request = nil
-                self.nextPoll = ProcessInfo.processInfo.systemUptime + 1
-                guard let result, let parsed else { return }
-                self.base = from
-                self.complete = result.subtitleComplete
-                self.cues = parsed.enumerated().map { index, cue in
-                    SubtitleCue(id: index, startTime: cue.start, endTime: cue.end, body: .text(cue.text))
+                let now = ProcessInfo.processInfo.systemUptime
+                switch result {
+                case .success(let (parsed, complete)):
+                    self.base = from
+                    self.polling.received(complete: complete, at: now)
+                    self.cues = parsed.enumerated().map { index, cue in
+                        SubtitleCue(id: index, startTime: cue.start, endTime: cue.end, body: .text(cue.text))
+                    }
+                case .failure(let error):
+                    self.polling.refused(error as NSError, at: now)
+                    guard self.failed else { return }
+                    self.cues = []
                 }
                 changed()
             }

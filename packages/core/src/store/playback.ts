@@ -1410,10 +1410,11 @@ export class Playback {
         seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
     const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
-    // Retry only while the same file and viewer intent are current.
-    const canRetry = viewerSeek === undefined ? undefined : () => {
+    // The conflict can announce a new source before its version plan reaches the viewer.
+    const canRetry = viewerSeek === undefined ? undefined : (current: V.Generations) => {
       const shown = this.box.get().playback.plan;
-      return this.viewerSeekSequence === viewerSeek && this.run === run
+      return current.sourceGeneration === command.sourceGeneration
+        && this.viewerSeekSequence === viewerSeek && this.run === run
         && shown?.sessionId === sessionId && this.versionsTaken === sent.versions && sourceOf(shown) === sourceOf(at)
         && shown?.selectedVersionId === at?.selectedVersionId && shown?.playingVersionId === at?.playingVersionId;
     };
@@ -1843,7 +1844,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: (current: V.Generations) => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
@@ -1858,7 +1859,7 @@ export class Playback {
       const absolute = ['stop', 'seek', 'pause', 'resume', 'tracks', 'goLive'].includes(command.kind);
       const wanted = command.kind === 'switch' && 'pathId' in command && origin === 'viewer' && this.offersPath(sessionId, command.pathId);
       if ((!absolute && !wanted) || !generations) throw error;
-      const allowed = options?.canRetry?.();
+      const allowed = options?.canRetry?.(generations);
       if (allowed === false || (allowed instanceof Promise && !(await allowed))) throw error;
       let retry: V.SessionCommand | undefined = { ...command, ...generations };
       if (command.kind === 'tracks') {

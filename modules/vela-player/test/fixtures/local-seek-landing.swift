@@ -2,6 +2,7 @@ import Foundation
 
 @main struct Probe {
     static func main() {
+        subtitleWindowPolling()
         var seek = LocalSeekLanding(request: UUID(), target: 50, departure: 60)
         // Old playback is still moving before the engine accepts the command.
         precondition(seek.observe(seeking: false, picture: 59, position: 59) == nil)
@@ -167,5 +168,36 @@ import Foundation
         precondition(LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 20, position: 90)) == nil)
         let corrected = LocalSeekLanding.finish(&duringCorrection, .landed(ticket: 21, position: 123))
         precondition(corrected?.request == latest && corrected?.position == 123 && duringCorrection == nil)
+    }
+
+    static func subtitleWindowPolling() {
+        let unavailable = NSError(domain: "VelaMediaHTTP", code: 503)
+        var polling = SubtitleWindowPolling()
+        precondition(polling.isDue(at: 10))
+        for (time, delay) in [(10.0, 1.0), (11.0, 2.0), (13.0, 4.0)] {
+            polling.refused(unavailable, at: time)
+            polling.resetWindow()
+            precondition(!polling.failed && !polling.isDue(at: time + delay - 0.01))
+            precondition(polling.isDue(at: time + delay))
+        }
+        polling.refused(unavailable, at: 17)
+        polling.resetWindow()
+        precondition(polling.failed && !polling.isDue(at: 100))
+
+        // Picking the failed track starts a fresh reader. A success resets the response count.
+        polling = SubtitleWindowPolling()
+        polling.refused(unavailable, at: 100)
+        polling.received(complete: false, at: 101)
+        precondition(!polling.isDue(at: 101.99) && polling.isDue(at: 102))
+        polling.refused(unavailable, at: 102)
+        precondition(polling.isDue(at: 103))
+        polling.received(complete: true, at: 103)
+        precondition(!polling.isDue(at: 200))
+        polling.resetWindow()
+        precondition(polling.isDue(at: 200))
+
+        polling.refused(NSError(domain: "VelaMediaHTTP", code: 403), at: 200)
+        precondition(polling.failed && !polling.isDue(at: 201))
+
     }
 }

@@ -694,7 +694,11 @@ final class PlaybackClient {
         guard let windowedSubtitles else { return }
         windowedSubtitles.reset()
         self.windowedSubtitles = nil
+        // Clear the visible cue immediately, including when the clock is paused.
+        rendering.setWindowedSubtitleCues([])
+        if let engine { rendering.drawCaptions(engine: engine, offset: subtitleOffset) }
         rendering.setWindowedSubtitleCues(nil)
+        if windowedSubtitles.failed { emit("subtitle-error", nil) }
     }
 
     private func drawCaptions() {
@@ -702,7 +706,11 @@ final class PlaybackClient {
         if let windowedSubtitles {
             if !subtitleSeek.isHolding {
                 windowedSubtitles.poll(mediaTime: engine.clock.sourceTime - subtitleOffset) { [weak self] in
-                    self?.drawCaptions()
+                    guard let self else { return }
+                    self.drawCaptions()
+                    if self.windowedSubtitles?.failed == true {
+                        self.emit("subtitle-error", "Could not load subtitles. Select the track to try again.")
+                    }
                 }
             }
             rendering.setWindowedSubtitleCues(windowedSubtitles.cues)

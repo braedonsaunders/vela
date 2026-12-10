@@ -3,7 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-(process.platform === 'darwin' ? test : test.skip)('Apple local seek settles at advancing presentation or its own landing ticket', async () => {
+(process.platform === 'darwin' ? test : test.skip)('Apple local seek and windowed subtitle polling follow the current request', async () => {
   const scratch = await mkdtemp(join(tmpdir(), 'vela-local-seek-'));
   try {
     const ios = join(import.meta.dir, '../ios');

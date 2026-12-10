@@ -2806,3 +2806,73 @@ test('a stale seek from another version cannot move the replacement at its resum
     expect(plan()?.positionSeconds).toBe(80);
   }, 80);
 });
+
+test('a seek conflict exposing a new source blocks retry before its version switch reply', async () => {
+  await watch(async ({ playback, sessionId, plan, adapter, publish }) => {
+    await publish(2, 80, { selectedVersionId: 'a', revision: 2 });
+    const send = adapter.command;
+    const generations: number[] = [];
+    const seekReceived = Promise.withResolvers<void>();
+    const seekResponse = Promise.withResolvers<PlaybackPlan>();
+    let serverPlan = plan()!;
+    adapter.command = (id, command) => {
+      if (command.kind !== 'seek') return send(id, command);
+      generations.push(command.sourceGeneration);
+      seekReceived.resolve();
+      if (generations.length === 1) return seekResponse.promise;
+      serverPlan = { ...serverPlan, positionSeconds: command.positionSeconds, seekGeneration: serverPlan.seekGeneration + 1 };
+      return Promise.resolve(serverPlan);
+    };
+    const switchedOnServer = Promise.withResolvers<void>();
+    const versionResponse = Promise.withResolvers<PlaybackPlan>();
+    Object.assign(adapter, {
+      titleVersions: async () => ({ versions: [] }),
+      clearVersionChoice: async () => {},
+      switchVersion: () => {
+        serverPlan = { ...serverPlan, selectedVersionId: 'b', revision: 3, sourceGeneration: 2, seekGeneration: 3 };
+        switchedOnServer.resolve();
+        return versionResponse.promise;
+      },
+    });
+
+    const seek = playback.command(sessionId(), { kind: 'seek', positionSeconds: 90,
+      sourceGeneration: 1, seekGeneration: 2, idempotencyKey: 'seek-a' });
+    await seekReceived.promise;
+    const switchVersion = playback.switchVersion(sessionId(), 'b', 80);
+    await switchedOnServer.promise;
+    expect(plan()?.selectedVersionId).toBe('a');
+    seekResponse.reject(new VelaError({
+      class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+      currentGenerations: { sourceGeneration: serverPlan.sourceGeneration, seekGeneration: serverPlan.seekGeneration },
+    }, 409));
+    expect(await seek).toBe(false);
+    expect(generations).toEqual([1]);
+    expect(plan()?.selectedVersionId).toBe('a');
+
+    versionResponse.resolve(serverPlan);
+    await switchVersion;
+    expect(plan()?.selectedVersionId).toBe('b');
+    expect(plan()?.positionSeconds).toBe(80);
+  }, 80);
+});
+
+test('a current seek can retry a conflict on the same source', async () => {
+  await watch(async ({ playback, sessionId, plan, adapter }) => {
+    const sent: Array<{ sourceGeneration: number; seekGeneration: number; idempotencyKey: string }> = [];
+    const send = adapter.command;
+    adapter.command = async (id, command) => {
+      if (command.kind !== 'seek') return send(id, command);
+      sent.push(command);
+      if (sent.length === 1) throw new VelaError({
+        class: 'conflict', code: 'stale_generation', message: 'Stale generation', retry: { allowed: false },
+        currentGenerations: { sourceGeneration: 1, seekGeneration: 2 },
+      }, 409);
+      return { ...plan()!, positionSeconds: command.positionSeconds, seekGeneration: 3 };
+    };
+    expect(await playback.command(sessionId(), { kind: 'seek', positionSeconds: 90,
+      sourceGeneration: 1, seekGeneration: 1, idempotencyKey: 'first' })).toBe(true);
+    expect(sent.map(command => [command.sourceGeneration, command.seekGeneration])).toEqual([[1, 1], [1, 2]]);
+    expect(sent[1]?.idempotencyKey).not.toBe(sent[0]?.idempotencyKey);
+    expect(plan()?.positionSeconds).toBe(90);
+  }, 80);
+});

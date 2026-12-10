@@ -107,7 +107,7 @@ final class AppKitPlaybackRendering: PlaybackRendering {
             styledCaption.isHidden = true
             return
         }
-        if drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, rect: rect, coded: coded, surface: surface) {
             captions.stringValue = ""
             return
         }
