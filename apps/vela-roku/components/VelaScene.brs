@@ -4,6 +4,8 @@ sub init()
     m.browse = m.top.findNode("browse")
     m.video = m.top.findNode("video")
     m.overlay = m.top.findNode("overlay")
+    m.startRetryTimer = m.top.findNode("startRetryTimer")
+    m.startRetryTimer.observeField("fire", "retryPlayerStart")
     m.clock = m.top.findNode("clock")
     m.clock.observeField("fire", "tick")
     m.clock.control = "start"

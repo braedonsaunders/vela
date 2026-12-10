@@ -6,7 +6,7 @@ import { join } from 'node:path';
 const app = join(import.meta.dir, '..');
 
 // Stub the SceneGraph task and HTTP boundaries while executing the channel's callbacks.
-function run(script: string, { task = false, stubRender = false }: { task?: boolean; stubRender?: boolean } = {}) {
+function run(script: string, { task = false, stubRender = false, stubPlayerRender = false }: { task?: boolean; stubRender?: boolean; stubPlayerRender?: boolean } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'vela-roku-lifecycle-'));
   try {
     const program = join(directory, 'test.brs');
@@ -15,7 +15,12 @@ function run(script: string, { task = false, stubRender = false }: { task?: bool
       .replace(task ? /^function transfer\(/m : /^sub request\(/m, task ? 'function realTransfer(' : 'sub realRequest(');
     const wire = readFileSync(join(app, 'source/wire.brs'), 'utf8').replace(/^function encode\(/m, 'function realEncode(');
     writeFileSync(program, `${source}\n${wire}\nfunction encode(value as string) as string\nreturn value\nend function\n${script}`);
-    const files = task ? [] : ['components/Player.brs', 'components/Browse.brs', 'components/CaptionView.brs'].map(file => join(app, file));
+    const files = task ? [] : ['components/Player.brs', 'components/Browse.brs', 'components/CaptionView.brs', 'source/start-retry.brs'].map(file => join(app, file));
+    if (stubPlayerRender) {
+      const player = join(directory, 'Player.brs');
+      writeFileSync(player, readFileSync(files[0], 'utf8').replace(/^sub drawPlayer\(/m, 'sub realDrawPlayer('));
+      files[0] = player;
+    }
     if (stubRender) {
       const browse = join(directory, 'Browse.brs');
       writeFileSync(browse, readFileSync(files[1], 'utf8').replace(/^sub renderPage\(/m, 'sub realRenderPage('));
@@ -161,4 +166,37 @@ test('Back from Up Next drains the pending request and reports the episode ended
       end if
     end sub
   `)).toBe('true\nended\ntrue\nstop');
+});
+
+
+test('a refused start keeps its message and request key, and Back stops the next retry', () => {
+  expect(run(`
+    sub Main()
+      m.playing = { closing: false, completed: false, started: false, menu: "", operation: "start playback", retries: 0, startRequest: { idempotencyKey: "original" } }
+      m.startRetryTimer = {}
+      m.video = {}
+      m.overlay = {}
+      m.browse = {}
+      m.caption = {}
+      m.page = { title: "Title" }
+      m.playing.detail = { title: { id: "movie" } }
+      result = { code: 503, retryAfter: "5", data: { error: { code: "preparing", message: "Waiting for the download service…", retry: { allowed: true } } } }
+      playerResult("plan", result)
+      print m.startRetryTimer.duration = 5 and m.startRetryTimer.control = "start"
+      retryPlayerStart()
+      print m.playing.retries = 1
+      result.data.error.Delete("message")
+      playerResult("plan", result)
+      print playerKey("back")
+      print m.startRetryTimer.control = "stop" and m.playing = invalid
+      retryPlayerStart()
+    end sub
+    sub drawPlayer()
+      print m.playing.message
+    end sub
+    sub request(path as string, body as dynamic, callback as string, authenticated = true as boolean)
+      print callback
+      if callback = "plan" then print body.idempotencyKey
+    end sub
+  `, { stubPlayerRender: true })).toBe('Waiting for the download service…\ntrue\nplan\noriginal\ntrue\nPreparing playback…\ndetail\ntrue\ntrue');
 });

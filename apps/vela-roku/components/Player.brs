@@ -2,7 +2,7 @@ sub startPlayer(detail as object, position as double)
     m.playing = {
         detail: detail, position: position, sequence: 0, elapsed: 0
         message: "Preparing playback…", operation: "start playback"
-        index: 0, menu: "", offset: 0, visible: true
+        index: 0, menu: "", offset: 0, visible: true, retries: 0
         closing: false, finalSent: false, started: false, failed: false, completed: false, foundEpisode: false
     }
     if detail.title.kind = "episode"
@@ -16,9 +16,32 @@ sub startPlayer(detail as object, position as double)
     m.video.mute = m.muted
     ' HLS is the only delivery container. An empty originals declaration alone would also allow files.
     client = { device: m.device, protocolVersions: [0], containers: ["hls"], videoCodecs: ["h264"], audioCodecs: ["aac"], subtitleFormats: ["webvtt"], hls: true, mse: false, maxWidth: 1920, maxHeight: 1080 }
+    m.playing.startRequest = { titleId: detail.title.id, positionSeconds: position, client: client, allowTranscode: true, idempotencyKey: newKey() }
     drawPlayer()
-    request("/playback", { titleId: detail.title.id, positionSeconds: position, client: client, allowTranscode: true }, "plan")
+    request("/playback", m.playing.startRequest, "plan")
 end sub
+
+sub retryPlayerStart()
+    player = m.playing
+    if player = invalid or player.closing or player.startRequest = invalid or m.task <> invalid then return
+    player.retries = player.retries + 1
+    request("/playback", player.startRequest, "plan")
+end sub
+
+function schedulePlayerStartRetry(result as object) as boolean
+    if result.code < 300 or Type(result.data) <> "roAssociativeArray" then return false
+    detail = result.data.error
+    seconds = playbackRetryDelay(detail, result.retryAfter, m.playing.retries)
+    if seconds = 0 then return false
+    player = m.playing
+    player.message = "Preparing playback…"
+    if (Type(detail.message) = "roString" or Type(detail.message) = "String") and detail.message.Trim() <> "" then player.message = detail.message
+    player.visible = true
+    drawPlayer()
+    m.startRetryTimer.duration = seconds
+    m.startRetryTimer.control = "start"
+    return true
+end function
 
 sub applyPlan(plan as object)
     player = m.playing
@@ -63,6 +86,10 @@ sub playerResult(callback as string, result as object)
             sendCommand(command)
         end if
     else if callback = "plan" or callback = "command"
+        if callback = "plan"
+            if not player.closing and schedulePlayerStartRetry(result) then return
+            player.startRequest = invalid
+        end if
         if success(result) and result.data.sessionId <> invalid
             if player.closing
                 player.plan = result.data
@@ -184,6 +211,7 @@ end sub
 sub finishPlayer(completed as boolean, playNext as boolean)
     player = m.playing
     player.closing = true
+    if m.startRetryTimer <> invalid then m.startRetryTimer.control = "stop"
     player.completed = completed
     player.playNext = playNext
     if not completed and player.started and (m.video.state = "playing" or m.video.state = "paused")
@@ -216,6 +244,7 @@ sub stopSession()
 end sub
 
 sub hidePlayer()
+    if m.startRetryTimer <> invalid then m.startRetryTimer.control = "stop"
     m.playing = invalid
     m.video.control = "stop"
     clearCaptions()
@@ -371,7 +400,7 @@ function playerKey(key as string) as boolean
         end if
         return true
     end if
-    if player.closing or m.task <> invalid then return true
+    if player.closing or m.task <> invalid or player.startRequest <> invalid then return true
     entries = playerActions()
     if key = "down" and not player.completed and not player.failed and player.menu = ""
         player.visible = false
