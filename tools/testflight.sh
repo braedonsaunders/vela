@@ -136,6 +136,9 @@ for platform in $platforms; do
   else
     (cd "$root/apps/vela" && unset EXPO_TV && locked bun x expo prebuild -p ios --clean) >"$build/$platform-prebuild.log" 2>&1
   fi || { tail -20 "$build/$platform-prebuild.log"; echo "testflight: $platform prebuild failed; the log is $build/$platform-prebuild.log" >&2; exit 1; }
+  if [ "$tv" = 1 ]; then
+    sh "$root/tools/apple-tv-project.sh" require-source-pods
+  fi
   plist=$root/apps/vela/ios/Vela/Info.plist
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $number" "$plist"
   # The Apple TV Top Shelf extension carries the app's version and build number (ITMS-90473).

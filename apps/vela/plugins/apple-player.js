@@ -8,6 +8,7 @@ const { withAppDelegate, withInfoPlist, withPodfile, withPodfileProperties, with
 // tvOS to carry as Dolby MAT, and a Profile 7 FEL enhancement layer folded into its 8.1 RPU.
 const AETHER_TRAITS = ['TrueHDObjectAudio', 'DTSXObjectAudio', 'DolbyVisionFelCurves'];
 const TRAITS_MARKER = '# @vela/apple-player: AetherEngine package traits';
+const TV_CORE_SOURCE = "ENV['RCT_USE_PREBUILT_RNCORE'] = '0' # @vela/apple-player: patched tvOS remote events";
 const traitsHook = String.raw`${TRAITS_MARKER}
 # The Pods project is saved again after integration, so the traits live on the in-memory reference.
 Xcodeproj::Project::Object::XCRemoteSwiftPackageReference.class_eval do
@@ -42,6 +43,17 @@ function withReleaseWarnings(contents) {
   return contents.slice(0, at) + logThreshold + contents.slice(at);
 }
 
+function setTvReactCoreSource(contents, tv) {
+  const lines = contents.split('\n').filter(line => line !== TV_CORE_SOURCE);
+  if (tv) {
+    // Expo uses ||= for its supported property, so an inherited value otherwise wins.
+    const defaults = lines.findIndex(line => line.startsWith("ENV['RCT_USE_PREBUILT_RNCORE'] ||="));
+    if (defaults < 0) throw new Error('apple-player: Expo Podfile has no React Core default');
+    lines.splice(defaults, 0, TV_CORE_SOURCE);
+  }
+  return lines.join('\n');
+}
+
 function setApplePlayerPodfileProperties(properties, tv) {
   properties['ios.deploymentTarget'] = '18.0';
   // The tvOS remote patch is in React Core source. Unset the property on iOS so Expo
@@ -59,12 +71,14 @@ module.exports = withApplePlayer;
 module.exports.AETHER_TRAITS = AETHER_TRAITS;
 module.exports.withReleaseWarnings = withReleaseWarnings;
 module.exports.setApplePlayerPodfileProperties = setApplePlayerPodfileProperties;
+module.exports.setTvReactCoreSource = setTvReactCoreSource;
 function withApplePlayer(config) {
+  const tv = /^(1|true|yes|on)$/i.test(process.env.EXPO_TV ?? '');
   config = withPodfile(config, mod => {
     const podfile = mod.modResults;
     const start = podfile.contents.indexOf(TRAITS_MARKER);
     const kept = start < 0 ? podfile.contents : podfile.contents.slice(0, start);
-    podfile.contents = `${kept.trimEnd()}\n\n${traitsHook}`;
+    podfile.contents = `${setTvReactCoreSource(kept, tv).trimEnd()}\n\n${traitsHook}`;
     return mod;
   });
   config = withAppDelegate(config, mod => {
@@ -73,7 +87,6 @@ function withApplePlayer(config) {
     return mod;
   });
   config = withPodfileProperties(config, mod => {
-    const tv = /^(1|true|yes|on)$/i.test(process.env.EXPO_TV ?? '');
     setApplePlayerPodfileProperties(mod.modResults, tv);
     return mod;
   });
