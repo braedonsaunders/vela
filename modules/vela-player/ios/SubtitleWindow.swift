@@ -72,39 +72,50 @@ struct SubtitleWindow {
 struct SubtitleWindowPolling {
     private static let windowLength: Int64 = 120_000
     private var windowStart: Int64?
+    private var landingCursor: Int64?
     private var failures = 0
     private var nextPoll: TimeInterval = 0
+    // Ether marks whole-track responses complete regardless of the requested cursor.
     private var complete = false
     private(set) var failed = false
 
     mutating func nextRead(at cursor: Int64, now: TimeInterval, inFlight: Bool) -> (from: Int64, replacesWindow: Bool)? {
-        // Coverage takes precedence over a pending read, backoff, or a completed window.
+        guard !complete else { return nil }
+        // A landing can precede the first rendered frame. Give that frame its own read and budget.
+        let movedAfterLanding = landingCursor.map { cursor != $0 } ?? false
         let outside = windowStart.map { cursor < $0 || cursor - $0 >= Self.windowLength } ?? false
-        if outside { resetWindow() }
-        guard (!inFlight || outside), isDue(at: now) else { return nil }
+        let replacesWindow = outside || movedAfterLanding
+        if replacesWindow { resetWindow() }
+        guard (!inFlight || replacesWindow), isDue(at: now) else { return nil }
         windowStart = cursor
-        return (cursor, outside)
+        return (cursor, replacesWindow)
     }
 
-    func isDue(at now: TimeInterval) -> Bool { !complete && !failed && now >= nextPoll }
+    func isDue(at now: TimeInterval) -> Bool { !complete && now >= nextPoll }
 
     mutating func received(complete: Bool, at now: TimeInterval) {
         failures = 0
+        failed = false
         nextPoll = now + 1
         self.complete = complete
     }
 
     mutating func refused(_ error: NSError, at now: TimeInterval) {
-        if error.domain == "VelaMediaHTTP", error.code == 503, failures < 3 {
+        if !failed, error.domain == "VelaMediaHTTP", error.code == 503, failures < 3 {
             nextPoll = now + Double(1 << failures)
             failures += 1
         } else {
             failed = true
+            nextPoll = now + 30
         }
     }
 
-    mutating func resetWindow() {
+    @discardableResult
+    mutating func resetWindow(reload: Bool = false, landingAt cursor: Int64? = nil) -> Bool {
+        guard reload || !complete else { return false }
         self = Self()
+        landingCursor = cursor
+        return true
     }
 }
 
@@ -125,9 +136,9 @@ final class WindowedSubtitles {
         self.access = access
     }
 
-    func reset() {
-        polling.resetWindow()
-        discardWindow()
+    func reset(reload: Bool = false, landingAt mediaTime: Double? = nil) {
+        let cursor = mediaTime.flatMap { $0.isFinite ? timeline.cursor(mediaTime: $0) : nil }
+        if polling.resetWindow(reload: reload, landingAt: cursor) { discardWindow() }
     }
 
     private func discardWindow() {

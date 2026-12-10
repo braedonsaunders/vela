@@ -289,7 +289,7 @@ final class PlaybackClient {
 
     private func load(_ url: URL, adoptingQueuedSeek: Bool = false) {
         loadPhase = .loading
-        resetSubtitleWindow()
+        resetSubtitleWindow(reload: true)
         if let opening = LocalSeekLanding.openingPosition(localSeek, at: start,
                                                           adoptingQueuedSeek: adoptingQueuedSeek,
                                                           supportsInitialPosition: !isLive) {
@@ -698,25 +698,25 @@ final class PlaybackClient {
         rendering.setWindowedSubtitleCues(nil)
     }
 
-    private func resetSubtitleWindow() {
+    private func resetSubtitleWindow(reload: Bool = false, landingAt mediaTime: Double? = nil) {
         guard let windowedSubtitles else { return }
-        let wasFailed = windowedSubtitles.failed
-        windowedSubtitles.reset()
-        if wasFailed { emit("subtitle-error", nil) }
+        windowedSubtitles.reset(reload: reload, landingAt: mediaTime)
+        publishSubtitleError()
+    }
+
+    private func publishSubtitleError() {
+        let error = windowedSubtitles?.failed == true
+            ? "Could not load subtitles. Retrying automatically." : nil
+        if error != properties["subtitle-error"] as? String { emit("subtitle-error", error) }
     }
 
     private func drawCaptions() {
         guard let engine else { return }
         if let windowedSubtitles {
-            let wasFailed = windowedSubtitles.failed
             windowedSubtitles.poll(mediaTime: engine.clock.sourceTime - subtitleOffset) { [weak self] in
-                guard let self else { return }
-                self.drawCaptions()
-                if self.windowedSubtitles?.failed == true {
-                    self.emit("subtitle-error", "Could not load subtitles. Select the track to try again.")
-                }
+                self?.drawCaptions()
             }
-            if wasFailed && !windowedSubtitles.failed { emit("subtitle-error", nil) }
+            publishSubtitleError()
             rendering.setWindowedSubtitleCues(windowedSubtitles.cues)
         }
         rendering.drawCaptions(engine: engine, offset: subtitleOffset)
@@ -887,7 +887,7 @@ final class PlaybackClient {
         case .rejected where event.origin == .deferred || (event.origin == .programmatic && event.departure != nil):
             finishLocalSeek(.rejected(ticket: event.id, target: event.target))
         case .landed(let rendered):
-            resetSubtitleWindow()
+            resetSubtitleWindow(landingAt: engine.map { $0.clock.sourceTime - subtitleOffset })
             finishLocalSeek(.landed(ticket: event.id, position: rendered))
             drawCaptions()
         default:

@@ -5,6 +5,8 @@ import Foundation
         subtitleWindowPolling()
         subtitleClockFollowsBackwardLanding()
         subtitleLandingResetsExhaustedBudget()
+        subtitleRecoversAfterForwardLanding()
+        completedSubtitlesSurviveWindowBoundary()
         var seek = LocalSeekLanding(request: UUID(), target: 50, departure: 60)
         // Old playback is still moving before the engine accepts the command.
         precondition(seek.observe(seeking: false, picture: 59, position: 59) == nil)
@@ -180,12 +182,7 @@ import Foundation
         read(clock: 54, now: 1.01, inFlight: true, replacesWindow: true)
         polling.received(complete: false, at: 1.01)
         read(clock: 55, now: 2.01)
-        polling.received(complete: true, at: 2.01)
-
-        for clock in 56..<175 {
-            precondition(polling.nextRead(at: Int64(clock) * 1000, now: Double(clock), inFlight: false) == nil)
-        }
-        read(clock: 175, now: 175, replacesWindow: true)
+        read(clock: 175, now: 175, inFlight: true, replacesWindow: true)
         polling.received(complete: false, at: 175)
         read(clock: 176, now: 176)
         precondition(requested == [60_000, 60_000, 54_000, 55_000, 175_000, 176_000])
@@ -212,6 +209,63 @@ import Foundation
         precondition(polling.nextRead(at: 61_000, now: 26, inFlight: false)?.from == 61_000)
     }
 
+    static func subtitleRecoversAfterForwardLanding() {
+        let unavailable = NSError(domain: "VelaMediaHTTP", code: 503)
+        let forbidden = NSError(domain: "VelaMediaHTTP", code: 403)
+        let timeline = SubtitleWindow(origin: 0)
+        for failures in [[unavailable, unavailable, unavailable, unavailable], [forbidden]] {
+            var polling = SubtitleWindowPolling()
+            // Aether lands at 70 while the rendered clock is still at 60.
+            polling.resetWindow(landingAt: timeline.cursor(mediaTime: 60))
+            for (time, error) in zip([0.0, 1.0, 3.0, 7.0], failures) {
+                precondition(polling.nextRead(at: 60_000, now: time, inFlight: false)?.from == 60_000)
+                polling.refused(error, at: time)
+            }
+            precondition(polling.failed)
+
+            // The picture catches up within the same window. This read gets a fresh budget.
+            let landed = polling.nextRead(at: 70_000, now: 8, inFlight: false)
+            precondition(landed?.from == 70_000 && landed?.replacesWindow == true && !polling.failed)
+            polling.refused(failures[0], at: 8)
+            let slowRetry: Double
+            if failures.count == 4 {
+                for time in [9.0, 11.0, 15.0] {
+                    precondition(polling.nextRead(at: 70_000, now: time, inFlight: false)?.from == 70_000)
+                    polling.refused(unavailable, at: time)
+                }
+                slowRetry = 45
+            } else {
+                slowRetry = 38
+            }
+            precondition(polling.failed)
+            precondition(polling.nextRead(at: 71_000, now: slowRetry - 0.01, inFlight: false) == nil)
+            precondition(polling.nextRead(at: 71_000, now: slowRetry, inFlight: false)?.from == 71_000)
+            polling.refused(unavailable, at: slowRetry)
+            precondition(polling.failed && !polling.isDue(at: slowRetry + 29.99))
+            precondition(polling.nextRead(at: 72_000, now: slowRetry + 30, inFlight: false)?.from == 72_000)
+            let cues = try! timeline.cues(Data("WEBVTT\n\n01:12.000 --> 01:15.000\nRecovered".utf8))
+            polling.received(complete: false, at: slowRetry + 30)
+            precondition(cues.first?.text == "Recovered" && !polling.failed)
+            polling.refused(unavailable, at: slowRetry + 31)
+            precondition(!polling.failed && polling.isDue(at: slowRetry + 32))
+        }
+    }
+
+    static func completedSubtitlesSurviveWindowBoundary() {
+        var polling = SubtitleWindowPolling()
+        precondition(polling.nextRead(at: 60_000, now: 0, inFlight: false)?.from == 60_000)
+        polling.received(complete: true, at: 0)
+        for cursor: Int64 in [179_999, 180_000, 181_000, 240_000] {
+            precondition(polling.nextRead(at: cursor, now: Double(cursor) / 1000, inFlight: false) == nil)
+        }
+        // False tells the host to retain its cues.
+        precondition(!polling.resetWindow())
+        precondition(!polling.resetWindow(landingAt: 240_000))
+        precondition(polling.nextRead(at: 30_000, now: 241, inFlight: false) == nil)
+        precondition(polling.resetWindow(reload: true))
+        precondition(polling.nextRead(at: 240_000, now: 242, inFlight: false)?.from == 240_000)
+    }
+
     static func subtitleWindowPolling() {
         let unavailable = NSError(domain: "VelaMediaHTTP", code: 503)
         var polling = SubtitleWindowPolling()
@@ -230,7 +284,7 @@ import Foundation
             precondition(polling.isDue(at: time + delay))
         }
         polling.refused(unavailable, at: 21)
-        precondition(polling.failed && !polling.isDue(at: 100))
+        precondition(polling.failed && !polling.isDue(at: 50.99) && polling.isDue(at: 51))
         polling.resetWindow()
         precondition(!polling.failed && polling.isDue(at: 100))
         polling.refused(unavailable, at: 100)
@@ -243,7 +297,7 @@ import Foundation
         precondition(polling.isDue(at: 103))
         polling.received(complete: true, at: 103)
         precondition(!polling.isDue(at: 200))
-        polling.resetWindow()
+        polling.resetWindow(reload: true)
         precondition(polling.isDue(at: 200))
 
         polling.refused(NSError(domain: "VelaMediaHTTP", code: 403), at: 200)
