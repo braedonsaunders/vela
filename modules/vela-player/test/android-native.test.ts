@@ -41,7 +41,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-downloads-'));
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   try {
-    const compile = Bun.spawn([compiler!, join(source, 'OfflineTransfer.kt'), join(import.meta.dir, 'fixtures/android/DownloadProbe.kt'),
+    const compile = Bun.spawn([compiler!, join(source, 'OfflineTransfer.kt'), ...['Os', 'DownloadProbe'].map(f => join(import.meta.dir, 'fixtures/android', f + '.kt')),
       '-include-runtime', '-d', join(scratch, 'downloads.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
     expect(await compile.exited, output).toBe(0);

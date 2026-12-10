@@ -27,6 +27,20 @@ also requires `dovi/build.sh` (libdovi, Rust, private toolchain) and
 `ass/build.sh` (libass and its dependencies, meson/ninja) to have run for each
 requested ABI; both keep their pinned source and output under ~/.scratch.
 
+Vela and all three native archive scripts target Android API 25. The default
+archive root is `~/.scratch/vela-build/api25`, so earlier API 26 archives cannot
+be picked up by default. Set `VELA_ANDROID_NATIVE_BUILD_ROOT` for an isolated
+build. Release APKs still include armeabi-v7a, arm64-v8a and x86_64. For the
+32-bit Android TV 7.1.1 emulator, set `VELA_ANDROID_EMULATOR_X86=1` while
+building the archives and use it with `VELA_ANDROID_ABI=x86` for a standalone
+test APK.
+
+The Android app enables core library desugaring for the live clock's
+`Instant` parser. The default desugaring library preserves the standard
+timestamp parsing and rounding without a second parser. Offline transfers
+use Android's POSIX rename directly so the destination is atomically replaced
+after the staged file is written.
+
 The scoped DataSource captures a grant per engine. Every request (including
 manifest, segment, subtitle and seek requests) checks its origin and normalized
 path. Redirects are followed manually with a bounded hop count; leaving scope

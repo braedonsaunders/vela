@@ -248,6 +248,7 @@ private fun Map<String, Any?>.timeshiftClock(): TimeshiftClock? {
   val edge = number("liveEdgeSeconds")?.takeIf { it.isFinite() } ?: return null
   val start = number("windowStartSeconds")?.takeIf { it.isFinite() } ?: return null
   val at = text("edgeAt") ?: return null
+  // Android core library desugaring supplies Instant on API 25.
   val atMs = runCatching { Instant.parse(at).toEpochMilli() }.getOrNull() ?: return null
   return TimeshiftClock(edge, atMs, start)
 }

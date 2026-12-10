@@ -20,6 +20,8 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.util.Log
 import android.util.Rational
+import androidx.annotation.ChecksSdkIntAtLeast
+import androidx.annotation.RequiresApi
 import androidx.core.app.OnPictureInPictureModeChangedProvider
 import androidx.core.app.PictureInPictureModeChangedInfo
 import androidx.lifecycle.Lifecycle
@@ -37,6 +39,7 @@ internal object PictureInPicture {
   private val watched = WeakHashMap<Activity, Boolean>()
 
   /** Whether `activity` can show the player in picture-in-picture: a phone or tablet that has the feature. */
+  @ChecksSdkIntAtLeast(api = Build.VERSION_CODES.O)
   fun supported(activity: Activity?): Boolean {
     if (activity == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
     val feature = hasFeature ?: activity.packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE).also { hasFeature = it }
@@ -64,26 +67,20 @@ internal object PictureInPicture {
     if (owner?.get() !== view) return
     owner = null
     playing = false
-    if (supported(activity) && !active(activity)) apply(activity!!, params(activity, false, 0, 0, null, autoEnter = false))
+    if (supported(activity) && !active(activity)) Api26.update(activity!!, false, 0, 0, null)
   }
 
   /** The owner's state changed: the window's ratio, its play/pause action, and auto-enter (Android 12+). */
   fun update(view: VelaPlayerView, activity: Activity?, playing: Boolean, width: Int, height: Int, hint: Rect?) {
     if (owner?.get() !== view || !supported(activity)) return
     this.playing = playing
-    apply(activity!!, params(activity, playing, width, height, hint, autoEnter = playing))
+    Api26.update(activity!!, playing, width, height, hint)
   }
 
   /** The player's button: null when the window opened, else why not. */
   fun enter(view: VelaPlayerView, activity: Activity?, width: Int, height: Int, hint: Rect?): String? {
     if (owner?.get() !== view || !supported(activity)) return "Picture-in-picture is unavailable"
-    return try {
-      if (activity!!.enterPictureInPictureMode(params(activity, playing, width, height, hint, autoEnter = playing))) null
-      else "Picture-in-picture is unavailable"
-    } catch (error: IllegalStateException) {
-      Log.w("vela-media3", "picture-in-picture refused: ${error.message}")
-      "Picture-in-picture is unavailable"
-    }
+    return Api26.enter(activity!!, playing, width, height, hint)
   }
 
   /** Home before Android 12 (no auto-enter): a playing full-screen video goes on in the window. */
@@ -93,28 +90,41 @@ internal object PictureInPicture {
     if (supported(activity) && !active(activity)) view.enterPictureInPicture()
   }
 
-  private fun apply(activity: Activity, params: PictureInPictureParams) {
-    runCatching { activity.setPictureInPictureParams(params) }
-      .onFailure { Log.w("vela-media3", "picture-in-picture params refused: ${it.message}") }
-  }
+  @RequiresApi(Build.VERSION_CODES.O)
+  private object Api26 {
+    fun enter(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?): String? {
+      return try {
+        if (activity.enterPictureInPictureMode(params(activity, playing, width, height, hint))) null
+        else "Picture-in-picture is unavailable"
+      } catch (error: IllegalStateException) {
+        Log.w("vela-media3", "picture-in-picture refused: ${error.message}")
+        "Picture-in-picture is unavailable"
+      }
+    }
 
-  private fun params(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?, autoEnter: Boolean): PictureInPictureParams {
-    val builder = PictureInPictureParams.Builder()
-    PictureInPictureShape.ratio(width, height)?.let { (w, h) -> builder.setAspectRatio(Rational(w, h)) }
-    hint?.takeIf { !it.isEmpty }?.let { builder.setSourceRectHint(it) }
-    builder.setActions(listOf(action(activity, playing)))
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(autoEnter).setSeamlessResizeEnabled(false)
-    return builder.build()
-  }
+    fun update(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?) {
+      runCatching { activity.setPictureInPictureParams(params(activity, playing, width, height, hint)) }
+        .onFailure { Log.w("vela-media3", "picture-in-picture params refused: ${it.message}") }
+    }
 
-  private fun action(context: Context, playing: Boolean): RemoteAction {
-    val control = if (playing) "pause" else "play"
-    val intent = Intent(ACTION).setPackage(context.packageName).putExtra(CONTROL, control)
-    val pending = PendingIntent.getBroadcast(context, if (playing) 1 else 2, intent,
-      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-    val icon = Icon.createWithResource(context, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-    val label = if (playing) "Pause" else "Play"
-    return RemoteAction(icon, label, label, pending)
+    private fun params(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?): PictureInPictureParams {
+      val builder = PictureInPictureParams.Builder()
+      PictureInPictureShape.ratio(width, height)?.let { (w, h) -> builder.setAspectRatio(Rational(w, h)) }
+      hint?.takeIf { !it.isEmpty }?.let { builder.setSourceRectHint(it) }
+      builder.setActions(listOf(action(activity, playing)))
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(playing).setSeamlessResizeEnabled(false)
+      return builder.build()
+    }
+
+    private fun action(context: Context, playing: Boolean): RemoteAction {
+      val control = if (playing) "pause" else "play"
+      val intent = Intent(ACTION).setPackage(context.packageName).putExtra(CONTROL, control)
+      val pending = PendingIntent.getBroadcast(context, if (playing) 1 else 2, intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+      val icon = Icon.createWithResource(context, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+      val label = if (playing) "Pause" else "Play"
+      return RemoteAction(icon, label, label, pending)
+    }
   }
 
   /** The window's play/pause actions, and the activity entering and leaving picture-in-picture. */
