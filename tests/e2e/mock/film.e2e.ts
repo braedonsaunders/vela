@@ -1,6 +1,6 @@
 import { expect, type App, type Locator, type Screen } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
-import type { PlaybackPlan } from '@vela/protocol/types';
+import type { PlaybackPlan, PlayerObservation } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { videoState, waitForVideoPlayback, waitForVideoReady } from './player-ready';
 import { signInMockViewer } from './sign-in';
@@ -190,8 +190,9 @@ describe('Film deterministic release gate', () => {
       const plan = await (await started).json() as PlaybackPlan;
       expect(plan.paths.find(path => path.id === plan.selectedPathId)?.releaseName).toBe(firstReleaseName);
       expect(plan.versions?.find(version => version.id === plan.playingVersionId)?.releaseName).toBeUndefined();
-      await waitForVideoReady(browser, screen);
+      await waitForVideoPlayback(browser, screen);
       await page.keyboard.press('i');
+      const openedAt = (await videoState(browser)).position;
       await expect(screen.getByTestId('player-info-source')).toBeVisible();
       await expect(firstOrigin).toBeVisible();
       await expect(firstRelease).toBeVisible();
@@ -220,14 +221,21 @@ describe('Film deterministic release gate', () => {
         await app.screenshot(`playback-info-long-plugin-${viewport.width}x${viewport.height}`);
       }
 
+      // Exercise the card after the normal 3.5 s controls idle deadline.
+      await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(openedAt + 4);
       await browser.setViewport({ width: 667, height: 201 });
       await expect.poll(() => page.getByTestId('player-info').evaluate(card => {
         const scrubber = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
         const bounds = card.getBoundingClientRect();
-        return !!scrubber && scrubber.height > 0 && bounds.height > 0 && bounds.bottom <= scrubber.top;
+        return !!scrubber && scrubber.height > 0 && bounds.height > 2 && bounds.bottom <= scrubber.top;
       })).toBe(true);
 
+      await app.screenshot('playback-info-667x201');
+      await browser.setViewport({ width: 667, height: 90 });
+      await expect(screen.getByTestId('player-info')).toBeHidden();
+
       await browser.setViewport({ width: 844, height: 390 });
+      await expect(firstOrigin).toBeVisible();
       expect(await admin(browser, 'failover', {})).toBe(200);
       const rtlOriginName = 'أرشيف الأفلام المستقلة';
       const rtlReleaseName = 'The.Last.Observatory.1080p.WEB-DL.mkv';
@@ -448,8 +456,16 @@ describe('Film deterministic release gate', () => {
     const restore = await preserveWatchState(browser, [title]);
     expect(await admin(browser, 'faults', { limit4kDelivery: true })).toBe(200);
     try {
+      const page = runningBrowserPage(new URL(await browser.url()).origin);
+      // Both native and WebGPU playback report frames and progress to the server.
+      const playing = page.waitForResponse(response => {
+        const request = response.request();
+        if (!response.ok() || request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/observations')) return false;
+        const sample = request.postDataJSON() as PlayerObservation;
+        return sample.state === 'playing' && sample.positionSeconds > 0 && (sample.totalFrames ?? 0) > 0;
+      }, { timeout: 45_000 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${title}-0000-4000-8000-000000000001`);
-      await waitForVideoPlayback(browser, screen);
+      await playing;
       await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();
       await expect(screen.getByText(/Playing (?:720p|540p|360p): this device can’t play 4K from this version here\./)).toBeVisible();

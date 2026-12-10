@@ -242,7 +242,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [watching]);
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
-    menuOpen: opened !== null, active, failed: !!failed,
+    panelOpen: opened !== null || info, active, failed: !!failed,
   }));
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
@@ -558,7 +558,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const shown = watchPictureBounds(viewport, { ...frames, chrome: frames.picture }, state.snapshot?.video, state.picture?.fill ?? false);
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
-  const controlsTop = chromeUp && !failed && barHeight > fade ? barBottom - barHeight + fade : Infinity;
+  const measuredControlsTop = barHeight > fade ? barBottom - barHeight + fade : undefined;
+  const controlsTop = chromeUp && !failed ? measuredControlsTop ?? Infinity : Infinity;
   const topBarFade = topFade(look);
   const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
   const topClearance = Math.max(top, topBarClearance);
@@ -641,9 +642,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { menu: opened, width, height }),
   });
   const closeInfo = () => { setInfo(false); wake('toggle'); };
-  // Use the measured space just below the header when the controls leave a short band.
+  // A fading or hidden bar still owns its controls band. Wait for its first layout
+  // before opening the card, so a reveal cannot put the card over the timeline.
   const infoTop = centerStatus.compact && topBarClearance > 0 ? topBarClearance : top;
-  const infoHeight = Math.min(controlsTop, barBottom) - frame.top - infoTop - look.size(12);
+  const infoHeight = (measuredControlsTop ?? frame.top) - frame.top - infoTop - look.size(12);
   const infoCard = info && !failed && infoHeight > 2 ? <InfoCard look={look} view={view} top={infoTop} compact={centerStatus.compact}
     maxHeight={infoHeight}
     onClose={closeInfo} onLayout={event => {
