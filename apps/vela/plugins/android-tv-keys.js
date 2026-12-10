@@ -300,38 +300,52 @@ ${navigationTrace}
      (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK) ==
       android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
   private val velaJsMediaPresses = android.util.SparseLongArray()
+  private val velaMediaSeekRepeats = android.util.SparseLongArray()
 
   private fun dispatchVelaMediaKey(event: android.view.KeyEvent, type: String): Boolean {
     val context = reactHost?.currentReactContext
     val key = event.keyCode
-    if (event.action == android.view.KeyEvent.ACTION_DOWN) {
-      if (event.repeatCount == 0) {
-        velaJsMediaPresses.delete(key)
-        if (context != null && hasWindowFocus()) {
-          val root = window.decorView
-          val finder = com.facebook.react.uimanager.util.ReactFindViewUtil
-          // The focused route marks its transport handler in the native view tree.
-          // Focus within that route may move between the picture and its controls.
-          if (finder.findView(root, "vela-player-transport") != null ||
-              finder.findView(root, "vela-disc-transport") != null ||
-              (type == "playPause" && finder.findView(root, "vela-alert-transport") != null)) {
-            velaJsMediaPresses.put(key, event.downTime)
-          }
+    val down = event.action == android.view.KeyEvent.ACTION_DOWN
+    val finder = com.facebook.react.uimanager.util.ReactFindViewUtil
+    val root = window.decorView
+    if (down && event.repeatCount == 0) {
+      velaJsMediaPresses.delete(key)
+      velaMediaSeekRepeats.delete(key)
+      if (context != null && hasWindowFocus()) {
+        val player = finder.findView(root, "vela-player-transport") != null
+        val disc = !player && finder.findView(root, "vela-disc-transport") != null
+        if (player || disc || (type == "playPause" && finder.findView(root, "vela-alert-transport") != null)) {
+          velaJsMediaPresses.put(key, event.downTime)
+        }
+        // Skip keys and disc/alert handlers keep their single completed-press behavior.
+        if (player && (key == android.view.KeyEvent.KEYCODE_MEDIA_REWIND ||
+            key == android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD)) {
+          velaMediaSeekRepeats.put(key, 0L)
         }
       }
-      return velaJsMediaPresses.get(key, -1L) == event.downTime
     }
 
-    // Keep both halves of a press on the same route, including repeats and canceled releases.
     if (velaJsMediaPresses.get(key, -1L) != event.downTime) return false
-    velaJsMediaPresses.delete(key)
-    if (!event.isCanceled && hasWindowFocus()) {
+    val lastRepeat = velaMediaSeekRepeats.get(key, -1L)
+    if (!down) {
+      velaJsMediaPresses.delete(key)
+      velaMediaSeekRepeats.delete(key)
+    }
+    val repeat = down && event.repeatCount > 0 && lastRepeat >= 0L &&
+      (lastRepeat == 0L || event.eventTime - lastRepeat >= 150L) &&
+      finder.findView(root, "vela-player-transport") != null
+    // Once the held key has stepped, its release only ends the hold.
+    if (!event.isCanceled && hasWindowFocus() && (repeat || (!down && lastRepeat <= 0L))) {
       val data = com.facebook.react.bridge.Arguments.createMap().apply {
         putString("eventType", type)
         putInt("eventKeyAction", event.action)
         putInt("repeatCount", event.repeatCount)
+        if (repeat) putBoolean("mediaSeekRepeat", true)
       }
-      context?.emitDeviceEvent("velaAndroidTVKey", data)
+      if (context != null) {
+        if (repeat) velaMediaSeekRepeats.put(key, event.eventTime)
+        context.emitDeviceEvent("velaAndroidTVKey", data)
+      }
     }
     return true
   }

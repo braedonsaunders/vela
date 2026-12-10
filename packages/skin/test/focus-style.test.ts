@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { focusStyle, hasGroupLook, supportsGroupFocusPaint } from '../src/focus-style';
+import { focusStyle, hasGroupLook, insetFocusBorders, supportsGroupFocusPaint } from '../src/focus-style';
 
 test('focus has a paired inset ring and preserves the control transform', () => {
   const transform = [{ translateY: -2 }];
@@ -51,4 +51,11 @@ test('native group paint admits a complete visual look and leaves layout or text
     const groupFocus = { [property]: value };
     expect(supportsGroupFocusPaint({ base, states: [{ when: [], layer: { style: {}, groupFocus } }] })).toBe(false);
   }
+});
+
+test('the inset ring uses two nested borders without changing the control layout', () => {
+  const [light, dark] = insetFocusBorders({ borderRadius: 12, borderTopRightRadius: 4 });
+  expect(light).toMatchObject({ position: 'absolute', top: 0, borderTopLeftRadius: 12, borderTopRightRadius: 4, borderWidth: 3, borderColor: '#ffffff' });
+  expect(dark).toMatchObject({ position: 'absolute', top: 3, borderTopLeftRadius: 9, borderTopRightRadius: 1, borderWidth: 2, borderColor: '#101216' });
+  expect(insetFocusBorders({ borderBottomLeftRadius: 1 })[1].borderBottomLeftRadius).toBe(0);
 });
