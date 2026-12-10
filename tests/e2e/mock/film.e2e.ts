@@ -281,9 +281,11 @@ describe('Film deterministic release gate', () => {
 
   test('a failed version switch restarts the previous release and continues from its position', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
     const title = 'title-1-1';
     const versionId = `${title}-0000-4000-8000-000000000001`;
     const autoVersionId = `${title}-0000-4000-8000-000000000000`;
+    const requestedVersionId = `${title}-0000-4000-8000-000000000002`;
     const restore = await preserveWatchState(browser, [title]);
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${autoVersionId}`);
@@ -297,8 +299,21 @@ describe('Film deterministic release gate', () => {
       });
       await browser.mouse.move(720, 440);
       await screen.getByTestId('player-quality-button').tap();
+      const replacement = screen.getByRole('radio', /^1080p WEB-DL/);
+      await expect(replacement).toBeEnabled();
+      await expect(replacement).toHaveAttribute('aria-checked', 'false');
       const cursor = await position(scrubber);
-      await screen.getByRole('radio', /1080p WEB-DL/).tap();
+      const [refusal] = await Promise.all([
+        page.waitForResponse(response => {
+          const request = response.request();
+          if (request.method() !== 'POST' || !new URL(response.url()).pathname.endsWith('/commands')) return false;
+          const command = request.postDataJSON();
+          return command.kind === 'version' && command.versionId === requestedVersionId;
+        }),
+        replacement.press('Enter'),
+      ]);
+      expect(refusal.status()).toBe(409);
+      expect(await refusal.json()).toMatchObject({ error: { code: 'version_switch_failed' } });
       await expect(screen.getByTestId('player-version-notice')).toHaveText(/^Could not switch version\./);
       await app.screenshot('film-version-switch-rollback');
       await expect.poll(() => browser.evaluate(async () => {

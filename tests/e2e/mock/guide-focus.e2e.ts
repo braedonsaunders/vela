@@ -30,13 +30,15 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
       page.on('response', response => recordGuideRead(response.url(), response.status()));
     }
     try {
+      await waitForLaunchDismissal(screen);
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+      await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
       const details = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+      await expect(screen.getByRole('region', 'Selected programme').getByRole('heading')).toBeVisible();
       const title = await details.innerText();
       const programmes = page.getByRole('button')
         .and(page.locator('[data-testid^="guide-programme-"]')).filter({ visible: true });
       await programmes.first().waitFor();
-      await waitForLaunchDismissal(screen);
       // The clock can land in a schedule gap, where the heading is a channel name.
       const selected = programmes.and(page.getByRole('button', { name: title }));
       const first = await selected.count() ? selected.first() : programmes.first();

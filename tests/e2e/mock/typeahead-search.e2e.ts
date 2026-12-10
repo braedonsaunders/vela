@@ -18,9 +18,11 @@ test('type-ahead keeps the first result focused as labelled sources arrive', asy
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const query = 'vela typeahead fixture';
     await app.open(`/vela/search?q=${encodeURIComponent(query)}`);
+    await expect(screen.getByRole('textbox', 'Search your library', { exact: true })).toBeFocused();
     const local = page.getByTestId('title-title-1-1').filter({ visible: true });
     await local.waitFor();
     await local.focus();
+    await expect(screen.getByTestId('title-title-1-1')).toBeFocused();
 
     await expect(screen.getByRole('heading', 'Description matches', { exact: true })).toBeVisible();
     await expect(screen.getByTestId('title-title-1-2').first()).toBeVisible();
@@ -30,7 +32,7 @@ test('type-ahead keeps the first result focused as labelled sources arrive', asy
     const order = await page.locator('[data-testid^="title-title-1-"]:visible').evaluateAll(cards =>
       cards.map(card => card.getAttribute('data-testid')));
     expect(order).toEqual(['title-title-1-2', 'title-title-1-1', 'title-title-1-3']);
-    expect(await local.evaluate(card => card === document.activeElement)).toBe(true);
+    await expect(screen.getByTestId('title-title-1-1')).toBeFocused();
   } finally {
     expect(await faults(false)).toBe(200);
   }
