@@ -77,16 +77,16 @@ printf '%s %s\\n' "$EXPO_TV" "$*"
 if [ "$3" = prebuild ]; then cp -R "$FIXED/." ios; fi
 `);
   chmodSync(fakeBun, 0o755);
-  const run = () => Bun.spawnSync(['sh', join(tools, 'apple-tv-project.sh'), 'run', '--device', 'Test TV'], {
+  const run = (...options: string[]) => Bun.spawnSync(['/bin/sh', join(tools, 'apple-tv-project.sh'), 'run', ...options], {
     cwd: app,
     env: { PATH: `${tools}:${process.env.PATH}`, FIXED: fixed },
     stderr: 'pipe',
   });
 
-  const repaired = run();
+  const repaired = run('--device', 'Test TV');
   expect(repaired.exitCode).toBe(0);
   expect(repaired.stdout.toString()).toBe('1 x expo prebuild --platform ios --clean\n1 x expo run:ios --device Test TV\n');
   const current = run();
   expect(current.exitCode).toBe(0);
-  expect(current.stdout.toString()).toBe('1 x expo run:ios --device Test TV\n');
+  expect(current.stdout.toString()).toBe('1 x expo run:ios\n');
 }));

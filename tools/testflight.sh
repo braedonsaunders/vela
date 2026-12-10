@@ -70,12 +70,12 @@ export EXPO_NO_DOTENV=1
 locked() {
   if [ -n "${VELA_NATIVE_LOCK:-}" ]; then
     mkdir -p "$(dirname "$VELA_NATIVE_LOCK")"
-    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" "$@"
+    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" ${1+"$@"}
   else
-    "$@"
+    ${1+"$@"}
   fi
 }
-asc() { bun "$root/tools/release/asc.ts" "$@"; }
+asc() { bun "$root/tools/release/asc.ts" ${1+"$@"}; }
 
 # The API key signs and uploads. xcodebuild reads it from a file: asc.ts writes the .p8 (0600) beside
 # asc.env and prints the path, key ID and issuer, which stay in variables and are never echoed.

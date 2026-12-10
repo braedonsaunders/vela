@@ -242,6 +242,21 @@ index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd
  }
 
  - (void)panned:(UIPanGestureRecognizer *)gesture
+diff --git a/React/Base/RCTTVRemoteSelectHandler.m b/React/Base/RCTTVRemoteSelectHandler.m
+index c5480d7a3ef5095531f8366045fcaaba8527d227..bbb6fc70d6ebc90c4c2fe1eebdc48ddcae71ab26 100644
+--- a/React/Base/RCTTVRemoteSelectHandler.m
++++ b/React/Base/RCTTVRemoteSelectHandler.m
+@@ -98,7 +98,9 @@
+       if (r.enabled) {
+         [self.view animatePressOut];
+         [self.view emitPressOutEvent];
+-        [self.view sendSelectNotification];
++        if (r.state == UIGestureRecognizerStateEnded) {
++          [self.view sendSelectNotification];
++        }
+       }
+       break;
+     default:
 diff --git a/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm b/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
 index 0ee8be9910807aa80f16b4698a8afd6e1ca8176f..548410988048073495b19c2f9e0f2970c687ceed 100644
 --- a/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
@@ -310,18 +325,3 @@ index 80592a29fb2433cbf0c6fd6dd8b0bef789aeaed1..32149e9d44f4988bb4ae9decb49ad7ba
  }
 
  - (void)animatePressIn
-diff --git a/React/Base/RCTTVRemoteSelectHandler.m b/React/Base/RCTTVRemoteSelectHandler.m
-index c5480d7a3ef5095531f8366045fcaaba8527d227..bbb6fc70d6ebc90c4c2fe1eebdc48ddcae71ab26 100644
---- a/React/Base/RCTTVRemoteSelectHandler.m
-+++ b/React/Base/RCTTVRemoteSelectHandler.m
-@@ -98,7 +98,9 @@
-       if (r.enabled) {
-         [self.view animatePressOut];
-         [self.view emitPressOutEvent];
--        [self.view sendSelectNotification];
-+        if (r.state == UIGestureRecognizerStateEnded) {
-+          [self.view sendSelectNotification];
-+        }
-       }
-       break;
-     default:

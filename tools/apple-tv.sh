@@ -65,9 +65,9 @@ export TMPDIR="$build/tmp/"
 locked() {
   if [ -n "${VELA_NATIVE_LOCK:-}" ]; then
     mkdir -p "$(dirname "$VELA_NATIVE_LOCK")"
-    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" "$@"
+    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" ${1+"$@"}
   else
-    "$@"
+    ${1+"$@"}
   fi
 }
 

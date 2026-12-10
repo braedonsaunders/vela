@@ -40,7 +40,7 @@ case "${1:-}" in
       bun x expo prebuild --platform ios --clean
     fi
     require_source_pods ios
-    exec bun x expo run:ios "$@"
+    exec bun x expo run:ios ${1+"$@"}
     ;;
   *) echo "usage: $0 current [ios-dir] | require-source-pods [ios-dir] | run [expo-options]" >&2; exit 2 ;;
 esac
