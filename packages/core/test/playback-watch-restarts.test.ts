@@ -280,6 +280,44 @@ test('Go live restores a Start over watch’s budget after a stall and an expiry
   });
 });
 
+test('Start Over recovery retries a stale seek and keeps playing at 90 seconds', async () => {
+  const attempts: SessionCommand[] = [];
+  await withHarness(async ({ playback, box, started, stops, advance }) => {
+    await playback.start(startOver);
+    playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, position: 90,
+      sourceGeneration: 0, seekGeneration: 0 });
+    playback.recover('s1');
+    await advance(2 * S);
+
+    expect(attempts).toMatchObject([
+      { kind: 'seek', positionSeconds: 90, sourceGeneration: 0, seekGeneration: 0 },
+      { kind: 'seek', positionSeconds: 90, sourceGeneration: 2, seekGeneration: 3 },
+    ]);
+    expect(attempts[1]!.idempotencyKey).not.toBe(attempts[0]!.idempotencyKey);
+    expect(started).toEqual(['s1', 's2']);
+    expect(stops).not.toContain('s2');
+    expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2',
+      plan: { positionSeconds: 90, sourceGeneration: 2, seekGeneration: 4, live: { mode: 'startOver' } } });
+    await playback.stop();
+  }, plan => {
+    plan.live = { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 7200 };
+    plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
+    delete plan.channelId;
+  }, {
+    command(plan, command) {
+      if (command.kind !== 'seek' || plan.sessionId !== 's2') return;
+      attempts.push(command);
+      if (attempts.length === 1) {
+        const currentGenerations = { sourceGeneration: 2, seekGeneration: 3 };
+        Object.assign(plan, currentGenerations);
+        throw new VelaError({ class: 'conflict', code: 'stale_generation', message: 'Stale generation',
+          retry: { allowed: false }, currentGenerations }, 409);
+      }
+      Object.assign(plan, { positionSeconds: command.positionSeconds, seekGeneration: 4 });
+    },
+  });
+});
+
 test('Go live holds the same session when the outgoing archive observation returns 404', async () => {
   const arrived = Promise.withResolvers<void>();
   const retuned = Promise.withResolvers<void>();

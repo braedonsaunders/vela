@@ -14,7 +14,7 @@ node apps/vela-desktop/mac/build.mjs --arch=arm64 --out=$HOME/.scratch/tmp/<thre
 `--node-headers` optionally selects an
 Electron `include/node` directory; the default is the existing 40.8.0 N-API
 headers. The addon uses the stable N-API, not Electron's V8 ABI. SwiftPM builds
-AetherEngine 7.70.0; Package.resolved pins its transitive dependencies. ASS/SSA
+AetherEngine 7.78.0; Package.resolved pins its transitive dependencies. ASS/SSA
 subtitles render through libass, as on tvOS and iOS: the build runs
 `modules/vela-player/ios/ass/build.sh` (needs meson, ninja and pkg-config) when its
 output is missing or stale, links `Libass.xcframework` and `Fribidi.xcframework` as

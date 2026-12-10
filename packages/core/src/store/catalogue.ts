@@ -11,7 +11,7 @@ import { hasTitleManagement } from '../adapter/capabilities';
 import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLevels } from '../adapter/capabilities';
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
-import { hasDiscMenus } from '../adapter/capabilities';
+import { hasDiscMenus, supportsDiscMenu } from '../adapter/capabilities';
 import { hasLibraryFacets, hasLibraryJumpIndex, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
 import { personDates } from '../discovery/person-date';
 import { adoptRows } from '../discovery/progress';
@@ -136,8 +136,14 @@ export class Catalogue {
   async titleVersions(id: string, signal?: AbortSignal): Promise<V.TitleVersions | null> {
     const { adapter } = await this.session.ready();
     const capabilities = await capabilitiesOf(adapter);
-    return capabilities.features.versions?.available === true && hasVersions(adapter)
-      ? this.retrying(() => adapter.titleVersions(id), signal) : null;
+    if (capabilities.features.versions?.available !== true || !hasVersions(adapter)) return null;
+    const answer = await this.retrying(() => adapter.titleVersions(id), signal);
+    const feature = capabilities.features.discMenus;
+    const canOpenDisc = hasDiscMenus(adapter, feature);
+    return { ...answer, versions: answer.versions.map(version =>
+      version.disc && !(canOpenDisc && supportsDiscMenu(feature, version.disc))
+        ? { ...version, disc: undefined }
+        : version) };
   }
   async clearVersionChoice(id: string, scope: 'all' | 'title' | 'show' = 'all'): Promise<V.ClearVersionChoiceResponse> {
     const api = (await this.session.ready()).adapter;
@@ -479,8 +485,8 @@ export class Catalogue {
       hasPersonFilmography(connection.adapter),
       trailerEmbedAllowed(this.platformEmbedsTrailers, features.trailerEmbed),
     );
-    if (answer.title.disc && answer.title.disc.menus !== 'none' &&
-      hasDiscMenus(connection.adapter, features.discMenus)) model.canOpenDiscMenu = true;
+    if (hasDiscMenus(connection.adapter, features.discMenus) &&
+      supportsDiscMenu(features.discMenus, answer.title.disc)) model.canOpenDiscMenu = true;
     if (answer.title.clientLaunch !== undefined) {
       const action = hasClientAppLaunch(connection.adapter)
         ? clientLaunchTitleAction(answer.title.clientLaunch, this.platformLaunchesApps)

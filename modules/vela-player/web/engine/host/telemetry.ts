@@ -52,8 +52,9 @@ export function snapshotHost(context: HostContext): Snapshot {
     !context.tracks.overlay?.tracks.some(
       (track) => track.id === context.tracks.subtitle && track.delivery.kind === 'embedded',
     );
+  const subtitleError = context.tracks.overlay?.error ?? null;
   const subtitleId =
-    context.tracks.overlay && !burned ? context.tracks.overlay.selected : context.tracks.subtitle;
+    context.tracks.overlay && !burned && !subtitleError ? context.tracks.overlay.selected : context.tracks.subtitle;
   const selectedSubtitle = context.tracks.overlay?.tracks.find((track) => track.id === subtitleId);
   const audioId =
     context.media.runtime?.readout.audioTrackId ??
@@ -157,9 +158,9 @@ export function snapshotHost(context: HostContext): Snapshot {
         ? []
         : [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2],
     pendingSubtitleTrackId: context.tracks.pendingTracks?.subtitle ?? context.tracks.overlay?.pending ??
-      (subtitleId === null ? context.tracks.subtitle : null),
+      (subtitleId === null && !subtitleError ? context.tracks.subtitle : null),
     chapters: context.session.current?.chapters ?? [],
-    subtitleError: context.tracks.overlay?.error ?? null,
+    subtitleError,
     subtitleStyle: context.tracks.subtitleStyle,
     subtitleStyleAvailable:
       !!context.tracks.overlay &&

@@ -82,11 +82,11 @@ test('a rejected handoff restores an enabled opener, Info, More or Play in order
 test('Info holds playing controls and owns transport shortcuts until dismissal', () => {
   const playing = { state: 'playing', started: true, active: false, failed: false } as const;
   const opened = infoAccess(null, { type: 'shortcut' });
-  expect(holdsChrome({ ...playing, menuOpen: !!opened.state })).toBe(true);
+  expect(holdsChrome({ ...playing, panelOpen: !!opened.state })).toBe(true);
   const commands: string[] = [];
   const actions = { infoOpen: true, togglePlay: () => commands.push('toggle'), seekBy: () => commands.push('seek') } as unknown as Shortcuts;
   for (const key of ['playPause', 'fastForward', 'rewind']) remotePress(key, actions);
   expect(commands).toEqual([]);
   const closed = infoAccess(opened.state, { type: 'close' });
-  expect(holdsChrome({ ...playing, menuOpen: !!closed.state })).toBe(false);
+  expect(holdsChrome({ ...playing, panelOpen: !!closed.state })).toBe(false);
 });

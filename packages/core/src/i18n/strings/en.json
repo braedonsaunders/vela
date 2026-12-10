@@ -127,6 +127,7 @@
   "ui.discMenuViewerLimit": "You already have the maximum number of disc menus open on other devices. Close one to open this disc.",
   "ui.discMenuBusy": "The server is already running as many disc menus as it can.",
   "ui.discMenuGraphicsMissing": "The disc’s menu graphics are missing from the server.",
+  "ui.discMenuJavaUnavailable": "This disc needs Blu-ray Java menus, which this server can’t open.",
   "ui.discMenuServerEnded": "The server ended the disc menu session unexpectedly.",
   "ui.discMenuReturnFailed": "The disc could not return to the menu. Try opening it again.",
   "ui.discMenuServerUnavailable": "The server could not start a disc menu session right now.",

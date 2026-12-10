@@ -22,6 +22,7 @@ import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromM
 import type { Focusable } from '../../escape';
 import { focusPlayerButton } from './button';
 import { InfoCard } from './info-card';
+import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
@@ -137,7 +138,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
   };
   const [opened, setOpened] = useState<Opened>(null);
-
+  const [infoSourceHeight, setInfoSourceHeight] = useState<number>();
   const [infoBounds, setInfoBounds] = useState<CaptionRect>();
   const [active, setActive] = useState(false);
   const [settlingSeek, setSettlingSeek] = useState(false);
@@ -256,7 +257,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [watching]);
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
-    menuOpen: opened !== null || info, active, failed: !!failed,
+    panelOpen: opened !== null || info, active, failed: !!failed,
   }));
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
@@ -612,7 +613,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const shown = watchPictureBounds(viewport, { ...frames, chrome: frames.picture }, state.snapshot?.video, state.picture?.fill ?? false);
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
-  const controlsTop = chromeUp && !failed && barHeight > fade ? barBottom - barHeight + fade : Infinity;
+  const measuredControlsTop = barHeight > fade ? barBottom - barHeight + fade : undefined;
+  const controlsTop = chromeUp && !failed ? measuredControlsTop ?? Infinity : Infinity;
   const topBarFade = topFade(look);
   const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
   const topClearance = Math.max(top, topBarClearance);
@@ -650,7 +652,15 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   if (hasPanel) panels.push({
     left: panelRight - panelWidth, right: panelRight, bottom: panelBottom, top: panelBottom - panelHeight,
   });
-  if (info && !failed && infoBounds) panels.push({
+  const infoLayout = !failed ? playbackInfoLayout(
+    measuredControlsTop === undefined ? undefined : measuredControlsTop - frame.top,
+    look.size(12),
+    centerStatus.compact && topBarClearance > 0 ? topBarClearance : top,
+    centerStatus.compact && view.source && infoSourceHeight !== undefined
+      ? Math.ceil(infoSourceHeight) + look.size(12) + 2
+      : undefined,
+  ) : undefined;
+  if (info && infoLayout && infoBounds) panels.push({
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
   });
@@ -694,15 +704,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
   });
-  // Keep the close control reachable above the scrubber even in short windows.
-  const infoBottom = Math.min(controlsTop, barBottom) - frame.top - look.size(12);
-  const headerBottom = centerStatus.compact && topBarClearance > 0 ? topBarClearance : topClearance;
-  // In a compact layout the card can use the title's space to show the source
-  // block, including a two-line release name, before the scrollable statistics.
-  const infoHeight = centerStatus.compact && view.source ? look.size(164) : 46;
-  const infoTop = Math.max(0, Math.min(headerBottom, infoBottom - infoHeight));
-  const infoCard = <InfoCard closeRef={closeRef} look={look} view={view} top={infoTop} compact={centerStatus.compact}
-    maxHeight={infoBottom - infoTop}
+  // Keep the measured card available while the sheet animates out.
+  const infoCard = infoLayout && <InfoCard closeRef={closeRef} look={look} view={view} {...infoLayout} compact={centerStatus.compact}
+    onSourceLayout={event => setInfoSourceHeight(event.nativeEvent.layout.height)}
     onClose={closeInfo} onLayout={event => {
       const { x, y, width, height } = event.nativeEvent.layout;
       setInfoBounds(previous => previous?.left === x && previous.top === y &&

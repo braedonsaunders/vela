@@ -241,6 +241,7 @@ export class Playback {
   /** Seeks sent and not yet answered, at the generations each was sent against, that a published plan can still
    * answer (once; a plan on a newer source ends that for seeks sent on an older one). */
   private seeking = new Set<WaitingSeek>();
+  private viewerSeekSequence = 0;
   /** The generations of the seek, version or reopen the restart position last followed: until a report is the
    * restart position, a report there that does not present is the engine's old clock. */
   private settling: { sourceGeneration: number; seekGeneration: number } | undefined;
@@ -1408,6 +1409,11 @@ export class Playback {
       ? { sessionId, seconds: command.positionSeconds, sourceGeneration: command.sourceGeneration,
         seekGeneration: command.seekGeneration, origin, open: this.open } : undefined;
     if (seek) this.seeking.add(seek);
+    const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
+    // A late stale response must not send an older viewer target again at the
+    // newer seek's generations, even if the newer seek has already completed.
+    const canRetry = viewerSeek === undefined ? undefined : () =>
+      this.viewerSeekSequence === viewerSeek && this.run === run && this.box.get().playback.sessionId === sessionId;
     let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;
@@ -1432,7 +1438,7 @@ export class Playback {
       } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1834,7 +1840,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
@@ -1849,7 +1855,8 @@ export class Playback {
       const absolute = ['stop', 'seek', 'pause', 'resume', 'tracks', 'goLive'].includes(command.kind);
       const wanted = command.kind === 'switch' && 'pathId' in command && origin === 'viewer' && this.offersPath(sessionId, command.pathId);
       if ((!absolute && !wanted) || !generations) throw error;
-      if (options?.canRetry && !(await options.canRetry())) throw error;
+      const allowed = options?.canRetry?.();
+      if (allowed === false || (allowed instanceof Promise && !(await allowed))) throw error;
       let retry: V.SessionCommand | undefined = { ...command, ...generations };
       if (command.kind === 'tracks') {
         const at = options?.trackPlan;

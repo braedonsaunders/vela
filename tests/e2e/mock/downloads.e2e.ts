@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { expect, type App, type Screen } from 'e2e';
 import { test } from '@e2e-dev/web';
-import { webkit, type Locator, type Page } from 'playwright-core';
+import { webkit, type BrowserContext, type Locator, type Page } from 'playwright-core';
 import type { DownloadRead } from '../../../mock-server/downloads';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
 import { waitForLaunchDismissal } from './launch-controls';
@@ -45,42 +45,45 @@ function stubStorage(allow: boolean) {
   return null;
 }
 
-async function opfsPage(page: Page): Promise<{ page: Page; close(): Promise<void> }> {
-  const engine = page.context().browser()?.browserType().name();
-  if (engine !== 'webkit' || await page.evaluate(() => navigator.storage.getDirectory().then(() => true, () => false))) {
-    return { page, close: async () => {} };
-  }
-
-  // macOS WebKit rejects OPFS in Playwright's ephemeral contexts. A disposable
-  // normal profile exercises the real browser filesystem and service worker.
-  const scratch = join(homedir(), '.scratch', 'tmp', process.env.BB_THREAD_ID ?? 'vela-downloads-e2e');
-  await mkdir(scratch, { recursive: true });
-  const profile = await mkdtemp(join(scratch, 'webkit-downloads-'));
-  const url = new URL('/vela/', page.url()).href;
-  const context = await webkit.launchPersistentContext(profile, {
-    headless: true, viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce',
-  }).catch(async error => {
-    await rm(profile, { recursive: true, force: true });
-    throw error;
-  });
-  const close = async () => {
-    try { await context.close(); } finally { await rm(profile, { recursive: true, force: true }); }
+async function opfsPage(fixture: Page): Promise<{ page: Page; close(): Promise<void> }> {
+  const engine = fixture.context().browser()!;
+  const options = {
+    serviceWorkers: 'allow',
+    viewport: { width: 1440, height: 900 },
+    reducedMotion: 'reduce',
+    locale: 'en-US',
+  } as const;
+  const url = new URL('/vela/', fixture.url()).href;
+  const open = async (context: BrowserContext, close = () => context.close()) => {
+    try {
+      await context.addInitScript(mutePageMedia);
+      const page = context.pages()[0] ?? await context.newPage();
+      page.setDefaultTimeout(15_000);
+      await page.goto(url);
+      return { page, close };
+    } catch (error) {
+      await close();
+      throw error;
+    }
   };
-  try {
-    await context.addInitScript(mutePageMedia);
-    const fresh = context.pages()[0] ?? await context.newPage();
-    fresh.setDefaultTimeout(15_000);
-    await fresh.goto(url);
-    await fresh.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
-    await fresh.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
-    await fresh.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
-    await fresh.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-    await fresh.getByRole('link', { name: 'Home', exact: true }).waitFor();
-    return { page: fresh, close };
-  } catch (error) {
-    await close();
-    throw error;
+  let download = await open(await engine.newContext(options));
+  if (engine.browserType().name() === 'webkit'
+    && !await download.page.evaluate(() => navigator.storage.getDirectory().then(() => true, () => false))) {
+    await download.close();
+    // macOS WebKit rejects OPFS in ephemeral contexts. Use a disposable normal profile.
+    const scratch = join(homedir(), '.scratch', 'tmp', process.env.BB_THREAD_ID ?? 'vela-downloads-e2e');
+    await mkdir(scratch, { recursive: true });
+    const profile = await mkdtemp(join(scratch, 'webkit-downloads-'));
+    const removeProfile = () => rm(profile, { recursive: true, force: true });
+    const context = await webkit.launchPersistentContext(profile, { ...options, headless: true }).catch(async error => {
+      await removeProfile();
+      throw error;
+    });
+    download = await open(context, async () => {
+      try { await context.close(); } finally { await removeProfile(); }
+    });
   }
+  return download;
 }
 
 async function visible(locator: Locator, timeout = 15_000) {
@@ -94,14 +97,19 @@ async function evidence(page: Page, label: string, release: boolean) {
   await page.screenshot({ path: join(root, `${release ? 'release' : 'mock'}-${engine}-${label}.png`) });
 }
 
-test('persists a movie, resumes a partial, plays offline, replays progress and deletes it', async ({ app, browser, screen }) => {
-  await signIn(app, screen);
+test('persists a movie, resumes a partial, plays offline, replays progress and deletes it', async ({ app, browser }) => {
+  await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
   const fixturePage = runningBrowserPage(origin);
   const download = await opfsPage(fixturePage);
   const page = download.page;
   const context = page.context();
   try {
+    await page.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
+    await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
+    await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
+    await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ timeout: 30_000 });
     // WebKit can share OPFS backing storage for this mock origin across
     // disposable profiles. Each case owns this origin's test downloads.
     await page.evaluate(async () => {
@@ -218,17 +226,10 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
       await expect.poll(async () => (await admin(page, watchPath) as Watch).positionSeconds).toBeGreaterThan(5);
 
       let confirmation: string[] | undefined;
-      if (page === fixturePage) {
-        await browser.onDialog(async dialog => {
-          confirmation = [dialog.type, dialog.message];
-          await dialog.accept();
-        });
-      } else {
-        page.once('dialog', async dialog => {
-          confirmation = [dialog.type(), dialog.message()];
-          await dialog.accept();
-        });
-      }
+      page.once('dialog', async dialog => {
+        confirmation = [dialog.type(), dialog.message()];
+        await dialog.accept();
+      });
       await page.getByTestId(`download-delete-${titleId}`).press('Enter');
       expect(confirmation).toEqual(['confirm', `Delete download?\n\n${titleName}`]);
       await expect.poll(() => row.count()).toBe(0);

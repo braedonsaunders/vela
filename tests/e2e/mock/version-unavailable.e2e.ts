@@ -120,6 +120,13 @@ test('a pinned release lost during playback restarts on Auto at the held positio
     const pinnedPlan = await (await initial).json();
     expect(pinnedPlan.selectedVersionId).toBe(pinnedVersion);
     await waitForVideoPlayback(browser, screen);
+    // The fault uses the server cursor, which can lag behind the first rendered frame.
+    await page.waitForResponse(response => {
+      const request = response.request();
+      return response.ok() && request.method() === 'POST'
+        && new URL(response.url()).pathname === `/vela/v0/sessions/${pinnedPlan.sessionId}/observations`
+        && request.postDataJSON().positionSeconds >= startPosition;
+    });
     const cursor = await loseSource('pinned', pinnedPlan.sessionId);
     expect(cursor).toBeGreaterThanOrEqual(startPosition);
     await expect(interrupted).toBeVisible();

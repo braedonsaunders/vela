@@ -80,6 +80,51 @@ async function expectChapterStart(page: Page) {
 }
 
 describe('Disc menus deterministic release gate', () => {
+  test('disc actions honor the server format list on title and version details', async ({ app, browser, screen }) => {
+    await app.open('/vela/');
+    const origin = new URL(await browser.url()).origin;
+    const setFault = (discHDMVOnly: boolean) => fetch(new URL('/__admin/faults', origin), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ discHDMVOnly }),
+    });
+    expect((await setFault(true)).status).toBe(200);
+    try {
+      await signInMockViewer(app, screen);
+      const page = runningBrowserPage(origin);
+      const menu = screen.getByTestId('detail-disc-menu');
+      for (const id of ['disc-dvd', 'disc-bdj']) {
+        await app.open(`/vela/title/${id}`);
+        await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
+        await expect(menu).toHaveCount(0);
+      }
+      await app.screenshot('hdmv-only-bdj-title');
+
+      const created = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/vela/v0/disc-sessions');
+      await openDisc(app, screen, page, 'disc-hdmv');
+      const response = await created;
+      expect(response.status()).toBe(200);
+      expect(response.request().postDataJSON()).toMatchObject({ titleId: 'disc-hdmv' });
+      expect(response.request().postDataJSON()).not.toHaveProperty('versionId');
+      expect(await response.json()).toMatchObject({ format: 'hdmv', state: { mode: 'scene' } });
+      await expect(screen.getByTestId('disc-scene')).toBeVisible();
+      await app.screenshot('hdmv-title-menu');
+      const deletion = discResponse(page, 'DELETE');
+      await screen.getByTestId('disc-stage').press('Escape');
+      expect((await deletion).status()).toBe(204);
+
+      await app.open('/vela/title/disc-hdmv');
+      await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv');
+      await screen.getByTestId('detail-versions').tap();
+      await screen.getByRole('radio', /^SD · 9\.4 GB · DVD9\./).tap();
+      await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', '/vela/watch/disc-hdmv?versionId=disc-hdmv-dvd');
+      await expect(menu).toHaveAttribute('href', '/vela/disc/disc-hdmv');
+    } finally {
+      expect((await setFault(false)).status).toBe(200);
+    }
+  });
+
   test('capacity retry respects Retry-After and pagehide deletes the live disc session', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -286,6 +331,24 @@ describe('Disc menus deterministic release gate', () => {
         expect((await setFaults(0, 0)).status()).toBe(200);
       }
     });
+  });
+
+  test('a BD-J disc explains when the server cannot open its Java menus', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const setFault = (discJavaUnavailable: boolean) => page.request.post(
+      new URL('/__admin/faults', page.url()).href, { data: { discJavaUnavailable } });
+    expect((await setFault(true)).status()).toBe(200);
+    try {
+      await openDisc(app, screen, page, 'disc-bdj');
+      await expect(screen.getByText('This disc needs Blu-ray Java menus, which this server can’t open.',
+        { exact: true })).toBeVisible();
+      await app.screenshot('disc-bdj-java-unavailable');
+      await screen.getByRole('button', 'Back').tap();
+      await expect(screen.getByTestId('detail-disc-menu')).toBeVisible();
+    } finally {
+      expect((await setFault(false)).status()).toBe(200);
+    }
   });
 
   test('the server preparing still uses native opening controls and a terminal error offers recovery', async ({ app, browser, screen }) => {

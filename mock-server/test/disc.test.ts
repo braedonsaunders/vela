@@ -28,7 +28,7 @@ const send = (s: DiscSession, action: Omit<Extract<DiscInput, { action: 'select'
 
 test('DVD exposes a looping menu, wakes a poll with scene selection and returns from feature playback', async () => {
   expect((await api.describe()).features.discMenus).toMatchObject({ version: 1, available: true });
-  expect((await api.detail('disc-dvd')).title.disc).toEqual({ format: 'dvd', menus: 'scene' });
+  expect((await api.detail('disc-dvd')).title.disc).toEqual({ format: 'dvd', menus: 'scene', menuFormat: 'dvd' });
   const dvd = await start('dvd');
   try {
     const state = dvd.state;
@@ -69,12 +69,12 @@ test('a version-specific disc session uses the requested disc even when Blu-ray 
   const versions = await api.titleVersions(titleId);
   expect(versions.selectedVersionId).toBe('disc-hdmv-bluray');
   expect(versions.versions.map(({ id, disc }) => ({ id, disc }))).toEqual([
-    { id: 'disc-hdmv-bluray', disc: { format: 'bluray', menus: 'scene' } },
-    { id: 'disc-hdmv-dvd', disc: { format: 'dvd', menus: 'scene' } },
+    { id: 'disc-hdmv-bluray', disc: { format: 'bluray', menus: 'scene', menuFormat: 'hdmv' } },
+    { id: 'disc-hdmv-dvd', disc: { format: 'dvd', menus: 'scene', menuFormat: 'dvd' } },
     { id: 'disc-hdmv-file', disc: undefined },
   ]);
   const { disc } = (await api.detail(titleId)).title;
-  expect(disc).toEqual({ format: 'bluray', menus: 'scene', versionId: 'disc-hdmv-bluray' });
+  expect(disc).toEqual({ format: 'bluray', menus: 'scene', menuFormat: 'hdmv' });
   const open = (versionId: string) => api.openDiscSession({
     titleId, versionId, idempotencyKey: crypto.randomUUID(), start: 'topMenu',
     viewport: { width: 960, height: 540 }, pointer: true,

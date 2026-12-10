@@ -78,6 +78,17 @@ func adoption() {
     precondition(report.subtitleTrackId == "sidecar")
     report.publish(PlayerState(), seekTarget: nil, force: true)
     precondition(snapshots.last?["subtitleTrackId"] as? String == "sidecar")
+    // Failure reports the retained selection, which keeps Off and retry available in the menu.
+    var failed = PlayerState()
+    failed.update("subtitle-error", "Could not load subtitles")
+    report.publish(failed, seekTarget: nil, force: true)
+    precondition(snapshots.last?["subtitleTrackId"] as? String == "sidecar")
+    precondition(snapshots.last?["subtitleError"] as? String == "Could not load subtitles")
+    report.chooseSubtitle(nil)
+    failed.update("subtitle-error", nil)
+    report.publish(failed, seekTarget: nil, force: true)
+    precondition(snapshots.last?["subtitleTrackId"] is NSNull)
+    precondition(snapshots.last?["subtitleError"] is NSNull)
     // A new session takes its plan's choice again.
     report.adopt(plan(session: "next"), newSession: true)
     precondition(report.subtitleTrackId == "sidecar" && !report.subtitleClientOnly)

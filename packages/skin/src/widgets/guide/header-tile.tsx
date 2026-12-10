@@ -35,6 +35,7 @@ export function GuideTile({ look, tile, channelName, height, small, still, contr
   const hasSpeaker = tile.state === 'playing';
   return (
     <View
+      testID="guide-tile-container"
       style={{
         position: 'relative',
         height,
