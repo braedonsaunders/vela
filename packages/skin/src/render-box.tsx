@@ -34,10 +34,11 @@ import { TrackedHost, useHost, type GroupState, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
 import { FocusPaintFrame, FocusPressable, GroupFocusPaint, type FocusPaint, type PaintStyle } from './focus-pressable';
 import { focusStyle, supportsGroupFocusPaint } from './focus-style';
+import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, isTvFocus, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { guidedTvFocus, isTvFocus, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
@@ -699,7 +700,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // A focused control always shows it, but in its document's own focus look where it has one (a
   // card's lift, a button's fill): the shared ring is only for controls the document left without.
   // A stop the document marks (an About line) is a line of text: its ring goes around it.
-  const focusRing = cardUi.focus && (!!node.press || stop) && !focusLook(node) ? focusStyle(style.transform, env.still, !node.press && marked) : undefined;
+  const showFocus = cardUi.focus && (!!node.press || stop);
+  const around = !node.press && marked;
+  const insetRing = showFocus && !around && !supportsOutsetFocusShadow();
+  const defaultFocus = showFocus && !focusLook(node)
+    ? focusStyle(style.transform, env.still, around) : undefined;
+  const focusRing = insetRing && defaultFocus
+    ? { opacity: defaultFocus.opacity, transform: defaultFocus.transform ?? style.transform }
+    : defaultFocus;
   const vertical = !!route || (!!fx.scrollY && !fx.scrollX);
   const stops = Platform.isTV && vertical ? readingStops(node) : undefined;
   const children = node.children.map((child, i) => {
@@ -1137,6 +1145,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
         {button}
         {stopButton}
+        {insetRing && <InsetFocusRing radius={style.borderRadius} />}
       </Frame>
     );
   }
@@ -1259,11 +1268,15 @@ export function focusableWithin(node: RNode): boolean {
   return found;
 }
 
+const readingStopIndices = new WeakMap<RNode, ReadonlySet<number>>();
+
 /** The sections of a vertical scroll (by index) after its last focusable one: the remote moves
  * from control to control, so content below the last control (a cast list without actions, the
  * end of a synopsis) could never be scrolled to. On TV each such section in flow takes focus as a
  * reading stop and wears the focus ring; it does nothing when selected. */
-function readingStops(node: Extract<RNode, { kind: 'box' }>): Set<number> {
+function readingStops(node: Extract<RNode, { kind: 'box' }>): ReadonlySet<number> {
+  const cached = readingStopIndices.get(node);
+  if (cached) return cached;
   let last = -1;
   node.children.forEach((child, i) => {
     if (focusableWithin(child)) last = i;
@@ -1272,6 +1285,7 @@ function readingStops(node: Extract<RNode, { kind: 'box' }>): Set<number> {
   node.children.forEach((child, i) => {
     if (i > last && child.kind === 'box' && !child.hidden && child.base.style.position !== 'absolute') stops.add(i);
   });
+  readingStopIndices.set(node, stops);
   return stops;
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { onPicture, PICTURE_TEST_ID, remotePress } from '../src/widgets/player/remote-actions';
+import { onPicture, PICTURE_TEST_ID, playerRemotePress, remotePress } from '../src/widgets/player/remote-actions';
 import type { Shortcuts } from '../src/widgets/player/keys';
 
 test('directions only wake controls, even if visibility is stale during native focus transfer', () => {
@@ -89,4 +89,14 @@ test('only the picture and nothing at all count as the picture', () => {
   expect(onPicture('none', true)).toBe(false);
   expect(onPicture('player-toggle', false)).toBe(false);
   expect(onPicture(undefined, false)).toBe(false);
+});
+
+test('only forwarded media seek repeats act on key-down', () => {
+  for (const eventType of ['rewind', 'fastForward']) {
+    expect(playerRemotePress({ eventType, eventKeyAction: 0 })).toBe(false);
+    expect(playerRemotePress({ eventType, eventKeyAction: 0, mediaSeekRepeat: true })).toBe(true);
+    expect(playerRemotePress({ eventType, eventKeyAction: 1 })).toBe(true);
+  }
+  expect(playerRemotePress({ eventType: 'right', eventKeyAction: 0, mediaSeekRepeat: true })).toBe(false);
+  expect(playerRemotePress({ eventType: 'playPause', eventKeyAction: 0 })).toBe(false);
 });

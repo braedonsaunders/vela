@@ -21,6 +21,8 @@ import { DismissScope, notePress, type Focusable } from '../escape';
 import Reanimated from 'react-native-reanimated';
 import { MOTION, presenceStyle } from '../presence';
 import { FocusPressable } from '../focus';
+import { InsetFocusRing } from '../focus-ring';
+import { supportsOutsetFocusShadow } from '../tv-focus';
 import { episodeSpoilerCard } from '../episode-spoilers';
 import { useHost } from '../host';
 import { useMultiview } from './multiview/context';
@@ -414,6 +416,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
   const [focus, setFocus] = useState(false);
   const [pressed, setPressed] = useState(false);
   const highlighted = hover || focus;
+  const insetRing = focus && !supportsOutsetFocusShadow();
   const warning = action.tone === 'warning';
   const colour = warning ? look.ui.live : look.ui.ink;
   const symbols: Record<MenuAction['icon'], string> = {
@@ -454,7 +457,8 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
           'min-height': '40px', padding: '7px 10px', 'justify-content': 'center',
           'border-radius': `${radius}px`,
           ...(highlighted ? { 'background-color': '$ui.controlHover' } : {}),
-          ...(focus ? { border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 0px 0px 2px $ui.accent' } : { border: '1px solid transparent' }),
+          border: focus ? '1px solid $ui.glassEdgeStrong' : '1px solid transparent',
+          ...(focus && !insetRing ? { 'box-shadow': '0px 0px 0px 2px $ui.accent' } : {}),
         }),
         web ? ({ outlineStyle: 'none' } as unknown as ViewStyle) : null,
         pressed ? { opacity: 0.7, transform: [{ scale: 0.985 }] } : null,
@@ -467,6 +471,7 @@ const MenuItem = forwardRef<ComponentRef<typeof FocusPressable>, {
         </View>
         <Text style={[look.text({ 'font-size': '14px', 'font-weight': bold || highlighted ? '650' : '480', color: '$ui.ink' }), warning ? { color: colour, opacity: 0.88 } : null]}>{action.label}</Text>
       </View>
+      {insetRing && <InsetFocusRing radius={radius} />}
     </FocusPressable>
   );
 });

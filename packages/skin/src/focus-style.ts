@@ -1,4 +1,5 @@
 import type { Layer, RNode } from './resolve';
+import type { ViewStyle } from 'react-native';
 
 function groupLook(layer: Layer): boolean {
   return layer.groupFocus !== undefined || layer.groupHover !== undefined;
@@ -38,6 +39,16 @@ export function focusStyle(transform?: unknown, still = false, around = false) {
     ...(around ? {} : { boxShadow: 'inset 0px 0px 0px 5px #101216' }),
     ...(!still ? { transform: [...(Array.isArray(transform) ? transform : []), { scale: 1.025 }] } : {}),
   };
+}
+
+/** Paint over artwork without affecting layout or relying on the frame's background drawable. */
+export function insetFocusBorders(radius: ViewStyle['borderRadius']): [ViewStyle, ViewStyle] {
+  const outerRadius = radius ?? 0;
+  const innerRadius = typeof outerRadius === 'number' ? Math.max(0, outerRadius - 3) : outerRadius;
+  return [
+    { position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, borderRadius: outerRadius, borderWidth: 3, borderColor: '#ffffff' },
+    { position: 'absolute', top: 3, bottom: 3, left: 3, right: 3, borderRadius: innerRadius, borderWidth: 2, borderColor: '#101216' },
+  ];
 }
 
 /** How far outside a marked reading stop its ring sits: room for the glyphs' side bearings. */

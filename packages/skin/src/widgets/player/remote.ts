@@ -5,7 +5,7 @@ import { DeviceEventEmitter, useTVEventHandler, type TVRemoteEvent } from 'react
 
 /** Android TV adds what had native focus as the press arrived (android-tv-keys.js): a testID,
  * "" for a view without one, or "none". */
-export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number; directionSequence?: number };
+export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number; directionSequence?: number; mediaSeekRepeat?: boolean };
 
 const none = (_handler: (event: RemoteEvent) => void) => undefined;
 

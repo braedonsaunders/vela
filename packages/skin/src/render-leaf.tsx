@@ -19,6 +19,8 @@ import { profileSearchImage } from './widgets/search/paint';
 import { WidgetInteractionContext, useHost } from './host';
 import { SYMBOLS, viewBoxAspect } from './icons';
 import { focusStyle } from './focus-style';
+import { InsetFocusRing } from './focus-ring';
+import { supportsOutsetFocusShadow } from './tv-focus';
 import { useRouteFocusContext } from './route-focus';
 import { selectViewport } from './host-source';
 import { WIDGETS } from './widgets';
@@ -333,13 +335,15 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
   if (node.widget === 'rowLink' && node.params?.end === 'true' && !rowLinkAvailable(ctx.row, host.openRow, ctx.rowVisibleCount, node.params.limit)) return null;
   // A focused drop-down always shows it: in its document's focus look, else the shared ring (as a
   // press box without a look of its own), since the widget draws no focus of its own.
-  const ring = ui.focus && RINGED_WIDGETS.has(node.widget) && !focusLook(node) ? focusStyle(style.transform, still) : undefined;
+  const showFocus = ui.focus && RINGED_WIDGETS.has(node.widget);
+  const insetRing = showFocus && !supportsOutsetFocusShadow();
+  const ring = showFocus && !insetRing && !focusLook(node) ? focusStyle(style.transform, still) : undefined;
   const selectHeight = node.widget === 'select' && typeof style.height === 'number'
     ? { ...controlHeight(Math.max(style.height, Number(style.minHeight) || 0)), height: undefined } : undefined;
   return (
     <Inherited.Provider value={text}>
       <WidgetInteractionContext.Provider value={interaction}>
-        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} /></Frame>
+        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} />{insetRing && <InsetFocusRing radius={(style as ViewStyle).borderRadius} />}</Frame>
       </WidgetInteractionContext.Provider>
     </Inherited.Provider>
   );

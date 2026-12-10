@@ -1,4 +1,11 @@
 import type { Shortcuts } from './keys';
+import type { RemoteEvent } from './remote';
+
+/** Key-down repeats are for held transport keys. Other buttons still act on release. */
+export function playerRemotePress(event: Pick<RemoteEvent, 'eventType' | 'eventKeyAction' | 'mediaSeekRepeat'>): boolean {
+  if (Number(event.eventKeyAction ?? -1) !== 0) return true;
+  return event.mediaSeekRepeat === true && (event.eventType === 'rewind' || event.eventType === 'fastForward');
+}
 
 /** The picture's focus target (chrome.tsx): focused only while the chrome is hidden. */
 export const PICTURE_TEST_ID = 'player-stage-input';
