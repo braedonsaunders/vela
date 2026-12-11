@@ -5,7 +5,8 @@ import { useMemo } from 'react';
 import { Platform, type TextStyle } from 'react-native';
 import { resolveUi } from '../../resolve/ui';
 import { uiDefaults } from '../../resolve/ui-defaults';
-import { colour } from '../../css';
+import { colour, documentScale } from '../../css';
+import { detailMetadataSize } from '../../resolve/vela-base/look';
 import { fontFace } from '../../fonts';
 import { useHost } from '../../host';
 import { watchFrames, watchWidth } from './fold-layout';
@@ -40,7 +41,8 @@ export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   text(px: number, weight?: number, color?: string): TextStyle;
   /** Display text (headings, the bitrate) in the document's display face. */
   display(px: number, color?: string): TextStyle;
-  /** Top-bar facts follow the control type scale on the active host. */
+  /** Top-bar facts match the detail metadata type scale on ten-foot hosts. */
+  factLineHeight: number;
   factText(color?: string): TextStyle;
 }
 
@@ -66,6 +68,8 @@ export function usePlayerLook(): PlayerLook {
   );
   const tenFoot = tv || isTvFormFactor();
   const stackPlayerFacts = stackFacts && !tenFoot;
+  const factScale = tenFoot ? documentScale(viewport) : 1;
+  const factStep = viewport.pxStep ?? 0.5;
   return useMemo(() => {
     const ui = resolveUi(doc.document.ui);
     const colours = {} as Colours;
@@ -88,6 +92,8 @@ export function usePlayerLook(): PlayerLook {
       fontSize: size(px),
       color,
     });
+    const factSize = Math.round(detailMetadataSize * factScale / factStep) * factStep;
+    const factLineHeight = tenFoot ? Math.ceil((detailMetadataSize + 4) * factScale) : size(16);
     return {
       ...colours,
       radiusControl: ui.radiusControl,
@@ -104,7 +110,11 @@ export function usePlayerLook(): PlayerLook {
       size,
       text,
       display,
-      factText: (color = colours.inkQuiet) => text(tenFoot ? 12 : 10, 600, color),
+      factLineHeight,
+      factText: (color = colours.inkQuiet) => {
+        const style = text(10, 600, color);
+        return tenFoot ? { ...style, fontSize: factSize, lineHeight: factLineHeight, includeFontPadding: false } : style;
+      },
     };
-  }, [doc, tv, tenFoot, small, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
+  }, [doc, tv, tenFoot, factScale, factStep, small, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
 }

@@ -135,7 +135,7 @@ function BarFactRow({ look, facts, openInfo, start, available, fade }: {
   const widths = confirmed.map(chip => chip.width + (stacked ? 0 : 0.5));
   const fit = available === null ? 0 : fitBarFacts(widths, available, gap, hasDelivery);
   const visible = confirmed.slice(0, fit);
-  const lineHeight = look.size(16);
+  const lineHeight = look.factLineHeight;
   const fittedWidth = widths.slice(0, fit).reduce((sum, width) => sum + width, 0) + Math.max(0, fit - 1) * gap;
   // In the stacked layout a narrow delivery tag can borrow leading space on its own line.
   const width = stacked ? Math.max(available ?? 0, hasDelivery && fit ? widths[0]! + 0.5 : 0) : fittedWidth;
@@ -206,7 +206,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
   const space = end === null ? null : end - factsStart;
   // Leave the title 160 design points, or half the space when the bar is tighter.
   const factsWidth = space === null || look.stackFacts ? space : Math.max(0, space - Math.min(look.size(160), Math.floor(space / 2)) - gap);
-  const reserve = look.stackFacts ? look.size(4) + look.size(16) : 0;
+  const reserve = look.stackFacts ? look.size(4) + look.factLineHeight : 0;
   // The same style object while nothing changes: Reanimated compares and re-applies a new one each redraw.
   const shown = useMemo(() => shownStyle(look, visible, -14), [look, visible]);
   return (

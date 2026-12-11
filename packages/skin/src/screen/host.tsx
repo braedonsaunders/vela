@@ -11,9 +11,8 @@ import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/c
 import { msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
 import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
-import { PX } from '../css';
+import { documentScale, PX } from '../css';
 import { isTvFormFactor } from '../tv-focus';
-import { tvPixelScale } from '../tv-pixel-scale';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { focusElement } from '../escape';
@@ -113,7 +112,7 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
     if (!doc) return { problem: '' };
     const id = `${doc.screen}/${doc.page}`;
     try {
-      const scale = host.viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android' ? tvPixelScale(width, height) : PX);
+      const scale = documentScale(host.viewport);
       const resolved = resolveScreenDocument(doc, { width, height, tv: isTvFormFactor(), platform: devicePlatform(), fold, scale, ...(host.viewport.pxStep ? { step: host.viewport.pxStep } : {}) },
         'en', resolveUi(ui), { skin });
       if (resolved.warnings.length) console.warn(`${id}: ${resolved.warnings.join('; ')}`);

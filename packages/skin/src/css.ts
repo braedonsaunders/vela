@@ -55,6 +55,11 @@ const ROOT_FONT = 16;
  * a 1536-point-wide page filling the 1920-point screen (vw and vh still follow the screen). */
 export const PX = Platform.isTV ? 1.25 : 1;
 
+export function documentScale(viewport: Viewport): number {
+  return viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android'
+    ? tvPixelScale(viewport.width, viewport.height) : PX);
+}
+
 /** A theme token by name, or undefined. */
 export function themeToken(name: string): string | undefined {
   return THEME[name];
@@ -90,7 +95,7 @@ export function splitTop(text: string, separator: 'space' | 'comma'): string[] {
 
 /** One unit's size in points. Percentages are handled by the caller. */
 function unitPoints(unit: string, m: Measure): number | undefined {
-  const scale = () => m.viewport.pxScale ?? (Platform.isTV && Platform.OS === 'android' ? tvPixelScale(m.viewport.width, m.viewport.height) : PX);
+  const scale = () => documentScale(m.viewport);
   switch (unit) {
     case '': return 1;
     case 'px': return scale();

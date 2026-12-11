@@ -6,6 +6,7 @@ import type { UiTokens } from '../ui-defaults';
 export const gutter: Style = { 'padding-left': 'max(28px, 4vw)', 'padding-right': 'max(28px, 4vw)' } as Style;
 export const gutterSmall = { 'padding-left': '18px', 'padding-right': '18px' } as Style;
 export const sans = '$ui.font';
+export const detailMetadataSize = 14;
 // The document's page at an alpha: veils and fades over art, so a light document fades to its paper.
 export const veil = (pct: number) => `color-mix(in srgb, $ui.page ${pct}%, transparent)`;
 // A card or still with no picture: the raised surface, lifted toward the ink at its top corner.

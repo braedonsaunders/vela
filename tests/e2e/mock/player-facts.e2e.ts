@@ -212,6 +212,10 @@ for (const [pathId, delivery] of [['direct', 'Direct Play'], ['transcode', 'Tran
       })).toBe(40);
       expect(await page.getByTestId('player-top-bar').getByTestId('player-info-button').count()).toBe(0);
       await app.screenshot(`ten-foot-${pathId}`);
+      await page.setViewportSize({ width: 1920, height: 1080 });
+      await expect.poll(() => factsFit(page)).toBe(true);
+      await expect(screen.getByTestId('player-delivery')).toHaveText(delivery);
+      await app.screenshot(`ten-foot-${pathId}-1080`);
     } finally {
       await restore();
     }
@@ -230,7 +234,7 @@ const layouts = [
   { name: 'landscape', width: 844, height: 390, gutter: 16, gap: 14, top: 4, bottom: 44 },
   { name: 'compact', width: 667, height: 375, gutter: 16, gap: 14, top: 4, bottom: 44 },
 ] as const;
-type Layout = typeof layouts[number];
+type Layout = Omit<typeof layouts[number], 'width' | 'height'> & { width: number; height: number };
 const directions = ['ltr', 'rtl'] as const;
 const fullSet = ['Direct Play', '4K', 'HDR10', 'Dolby Atmos'];
 const longTitle = 'A very long episode title that uses all of the space available in the player header '.repeat(4);
@@ -376,20 +380,25 @@ for (const name of ['Up', longTitle]) {
   test(`four ten-foot facts trail a ${name === 'Up' ? 'short' : 'long'} title without a focus stop`, async ({ app, browser, screen }) => {
     const { page, restore } = await setup(app, browser, screen, true, 'direct', name, shortTitleFacts);
     try {
-      await setLayout(page, layouts[0]);
-      await expect.poll(() => labels(page)).toEqual(fullSet);
-      await expect.poll(() => page.getByTestId('player-bar-facts').evaluate(row => {
-        const clock = Array.from(document.querySelectorAll('[data-testid="player-chrome"] div'))
-          .find(node => !node.childElementCount && /^-\d+:\d\d$/.test(node.textContent ?? ''));
-        return {
-          text: Array.from(row.querySelectorAll('[data-testid]'), chip => getComputedStyle(chip).fontSize),
-          clock: clock && getComputedStyle(clock).fontSize,
-          height: Math.round(row.getBoundingClientRect().height),
-        };
-      })).toEqual({ text: ['12px', '12px', '12px', '12px'], clock: '12px', height: 16 });
-      for (const dir of directions) {
-        await checkPlacement(page, layouts[0], dir, false);
-        if (name === 'Up' && dir === 'ltr') await app.screenshot('short-ten-foot');
+      for (const [layout, suffix] of [
+        [layouts[0], ''],
+        [{ ...layouts[0], width: 1920, height: 1080 }, '-1080'],
+      ] as const) {
+        await setLayout(page, layout);
+        await expect.poll(() => labels(page)).toEqual(fullSet);
+        await expect.poll(() => page.getByTestId('player-bar-facts').evaluate(row => {
+          const clock = Array.from(document.querySelectorAll('[data-testid="player-chrome"] div'))
+            .find(node => !node.childElementCount && /^-\d+:\d\d$/.test(node.textContent ?? ''));
+          return {
+            text: Array.from(row.querySelectorAll('[data-testid]'), chip => getComputedStyle(chip).fontSize),
+            clock: clock && getComputedStyle(clock).fontSize,
+            height: Math.round(row.getBoundingClientRect().height),
+          };
+        })).toEqual({ text: ['14px', '14px', '14px', '14px'], clock: '12px', height: 18 });
+        for (const dir of directions) {
+          await checkPlacement(page, layout, dir, false);
+          if (name === 'Up' && dir === 'ltr') await app.screenshot(`short-ten-foot${suffix}`);
+        }
       }
       const play = page.getByTestId('player-toggle');
       await play.focus();
