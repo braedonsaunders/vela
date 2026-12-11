@@ -43,20 +43,28 @@ describe('More destinations', () => {
     }
     await cover.waitFor({ state: 'detached' });
     const trigger = page.getByTestId('nav-more');
+    const bar = page.getByRole('navigation').filter({ has: trigger });
+    // Calendar is on the fitted bar at 1000px. Before measurement, destinations are all in More.
+    await bar.getByRole('link', { name: 'Calendar', exact: true }).waitFor({ state: 'visible' });
     await trigger.press('Enter');
     const rows = page.locator('#vela-more-menu [data-testid^="nav-more-"]');
     const first = rows.first();
-    // The shell initially puts all destinations in More while measuring the bar.
-    // Start the resize from the fitted 1000px menu.
-    await expect.poll(() => first.getAttribute('data-testid')).toBe('nav-more-live');
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
+    const { testId, href } = await first.evaluate(row => ({
+      testId: row.getAttribute('data-testid'),
+      href: row.getAttribute('href'),
+    }));
+    if (!testId || !/^nav-more-.+$/.test(testId) || !href) {
+      throw new Error('Expected the first More row to be a destination link');
+    }
+    const barLink = bar.locator(`a[href=${JSON.stringify(href)}]`);
+    expect(await barLink.count()).toBe(0);
 
     // A destination that now fits on the bar leaves the open menu, along with its focus target.
     await browser.setViewport({ width: 1280, height: 800 });
-    await expect(screen.getByTestId('nav-more-live')).toHaveCount(0);
-    await expect(screen.getByRole('link', 'Live TV')).toBeVisible();
-    // Fitting the bar can commit in stages. Keep the row that took focus
-    // when Live TV left, even if another row appears ahead of it.
+    await expect(screen.getByTestId(testId)).toHaveCount(0);
+    await barLink.waitFor({ state: 'visible' });
+    // Fitting can commit in stages. Keep focus on the row that took it when the destination left.
     await expect.poll(() => rows.and(page.locator(':focus')).count()).toBe(1);
     await app.screenshot('more-focus-over-audiobooks');
     await page.keyboard.press('Escape');
