@@ -179,7 +179,7 @@ test('both desktop hosts use the presented raster for the chip and keep source d
   expect(before.video).toBeNull();
   expect(before.format?.video).toMatchObject({ width: 3840, height: 2160 });
 
-  for (const [width, height, label] of [[3840, 2160, '4K'], [852, 362, '362p']] as const) {
+  for (const [width, height, label] of [[3840, 2160, '4K'], [852, 362, '480p']] as const) {
     const video = { width, height, codec: 'hevc', dynamicRange: null };
     const view = windowsSnapshot({ video, mpv }, { plan: source });
     expect(barFacts(source, view).output).toEqual([

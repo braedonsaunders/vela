@@ -35,7 +35,8 @@ export function resolutionClass(video: { width: number; height: number } | null 
   const standard = longer >= 3800 || shorter >= 2000 ? 2160
     : longer >= 2500 || shorter >= 1300 ? 1440
       : longer >= 1900 || shorter >= 1000 ? 1080
-        : longer >= 1260 || shorter >= 700 ? 720 : 0;
+        : longer >= 1260 || shorter >= 700 ? 720
+          : longer >= 840 || shorter >= 470 ? 480 : 0;
   if (shorter > standard) return `${number(shorter, { useGrouping: false })}p`;
   return standard === 2160 ? '4K' : `${standard}p`;
 }
