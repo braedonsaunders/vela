@@ -126,7 +126,7 @@ describe('Live TV catch-up release gate', () => {
         HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
           const root = this.getRootNode();
           if (root instanceof ShadowRoot && root.host.closest('[data-testid="live-preview-picture"]')) {
-            return { creationTime: performance.now(), droppedVideoFrames: 0, totalVideoFrames: 0 };
+            return { creationTime: performance.now(), corruptedVideoFrames: 0, droppedVideoFrames: 0, totalVideoFrames: 0 };
           }
           return quality.call(this);
         };
