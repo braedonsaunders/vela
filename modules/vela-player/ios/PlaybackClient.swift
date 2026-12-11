@@ -767,6 +767,7 @@ final class PlaybackClient {
 
     private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
+        defer { if failed { presentationTimer?.invalidate() } }
         if received.originalLost {
             start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
             finishLocalSeek(.reloaded(position: start))

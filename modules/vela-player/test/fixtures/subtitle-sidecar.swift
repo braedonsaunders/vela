@@ -202,12 +202,14 @@ func reportedHLSDimensions() {
     state.format = ["video": ["width": 1920, "height": 1080, "codec": "h264"]]
     func sourceVideo() -> [String: Any]? { (snapshot["format"] as? [String: Any])?["video"] as? [String: Any] }
     report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["strategy"] is NSNull, "Binding a path before authorization or load must not confirm delivery")
     precondition(snapshot["video"] is NSNull, "Startup HLS reported the first variant's metadata: \(String(describing: snapshot["video"]))")
     precondition(sourceVideo()?["width"] == nil && sourceVideo()?["height"] == nil,
                  "Startup HLS exposed the first variant's dimensions in the Info video details")
     precondition(sourceVideo()?["codec"] as? String == "h264")
     state.loaded = true
     report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["strategy"] as? String == "transcode")
     precondition(snapshot["video"] is NSNull, "A loaded bypass item still needs a presented size")
     state.hlsVariant = HLSVariant(picture: nil, bitrate: 4_200_000)
     report.publish(state, seekTarget: nil, force: true)
@@ -248,6 +250,11 @@ func reportedHLSDimensions() {
             precondition(snapshot["currentBitrateBps"] is NSNull)
         }
     }
+
+    state.failure = "Decoder stopped"
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["strategy"] is NSNull)
+    state.failure = nil
 
     let file = plan(revision: 2, path: "original")
     report.adopt(file, newSession: false)
@@ -298,6 +305,7 @@ func sourceChangesKeepOldFactsOutOfNewSnapshots() {
     report.adopt(replacement, newSession: false)
     report.bindSource(replacement, path: replacement.selectedPath!)
     var newState = PlayerState()
+    newState.loaded = true
     newState.hlsVariant = HLSVariant(picture: HLSVideoSize(CGSize(width: 1280, height: 720)), bitrate: nil)
     newState.format = ["audioOut": ["delivery": "decoded"]]
     report.publish(newState, seekTarget: nil, force: true)

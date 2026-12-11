@@ -262,7 +262,7 @@ final class PlayerReport {
         ]
         let optional: [String: Any?] = [
             "sourceId": path?.id,
-            "strategy": path?.kind,
+            "strategy": state.loaded && failure == nil ? path?.kind : nil,
             "backend": path == nil ? nil : backend,
             "renditionId": nil,
             "lockedQuality": nil,
