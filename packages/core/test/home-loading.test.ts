@@ -681,7 +681,7 @@ test('a confirmed stop read while an older ambient Home read is in flight publis
 });
 
 /** Home showing `film` at 10, with an ambient read, a load and a shelf read each held until the test lets it answer. */
-function interleaving() {
+function interleaving(reconcileSpacingMs = 0) {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const gate = () => ({ answer: Promise.withResolvers<unknown>(), asked: Promise.withResolvers<void>() });
   type Gate = ReturnType<typeof gate>;
@@ -702,15 +702,23 @@ function interleaving() {
   };
   const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} } as unknown as Session;
-  const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, 0);
+  const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, reconcileSpacingMs);
   const progress = () => box.get().home.value!.rows[0]!.items[0]!.progressSeconds;
+  /** Settles `work` unless it asks the server for a read of `kind` first; returns that read, if it asked. */
+  const askedOrDone = async (kind: keyof typeof gates, work: Promise<void>) => {
+    let done = false;
+    void work.then(() => { done = true; });
+    const before = gates[kind].length;
+    while (!done && gates[kind].length === before) await new Promise(resolve => setTimeout(resolve, 0));
+    return gates[kind][before]?.answer;
+  };
   /** The nth read of a kind once it has asked the server. */
   const asked = async (kind: keyof typeof gates, n = 0) => {
     while (!gates[kind][n]) await new Promise(resolve => setTimeout(resolve, 0));
     await gates[kind][n]!.asked.promise;
     return gates[kind][n]!.answer;
   };
-  return { box, home, session, progress, asked };
+  return { box, home, session, progress, asked, askedOrDone };
 }
 
 test('a stop shown before an older ambient Home read lands stays, whether or not its reconcile has published', async () => {
@@ -772,6 +780,25 @@ test('a superseded ambient Home read does not adopt the capabilities it brought'
   ambient.resolve({ ...progressBootstrap('film', 20), capabilities: { skins: [], features: { extras: { available: true } } } } as unknown as Bootstrap);
   await refreshing;
   expect((f.session as unknown as { features?: Record<string, { available?: boolean }> }).features?.extras?.available).not.toBe(true);
+});
+
+test('an ambient Home read that would start while a stop waits for its reconcile reads nothing; the stop stands', async () => {
+  // Reconciles are spaced by 50 ms here, so the second stop waits for its read.
+  const f = interleaving(50);
+  await f.home.ensure();
+  const first = f.home.reconcile({ titleId: 'film', positionSeconds: 10, finished: false });
+  (await f.asked('shelf')).resolve(shelfRow('film', 10));
+  await first;
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  // If the ambient read asked, the server still answers with the old place.
+  (await f.askedOrDone('ambient', refreshing))?.resolve(progressBootstrap('film', 20));
+  await refreshing;
+  expect(f.progress()).toBe(42);
+  (await f.asked('shelf', 1)).resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
 });
 
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
