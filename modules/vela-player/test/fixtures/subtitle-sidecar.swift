@@ -220,22 +220,33 @@ func reportedHLSDimensions() {
     precondition(sourceVideo()?["width"] == nil && sourceVideo()?["height"] == nil)
 
     // Probe size stays in the Source block while the renderer starts and changes raster.
+    precondition(HLSVideoSize(CGSize(width: 0.5, height: 0.5)) == nil, "Sub-pixel sizes must not appear as 1p")
+    precondition(HLSVideoSize(CGSize(width: 2, height: 2)) == nil, "Transient tiny sizes must not appear as 2p")
     precondition(HLSVideoSize(CGSize(width: 0, height: 0)) == nil)
     precondition(HLSVideoSize(CGSize(width: 960, height: 0)) == nil)
     precondition(HLSVideoSize(CGSize(width: CGFloat.infinity, height: 540)) == nil)
-    let probe = HLSVideoSize(CGSize(width: 960, height: 540))
-    for size in [CGSize(width: 0, height: 0), CGSize(width: 1280, height: 720), CGSize(width: 1440, height: 1080)] {
-        let picture = HLSVideoSize(size)
-        state.hlsVariant = HLSVariant(picture: picture, bitrate: nil, source: probe)
-        report.publish(state, seekTarget: nil, force: true)
-        if let picture {
-            let decoded = snapshot["video"] as? [String: Any]
-            precondition(decoded?["width"] as? Int64 == picture.width && decoded?["height"] as? Int64 == picture.height)
-        } else {
-            precondition(snapshot["video"] is NSNull)
+    precondition(HLSVideoSize(CGSize(width: 1080, height: 15.9)) == nil)
+    precondition(HLSVideoSize(CGSize(width: 16, height: 16)) != nil)
+    let probe = CGSize(width: 960, height: 540)
+    for route: HLSVariant.DemuxedRoute in [.software, .loopback] {
+        for size in [nil, CGSize(width: 1280, height: 720), CGSize(width: 1440, height: 1080)] {
+            // The other route deliberately supplies a valid, different size.
+            let other = CGSize(width: 1920, height: 1080)
+            let sample = HLSVariant.demuxed(route: route, display: route == .software ? size : other,
+                                           presentation: route == .loopback ? size : other, probe: probe)
+            let expected = size.flatMap(HLSVideoSize.init)
+            precondition(sample.picture == expected && sample.source == HLSVideoSize(probe))
+            state.hlsVariant = sample
+            report.publish(state, seekTarget: nil, force: true)
+            if let expected {
+                let decoded = snapshot["video"] as? [String: Any]
+                precondition(decoded?["width"] as? Int64 == expected.width && decoded?["height"] as? Int64 == expected.height)
+            } else {
+                precondition(snapshot["video"] is NSNull)
+            }
+            precondition(sourceVideo()?["width"] as? Int64 == 960 && sourceVideo()?["height"] as? Int64 == 540)
+            precondition(snapshot["currentBitrateBps"] is NSNull)
         }
-        precondition(sourceVideo()?["width"] as? Int64 == 960 && sourceVideo()?["height"] as? Int64 == 540)
-        precondition(snapshot["currentBitrateBps"] is NSNull)
     }
 
     let file = plan(revision: 2, path: "original")

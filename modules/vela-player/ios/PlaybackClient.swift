@@ -1010,9 +1010,9 @@ final class PlaybackClient {
                                   bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
             }
         case .software, .loopback:
-            let size = engine.videoRoute == .software ? engine.softwareDisplaySize : item?.presentationSize
             let probe = CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
-            variant = HLSVariant(picture: size.flatMap(HLSVideoSize.init), bitrate: nil, source: HLSVideoSize(probe))
+            variant = .demuxed(route: engine.videoRoute == .software ? .software : .loopback,
+                               display: engine.softwareDisplaySize, presentation: item?.presentationSize, probe: probe)
         case .none, .audio:
             variant = nil
         }
