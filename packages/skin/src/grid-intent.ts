@@ -35,9 +35,13 @@ export function gridIntentIndices({ center, anchor, destination }: GridIntentWin
 /** The directional cursor can advance while native focus still waits. Only its latest cell enters
  * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
 export interface GridIntentFocus extends GridFocus {
-  /** Ask native focus for this card now, or draw its rows first. True only when focus was asked
-   * for or is already there; the caller asks again until focus confirms, and each ask re-issues. */
+  /** One request for this card's focus: asked of native focus now, or once its rows are drawn.
+   * False only when the grid has no such card. Asking again re-issues a request native focus never
+   * answered; once any card takes focus (this one, or another by the viewer) the request is spent
+   * and later asks do nothing until `drop`. */
   request(index: number): boolean;
+  /** Forget the request: a card that mounts later is not focused. */
+  drop(): void;
 }
 
 export function gridIntentFocus(options: {
@@ -63,6 +67,14 @@ export function gridIntentFocus(options: {
   let focusEpoch = 0;
   let inputEpoch = 0;
   let requested: number | undefined;
+  // The caller's one-shot request (request/drop): its card, and whether focus has landed since.
+  let ask: { index: number; spent: boolean } | undefined;
+  const spendAsk = () => {
+    if (!ask || ask.spent) return;
+    ask.spent = true;
+    if (pending && indexFor(pending) === ask.index) pending = null;
+    if (requested === ask.index) requested = undefined;
+  };
   let pageAt: number | undefined;
   let window: GridIntentWindow = { center: 0 };
   let repeatDirection: string | undefined;
@@ -189,6 +201,8 @@ export function gridIntentFocus(options: {
       };
     },
     focused(index) {
+      // Focus landed: the caller's request is answered, or the viewer went elsewhere first.
+      spendAsk();
       focused = index;
       focusEpoch++;
       options.trace?.('focused', index);
@@ -225,6 +239,7 @@ export function gridIntentFocus(options: {
         return false;
       }
       repeatDirection = event.repeatCount ? event.eventType : undefined;
+      spendAsk();
       focused ??= from;
       const base = pending ?? { row: rowOf(focused, shape.columns), column: focused % shape.columns };
       const target = stepGridIntent(base, event.eventType ?? '', shape);
@@ -237,23 +252,25 @@ export function gridIntentFocus(options: {
     },
     request(index) {
       if (index < 0 || index >= shape.total) return false;
-      inputEpoch++;
-      repeatDirection = undefined;
+      if (ask?.spent) return true;
       if (index === focused) {
-        pending = null;
-        requested = undefined;
+        ask = { index, spent: true };
         return true;
       }
-      // An earlier request native focus never acknowledged is issued again, not waited on.
+      inputEpoch++;
+      repeatDirection = undefined;
+      ask = { index, spent: false };
+      // An earlier request native focus never answered is issued again, not waited on.
       requested = undefined;
       pending = { row: rowOf(index, shape.columns), column: index % shape.columns };
-      if (!cards.has(index)) {
-        // Draw it first; nothing was asked of native focus, so the caller asks again.
-        schedule();
-        return false;
-      }
-      apply();
-      return requested === index;
+      // An undrawn card draws first and is asked for once it mounts (register).
+      if (!cards.has(index)) schedule();
+      else apply();
+      return true;
+    },
+    drop() {
+      spendAsk();
+      ask = undefined;
     },
     get pending() { return pending; },
   };
