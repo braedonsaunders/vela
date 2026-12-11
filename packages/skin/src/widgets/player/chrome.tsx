@@ -35,6 +35,7 @@ import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
@@ -723,12 +724,17 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { left: x, top: y, right: x + width, bottom: y + height });
   }} />;
 
+  const stageInput = !showUpNext && !failed && (!Platform.isTV || !idle.visible);
+  useLayoutEffect(() => {
+    if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput });
+  }, [stageInput]);
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
-      {!showUpNext && !failed && (!Platform.isTV || !idle.visible) && <Pressable
+      {stageInput && <Pressable
         accessible={false}
         testID={PICTURE_TEST_ID}
         // The remote shortcut owns Select on the picture when the host supplies its focus.

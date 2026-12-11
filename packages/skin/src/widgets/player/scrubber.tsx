@@ -20,6 +20,7 @@ import { playerUsesHandheldGeometry, type PlayerLook } from './look';
 import { bubbleLeft, scrubberReach, timecode, type PlayerView } from './present';
 import { useRemote } from './remote';
 import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 
@@ -269,8 +270,12 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         testID={SCRUBBER_TEST_ID}
         hasTVPreferredFocus={claim}
         {...(Platform.OS === 'web' ? { dataSet: { velaFocus: 'timeline' } } : {})}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: true });
+          setFocused(true);
+        }}
         onBlur={() => {
+          if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: false });
           if (usesPressFocus) stopRepeat();
           setFocused(false);
           if (stepTarget.current !== null) commit(stepTarget.current);

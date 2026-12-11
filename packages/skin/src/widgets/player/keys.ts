@@ -10,6 +10,7 @@ import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
 import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
 
@@ -231,8 +232,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   useRemote(event => {
     const actions = latest.current;
     if (actions.active === false) {
-      if (process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1' && (event.eventType === 'left' || event.eventType === 'right')) {
-        console.warn('[vela-player-remote]', JSON.stringify({ src: 'js-router', at: performance.now(), type: event.eventType, ignored: 'inactive' }));
+      if (REMOTE_TRACE && (event.eventType === 'left' || event.eventType === 'right')) {
+        traceRemoteEntry({ src: 'js-router', type: event.eventType, ignored: 'inactive' });
       }
       return;
     }
@@ -242,16 +243,22 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       const now = performance.now();
       const target = timeline.current;
       const pending = handoff.current;
-      const result = routePressFocusEvent(event, actions, target, pending, now);
+      // Traced builds see which reveal this press asked for; the reveal itself renders later.
+      let wakeRequest: string | undefined;
+      const routed = REMOTE_TRACE
+        ? { ...actions, wake: (focus?: 'toggle' | 'timeline') => { wakeRequest = focus ?? 'default'; actions.wake(focus); } }
+        : actions;
+      const result = routePressFocusEvent(event, routed, target, pending, now);
       handoff.current = result.handoff;
-      if (process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1'
-        && (result.owner || event.eventType === 'left' || event.eventType === 'right')) {
-        const handoffRemainingMs = pending ? Math.max(0, pending.until - now) : 0;
-        console.warn('[vela-player-remote]', JSON.stringify({
+      if (REMOTE_TRACE && (result.owner || event.eventType === 'left' || event.eventType === 'right')) {
+        const handoffRemainingMsBefore = pending ? Math.max(0, pending.until - now) : 0;
+        traceRemoteEntry({
           src: 'js-router', at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
-          scrubberFocused: target?.focused ?? null, visible: actions.visible, owner: result.owner ?? null,
-          handoffOpen: handoffRemainingMs > 0, handoffRemainingMs,
-        }));
+          scrubberFocused: target?.focused ?? null, owner: result.owner ?? null,
+          visibleBefore: actions.visible, handoffOpenBefore: handoffRemainingMsBefore > 0, handoffRemainingMsBefore,
+          wakeRequest: wakeRequest ?? null, visibleAfter: actions.visible || wakeRequest !== undefined,
+          handoffAfter: result.handoff !== null, handoffAfterMs: result.handoff ? Math.max(0, result.handoff.until - now) : 0,
+        });
       }
       if (result.owner) return;
     }

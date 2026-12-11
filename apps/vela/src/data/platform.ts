@@ -8,6 +8,7 @@ import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, remoteTraceClock, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
+import { REMOTE_TRACE, setRemoteTraceClock, traceRemoteEntry } from '@vela/skin/src/widgets/player/remote-trace';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
 import { secrets } from './secrets';
@@ -58,17 +59,14 @@ if (Platform.isTV) {
   else TVEventHandler.addListener(noteRemote);
 }
 // Lab remote trace: the native host's own lines, then every remote event as it reaches JavaScript,
-// before any screen's handler, stamped on both clocks so native and JavaScript lines align.
-if (appleTv && process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1') {
+// before any screen's handler. Flushed lines align to native with the bracketed clock line.
+if (appleTv && REMOTE_TRACE) {
   traceRemote();
-  console.warn('[vela-player-remote]', JSON.stringify({ src: 'js-clock', js: performance.now(), native: remoteTraceClock() ?? null }));
+  setRemoteTraceClock(remoteTraceClock);
   TVEventHandler.addListener(event => {
     const { eventType, eventKeyAction, focus } = event as { eventType: string; eventKeyAction?: number; focus?: string };
     if (eventType === 'focus' || eventType === 'blur' || eventType === 'pan') return;
-    console.warn('[vela-player-remote]', JSON.stringify({
-      src: 'js-arrival', js: performance.now(), native: remoteTraceClock() ?? null,
-      type: eventType, keyAction: eventKeyAction ?? null, focus: focus ?? null,
-    }));
+    traceRemoteEntry({ src: 'js-arrival', type: eventType, keyAction: eventKeyAction ?? null, focus: focus ?? null });
   });
 }
 let pointerPressedAt: number | undefined;
