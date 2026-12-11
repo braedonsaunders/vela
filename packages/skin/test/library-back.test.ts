@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { backHolds } from '../src/back-holds';
-import { libraryBackStep } from '../src/widgets/library/back-step';
+import { LIBRARY_BACK_HOLD, libraryBackStep } from '../src/widgets/library/back-step';
 
 function frames() {
   const queue = new Set<() => void>();
@@ -248,3 +248,27 @@ test('a Back whose tab cannot take focus remembers no card', () => {
   expect(step.returning()).toBeUndefined();
 });
 
+test('a focused card holds Back without counting as an overlay, and still runs before the page pop and after a menu', () => {
+  let back: (() => boolean) | undefined;
+  const holds = backHolds({
+    listen(handler) { back = handler; return () => { back = undefined; }; },
+    now: () => 0,
+    later: () => undefined,
+    cancel: () => undefined,
+  });
+  const taken: string[] = [];
+  // The section's page pop, registered when the page opened.
+  holds.hold(() => { taken.push('pop'); return true; }, { route: true });
+  const step = libraryBackStep<string, number>(onBack => holds.hold(onBack, LIBRARY_BACK_HOLD), tab => { taken.push(tab); return true; }, frames().defer);
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  // Play/Pause's playable alert follows useBackHeld (surfaces.tsx): a card's hold leaves it free.
+  expect(holds.held()).toBe(false);
+  const closeMenu = holds.hold(() => { taken.push('menu'); closeMenu(); return true; });
+  expect(holds.held()).toBe(true);
+  expect(back?.()).toBe(true);
+  expect(back?.()).toBe(true);
+  expect(back?.()).toBe(true);
+  expect(taken).toEqual(['menu', 'library', 'pop']);
+});

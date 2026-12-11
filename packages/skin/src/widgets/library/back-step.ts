@@ -1,3 +1,11 @@
+import type { BackHoldOptions } from '../../back-holds';
+
+/** The library's hold is a step within the page, not an overlay: it yields to anything open over the
+ * cards (menus, panels), and Back is not "held" for them, so keys gated on an overlay owning input
+ * (the playable alert's Play/Pause) stay available while a card has focus. Newest first among route
+ * holds, so it runs before the section's page pop registered when the page opened. */
+export const LIBRARY_BACK_HOLD: BackHoldOptions = { route: true };
+
 /** Back from a library's cards to its selected tab. As with the guide's grid, Back is held only
  * while one of the library's own cards has focus, so a menu or panel opened over it takes Back first.
  * The card Back left stays remembered until a card takes focus again, so Down from the tab returns

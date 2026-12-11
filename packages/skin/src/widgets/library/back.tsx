@@ -4,7 +4,7 @@ import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
 import { holdBack } from '../../menu-key';
 import { isTvFormFactor } from '../../tv-focus';
 import type { KeepScroll } from '../../tv-reveal';
-import { libraryBackStep } from './back-step';
+import { LIBRARY_BACK_HOLD, libraryBackStep } from './back-step';
 
 /** The selected tab, and its route's way to focus it without scrolling (guided TV). */
 export interface LibraryTab { node: Focusable; keep: KeepScroll | null }
@@ -40,7 +40,7 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const [step] = useState(() => libraryBackStep<LibraryTab, LibraryCard>(holdBack, ({ node, keep }) => {
+  const [step] = useState(() => libraryBackStep<LibraryTab, LibraryCard>(onBack => holdBack(onBack, LIBRARY_BACK_HOLD), ({ node, keep }) => {
     if (!node.requestTVFocus && !node.focus) return false;
     // The grid stays where it is under the tab.
     if (Platform.OS === 'web') {
