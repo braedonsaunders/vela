@@ -174,6 +174,8 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
     expect(new URL(page.url()).searchParams.get('start')).toBe('80');
   } finally {
     releaseIndex();
+    // An artwork read still in flight must not fulfil after the test has moved on.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });
 
@@ -182,9 +184,9 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
   try {
     await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     let buckets = directory;
     await mockPlex(page, origin, async () => buckets);
     await page.goto(origin + library);
@@ -250,6 +252,7 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await page.getByTestId('library-jump-A').click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open A 01/);
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   }
 });
@@ -259,9 +262,9 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, viewport: { width: 400, height: 844 } });
+  const page = await context.newPage();
   try {
     await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     await mockPlex(page, origin, async () => directory);
     await page.goto(origin + library);
     // A phone keeps the toolbar's Jump button and draws no strip.
@@ -298,6 +301,7 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     }).toBe(true);
     await jump.waitFor();
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   }
 });
