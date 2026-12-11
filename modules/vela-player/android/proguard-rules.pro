@@ -6,3 +6,4 @@
 # libvela_ass.so binds AssNative by name.
 -keepclasseswithmembernames class app.ether.vela.player.AssNative { native <methods>; }
 -keepclasseswithmembernames class app.ether.vela.player.VisualizerNative { native <methods>; }
+-keepclasseswithmembernames class app.ether.vela.player.BitmapCaptionLift { native <methods>; }
