@@ -862,6 +862,8 @@
   "player.skipRecap": "Skip recap",
   "player.skipPreview": "Skip preview",
   "player.nextEpisode": "Next episode",
+  "player.nextFilm": "Next film",
+  "player.nextFilmNamed": "Next film: {name}",
   "player.nextEpisodeNamed": "Next episode: {name}",
   "player.onScreen": "On screen",
   "player.showOverlay": "Show {name}",

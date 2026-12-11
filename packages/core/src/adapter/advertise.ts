@@ -27,6 +27,7 @@ import {
   hasVersions,
   hasViewerCalendar,
   hasViewerPlaylists,
+  hasWatchOrder,
 } from './capabilities';
 import { hasSubtitleSearch } from './media-actions';
 
@@ -73,6 +74,7 @@ export function advertise(adapter: ServerAdapter, description: ServerDescription
       themeMusic: stated('themeMusic'),
       initialTrackSelection: stated('initialTrackSelection'),
       versions: operation('versions', hasVersions(adapter)),
+      ...(hasWatchOrder(adapter) && description.features.watchOrderNextUp ? { watchOrderNextUp: description.features.watchOrderNextUp } : {}),
       ...(hasDiscMenus(adapter, description.features.discMenus) ? { discMenus: description.features.discMenus } : {}),
       ...(hasViewerPlaylists(adapter) && description.features.playlists
         ? { playlists: description.features.playlists }

@@ -192,6 +192,7 @@ if (levelsEnabled) capabilities.features.pluginLevels = { available: true, tabRo
 const subtitleSearchEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_NO_SUBTITLE_SEARCH !== '1';
 if (subtitleSearchEnabled) capabilities.features.subtitleSearch = { available: true, languages: subtitleLanguages };
 if (process.env.VELA_MOCK_GUIDE_WINDOW === '1') capabilities.liveGuideWindow = { maxChannels: 128, maxWindowMinutes: 180 };
+capabilities.features.watchOrderNextUp = { available: true };
 if (process.env.VELA_MOCK_LIVE_LINEUP_BATCH === '1') capabilities.features.liveLineupBatch = { available: true, maxLimit: 2048 };
 const labPreset = process.env.VELA_MOCK_LAB === '1';
 const videoLibraries: V.Library[] = labPreset ? [
@@ -1432,6 +1433,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
         ? [{ name: 'Jules Fox', role: 'Station chief' }]
         : raw.title.id === 'episode-1-3' ? [{ name: 'Nora Pike', role: 'Visitor' }] : raw.cast;
     const d = { ...raw, title: present(g, title), seasons: scaledSeasons?.map(title => present(g, title)), episodes: raw.episodes?.map(title => present(g, title)), cast: cast.map(person => person.artwork ? { ...person, artwork: personArtwork(g) } : person) };
+    if (faults.watchOrderFixture && method === 'GET' && url.searchParams.get('watchOrderNextUp') === '1') {
+      if (title.id === 'episode-1-3') d.nextUp = present(g, allTitles.find(item => item.id === 'title-1-1')!);
+      if (title.id === 'episode-1-2') d.nextUp = null;
+    }
     if (faults.overlappingHomeProgress && title.id === overlapNextEpisode.showId) d.nextUp = present(g, overlapNextEpisode);
     if (method === 'POST' && titleMatch[2] === 'download') {
       return json(await issueDownload(g.id, g.viewer.id, d, body));

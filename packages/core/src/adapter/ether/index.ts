@@ -66,6 +66,24 @@ const PUBLIC_CACHED = { auth: false, cacheable: true };
 /** How long a title page waits for the first person-page probe before it is drawn without credit links. */
 const PERSON_PROBE_WAIT_MS = 1500;
 
+type Successor = Pick<V.Title, 'id' | 'name'> & { kind: 'movie' | 'episode' } & Partial<V.Title>;
+
+// A minimal successor may omit presentation fields. Only an actual JSON null ends the order.
+function playableSuccessor(value: unknown): Successor | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const title = value as Partial<V.Title>;
+  if ((title.kind !== 'movie' && title.kind !== 'episode') ||
+    typeof title.id !== 'string' || !title.id.trim() || typeof title.name !== 'string' || !title.name.trim() ||
+    (title.summary !== undefined && typeof title.summary !== 'string') ||
+    (title.artwork !== undefined && (!Array.isArray(title.artwork) || title.artwork.some(art =>
+      !art || !Array.isArray(art.sizes) || art.sizes.some(size => !size || typeof size.url !== 'string')))) ||
+    (title.genres !== undefined && (!Array.isArray(title.genres) || title.genres.some(genre => typeof genre !== 'string'))) ||
+    (title.watch !== undefined && (!title.watch || typeof title.watch.played !== 'boolean' ||
+      !Number.isFinite(title.watch.positionSeconds) || title.watch.positionSeconds < 0))) return undefined;
+  return { ...title, id: title.id, kind: title.kind, name: title.name };
+}
+
 /** Ether speaks the v0 protocol natively, so it offers every capability Vela knows. */
 const DESCRIBE_REUSE_MS = 5000;
 
@@ -290,7 +308,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   // The server and its look
 
-  private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
+  private watchOrderAvailable?: boolean;
+
+  private applyCapabilities(capabilities: V.ServerCapabilities) {
+    this.watchOrderAvailable = capabilities.features?.watchOrderNextUp?.available === true;
     this.guideWindowLimits = capabilities.liveGuideWindow;
     const batch = capabilities.features?.liveLineupBatch;
     this.lineupBatchLimit = batch?.available === true && Number.isInteger(batch.maxLimit) && batch.maxLimit > 100
@@ -310,7 +331,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       answer.catch(() => { if (this.description === entry) this.description = undefined; });
     }
     const answer = await this.description.answer;
-    this.applyLiveCapabilities(answer);
+    this.applyCapabilities(answer);
     return answer;
   }
 
@@ -320,13 +341,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
-    this.applyLiveCapabilities(answer);
+    this.applyCapabilities(answer);
     return answer;
   }
 
   async declareClient(request: V.NegotiateRequest): Promise<void> {
     const answer = await this.http.request<V.NegotiateResponse>('POST', '/negotiate', request);
-    if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
+    if (answer.capabilities) this.applyCapabilities(answer.capabilities);
   }
 
   async appearance(signal?: AbortSignal) {
@@ -450,13 +471,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async home(fresh = false, signal?: AbortSignal): Promise<Home> {
     try {
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...BOOTSTRAP_CACHED, fresh, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
+      if (answer.capabilities) this.applyCapabilities(answer.capabilities);
       return answer;
     } catch (error) {
       const expired = error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired';
       if (!expired) throw error;
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...FRESH, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
+      if (answer.capabilities) this.applyCapabilities(answer.capabilities);
       return answer;
     }
   }
@@ -745,6 +766,23 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       if (!cursor || seen.has(cursor)) return undefined;
       seen.add(cursor);
     } while (!signal?.aborted);
+  }
+
+  async watchOrderNextUp(id: string): Promise<V.Title | null | undefined> {
+    if (this.watchOrderAvailable === undefined) await this.describe();
+    if (!this.watchOrderAvailable) return undefined;
+    const answer = await this.http.request<{ nextUp?: unknown }>('GET', `/titles/${segment(id)}?watchOrderNextUp=1`, undefined, CACHED);
+    const next = playableSuccessor(answer.nextUp);
+    if (!next || next.id === id) return next === null ? null : undefined;
+    if (next.artwork === undefined || next.summary === undefined || next.watch === undefined) {
+      const detail = await this.detail(next.id).catch(() => undefined);
+      const title = playableSuccessor(detail?.title);
+      if (title?.id === next.id && title.kind === next.kind) {
+        return { ...next, ...title, summary: title.summary ?? next.summary ?? '', artwork: title.artwork ?? next.artwork ?? [],
+          genres: title.genres ?? next.genres ?? [] };
+      }
+    }
+    return { ...next, summary: next.summary ?? '', artwork: next.artwork ?? [], genres: next.genres ?? [] };
   }
 
   async detail(id: string, fresh = false) {
