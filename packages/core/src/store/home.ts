@@ -50,6 +50,8 @@ const ROW_SKIP_PAGES = 5;
  */
 export const RECONCILE_SPACING_MS = 30_000;
 export const HOME_REFRESH_SPACING_MS = 60_000;
+/** After an ambient Home read that failed, the next ambient read waits this long instead. */
+export const HOME_REFRESH_FAILURE_FLOOR_MS = 5_000;
 export const HOME_SLOW_MS = 7_000;
 /** A reconcile that takes the server's answer as it is. */
 const ANY_PROGRESS: Watched = { titleId: '', positionSeconds: 0, finished: false };
@@ -77,6 +79,8 @@ export class Home {
   private refreshController: AbortController | undefined;
   private liveProbe?: AbortController;
   private refreshedAt = Number.NEGATIVE_INFINITY;
+  /** The quiet refresh whose start `refreshedAt` holds; none after a load or a new session. */
+  private refreshedBy: AbortController | undefined;
   private refreshRevision = 0;
   private reconcilePending: Watched | undefined;
   private reconcileReading: Promise<void> | undefined;
@@ -122,6 +126,7 @@ export class Home {
       this.liveProbe?.abort();
       this.liveProbe = undefined;
       this.refreshedAt = Number.NEGATIVE_INFINITY;
+      this.refreshedBy = undefined;
       this.refreshRevision++;
       this.reconcilePending = undefined;
       this.reconcileGeneration++;
@@ -213,6 +218,7 @@ export class Home {
     const controller = new AbortController();
     this.controller = controller;
     this.refreshedAt = Date.now();
+    this.refreshedBy = undefined;
     const reading = this.read(controller.signal).finally(() => {
       controller.abort();
       if (this.reading !== reading) return;
@@ -366,6 +372,7 @@ export class Home {
     const controller = new AbortController();
     this.refreshController = controller;
     this.refreshedAt = now;
+    this.refreshedBy = controller;
     this.refreshRevision++;
     const trusted = this.trusted;
     try {
@@ -384,7 +391,12 @@ export class Home {
       if (!fresh.liveAvailable) this.checkLiveChannels(connection, false);
       this.readOnHidden();
     } catch {
-      // A background correction leaves the current Home usable if the server is unavailable.
+      // A background correction leaves the current Home usable if the server is unavailable. An
+      // ambient read that failed holds the next one off only briefly (a device that woke before
+      // its network reads again at a signal soon after), unless a newer read has started since.
+      if (reason === 'ambient' && this.refreshedBy === controller && !controller.signal.aborted) {
+        this.refreshedAt = now - HOME_REFRESH_SPACING_MS + HOME_REFRESH_FAILURE_FLOOR_MS;
+      }
     } finally {
       if (this.refreshController === controller) this.refreshController = undefined;
     }

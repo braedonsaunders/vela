@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { expect, setSystemTime, test } from 'bun:test';
 import { VelaError } from '../src/adapter/errors';
-import { HOME_SLOW_MS, Home, homePresentation, initialHome, reconcilesHome } from '../src/store/home';
+import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, HOME_SLOW_MS, Home, homePresentation, initialHome, reconcilesHome } from '../src/store/home';
 import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { Session } from '../src/store/session';
@@ -485,6 +485,69 @@ test('ambient Home reads are throttled per session and confirmed writes bypass t
   await home.refresh('ambient', time + 60_000);
   await home.refresh('mutation', time + 60_001);
   expect(reads).toEqual([false, true, true, true]);
+});
+
+test('a failed ambient Home read holds the next one off only briefly', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  let offline = false, asked = false;
+  const api = { home: async () => {
+    asked = true;
+    if (offline) throw new TypeError('Network request failed');
+    return bootstrap;
+  } };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640, undefined, undefined, undefined, async () => {});
+  const readsAt = async (time: number) => { asked = false; await home.refresh('ambient', time); return asked; };
+  await home.ensure();
+  const old = box.get().home;
+  const time = Date.now() + 61_000;
+  // The device woke before its network: the read fails, Home stays as shown.
+  offline = true;
+  expect(await readsAt(time)).toBe(true);
+  expect(box.get().home).toBe(old);
+  offline = false;
+  expect(await readsAt(time + HOME_REFRESH_FAILURE_FLOOR_MS - 1)).toBe(false);
+  expect(await readsAt(time + HOME_REFRESH_FAILURE_FLOOR_MS)).toBe(true);
+  // A read that answered still spaces the next one.
+  const answered = time + HOME_REFRESH_FAILURE_FLOOR_MS;
+  expect(await readsAt(answered + HOME_REFRESH_SPACING_MS - 1)).toBe(false);
+  expect(await readsAt(answered + HOME_REFRESH_SPACING_MS)).toBe(true);
+});
+
+test('a failed ambient Home read leaves the spacing of a load started meanwhile alone', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const ambient = Promise.withResolvers<Bootstrap>(), asking = Promise.withResolvers<void>();
+  let asked = false, holding = false;
+  const api = { home: async () => {
+    asked = true;
+    if (!holding) return bootstrap;
+    holding = false;
+    asking.resolve();
+    return ambient.promise;
+  } };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  const start = Date.now();
+  try {
+    setSystemTime(start);
+    await home.ensure();
+    // The ambient read and a load start in the same millisecond; the load answers, the ambient read fails.
+    const time = start + 61_000;
+    setSystemTime(time);
+    holding = true;
+    const refreshing = home.refresh('ambient', time);
+    await asking.promise;
+    await home.load();
+    ambient.reject(new Error('Network unavailable'));
+    await refreshing;
+    asked = false;
+    await home.refresh('ambient', time + HOME_REFRESH_FAILURE_FLOOR_MS);
+    expect(asked).toBe(false);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
