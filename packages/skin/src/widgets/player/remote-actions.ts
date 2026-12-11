@@ -12,18 +12,12 @@ export function playerRemotePress(event: RemoteEvent): boolean {
 export const PICTURE_TEST_ID = 'player-stage-input';
 export const SCRUBBER_TEST_ID = 'player-scrub';
 
-function remoteStepOwner(focus: string | undefined) {
-  if (focus === PICTURE_TEST_ID) return 'picture';
-  if (focus === SCRUBBER_TEST_ID) return 'scrubber';
-  if (focus === 'none') return 'unfocused';
-}
-
 type ScrubberRemoteAction = { type: 'step' | 'repeat'; direction: -1 | 1 } | { type: 'stop' };
 
 export function scrubberRemoteAction(event: RemoteEvent, focused: boolean, disabled: boolean): ScrubberRemoteAction | undefined {
   if (disabled) return;
   const usesPressFocus = reportsPressFocus();
-  const ownsPress = usesPressFocus ? remoteStepOwner(event.focus) === 'scrubber' : focused;
+  const ownsPress = usesPressFocus ? event.focus === SCRUBBER_TEST_ID : focused;
   switch (event.eventType) {
     case 'longLeft':
     case 'longRight':
@@ -44,15 +38,11 @@ export function scrubberRemoteAction(event: RemoteEvent, focused: boolean, disab
  * picture's target, or on nothing at all while the chrome is hidden. Visibility alone cannot
  * identify a press on the picture. */
 export function onPicture(focus: string | undefined, visible: boolean): boolean {
-  const owner = remoteStepOwner(focus);
-  return owner === 'picture' || (owner === 'unfocused' && !visible);
+  return focus === PICTURE_TEST_ID || (focus === 'none' && !visible);
 }
 
-/** Directional input is navigation, even during the render/native focus handoff. Explicit
- * transport buttons still seek, but a stale hidden flag can never turn a direction into one.
- * A press on the picture itself (the chrome hidden) works playback: select plays or pauses and
- * the side presses step by the chosen intervals, each bringing the chrome up (on the timeline after a step,
- * so that further side presses keep stepping). */
+/** Transport and Select shortcuts, plus directions on hosts without the press-focus capability.
+ * A side press on the picture steps and reveals the timeline. Other directions wake the controls. */
 export function remotePress(type: string, actions: Shortcuts, focus?: string): void {
   if (actions.infoOpen) return;
   switch (type) {
@@ -86,4 +76,54 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
     case 'up':
     case 'down': actions.wake(); return;
   }
+}
+
+// The reported pair was about 90 ms apart. Allow the 60–120 ms replay range plus one
+// 60 ms margin for reveal and event delivery. Subsequent presses keep the initial deadline.
+const STEP_HANDOFF_MS = 180;
+
+export type StepHandoff = { until: number; control?: string };
+export type RemoteTimeline = { focused: boolean; disabled: boolean; step(direction: -1 | 1): void };
+
+/** A single owner dispatches each completed direction on hosts that attach native press focus. */
+export function routePressFocusDirection(
+  event: RemoteEvent,
+  actions: Shortcuts,
+  timeline: RemoteTimeline | null,
+  handoff: StepHandoff | null,
+  now: number,
+): { owner: 'picture' | 'timeline' | 'navigation'; handoff: StepHandoff | null } {
+  const { eventType, focus } = event;
+  const horizontal = eventType === 'left' || eventType === 'right';
+  const canStep = !actions.infoOpen && !actions.menuOpen && !actions.stepBlocked && (!actions.liveKey || actions.liveSteps);
+  if (!horizontal || !canStep) {
+    if (!actions.infoOpen) actions.wake();
+    return { owner: 'navigation', handoff: null };
+  }
+
+  const pending = handoff && now < handoff.until ? handoff : null;
+  const direction = eventType === 'right' ? 1 : -1;
+  const delta = direction > 0 ? actions.seekForward : -actions.seekBack;
+  if (focus === PICTURE_TEST_ID || (!pending && onPicture(focus, actions.visible))) {
+    actions.seekBy(delta);
+    actions.wake('timeline');
+    return { owner: 'picture', handoff: pending ?? (actions.visible ? null : { until: now + STEP_HANDOFF_MS }) };
+  }
+  if (focus === SCRUBBER_TEST_ID || pending) {
+    const control = focus && focus !== 'none' && focus !== SCRUBBER_TEST_ID ? focus : undefined;
+    const sameControl = control !== undefined && control === pending?.control;
+    if (!sameControl && !timeline?.disabled && (timeline || pending)) {
+      // The chrome can receive a second press before React mounts the timeline. The same
+      // seek target memory gives it a base when it mounts.
+      if (timeline) timeline.step(direction);
+      else actions.seekBy(delta);
+      return {
+        owner: 'timeline',
+        handoff: focus === SCRUBBER_TEST_ID ? null : control && pending ? { ...pending, control } : pending,
+      };
+    }
+  }
+
+  actions.wake();
+  return { owner: 'navigation', handoff: null };
 }

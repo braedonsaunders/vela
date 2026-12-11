@@ -10,7 +10,7 @@
 import type { TrickplayFrame } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
 import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
@@ -19,7 +19,7 @@ import type { PlayerChromeState } from './context';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
 import { bubbleLeft, scrubberReach, timecode, type PlayerView } from './present';
 import { useRemote } from './remote';
-import { SCRUBBER_TEST_ID, scrubberRemoteAction } from './remote-actions';
+import { SCRUBBER_TEST_ID, scrubberRemoteAction, type RemoteTimeline } from './remote-actions';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
 import { useFocusClaim } from '../common/focus-claim';
 
@@ -37,6 +37,7 @@ interface Props {
   seekForward: number;
   disabled: boolean;
   routeFocused?: boolean;
+  remoteTimeline: RefObject<RemoteTimeline | null>;
   liveScrubSeek?: boolean;
   onSeek(seconds: number): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
@@ -50,7 +51,7 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   const claim = useFocusClaim(preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
@@ -186,7 +187,18 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
     settle.current = setTimeout(() => commit(next), SETTLE_MS);
   };
 
+  useLayoutEffect(() => {
+    if (!usesPressFocus) return;
+    const target = { focused, disabled: remoteDisabled || duration <= 0, step };
+    remoteTimeline.current = target;
+    return () => {
+      if (remoteTimeline.current === target) remoteTimeline.current = null;
+    };
+  });
+
   useRemote(event => {
+    // The chrome dispatches completed arrows for hosts that attach focus to the press.
+    if (usesPressFocus && (event.eventType === 'left' || event.eventType === 'right')) return;
     const action = scrubberRemoteAction(event, focused, remoteDisabled);
     switch (action?.type) {
       case 'step': step(action.direction); break;

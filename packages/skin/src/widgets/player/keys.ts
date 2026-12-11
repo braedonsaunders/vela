@@ -3,13 +3,13 @@
 // separate play, pause, rewind and fast-forward keys do what they say), Back (Menu on tvOS)
 // closes an open menu; directional input wakes hidden controls and otherwise belongs to focus.
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
-import { isTvFormFactor, type FocusMove } from '../../tv-focus';
+import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
-import { playerRemotePress, remotePress } from './remote-actions';
+import { playerRemotePress, remotePress, routePressFocusDirection, type RemoteTimeline, type StepHandoff } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
 
@@ -31,6 +31,7 @@ export interface Shortcuts {
   seekBack: number;
   seekForward: number;
   seekBy(seconds: number): void;
+  stepBlocked?: boolean;
   volumeBy(delta: number): void;
   toggleMute(): void;
   toggleInfo(): void;
@@ -54,9 +55,14 @@ function typing(target: EventTarget | null): boolean {
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || !!element.isContentEditable);
 }
 
-export function useShortcuts(shortcuts: Shortcuts): void {
+export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTimeline | null>): void {
   const latest = useRef(shortcuts);
   latest.current = shortcuts;
+  const handoff = useRef<StepHandoff | null>(null);
+  const { active, visible, menuOpen, infoOpen, stepBlocked } = shortcuts;
+  useLayoutEffect(() => {
+    if (active === false || !visible || menuOpen || infoOpen || stepBlocked) handoff.current = null;
+  }, [active, visible, menuOpen, infoOpen, stepBlocked]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -216,7 +222,7 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
         case 'info': s.closeInfo(); return true;
-        case 'controls': s.hideControls(); return true;
+        case 'controls': handoff.current = null; s.hideControls(); return true;
         case 'exit': return false;
       }
     });
@@ -226,6 +232,19 @@ export function useShortcuts(shortcuts: Shortcuts): void {
     if (latest.current.active === false || !playerRemotePress(event)) return;
     if (fromViewer(event)) latest.current.activity?.();
     const actions = latest.current;
+    if (reportsPressFocus() && (event.eventType === 'left' || event.eventType === 'right' || event.eventType === 'up' || event.eventType === 'down')) {
+      const now = performance.now();
+      const target = timeline.current;
+      const result = routePressFocusDirection(event, actions, target, handoff.current, now);
+      handoff.current = result.handoff;
+      if (process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1') {
+        console.warn('[vela-player-remote]', JSON.stringify({
+          at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
+          scrubberFocused: target?.focused ?? null, visible: actions.visible, owner: result.owner,
+        }));
+      }
+      return;
+    }
     if (event.mediaSeekRepeat) {
       if (actions.infoOpen || actions.menuOpen || (actions.liveKey && !actions.liveSteps)) return;
       actions.wake('timeline');

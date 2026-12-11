@@ -20,6 +20,7 @@ import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type M
 import { automaticQualitySelected, scrubberReach, type PlayerView } from './present';
 import { sameControls } from './steady-controls';
 import { Scrubber } from './scrubber';
+import type { RemoteTimeline } from './remote-actions';
 import { Volume, volumeSliderWidth } from './volume';
 import type { Focusable } from '../../escape';
 import { useBackHeld } from '../../menu-key';
@@ -169,6 +170,7 @@ interface BottomProps {
   reveal: Reveal;
   /** The target of a step taken a moment ago, which the engine has yet to report. */
   stepFrom(): number | null;
+  remoteTimeline: React.RefObject<RemoteTimeline | null>;
   blocked: boolean;
   opened: Opened;
   presentPanel: boolean;
@@ -314,7 +316,7 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, remoteTimeline }: BottomProps) {
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -327,6 +329,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         stepFrom={stepFrom}
         disabled={blocked}
         routeFocused={state.routeFocused}
+        remoteTimeline={remoteTimeline}
         onSeek={seek}
         onActive={onActive}
         thumbnail={state.thumbnail}
@@ -345,7 +348,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
  * time on the left and the live edge clock on the right.
  * Positions are the window's own; the scrubber works in seconds from its start.
  */
-function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, live }: BottomProps) {
+function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom, live, remoteTimeline }: BottomProps) {
   const window = live.window!;
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
@@ -363,6 +366,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
         routeFocused={state.routeFocused}
+        remoteTimeline={remoteTimeline}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
         live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}
