@@ -44,6 +44,7 @@ internal class PlaybackFormatFacts {
 
   /** The server's probed frame rate of an original: Matroska often gives Media3 none. */
   var declaredFrameRate: Double? = null
+  var originalBitDepth: Int? = null
 
   val frameRate: Double?
     get() = (video?.frameRate?.toDouble()?.takeIf { it > 0 } ?: declaredFrameRate?.takeIf { it > 0 })?.let(DisplayModes::exactRate)
@@ -55,7 +56,8 @@ internal class PlaybackFormatFacts {
     val dv = if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) AvFormats.dolbyVision(format.codecs, transfer) else null
     return buildMap {
       put("codec", codec)
-      (format.colorInfo?.lumaBitdepth?.takeIf { it != Format.NO_VALUE } ?: AvFormats.videoBitDepth(codec, format.codecs))?.let { put("bitDepth", it) }
+      AvFormats.sourceVideoBitDepth(codec, format.codecs, format.colorInfo?.lumaBitdepth, originalBitDepth)
+        ?.let { put("bitDepth", it) }
       if (format.width > 0 && format.height > 0) { put("width", format.width); put("height", format.height) }
       frameRate?.let { put("frameRate", it) }
       val tapped = sourceDolbyVision

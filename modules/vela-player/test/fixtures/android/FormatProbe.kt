@@ -96,6 +96,11 @@ fun main() {
   check(AvFormats.videoBitDepth("hevc", "hvc1.2.4.L153.B0") == 10)
   check(AvFormats.videoBitDepth("hevc", "hev1.1.6.L93.B0") == 8)
   check(AvFormats.videoBitDepth("vp9", "vp09.02.10.10") == 10)
+  check(AvFormats.sourceVideoBitDepth("vp9", null, 8, 10) == 10) // original MKV
+  check(AvFormats.sourceVideoBitDepth("vp9", "vp09.02.10.12", 8, null) == 12)
+  check(AvFormats.sourceVideoBitDepth("vp9", "vp09.00.10.08", 8, null) == 8)
+  check(AvFormats.sourceVideoBitDepth("vp9", "vp09.02.10", -1, null) == null)
+  check(AvFormats.sourceVideoBitDepth("h264", "avc1.640028", 8, 10) == 8)
   check(AvFormats.videoBitDepth("av1", "av01.0.04M.10") == 10)
   check(AvFormats.videoBitDepth("h264", "avc1.6E0028") == 10) // High 10
   check(AvFormats.videoBitDepth("h264", "avc1.640028") == 8)

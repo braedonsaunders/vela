@@ -102,12 +102,19 @@ internal object AvFormats {
     return name to level
   }
 
-  /** Bit depth from a codec profile where it decides it (HEVC Main 10, VP9 profile 2, AV1 10-bit). */
+  fun sourceVideoBitDepth(codec: String, codecs: String?, lumaBitDepth: Int?, originalBitDepth: Int?): Int? {
+    val luma = lumaBitDepth?.takeIf { it > 0 }
+    val coded = videoBitDepth(codec, codecs)
+    // A VP9 container can report 8 bits per channel even when the coded stream has 10 or 12.
+    return if (codec == "vp9") coded ?: originalBitDepth ?: luma else luma ?: coded
+  }
+
+  /** Bit depth from the codec string when it gives a value. */
   fun videoBitDepth(codec: String?, codecs: String?): Int? {
     val parts = codecs?.lowercase()?.split('.') ?: return null
     return when (codec) {
       "hevc" -> when (parts.getOrNull(1)?.trimStart('a', 'b', 'c')) { "1" -> 8; "2" -> 10; else -> null }
-      "vp9" -> parts.getOrNull(3)?.toIntOrNull()
+      "vp9" -> parts.getOrNull(3)?.toIntOrNull()?.takeIf { it == 8 || it == 10 || it == 12 }
       "av1" -> parts.getOrNull(3)?.toIntOrNull()
       // avc1.PPCCLL: High 10 (profile_idc 110) is 10-bit; High 4:2:2/4:4:4 may be either.
       "h264" -> when (parts.getOrNull(1)?.take(2)?.toIntOrNull(16)) { null, 122, 244 -> null; 110 -> 10; else -> 8 }

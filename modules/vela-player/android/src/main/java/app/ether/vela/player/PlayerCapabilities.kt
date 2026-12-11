@@ -83,7 +83,7 @@ internal object PlayerCapabilities {
       "containers" to listOf("mp4"),
       "videoCodecs" to video,
       "audioCodecs" to listOf("aac", "ac3", "eac3"),
-      "subtitleFormats" to listOf("webvtt", "srt", "ass", "ssa", "pgs", "tx3g"),
+      "subtitleFormats" to listOf("webvtt", "srt", "ass", "ssa", "pgs", "tx3g", "dvdsub"),
       "hls" to true,
       "mse" to false,
       "originalPlayback" to mapOf(

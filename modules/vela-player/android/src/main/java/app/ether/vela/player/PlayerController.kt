@@ -417,7 +417,10 @@ internal class PlayerController(
     awaitingDisplayFacts = declaredFacts == null
     if (declaredFacts != null) displayFacts = declaredFacts
     host.surface?.let { client.attach(it) }
-    if (path.isOriginalFile) client.state.format.declaredFrameRate = path.originalFrameRate
+    if (path.isOriginalFile) {
+      client.state.format.declaredFrameRate = path.originalFrameRate
+      client.state.format.originalBitDepth = path.originalBitDepth
+    }
     if (ownsDisplay) preferPlaybackDisplay()
     applyOutputVolume()
     client.setForeground(foreground)

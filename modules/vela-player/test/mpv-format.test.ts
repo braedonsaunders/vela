@@ -134,6 +134,7 @@ describe('mpvCapabilities', () => {
     const caps = mpvCapabilities({ hdrDisplay: false, passthrough: [],
       containers: ['mpegts', 'ts'], excludedFileContainers: ['mpegts', 'm2ts', 'ts'] });
     expect(caps.containers).toEqual(['mp4']);
+    expect(caps.subtitleFormats).toEqual(expect.arrayContaining(['vobsub', 'dvdsub']));
     expect(caps.originalPlayback?.demuxContainers).toContain('mkv');
     expect(caps.originalPlayback?.demuxContainers?.filter(container => /^(mpegts|m2ts|ts)$/.test(container))).toEqual([]);
     expect(caps.originalPlayback?.audioDecoders).toEqual(expect.arrayContaining(['dts', 'truehd']));

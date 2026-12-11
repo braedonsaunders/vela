@@ -253,7 +253,8 @@ export async function subtitleCapabilities(signal: AbortSignal, original: boolea
             typeof format === 'string' && ['srt', 'webvtt', 'ass', 'ssa', 'pgs', 'tx3g'].includes(format),
         )
       : [];
-  return [...new Set(['webvtt', 'ether-vtt-window', ...embedded])];
+  // The original-file subtitle session decodes VobSub independently of the payload's format list.
+  return [...new Set(['webvtt', 'ether-vtt-window', ...embedded, ...(original ? ['vobsub', 'dvdsub'] : [])])];
 }
 
 /** The build describes only separately installed decoder families. Exact source

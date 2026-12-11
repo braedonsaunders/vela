@@ -177,6 +177,10 @@ fun main(args: Array<String>) {
   check(!originalEndedEarly(299.5, 300.0))
   check(!originalEndedEarly(120.0, null))
   check(PlanPath.from(mapOf("id" to "file", "kind" to "direct", "transport" to "file", "readiness" to "ready", "originalVideo" to mapOf("codec" to "ffv1")))!!.expectsVideo)
+  val vp9Path = mapOf("id" to "file", "kind" to "direct", "transport" to "file", "readiness" to "ready",
+    "original" to true, "originalVideo" to mapOf("codec" to "vp9", "bitDepth" to 10.0))
+  check(PlanPath.from(vp9Path)?.originalBitDepth == 10)
+  check(PlanPath.from(vp9Path - "originalVideo")?.originalBitDepth == null)
   listOf(503, 429, 2000, 2001, 2002).forEach { check(transientMediaFailure(it)) }
   listOf(3001, 4005, 403).forEach { check(!transientMediaFailure(it)) }
   check(mediaFailureMessage(503).contains("temporarily unavailable"))

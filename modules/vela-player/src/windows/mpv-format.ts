@@ -258,7 +258,7 @@ const AUDIO = [
 ];
 const CONTAINERS = ['mkv', 'webm', 'mp4', 'mov', 'mpegts', 'm2ts', 'avi', 'ogg', 'flv', 'asf', 'rm', 'mpegps'];
 // libass renders ASS/SSA with their styling; PGS, VobSub and DVB bitmaps are drawn by mpv itself.
-const SUBTITLES = ['webvtt', 'srt', 'ass', 'ssa', 'pgs', 'vobsub', 'dvbsub', 'tx3g'];
+const SUBTITLES = ['webvtt', 'srt', 'ass', 'ssa', 'pgs', 'vobsub', 'dvdsub', 'dvbsub', 'tx3g'];
 
 /** Negotiation capabilities for a libmpv desktop host. HLS is the server's fallback, kept to what it emits. */
 export function mpvCapabilities(probe: MpvProbe): PlayerCapabilities {
