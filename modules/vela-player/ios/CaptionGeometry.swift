@@ -2,7 +2,8 @@
 // unflipped layers convert with `flip` at the boundary. No UIKit or AppKit, so the fixture test runs it.
 import CoreGraphics
 import Foundation
-import VelaCaptionLift
+// The app target imports VelaPlayer without the caption implementation's module search path.
+@_implementationOnly import VelaCaptionLift
 
 struct CaptionInsets: Equatable {
     let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat
