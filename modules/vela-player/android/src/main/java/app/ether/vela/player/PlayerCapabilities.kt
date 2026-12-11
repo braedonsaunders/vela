@@ -49,15 +49,15 @@ internal object PlayerCapabilities {
     @Suppress("DEPRECATION")
     val supported = if (activeMode && Build.VERSION.SDK_INT >= 34) display?.mode?.supportedHdrTypes
       else display?.hdrCapabilities?.supportedHdrTypes
-    return (supported ?: intArrayOf()).mapNotNull {
-      when (it) {
+    return supported?.asIterable()?.mapNotNull { type ->
+      when (type) {
         android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
         android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "hdr10+"
         android.view.Display.HdrCapabilities.HDR_TYPE_HLG -> "hlg"
         android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dv"
         else -> null
       }
-    }
+    }.orEmpty()
   }
 
   /** Profile bits (CodecProfileLevel.DolbyVisionProfile*) of the hardware Dolby Vision decoders. */
