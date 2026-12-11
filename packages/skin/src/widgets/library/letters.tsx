@@ -64,7 +64,7 @@ function Letters({ space, layout, buckets }: {
   const refs = useRef(new Map<string, Letter>());
   const focus = useRef<LibraryJumpBucket>(undefined);
   const blurFrame = useRef(0);
-  const jumpFocus = useJumpFocus(page);
+  const jumpFocus = useJumpFocus(page, layout);
   const debounce = useMemo(() => letterJumpDebounce(), []);
   const leaving = useRef(false);
   // Focus after a jump found no card: let Left, Back and the traps go so the viewer can leave.

@@ -4,6 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import type { LibraryJumpBucket } from '@vela/core';
 import type { SkinHost } from '../../host';
+import type { RouteLayoutValue } from '../../render-shared';
 import { focusPressDoing } from '../../escape';
 import { RETURN_FOCUS_MS } from '../common/tv-keyboard';
 import { firstPosterTarget, jumpFocusLoop } from './jump-model';
@@ -20,12 +21,16 @@ export function jumpTo(host: SkinHost, bucket: LibraryJumpBucket): number {
 const STEP_MS = 100;
 const GIVE_UP_MS = 8000;
 
-/** Moves focus straight to the first poster after the viewer picks a letter and the panel closes. */
-export function useJumpFocus(page: LibraryPage | undefined): {
+/** Moves focus straight to the first poster after the viewer picks a letter and the panel closes.
+ * A grid that draws only the rows near focus takes the request itself (`focusFirst`), so a first
+ * card that is not drawn yet is drawn and then focused. */
+export function useJumpFocus(page: LibraryPage | undefined, layout?: RouteLayoutValue | null): {
   focusAfterJump(targetStart: number, settled?: (focused: boolean) => void, confirm?: () => boolean): void; cancel(): void;
 } {
   const latest = useRef(page);
   latest.current = page;
+  const route = useRef(layout);
+  route.current = layout;
   const loop = useRef<{ cancel(): void } | undefined>(undefined);
   const cancel = () => {
     loop.current?.cancel();
@@ -34,7 +39,8 @@ export function useJumpFocus(page: LibraryPage | undefined): {
   useEffect(() => cancel, []);
   const focusAfterJump = (targetStart: number, settled?: (focused: boolean) => void, confirm?: () => boolean) => {
     cancel();
-    loop.current = jumpFocusLoop(() => firstPosterTarget(latest.current, targetStart), focusPressDoing, {
+    const press = (target: string[]) => !!route.current?.focusFirst?.() || focusPressDoing(target);
+    loop.current = jumpFocusLoop(() => firstPosterTarget(latest.current, targetStart), press, {
       first: Platform.isTV ? RETURN_FOCUS_MS + 50 : 50, step: STEP_MS, giveUp: GIVE_UP_MS, confirm,
       settled: focused => {
         loop.current = undefined;

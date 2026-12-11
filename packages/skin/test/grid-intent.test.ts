@@ -176,3 +176,36 @@ test('a fresh end-ward press reported as the row exit goes to the letters, and o
   enters = false;
   expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(false);
 });
+
+test('a first-card request draws an undrawn card before focusing it, and waits for the grid', () => {
+  const early = gridIntentFocus({
+    later: () => {}, afterMount: () => {}, window: () => {}, whenQuiet: () => {}, now: () => 0, afterDelay: () => {},
+  });
+  // Before the grid has drawn its shape there is no card to ask for: the caller asks again.
+  expect(early.request(0)).toBe(false);
+
+  const h = setup();
+  for (let i = 0; i < 30; i++) h.key(0);
+  h.frame();
+  h.draw(180);
+  h.frame();
+  h.frame();
+  h.grid.blurred(0);
+  h.grid.focused(180);
+  h.frame();
+  h.quiet();
+  expect(h.windows.at(-1)).toEqual({ center: 30 });
+  // The jumped window's first card is far above the rows drawn around focus.
+  h.targets.length = 0;
+  // Its row left the drawn window as focus went down.
+  h.draw(0)();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  expect(h.windows.at(-1)).toMatchObject({ center: 30, destination: 0 });
+  expect(h.targets).toEqual([]);
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  expect(h.grid.request(200)).toBe(false);
+});

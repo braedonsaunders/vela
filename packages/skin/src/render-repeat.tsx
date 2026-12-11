@@ -1,6 +1,6 @@
 // Draw repeated items, keep their scroll windows current, and manage grid focus.
 import { GRID_DRAWN, GRID_OPEN, gridFocus, rowOf, type GridFocus, type GridKey } from './grid-focus';
-import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentWindow } from './grid-intent';
+import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type GridIntentFocus, type GridIntentWindow } from './grid-intent';
 import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
@@ -273,12 +273,12 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   page.current = loadNext;
   const hasNext = loadNext !== undefined;
   const route = useContext(RouteLayout);
-  // The letters beside a grid that draws only rows near focus: its row-end exit.
+  // The letters beside a grid that draws only rows near focus: its row-end exit and first-card request.
   const strip = letters ? route : null;
   const stripRef = useRef(strip);
   stripRef.current = strip;
   const enterable = useSyncExternalStore(strip?.lettersEnterable.listen ?? noListen, strip?.lettersEnterable.get ?? notEnterable);
-  const focus = useMemo(() => {
+  const focus = useMemo((): GridFocus | GridIntentFocus | null => {
     const nextPage = () => page.current?.();
     const later = (run: () => void) => requestAnimationFrame(run);
     if (intent) {
@@ -324,6 +324,12 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
     requestedFrom.current = null;
   }, [budget]);
   const layout = route;
+  useLayoutEffect(() => {
+    if (!strip || !focus || !('request' in focus)) return;
+    const first = () => focus.request(0);
+    strip.focusFirst = first;
+    return () => { if (strip.focusFirst === first) strip.focusFirst = undefined; };
+  }, [strip, focus]);
   const ahead = useCallback(() => {
     if (measurementFrame.current !== null) return;
     measurementFrame.current = requestAnimationFrame(() => {

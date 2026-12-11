@@ -34,6 +34,11 @@ export function gridIntentIndices({ center, anchor, destination }: GridIntentWin
 
 /** The directional cursor can advance while native focus still waits. Only its latest cell enters
  * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
+export interface GridIntentFocus extends GridFocus {
+  /** Move focus to this card, drawing its rows first; false while the grid has no such card yet. */
+  request(index: number): boolean;
+}
+
 export function gridIntentFocus(options: {
   axis?: 'horizontal';
   /** The viewer left a row's last card end-ward (the host's `gridExit`); answers whether focus went. */
@@ -46,7 +51,7 @@ export function gridIntentFocus(options: {
   now(): number;
   whenQuiet(run: () => void): void;
   trace?: (event: string, value: number) => void;
-}): GridFocus {
+}): GridIntentFocus {
   let shape: GridShape = { columns: 1, shown: 0, total: 0 };
   const cards = new Map<number, GridCard>();
   const tags = new Map<number, number>();
@@ -226,6 +231,14 @@ export function gridIntentFocus(options: {
       inputEpoch++;
       pending = target;
       options.trace?.('key', target.row);
+      schedule();
+      return true;
+    },
+    request(index) {
+      if (index < 0 || index >= shape.total) return false;
+      inputEpoch++;
+      repeatDirection = undefined;
+      pending = { row: rowOf(index, shape.columns), column: index % shape.columns };
       schedule();
       return true;
     },
