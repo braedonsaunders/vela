@@ -166,7 +166,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
         const next = adoptRows(shown, value);
         if (next === shown) return;
         startTransition(() => setRows({ key: rowsKey, load: 'ready', attempt: rowsAttempt, value: next, progressRevision }));
-      }).catch(() => { if (active) checked.current = check; });
+      }).catch(() => {});
       return () => { active = false; };
     }
     const leave = new AbortController();
