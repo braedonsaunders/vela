@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import type { Library, LibraryContents, Page as ProtocolPage } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
 import { openSettings } from './settings-controls';
@@ -94,6 +95,127 @@ test('Escape closes Appearance and leaves the profile menu open', async ({ app, 
   await page.keyboard.press('Escape');
   await expect(screen.getByRole('heading', 'Appearance')).toBeHidden();
   await expect(screen.getByTestId('profile-menu-panel')).toBeVisible();
+});
+
+test('webOS Back from a library grid focuses the active tab, then leaves', async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await waitForLaunchDismissal(screen);
+  const tabs = page.getByRole('tab', { name: 'Library', exact: true });
+  await expect.poll(() => tabs.count()).toBe(1);
+  await tabs.press('Enter');
+  const tab = page.getByRole('tab', { name: 'Library', exact: true, selected: true });
+  const card = page.getByTestId('title-title-3-4').filter({ visible: true }).first();
+  await card.waitFor();
+  const grid = () => card.evaluate(card => {
+    let scroller = card.parentElement;
+    while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    return {
+      scrollTop: scroller?.scrollTop ?? 0,
+      hasSelectedTab: !!scroller?.querySelector('[role="tab"][aria-selected="true"][aria-label="Library"]'),
+    };
+  });
+  // The temporary tab strip is pinned outside the grid's scroll container while the view slides.
+  await expect.poll(async () => (await grid()).hasSelectedTab && await tab.count() === 1).toBe(true);
+  await card.scrollIntoViewIfNeeded();
+  const focusCard = () => card.evaluate(node => {
+    const element = node as HTMLElement;
+    if (document.activeElement !== element) element.focus({ preventScroll: true });
+    return document.activeElement === element;
+  });
+  await expect.poll(focusCard).toBe(true);
+  await app.screenshot('library-grid-focus');
+  // A screenshot can outlast a grid redraw. Start Back on the same card even if it was remounted.
+  await expect.poll(focusCard).toBe(true);
+  const before = (await grid()).scrollTop;
+  expect(before).toBeGreaterThan(0);
+
+  expect(await remoteBack(page, ['keydown', 'keyup'], true)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  expect(await tab.getAttribute('aria-selected')).toBe('true');
+  expect((await grid()).scrollTop).toBe(before);
+  await app.screenshot('library-tab-focus');
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
+});
+
+test('webOS Back blurs the library search field without moving to its tab', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  // Start in Collections so switching tabs cannot restore focus while testing Back.
+  await app.open('/vela/library/movies?view=collections');
+  await waitForLaunchDismissal(screen);
+  const search = page.getByRole('textbox', { name: 'Search Collections' });
+  await expect.poll(() => search.count()).toBe(1);
+  await search.focus();
+  await expect(screen.getByRole('textbox', 'Search Collections')).toBeFocused();
+  const url = page.url();
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  expect(await search.evaluate(element => document.activeElement === element)).toBe(false);
+  await expect(screen.getByRole('tab', 'Collections')).not.toBeFocused();
+  expect(page.url()).toBe(url);
+});
+
+test('webOS Back closes a library card menu before moving to the selected tab', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await app.open('/vela/library/movies?view=library');
+  await waitForLaunchDismissal(screen);
+  const tab = page.getByRole('tab', { name: 'Library', exact: true, selected: true });
+  await expect.poll(() => tab.count()).toBe(1);
+  const card = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
+  await card.focus();
+  expect(await card.evaluate(element => document.activeElement === element)).toBe(true);
+  await card.click({ button: 'right' });
+  const menu = screen.getByTestId('card-context-menu');
+  await expect(menu).toBeVisible();
+
+  // The scope should handle keydown, even when the remote sends no keyup.
+  expect(await remoteBack(page, ['keydown'])).toEqual({ fallbacks: 0, exits: 0 });
+  // The closing menu's Escape scope remains registered until it unmounts.
+  await page.getByTestId('card-context-menu').waitFor({ state: 'detached' });
+  // Let the menu's queued focus restoration finish before sending another press.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect.poll(() => card.evaluate(element => document.activeElement === element)).toBe(true);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect.poll(() => tab.evaluate(element => document.activeElement === element)).toBe(true);
+});
+
+test('webOS Back leaves a single-tab library in one press', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const singleTabMovies = (library: Library) => library.id === 'movies'
+    ? { ...library, tabs: library.tabs?.filter(tab => tab.kind === 'library') }
+    : library;
+  // The items response also carries the library declaration and can replace the earlier list entry.
+  await page.route(/\/vela\/v0\/libraries(?:\/movies\/items)?(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const data = await response.json() as ProtocolPage<Library> | LibraryContents;
+    const json = 'library' in data
+      ? { ...data, library: singleTabMovies(data.library) }
+      : { ...data, items: data.items.map(singleTabMovies) };
+    await route.fulfill({ response, json });
+  });
+  await signInRemote(page);
+  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await waitForLaunchDismissal(screen);
+  const tabs = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab');
+  await expect.poll(() => tabs.count()).toBe(1);
+  expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+  const card = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
+  await card.focus();
+  expect(await card.evaluate(element => document.activeElement === element)).toBe(true);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
 });
 
 test('webOS Back closes one dialog and stays in the app', async ({ app, browser, screen }) => {
