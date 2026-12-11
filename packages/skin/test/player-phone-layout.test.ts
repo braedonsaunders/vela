@@ -108,7 +108,7 @@ test('the bottom bar never rises from inside the bottom inset', () => {
 
 test('what clears the bottom bar is right on the frame a rotation changes its fade and padding', () => {
   const size = (px: number) => px;
-  // bottomFade on phones: 48 on a short frame, 80 on a tall one.
+  // The bottom fade on phones (bars.tsx): 48 on a short frame, 80 on a tall one.
   const fade = (short: boolean) => (short ? 48 : 80);
   // The timeline and the row; a rotation does not change them, and the chrome holds the last measure.
   const controls = 96;

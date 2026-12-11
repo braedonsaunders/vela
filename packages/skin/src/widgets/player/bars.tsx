@@ -215,7 +215,6 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
       <LinearGradient
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
         locations={[0, 0.55, 1]}
-        testID="player-top-scrim"
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
@@ -310,7 +309,7 @@ interface BottomProps {
 /** The chrome's button for a `toggle` player overlay (surfaces/player.tsx). */
 export interface TickerToggle { available: boolean; ticker: boolean; toggleTicker(): void; /** The overlay's name (its setting's label). */ label: string }
 
-export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
+const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
@@ -377,7 +376,6 @@ export function BottomBar(props: BottomProps) {
       <LinearGradient
         colors={[clear(look.scrim), look.scrim, look.scrim]}
         locations={[0, 0.45, 1]}
-        testID="player-bottom-scrim"
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
