@@ -51,8 +51,6 @@ test('an in-progress episode can be marked unwatched from its card or title page
 });
 
 test('marking a season unwatched resets its watched and in-progress episodes', async ({ app, browser, screen }) => {
-  // The season header's actions row is out until it fits short screens (3b4b0701); re-enable with it.
-  test.skip(true, 'Season header actions are temporarily removed');
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(await browser.evaluate(() => location.origin));
   const seasonURL = '/vela/title/season-meridian-1';
