@@ -23,8 +23,8 @@ export function traceRemoteEntry(entry: Entry): void {
   if (entry.at === undefined) entry.at = performance.now();
   pending.push(entry);
   if (timer !== undefined) clearTimeout(timer);
-  timer = pending.length >= MAX_PENDING ? undefined : setTimeout(flushRemoteTrace, QUIET_MS);
-  if (timer === undefined) flushRemoteTrace();
+  // A full buffer still prints from its own task, never inside the handler that filled it.
+  timer = setTimeout(flushRemoteTrace, pending.length >= MAX_PENDING ? 0 : QUIET_MS);
 }
 
 export function flushRemoteTrace(): void {

@@ -21,6 +21,13 @@ test('the remote trace keeps entries off the press path and prints them with a b
     expect(arrival).toMatchObject({ src: 'js-arrival', type: 'right' });
     expect(typeof arrival.at).toBe('number');
     expect(router).toEqual({ src: 'js-router', at: 12, type: 'right' });
+
+    // A full buffer schedules its flush instead of printing inside the handler that filled it.
+    lines.length = 0;
+    for (let index = 0; index < 200; index += 1) trace.traceRemoteEntry({ src: 'js-arrival', index });
+    expect(lines).toEqual([]);
+    await new Promise(resolve => setTimeout(resolve, 5));
+    expect(lines.length).toBe(201);
   } finally {
     console.warn = warn;
     if (previous === undefined) delete process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE;

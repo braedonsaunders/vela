@@ -57,6 +57,8 @@ enum TVRemoteTrace {
     private static let pressIds = NSMapTable<UIPress, NSNumber>.weakToStrongObjects()
     private static var recognizerCount = 0
     private static var pressCount = 0
+    /// RCTTVRemoteHandler's names for the recognizers that take arrows (RCTTVRemoteHandlerConstants.mm).
+    private static let arrowNames: Set<String> = ["up", "down", "left", "right", "longUp", "longDown", "longLeft", "longRight"]
 
     nonisolated static func now() -> Double {
         traceMilliseconds(ProcessInfo.processInfo.systemUptime)
@@ -80,86 +82,111 @@ enum TVRemoteTrace {
         })
         observers.append(center.addObserver(forName: UIWindow.didBecomeVisibleNotification, object: nil, queue: .main) { note in
             let window = note.object as? UIWindow
-            MainActor.assumeIsolated { if let window { watchRecognizers(in: window) } }
+            MainActor.assumeIsolated { if let window { scan(window) } }
         })
-        for window in windows() { watchRecognizers(in: window) }
+        for window in windows() { scan(window) }
         trace(["ev": "installed", "sendEvent": application, "emitter": emitter, "recognizers": recognizerCount])
     }
 
     // MARK: App ingress
 
-    /// Wraps the application's sendEvent: once: arrow press events are captured before and after the
-    /// original runs (it runs exactly once, with the same arguments); all other events pass straight on.
+    /// Wraps the application's sendEvent: once. Arrow press events are snapshotted before and after
+    /// the original runs; the original runs exactly once with the same arguments, and every other
+    /// event passes straight on. When the application's class has no sendEvent: of its own, the
+    /// wrapper forwards to the superclass's current implementation at each call, so a later hook on
+    /// the superclass still runs; when it has its own, that one is replaced and called.
     private static func hookSendEvent() -> Bool {
         let cls: AnyClass = type(of: UIApplication.shared)
         let selector = #selector(UIApplication.sendEvent(_:))
         guard let inherited = class_getInstanceMethod(cls, selector) else { return false }
         typealias Call = @convention(c) (AnyObject, Selector, UIEvent) -> Void
-        let previous = unsafeBitCast(method_getImplementation(inherited), to: Call.self)
+        let own = ownsMethod(cls, selector)
+        let replaced = unsafeBitCast(method_getImplementation(inherited), to: Call.self)
+        let superclass: AnyClass? = class_getSuperclass(cls)
         let block: @convention(block) (AnyObject, UIEvent) -> Void = { application, event in
+            let original: Call
+            if !own, let superclass, let current = class_getMethodImplementation(superclass, selector) {
+                original = unsafeBitCast(current, to: Call.self)
+            } else {
+                original = replaced
+            }
             guard event.type == .presses, let presses = (event as? UIPressesEvent)?.allPresses,
-                  presses.contains(where: { arrow($0.type) && $0.phase != .stationary }) else {
-                previous(application, selector, event)
+                  presses.contains(where: { arrow($0.type) }) else {
+                original(application, selector, event)
                 return
             }
             let ingress = MainActor.assumeIsolated { before(presses) }
-            previous(application, selector, event)
+            original(application, selector, event)
             MainActor.assumeIsolated { after(ingress) }
         }
         let implementation = imp_implementationWithBlock(block)
-        // Added to the application's own class, or replacing that class's own method.
-        if !class_addMethod(cls, selector, implementation, method_getTypeEncoding(inherited)) {
+        if own {
             method_setImplementation(inherited, implementation)
+        } else if !class_addMethod(cls, selector, implementation, method_getTypeEncoding(inherited)) {
+            return false
         }
         return true
     }
 
+    private static func ownsMethod(_ cls: AnyClass, _ selector: Selector) -> Bool {
+        var count: UInt32 = 0
+        guard let methods = class_copyMethodList(cls, &count) else { return false }
+        defer { free(methods) }
+        for index in 0..<Int(count) where method_getName(methods[index]) == selector { return true }
+        return false
+    }
+
     private struct Ingress: @unchecked Sendable {
         let press: UIPress
-        let id: Int
-        let phase: UIPress.Phase
         let fields: [String: Any]
     }
 
+    /// The press as it enters the app, before UIKit dispatches it.
     private static func before(_ presses: Set<UIPress>) -> [Ingress] {
-        let at = now()
-        let focus = describe(keyWindow().flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem } as AnyObject?)
+        let focus = focusedItem()
         return presses.compactMap { press in
-            guard arrow(press.type), press.phase != .stationary else { return nil }
-            let id = pressId(press)
+            guard arrow(press.type) else { return nil }
             var fields: [String: Any] = [
                 "ev": "ingress",
-                "at": at,
-                "pressId": id,
+                "pressId": pressId(press),
                 "press": pressName(press.type),
                 "phase": phaseName(press.phase),
                 "pressAt": traceMilliseconds(press.timestamp),
-                "focusBefore": focus,
+                "before": snapshot(press, focus: focus),
             ]
             if let key = press.key { fields["hidKey"] = key.keyCode.rawValue }
-            return Ingress(press: press, id: id, phase: press.phase, fields: fields)
+            if press.phase == .began {
+                // A React Native arrow recognizer not back to `possible` (not reset), whether or not
+                // UIKit puts it on this press.
+                fields["unreset"] = watched().filter { $0.state != .possible }.map(recognizerState)
+            }
+            return Ingress(press: press, fields: fields)
         }
     }
 
-    /// After UIKit dispatched the event: who got each press, whether that responder is still in a
-    /// window, the focused item now, and React Native's arrow recognizers on the press with their state.
+    /// The same press once UIKit has dispatched the event.
     private static func after(_ ingress: [Ingress]) {
-        let done = now()
-        let focus = describe(keyWindow().flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem } as AnyObject?)
+        let focus = focusedItem()
         for item in ingress {
+            if item.press.phase == .began { discover(item.press) }
             var fields = item.fields
-            fields["dispatchMs"] = ((done - (fields["at"] as? Double ?? done)) * 1000).rounded() / 1000
-            fields["focusAfter"] = focus
-            let responder = item.press.responder
-            fields["responder"] = describe(responder)
-            fields["attached"] = attached(responder)
-            fields["recognizers"] = (item.press.gestureRecognizers ?? []).compactMap { recognizer -> String? in
-                guard takesArrows(recognizer) else { return nil }
-                watch(recognizer)
-                return "\(label(recognizer)):\(stateName(recognizer.state))"
-            }
+            fields["after"] = snapshot(item.press, focus: focus)
             trace(fields)
         }
+    }
+
+    /// Timestamped responder, attachment, focused item and React Native's recognizers on the press.
+    private static func snapshot(_ press: UIPress, focus: String) -> [String: Any] {
+        let responder = press.responder
+        return [
+            "at": now(),
+            "responder": describe(responder),
+            "attached": attached(responder),
+            "focus": focus,
+            "recognizers": (press.gestureRecognizers ?? []).compactMap { recognizer -> String? in
+                labels.object(forKey: recognizer) == nil ? nil : recognizerState(recognizer)
+            },
+        ]
     }
 
     private static func pressId(_ press: UIPress) -> Int {
@@ -172,59 +199,103 @@ enum TVRemoteTrace {
 
     // MARK: React Native's recognizers and emitter
 
-    private static func watchRecognizers(in view: UIView) {
-        for recognizer in view.gestureRecognizers ?? [] where takesArrows(recognizer) { watch(recognizer) }
-        for subview in view.subviews { watchRecognizers(in: subview) }
+    /// Every RCTSurfaceHostingProxyRootView in the window: its `tvRemoteHandler`'s arrow recognizers.
+    private static func scan(_ view: UIView) {
+        watchHandler(of: view)
+        for subview in view.subviews { scan(subview) }
     }
 
-    private static func watch(_ recognizer: UIGestureRecognizer) {
+    /// A root view that appeared after install: found from a press's responder or recognizers.
+    private static func discover(_ press: UIPress) {
+        var views: [UIView] = (press.gestureRecognizers ?? []).compactMap(\.view)
+        if let view = press.responder as? UIView { views.append(view) }
+        for view in views {
+            var ancestor: UIView? = view
+            while let current = ancestor {
+                watchHandler(of: current)
+                ancestor = current.superview
+            }
+        }
+    }
+
+    /// React Native's own recognizers, by owner: RCTSurfaceHostingProxyRootView.tvRemoteHandler and
+    /// that handler's tvRemoteGestureRecognizers (name -> recognizer). Modal handlers keep theirs in
+    /// an instance variable with no getter and are not watched.
+    private static func watchHandler(of view: UIView) {
+        let owner = NSSelectorFromString("tvRemoteHandler")
+        let list = NSSelectorFromString("tvRemoteGestureRecognizers")
+        guard view.responds(to: owner),
+              let handler = view.perform(owner)?.takeUnretainedValue() as? NSObject,
+              handler.responds(to: list),
+              let recognizers = handler.perform(list)?.takeUnretainedValue() as? [String: UIGestureRecognizer] else { return }
+        for (name, recognizer) in recognizers where arrowNames.contains(name) { watch(recognizer, name) }
+    }
+
+    private static func watch(_ recognizer: UIGestureRecognizer, _ name: String) {
         if labels.object(forKey: recognizer) != nil { return }
         recognizerCount += 1
-        let types = recognizer.allowedPressTypes.compactMap { UIPress.PressType(rawValue: $0.intValue).map(pressName) }
         let view = recognizer.view.map { String(describing: type(of: $0)) } ?? "nil"
-        let name = "\(String(describing: type(of: recognizer)))#\(recognizerCount)[\(types.joined(separator: ","))]@\(view)"
-        labels.setObject(name as NSString, forKey: recognizer)
+        labels.setObject("\(name)#\(recognizerCount)@\(view)" as NSString, forKey: recognizer)
         recognizer.addTarget(target, action: #selector(RecognizerTarget.fired(_:)))
+    }
+
+    private static func watched() -> [UIGestureRecognizer] {
+        (labels.keyEnumerator().allObjects as? [UIGestureRecognizer]) ?? []
     }
 
     static func label(_ recognizer: UIGestureRecognizer) -> String {
         (labels.object(forKey: recognizer) as String?) ?? String(describing: type(of: recognizer))
     }
 
-    /// Wraps RCTTVNavigationEventEmitter's sendEventWithName:body: (that subclass only): logs the
-    /// emitter's own conditions for sending to JavaScript (RCTEventEmitter.m), then runs it once.
+    private static func recognizerState(_ recognizer: UIGestureRecognizer) -> String {
+        "\(label(recognizer)):\(stateName(recognizer.state))"
+    }
+
+    /// Wraps RCTTVNavigationEventEmitter's sendEventWithName:body: (that subclass only) and logs its
+    /// entry with the facts RCTEventEmitter.m checks before calling JavaScript: the listener count and
+    /// observation flag (plain instance variables) and the bridge (through its public getter). The
+    /// decision itself is not observed. Forwards to the superclass's current implementation.
     private static func hookEmitter() -> Bool {
         guard let cls = NSClassFromString("RCTTVNavigationEventEmitter") else { return false }
         let selector = NSSelectorFromString("sendEventWithName:body:")
         guard let inherited = class_getInstanceMethod(cls, selector) else { return false }
         typealias Call = @convention(c) (AnyObject, Selector, NSString?, AnyObject?) -> Void
-        let previous = unsafeBitCast(method_getImplementation(inherited), to: Call.self)
+        let own = ownsMethod(cls, selector)
+        let replaced = unsafeBitCast(method_getImplementation(inherited), to: Call.self)
+        let superclass: AnyClass? = class_getSuperclass(cls)
         let listeners = class_getInstanceVariable(cls, "_listenerCount")
         let disabled = class_getInstanceVariable(cls, "_observationDisabled")
-        let callable = class_getInstanceVariable(cls, "_callableJSModules")
+        let bridge = NSSelectorFromString("callableJSModules")
         let block: @convention(block) (AnyObject, NSString?, AnyObject?) -> Void = { emitter, name, body in
             if let body = body as? [String: Any], let type = body["eventType"] as? String,
                type != "pan", type != "focus", type != "blur" {
                 var fields: [String: Any] = ["ev": "emit", "type": type]
                 if let action = body["eventKeyAction"] as? NSNumber { fields["keyAction"] = action }
-                let count = listeners.flatMap { integerIvar(emitter, $0) }
-                let off = disabled.flatMap { integerIvar(emitter, $0) }
-                let bridge = callable.map { object_getIvar(emitter, $0) != nil }
-                if let count { fields["listeners"] = count }
-                if let bridge { fields["callable"] = bridge }
-                if let count, let bridge { fields["sends"] = bridge && ((off ?? 0) != 0 || count > 0) }
+                if let count = listeners.flatMap({ integerIvar(emitter, $0) }) { fields["listeners"] = count }
+                if let off = disabled.flatMap({ integerIvar(emitter, $0) }) { fields["observationDisabled"] = off != 0 }
+                if let object = emitter as? NSObject, object.responds(to: bridge) {
+                    fields["callable"] = object.perform(bridge) != nil
+                }
                 trace(fields)
             }
-            previous(emitter, selector, name, body)
+            let original: Call
+            if !own, let superclass, let current = class_getMethodImplementation(superclass, selector) {
+                original = unsafeBitCast(current, to: Call.self)
+            } else {
+                original = replaced
+            }
+            original(emitter, selector, name, body)
         }
         let implementation = imp_implementationWithBlock(block)
-        if !class_addMethod(cls, selector, implementation, method_getTypeEncoding(inherited)) {
+        if own {
             method_setImplementation(inherited, implementation)
+        } else if !class_addMethod(cls, selector, implementation, method_getTypeEncoding(inherited)) {
+            return false
         }
         return true
     }
 
-    /// An NSInteger or BOOL instance variable, read only when its type encoding is one of those.
+    /// An NSInteger or BOOL instance variable (no object), read only when its type encoding is one of those.
     nonisolated private static func integerIvar(_ object: AnyObject, _ ivar: Ivar) -> Int? {
         guard let encoding = ivar_getTypeEncoding(ivar) else { return nil }
         let base = UnsafeRawPointer(Unmanaged.passUnretained(object).toOpaque()).advanced(by: ivar_getOffset(ivar))
@@ -266,16 +337,13 @@ enum TVRemoteTrace {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
     }
 
-    private static func keyWindow() -> UIWindow? {
-        windows().first(where: \.isKeyWindow)
+    private static func focusedItem() -> String {
+        let window = windows().first(where: \.isKeyWindow)
+        return describe(window.flatMap { UIFocusSystem.focusSystem(for: $0)?.focusedItem } as AnyObject?)
     }
 
     private static func arrow(_ type: UIPress.PressType) -> Bool {
         type == .upArrow || type == .downArrow || type == .leftArrow || type == .rightArrow
-    }
-
-    private static func takesArrows(_ recognizer: UIGestureRecognizer) -> Bool {
-        recognizer.allowedPressTypes.contains { UIPress.PressType(rawValue: $0.intValue).map(arrow) ?? false }
     }
 
     private static func attached(_ responder: UIResponder?) -> Bool {
