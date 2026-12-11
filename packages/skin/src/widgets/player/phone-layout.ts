@@ -88,7 +88,7 @@ export function phoneBarSlide(phoneRow: boolean, above: number, inset: number): 
 }
 
 /** The play toggle's touch target in a phone's row (`phoneRow`: a compact layout on a touch-first
- * handheld): an ordinary one. Other compact rows keep theirs. */
+ * host): an ordinary one. Other compact rows keep theirs. */
 export const compactPlayWidth = (phoneRow: boolean) => phoneRow ? PLAYER_BUTTON_WIDTH : PHONE_PLAY_WIDTH;
 
 /**
@@ -115,10 +115,11 @@ export function watchSideInsets(width: number, height: number, portraitIPhone: b
   return portraitIPhone && height > width ? { left: 0, right: 0 } : { left, right };
 }
 
-export function phoneControlLayout(width: number, height: number, handheld: boolean, tv: boolean, windowWidth = width, windowHeight = height) {
-  const compact = !tv && (width < PHONE_BREAKPOINT || (handheld && Math.min(windowWidth, windowHeight) < PHONE_BREAKPOINT));
+/** `touch`: the host's primary input is touch (`SkinHost.primaryInput`). */
+export function phoneControlLayout(width: number, height: number, touch: boolean, tv: boolean, windowWidth = width, windowHeight = height) {
+  const compact = !tv && (width < PHONE_BREAKPOINT || (touch && Math.min(windowWidth, windowHeight) < PHONE_BREAKPOINT));
   const gutter = compact ? PHONE_GUTTER : 40;
-  const controls = compactChromeRow(width - gutter * 2, false, compactPlayWidth(compact && handheld));
+  const controls = compactChromeRow(width - gutter * 2, false, compactPlayWidth(compact && touch));
   return {
     compact,
     gutter,

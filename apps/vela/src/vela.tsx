@@ -56,7 +56,7 @@ import {
 // A lab or development build (a pinned server on a device, start routes, or __DEV__) never starts
 // playback with sound: it may open a channel or multiview on launch on a shared TV.
 setQuietPlayback(__DEV__ || !!config.startRoutes || (Platform.OS !== 'web' && !!config.server));
-import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, rootBackLeavesApp, screenArtWidth } from './data/platform';
+import { aboutApp, exitConfirmationRequired, hasPlayerPointer, listenWebHandoff, platform, primaryInput, rootBackLeavesApp, screenArtWidth } from './data/platform';
 import { documentPixelScale } from './document-viewport';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
@@ -724,7 +724,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     });
     const documentViewport = modalViewport ?? routeViewport;
     const playerPointer = hasPlayerPointer();
-    const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer];
+    const input = primaryInput();
+    const inputs = [resolved.doc, env, documentViewport, dispatch, image, setQuery, view.setFlag, loadMore, view.stepHero, playerPointer, input];
     const links = [state.libraries.value, state.auth.viewerId, state.libraryViews];
     const sameLinks = !!previous && links.every((v, i) => v === previous.links[i]);
     if (previous && sameLinks && previous.host.fontRevision === nativeFontRevision && inputs.every((v, i) => v === previous.inputs[i])) return previous.host;
@@ -734,6 +735,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       env,
       viewport: documentViewport,
       playerPointer,
+      primaryInput: input,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
       // React Native dispatches no pointer events on iOS or Android unless the host turns them on.

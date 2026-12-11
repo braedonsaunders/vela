@@ -23,6 +23,12 @@ export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   radiusPanel: number;
   /** Phones: tighter gutters, no volume slider, full-width panels. */
   small: boolean;
+  /** The host's primary input is touch (`SkinHost.primaryInput`): finger-sized scrubbing, and with
+   * `small` a phone's layout. */
+  touch: boolean;
+  /** A phone's button row (bars.tsx): a compact layout on a touch-first host. A narrow window
+   * driven by a mouse keeps the compact row it had. */
+  phoneRow: boolean;
   showSteps: boolean;
   stackFacts: boolean;
   frameWidth: number;
@@ -52,19 +58,15 @@ const COLOUR_KEYS = Object.keys(uiDefaults).filter(
 
 /** Design sizes on a 1080-line TV, against the 1440 px desktop they are written for. */
 
-export function playerUsesHandheldGeometry(): boolean {
-  return Platform.OS === 'ios' || Platform.OS === 'android'
-    || (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true);
-}
-
 export function usePlayerLook(): PlayerLook {
-  const { doc, env, viewport } = useHost();
+  const { doc, env, viewport, primaryInput } = useHost();
+  const touch = primaryInput === 'touch';
   // A wide desktop window still uses pointer-sized controls, not remote/TV styling.
   const tv = Platform.isTV;
   const { chrome } = watchFrames(viewport);
   const width = watchWidth(viewport) - chrome.left - chrome.right;
   const { compact: small, gutter, short, showSteps, stackFacts } = phoneControlLayout(
-    width, viewport.height - chrome.top - chrome.bottom, playerUsesHandheldGeometry(), tv, watchWidth(viewport), viewport.height,
+    width, viewport.height - chrome.top - chrome.bottom, touch, tv, watchWidth(viewport), viewport.height,
   );
   const tenFoot = tv || isTvFormFactor();
   const stackPlayerFacts = stackFacts && !tenFoot;
@@ -99,6 +101,8 @@ export function usePlayerLook(): PlayerLook {
       radiusControl: ui.radiusControl,
       radiusPanel: ui.radiusPanel,
       small,
+      touch,
+      phoneRow: small && touch,
       short,
       showSteps,
       stackFacts: stackPlayerFacts,
@@ -116,5 +120,5 @@ export function usePlayerLook(): PlayerLook {
         return tenFoot ? { ...style, fontSize: factSize, lineHeight: factLineHeight, includeFontPadding: false } : style;
       },
     };
-  }, [doc, tv, tenFoot, factScale, factStep, small, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
+  }, [doc, tv, tenFoot, factScale, factStep, small, touch, short, showSteps, stackPlayerFacts, width, gutter, env.still, viewport.height]);
 }

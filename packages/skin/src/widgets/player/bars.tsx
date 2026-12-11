@@ -14,7 +14,7 @@ import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWa
 import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
-import { playerUsesHandheldGeometry, type PlayerLook } from './look';
+import type { PlayerLook } from './look';
 import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneBarSlide, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
@@ -367,8 +367,8 @@ export function BottomBar(props: BottomProps) {
   }, [nativeEntry, rowControls, rowOrigin, sendHandoff]);
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
-  const phoneRow = look.small && playerUsesHandheldGeometry();
+  const reach = scrubberReach(look.tv, look.touch);
+  const { phoneRow } = look;
   const padding = bottomBarPadding(look, props.bottomInset ?? 0);
   // The bar rises from no lower than its row's settled place above the inset (a phone's row: above the edge too).
   const slide = phoneBarSlide(phoneRow, padding - phoneRowFit(phoneRow, padding).sink, props.bottomInset ?? 0);
@@ -437,7 +437,7 @@ export function BottomBar(props: BottomProps) {
 
 /** The timeline and the clock under it. */
 function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal, stepFrom }: BottomProps) {
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+  const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
@@ -471,7 +471,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
   const span = Math.max(0, window.edge - window.start);
   const relative = { ...view, position: window.position - window.start, duration: span, buffered: [], chapters: [] };
   const startsAt = live.windowStartAt;
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+  const reach = scrubberReach(look.tv, look.touch);
   return (
     <View testID="player-live-timeline" style={reach.above ? { marginTop: -reach.above } : undefined}>
       <Scrubber
@@ -556,8 +556,7 @@ function Controls(props: BottomProps) {
   ].filter(Boolean).length;
   const labelWidths = [...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
-  // A phone's row: a compact layout on a touch-first handheld (a narrow mouse window keeps its row).
-  const phoneRow = look.small && playerUsesHandheldGeometry();
+  const { phoneRow } = look;
   const controlsWidth = look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
     + labelWidths.reduce((width, label) => width + look.size(label), 0)
     + (iconCount + labelWidths.length) * look.size(8);

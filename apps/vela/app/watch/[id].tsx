@@ -17,8 +17,8 @@ import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@ve
 import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { backFromNavigation, nextTitleLabel, useBackHeld, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
-import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
+import { primaryInput } from '../../src/data/platform';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
 import { markPlayStart } from '../../src/play-start';
@@ -122,7 +122,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   } : undefined;
   // Android's picture-in-picture window keeps the watch on screen while the app is in the background.
   const { width, height } = useWindowDimensions();
-  const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
+  const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, primaryInput() === 'touch', false).compact;
   const focused = useIsFocused();
   const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId);
   // The desktop shells draw their native video beneath the page while it plays.

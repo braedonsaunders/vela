@@ -237,3 +237,21 @@ test('an iPad\'s button row stays where it was above its home indicator', () => 
   expect(insetMargin(true, 18, 20)).toBe(0);
   expect(insetMargin(true, 18, 12)).toBe(6);
 });
+
+test('the phone row is a compact layout on a host whose primary input is touch', () => {
+  // usePlayerLook: phoneRow = small (the compact layout) && touch (SkinHost.primaryInput).
+  const phoneRow = (width: number, height: number, touch: boolean) => phoneControlLayout(width, height, touch, false).compact && touch;
+  // Phones in both orientations.
+  expect(phoneRow(390, 844, true)).toBe(true);
+  expect(phoneRow(844, 390, true)).toBe(true);
+  // A 600 dp touch tablet is compact (its shorter side is under 720) in both orientations, as it is
+  // for the rest of the player's phone layout, so it takes the phone row too.
+  expect(phoneRow(600, 960, true)).toBe(true);
+  expect(phoneRow(960, 600, true)).toBe(true);
+  // iPads (the mini's shorter side is 744) are not compact.
+  expect(phoneRow(744, 1133, true)).toBe(false);
+  expect(phoneRow(1180, 820, true)).toBe(false);
+  // A narrow window driven by a mouse is compact but keeps its row; a remote never gets it.
+  expect(phoneRow(640, 480, false)).toBe(false);
+  expect(phoneControlLayout(640, 480, false, true).compact).toBe(false);
+});
