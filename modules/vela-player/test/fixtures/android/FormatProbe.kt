@@ -16,7 +16,7 @@ fun main() {
   var hdrTypes = listOf("hdr10", "hlg", "dv")
   format.displayHdr = { hdrTypes }
   check(range("videoOut") == null) // Display capability alone confirms nothing.
-  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
+  format.videoColor = VideoOutputColor(C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
   check(range("videoOut") == "hdr10")
   hdrTypes = emptyList()
   check(range("videoOut") == null) // PQ left the decoder, but the display cannot show it.
@@ -29,16 +29,25 @@ fun main() {
   check(range("video") == "hdr10")
 
   hdrTypes = listOf("hdr10", "hlg", "dv")
-  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_HLG, nativeDolbyVision = false, requestedSdr = false)
+  format.videoColor = VideoOutputColor(C.COLOR_TRANSFER_HLG, nativeDolbyVision = false, requestedSdr = false)
   check(range("videoOut") == "hlg")
 
   format.video = Format(sampleMimeType = "video/dolby-vision", codecs = "dvhe.08.06", colorInfo = ColorInfo(C.COLOR_TRANSFER_ST2084))
-  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_ST2084, nativeDolbyVision = true, requestedSdr = false)
-  check(range("video") == "dv" && range("videoOut") == null)
-  format.videoColor = format.videoColor?.copy(mimeType = "video/dolby-vision")
+  // MediaCodec's video/raw output supplies the transfer and the selected decoder identifies DV.
+  format.videoColor = VideoOutputColor(C.COLOR_TRANSFER_ST2084, nativeDolbyVision = true, requestedSdr = false)
+  check(range("video") == "dv" && range("videoOut") == "dv") { "Native Dolby Vision with raw PQ output must keep its range" }
+  check((format.snapshot(emptyMap())["videoOut"] as? Map<*, *>)?.get("dvProfile") == "8.1")
+  format.videoColor = format.videoColor?.copy(transfer = C.COLOR_TRANSFER_HLG)
   check(range("videoOut") == "dv")
+  hdrTypes = listOf("hdr10", "hlg")
+  check(range("videoOut") == null)
+  hdrTypes = listOf("hdr10", "hlg", "dv")
+  format.videoColor = format.videoColor?.copy(transfer = null)
+  check(range("videoOut") == null)
+  format.videoColor = format.videoColor?.copy(transfer = C.COLOR_TRANSFER_SDR)
+  check(range("videoOut") == "sdr")
   // A compatible HEVC base layer can report PQ without claiming Dolby Vision output.
-  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
+  format.videoColor = VideoOutputColor(C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
   check(range("video") == "dv" && range("videoOut") == "hdr10")
   format.videoColor = null
   check(range("videoOut") == null)

@@ -161,8 +161,8 @@ private class SdrRequestingVideoRenderer(
     onVideoColor(mediaFormat?.let {
       val transfer = if (it.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) it.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
       // Media3's canonical MIME also covers platform codec aliases.
-      val nativeDolbyVision = (getCodecInfo()?.mimeType ?: format.sampleMimeType) == MimeTypes.VIDEO_DOLBY_VISION
-      VideoOutputColor(it.getString(MediaFormat.KEY_MIME), transfer, nativeDolbyVision, requested)
+      val nativeDolbyVision = getCodecInfo()?.mimeType == MimeTypes.VIDEO_DOLBY_VISION
+      VideoOutputColor(transfer, nativeDolbyVision, requested)
     })
   }
 }

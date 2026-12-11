@@ -10,7 +10,6 @@ import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 
 internal data class VideoOutputColor(
-  val mimeType: String?,
   val transfer: Int?,
   val nativeDolbyVision: Boolean,
   val requestedSdr: Boolean,
@@ -82,12 +81,11 @@ internal class PlaybackFormatFacts {
     val output = videoColor
     val outputTransfer = transfer(output?.transfer)
     val toneMapped = outputTransfer?.takeIf { output?.requestedSdr == true }?.let { it == "sdr" }
-    // PQ alone cannot distinguish native Dolby Vision from HDR10. Display support only
-    // constrains what can be shown; it never supplies a range in place of decoder output.
+    // MediaCodec reports raw output. PQ or HLG plus the native decoder identifies Dolby Vision,
+    // and the active display must support the resulting range.
     val outputRange = when {
       outputTransfer == "sdr" -> "sdr"
-      output?.mimeType == MimeTypes.VIDEO_DOLBY_VISION -> "dv"
-      output?.nativeDolbyVision == true -> null
+      output?.nativeDolbyVision == true -> "dv".takeIf { outputTransfer == "pq" || outputTransfer == "hlg" }
       else -> baseRange(outputTransfer)
     }?.takeIf { it == "sdr" || it in displayHdr() }
     return buildMap {
