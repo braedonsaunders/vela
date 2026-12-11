@@ -1,6 +1,6 @@
 import type { Shortcuts } from './keys';
 import { reportsPressFocus } from '../../tv-focus';
-import { pressed, type RemoteEvent } from './remote-event';
+import { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
 /** Key-down repeats are for held transport keys. Other buttons still act on release. */
 export function playerRemotePress(event: RemoteEvent): boolean {
@@ -30,7 +30,7 @@ export function scrubberRemoteAction(event: RemoteEvent, focused: boolean, disab
       return;
     case 'left':
     case 'right':
-      if (ownsPress && pressed(event)) return { type: 'step', direction: event.eventType === 'right' ? 1 : -1 };
+      if (!usesPressFocus && focused && pressed(event)) return { type: 'step', direction: event.eventType === 'right' ? 1 : -1 };
   }
 }
 
@@ -82,20 +82,25 @@ export function remotePress(type: string, actions: Shortcuts, focus?: string): v
 // 60 ms margin for reveal and event delivery. Subsequent presses keep the initial deadline.
 const STEP_HANDOFF_MS = 180;
 
-export type StepHandoff = { until: number; control?: string };
+export type StepHandoff = { until: number };
 export type RemoteTimeline = { focused: boolean; disabled: boolean; step(direction: -1 | 1): void };
 
-/** A single owner dispatches each completed direction on hosts that attach native press focus. */
-export function routePressFocusDirection(
+/** Own completed directions on press-focus hosts and cancel a handoff on other viewer input. */
+export function routePressFocusEvent(
   event: RemoteEvent,
   actions: Shortcuts,
   timeline: RemoteTimeline | null,
   handoff: StepHandoff | null,
   now: number,
-): { owner: 'picture' | 'timeline' | 'navigation'; handoff: StepHandoff | null } {
+): { owner?: 'picture' | 'timeline' | 'navigation'; handoff: StepHandoff | null } {
   const { eventType, focus } = event;
   const horizontal = eventType === 'left' || eventType === 'right';
-  const canStep = !actions.infoOpen && !actions.menuOpen && !actions.stepBlocked && (!actions.liveKey || actions.liveSteps);
+  if (!horizontal && eventType !== 'up' && eventType !== 'down') {
+    return { handoff: fromViewer(event) ? null : handoff };
+  }
+  if (!pressed(event)) return { handoff };
+
+  const canStep = !actions.infoOpen && !actions.menuOpen && !actions.stepBlocked;
   if (!horizontal || !canStep) {
     if (!actions.infoOpen) actions.wake();
     return { owner: 'navigation', handoff: null };
@@ -104,23 +109,21 @@ export function routePressFocusDirection(
   const pending = handoff && now < handoff.until ? handoff : null;
   const direction = eventType === 'right' ? 1 : -1;
   const delta = direction > 0 ? actions.seekForward : -actions.seekBack;
-  if (focus === PICTURE_TEST_ID || (!pending && onPicture(focus, actions.visible))) {
+  const picture = focus === PICTURE_TEST_ID || (!pending && onPicture(focus, actions.visible));
+  // Catch-up still has channel keys, but its mounted timeline can seek without a live window.
+  const canSeekDirectly = !actions.liveKey || actions.liveSteps;
+  if (picture && canSeekDirectly) {
     actions.seekBy(delta);
     actions.wake('timeline');
     return { owner: 'picture', handoff: pending ?? (actions.visible ? null : { until: now + STEP_HANDOFF_MS }) };
   }
-  if (focus === SCRUBBER_TEST_ID || pending) {
-    const control = focus && focus !== 'none' && focus !== SCRUBBER_TEST_ID ? focus : undefined;
-    const sameControl = control !== undefined && control === pending?.control;
-    if (!sameControl && !timeline?.disabled && (timeline || pending)) {
-      // The chrome can receive a second press before React mounts the timeline. The same
-      // seek target memory gives it a base when it mounts.
+  if (!picture && (focus === SCRUBBER_TEST_ID || pending)) {
+    if (timeline ? !timeline.disabled : pending && canSeekDirectly) {
+      // The chrome can receive a second press before React mounts the timeline.
       if (timeline) timeline.step(direction);
       else actions.seekBy(delta);
-      return {
-        owner: 'timeline',
-        handoff: focus === SCRUBBER_TEST_ID ? null : control && pending ? { ...pending, control } : pending,
-      };
+      // Let this press finish the step even if focus landed on another named control.
+      return { owner: 'timeline', handoff: focus && focus !== 'none' ? null : pending };
     }
   }
 

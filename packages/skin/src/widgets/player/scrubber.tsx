@@ -197,8 +197,6 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
   });
 
   useRemote(event => {
-    // The chrome dispatches completed arrows for hosts that attach focus to the press.
-    if (usesPressFocus && (event.eventType === 'left' || event.eventType === 'right')) return;
     const action = scrubberRemoteAction(event, focused, remoteDisabled);
     switch (action?.type) {
       case 'step': step(action.direction); break;

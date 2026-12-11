@@ -9,7 +9,7 @@ import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focu
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
-import { playerRemotePress, remotePress, routePressFocusDirection, type RemoteTimeline, type StepHandoff } from './remote-actions';
+import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
 
@@ -229,22 +229,24 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
   }, [holdsBack]);
 
   useRemote(event => {
-    if (latest.current.active === false || !playerRemotePress(event)) return;
-    if (fromViewer(event)) latest.current.activity?.();
     const actions = latest.current;
-    if (reportsPressFocus() && (event.eventType === 'left' || event.eventType === 'right' || event.eventType === 'up' || event.eventType === 'down')) {
+    if (actions.active === false) return;
+    const press = playerRemotePress(event);
+    if (press && fromViewer(event)) actions.activity?.();
+    if (reportsPressFocus()) {
       const now = performance.now();
       const target = timeline.current;
-      const result = routePressFocusDirection(event, actions, target, handoff.current, now);
+      const result = routePressFocusEvent(event, actions, target, handoff.current, now);
       handoff.current = result.handoff;
-      if (process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1') {
+      if (result.owner && process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1') {
         console.warn('[vela-player-remote]', JSON.stringify({
           at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
           scrubberFocused: target?.focused ?? null, visible: actions.visible, owner: result.owner,
         }));
       }
-      return;
+      if (result.owner) return;
     }
+    if (!press) return;
     if (event.mediaSeekRepeat) {
       if (actions.infoOpen || actions.menuOpen || (actions.liveKey && !actions.liveSteps)) return;
       actions.wake('timeline');

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { setTvHostFacts } from '../src/tv-focus';
-import { onPicture, PICTURE_TEST_ID, playerRemotePress, remotePress, routePressFocusDirection, SCRUBBER_TEST_ID, scrubberRemoteAction } from '../src/widgets/player/remote-actions';
+import { onPicture, PICTURE_TEST_ID, playerRemotePress, remotePress, routePressFocusEvent, SCRUBBER_TEST_ID, scrubberRemoteAction } from '../src/widgets/player/remote-actions';
 import type { StepHandoff } from '../src/widgets/player/remote-actions';
 import { handleRemoteIdle, type RemoteEvent } from '../src/widgets/player/remote-event';
 import type { Shortcuts } from '../src/widgets/player/keys';
@@ -168,15 +168,17 @@ test('a second arrow steps as soon as the native timeline has focus', () => {
     for (const [eventType, delta, direction] of [['left', -15, -1], ['right', 5, 1]] as const) {
       const picture = recorder(false);
       const first = { eventType, eventKeyAction: 1, focus: PICTURE_TEST_ID };
-      remotePress(first.eventType, picture.actions, first.focus);
+      const firstDecision = routePressFocusEvent(first, picture.actions, null, null, 0);
+      expect(firstDecision.owner).toBe('picture');
       expect(picture.calls).toEqual([delta, 'wake:timeline']);
       expect(scrubberRemoteAction(first, false, false)).toBeUndefined();
 
       const shown = recorder(true);
       const second = { ...first, focus: SCRUBBER_TEST_ID };
-      remotePress(second.eventType, shown.actions, second.focus);
-      expect(shown.calls).toEqual(['wake']);
-      expect(scrubberRemoteAction(second, false, false)).toEqual({ type: 'step', direction });
+      const timeline = { focused: false, disabled: false, step: (value: number) => shown.calls.push(value) };
+      expect(routePressFocusEvent(second, shown.actions, timeline, firstDecision.handoff, 90).owner).toBe('timeline');
+      expect(shown.calls).toEqual([direction]);
+      expect(scrubberRemoteAction(second, false, false)).toBeUndefined();
     }
   } finally {
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
@@ -189,7 +191,9 @@ test('a stale React scrubber focus cannot claim a picture or control press', () 
     for (const focus of [PICTURE_TEST_ID, 'player-toggle', '', 'none', undefined]) {
       const event = { eventType: 'right', eventKeyAction: 1, focus };
       const shown = recorder(true);
-      remotePress(event.eventType, shown.actions, event.focus);
+      const timeline = { focused: true, disabled: false, step: (value: number) => shown.calls.push(value) };
+      const result = routePressFocusEvent(event, shown.actions, timeline, null, 0);
+      expect(result.owner).toBe(focus === PICTURE_TEST_ID ? 'picture' : 'navigation');
       expect(shown.calls).toEqual(focus === PICTURE_TEST_ID ? [5, 'wake:timeline'] : ['wake']);
       expect(scrubberRemoteAction(event, true, false)).toBeUndefined();
     }
@@ -251,13 +255,14 @@ function pictureHandoff() {
   const { calls, actions } = recorder(false);
   let handoff: StepHandoff | null = null;
   const timeline = { focused: false, disabled: false, step: (direction: -1 | 1) => { calls.push(direction * 15); } };
-  const press = (at: number, focus?: string, eventType = 'left', mounted = true) => {
-    const event = { eventType, eventKeyAction: 1, ...(focus === undefined ? {} : { focus }) };
-    const decision = routePressFocusDirection(event, actions, mounted ? timeline : null, handoff, at);
+  const input = (at: number, event: RemoteEvent, mounted = true) => {
+    const decision = routePressFocusEvent(event, actions, mounted ? timeline : null, handoff, at);
     handoff = decision.handoff;
     return decision.owner;
   };
-  return { actions, calls, press };
+  const press = (at: number, focus?: string, eventType = 'left', mounted = true) =>
+    input(at, { eventType, eventKeyAction: 1, ...(focus === undefined ? {} : { focus }) }, mounted);
+  return { actions, calls, input, press };
 }
 
 for (const focus of ['', 'none', undefined, 'player-toggle']) {
@@ -293,15 +298,39 @@ test('Up and Down navigate during a handoff and end it', () => {
   }
 });
 
-test('native timeline focus or a second press on the same other control ends the handoff', () => {
+test('native timeline focus or the first named control step ends the handoff', () => {
   for (const focus of [SCRUBBER_TEST_ID, 'player-toggle']) {
     const { actions, press } = pictureHandoff();
     press(0, PICTURE_TEST_ID);
     actions.visible = true;
     expect(press(60, focus)).toBe('timeline');
-    expect(press(90, 'player-toggle')).toBe('navigation');
+    expect(press(90, 'player-forward')).toBe('navigation');
     expect(press(120, '')).toBe('navigation');
   }
+});
+
+test('other viewer inputs end the handoff while focus notifications preserve it', () => {
+  for (const event of [
+    { eventType: 'swipeDown' },
+    { eventType: 'select', eventKeyAction: 1 },
+    { eventType: 'playPause', eventKeyAction: 1 },
+    { eventType: 'menu', eventKeyAction: 1 },
+    { eventType: 'longLeft', eventKeyAction: 0 },
+  ]) {
+    const { actions, calls, input, press } = pictureHandoff();
+    press(0, PICTURE_TEST_ID);
+    actions.visible = true;
+    expect(input(60, event)).toBeUndefined();
+    expect(press(120, 'player-toggle')).toBe('navigation');
+    expect(calls.filter(call => typeof call === 'number')).toEqual([-15]);
+  }
+
+  const { actions, input, press } = pictureHandoff();
+  press(0, PICTURE_TEST_ID);
+  actions.visible = true;
+  expect(input(30, { eventType: 'blur' })).toBeUndefined();
+  expect(input(60, { eventType: 'focus' })).toBeUndefined();
+  expect(press(90, '')).toBe('timeline');
 });
 
 test('ambiguous presses do not extend the initial handoff deadline', () => {
@@ -317,8 +346,29 @@ test('a live channel without rewind cannot open a handoff or step on the timelin
   actions.liveKey = () => false;
   expect(press(0, PICTURE_TEST_ID)).toBe('navigation');
   actions.visible = true;
-  expect(press(90, SCRUBBER_TEST_ID)).toBe('navigation');
+  expect(press(90, SCRUBBER_TEST_ID, 'left', false)).toBe('navigation');
   expect(calls).toEqual(['wake', 'wake']);
+});
+
+test('a mounted catch-up timeline steps even with channel keys and no live rewind window', () => {
+  const { actions, calls, press } = pictureHandoff();
+  actions.liveKey = () => false;
+  actions.liveSteps = false;
+  actions.visible = true;
+  expect(press(0, SCRUBBER_TEST_ID)).toBe('timeline');
+  expect(calls).toEqual([-15]);
+});
+
+test('a mounted timeline can receive a pending step when direct seeking is unavailable', () => {
+  for (const mounted of [false, true]) {
+    const { actions, calls, press } = pictureHandoff();
+    expect(press(0, PICTURE_TEST_ID, 'left', false)).toBe('picture');
+    actions.visible = true;
+    actions.liveKey = () => false;
+    actions.liveSteps = false;
+    expect(press(90, '', 'left', mounted)).toBe(mounted ? 'timeline' : 'navigation');
+    expect(calls.filter(call => typeof call === 'number')).toEqual(mounted ? [-15, -15] : [-15]);
+  }
 });
 
 test('held transport keys never dispatch a timeline hold or step', () => {
