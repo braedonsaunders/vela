@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bottomBarPadding, bottomBarSlide, compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { bottomBarPadding, bottomBarReach, bottomBarSlide, compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -103,4 +103,36 @@ test('the bottom bar never rises from inside the bottom inset', () => {
   expect(bottomBarSlide(14, 4)).toBe(14);
   expect(bottomBarSlide(10, 20)).toBe(10);
   expect(bottomBarSlide(45, 10)).toBe(18);
+});
+
+test('what clears the bottom bar is right on the frame a rotation changes its fade and padding', () => {
+  const size = (px: number) => px;
+  // bottomFade on phones: 48 on a short frame, 80 on a tall one.
+  const fade = (short: boolean) => (short ? 48 : 80);
+  // The timeline and the row; a rotation does not change them, and the chrome holds the last measure.
+  const controls = 96;
+  const frame = (width: number, height: number, sides: number, top: number, inset: number) => {
+    const { short } = phoneControlLayout(width - sides * 2, height - top - inset, true, false, width, height);
+    const padding = bottomBarPadding({ small: true, short, size }, inset);
+    return { short, padding, box: fade(short) + controls + padding };
+  };
+  const cases = [
+    // An iPhone: landscape with a 21 pt inset (short), portrait with 34.
+    ['iPhone short to tall', frame(844, 390, 47, 0, 21), frame(390, 844, 0, 47, 34)],
+    ['iPhone tall to short', frame(390, 844, 0, 47, 34), frame(844, 390, 47, 0, 21)],
+    // No inset: the padding changes with the fade (6 short, 18 tall).
+    ['no inset short to tall', frame(740, 360, 0, 0, 0), frame(360, 740, 0, 0, 0)],
+    ['no inset tall to short', frame(360, 740, 0, 0, 0), frame(740, 360, 0, 0, 0)],
+  ] as const;
+  for (const [name, from, to] of cases) {
+    expect(from.short, name).not.toBe(to.short);
+    // On the rotation frame the chrome still holds the old frame's measure; settled, the new one's.
+    const onRotation = bottomBarReach(controls, to.padding);
+    const settled = to.box - fade(to.short);
+    expect(onRotation, name).toBe(settled);
+    // A measure that held the old fade would be off by the change in fade (32 pt) until layout.
+    expect(Math.abs(from.box - from.padding + to.padding - fade(to.short) - settled), name).toBe(32);
+  }
+  // Nothing is reserved before the controls are measured.
+  expect(bottomBarReach(0, 18)).toBe(0);
 });

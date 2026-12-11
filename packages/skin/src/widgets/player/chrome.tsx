@@ -9,7 +9,7 @@ import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type Poin
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
-import { BottomBar, TopBar, bottomFade, topFade, type Opened, type Reveal, type TickerToggle } from './bars';
+import { BottomBar, TopBar, topFade, type Opened, type Reveal, type TickerToggle } from './bars';
 import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './context';
 import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
@@ -27,7 +27,7 @@ import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
-import { bottomBarPadding, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarReach, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds } from './paused-cast-model';
 import { belongs, present, type PlayerView } from './present';
@@ -144,9 +144,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [settlingSeek, setSettlingSeek] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(seekTimer.current), []);
-  /** The top and bottom bars' measured heights (fades included). */
+  /** The top bar's measured height (fade included), and the bottom bar's controls' (without its fade and padding). */
   const [topBarHeight, setTopBarHeight] = useState(0);
-  const [barContent, setBarContent] = useState(0);
+  const [barControls, setBarControls] = useState(0);
   const [rowHeight, setRowHeight] = useState(0);
   const [menuLayout, setMenuLayout] = useState<{ menu: Opened; width: number; height: number }>();
   const captionCurrent = useRef<CaptionInsets | null>(null);
@@ -542,15 +542,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     seek(skipChoice.action.toSeconds, false, false);
   });
   const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
-  const fade = bottomFade(look);
   // A plugin's bottom band stands between the bar and the bottom inset; else the inset is under it.
   const barInset = surfaces.lift ? 0 : watchFrames(viewport).chrome.bottom;
   const rowPadding = bottomBarPadding(look, barInset);
-  // The bar is measured without its bottom padding, which follows the inset at once: when the inset
-  // changes (a rotation, the navigation mode), what clears the bar moves in the same frame rather
-  // than after the bar's next layout.
-  const barHeight = barContent + rowPadding;
-  const skipBottom = surfaces.lift + (chromeUp && barHeight > fade ? barHeight - fade + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
+  // Only the bar's controls are measured. Its fade and its bottom padding follow the look and the
+  // inset at once, so when they change (a rotation, the navigation mode) what clears the bar moves in
+  // the same frame rather than after the bar's next layout.
+  const barReach = bottomBarReach(barControls, rowPadding);
+  const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
   // a second tap on the same half steps by the chosen interval (picture-tap.ts).
@@ -621,7 +620,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const shown = watchPictureBounds(viewport, { ...frames, chrome: frames.picture }, state.snapshot?.video, state.picture?.fill ?? false);
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
-  const measuredControlsTop = barHeight > fade ? barBottom - barHeight + fade : undefined;
+  const measuredControlsTop = barReach > 0 ? barBottom - barReach : undefined;
   const controlsTop = chromeUp && !failed ? measuredControlsTop ?? Infinity : Infinity;
   const topBarFade = topFade(look);
   const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
@@ -629,7 +628,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const headerAnchor = look.stackFacts ? topClearance : top;
   // A failure card's menus float over it: opening one does not move or resize the card.
   const bottomBarVisible = idle.visible && !failed;
-  const bottomClearance = surfaces.lift + (bottomBarVisible && barHeight > fade ? barHeight - fade : 0);
+  const bottomClearance = surfaces.lift + (bottomBarVisible ? barReach : 0);
   const centerStatus = statusLayout({
     width: Math.max(0, width - frame.left - frame.right),
     height: Math.max(0, height - frame.top - frame.bottom),
@@ -781,7 +780,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
-        pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarContent(event.nativeEvent.layout.height - rowPadding)}>
+        pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
         <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
@@ -796,6 +795,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           info={info}
           menuHeight={menuHeight}
           onRowLayout={setRowHeight}
+          onControlsLayout={setBarControls}
           onMenuLayout={steady.onMenuLayout}
           bleed={bleeds.bottom}
           bottomInset={barInset}

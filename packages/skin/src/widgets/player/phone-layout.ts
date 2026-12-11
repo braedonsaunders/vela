@@ -30,6 +30,15 @@ export function bottomBarPadding(look: { small: boolean; short: boolean; size(px
   return Math.max(0, bottomBarBase(look) - inset);
 }
 
+/** How far the bottom bar's controls reach above the bar's bottom edge: the measured `controls` (the
+ * timeline and the row, without the fade above them or the padding under them) and the `padding`
+ * for this frame. The fade and the padding are not measured, so a change to either (a rotation
+ * between a short and a tall frame, an inset change) is right in the frame it happens. 0 until the
+ * controls are measured. */
+export function bottomBarReach(controls: number, padding: number): number {
+  return controls > 0 ? controls + padding : 0;
+}
+
 function rowWidth(controls: number): number {
   return PHONE_PLAY_WIDTH + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }

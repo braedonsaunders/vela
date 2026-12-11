@@ -288,6 +288,8 @@ interface BottomProps {
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
+  /** The height of the bar's controls (the timeline and the button row), without its fade or padding. */
+  onControlsLayout(height: number): void;
   bleed?: ViewStyle;
   /** The frame's bottom safe-area inset under the bar, which counts toward its bottom margin. */
   bottomInset?: number;
@@ -385,9 +387,11 @@ export function BottomBar(props: BottomProps) {
           paddingTop: fade,
           paddingHorizontal: look.gutter,
           paddingBottom: padding,
-          gap: look.size(look.small ? 10 : 14),
         }}
       >
+        {/* The controls alone, without the fade above them or the padding under them, are what the
+            chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
+        <View style={{ gap: look.size(look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
             {state.actionError}
@@ -418,6 +422,7 @@ export function BottomBar(props: BottomProps) {
         <RowFocus.Provider value={noteRowFocus}>
           <SteadyControls {...props} nextTab={nextTab ?? undefined} />
         </RowFocus.Provider>
+        </View>
         {nativeEntry && rowArmed && props.rowInfoAvailable ? (
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"
