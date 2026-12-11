@@ -835,6 +835,20 @@ test('a load started after a stop that answers after the reconcile published kee
   expect(f.box.get().home.progressRevision).toBe(1);
 });
 
+test('a mutation refresh that overlaps an ambient read publishes its own answer, and the ambient one is dropped', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  const ambient = await f.asked('ambient');
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient', 1)).resolve(progressBootstrap('film', 30));
+  await mutating;
+  expect(f.progress()).toBe(30);
+  ambient.resolve(progressBootstrap('film', 20));
+  await refreshing;
+  expect(f.progress()).toBe(30);
+});
+
 test('a load a stop superseded does not adopt the capabilities it brought', async () => {
   const f = interleaving();
   await f.home.ensure();
