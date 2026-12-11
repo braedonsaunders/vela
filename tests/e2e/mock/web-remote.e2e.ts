@@ -20,6 +20,21 @@ async function waitForPaint(target: ReturnType<Page['locator']>) {
   })).toBe(true);
 }
 
+async function focusSettledCard(page: Page, testId: string) {
+  // The loading cover draws a copy of the page and fades out; the opening focus can land after the
+  // grid draws. Wait for the one card on show, then focus it until it keeps focus.
+  const cards = page.getByTestId(testId).filter({ visible: true });
+  await expect.poll(() => cards.count()).toBe(1);
+  const card = cards.first();
+  await waitForPaint(card);
+  await expect.poll(() => card.evaluate(node => {
+    const element = node as HTMLElement;
+    if (document.activeElement !== element) element.focus();
+    return document.activeElement === element;
+  })).toBe(true);
+  return card;
+}
+
 async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
@@ -114,15 +129,7 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
   await expect(screen.getByRole('tab', 'Library')).toBeFocused();
   const grid = page.locator('[data-vela-library-grid]');
   const loaded = () => grid.evaluate(node => Number((node as HTMLElement).dataset.velaGridItems));
-  const first = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
-  await first.waitFor();
-  await waitForPaint(first);
-  // The opening focus can land after the grid draws: start from the first card once it holds.
-  await expect.poll(() => first.evaluate(node => {
-    const element = node as HTMLElement;
-    if (document.activeElement !== element) element.focus();
-    return document.activeElement === element;
-  })).toBe(true);
+  await focusSettledCard(page, 'title-title-1-1');
   const where = () => page.evaluate(() => {
     const active = document.activeElement as HTMLElement | null;
     const track = document.querySelector('[data-vela-library-grid]');
@@ -214,9 +221,7 @@ test('webOS Back closes a library card menu before moving to the selected tab', 
   await waitForLaunchDismissal(screen);
   const tab = page.getByRole('tab', { name: 'Library', exact: true, selected: true });
   await expect.poll(() => tab.count()).toBe(1);
-  const card = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
-  await card.focus();
-  expect(await card.evaluate(element => document.activeElement === element)).toBe(true);
+  const card = await focusSettledCard(page, 'title-title-1-1');
   await card.click({ button: 'right' });
   const menu = screen.getByTestId('card-context-menu');
   await expect(menu).toBeVisible();
@@ -255,9 +260,7 @@ test('webOS Back leaves a single-tab library in one press', async ({ app, browse
   const tabs = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab');
   await expect.poll(() => tabs.count()).toBe(1);
   expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
-  const card = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
-  await card.focus();
-  expect(await card.evaluate(element => document.activeElement === element)).toBe(true);
+  await focusSettledCard(page, 'title-title-1-1');
 
   expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
