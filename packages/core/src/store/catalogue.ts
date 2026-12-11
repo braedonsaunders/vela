@@ -655,12 +655,13 @@ export class Catalogue {
    * one by HOME_REFRESH_FAILURE_FLOOR_MS from its failure, and a return while one is read asks
    * nothing more. Only rows already held are read again; the answer replaces them (adoptRows).
    * `moved`: the page's rows are behind the progress revision (a stop, a confirmed change), so
-   * they read at once, held back only by a failure's floor. Undefined when nothing was read.
+   * they read at once, held or not, held back only by a failure's floor. Undefined when nothing was read.
    */
   async refreshLibraryRecommendations(id: string, kind: V.Library['kind'], tab?: string, moved = false): Promise<Row[] | undefined> {
     const key = partKey('rows', id, this.rowsTab(tab));
     const due = this.rowsDue.get(key);
-    if (!this.heldPart(key) || due && Date.now() < due.at && (!moved || due.failed)) return undefined;
+    // Rows that moved read even if the session's cache dropped them (the page still shows its own).
+    if (!moved && !this.heldPart(key) || due && Date.now() < due.at && (!moved || due.failed)) return undefined;
     return this.libraryRecommendations(id, kind, true, tab, undefined, !moved);
   }
 

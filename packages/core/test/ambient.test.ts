@@ -116,3 +116,20 @@ test('a quiet read because progress moved goes ahead within the spacing, but not
     setSystemTime();
   }
 });
+
+test('rows whose held answer was dropped from the session\'s cache still read when progress moved', async () => {
+  const f = setup();
+  const start = Date.now();
+  try {
+    setSystemTime(start);
+    await f.catalogue.libraryRecommendations('movies', 'movies');
+    // Other libraries' rows push this one out of the session's cache; the page still shows it.
+    for (let n = 0; n < 60; n++) await f.catalogue.libraryRecommendations(`other-${n}`, 'movies');
+    expect(f.shown()).toBeUndefined();
+    f.answer(async () => [row('After')]);
+    expect(await f.movedAt(start + 1)).toBe(true);
+    expect(f.shown()).toEqual(['After']);
+  } finally {
+    setSystemTime();
+  }
+});
