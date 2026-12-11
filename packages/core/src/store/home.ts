@@ -90,7 +90,8 @@ export class Home {
    * Home's publication generation: an older reply never replaces newer state, and a confirmed
    * write is never lost. A load, a quiet refresh and a new session advance it as they start; a
    * confirmed stop as it is shown (watched), as its reconcile is asked for and as that publishes.
-   * An ambient refresh publishes (and bumps progressRevision, adjusts the spacing) only while the generation is the one it started under. A load whose generation moved
+   * An ambient refresh publishes (and adopts capabilities, bumps progressRevision, adjusts the
+   * spacing) only while the generation is the one it started under. A load whose generation moved
    * while Home was on show keeps what Home shows. A reconcile yields only to mutation refreshes.
    */
   private publication = 0;
@@ -401,8 +402,9 @@ export class Home {
     const started = Date.now();
     try {
       const connection = await this.session.ready();
-      const fresh = await this.readFresh(connection, controller.signal, true);
+      const { home: fresh, capabilities } = await this.readFresh(connection, controller.signal, true);
       if (controller.signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted || superseded()) return;
+      this.session.adoptCapabilities(capabilities);
       if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
       this.box.update('home', home => {
         if (!home.value) return home;
@@ -541,7 +543,7 @@ export class Home {
           value = shelves.flatMap(row => row.items).find(card => card.id === watched.titleId);
           merge = home => reconcileShelves(home, shelves);
         } else {
-          const fresh = await this.readFresh(connection, signal);
+          const { home: fresh } = await this.readFresh(connection, signal);
           this.session.check(epoch, 'home progress');
           if (signal.aborted || generation !== this.reconcileGeneration) return;
           value = homeCard(fresh, watched.titleId);
@@ -606,8 +608,9 @@ export class Home {
    * Home read afresh as the server has it now: its first page, and further pages until as many
    * rows as Home shows are covered (the viewer scrolled through them), at most HOME_PAGES. A
    * further page that cannot be read ends the read there; its cursor is kept for the next page.
+   * Returns the capabilities it brought too, which a caller adopts only if it publishes the read.
    */
-  private async readFresh(connection: Connection, signal: AbortSignal, keepDepth = false): Promise<HomeModel> {
+  private async readFresh(connection: Connection, signal: AbortSignal, keepDepth = false): Promise<{ home: HomeModel; capabilities: V.ServerCapabilities }> {
     // Ether answers 409 bootstrap_changed (retry allowed) while its feed is being rebuilt, which
     // is exactly when a re-read happens: asked again on the server's terms before giving up.
     const bootstrap = await this.readBootstrap(connection, true, signal);
@@ -623,7 +626,7 @@ export class Home {
       if (!data || data.continuation === 'more' && (!data.nextCursor || data.nextCursor === cursor)) break;
       fresh = { ...fresh, rows: [...fresh.rows, ...this.pageRows(fresh, data.items, images)], nextCursor: data.nextCursor ?? '' };
     }
-    if (!keepDepth || signal.aborted) return fresh;
+    if (!keepDepth || signal.aborted) return { home: fresh, capabilities };
     const matched = matchRows(shown, fresh.rows);
     const featured = this.shownHeroIds(fresh);
     const rows = await Promise.all(fresh.rows.map(async row => {
@@ -643,8 +646,7 @@ export class Home {
       }
       return next;
     }));
-    if (!signal.aborted) this.session.adoptCapabilities(capabilities);
-    return { ...fresh, rows };
+    return { home: { ...fresh, rows }, capabilities };
   }
 
   /** The titles of the heroes Home shows (the first six the viewer sees), which its rows' later
@@ -695,7 +697,7 @@ export class Home {
     const epoch = this.session.epoch;
     const connection = await this.session.ready();
     const trusted = this.trusted;
-    const fresh = await this.readFresh(connection, new AbortController().signal);
+    const { home: fresh } = await this.readFresh(connection, new AbortController().signal);
     this.session.check(epoch, 'home rows');
     if (trusted !== this.trusted) return undefined;
     // Not a Home read that grants a read-on: a shelf found under a new id keeps the one it had.

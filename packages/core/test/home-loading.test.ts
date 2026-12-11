@@ -757,6 +757,17 @@ test('a load started while a confirmed stop is read does not discard it, and a f
   expect(f.box.get().home.progressRevision).toBe(1);
 });
 
+test('a superseded ambient Home read does not adopt the capabilities it brought', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  const ambient = await f.asked('ambient');
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  ambient.resolve({ ...progressBootstrap('film', 20), capabilities: { skins: [], features: { extras: { available: true } } } } as unknown as Bootstrap);
+  await refreshing;
+  expect((f.session as unknown as { features?: Record<string, { available?: boolean }> }).features?.extras?.available).not.toBe(true);
+});
+
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;
