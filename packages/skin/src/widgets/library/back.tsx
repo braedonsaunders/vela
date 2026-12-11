@@ -98,10 +98,21 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   </LibraryBackContext.Provider>;
 }
 
-/** Drawn, enabled and at least partly inside the window. */
+/** Drawn, enabled and at least partly inside every box that clips it, the titles' scroll view among
+ * them (it starts below the pinned toolbar), and inside the window. */
 function inSight(card: HTMLElement): boolean {
   if (card.closest('[aria-hidden="true"], [inert]') || card.getAttribute('aria-disabled') === 'true') return false;
-  const box = card.getBoundingClientRect();
   const view = card.ownerDocument.defaultView;
-  return box.width > 0 && box.height > 0 && !!view && box.bottom > 0 && box.top < view.innerHeight && box.right > 0 && box.left < view.innerWidth;
+  if (!view) return false;
+  const box = card.getBoundingClientRect();
+  let top = Math.max(box.top, 0), bottom = Math.min(box.bottom, view.innerHeight);
+  let left = Math.max(box.left, 0), right = Math.min(box.right, view.innerWidth);
+  for (let clip = card.parentElement; clip; clip = clip.parentElement) {
+    const style = view.getComputedStyle(clip);
+    if (style.overflowX === 'visible' && style.overflowY === 'visible') continue;
+    const frame = clip.getBoundingClientRect();
+    top = Math.max(top, frame.top); bottom = Math.min(bottom, frame.bottom);
+    left = Math.max(left, frame.left); right = Math.min(right, frame.right);
+  }
+  return bottom > top && right > left;
 }
