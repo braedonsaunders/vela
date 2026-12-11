@@ -136,6 +136,8 @@ export interface RouteLayoutValue {
    * anywhere or `dropFocusFirst`: later calls re-issue only a request native focus never answered. */
   focusFirst?(): boolean;
   dropFocusFirst?(): void;
+  /** Focus landed since `focusFirst` asked: a caller with no confirmation of its own stops there. */
+  focusFirstAnswered?(): boolean;
   scrollToTop?(): void;
   grid(): void;
   drawn(): void;

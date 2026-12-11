@@ -57,8 +57,11 @@ export function useJumpFocus(page: LibraryPage | undefined, layout?: RouteLayout
   const focusAfterJump = (targetStart: number, settled?: (focused: boolean) => void, confirm?: () => boolean) => {
     cancel();
     const press = (target: string[]) => !!route.current?.focusFirst?.() || focusPressDoing(target);
+    // A caller with no confirmation of its own (the Jump panel) retries until a grid that takes the
+    // request itself sees focus land, as the strip does.
+    const confirmed = confirm ?? (route.current?.focusFirstAnswered ? () => route.current?.focusFirstAnswered?.() ?? true : undefined);
     loop.current = jumpFocusLoop(() => firstPosterTarget(latest.current, targetStart), press, {
-      first: Platform.isTV ? RETURN_FOCUS_MS + 50 : 50, step: STEP_MS, giveUp: GIVE_UP_MS, confirm,
+      first: Platform.isTV ? RETURN_FOCUS_MS + 50 : 50, step: STEP_MS, giveUp: GIVE_UP_MS, confirm: confirmed,
       settled: focused => {
         loop.current = undefined;
         // Given up: a first card that mounts later does not take focus.

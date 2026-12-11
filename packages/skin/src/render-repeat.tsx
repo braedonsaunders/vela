@@ -328,11 +328,14 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
     if (!strip || !focus || !('request' in focus)) return;
     const first = () => focus.request(0);
     const drop = () => focus.drop();
+    const answered = () => focus.answered();
     strip.focusFirst = first;
     strip.dropFocusFirst = drop;
+    strip.focusFirstAnswered = answered;
     return () => {
       if (strip.focusFirst === first) strip.focusFirst = undefined;
       if (strip.dropFocusFirst === drop) strip.dropFocusFirst = undefined;
+      if (strip.focusFirstAnswered === answered) strip.focusFirstAnswered = undefined;
     };
   }, [strip, focus]);
   const ahead = useCallback(() => {
