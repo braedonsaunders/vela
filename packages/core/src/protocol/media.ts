@@ -1,4 +1,4 @@
-import type { PlaybackPlan } from '../wire';
+import type { PlaybackPath, PlaybackPlan } from '../wire';
 
 /** Media references already resolved, by origin and reference. A following server sends the session's plan
  * again about once a second with the same references, and the URL parser is JavaScript in React Native. */
@@ -46,6 +46,12 @@ function parseMediaURL(value: string, field: string, scope: { origin: string; pa
   throw new Error(message);
 }
 
+// An unavailable offer can still explain why playback cannot switch to it.
+// Ether publishes that offer without a URL; validate any URL it does supply.
+function hasPathURL(path: PlaybackPath): path is PlaybackPath & { url: string } {
+  return path.readiness !== 'on-demand' && (path.readiness !== 'unavailable' || path.url !== undefined);
+}
+
 /** Resolve broker-issued media references without changing their grant tokens. */
 export function mediaPlan(plan: PlaybackPlan, origin: string): PlaybackPlan {
   const scope = { origin, pathPrefix: '/sessions/media/' };
@@ -68,7 +74,7 @@ export function mediaPlan(plan: PlaybackPlan, origin: string): PlaybackPlan {
       ...(path.audioRenditions ? { audioRenditions: path.audioRenditions.map((audio, index) => ({ ...audio, url: url(audio.url, `${field}.audioRenditions[${index}].url`) })) } : {}),
       qualities: path.qualities.map((quality, index) => ({ ...quality, url: url(quality.url, `${field}.qualities[${index}].url`) })),
     };
-    return path.readiness === 'on-demand' ? { ...path, ...normalized } : { ...path, ...normalized, url: url(path.url, `${field}.url`) };
+    return hasPathURL(path) ? { ...path, ...normalized, url: url(path.url, `${field}.url`) } : { ...path, ...normalized };
   }),
     audioTracks: plan.audioTracks.map((value, index) => track(value, `audioTracks[${index}]`)),
     subtitleTracks: plan.subtitleTracks.map((value, index) => track(value, `subtitleTracks[${index}]`)) };
@@ -84,7 +90,7 @@ export function scopedPlan(plan: PlaybackPlan, scope: { origin: string; pathPref
 
   plan.paths.forEach((path, index) => {
     const field = `paths[${index}]`;
-    if (path.readiness !== 'on-demand') check(path.url, `${field}.url`);
+    if (hasPathURL(path)) check(path.url, `${field}.url`);
     path.qualities.forEach((quality, index) => check(quality.url, `${field}.qualities[${index}].url`));
     path.audioRenditions?.forEach((audio, index) => check(audio.url, `${field}.audioRenditions[${index}].url`));
   });

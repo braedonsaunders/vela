@@ -66,3 +66,35 @@ test('scoped plans report a credential-bearing sidecar and reject relative refer
   expect(() => scopedPlan(plan('/library/parts/123/subtitles.vtt'), scope))
     .toThrow('subtitleTracks[0].delivery.url relative scheme=https host=ether.example path=/library/parts');
 });
+
+test('a playable original survives an unavailable adaptive offer without a URL', () => {
+  const offer = {
+    id: 'adaptive-hls', readiness: 'unavailable', transport: 'hls', kind: 'remux',
+    adaptiveUnavailable: 'hls_unavailable', qualities: [],
+  };
+  const original = { ...path, id: 'primary', original: true, transport: 'file' };
+  const input = toPlan({ paths: [original, offer], selectedPathId: 'primary' });
+  const normalized = mediaPlan(input, origin);
+  expect(normalized.paths[0]!.url).toBe(origin + valid);
+  expect(normalized.paths[1]).toMatchObject({ id: offer.id, readiness: 'unavailable', adaptiveUnavailable: offer.adaptiveUnavailable });
+  expect(Object.hasOwn(normalized.paths[1]!, 'url')).toBe(false);
+  expect(scopedPlan(normalized, { origin, pathPrefix: '/sessions/media/' })).toBe(normalized);
+});
+
+test('an unavailable offer with a URL still has to stay within scope', () => {
+  const url = 'https://other.example/sessions/media/session-secret/grant-secret';
+  const input = toPlan({ paths: [{ ...path, readiness: 'unavailable', url }] });
+  expect(() => mediaPlan(input, origin)).toThrow('paths[0].url absolute');
+  expect(() => scopedPlan(input, { origin, pathPrefix: '/sessions/media/' })).toThrow('paths[0].url absolute');
+  const nested = toPlan({ paths: [{ readiness: 'unavailable', qualities: [{ url }] }] });
+  expect(() => mediaPlan(nested, origin)).toThrow('paths[0].qualities[0].url absolute');
+  expect(() => scopedPlan(nested, { origin, pathPrefix: '/sessions/media/' })).toThrow('paths[0].qualities[0].url absolute');
+});
+
+test('a ready or preparing path must have a URL', () => {
+  for (const readiness of ['ready', 'preparing']) {
+    const input = toPlan({ paths: [{ readiness, qualities: [] }] });
+    expect(() => mediaPlan(input, origin)).toThrow('paths[0].url');
+    expect(() => scopedPlan(input, { origin, pathPrefix: '/sessions/media/' })).toThrow('paths[0].url');
+  }
+});
