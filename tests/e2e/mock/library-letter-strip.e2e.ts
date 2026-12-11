@@ -74,6 +74,20 @@ const strip = (page: Page) => page.getByRole('navigation', { name: 'Jump to lett
 const handle = (page: Page) => page.getByTestId('library-letter-handle');
 const handleState = (page: Page) => handle(page).getAttribute('data-vela-handle');
 const bubble = (page: Page) => page.getByTestId('library-letter-bubble');
+const grip = (page: Page) => page.getByTestId('library-letter-handle-grip');
+/** The grip once it has stopped moving with the scroll that showed it. */
+async function steadyGrip(page: Page) {
+  let last = '';
+  await expect.poll(async () => {
+    const box = JSON.stringify(await grip(page).boundingBox());
+    const same = box === last;
+    last = box;
+    return same;
+  }).toBe(true);
+  return (await grip(page).boundingBox())!;
+}
+/** A drag has started once the bubble takes its dragging size. */
+const dragging = async (page: Page) => (await bubble(page).boundingBox())?.width === 56;
 const scrollBy = (page: Page, top: number) => page.locator('[data-vela-library-grid]').evaluate((track, by) => {
   let scroller = track.parentElement;
   while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -350,9 +364,11 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     await context.addInitScript(mutePageMedia);
     const page = await context.newPage();
     await mockPlex(page, origin, async () => directory);
-    let windowRead = false;
+    // Each window read, by where it starts.
+    const windowReads: string[] = [];
     page.on('request', request => {
-      if (new URL(request.url()).pathname === '/library/sections/1/all') windowRead = true;
+      const url = new URL(request.url());
+      if (url.pathname === '/library/sections/1/all') windowReads.push(url.searchParams.get('X-Plex-Container-Start') ?? '0');
     });
     await page.goto(origin + library);
     await firstRow(page).waitFor();
@@ -398,11 +414,11 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     // A rotation mid-drag gives the drag up: no jump, and the handle hides again.
     await scrollBy(page, 40);
     await expect.poll(() => handleState(page)).toBe('shown');
-    const held = (await page.getByTestId('library-letter-handle-grip').boundingBox())!;
+    const held = await steadyGrip(page);
     await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
     await page.mouse.down();
+    await expect.poll(() => dragging(page)).toBe(true);
     await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2 + 150, { steps: 3 });
-    expect((await bubble(page).boundingBox())?.width).toBe(56);
     // Released at once, before the new track may be drawn: still no jump on the old scale.
     await page.setViewportSize({ width: 844, height: 390 });
     await page.mouse.up();
@@ -415,29 +431,32 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     // A drag shows the letter under the finger and reads nothing; release jumps once, to that letter.
     await scrollBy(page, 40);
     await expect.poll(() => handleState(page)).toBe('shown');
-    const grip = (await page.getByTestId('library-letter-handle-grip').boundingBox())!;
-    const x = grip.x + grip.width / 2;
-    const y = grip.y + grip.height / 2;
-    const from = await bubble(page).textContent();
-    windowRead = false;
+    const box = await steadyGrip(page);
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    windowReads.length = 0;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x, y - 120, { steps: 4 });
-    await expect.poll(() => bubble(page).textContent()).not.toBe(from);
+    await expect.poll(() => dragging(page)).toBe(true);
+    // Halfway down the track the bubble names a letter from the middle of the alphabet.
+    await page.mouse.move(x, 422, { steps: 4 });
+    await expect.poll(async () => /^[F-T]$/.test(await bubble(page).textContent() ?? '')).toBe(true);
     await page.mouse.move(x, 843, { steps: 4 });
     await expect.poll(() => bubble(page).textContent()).toBe('Z');
-    expect(windowRead).toBe(false);
+    expect(windowReads).toEqual([]);
     expect(new URL(page.url()).searchParams.get('start')).toBeNull();
     await page.mouse.up();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
     expect(new URL(page.url()).searchParams.get('start')).toBe('170');
-    expect(windowRead).toBe(true);
+    // Exactly one jump: one window read, at Z.
+    expect(windowReads).toEqual(['170']);
     await expect.poll(() => handleState(page)).toBe('hidden');
 
     // Only a title-ascending library has one.
     await page.goto(origin + library + '&dir=desc');
     await firstRow(page).waitFor();
-    await page.getByTestId('library-sort').waitFor();
+    // The loading toolbar can draw its own until the library settles.
+    await expect.poll(() => page.getByTestId('library-sort').count()).toBe(1);
     await scrollBy(page, 400);
     expect(await handle(page).count()).toBe(0);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
