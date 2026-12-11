@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace Vela.Windows;
 
 /// <summary>mpv's file-loaded has no ID. It belongs to the preceding start-file in the event queue.</summary>
@@ -28,6 +30,21 @@ internal sealed class MpvLoad
 
     internal void Opened() => opened = Started && expectedEntry != null;
     internal void Failed() => kind = null;
+
+    internal object? PresentedVideo(bool hasFrame, JsonElement? parameters, string? codec)
+    {
+        if (Strategy == null || !hasFrame || parameters is not { ValueKind: JsonValueKind.Object } output ||
+            !output.TryGetProperty("dw", out var dw) || !output.TryGetProperty("dh", out var dh) ||
+            dw.ValueKind != JsonValueKind.Number || dh.ValueKind != JsonValueKind.Number ||
+            !dw.TryGetInt32(out int width) || !dh.TryGetInt32(out int height) || width <= 0 || height <= 0)
+            return null;
+
+        // The display size includes pixel aspect ratio. The VO applies any remaining rotation.
+        if (output.TryGetProperty("rotate", out var rotation) && rotation.ValueKind == JsonValueKind.Number &&
+            rotation.TryGetInt32(out int degrees) && Math.Abs(degrees % 180) == 90)
+            (width, height) = (height, width);
+        return new { width, height, codec = codec ?? "", dynamicRange = (string?)null };
+    }
 
     internal void Clear()
     {

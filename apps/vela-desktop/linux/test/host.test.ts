@@ -16,6 +16,8 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
   const seekTargets: (string | number)[] = [];
   let tick: () => void;
   let position: number | null = null;
+  let videoParams: { dw: number; dh: number; rotate?: number } | null = null;
+  let hasFrame = false;
   let sendMpvEvent: (event: object) => void;
   let entry = 0;
   let returnsEntry = true;
@@ -36,6 +38,9 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
         if (command === 'stop') position = null;
         if (command === 'seek') seekTargets.push(property);
         if (command === 'get_property' && property === 'time-pos') return position;
+        if (command === 'get_property' && property === 'video-out-params') return videoParams;
+        if (command === 'get_property' && property === 'video-frame-info/interlaced') return hasFrame ? false : null;
+        if (command === 'get_property' && property === 'video-format') return 'h264';
         return null;
       },
       close() {},
@@ -73,9 +78,15 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
 
     sendMpvEvent!({ event: 'file-loaded' });
     position = 10;
+    videoParams = { dw: 3840, dh: 2160 };
     tick!();
     await new Promise(setImmediate);
-    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 1, strategy: 'direct' });
+    expect(snapshots.at(-1)?.video ?? null).toBeNull();
+    hasFrame = true;
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 1, strategy: 'direct',
+      video: { width: 3840, height: 2160, codec: 'h264', dynamicRange: null } });
     expect(seekTargets).toEqual([10]);
 
     const pending = { id: 'transcode', kind: 'transcode', transport: 'hls', readiness: 'preparing' };
@@ -91,6 +102,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)?.mpv).toBeNull();
+    expect(snapshots.at(-1)?.video ?? null).toBeNull();
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, state: 'loading', strategy: null });
     expect(seekTargets).toEqual([10]);
     sendMpvEvent!({ event: 'end-file', playlist_entry_id: 1, reason: 'error' });
@@ -100,12 +112,18 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 2 });
     tick!();
     await new Promise(setImmediate);
-    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: null });
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: null, video: null });
     expect(seekTargets).toEqual([10, 10]);
     sendMpvEvent!({ event: 'file-loaded' });
+    videoParams = { dw: 852, dh: 362 };
     tick!();
     await new Promise(setImmediate);
-    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: 'transcode' });
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: 'transcode', video: { width: 852, height: 362 } });
+
+    videoParams = { dw: 1024, dh: 576, rotate: 90 };
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)?.video).toMatchObject({ width: 576, height: 1024 });
 
     returnsEntry = false;
     await host.update({ plan: { ...plan, revision: 4, sourceGeneration: 3 } });
@@ -113,7 +131,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     sendMpvEvent!({ event: 'file-loaded' });
     tick!();
     await new Promise(setImmediate);
-    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 3, strategy: null });
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 3, strategy: null, video: null });
 
     // A failed open at a resume position has no file-loaded and never confirms delivery.
     returnsEntry = true;
@@ -122,7 +140,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     sendMpvEvent!({ event: 'start-file', playlist_entry_id: 4 });
     tick!();
     await new Promise(setImmediate);
-    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 4, strategy: null });
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 4, strategy: null, video: null });
     sendMpvEvent!({ event: 'end-file', playlist_entry_id: 4, reason: 'error' });
     await new Promise(setImmediate);
     expect(fallbacks).toHaveLength(1);

@@ -262,4 +262,26 @@ load.Opened();
 load.Clear();
 if (load.Strategy != null || load.Started) throw new Exception("stop retained the load");
 
+using var uhd = JsonDocument.Parse("""{"w":3840,"h":2160,"dw":3840,"dh":2160,"rotate":0}""");
+using var scope = JsonDocument.Parse("""{"w":852,"h":362,"dw":852,"dh":362}""");
+using var anamorphic = JsonDocument.Parse("""{"w":720,"h":576,"dw":1024,"dh":576,"rotate":90}""");
+load.Begin(106, "direct");
+load.Start(105);
+load.Opened();
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Retired entry has no presented size");
+load.Start(106);
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "StartFile alone has no presented size");
+load.Opened();
+Expect(load.PresentedVideo(false, uhd.RootElement, "hevc") == null, "FileLoaded without frame has no presented size");
+foreach (var (value, width, height) in new[] { (uhd.RootElement, 3840, 2160), (scope.RootElement, 852, 362), (anamorphic.RootElement, 576, 1024) })
+{
+    var picture = JsonSerializer.SerializeToElement(load.PresentedVideo(true, value, "hevc"));
+    Expect(picture.GetProperty("width").GetInt32() == width && picture.GetProperty("height").GetInt32() == height,
+        "Presented dimensions follow the current post-filter display raster and rotation");
+}
+load.Failed();
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Failed load has no presented size");
+load.Clear();
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Stopped load has no presented size");
+
 Console.WriteLine("Windows security and playback checks passed.");

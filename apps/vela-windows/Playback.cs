@@ -475,7 +475,11 @@ internal sealed class Playback : IDisposable
                     playbackRestarted = videoPresented = false;
                 }
                 if (kind == Mpv.EndFile && !load.Matches(entry)) continue;
-                if (kind == Mpv.FileLoaded) load.Opened();
+                if (kind == Mpv.FileLoaded)
+                {
+                    load.Opened();
+                    facts = null;
+                }
                 if (load.Started && kind == Mpv.PlaybackRestart) playbackRestarted = true;
                 if (failed && load.Started)
                 {
@@ -490,8 +494,8 @@ internal sealed class Playback : IDisposable
             }
             // mpv can emit PlaybackRestart when a video track reaches EOF with no frame.
             // The interlace flag exists only when the video output has a current frame.
-            if (playbackRestarted && !videoPresented && mpv.Property("video-frame-info/interlaced") != null)
-                videoPresented = true;
+            bool hasFrame = playbackRestarted && mpv.Property("video-frame-info/interlaced") != null;
+            if (hasFrame) videoPresented = true;
             if (seekFailed || !load.Started || opening?.Watchdog.Pending == true || mpv.Property("time-pos") == null)
             {
                 ReportWaiting();
@@ -561,9 +565,10 @@ internal sealed class Playback : IDisposable
             // Keep the plan's title clock until mpv can describe the whole title.
             double duration = Read("duration") + offset;
             double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
+            var video = hasFrame ? load.PresentedVideo(hasFrame, mpv.Node("video-out-params"), mpv.Property("video-format")) : null;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,videoPresented,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
-                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
+                state,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=load.Strategy == null ? null : facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
                 controls = controls with { Sequence = sequence };

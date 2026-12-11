@@ -158,7 +158,7 @@ async function create({ window, emit }) {
           state:'loading', strategy:null, mpv:null, position:plan.positionSeconds });
         return;
       }
-      const names = ['time-pos','duration','pause','paused-for-cache','eof-reached','demuxer-cache-duration','volume','mute','frame-drop-count','track-list','video-out-params','hwdec-current','estimated-vf-fps','speed','seeking','demuxer-cache-state'];
+      const names = ['time-pos','duration','pause','paused-for-cache','eof-reached','demuxer-cache-duration','volume','mute','frame-drop-count','track-list','video-out-params','video-frame-info/interlaced','video-format','hwdec-current','estimated-vf-fps','speed','seeking','demuxer-cache-state'];
       const values = await Promise.all(names.map(get));
       const p = Object.fromEntries(names.map((n,i) => [n,values[i]]));
       if (Date.now()-loadedAt > 10000 && p['track-list']?.some(t => t.type === 'video') && !p['video-out-params']) throw new Error('Native video output unavailable');
@@ -177,7 +177,7 @@ async function create({ window, emit }) {
         }
         liveStartup.placed = true;
       }
-      if (p['time-pos'] != null) await describe(p);
+      if (expectedEntry != null && openedEntry === expectedEntry && p['time-pos'] != null) await describe(p);
       if (pendingSeek != null && p['time-pos'] != null) { await cmd('seek',pendingSeek,'absolute+exact'); pendingSeek=null; }
       const position = (p['time-pos'] || 0) + offset;
       const state = p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : p['time-pos'] == null ? 'loading' : 'playing';
@@ -201,7 +201,16 @@ async function create({ window, emit }) {
         appliedSubtitle = await applySubtitle(appliedSubtitle, subtitle, p['track-list'], cmd, mediaSource);
       }
       const strategy = expectedEntry != null && openedEntry === expectedEntry ? loadedStrategy : null;
-      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:facts,output:output()});
+      let video = null;
+      const params = p['video-out-params'];
+      if (strategy && p['video-frame-info/interlaced'] != null &&
+          Number.isSafeInteger(params?.dw) && params.dw > 0 && Number.isSafeInteger(params?.dh) && params.dh > 0) {
+        // dw/dh include pixel aspect ratio. The VO applies any remaining rotation.
+        const quarterTurn = Math.abs(params.rotate % 180) === 90;
+        video = { width: quarterTurn ? params.dh : params.dw, height: quarterTurn ? params.dw : params.dh,
+          codec: p['video-format'] ?? '', dynamicRange: null };
+      }
+      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
       if (liveSeek?.startup) return;
       send('observation', {sessionId:plan.sessionId,observation:{idempotencyKey:`${source}:${++sequence}`,sequence,
         sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state:state === 'loading' ? 'buffering' : state,
