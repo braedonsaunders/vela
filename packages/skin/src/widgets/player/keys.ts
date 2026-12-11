@@ -236,12 +236,16 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
     if (reportsPressFocus()) {
       const now = performance.now();
       const target = timeline.current;
-      const result = routePressFocusEvent(event, actions, target, handoff.current, now);
+      const pending = handoff.current;
+      const result = routePressFocusEvent(event, actions, target, pending, now);
       handoff.current = result.handoff;
-      if (result.owner && process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1') {
+      if (process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1'
+        && (result.owner || event.eventType === 'left' || event.eventType === 'right')) {
+        const handoffRemainingMs = pending ? Math.max(0, pending.until - now) : 0;
         console.warn('[vela-player-remote]', JSON.stringify({
           at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
-          scrubberFocused: target?.focused ?? null, visible: actions.visible, owner: result.owner,
+          scrubberFocused: target?.focused ?? null, visible: actions.visible, owner: result.owner ?? null,
+          handoffOpen: handoffRemainingMs > 0, handoffRemainingMs,
         }));
       }
       if (result.owner) return;
