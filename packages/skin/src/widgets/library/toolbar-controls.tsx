@@ -46,10 +46,12 @@ export interface ButtonProps {
   badge?: number;
   expanded?: boolean;
   wrapLabel?: boolean;
+  /** TV: the view Down goes to (a native view tag). */
+  nextFocusDown?: number;
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, nextFocusDown,
 }, ref) {
   const look = useLook();
   const compact = useCompactControls();
@@ -93,7 +95,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
   return <FocusPressable ref={ref} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
     disabled={disabled} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
-    hasTVPreferredFocus={claim} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') (event.target as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => focus(false)} onPress={onPress}
+    hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') (event.target as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
     style={[compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, wrapLabel && { maxWidth: '100%' }]}>
     {compact ? <View style={pill}>{content}</View> : content}

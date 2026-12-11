@@ -196,3 +196,55 @@ test('a menu opened over a focused card takes Back first, then the card steps to
   expect(taken).toEqual(['menu', 'library']);
   expect(back).toBeUndefined();
 });
+
+test('Back remembers the card it left until a card takes focus again', () => {
+  const { step, press } = library();
+  let changes = 0;
+  step.subscribe(() => { changes++; });
+  step.enable(true);
+  step.tab('library');
+  step.focus(3);
+  expect(step.returning()).toBeUndefined();
+  expect(press()).toBe(true);
+  expect(step.returning()).toBe(3);
+  // The card's blur as focus moves to the tab does not forget it.
+  step.blur(3);
+  expect(step.returning()).toBe(3);
+  step.focus(3);
+  expect(step.returning()).toBeUndefined();
+  expect(changes).toBe(2);
+});
+
+test('the remembered card is dropped when it goes away, the tab changes or the region closes', () => {
+  const { step, press } = library();
+  step.enable(true);
+  const unregister = step.tab('library');
+  step.focus(1);
+  press();
+  step.remove(2);
+  expect(step.returning()).toBe(1);
+  step.remove(1);
+  expect(step.returning()).toBeUndefined();
+
+  step.focus(1);
+  press();
+  unregister();
+  expect(step.returning()).toBeUndefined();
+
+  step.tab('library');
+  step.focus(1);
+  press();
+  step.enable(false);
+  expect(step.returning()).toBeUndefined();
+});
+
+test('a Back whose tab cannot take focus remembers no card', () => {
+  let handler: (() => boolean) | undefined;
+  const step = libraryBackStep<string, number>(onBack => { handler = onBack; return () => { handler = undefined; }; }, () => false, frames().defer);
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  expect(handler?.()).toBe(false);
+  expect(step.returning()).toBeUndefined();
+});
+

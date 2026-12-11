@@ -5,8 +5,8 @@
 // button for title-sorted libraries and the count. Filters in force show as removable chips under
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { Platform, Pressable, ScrollView, findNodeHandle, Text, TVFocusGuideView, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
@@ -84,6 +84,8 @@ function TabStrip() {
   return <LibraryTabStrip tabs={toolbarTabs(page)} activeId={page?.tabId ?? page?.view} select={id => host.dispatch('libraryView', id)} />;
 }
 
+const noSubscription = () => () => undefined;
+
 export function LibraryTabStrip({ tabs, activeId, select }: {
   tabs: readonly { id: string; label: string }[];
   activeId?: string;
@@ -108,6 +110,9 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   const region = useContext(LibraryBackContext);
   const back = tabs.length > 1 ? region : null;
   const keep = useContext(KeepScrollContext);
+  // Down from the selected tab returns to the card Back left (the web does this in the region).
+  const returning = useSyncExternalStore(back?.subscribe ?? noSubscription, () => back?.returning());
+  const returnDown = Platform.OS !== 'web' && returning?.node ? findNodeHandle(returning.node as never) ?? undefined : undefined;
   const tabRef = useMemo(() => {
     let unregister: (() => void) | undefined;
     // React Native Web's merged refs forward null on detach and discard returned cleanups.
@@ -124,6 +129,7 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
       {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 10, padding: 5 }}>
       {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
         ref={(tvFocus || back) && activeId === tab.id ? tabRef : undefined}
+        nextFocusDown={activeId === tab.id ? returnDown : undefined}
         onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
         onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
     </ScrollView>

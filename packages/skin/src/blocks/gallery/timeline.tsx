@@ -201,7 +201,7 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
       hasTVPreferredFocus={Platform.isTV && preferred}
       {...(Platform.OS === 'web' ? { dataSet: { galleryRow: row, galleryColumn: column } } : {})}
       onPress={() => { notePress(button.current, pressKey); onPress(); }}
-      onFocus={event => { handlers.onFocus(event); libraryCard?.focus(); }}
+      onFocus={event => { handlers.onFocus(event); libraryCard?.focus(button.current); }}
       onBlur={() => { handlers.onBlur(); libraryCard?.blur(); }}
       style={[{ width: size, height: size + labelHeight, borderRadius: radius, transform: [{ scale }] }, style?.({ focus: state.focus, hover: state.hover })]}>
       <View style={{ height: size, borderRadius: radius, backgroundColor: m.ui.raised, overflow: 'hidden', alignItems: 'stretch', justifyContent: 'center' }}>

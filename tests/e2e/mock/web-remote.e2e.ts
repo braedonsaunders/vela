@@ -97,7 +97,7 @@ test('Escape closes Appearance and leaves the profile menu open', async ({ app, 
   await expect(screen.getByTestId('profile-menu-panel')).toBeVisible();
 });
 
-test('webOS Back from a library grid focuses the active tab, then leaves', async ({ app, browser, screen }) => {
+test('webOS Back from far down a library grid focuses the active tab, and Down returns to the same card', async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1920, height: 1080 });
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -107,38 +107,83 @@ test('webOS Back from a library grid focuses the active tab, then leaves', async
   const tabs = page.getByRole('tab', { name: 'Library', exact: true });
   await expect.poll(() => tabs.count()).toBe(1);
   await tabs.press('Enter');
-  const tab = page.getByRole('tab', { name: 'Library', exact: true, selected: true });
-  const card = page.getByTestId('title-title-3-4').filter({ visible: true }).first();
-  await card.waitFor();
-  const grid = () => card.evaluate(card => {
-    let scroller = card.parentElement;
+  // The view slides in under a pinned copy of the tabs; once that copy is gone, the slide's end
+  // hands focus back to the tab a frame later.
+  await expect.poll(() => page.getByRole('tablist', { name: 'Library views' }).count()).toBe(1);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  const grid = page.locator('[data-vela-library-grid]');
+  const loaded = () => grid.evaluate(node => Number((node as HTMLElement).dataset.velaGridItems));
+  const first = page.getByTestId('title-title-1-1').filter({ visible: true }).first();
+  await first.waitFor();
+  await waitForPaint(first);
+  // The opening focus can land after the grid draws: start from the first card once it holds.
+  await expect.poll(() => first.evaluate(node => {
+    const element = node as HTMLElement;
+    if (document.activeElement !== element) element.focus();
+    return document.activeElement === element;
+  })).toBe(true);
+  const where = () => page.evaluate(() => {
+    const active = document.activeElement as HTMLElement | null;
+    const track = document.querySelector('[data-vela-library-grid]');
+    let scroller = track?.parentElement ?? null;
     while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const row = active?.closest<HTMLElement>('[data-vela-grid-row]');
     return {
-      scrollTop: scroller?.scrollTop ?? 0,
-      hasSelectedTab: !!scroller?.querySelector('[role="tab"][aria-selected="true"][aria-label="Library"]'),
+      card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',
+      control: active?.getAttribute('role') === 'tab' ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}` : active?.getAttribute('aria-label') || active?.textContent || '',
+      scrollTop: Math.round(scroller?.scrollTop ?? 0),
     };
   });
-  // The temporary tab strip is pinned outside the grid's scroll container while the view slides.
-  await expect.poll(async () => (await grid()).hasSelectedTab && await tab.count() === 1).toBe(true);
-  await card.scrollIntoViewIfNeeded();
-  const focusCard = () => card.evaluate(node => {
-    const element = node as HTMLElement;
-    if (document.activeElement !== element) element.focus({ preventScroll: true });
-    return document.activeElement === element;
-  });
-  await expect.poll(focusCard).toBe(true);
+  // Walk down to Show more and load the next page.
+  const pageSize = await loaded();
+  for (let press = 0; press < 40 && (await where()).card; press++) {
+    const before = await where();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => JSON.stringify(await where())).not.toBe(JSON.stringify(before));
+  }
+  expect((await where()).control).toBe('Show more');
+  await page.keyboard.press('Enter');
+  await expect.poll(loaded).toBeGreaterThan(pageSize);
+  // Show more goes with the last page and focus with it: start again from the first new card.
+  const columns = await grid.evaluate(node => node.querySelector('[data-vela-grid-row]')!.querySelectorAll('[data-testid^="title-"]').length);
+  const firstNew = Math.floor(pageSize / columns);
+  await expect.poll(() => grid.evaluate((node, row) => {
+    const card = node.querySelector<HTMLElement>(`[data-vela-grid-row="${row}"] [data-testid^="title-"]`);
+    if (card && document.activeElement !== card) card.focus();
+    return !!card && document.activeElement === card;
+  }, firstNew)).toBe(true);
+  for (let press = 0; press < 2; press++) {
+    const before = await where();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await where()).card).not.toBe(before.card);
+  }
+  const row = Number((await where()).card.split('@')[1]!.split(':')[0]);
+  expect(row * columns).toBeGreaterThanOrEqual(pageSize);
+  // Let the scroll that brought the card into view finish before measuring it.
+  let settled = await where();
+  await expect.poll(async () => {
+    const now = await where();
+    const still = now.scrollTop === settled.scrollTop;
+    settled = now;
+    return still;
+  }).toBe(true);
+  const start = await where();
+  expect(start.scrollTop).toBeGreaterThan(0);
   await app.screenshot('library-grid-focus');
-  // A screenshot can outlast a grid redraw. Start Back on the same card even if it was remounted.
-  await expect.poll(focusCard).toBe(true);
-  const before = (await grid()).scrollTop;
-  expect(before).toBeGreaterThan(0);
 
   expect(await remoteBack(page, ['keydown', 'keyup'], true)).toEqual({ fallbacks: 0, exits: 0 });
   await expect(screen.getByRole('tab', 'Library')).toBeFocused();
-  expect(await tab.getAttribute('aria-selected')).toBe('true');
-  expect((await grid()).scrollTop).toBe(before);
+  expect(await where()).toEqual({ card: '', control: 'tab:Library:true', scrollTop: start.scrollTop });
   await app.screenshot('library-tab-focus');
 
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await where()).card).toBe(start.card);
+  expect(await where()).toEqual(start);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  expect((await where()).scrollTop).toBe(start.scrollTop);
   expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
 });

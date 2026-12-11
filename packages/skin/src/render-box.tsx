@@ -1102,7 +1102,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
-          libraryCard?.focus();
+          libraryCard?.focus(buttonRef.current);
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
         }}
         onBlur={() => {

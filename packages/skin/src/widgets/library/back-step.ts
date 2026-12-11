@@ -1,5 +1,7 @@
 /** Back from a library's cards to its selected tab. As with the guide's grid, Back is held only
- * while one of the library's own cards has focus, so a menu or panel opened over it takes Back first. */
+ * while one of the library's own cards has focus, so a menu or panel opened over it takes Back first.
+ * The card Back left stays remembered until a card takes focus again, so Down from the tab returns
+ * to it (`returning`). */
 export function libraryBackStep<T, C = unknown>(
   holdBack: (onBack: () => boolean) => () => void,
   focusTab: (tab: T) => boolean,
@@ -11,7 +13,20 @@ export function libraryBackStep<T, C = unknown>(
   let focused: C | undefined;
   let release: (() => void) | undefined;
   let leaving: (() => void) | undefined;
-  const back = () => enabled && tab !== undefined && focused !== undefined && focusTab(tab.node);
+  let returnTo: C | undefined;
+  const listeners = new Set<() => void>();
+  const remember = (card: C | undefined) => {
+    if (returnTo === card) return;
+    returnTo = card;
+    for (const listener of [...listeners]) listener();
+  };
+  const back = () => {
+    if (!enabled || tab === undefined || focused === undefined) return false;
+    const card = focused;
+    if (!focusTab(tab.node)) return false;
+    remember(card);
+    return true;
+  };
   const stopLeaving = () => { leaving?.(); leaving = undefined; };
   // Release before moving focus, so a focus request that fails never traps Back.
   const hold = (on: boolean) => {
@@ -40,7 +55,10 @@ export function libraryBackStep<T, C = unknown>(
     enable(on: boolean) {
       enabled = on;
       if (on) update();
-      else forget();
+      else {
+        forget();
+        remember(undefined);
+      }
     },
     tab(node: T) {
       const registration = { node };
@@ -49,12 +67,14 @@ export function libraryBackStep<T, C = unknown>(
       return () => {
         if (tab !== registration) return;
         tab = undefined;
+        remember(undefined);
         update();
       };
     },
     focus(card: C) {
       stopLeaving();
       focused = card;
+      remember(undefined);
       update();
     },
     /** A native D-pad move blurs one card before the next takes focus: wait a frame before letting go. */
@@ -68,7 +88,14 @@ export function libraryBackStep<T, C = unknown>(
     /** A card went away: let go now if it had focus. */
     remove(card: C) {
       if (focused === card) forget();
+      if (returnTo === card) remember(undefined);
     },
     back,
+    /** The card the last Back left, while the tab it went to is still the selected one. */
+    returning: () => returnTo,
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => { listeners.delete(listener); };
+    },
   };
 }

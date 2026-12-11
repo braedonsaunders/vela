@@ -9,29 +9,38 @@ import { libraryBackStep } from './back-step';
 /** The selected tab, and its route's way to focus it without scrolling (guided TV). */
 export interface LibraryTab { node: Focusable; keep: KeepScroll | null }
 
+/** A library card, with the button that last took its focus. */
+export interface LibraryCard { node: Focusable | null }
+
 export const LibraryBackContext = createContext<{
   tab(tab: LibraryTab): () => void;
   /** A library card took or lost focus (its own focus, not one bubbled from a menu over it). */
-  focus(card: object): void;
-  blur(card: object): void;
-  remove(card: object): void;
+  focus(card: LibraryCard): void;
+  blur(card: LibraryCard): void;
+  remove(card: LibraryCard): void;
+  /** The card Back left for the tab: Down from the tab returns to it. */
+  returning(): LibraryCard | undefined;
+  subscribe(listener: () => void): () => void;
 } | null>(null);
 
 /** A library card's own focus and blur, for its Back to the selected tab; undefined outside a ten-foot library. */
-export function useLibraryCard(card: boolean): { focus(): void; blur(): void } | undefined {
+export function useLibraryCard(card: boolean): { focus(node: Focusable | null): void; blur(): void } | undefined {
   const region = useContext(LibraryBackContext);
   const back = card ? region : null;
-  const [key] = useState(() => ({}));
+  const [key] = useState<LibraryCard>(() => ({ node: null }));
   // A card removed while focused gets no blur.
   useEffect(() => back ? () => back.remove(key) : undefined, [back, key]);
-  return back ? { focus: () => back.focus(key), blur: () => back.blur(key) } : undefined;
+  return back ? {
+    focus: node => { key.node = node; back.focus(key); },
+    blur: () => back.blur(key),
+  } : undefined;
 }
 
 export function LibraryBackRegion({ active, children }: { active: boolean; children: ReactNode }) {
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const [step] = useState(() => libraryBackStep<LibraryTab, object>(holdBack, ({ node, keep }) => {
+  const [step] = useState(() => libraryBackStep<LibraryTab, LibraryCard>(holdBack, ({ node, keep }) => {
     if (!node.requestTVFocus && !node.focus) return false;
     // The grid stays where it is under the tab.
     if (Platform.OS === 'web') {
@@ -67,9 +76,24 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
       if (source.closest('input, textarea, [contenteditable="true"]') || hasOpenEscapeScope()) return;
       if (step.back()) event.preventDefault();
     };
+    // Down from the selected tab goes back to the card Back left, where it still is, before the
+    // host's nearest-control move picks whichever card sits under the tab.
+    const onArrow = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const focused = region.ownerDocument.activeElement;
+      const card = step.returning()?.node as unknown as HTMLElement | null | undefined;
+      if (!card?.isConnected || !focused || !region.contains(focused) || focused.getAttribute('role') !== 'tab'
+        || focused.getAttribute('aria-selected') !== 'true') return;
+      event.preventDefault();
+      card.focus({ preventScroll: true });
+    };
     // Give control key handlers and document's Escape scopes first refusal.
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    window.addEventListener('keydown', onArrow, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keydown', onArrow, true);
+    };
   }, [enabled, step]);
 
   return <LibraryBackContext.Provider value={tenFoot ? step : null}>
