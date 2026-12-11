@@ -68,6 +68,19 @@ test('a tile signals presentation once, even while the engine keeps sending its 
   }
 });
 
+test('a live preview uses the first presented picture even when frame counts lag', async () => {
+  const { value } = await tile('auto');
+  const sample = { state: 'playing', sessionId: 'session-1', waiting: false, totalFrames: 12 } as Snapshot;
+  try {
+    expect(value.snapshot({ ...sample, videoPresented: false }, 'preview')).toBe(false);
+    expect(value.view().state).toBe('connecting');
+    expect(value.snapshot({ ...sample, totalFrames: 0, videoPresented: true }, 'preview')).toBe(true);
+    expect(value.view().state).toBe('playing');
+  } finally {
+    value.dispose();
+  }
+});
+
 test('the preview prefers a remembered channel only while it is in the lineup', async () => {
   const { value } = await tile('on-click');
   const inputs = { open: true, order: ['one', 'two'], remembered: 'two', quiet: false, canPreview: true };

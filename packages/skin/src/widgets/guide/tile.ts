@@ -244,7 +244,9 @@ export class Tile {
     this.audioClock = clock;
     const presented = (snapshot.videoPresented === true || advanced) && snapshot.sessionId !== this.presentedSession;
     if (presented) this.presentedSession = snapshot.sessionId;
-    const playing = running && (audio ? this.presentedSession === snapshot.sessionId : snapshot.totalFrames !== 0);
+    // A host can present video before (or without) updating its frame statistics.
+    const videoReady = snapshot.videoPresented ?? (snapshot.totalFrames !== 0);
+    const playing = running && (audio ? this.presentedSession === snapshot.sessionId : videoReady);
     if (playing === this.playing) {
       if (presented) this.changed();
       return false;

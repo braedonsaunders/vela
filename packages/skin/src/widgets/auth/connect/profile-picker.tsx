@@ -64,7 +64,9 @@ export function ProfilePicker({ profiles, busy, currentProfileId = '', tv = fals
     setPin(next.pin);
     if (next.submit) void submit(next.pin);
   }, [busy, submit]);
-  useEffect(() => {
+  // Update keyboard input in the same commit as the keypad's enabled state.
+  // A passive listener can still close over busy after the rejected PIN clears.
+  useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !protectedId || textPin) return;
     const key = (event: KeyboardEvent) => {
       if (/^\d$/.test(event.key)) {

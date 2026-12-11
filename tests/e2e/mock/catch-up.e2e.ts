@@ -120,6 +120,17 @@ describe('Live TV catch-up release gate', () => {
       await signInMockViewer(app, screen);
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+      // Model a browser that presents the preview but still reports zero frame statistics.
+      await page.evaluate(() => {
+        const quality = HTMLVideoElement.prototype.getVideoPlaybackQuality;
+        HTMLVideoElement.prototype.getVideoPlaybackQuality = function () {
+          const root = this.getRootNode();
+          if (root instanceof ShadowRoot && root.host.closest('[data-testid="live-preview-picture"]')) {
+            return { creationTime: performance.now(), droppedVideoFrames: 0, totalVideoFrames: 0 };
+          }
+          return quality.call(this);
+        };
+      });
       const starts: string[] = [];
       page.on('request', request => {
         if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/v0/playback')) return;
