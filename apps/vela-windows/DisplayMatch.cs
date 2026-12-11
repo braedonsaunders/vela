@@ -63,25 +63,37 @@ internal sealed class DisplayMatch
         if (!EnumDisplaySettingsExW(device, EnumCurrentSettings, ref current, 0)) return "unsupported";
         double now = Target(device)?.Refresh is double exact && exact > 0 ? exact : ActualRate((int)current.dmDisplayFrequency);
         if (Multiple(now, fps) == 1) return "matched";
-        var candidates = new List<(int Frequency, int Multiple)>();
+        var frequencies = new List<int>();
         var mode = NewDevMode();
         for (int i = 0; EnumDisplaySettingsExW(device, i, ref mode, 0); i++)
         {
             if (mode.dmPelsWidth != current.dmPelsWidth || mode.dmPelsHeight != current.dmPelsHeight ||
                 mode.dmBitsPerPel != current.dmBitsPerPel || (mode.dmDisplayFlags & 2 /* DM_INTERLACED */) != 0) continue;
-            int multiple = Multiple(ActualRate((int)mode.dmDisplayFrequency), fps);
-            if (multiple > 0) candidates.Add(((int)mode.dmDisplayFrequency, multiple));
+            frequencies.Add((int)mode.dmDisplayFrequency);
         }
-        // The film's own rate, so a TV can apply its cadence processing; otherwise the fastest exact multiple.
-        if (Multiple(now, fps) > 1 && !candidates.Any(c => c.Multiple == 1)) return "matched";
-        var choice = candidates.OrderBy(c => c.Multiple == 1 ? 0 : 1).ThenByDescending(c => c.Frequency).FirstOrDefault();
-        if (choice.Frequency == 0) return "unmatched";
+        var choice = SelectRefresh(now, (int)current.dmDisplayFrequency, fps, frequencies);
+        if (choice.Frequency == 0) return choice.Matched ? "matched" : "unmatched";
         var next = current;
         next.dmDisplayFrequency = (uint)choice.Frequency;
         next.dmFields = DmDisplayFrequency | DmPelsWidth | DmPelsHeight;
         if (ChangeDisplaySettingsExW(device, ref next, IntPtr.Zero, CdsFullscreen, IntPtr.Zero) != 0) return "unmatched";
         switchedDevice = device;
         return "matched";
+    }
+
+    // A zero frequency means no Windows mode change is needed or available.
+    internal static (int Frequency, bool Matched) SelectRefresh(double now, int current, double fps, IEnumerable<int> frequencies)
+    {
+        int currentMultiple = Multiple(now, fps);
+        if (currentMultiple == 1) return (0, true);
+        var candidates = frequencies.Select(frequency => (Frequency: frequency, Multiple: Multiple(ActualRate(frequency), fps)))
+            .Where(candidate => candidate.Multiple > 0).ToList();
+        // The film's own rate, so a TV can apply its cadence processing; otherwise the fastest exact multiple.
+        if (currentMultiple > 1 && !candidates.Any(candidate => candidate.Multiple == 1)) return (0, true);
+        var choice = candidates.OrderBy(candidate => candidate.Multiple == 1 ? 0 : 1)
+            .ThenByDescending(candidate => candidate.Frequency).FirstOrDefault();
+        if (choice.Frequency == 0 || choice.Frequency == current) return (0, currentMultiple > 0);
+        return (choice.Frequency, false);
     }
 
     private string MatchRange(string device, bool hdr)
@@ -98,8 +110,22 @@ internal sealed class DisplayMatch
     /// <summary>Back to the user's own mode and HDR setting.</summary>
     internal void Restore()
     {
-        if (switchedDevice != null) { ChangeDisplaySettingsExW(switchedDevice, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero); switchedDevice = null; }
-        if (switchedHdr is { } hdr) { SetHdr(hdr.Adapter, hdr.Id, hdr.WasOn); switchedHdr = null; }
+        if (switchedDevice != null)
+        {
+            var current = NewDevMode();
+            var desktop = NewDevMode();
+            if (!EnumDisplaySettingsExW(switchedDevice, EnumCurrentSettings, ref current, 0) ||
+                !EnumDisplaySettingsExW(switchedDevice, EnumRegistrySettings, ref desktop, 0) ||
+                !SameMode(current, desktop))
+                ChangeDisplaySettingsExW(switchedDevice, IntPtr.Zero, IntPtr.Zero, 0, IntPtr.Zero);
+            switchedDevice = null;
+        }
+        if (switchedHdr is { } hdr)
+        {
+            var (supported, on) = Hdr(hdr.Adapter, hdr.Id);
+            if (!supported || on != hdr.WasOn) SetHdr(hdr.Adapter, hdr.Id, hdr.WasOn);
+            switchedHdr = null;
+        }
         if (FrameRateState == "matched") FrameRateState = "off";
         if (RangeState == "matched") RangeState = "off";
     }
@@ -161,8 +187,15 @@ internal sealed class DisplayMatch
         return DisplayConfigSetDeviceInfo(ref state) == 0;
     }
 
+    private static bool SameMode(DevMode left, DevMode right) =>
+        left.dmDisplayFrequency == right.dmDisplayFrequency && left.dmPelsWidth == right.dmPelsWidth &&
+        left.dmPelsHeight == right.dmPelsHeight && left.dmBitsPerPel == right.dmBitsPerPel &&
+        left.dmPositionX == right.dmPositionX && left.dmPositionY == right.dmPositionY &&
+        left.dmDisplayOrientation == right.dmDisplayOrientation && left.dmDisplayFlags == right.dmDisplayFlags &&
+        left.dmDisplayFixedOutput == right.dmDisplayFixedOutput;
+
     private static DevMode NewDevMode() => new() { dmSize = (ushort)Marshal.SizeOf<DevMode>() };
-    private const int EnumCurrentSettings = -1;
+    private const int EnumCurrentSettings = -1, EnumRegistrySettings = -2;
     private const uint CdsFullscreen = 4, QdcOnlyActivePaths = 2;
     private const uint DmPelsWidth = 0x80000, DmPelsHeight = 0x100000, DmDisplayFrequency = 0x400000;
 
