@@ -235,4 +235,70 @@ using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))
     Expect(!presented.TryFallback(), "A presented or superseded load never falls back");
 }
 
+var load = new MpvLoad();
+load.Begin(101, "direct");
+if (!load.Start(101) || load.Strategy != null) throw new Exception("start-file confirmed a slow URL");
+load.Failed();
+if (load.Strategy != null) throw new Exception("a failed open reported delivery");
+
+load.Begin(102, "remux");
+load.Begin(103, "transcode");
+if (load.Start(102) || load.Matches(102)) throw new Exception("retired file events matched the new load");
+load.Opened();
+if (load.Strategy != null) throw new Exception("a retired file-loaded confirmed the replacement");
+if (!load.Start(103) || load.Strategy != null) throw new Exception("replacement was confirmed before file-loaded");
+load.Opened();
+if (load.Strategy != "transcode") throw new Exception("the loaded replacement did not confirm delivery");
+load.Failed();
+if (load.Strategy != null) throw new Exception("a failed resume seek retained confirmed delivery");
+
+load.Begin(null, "direct");
+load.Start(104);
+load.Opened();
+if (load.Strategy != null) throw new Exception("a load without a returned ID confirmed delivery");
+load.Begin(105, "direct");
+load.Start(105);
+load.Opened();
+load.Clear();
+if (load.Strategy != null || load.Started) throw new Exception("stop retained the load");
+
+using var uhd = JsonDocument.Parse("""{"w":3840,"h":2160,"dw":3840,"dh":2160,"rotate":0}""");
+using var scope = JsonDocument.Parse("""{"w":852,"h":362,"dw":852,"dh":362}""");
+using var anamorphic = JsonDocument.Parse("""{"w":720,"h":576,"dw":1024,"dh":576,"rotate":90}""");
+load.Begin(106, "direct");
+load.Start(105);
+load.Opened();
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Retired entry has no presented size");
+load.Start(106);
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "StartFile alone has no presented size");
+load.Opened();
+Expect(load.PresentedVideo(false, uhd.RootElement, "hevc") == null, "FileLoaded without frame has no presented size");
+foreach (var (value, width, height) in new[] { (uhd.RootElement, 3840, 2160), (scope.RootElement, 852, 362), (anamorphic.RootElement, 576, 1024) })
+{
+    var picture = JsonSerializer.SerializeToElement(load.PresentedVideo(true, value, "hevc"));
+    Expect(picture.GetProperty("width").GetInt32() == width && picture.GetProperty("height").GetInt32() == height,
+        "Presented dimensions follow the current post-filter display raster and rotation");
+}
+var lastPicture = load.ConfirmedFacts.Video;
+var mpvFacts = new { audio = "passthrough", range = "hdr10" };
+var displayFacts = new { mode = "hdr" };
+load.Facts = mpvFacts;
+load.Output = displayFacts;
+Expect(lastPicture != null && load.PresentedVideo(false, null, null) == null, "An in-place seek may have no current frame");
+Expect(load.ConfirmedFacts == (lastPicture, mpvFacts, displayFacts), "A waiting report keeps the last confirmed picture, mpv, and display facts");
+load.Begin(107, "transcode");
+Expect(load.ConfirmedFacts == default, "Replacing a source clears the waiting report");
+load.Start(107);
+load.Opened();
+Expect(load.ConfirmedFacts == default, "Opening another file cannot revive old output facts");
+load.PresentedVideo(true, scope.RootElement, "h264");
+load.Facts = mpvFacts;
+load.Output = displayFacts;
+load.Failed();
+Expect(load.ConfirmedFacts == default, "A failed seek clears the waiting report");
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Failed load has no presented size");
+load.Clear();
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null && load.ConfirmedFacts == default,
+    "Stopped load has no presented size or output facts");
+
 Console.WriteLine("Windows security and playback checks passed.");

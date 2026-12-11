@@ -13,3 +13,8 @@ test('a shorter controls band keeps the card scrollable or hides it', () => {
   expect(playbackInfoLayout(70, 12, 61, 155)).toBeUndefined();
   expect(playbackInfoLayout(undefined, 12, 61, 155)).toBeUndefined();
 });
+
+test('a measured header keeps the card below it while allowing its source to scroll', () => {
+  expect(playbackInfoLayout(155, 12, 96, 100, 78)).toEqual({ top: 78, maxHeight: 65 });
+  expect(playbackInfoLayout(92, 12, 96, 75, 78)).toBeUndefined();
+});

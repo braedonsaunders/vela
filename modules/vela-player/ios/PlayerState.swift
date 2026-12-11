@@ -132,10 +132,31 @@ struct PlayerState {
 
 }
 
+struct HLSVideoSize: Equatable {
+    let width: Int64
+    let height: Int64
+
+    init?(_ size: CGSize) {
+        // A thumbnail-sized transient surface is not an HLS playback raster.
+        guard size.width.isFinite, size.height.isFinite, size.width >= 16, size.height >= 16,
+              let width = Int64(exactly: size.width.rounded()),
+              let height = Int64(exactly: size.height.rounded()) else { return nil }
+        self.width = width
+        self.height = height
+    }
+}
+
 struct HLSVariant: Equatable {
-    let width: Int64?
-    let height: Int64?
+    let picture: HLSVideoSize?
     let bitrate: Double?
+    var source: HLSVideoSize? = nil
+
+    enum DemuxedRoute { case software, loopback }
+
+    static func demuxed(route: DemuxedRoute, display: CGSize?, presentation: CGSize?, probe: CGSize) -> Self {
+        let picture = route == .software ? display : presentation
+        return Self(picture: picture.flatMap(HLSVideoSize.init), bitrate: nil, source: HLSVideoSize(probe))
+    }
 }
 
 /// A live stream's retained window as the engine reports it, on the same axis as `time-pos`.

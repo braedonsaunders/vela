@@ -18,6 +18,8 @@ internal class PlayerReport(
   private val emitSessionRefresh: (Map<String, Any?>) -> Unit,
 ) {
   var pathId = ""
+    private set
+  private var source: Pair<String, String?>? = null
   var audioTrackId: String? = null
   var subtitleTrackId: String? = null
   var audioClientOnly = false
@@ -48,6 +50,7 @@ internal class PlayerReport(
   private var lastVideoPresented = false
   private var lastObservation = 0L
   private var endedReported = ""
+  private var planFailureKey: String? = null
   private var failureReported = ""
   /** Playback is behind live enough to tell the viewer (LiveTimeline.behind), held between snapshots. */
   private var liveBehind = false
@@ -79,11 +82,26 @@ internal class PlayerReport(
   fun adoptPreview() {
     plan = null
     previewing = true
-    pathId = ""
+    clearSource()
     backend = "media3-preview"
     audioTrackId = null
     subtitleTrackId = null
   }
+
+  /** The decoder can keep reporting the previous load while the next plan prepares. */
+  fun bindSource(plan: PlaybackPlan, path: PlanPath) {
+    pathId = path.id
+    source = plan.sourceKey(path) to path.url
+  }
+
+  fun clearSource() {
+    pathId = ""
+    source = null
+    planFailureKey = null
+  }
+
+  fun hasSource(plan: PlaybackPlan): Boolean =
+    plan.selectedPath?.let { source == (plan.sourceKey(it) to it.url) } == true
 
   /** A newer plan: the server's track choices, unless the viewer made their own on the device. */
   fun adopt(plan: PlaybackPlan, newSession: Boolean) {
@@ -107,35 +125,36 @@ internal class PlayerReport(
   }
 
   /** Reports the state: a snapshot when due or when the phase changed, an observation when due. */
-  fun publish(state: PlayerState, seekTarget: Double?, force: Boolean = false, previewFramePresented: Boolean = true) {
+  fun publish(state: PlayerState, seekTarget: Double?, force: Boolean = false, previewFramePresented: Boolean = true, planFailure: Boolean = false) {
     val plan = plan
     if (plan == null && !previewing) {
       return
     }
-    val playbackPhase = phase(state, seekTarget)
+    val current = previewing || plan?.let(::hasSource) == true
+    val failureKey = state.failure?.let { "${plan?.let(::generation) ?: "preview"}:$it" }
+    if (planFailure) planFailureKey = failureKey
+    val failure = state.failure?.takeIf { current || failureKey == planFailureKey }
+    val playbackPhase = if (!current && failure == null) "loading" else phase(state, seekTarget)
+    val videoPresented = current && state.hasFrame
     val phase = if (previewing && playbackPhase == "playing" && !previewFramePresented) "loading" else playbackPhase
     val now = SystemClock.elapsedRealtime()
     // During settled playback the clock displays whole seconds. Send phase changes, seeks and
     // explicit command results promptly without serializing the full track list four times a second.
-    val snapshotInterval = if (phase == "playing" && state.hasFrame && seekTarget == null) 1_000L else 250L
-    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || state.hasFrame != lastVideoPresented ||
+    val snapshotInterval = if (phase == "playing" && videoPresented && seekTarget == null) 1_000L else 250L
+    if (force || state.timeshiftRecoveryEvicted || phase != lastPhase || videoPresented != lastVideoPresented ||
       now - lastSnapshot >= snapshotInterval) {
       lastSnapshot = now
       lastPhase = phase
-      lastVideoPresented = state.hasFrame
-      val payload = snapshot(plan, state, phase, seekTarget)
+      lastVideoPresented = videoPresented
+      val payload = snapshot(plan, state, phase, seekTarget, current, failure)
       state.timeshiftRecoveryEvicted = false
       emitSnapshot(payload)
     }
-    val failure = state.failure
-    if (failure != null) {
-      val key = "${plan?.let(::generation) ?: "preview"}:$failure"
-      if (key != failureReported) {
-        failureReported = key
-        emitError(mapOf("kind" to state.failureKind, "message" to failure, "recoverable" to false))
-        plan?.let { observe(it, state, force = true) }
-        return
-      }
+    if (failure != null && failureKey != null && failureKey != failureReported) {
+      failureReported = failureKey
+      emitError(mapOf("kind" to state.failureKind, "message" to failure, "recoverable" to false))
+      plan?.let { observe(it, state, force = true) }
+      return
     }
     plan?.let { observe(it, state, force = false) }
   }
@@ -159,7 +178,7 @@ internal class PlayerReport(
 
   // Snapshot
 
-  private fun snapshot(plan: PlaybackPlan?, state: PlayerState, phase: String, seekTarget: Double?): Map<String, Any?> {
+  private fun snapshot(plan: PlaybackPlan?, state: PlayerState, phase: String, seekTarget: Double?, current: Boolean, failure: String?): Map<String, Any?> {
     val waiting = phase == "loading" || phase == "buffering"
     return mapOf(
       "sessionId" to (plan?.sessionId ?: ""),
@@ -173,7 +192,7 @@ internal class PlayerReport(
       "audioTracks" to plan?.audioTracks.orEmpty().map { it.snapshot },
       "subtitleTracks" to (plan?.subtitleTracks.orEmpty().map { it.snapshot } + state.tracks.mapNotNull { track ->
         val id = track["id"] as? Long
-        if (plan?.selectedPath?.isOriginalFile != true || track["type"] != "sub" || track["external"] == true || id == null ||
+        if (!current || plan?.selectedPath?.isOriginalFile != true || track["type"] != "sub" || track["external"] == true || id == null ||
           track["plan-id"] != null) null
         else mapOf("id" to "mpv-sub-$id", "label" to (track["title"] ?: track["lang"] ?: "Subtitle $id"), "language" to (track["lang"] ?: "und"), "codec" to (track["codec"] ?: ""))
       }),
@@ -181,7 +200,7 @@ internal class PlayerReport(
       "chapters" to plan?.chapters.orEmpty().map { it.snapshot },
       "throughputHistory" to listOfNotNull(throughput(state)),
       "speed" to if (previewing || plan?.live == true) 1.0 else state.speed,
-      "speeds" to if (previewing) listOf(1.0) else PlaybackSpeed.offered(plan?.live == true, state.format.passthrough),
+      "speeds" to if (previewing) listOf(1.0) else PlaybackSpeed.offered(plan?.live == true, current && state.format.passthrough),
       "outputPreferences" to if (previewing) null else output.values,
       "outputPreferencesAvailable" to if (previewing) emptyList() else
         output.available(state.format.route?.passthrough?.isNotEmpty() ?: routePassthrough, television),
@@ -194,16 +213,16 @@ internal class PlayerReport(
       "muted" to muted,
       "position" to (seekTarget ?: state.position),
       "playable" to playable(state).map { mapOf("start" to it.first, "end" to it.second) },
-      "sourceId" to pathId.ifEmpty { null },
-      "strategy" to plan?.paths?.firstOrNull { it.id == pathId }?.kind,
-      "backend" to backend,
+      "sourceId" to pathId.takeIf { current && it.isNotEmpty() },
+      "strategy" to plan?.selectedPath?.kind?.takeIf { current },
+      "backend" to backend?.takeIf { current },
       "renditionId" to null,
       "lockedQuality" to null,
-      "video" to video(state),
-      "videoPresented" to state.hasFrame,
-      "audioOnlyOutput" to audioOnlyOutput(plan, state),
-      "format" to if (previewing) null else format(state),
-      "currentBitrateBps" to state.videoBitrate,
+      "video" to if (current) video(state) else null,
+      "videoPresented" to (current && state.hasFrame),
+      "audioOnlyOutput" to (current && audioOnlyOutput(plan, state)),
+      "format" to if (current && !previewing) format(state) else null,
+      "currentBitrateBps" to state.videoBitrate?.takeIf { current },
       "requiredBandwidthBps" to null,
       "bufferAheadSeconds" to state.cacheAhead,
       "loadProgress" to state.receivedBytes,
@@ -217,10 +236,12 @@ internal class PlayerReport(
       "throughputBps" to throughput(state),
       "droppedFrames" to state.droppedFrames,
       "totalFrames" to state.totalFrames,
-      "audioTrackId" to (audioTrackId ?: plan?.audioTracks?.firstOrNull { track -> state.audioId != null && track.streamIndex?.let { state.trackId("audio", it) } == state.audioId }?.id),
+      "audioTrackId" to if (current) (audioTrackId ?: plan?.audioTracks?.firstOrNull { track ->
+        state.audioId != null && track.streamIndex?.let { state.trackId("audio", it) } == state.audioId
+      }?.id) else null,
       "pendingAudioTrackId" to null,
       "subtitleTrackId" to subtitleTrackId,
-      "failure" to state.failure?.let { mapOf("kind" to state.failureKind, "message" to it, "recoverable" to false) },
+      "failure" to failure?.let { mapOf("kind" to state.failureKind, "message" to it, "recoverable" to false) },
     )
   }
 
@@ -285,7 +306,7 @@ internal class PlayerReport(
   // Observation
 
   private fun observe(plan: PlaybackPlan, state: PlayerState, force: Boolean) {
-    if (ambient || pathId.isEmpty() || (awaitingSeek && !force)) {
+    if (ambient || !hasSource(plan) || (awaitingSeek && !force)) {
       return
     }
     val ended = state.phase == PlayerState.Phase.ENDED

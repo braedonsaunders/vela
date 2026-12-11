@@ -143,7 +143,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
 
       const snapshot: Snapshot = {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
-        state, videoPresented, sourceId: plan.selectedPathId, strategy: selectedPath.kind, backend: player ? 'mse' : 'file',
+        state, videoPresented, sourceId: plan.selectedPathId, strategy: ready ? selectedPath.kind : null, backend: player ? 'mse' : 'file',
         renditionId: quality?.id ?? null, qualityIds: renditions.map(rung => rung.id), lockedQuality,
         capabilities: { pip: false, fullscreen: false, audioSwitch: Boolean(latest.current.onSessionCommand) },
         audioTracks: plan.audioTracks.map(titleTrack), subtitleTracks: plan.subtitleTracks.map(titleTrack), renditions,

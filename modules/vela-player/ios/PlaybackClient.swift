@@ -767,6 +767,7 @@ final class PlaybackClient {
 
     private func failPath(readBudgetExpired: Bool = false, refusedStatus: Int? = nil) {
         guard !dead, !failed, !reconnecting || readBudgetExpired || refusedStatus != nil else { return }
+        defer { if failed { presentationTimer?.invalidate() } }
         if received.originalLost {
             start = localSeek?.departure ?? (properties["time-pos"] as? Double) ?? start
             finishLocalSeek(.reloaded(position: start))
@@ -997,18 +998,24 @@ final class PlaybackClient {
                       seeking: engine.isSeeking)
     }
 
-    /// Remote HLS is adaptive inside AVPlayer. Aether's source metadata can retain the
-    /// dimensions of the first variant, so sample the current item on the presentation timer.
+    /// Sample the active renderer. Demux probe dimensions describe only the source.
     private func readHLSVariant() {
-        guard engineLoaded, !dead, !failed, remoteHLS, !preview else { return }
-        let item = engine?.videoRoute == .remoteBypass ? engine?.currentAVPlayer?.currentItem : nil
-        let size = item?.presentationSize ?? .zero
-        let indicated = item?.accessLog()?.events.last?.indicatedBitrate ?? 0
-        let presented = size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
-        let variant = item.map { _ in
-            HLSVariant(width: presented ? Int64(size.width.rounded()) : nil,
-                       height: presented ? Int64(size.height.rounded()) : nil,
-                       bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+        guard engineLoaded, !dead, !failed, remoteHLS, !preview, let engine else { return }
+        let item = engine.currentAVPlayer?.currentItem
+        let variant: HLSVariant?
+        switch engine.videoRoute {
+        case .remoteBypass:
+            variant = item.map {
+                let indicated = $0.accessLog()?.events.last?.indicatedBitrate ?? 0
+                return HLSVariant(picture: HLSVideoSize($0.presentationSize),
+                                  bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+            }
+        case .software, .loopback:
+            let probe = CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
+            variant = .demuxed(route: engine.videoRoute == .software ? .software : .loopback,
+                               display: engine.softwareDisplaySize, presentation: item?.presentationSize, probe: probe)
+        case .none, .audio:
+            variant = nil
         }
         if variant != (properties["hls-variant"] as? HLSVariant) {
             emit("hls-variant", variant)

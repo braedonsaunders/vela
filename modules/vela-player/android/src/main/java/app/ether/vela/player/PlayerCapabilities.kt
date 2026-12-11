@@ -43,19 +43,21 @@ internal object PlayerCapabilities {
   }
 
   /** The HDR formats the default display reports ("hdr10", "hdr10+", "hlg", "dv"). */
-  fun displayHdr(context: android.content.Context?): List<String> {
+  fun displayHdr(context: android.content.Context?, activeMode: Boolean = false): List<String> {
     val display = context?.getSystemService(android.hardware.display.DisplayManager::class.java)
       ?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
     @Suppress("DEPRECATION")
-    return (display?.hdrCapabilities?.supportedHdrTypes ?: intArrayOf()).toList().mapNotNull {
-      when (it) {
+    val supported = if (activeMode && Build.VERSION.SDK_INT >= 34) display?.mode?.supportedHdrTypes
+      else display?.hdrCapabilities?.supportedHdrTypes
+    return supported?.asIterable()?.mapNotNull { type ->
+      when (type) {
         android.view.Display.HdrCapabilities.HDR_TYPE_HDR10 -> "hdr10"
         android.view.Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> "hdr10+"
         android.view.Display.HdrCapabilities.HDR_TYPE_HLG -> "hlg"
         android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> "dv"
         else -> null
       }
-    }
+    }.orEmpty()
   }
 
   /** Profile bits (CodecProfileLevel.DolbyVisionProfile*) of the hardware Dolby Vision decoders. */

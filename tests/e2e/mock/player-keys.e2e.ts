@@ -195,14 +195,14 @@ infoCase('interrupting Quality before Info opens leaves Quality available', asyn
   await handoff.dispose();
 });
 
-infoCase('Info sits beside the title', async page => {
-  const title = page.getByText('The Last Observatory', { exact: true }).last();
-  const gap = await title.evaluate(el => {
-    const text = document.createRange();
-    text.selectNodeContents(el);
-    return document.querySelector('[data-testid="player-info-button"]')!.getBoundingClientRect().left - text.getBoundingClientRect().right;
-  });
-  expect(Math.round(gap)).toBe(20);
+infoCase('Info sits at the trailing edge of the top bar', async (page, screen) => {
+  const bar = page.getByTestId('player-top-bar');
+  await expect(screen.getByTestId('player-info-button')).toBeVisible();
+  expect(await bar.evaluate(element => {
+    const button = element.querySelector('[data-testid="player-info-button"]')!.getBoundingClientRect();
+    const bounds = element.getBoundingClientRect();
+    return { trailingInset: Math.round(bounds.right - button.right), size: [button.width, button.height] };
+  })).toEqual({ trailingInset: 40, size: [44, 44] });
 });
 
 infoCase('Up Next keeps its controls when I is pressed', async (page, screen) => {

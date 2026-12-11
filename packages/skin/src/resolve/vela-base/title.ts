@@ -5,6 +5,7 @@ import { card, gridCard, playedBadge, seasonPoster, titleGrid } from './cards';
 import {
   bone,
   cardRadius,
+  detailMetadataSize,
   display,
   enter,
   eyebrow,
@@ -472,7 +473,7 @@ export const band: Node = {
           type: 'text',
           text: '{detail.factsLine}',
           motion: enter(260),
-          style: { 'font-size': '14px', color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
+          style: { 'font-size': `${detailMetadataSize}px`, color: '$ui.inkSecondary', 'font-variant-numeric': 'tabular-nums' },
         },
         ...titleSupplement.map(node => ({ ...node, when: [...(node.when ?? []), { ...compactTitle, not: true }] })),
         {

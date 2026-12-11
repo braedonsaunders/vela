@@ -67,6 +67,8 @@ async function create({ window, emit }) {
   let ipc, proxy, plan, source = '', seek = '', disposed = false, timer, sequence = 0, lastCommand = -1, pendingSeek, appliedSubtitle, accessGeneration = 0, loadedAt = 0, appliedAudio, activeEntry = null, localSource = false;
   let rect = { x:0, y:0, width:0, height:0, scaleFactor:1 }, chain = Promise.resolve();
   let renderer = '', facts = null, described = 0, subtitleAppearance = '';
+  let loadedStrategy = null, expectedEntry = null, openedEntry = null;
+  const clearLoad = () => { activeEntry = expectedEntry = openedEntry = loadedStrategy = null; };
   let subtitlePosition = 100, captionLift = 0;
   const updateSubtitlePosition = () => cmd('set_property', 'sub-pos', Math.min(subtitlePosition, 100 - captionLift)).catch(() => {});
   // Live timeshift: when the plan arrived (its edge grows from then), the behind-live verdict held between
@@ -81,7 +83,7 @@ async function create({ window, emit }) {
     child.stdin.write(`${b.x} ${b.y} ${window.isVisible() && !window.isMinimized() ? b.width : 0} ${b.height}\n`);
   }
   async function destroy() {
-    if (disposed) return; disposed = true; clearInterval(timer); proxy?.close(); ipc?.close();
+    if (disposed) return; disposed = true; clearLoad(); clearInterval(timer); proxy?.close(); ipc?.close();
     for (const event of windowEvents) window.removeListener(event, bounds);
     child.stdin.destroy();
     if (child.exitCode === null && child.signalCode === null) {
@@ -92,6 +94,7 @@ async function create({ window, emit }) {
     fs.rmSync(temp, { recursive:true, force:true });
   }
   async function fallback(error) { send('fallback', { message:'Native playback unavailable', reason:['Unsupported path','Server failed','Native video output unavailable','Native command timeout','Native command failed','Media outside access grant','Invalid URL','Browser fallback required'].includes(error?.message) ? error.message : 'Native host unavailable' }); await destroy(); }
+  const enqueue = fn => { chain = chain.then(() => disposed ? undefined : fn()).catch(fallback); return chain; };
   child.on('error', () => { void fallback(); });
   child.on('exit', code => { if (!disposed) { send('fallback',{message:'Native player exited',reason:`Native process exit ${code}`}); void destroy(); } });
   child.stdin.on('error', () => { if (!disposed) void fallback(); });
@@ -99,16 +102,27 @@ async function create({ window, emit }) {
     await Promise.race([once(child.stdout, 'data').then(([line]) => { renderer = /^ready (\S+)/.exec(String(line))?.[1] || ''; }), once(child, 'exit').then(() => { throw new Error('Native startup failed'); }),
       new Promise((_, reject) => { const t = setTimeout(() => reject(new Error('Native startup timeout')), 5000); t.unref(); })]);
     ipc = await connect(socket, event => {
-      if (event.event === 'start-file') activeEntry=event.playlist_entry_id;
-      if (event.event === 'end-file' && event.reason === 'error' && (proxy || localSource) && source
-          && activeEntry != null && event.playlist_entry_id === activeEntry) {
-        send('fallback',{message:'Native decoder failed',reason:'Native decoder error'}); void destroy();
+      if (event.event === 'start-file') {
+        activeEntry = event.playlist_entry_id;
+        openedEntry = null;
+      }
+      // file-loaded has no ID. mpv orders it after the corresponding start-file.
+      if (event.event === 'file-loaded') openedEntry = activeEntry;
+      if (event.event === 'end-file' && event.reason === 'error' && activeEntry != null && event.playlist_entry_id === activeEntry) {
+        const failedEntry = activeEntry;
+        openedEntry = null;
+        // The event and the command reply can be read before the load's await resumes.
+        void enqueue(async () => {
+          if (failedEntry !== (expectedEntry ?? activeEntry) || !source || (!proxy && !localSource)) return;
+          clearLoad();
+          send('fallback',{message:'Native decoder failed',reason:'Native decoder error'});
+          await destroy();
+        });
       }
     });
   } catch { await destroy(); throw new Error('Native Linux player failed to start'); }
   const cmd = (...args) => ipc.command(...args);
   const get = name => cmd('get_property', name).catch(() => null);
-  const enqueue = fn => { chain = chain.then(() => disposed ? undefined : fn()).catch(fallback); return chain; };
   // A device or option this libmpv refuses leaves mpv's default in place.
   for (const [name, value] of Object.entries(audio)) await cmd('set_property', name, value).catch(() => {});
   const factNames = ['current-tracks/video','current-tracks/audio','video-params','video-target-params','audio-params','audio-out-params','hwdec-current','container-fps','deinterlace-active'];
@@ -138,7 +152,13 @@ async function create({ window, emit }) {
     ticking = true;
     void enqueue(async () => {
       if (!plan || !source || (!proxy && !localSource)) return;
-      const names = ['time-pos','duration','pause','paused-for-cache','eof-reached','demuxer-cache-duration','volume','mute','frame-drop-count','track-list','video-out-params','hwdec-current','estimated-vf-fps','speed','seeking','demuxer-cache-state'];
+      const matched = activeEntry != null && (expectedEntry == null || activeEntry === expectedEntry);
+      if (!matched) {
+        send('snapshot', { sessionId:plan.sessionId, sourceGeneration:plan.sourceGeneration, seekGeneration:plan.seekGeneration,
+          state:'loading', strategy:null, mpv:null, position:plan.positionSeconds });
+        return;
+      }
+      const names = ['time-pos','duration','pause','paused-for-cache','eof-reached','demuxer-cache-duration','volume','mute','frame-drop-count','track-list','video-out-params','video-frame-info/interlaced','video-format','hwdec-current','estimated-vf-fps','speed','seeking','demuxer-cache-state'];
       const values = await Promise.all(names.map(get));
       const p = Object.fromEntries(names.map((n,i) => [n,values[i]]));
       if (Date.now()-loadedAt > 10000 && p['track-list']?.some(t => t.type === 'video') && !p['video-out-params']) throw new Error('Native video output unavailable');
@@ -157,7 +177,7 @@ async function create({ window, emit }) {
         }
         liveStartup.placed = true;
       }
-      if (p['time-pos'] != null) await describe(p);
+      if (expectedEntry != null && openedEntry === expectedEntry && p['time-pos'] != null) await describe(p);
       if (pendingSeek != null && p['time-pos'] != null) { await cmd('seek',pendingSeek,'absolute+exact'); pendingSeek=null; }
       const position = (p['time-pos'] || 0) + offset;
       const state = p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : p['time-pos'] == null ? 'loading' : 'playing';
@@ -180,7 +200,17 @@ async function create({ window, emit }) {
       if (subtitle || !plan.selectedSubtitleTrackId) {
         appliedSubtitle = await applySubtitle(appliedSubtitle, subtitle, p['track-list'], cmd, mediaSource);
       }
-      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:facts,output:output()});
+      const strategy = expectedEntry != null && openedEntry === expectedEntry ? loadedStrategy : null;
+      let video = null;
+      const params = p['video-out-params'];
+      if (strategy && p['video-frame-info/interlaced'] != null &&
+          Number.isSafeInteger(params?.dw) && params.dw > 0 && Number.isSafeInteger(params?.dh) && params.dh > 0) {
+        // dw/dh include pixel aspect ratio. The VO applies any remaining rotation.
+        const quarterTurn = Math.abs(params.rotate % 180) === 90;
+        video = { width: quarterTurn ? params.dh : params.dw, height: quarterTurn ? params.dw : params.dh,
+          codec: p['video-format'] ?? '', dynamicRange: null };
+      }
+      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,video,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:strategy ? facts : null,output:output()});
       if (liveSeek?.startup) return;
       send('observation', {sessionId:plan.sessionId,observation:{idempotencyKey:`${source}:${++sequence}`,sequence,
         sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state:state === 'loading' ? 'buffering' : state,
@@ -236,7 +266,7 @@ async function create({ window, emit }) {
   let latestProps;
   const apply = async props => {
       if (props.preview || props.session) throw new Error('Browser fallback required');
-      if (props.active === false || !props.plan) { await cmd('stop'); source=''; plan=null; return; }
+      if (props.active === false || !props.plan) { clearLoad(); await cmd('stop'); source=''; plan=null; return; }
       if (props.serverError) throw new Error('Server failed');
       const appearance = JSON.stringify(props.subtitleAppearance ?? null);
       if (appearance !== subtitleAppearance) {
@@ -249,11 +279,20 @@ async function create({ window, emit }) {
       if (!acceptPlan(plan, props.plan)) return;
       const next = props.plan, selected = next.paths.find(p => p.id === next.selectedPathId);
       const local = typeof selected?.url === 'string' && /^file:/i.test(selected.url);
-      if (!proxy && !local) return;
+      const ready = selected?.readiness === 'ready' && typeof selected.url === 'string';
+      if (ready && !proxy && !local) return;
       if (!selected || !(selected.transport === 'hls' || selected.transport === 'file' && selected.original)) throw new Error('Unsupported path');
       if (plan?.sessionId !== next.sessionId) { sequence=0; lastCommand=-1; liveBehind=false; liveSeek=null; }
       if (plan?.sessionId !== next.sessionId || plan.revision !== next.revision) planReceivedAt = Date.now();
       plan=next;
+      if (!ready) {
+        clearLoad();
+        if (source) await cmd('stop');
+        source=''; seek=''; localSource=false; pendingSeek=null; facts=null;
+        send('snapshot', { sessionId:plan.sessionId, sourceGeneration:plan.sourceGeneration, seekGeneration:plan.seekGeneration,
+          state:'loading', strategy:null, position:plan.positionSeconds });
+        return;
+      }
       const key = `${plan.sessionId}:${selected.id}:${plan.sourceGeneration}`;
       const loading = source !== key;
       if (loading) {
@@ -261,7 +300,11 @@ async function create({ window, emit }) {
         liveStartup = selected.transport === 'hls' && plan.live?.timeshift && !isStartOver(plan)
           ? { key: ++liveStartupId, live: plan.live, requested: plan.seekGeneration > 0 ? plan.positionSeconds : null } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
-        await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace'); source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
+        clearLoad();
+        const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
+        expectedEntry = Number.isSafeInteger(result?.playlist_entry_id) ? result.playlist_entry_id : null;
+        loadedStrategy = selected.kind;
+        source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
         liveBehind=false; liveSeek=null;
         await cmd('set_property','speed',1);
       }
@@ -319,7 +362,7 @@ async function create({ window, emit }) {
         proxy?.close(); proxy=null;
         return enqueue(async () => { if (generation === accessGeneration && immutable) proxy=await createProxy(immutable); });
       }
-      activeEntry=null; source=''; localSource=false; proxy?.close(); proxy=null;
+      clearLoad(); source=''; localSource=false; proxy?.close(); proxy=null;
       return enqueue(async () => { await cmd('stop'); source=''; seek=''; plan=null; pendingSeek=null; liveStartup=undefined;
         if (generation === accessGeneration && immutable) { proxy=await createProxy(immutable); if(latestProps) await apply(latestProps); }
       });
