@@ -3,17 +3,19 @@ import { Platform, View } from 'react-native';
 import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
 import { holdBack } from '../../menu-key';
 import { isTvFormFactor } from '../../tv-focus';
-import type { KeepScroll } from '../../tv-reveal';
 import { LIBRARY_BACK_HOLD, libraryBackStep } from './back-step';
 
-/** The selected tab, and its route's way to focus it without scrolling (guided TV). */
-export interface LibraryTab { node: Focusable; keep: KeepScroll | null }
+/** True inside a library toolbar drawn outside the scrolling titles (render-box pins a ten-foot
+ * library's sticky toolbar; the gallery draws its header above its timeline). Only such a strip takes
+ * Back from the cards: focusing a tab there never scrolls the titles, so the grid keeps its place. A
+ * strip that scrolls away with the titles (Mochi, Lounge) leaves Back to the page, as before. */
+export const PinnedLibraryStrip = createContext(false);
 
 /** A library card, with the button that last took its focus. */
 export interface LibraryCard { node: Focusable | null }
 
 export const LibraryBackContext = createContext<{
-  tab(tab: LibraryTab): () => void;
+  tab(tab: Focusable): () => void;
   /** A library card took or lost focus (its own focus, not one bubbled from a menu over it). */
   focus(card: LibraryCard): void;
   blur(card: LibraryCard): void;
@@ -40,16 +42,10 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const [step] = useState(() => libraryBackStep<LibraryTab, LibraryCard>(onBack => holdBack(onBack, LIBRARY_BACK_HOLD), ({ node, keep }) => {
+  const [step] = useState(() => libraryBackStep<Focusable, LibraryCard>(onBack => holdBack(onBack, LIBRARY_BACK_HOLD), node => {
     if (!node.requestTVFocus && !node.focus) return false;
-    // The grid stays where it is under the tab.
-    if (Platform.OS === 'web') {
-      (node as unknown as HTMLElement).focus({ preventScroll: true });
-      return document.activeElement === node as unknown;
-    }
-    if (keep) keep(() => focusOn(node));
-    else focusOn(node);
-    return true;
+    focusOn(node);
+    return Platform.OS !== 'web' || document.activeElement === node as unknown;
   }, fire => {
     const frame = requestAnimationFrame(fire);
     return () => cancelAnimationFrame(frame);
@@ -100,3 +96,4 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     <View ref={ref} collapsable={false} style={{ flex: 1 }}>{children}</View>
   </LibraryBackContext.Provider>;
 }
+

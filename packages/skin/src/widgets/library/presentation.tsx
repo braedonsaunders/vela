@@ -20,8 +20,7 @@ import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
-import { KeepScrollContext } from '../../tv-reveal';
-import { LibraryBackContext } from './back';
+import { LibraryBackContext, PinnedLibraryStrip } from './back';
 
 /** A horizontal strip that scrolls on its own and shows real buttons at a clipped edge, so
  * hidden tabs or filters are both hinted at and reachable with a pointer. Keyboard and remote
@@ -108,8 +107,9 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   const [destination, setDestination] = useState<ComponentRef<typeof Button> | null>(null);
   const tvFocus = isTvFocus();
   const region = useContext(LibraryBackContext);
-  const back = tabs.length > 1 ? region : null;
-  const keep = useContext(KeepScrollContext);
+  // Back from the cards comes to the selected tab only where the strip stays put above them.
+  const pinned = useContext(PinnedLibraryStrip);
+  const back = tabs.length > 1 && pinned ? region : null;
   // Down from the selected tab returns to the card Back left (the web does this in the region).
   const returning = useSyncExternalStore(back?.subscribe ?? noSubscription, () => back?.returning());
   const returnDown = Platform.OS !== 'web' && returning?.node ? findNodeHandle(returning.node as never) ?? undefined : undefined;
@@ -118,10 +118,10 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
     // React Native Web's merged refs forward null on detach and discard returned cleanups.
     return (node: ComponentRef<typeof Button> | null) => {
       unregister?.();
-      unregister = node ? back?.tab({ node, keep }) : undefined;
+      unregister = node ? back?.tab(node) : undefined;
       if (tvFocus) setDestination(node);
     };
-  }, [back, keep, tvFocus]);
+  }, [back, tvFocus]);
   if (!tabs.length) return null;
   const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
   const content = <>
