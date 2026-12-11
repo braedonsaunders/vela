@@ -89,7 +89,9 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   const filters = page.getByTestId('library-filters').filter({ visible: true });
   const disc = page.getByTestId('header-search-disc');
   const avatar = page.getByTestId('header-profile-avatar');
-  await filters.waitFor({ state: 'visible' });
+  // The previous route can still be on screen while the library slides in: measure once it alone remains.
+  await expect.poll(() => filters.count(), { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => libraryTab.count(), { timeout: 15_000 }).toBe(1);
 
   const expectHeaderGeometry = async (focused: boolean) => {
     await expect.poll(() => search.evaluate(element => element === document.activeElement)).toBe(focused);
