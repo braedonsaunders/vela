@@ -332,6 +332,7 @@ function fail(cls: V.ProtocolError['class'], code: string, message: string, extr
   const status = statusOverride ?? { auth: 401, policy: 403, 'not-found': 404, source: 502, decoder: 422, playback: 422, capacity: 503, transient: 503, request: 400, conflict: 409 }[cls];
   throw Response.json({ error: { class: cls, code, message, retry: { allowed: ['capacity', 'transient'].includes(cls), ...(cls === 'capacity' ? { afterSeconds: 3, maxAttempts: 3 } : {}) }, ...extra } } satisfies V.ErrorResponse, { status, headers: { 'Cache-Control': 'no-store', ...(cls === 'capacity' ? { 'Retry-After': '3' } : {}) } });
 }
+const switchBeforeSeek = new WeakSet<Session>();
 function checkGenerations(body: { sourceGeneration?: unknown; seekGeneration?: unknown }, currentGenerations: V.Generations): void {
   const source = body.sourceGeneration ?? 0;
   const seek = body.seekGeneration ?? 0;
@@ -1720,6 +1721,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       const implicitReplan = match[2] === 'commands' && body.kind === 'replan'
         && body.sourceGeneration == null && body.seekGeneration == null;
       if (!implicitReplan) checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
+      if (match[2] === 'commands' && body.kind === 'seek' && switchBeforeSeek.delete(s)) {
+        const replacement = s.plan.versions?.[2];
+        if (!replacement || replacement.id === s.plan.playingVersionId) fail('request', 'invalid_fixture', 'The seek race requires a second release');
+        applyCommand(s, { kind: 'version', versionId: replacement.id, sourceGeneration: s.plan.sourceGeneration,
+          seekGeneration: s.plan.seekGeneration, idempotencyKey: 'switch-before-seek' });
+        checkGenerations(body, { sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration });
+      }
       if (s.plan.state === 'ended') fail('conflict', 'session_ended', 'Session ended');
       if (match[2] === 'observations') {
         if (!Number.isInteger(body.sequence) || body.sequence < 1 || !Array.isArray(body.playableRanges) || !Number.isFinite(body.positionSeconds) || !['playing','paused','buffering','ended'].includes(body.state)) fail('request', 'invalid_observation', 'Invalid observation');
@@ -1915,9 +1923,14 @@ async function dispatch(req: Request): Promise<Response> {
       const plan = sessions.get(subtitleSelection[1]!)?.plan;
       return plan ? json({ trackId: plan.selectedSubtitleTrackId ?? null }) : new Response(null, { status: 404 });
     }
-    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version)$/.exec(url.pathname);
+    const sessionFault = /^\/__admin\/sessions\/([^/]+)\/(drop-events|expire|freeze-media|alternate-version|switch-before-seek)$/.exec(url.pathname);
     if (req.method === 'POST' && sessionFault) {
       const session = sessions.get(sessionFault[1]!);
+      if (sessionFault[2] === 'switch-before-seek') {
+        if (!session) return new Response(null, { status: 404 });
+        switchBeforeSeek.add(session);
+        return new Response(null, { status: 204 });
+      }
       if (sessionFault[2] === 'alternate-version') {
         if (!session || !alternatePlayingVersion(session)) return Response.json({ alternated: false }, { status: 409 });
         return json({ sourceGeneration: session.plan.sourceGeneration });
