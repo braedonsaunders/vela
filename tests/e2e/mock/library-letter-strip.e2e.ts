@@ -253,8 +253,8 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await expect.poll(() => jump.count()).toBe(1);
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     expect(await letter(page, 'A').count()).toBe(0);
-    // Nor does the web grid measure a lane or its visible row for a strip.
-    expect(await page.locator('[data-vela-library-grid]').getAttribute('data-vela-grid-letters')).toBeNull();
+    // The web grid still measures its visible row, for the phone's scroll handle.
+    expect(await page.locator('[data-vela-library-grid]').getAttribute('data-vela-grid-letters')).toBe('');
     await jump.tap();
     await page.getByTestId('library-jump-Z').tap();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);

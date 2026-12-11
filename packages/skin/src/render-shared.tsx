@@ -116,6 +116,9 @@ export const sameGridLane = (a: GridLane | null | undefined, b: GridLane | null 
   a === b || (!!a && !!b && a.from === b.from && a.to === b.to);
 
 export interface RouteLayoutValue {
+  /** The route's own vertical scroll offset, at least 0 (a pull past the top reads 0). It moves only
+   * when the route scrolls, unlike `scrolled()`, which layout changes also call. */
+  scrollY: ReturnType<typeof layoutValue<number>>;
   visibleItem: ReturnType<typeof layoutValue<number>>;
   lettersShown: ReturnType<typeof layoutValue<boolean>>;
   /** Undefined without a library grid, null while the mounted grid measures. */

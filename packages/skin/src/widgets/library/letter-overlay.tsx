@@ -4,17 +4,32 @@ import { useHost, type SkinHost } from '../../host';
 import { usePageTop } from '../../page-header';
 import { RouteLayout, web, type GridLane } from '../../render-shared';
 import { isTvFormFactor } from '../../tv-focus';
-import { laneOffset, letterSpace, type LetterSpaceValue } from './jump-model';
-import { toolbarLayout } from './toolbar-model';
+import { laneOffset, letterMode, letterSpace, type LetterSpaceValue } from './jump-model';
 
 export const LetterSpace = createContext<LetterSpaceValue>(null);
 
 type Frame = { x: number; width: number; top: number; height: number };
 
-/** Phones keep the toolbar's Jump button: the strip is for tablets, desktop and TV.
- * Same width test as the compact toolbar; a host's native grid intent also keeps Jump. */
-export function letterStripHost(host: Pick<SkinHost, 'viewport' | 'nativeGridIntent'>): boolean {
-  return !host.nativeGridIntent && toolbarLayout(host.viewport.width, Platform.isTV) !== 'phone';
+const coarseQuery = () => typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : undefined;
+const listenPointer = (change: () => void) => {
+  const query = coarseQuery();
+  query?.addEventListener?.('change', change);
+  return () => query?.removeEventListener?.('change', change);
+};
+const readPointer = () => coarseQuery()?.matches ?? false;
+const noPointer = () => () => {};
+const touchPointer = () => true;
+
+/** A mouse or trackpad on web takes compact rows; touch hosts keep finger-sized ones. */
+export function useCoarsePointer(): boolean {
+  return useSyncExternalStore(web ? listenPointer : noPointer, web ? readPointer : touchPointer);
+}
+
+/** The strip on tablets, desktop and TV, the scroll handle on touch phones; nothing with a host's
+ * native grid intent, which keeps Jump only. Phones keep Jump beside the handle. Native hosts are
+ * touch hosts; on web the primary pointer decides, as it does for the strip's rows. */
+export function letterHost(host: Pick<SkinHost, 'viewport' | 'nativeGridIntent'>) {
+  return letterMode(host.viewport, Platform.isTV, !web || readPointer(), host.nativeGridIntent);
 }
 
 /** The free lane past the grid's end edge, below the toolbar. The strip has no space in the scroll flow. */

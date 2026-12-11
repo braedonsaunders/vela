@@ -10,24 +10,9 @@ import { useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
 import { bucketAt, currentTitle, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
-import { LetterSpace } from './letter-overlay';
+import { LetterSpace, useCoarsePointer } from './letter-overlay';
 
 type Letter = ComponentRef<typeof FocusPressable>;
-
-const coarseQuery = () => typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : undefined;
-const listenPointer = (change: () => void) => {
-  const query = coarseQuery();
-  query?.addEventListener?.('change', change);
-  return () => query?.removeEventListener?.('change', change);
-};
-const readPointer = () => coarseQuery()?.matches ?? false;
-const noPointer = () => () => {};
-const touchPointer = () => true;
-
-/** A mouse or trackpad on web takes compact rows; touch hosts keep finger-sized ones. */
-function useCoarsePointer(): boolean {
-  return useSyncExternalStore(web ? listenPointer : noPointer, web ? readPointer : touchPointer);
-}
 
 export function LibraryLetters() {
   const space = useContext(LetterSpace);

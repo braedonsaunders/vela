@@ -34,7 +34,7 @@ import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
 import { CompactHeroCopy, ReflowTitleActions } from './render-shared';
-import { LetterOverlay, letterStripHost } from './widgets/library/letter-overlay';
+import { LetterOverlay, letterHost } from './widgets/library/letter-overlay';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -126,6 +126,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   }
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
+    scrollY: layoutValue(0),
     visibleItem: layoutValue(0),
     lettersShown: layoutValue(false),
     gridLane: layoutValue<GridLane | null | undefined>(undefined, sameGridLane),
@@ -184,7 +185,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     </View>
   ) : null;
   const letters = host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
-    && host.env.library?.letterStrip && letterStripHost(host) && host.doc.libraryLetters;
+    && host.env.library?.letterStrip && letterHost(host) === 'strip' && host.doc.libraryLetters;
   const content = (
     <>
       {/* The failure has no loading cover. Let the toolbar take up its full height, including chips. */}
