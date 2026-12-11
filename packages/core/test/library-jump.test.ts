@@ -561,6 +561,22 @@ describe('Catalogue letter jump & offset-started reads', () => {
     expect(f.libraryCalls.slice(before).every(call => call.from === undefined)).toBe(true);
   });
 
+  test('a jump index refresh in flight when the key is refused does not bring the letters back', async () => {
+    const f = setupCatalogue(true, true);
+    f.setJumpResponder(async () => etherBuckets());
+    const explicit = { sort: 'title' as const, direction: 'asc' as const, start: 340 };
+    await f.catalogue.library('movies', explicit, 1);
+    const answer = deferred<LibraryJumpBucket[]>();
+    f.setJumpResponder(() => answer.promise);
+    const refresh = f.catalogue.libraryJumpIndex('movies', true);
+    f.refuseFrom(400);
+    await f.catalogue.library('movies', { ...explicit, limit: 50 }, 1);
+    expect(f.catalogue.cachedLibraryJumpIndex('movies')).toEqual([]);
+    answer.resolve(etherBuckets());
+    expect(await refresh).toEqual([]);
+    expect(f.catalogue.cachedLibraryJumpIndex('movies')).toEqual([]);
+  });
+
   test('a 409 restart during Load more keeps the key its window started with', async () => {
     const f = setupCatalogue(true, true);
     f.setJumpResponder(async () => etherBuckets());

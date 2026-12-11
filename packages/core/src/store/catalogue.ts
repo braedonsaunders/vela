@@ -699,12 +699,15 @@ export class Catalogue {
 
   /** A library's first-character jump buckets for title-ascending browsing, held for the session. */
   async libraryJumpIndex(id: string, refresh = false, signal?: AbortSignal): Promise<LibraryJumpBucket[] | undefined> {
-    return this.part('jump', partKey('jump', id), 0, refresh, signal, async (connection, shared) => {
+    const generation = this.jumpGenerations.get(id) ?? 0;
+    const value = await this.part('jump', partKey('jump', id), 0, refresh, signal, async (connection, shared) => {
       const adapter = connection.adapter;
       return hasLibraryJumpIndex(adapter)
         ? this.retrying(() => adapter.libraryJumpIndex(id, { sort: 'title', direction: 'asc' }), shared)
         : undefined;
     });
+    // A read in flight when the letters were dropped answers with what was dropped.
+    return (this.jumpGenerations.get(id) ?? 0) === generation ? value : this.cachedLibraryJumpIndex(id);
   }
 
   /** The library's sort when a query leaves it out: as a window of it was answered (from the top,
@@ -720,6 +723,8 @@ export class Catalogue {
    * every window of `id` that started at a key, so none sends it again. */
   private dropLibraryJumpIndex(id: string): void {
     this.jumpGenerations.set(id, (this.jumpGenerations.get(id) ?? 0) + 1);
+    // An index read still in flight no longer lands in the part.
+    this.partReads.delete(partKey('jump', id));
     this.setPart(partKey('jump', id), { epoch: this.session.epoch, progressRevision: 0, load: 'ready', value: [], readAt: Date.now() });
     for (const [key, snapshot] of this.librarySnapshots) if (snapshot.library === id && snapshot.jump.from) this.librarySnapshots.delete(key);
   }
