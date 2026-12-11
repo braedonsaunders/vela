@@ -71,7 +71,9 @@ internal class Media3Engine(
   private val tunneledPlayback: TunneledPlaybackRecovery = TunneledPlaybackRecovery(),
   private val canRejectVideoTrial: () -> Boolean = { false },
 ) : PlaybackEngine {
-  override val state = PlayerState()
+  override val state = PlayerState().also {
+    it.format.displayHdr = { if (preview) emptyList() else PlayerCapabilities.displayHdr(context, activeMode = true) }
+  }
   override var onChange: () -> Unit = {}
   override var onFailure: (Int, Boolean, Boolean, Long?) -> Unit = { _, _, _, _ -> }
   override var onSubtitleCues: (CueGroup) -> Unit = {}
@@ -138,9 +140,10 @@ internal class Media3Engine(
         C.COLOR_TRANSFER_HLG -> preview || "hlg" !in displayHdr
         else -> false
       } },
-      onToneMapped = { mapped ->
-        if (!preview) Log.i("vela-media3", "hdr to sdr tone mapping requested; decoder ${if (mapped) "maps" else "cannot map"}")
-        main.post { state.format.toneMapped = mapped }
+      onVideoColor = { color ->
+        if (!preview && color?.requestedSdr == true)
+          Log.i("vela-media3", "hdr to sdr tone mapping requested; decoder output transfer=${color.transfer}")
+        main.post { state.format.videoColor = color }
       },
       subtitleDelay = subtitleDelay.takeIf { !preview },
       decodeAll = output.decodeAll && !preview,
@@ -245,6 +248,7 @@ internal class Media3Engine(
         Log.i("vela-media3", "video decoder $decoderName")
         videoTrial.reset()
         state.format.videoDecoder = decoderName
+        state.format.videoColor = null
       }
       override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
         Log.i("vela-media3", "video input ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height}@${format.frameRate} ${format.colorInfo}")
@@ -267,7 +271,7 @@ internal class Media3Engine(
         state.format.audio = null; state.format.audioTrack = null; state.format.audioDecoder = null
       }
       override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, counters: androidx.media3.exoplayer.DecoderCounters) {
-        state.format.video = null; state.format.videoDecoder = null
+        state.format.video = null; state.format.videoDecoder = null; state.format.videoColor = null
         videoTrial.reset()
       }
     })
@@ -390,6 +394,7 @@ internal class Media3Engine(
     } else null
     reportTimeshiftEviction = recoveryAtMs != null
     state.live = null
+    state.format.videoColor = null
     state.position = position ?: 0.0
     refused = false
     selectedVideoSupport = VideoSupport.NONE

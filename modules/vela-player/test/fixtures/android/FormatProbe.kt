@@ -1,7 +1,49 @@
 package app.ether.vela.player
 
+import androidx.media3.common.C
+import androidx.media3.common.ColorInfo
+import androidx.media3.common.Format
+
 // Display matching, format naming, capability tokens and subtitle appearance, on a plain JVM.
 fun main() {
+  val format = PlaybackFormatFacts().apply {
+    video = Format(sampleMimeType = "video/hevc", colorInfo = ColorInfo(C.COLOR_TRANSFER_ST2084))
+  }
+  fun range(section: String) = (format.snapshot(emptyMap())[section] as? Map<*, *>)?.get("range")
+  check(range("video") == "hdr10")
+  check(range("videoOut") == null) { "Input PQ leaked into output: ${range("videoOut")}" }
+  fun toneMapped() = (format.snapshot(emptyMap())["videoOut"] as? Map<*, *>)?.get("toneMapped")
+  var hdrTypes = listOf("hdr10", "hlg", "dv")
+  format.displayHdr = { hdrTypes }
+  check(range("videoOut") == null) // Display capability alone confirms nothing.
+  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
+  check(range("videoOut") == "hdr10")
+  hdrTypes = emptyList()
+  check(range("videoOut") == null) // PQ left the decoder, but the display cannot show it.
+  format.videoColor = format.videoColor?.copy(requestedSdr = true)
+  check(toneMapped() == false && range("videoOut") == null)
+  format.videoColor = format.videoColor?.copy(transfer = null)
+  check(toneMapped() == null && range("videoOut") == null)
+  format.videoColor = format.videoColor?.copy(transfer = C.COLOR_TRANSFER_GAMMA_2_2)
+  check(toneMapped() == true && range("videoOut") == "sdr")
+  check(range("video") == "hdr10")
+
+  hdrTypes = listOf("hdr10", "hlg", "dv")
+  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_HLG, nativeDolbyVision = false, requestedSdr = false)
+  check(range("videoOut") == "hlg")
+
+  format.video = Format(sampleMimeType = "video/dolby-vision", codecs = "dvhe.08.06", colorInfo = ColorInfo(C.COLOR_TRANSFER_ST2084))
+  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_ST2084, nativeDolbyVision = true, requestedSdr = false)
+  check(range("video") == "dv" && range("videoOut") == null)
+  format.videoColor = format.videoColor?.copy(mimeType = "video/dolby-vision")
+  check(range("videoOut") == "dv")
+  // A compatible HEVC base layer can report PQ without claiming Dolby Vision output.
+  format.videoColor = VideoOutputColor("video/raw", C.COLOR_TRANSFER_ST2084, nativeDolbyVision = false, requestedSdr = false)
+  check(range("video") == "dv" && range("videoOut") == "hdr10")
+  format.videoColor = null
+  check(range("videoOut") == null)
+
+
   val translated = "Android Emulator OpenGL ES Translator (D3D12 (NVIDIA GeForce RTX 4080))"
   check(!VisualizerTier.software(translated) && VisualizerTier.slowTvTranslation(translated, true))
   check(!VisualizerTier.slowTvTranslation(translated, false))
