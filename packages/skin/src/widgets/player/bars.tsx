@@ -8,14 +8,14 @@ import { findNodeHandle, Platform, Pressable, Text, View, type LayoutChangeEvent
 import Animated from 'react-native-reanimated';
 import { defaultPlaybackChoices, msg, time } from '@vela/core';
 import { easing } from '../../motion';
-import { ChromeButton, focusPlayerButton, RowFocus, type RowFocusEvent } from './button';
+import { ChromeButton, focusPlayerButton, OutlineInside, RowFocus, type RowFocusEvent } from './button';
 import { ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
 import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { bottomBarPadding, bottomBarSlide, compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneBarSlide, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
@@ -368,8 +368,10 @@ export function BottomBar(props: BottomProps) {
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+  const phoneRow = look.small && playerUsesHandheldGeometry();
   const padding = bottomBarPadding(look, props.bottomInset ?? 0);
-  const slide = bottomBarSlide(padding, props.bottomInset ?? 0);
+  // The bar rises from no lower than its row's settled place above the inset (a phone's row: above the edge too).
+  const slide = phoneBarSlide(phoneRow, padding - phoneRowFit(phoneRow, padding).sink, props.bottomInset ?? 0);
   const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
@@ -389,7 +391,7 @@ export function BottomBar(props: BottomProps) {
       >
         {/* The controls alone, without the fade above them or the padding under them, are what the
             chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
-        <View style={{ gap: look.size(look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height)}>
+        <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
             {state.actionError}
@@ -554,13 +556,16 @@ function Controls(props: BottomProps) {
   ].filter(Boolean).length;
   const labelWidths = [...(showLiveMark ? [LIVE_LABEL_WIDTH] : []),
     ...(startOverLabel ? [START_OVER_LABEL_WIDTH] : [])];
-  const controlsWidth = look.size(52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
+  // A phone's row: a compact layout on a touch-first handheld (a narrow mouse window keeps its row).
+  const phoneRow = look.small && playerUsesHandheldGeometry();
+  const controlsWidth = look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52) + iconCount * look.size(PLAYER_BUTTON_WIDTH)
     + labelWidths.reduce((width, label) => width + look.size(label), 0)
     + (iconCount + labelWidths.length) * look.size(8);
   const fit = fitChromeRow(rowWidth ?? (look.small ? 0 : Infinity), controlsWidth, look.tv ? 0 : volumeSliderWidth(look));
   const overflow = fit === 'overflow';
   const gap = look.size(overflow ? PHONE_CONTROL_GAP : 8);
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot);
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true } : compactChromeRow(rowWidth, tenFoot, compactPlayWidth(phoneRow));
+  const fitRow = phoneRowFit(phoneRow, bottomBarPadding(look, props.bottomInset ?? 0));
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
@@ -630,12 +635,12 @@ function Controls(props: BottomProps) {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap,
   };
   const panel = menu && props.presentPanel ? (
-    <RowFocus.Provider value={null}>
+    <OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
         onClose={closeMenu} onDismissed={menu === 'quality' && menuInput ? () => { setMenuInput(undefined); props.openInfo(menuInput); } : undefined} onPanelLayout={props.onMenuLayout}>
         {contents(menu)}
       </MenuPanel>
-    </RowFocus.Provider>
+    </RowFocus.Provider></OutlineInside.Provider>
   ) : null;
   // Each TV button is a native focus destination. The play toggle claims focus once on reveal.
   const play = (
@@ -647,7 +652,8 @@ function Controls(props: BottomProps) {
       icon={view.playing ? 'pause' : 'play'}
       label={view.ended ? msg('ui.finished') : view.playing ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
-      size={overflow ? PHONE_PLAY_WIDTH : 52}
+      size={phoneRow ? PLAYER_BUTTON_WIDTH : overflow ? PHONE_PLAY_WIDTH : 52}
+      face={phoneRow ? PHONE_PLAY_FACE : undefined}
       testID="player-toggle"
       buttonRef={toggleRef}
       onPress={() => { if (view.playing) live.leftLive(); send({ type: view.playing ? 'pause' : 'play' }); }}
@@ -689,10 +695,11 @@ function Controls(props: BottomProps) {
     testID="player-more-button" onPress={() => toggle('more')} />;
   const infoButton = tenFoot ? <InfoButton look={look} open={props.openInfo} nextFocusForward={props.nextTab} /> : null;
   const row = overflow ? (
-    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap }}>
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap, marginBottom: -fitRow.sink }}>
       {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       <View testID="player-phone-controls"
-        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap }}>
+        style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: compact.wrap ? 'wrap' : 'nowrap', gap,
+          marginStart: -fitRow.start, marginEnd: -fitRow.end }}>
         <View style={cluster}>
           {play}
           {compact.showSteps ? (timeline || rewind ? steps : channels) : null}
@@ -707,7 +714,7 @@ function Controls(props: BottomProps) {
       {panel}
     </View>
   ) : (
-    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap }}>
+    <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap, marginBottom: -fitRow.sink }}>
       <View style={cluster}>
         {play}
         {timeline || rewind ? steps : null}
@@ -836,7 +843,7 @@ function Controls(props: BottomProps) {
       {panel}
     </View>
   );
-  return <RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout>;
+  return <OutlineInside.Provider value={phoneRow}><RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout></OutlineInside.Provider>;
 }
 
 function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, leaveFromMenu }: BottomProps & {

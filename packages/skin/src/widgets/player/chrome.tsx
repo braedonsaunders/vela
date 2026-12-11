@@ -26,8 +26,8 @@ import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
-import { usePlayerLook } from './look';
-import { bottomBarPadding, bottomBarReach, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { playerUsesHandheldGeometry, usePlayerLook } from './look';
+import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds } from './paused-cast-model';
 import { belongs, present, type PlayerView } from './present';
@@ -544,11 +544,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
   // A plugin's bottom band stands between the bar and the bottom inset; else the inset is under it.
   const barInset = surfaces.lift ? 0 : watchFrames(viewport).chrome.bottom;
-  const rowPadding = bottomBarPadding(look, barInset);
-  // Only the bar's controls are measured. Its fade and its bottom padding follow the look and the
-  // inset at once, so when they change (a rotation, the navigation mode) what clears the bar moves in
-  // the same frame rather than after the bar's next layout.
-  const barReach = bottomBarReach(barControls, rowPadding);
+  const barPadding = bottomBarPadding(look, barInset);
+  // Less the phone row's sink into that padding (bars.tsx), which the panel's anchor follows too.
+  const rowPadding = barPadding - phoneRowFit(look.small && playerUsesHandheldGeometry(), barPadding).sink;
+  // Only the bar's controls are measured (the row's sink included). Its fade and its bottom padding
+  // follow the look and the inset at once, so when they change (a rotation, the navigation mode)
+  // what clears the bar moves in the same frame rather than after the bar's next layout.
+  const barReach = bottomBarReach(barControls, barPadding);
   const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
