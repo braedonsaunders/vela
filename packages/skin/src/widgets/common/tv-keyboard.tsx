@@ -4,11 +4,13 @@
 // keyboard and the screen flickered instead). The text line at the top is a real text field:
 // selecting it still opens the system keyboard, for voice and for phone remote apps that type.
 // Back closes the sheet and keeps the text; the done key closes it and lets the field submit.
-import { memo, useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { memo, useCallback, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Modal, Platform, Text, View } from 'react-native';
 import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
+import { modalFocus } from '../../tv-focus';
 import { useFocusClaim } from './focus-claim';
+import { SheetPortal } from './sheet-portal';
 import { TextField } from './text-field';
 import { useKeyboardLook } from './look';
 import { keyboardRows, keyId, pressKeyAt, type Key, type KeyboardKind, type KeyboardMode } from './tv-keyboard-model';
@@ -89,7 +91,7 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
   }, []);
   const line = useRef<ComponentRef<typeof TextField>>(null);
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} supportedOrientations={['landscape', 'portrait']}>
+    <KeyboardWindow label={label} onClose={onClose}>
       <View
         testID={testID}
         style={look.box({
@@ -151,6 +153,21 @@ export function TvKeyboard({ kind, label, value, onChangeText, doneLabel, onDone
           </View>
         </View>
       </View>
+    </KeyboardWindow>
+  );
+}
+
+function KeyboardWindow({ label, onClose, children }: { label: string; onClose(): void; children: ReactNode }) {
+  const restore = useRef<(() => boolean) | undefined>(undefined);
+  // In a document, put the keyboard on the same modal layer as the sheet that opened it.
+  if (modalFocus() === 'document') return (
+    <SheetPortal open mounted enter label={label} onRequestClose={onClose} restore={restore}>
+      {children}
+    </SheetPortal>
+  );
+  return (
+    <Modal visible transparent animationType="none" onRequestClose={onClose} supportedOrientations={['landscape', 'portrait']}>
+      {children}
     </Modal>
   );
 }

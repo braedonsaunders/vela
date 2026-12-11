@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { nextProfilePin, profileGridColumns, profileInitials, profileNameLines, tvProfileGrid, tvProfileNeighbor } from '../src/widgets/auth/connect/plex-profile';
+import { nextProfilePin, profilePinInput, profileGridColumns, profileInitials, profileNameLines, tvProfileGrid, tvProfileNeighbor } from '../src/widgets/auth/connect/plex-profile';
 
 test('Plex Home profile grids grow from two to four columns with the viewport', () => {
   expect(profileGridColumns(390)).toBe(2);
@@ -44,4 +44,14 @@ test('profile labels fit or ellipsize long handles on one line and split names a
   expect(profileNameLines('averylongunbrokenhandle', 110, 25)).toEqual(['averylongunbrokenhandle']);
   expect(profileNameLines('Avery Long Profile Name', 125, 25)).toEqual(['Avery Long', 'Profile Name']);
   expect(profileNameLines('Avery Lee', 230, 25)).toEqual(['Avery Lee']);
+});
+
+test('only a new fourth digit triggers PIN submission and busy input is ignored', () => {
+  expect(profilePinInput('12', '3', false)).toEqual({ pin: '123', submit: false });
+  expect(profilePinInput('123', '4', false)).toEqual({ pin: '1234', submit: true });
+  expect(profilePinInput('1234', '5', false)).toEqual({ pin: '1234', submit: false });
+  expect(profilePinInput('123', '4', true)).toEqual({ pin: '123', submit: false });
+  expect(profilePinInput('1234', 'delete', true)).toEqual({ pin: '1234', submit: false });
+  expect(profilePinInput('123', 'delete', false)).toEqual({ pin: '12', submit: false });
+  expect(profilePinInput('123', 'Enter', false)).toEqual({ pin: '123', submit: false });
 });

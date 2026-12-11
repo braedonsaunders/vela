@@ -231,9 +231,9 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number }, run: (h: {
-  playback: Playback; box: StateBox<VelaState>; advance: (ms: number) => Promise<void>; now: () => number;
-  requests: string[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
+async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean }, run: (h: {
+  playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
+  requests: string[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
   const timers = new Map<number, { at: number; fire: () => unknown }>();
@@ -243,19 +243,22 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
   Date.now = () => clock;
   const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
   /** Advance the clock by `ms`, firing every timer that comes due on the way. */
-  const advance = async (ms: number) => {
+  const advance = async (ms: number, blocked = false) => {
     const end = clock + ms;
+    if (blocked) clock = end;
     for (;;) {
       const due = [...timers].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
       if (!due) break;
-      timers.delete(due[0]); clock = due[1].at; await due[1].fire(); await settle();
+      timers.delete(due[0]); clock = Math.max(clock, due[1].at); await due[1].fire(); await settle();
     }
     clock = end;
   };
   try {
     const requests: string[] = [], stops: string[] = [], switches: string[] = [];
     const observations: PlayerObservation[] = [];
-    const switchTargets: number[] = [];
+    const switchTargets: number[] = [], startPositions: number[] = [];
+    const path = options.transcode ? { id: 'transcode', kind: 'transcode', transport: 'hls' }
+      : { id: 'direct', original: true, transport: 'file', sourceId: 'source' };
     const remuxed = new Set<string>();
     const ended = new Set<string>();
     let sessions = 0;
@@ -263,11 +266,15 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
     const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: ended.has(id) ? 'ended' : 'playing',
       titleId: 'allen', durationSeconds: options.duration, positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
       sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0,
-      selectedPathId: remuxed.has(id) ? 'remux' : 'direct',
-      paths: [{ id: 'direct', original: true, transport: 'file', sourceId: 'source' },
+      selectedPathId: remuxed.has(id) ? 'remux' : path.id,
+      paths: [path,
         ...(options.remuxSource ? [{ id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand', sourceId: options.remuxSource }] : [])] } as unknown as PlaybackPlan);
     const adapter = {
-      startPlayback: async () => { requests.push(`s${++sessions}`); return plan(requests.at(-1)!); },
+      startPlayback: async (request: { positionSeconds?: number }) => {
+        startPositions.push(request.positionSeconds ?? 0);
+        requests.push(`s${++sessions}`);
+        return plan(requests.at(-1)!);
+      },
       // A server echoing the player (as Ether and the mock do): each observation a new revision, and
       // its "buffering" the plan's "recovering".
       sessionSnapshot: async (id: string) => ({ plan: options.echo ? { ...plan(id), revision: 100 + clock, state: 'recovering' } : plan(id) }),
@@ -290,7 +297,7 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
     const session = { epoch: 0, onReset() {}, ready: async () => ({ adapter, plan: (p: PlaybackPlan) => p }), negotiate: async () => {}, key: () => 'key', client: {} };
     const box = new StateBox({ playback: initialPlayback, auth: { phase: 'signed-in' } } as VelaState);
     const playback = new Playback(box, session as unknown as Session, () => {}, () => {});
-    await run({ playback, box, advance, now: () => clock, requests, stops, switches, switchTargets, observations });
+    await run({ playback, box, advance, now: () => clock, requests, startPositions, stops, switches, switchTargets, observations });
   } finally { globalThis.setTimeout = originalSet; globalThis.clearTimeout = originalClear; Date.now = originalNow; }
 }
 
@@ -493,6 +500,44 @@ test('a version switch releases a watchdog that expired while the outgoing strea
     switchRequest.abort();
     await advance(S);
     expect(requests).toEqual(['s1', 's2']);
+    await playback.stop();
+  });
+});
+
+test.each([true, false])('a late watchdog allows a fresh post-seek report (moving: %s)', async moving => {
+  await withPlayback({}, async ({ playback, advance, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });
+    const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
+      sourceGeneration: 0, seekGeneration: 1, position: 160 };
+    let reopens = 0;
+    playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot({ ...sample, seekGeneration: 0, position: 2468 });
+    playback.snapshot({ ...sample, state: 'buffering', seekTarget: 160 });
+    playback.snapshot(sample);
+    // Queued timer runs before the latest player observation on resuming JS.
+    await advance(13 * S, true);
+    expect(reopens).toBe(0);
+    if (moving) playback.snapshot({ ...sample, position: 173 });
+    await advance(2 * S);
+    expect(reopens).toBe(moving ? 0 : 1);
+    expect(requests).toEqual(['s1']);
+    await playback.stop();
+  });
+});
+
+test('a late watchdog keeps a playing transcode from restarting at its pre-block position', async () => {
+  await withPlayback({ transcode: true }, async ({ playback, advance, startPositions }) => {
+    const initialPosition = 2468;
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: initialPosition });
+    const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
+      sourceGeneration: 0, seekGeneration: 0 };
+    playback.snapshot({ ...sample, position: initialPosition });
+    playback.snapshot({ ...sample, seekGeneration: 1, position: 160 });
+    // Playback continues while JS is blocked. Its newest clock arrives after the timer.
+    await advance(13 * S, true);
+    playback.snapshot({ ...sample, seekGeneration: 1, position: 173 });
+    await advance(2 * S);
+    expect(startPositions).toEqual([initialPosition]);
     await playback.stop();
   });
 });

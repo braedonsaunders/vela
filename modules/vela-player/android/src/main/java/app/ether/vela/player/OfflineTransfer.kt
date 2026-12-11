@@ -7,14 +7,14 @@
 // Nothing here writes a URL or a header to disk, a log, an error or an event.
 package app.ether.vela.player
 
+import android.system.ErrnoException
+import android.system.Os
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.nio.file.Files
-import java.nio.file.StandardCopyOption
 
 internal class DownloadSidecarRequest(val trackId: String, val format: String, val url: String)
 
@@ -322,7 +322,7 @@ internal class OfflineTransfer(
     if (bytes <= 0) return TransferOutcome.Failed("corrupt", "The downloaded file was empty", 0)
     val media = File(titleDirectory, "media.${request.container}")
     try {
-      Files.move(part.toPath(), media.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+      AtomicFiles.replace(part, media)
     } catch (error: Exception) {
       return TransferOutcome.Failed(if (DownloadRules.noSpace(error)) "no_space" else "unknown", "Could not finalize the downloaded file", bytes)
     }
@@ -427,6 +427,16 @@ internal class OfflineTransfer(
 
 /** Write a temporary file, fsync it, then rename it over the target, so a reader sees the old or new file whole. */
 internal object AtomicFiles {
+  // Both callers stage in the destination directory. POSIX rename replaces the destination
+  // atomically on that filesystem, with no delete or copy fallback if it fails.
+  fun replace(staged: File, target: File) {
+    try {
+      Os.rename(staged.path, target.path)
+    } catch (error: ErrnoException) {
+      throw IOException(error.message, error)
+    }
+  }
+
   fun write(target: File, data: ByteArray) {
     target.parentFile?.let { if (!it.isDirectory) it.mkdirs() }
     val temp = File(target.parentFile, ".${target.name}.${Thread.currentThread().id}.tmp")
@@ -435,7 +445,7 @@ internal object AtomicFiles {
         output.write(data)
         output.fd.sync()
       }
-      Files.move(temp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+      replace(temp, target)
     } finally {
       temp.delete()
     }

@@ -15,6 +15,8 @@ export interface TitleActions {
   thumbsUp?: boolean;
   removeFromContinue: boolean;
   watch: V.WatchState;
+  /** At least one returned episode has progress or is played, even if the container has no watch offset. */
+  hasEpisodeProgress?: boolean;
   versions: MediaVersion[];
 }
 /** Viewer-specific title mutations. Each independently advertised boolean hides unsupported UI. */

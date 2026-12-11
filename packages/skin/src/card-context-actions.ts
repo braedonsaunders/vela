@@ -1,6 +1,16 @@
 import { isUnreleased, msg, type Card, type TitleActions, type WatchRequest } from '@vela/core';
 import type { Action } from '@vela/protocol/skin';
 
+export function playedActions(kind: string, watch: Pick<TitleActions['watch'], 'played' | 'positionSeconds'>, hasProgress = false) {
+  const group = kind === 'show' || kind === 'season';
+  const actions = [];
+  if (!watch.played) actions.push({ played: true, label: msg(group ? 'cardMenu.markShowWatched' : 'cardMenu.markWatched') });
+  if (watch.played || watch.positionSeconds > 0 || hasProgress) {
+    actions.push({ played: false, label: msg(group ? 'cardMenu.markShowUnwatched' : 'cardMenu.markUnwatched') });
+  }
+  return actions;
+}
+
 export interface CardPress {
   action: Action;
   arg: string;
@@ -156,13 +166,15 @@ export function cardContextActions(card: Card, primary: CardPress, management?: 
   addParentActions(actions, card);
 
   if (management?.watched) {
-    actions.push({
-      id: 'watched',
-      label: msg(management.watch.played ? 'cardMenu.markUnwatched' : 'cardMenu.markWatched'),
-      icon: management.watch.played ? 'checked' : 'unchecked',
-      group: 'watch',
-      command: { kind: 'watch', change: { played: !management.watch.played } },
-    });
+    for (const { played, label } of playedActions(card.kind, management.watch, card.progressSeconds > 0 || management.hasEpisodeProgress)) {
+      actions.push({
+        id: played || management.watch.played ? 'watched' : 'unwatched',
+        label,
+        icon: played ? 'unchecked' : 'checked',
+        group: 'watch',
+        command: { kind: 'watch', change: { played } },
+      });
+    }
   }
   if (context.favoritesAllowed !== false && management?.favorite) actions.push({
     id: 'favorite',

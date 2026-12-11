@@ -1,3 +1,4 @@
+import { playedActions } from '../card-context-actions';
 import { episodeSpoilerCard } from '../episode-spoilers';
 // Capability-backed title mutations shown on every built-in title surface.
 import { downloadOfferReason, downloadPercent, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type TitleActions as Actions, type WatchRequest } from '@vela/core';
@@ -218,7 +219,7 @@ export function TitleActions() {
     setBusy(true);
     setError('');
     try {
-      await vela.catalogue.setTitleWatch(id, value);
+      await vela.catalogue.setTitleWatch(id, value, title);
       if (value.notInterested === true) showFeedback(id, title.name, actions?.watch.thumbsUp === true);
       setActions(await vela.catalogue.titleActions(id));
     } catch (cause) {
@@ -231,12 +232,10 @@ export function TitleActions() {
   return (
     <View style={{ alignItems: 'flex-start', maxWidth: '100%', gap: 4 }}>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 2 }}>
-        {actions?.watched ? <ActionButton testID="detail-watch-played" disabled={busy}
-          icon={actions.watch.played ? 'check-circle' : 'checkmark'} active={actions.watch.played}
-          label={msg(title?.kind === 'show'
-            ? actions.watch.played ? 'cardMenu.markShowUnwatched' : 'cardMenu.markShowWatched'
-            : actions.watch.played ? 'cardMenu.markUnwatched' : 'cardMenu.markWatched')}
-          run={() => void change({ played: !actions.watch.played })} /> : null}
+        {actions?.watched ? playedActions(title.kind, actions.watch, title.progressSeconds > 0 || actions.hasEpisodeProgress).map(({ played, label }) =>
+          <ActionButton key={String(played)} testID={played || actions.watch.played ? 'detail-watch-played' : 'detail-watch-unwatched'} disabled={busy}
+            icon={played ? 'checkmark' : 'check-circle'} active={!played && actions.watch.played}
+            label={label} run={() => void change({ played })} />) : null}
         {canFavorite && actions ? <ActionButton testID="detail-watch-favourite" disabled={busy}
           icon={actions.watch.favorite ? 'heart-fill' : 'heart'} active={actions.watch.favorite}
           label={msg(actions.watch.favorite ? 'cardMenu.removeFavourite' : 'cardMenu.addFavourite')}

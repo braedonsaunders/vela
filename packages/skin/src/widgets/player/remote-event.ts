@@ -3,7 +3,7 @@ import { menuPressReachesBackHandler } from '../../tv-focus';
 import type { Idle } from './idle-visibility';
 
 /** Native focus accompanying the press: a testID, "" for a view without one, or "none". */
-export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number; directionSequence?: number };
+export type RemoteEvent = TVRemoteEvent & { focus?: string; repeatCount?: number; directionSequence?: number; mediaSeekRepeat?: boolean };
 
 /** A completed press, counted once. tvOS reports a button tap when it ends (key-up, 1). Android
  * TV sends key-up, and key-down (0) as well only for a long press or when key-down events are

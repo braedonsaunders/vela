@@ -222,6 +222,7 @@ const detailPlay: Node = {
         {
           type: 'box',
           when: [{ test: 'detail.hasResume' }],
+          testId: 'detail-resume-progress',
           small: { display: 'none' },
           style: {
             width: '44px',
@@ -259,6 +260,14 @@ const clientResume: Node = {
     },
     { type: 'text', text: '{detail.clientResumeLabel}', style: { color: '$ui.inkSecondary', 'font-size': '14px' } },
   ],
+};
+
+const titleActionRow: Style = {
+  display: 'flex',
+  'flex-direction': 'row',
+  'align-items': 'center',
+  'flex-wrap': 'wrap',
+  gap: '12px',
 };
 
 export const band: Node = {
@@ -470,15 +479,11 @@ export const band: Node = {
           type: 'box',
           motion: enter(400),
           style: {
-            display: 'flex',
-            'flex-direction': 'row',
-            gap: '12px',
-            'align-items': 'center',
-            'flex-wrap': 'wrap',
+            ...titleActionRow,
             'margin-top': '10px',
           },
           // On phones Play spans the row, including Restart when present. The other actions wrap below.
-          small: { 'margin-top': '6px', 'flex-wrap': 'wrap', gap: '10px 8px' },
+          small: { 'margin-top': '6px', gap: '10px 8px' },
           states: [{ when: [compactTitle], style: { 'margin-top': '0px' } }],
           children: [
             detailPlay,
@@ -752,8 +757,17 @@ const seasonHeader: Node = {
           ...summary,
           style: { ...summary.style, color: '$ui.inkSecondary', 'font-size': '15px', 'line-height': '1.55', 'max-width': '46rem' },
         },
-        { ...detailPlay, style: { ...detailPlay.style, 'align-self': 'flex-start' } },
-        clientLaunchUnavailable,
+        {
+          type: 'box',
+          style: titleActionRow,
+          small: { gap: '10px 8px' },
+          children: [
+            detailPlay,
+            clientLaunchUnavailable,
+            { type: 'widget', widget: 'titleActions', when: [{ ...shortLandscape, not: true }] },
+            { type: 'widget', widget: 'titleActions', when: [shortLandscape, { test: 'detail.hasEpisodes', not: true }] },
+          ],
+        },
         clientRestart,
         clientResume,
       ],
@@ -778,6 +792,7 @@ export const episodes: Node = {
         'flex-wrap': 'wrap',
         gap: '16px',
       },
+      states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { 'align-items': 'center' } }],
       children: [
         {
           type: 'text',
@@ -787,6 +802,7 @@ export const episodes: Node = {
           style: { ...display, 'font-size': '38px' },
           small: { 'font-size': '30px' },
         },
+        { type: 'widget', widget: 'titleActions', when: [shortLandscape, is('detail.kind', 'season')] },
       ],
     },
     // The episodes sit flush (each row draws its own padding and rule).
@@ -1226,7 +1242,7 @@ margin: '4vh 4%',
     'padding-bottom': '72px',
   },
   small: { gap: '36px', position: 'relative' },
-  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '16px' } }],
+  states: [{ when: [shortLandscape, is('detail.kind', 'season')], style: { gap: '8px' } }],
   children: [
     titleLoading,
     failure('{env.loadMessage}'),

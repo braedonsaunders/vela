@@ -2,6 +2,12 @@ import type { Shortcuts } from './keys';
 import { reportsPressFocus } from '../../tv-focus';
 import { pressed, type RemoteEvent } from './remote-event';
 
+/** Key-down repeats are for held transport keys. Other buttons still act on release. */
+export function playerRemotePress(event: RemoteEvent): boolean {
+  if (pressed(event)) return true;
+  return event.mediaSeekRepeat === true && (event.eventType === 'rewind' || event.eventType === 'fastForward');
+}
+
 /** The picture's focus target (chrome.tsx): focused only while the chrome is hidden. */
 export const PICTURE_TEST_ID = 'player-stage-input';
 export const SCRUBBER_TEST_ID = 'player-scrub';

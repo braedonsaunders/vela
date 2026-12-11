@@ -67,6 +67,8 @@ describe('Season posters', () => {
       expect(await season.getByTestId('detail-summary-text').textContent()).toBe('The team follows the signal across the island.');
       await expect(screen.getByTestId('episode-episode-2-1')).toBeVisible();
       await expect(screen.getByTestId('episode-episode-1-1')).toHaveCount(0);
+      const markWatched = season.getByRole('button', { name: 'Mark show watched', exact: true });
+      await markWatched.waitFor({ state: 'visible' });
       await settled();
       if (height < 500) {
         const episodesInFrame = () => season.getByRole('heading', { name: 'Episodes', exact: true }).evaluate(heading => {
@@ -75,6 +77,18 @@ describe('Season posters', () => {
           return bounds.top >= frame.top && bounds.bottom <= frame.bottom;
         });
         await expect.poll(episodesInFrame).toBe(true);
+      }
+      if (height < 500) {
+        const heading = (await season.getByRole('heading', { name: 'Episodes', exact: true }).boundingBox())!;
+        const watch = (await markWatched.boundingBox())!;
+        expect(watch.x).toBeGreaterThanOrEqual(heading.x + heading.width);
+        expect(watch.y + watch.height).toBeGreaterThan(heading.y);
+        expect(watch.y).toBeLessThan(heading.y + heading.height);
+      } else if (width > 390) {
+        const play = (await season.getByTestId('detail-play').boundingBox())!;
+        const watch = (await markWatched.boundingBox())!;
+        expect(watch.x).toBeGreaterThanOrEqual(play.x + play.width);
+        expect(Math.abs(watch.y + watch.height / 2 - play.y - play.height / 2)).toBeLessThanOrEqual(1);
       }
       await app.screenshot(`season-page-${width}`);
       await page.keyboard.press('Escape');

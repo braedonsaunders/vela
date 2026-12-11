@@ -62,6 +62,20 @@ fun main(args: Array<String>) {
     "edgeAt" to java.time.Instant.ofEpochMilli(clock.edgeAtMs).toString())
   check(PlaybackPlan.from(liveClockPlan + ("live" to clockFields))?.timeshiftClock == clock)
   check(PlaybackPlan.from(liveClockPlan + ("live" to (clockFields + ("mode" to "startOver"))))?.timeshiftClock == null)
+  for ((timestamp, expectedMs) in listOf(
+    "1970-01-01T00:00:00Z" to 0L,
+    "1970-01-01T00:00:00.123456789Z" to 123L,
+    "1969-12-31T23:30:00.123456789-00:30" to 123L,
+    "1970-01-01T05:30:00.123456789+05:30" to 123L,
+    "1969-12-31T19:59:59.999999999-04:00" to -1L,
+    "1969-12-31T23:59:59.1Z" to -900L,
+    "2025-02-29T00:00:00Z" to null,
+    "2024-02-29T00:00:00" to null,
+    "2024-02-29T00:00:00+19:00" to null,
+  )) {
+    val parsed = PlaybackPlan.from(liveClockPlan + ("live" to (clockFields + ("edgeAt" to timestamp))))?.timeshiftClock
+    check(parsed?.edgeAtMs == expectedMs) { "Unexpected live edge for $timestamp: $parsed" }
+  }
   val lowDelayPlan = liveClockPlan + mapOf(
     "live" to mapOf("mode" to "low-delay", "liveEdgeSeconds" to 1200.0),
     "livePolicy" to mapOf("latencyProfile" to "low", "targetLatencySeconds" to 0.5),

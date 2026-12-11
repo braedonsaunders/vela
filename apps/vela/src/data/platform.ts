@@ -42,6 +42,7 @@ const tvFacts: TvHostFacts = {
   remoteSearch: androidTv,
   capturedRemote: Platform.isTV && Platform.OS === 'android',
   androidHardwareNavigation: Platform.OS === 'android',
+  outsetFocusShadow: Platform.OS !== 'android' || Number(Platform.Version) >= 28,
   nativeScrollLayout: true,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };

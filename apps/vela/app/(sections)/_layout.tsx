@@ -2,7 +2,7 @@ import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AccessibilityInfo, Platform, View } from 'react-native';
+import { AccessibilityInfo, findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin';
 import { useVela } from '../../src/vela';
@@ -12,14 +12,14 @@ import Calendar from './calendar';
 import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
-import { FocusBoundary } from '../../src/focus-boundary';
+import { FocusBoundary, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
 import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { SectionScene } from '../../src/section-scene';
 import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
 import { trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionReturnsHome, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
-import { guidedTvFocus, isTvFocus, systemTvFocus } from '@vela/skin/src/tv-focus';
+import { guidedTvFocus, isTvFocus, systemTvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 import { SurfaceToastLayer } from '../../src/surfaces';
 import { PlaybackActivity } from '../../src/playback-activity';
@@ -100,18 +100,31 @@ function SectionsContent() {
   }, [popPage, goHome, navigation, state.key]);
 
   const session = useVelaState(state => state.auth.revision);
+  const [bodyFocus, setBodyFocus] = useState<number>();
+  const bindBodyFocus = useCallback((guide: TvFocusGuideRef | null) => {
+    setBodyFocus(guide ? findNodeHandle(guide) ?? undefined : undefined);
+  }, []);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
-  const content = useMemo(() => (
-    <SurfaceToastLayer active={focused}>
-      <View style={{ flex: 1, overflow: 'hidden' }}>
-        <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} reducedMotionSetting={reducedMotionSetting} transition={transition.current} />
-      </View>
-    </SurfaceToastLayer>
-  ), [session, focused, key, reducedMotion, reducedMotionSetting, transition.current]);
+  const content = useMemo(() => {
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} reducedMotion={reducedMotion} transition={transition.current} />;
+    const style = { flex: 1, overflow: 'hidden' as const };
+    return <SurfaceToastLayer active={focused}>
+      {isTvFocus()
+        ? <FocusBoundary active={focused} guideRef={bindBodyFocus} style={style}>{scenes}</FocusBoundary>
+        : <View style={style}>{scenes}</View>}
+    </SurfaceToastLayer>;
+  }, [session, focused, key, reducedMotion, transition.current, bindBodyFocus]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
-    ? <SectionShellHostContext.Provider value={publishShellHost}><ScreenActive.Provider value={focused}><SkipToContent /><SkinRoot host={framedHost} node={shell} /></ScreenActive.Provider></SectionShellHostContext.Provider>
+    ? <SectionShellHostContext.Provider value={publishShellHost}>
+        <ScreenActive.Provider value={focused}>
+          <SkipToContent />
+          <SectionBodyFocus.Provider value={bodyFocus}>
+            <SkinRoot host={framedHost} node={shell} />
+          </SectionBodyFocus.Provider>
+        </ScreenActive.Provider>
+      </SectionShellHostContext.Provider>
     : content;
   // Keep the navigator registered while the covered scene's effects are disconnected.
   return <PlaybackActivity route="(sections)">
@@ -122,11 +135,10 @@ function SectionsContent() {
 }
 
 /** Keep visited sections mounted; only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, reducedMotion, reducedMotionSetting, transition }: {
+function SectionScenes({ focused, sectionKey, reducedMotion, transition }: {
   focused: boolean;
   sectionKey: string;
   reducedMotion: boolean;
-  reducedMotionSetting: boolean;
   transition: { direction: SectionDirection; animated: boolean };
 }) {
   const { state, descriptors } = Navigator.useContext();
@@ -170,7 +182,6 @@ function SectionScenes({ focused, sectionKey, reducedMotion, reducedMotionSettin
             current={isCurrent}
             visible={visible}
             animated={transition.animated && !reducedMotion}
-            fade={Platform.isTV && !reducedMotionSetting}
             direction={transition.direction}
             transitionKey={sectionKey}
           >

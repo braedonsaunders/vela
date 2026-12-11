@@ -35,6 +35,8 @@ export interface TvHostFacts {
   tvKeyboardPreference?: boolean;
   /** The host can deliver remote Search and voice-assist presses. */
   remoteSearch?: boolean;
+  /** Whether an outset box shadow can paint a document’s focus ring. */
+  outsetFocusShadow?: boolean;
   /** Whether the host reports each raw direction key-down, repeat, and release. */
   capturedRemote?: boolean;
   /** Whether physical navigation keys arrive through the Android device event emitter. */
@@ -132,6 +134,10 @@ export function reportsPressFocus(): boolean {
 
 export function menuPressReachesBackHandler(): boolean {
   return facts.menuPressReachesBackHandler === true;
+}
+
+export function supportsOutsetFocusShadow(): boolean {
+  return facts.outsetFocusShadow !== false;
 }
 
 /** On a TV, a focused control's outline, drawn outside it so a filled control still shows it; Android

@@ -11,17 +11,18 @@ import { isTvFocus } from '../tv-focus';
 import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
 import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
-import { playbackSettingsGroups, type SettingRow } from './playback-settings';
+import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching }: {
   active?: boolean;
   onBack(): void;
+  displayMatching?: DisplayMatchingSettings;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
 }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
-  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus());
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching);
   const controls = useRef<ComponentRef<typeof View>>(null);
   useEffect(() => {
     const panel = controls.current;

@@ -8,7 +8,7 @@ ANDROID_HOME="${ANDROID_HOME:-$HOME/.scratch/android-sdk}"
 version=3.4.0
 revision=d1abe0e27ff2c7ab3339614d06db9f8a058af6b2
 toolchain=1.90.0
-work="$HOME/.scratch/vela-build/dovi/$version"
+work="${VELA_ANDROID_NATIVE_BUILD_ROOT:-$HOME/.scratch/vela-build/api25}/dovi/$version"
 export RUSTUP_HOME="${VELA_RUSTUP_HOME:-$HOME/.scratch/vela-build/rust/rustup}"
 export CARGO_HOME="${VELA_CARGO_HOME:-$HOME/.scratch/vela-build/rust/cargo}"
 export PATH="$CARGO_HOME/bin:$PATH"
@@ -17,6 +17,9 @@ if [ ! -x "$CARGO_HOME/bin/rustup" ]; then
 fi
 rustup toolchain install "$toolchain" --profile minimal \
   --target aarch64-linux-android --target armv7-linux-androideabi --target x86_64-linux-android
+if [[ "${VELA_ANDROID_EMULATOR_X86:-}" == 1 ]]; then
+  rustup target add --toolchain "$toolchain" i686-linux-android
+fi
 if [ ! -d "$work/src/.git" ]; then
   git clone --depth 1 --branch "libdovi-$version" https://github.com/quietvoid/dovi_tool.git "$work/src"
 fi
@@ -24,11 +27,14 @@ fi
 ndk="$ANDROID_HOME/ndk/27.1.12297006"
 case $(uname -s) in Darwin) host=darwin-x86_64 ;; *) host=linux-x86_64 ;; esac
 bin="$ndk/toolchains/llvm/prebuilt/$host/bin"
-for abi in armeabi-v7a arm64-v8a x86_64; do
+abis=(armeabi-v7a arm64-v8a x86_64)
+if [[ "${VELA_ANDROID_EMULATOR_X86:-}" == 1 ]]; then abis+=(x86); fi
+for abi in "${abis[@]}"; do
   case $abi in
-    armeabi-v7a) target=armv7-linux-androideabi; clang=armv7a-linux-androideabi26-clang ;;
-    arm64-v8a) target=aarch64-linux-android; clang=aarch64-linux-android26-clang ;;
-    x86_64) target=x86_64-linux-android; clang=x86_64-linux-android26-clang ;;
+    armeabi-v7a) target=armv7-linux-androideabi; clang=armv7a-linux-androideabi25-clang ;;
+    arm64-v8a) target=aarch64-linux-android; clang=aarch64-linux-android25-clang ;;
+    x86) target=i686-linux-android; clang=i686-linux-android25-clang ;;
+    x86_64) target=x86_64-linux-android; clang=x86_64-linux-android25-clang ;;
   esac
   key=$(echo "$target" | tr '[:lower:]-' '[:upper:]_')
   export "CARGO_TARGET_${key}_LINKER=$bin/$clang" "CC_${target//-/_}=$bin/$clang" "AR_${target//-/_}=$bin/llvm-ar"

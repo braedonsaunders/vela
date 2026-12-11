@@ -130,7 +130,9 @@ test('launch settles with bundled appearance when the catalog body stalls, and c
   const realFetch = globalThis.fetch;
   let canceled = false;
   let signal: AbortSignal | null | undefined;
-  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    // Only the stalled catalog read counts: a background read left over from another test may also land here.
+    if (!String(url).startsWith(appOrigin)) return realFetch(url, init);
     signal = init?.signal;
     return new Response(new ReadableStream({ cancel() { canceled = true; } }));
   }) as unknown as typeof fetch;

@@ -7,9 +7,9 @@ import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { isTvFormFactor, type FocusMove } from '../../tv-focus';
 import { holdBack } from '../../menu-key';
-import { fromViewer, pressed, useRemote } from './remote';
+import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
-import { remotePress } from './remote-actions';
+import { playerRemotePress, remotePress } from './remote-actions';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
 
@@ -223,8 +223,13 @@ export function useShortcuts(shortcuts: Shortcuts): void {
   }, [holdsBack]);
 
   useRemote(event => {
-    if (latest.current.active === false || !pressed(event)) return;
+    if (latest.current.active === false || !playerRemotePress(event)) return;
     if (fromViewer(event)) latest.current.activity?.();
-    remotePress(event.eventType, latest.current, event.focus);
+    const actions = latest.current;
+    if (event.mediaSeekRepeat) {
+      if (actions.infoOpen || actions.menuOpen || (actions.liveKey && !actions.liveSteps)) return;
+      actions.wake('timeline');
+    }
+    remotePress(event.eventType, actions, event.focus);
   });
 }

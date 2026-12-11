@@ -10,6 +10,7 @@ import { useCallback, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
 import { useNativeDismissal } from '../src/native-dismissal';
+import { useDisplayMatchingPreferences } from '../src/display-matching-preferences';
 import { backToOrigin } from '../src/router';
 import { setTvKeyboardPreference } from '../src/data/platform';
 import { useVela } from '../src/vela';
@@ -36,9 +37,10 @@ export default function Settings() {
 function SettingsPage({ active }: { active: boolean }) {
   const { ui } = useLook();
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
+  const displayMatching = useDisplayMatchingPreferences(active);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
-      <SettingsScreen active={active} onBack={leaveSettings} keyboard={offersTvKeyboardPreference() ? {
+      <SettingsScreen active={active} onBack={leaveSettings} displayMatching={displayMatching} keyboard={offersTvKeyboardPreference() ? {
         enabled: velaKeyboard,
         setEnabled: enabled => {
           setTvKeyboardPreference(enabled);

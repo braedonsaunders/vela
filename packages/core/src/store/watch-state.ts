@@ -1,10 +1,15 @@
+import { msg } from '../i18n';
 import type { Card, DetailModel, HomeModel, LibraryModel, CollectionModel, Row } from '../models';
 import type { WatchRequest, WatchState } from '../wire';
 import type { VelaState } from './index';
 import type { Loadable } from './state';
 import type { LikedList, MusicState } from './music';
 
-type Change = Omit<WatchRequest, 'idempotencyKey'> & { positionSeconds?: number; progressLabel?: string };
+type Change = Omit<WatchRequest, 'idempotencyKey'> & {
+  positionSeconds?: number;
+  progressLabel?: string;
+  season?: Pick<Card, 'showId' | 'seasonNumber'>;
+};
 
 export interface CardWatchSnapshot extends WatchState { progressLabel: string }
 export function cardWatch(card: Card): CardWatchSnapshot {
@@ -19,15 +24,25 @@ export function cardWatch(card: Card): CardWatchSnapshot {
   };
 }
 
+function matchesWatch(card: Card, id: string, change: Change): boolean {
+  if (card.id === id) return true;
+  if (change.played !== false) return false;
+  // Ether episode cards can carry the season number without the season ID.
+  const season = change.season;
+  return card.showId === id || card.seasonId === id || (
+    card.kind === 'episode' && !!season?.showId && card.showId === season.showId && card.seasonNumber === season.seasonNumber
+  );
+}
+
 export function changeCardWatch(card: Card, id: string, change: Change): Card {
-  if (card.id !== id) return card;
+  if (!matchesWatch(card, id, change)) return card;
   const played = change.played ?? card.played;
-  const position = change.played === true ? 0 : change.positionSeconds ?? card.progressSeconds;
+  const position = change.played !== undefined ? 0 : change.positionSeconds ?? card.progressSeconds;
   return {
     ...card,
     played,
     progressSeconds: position,
-    progressLabel: change.played === true ? '' : change.progressLabel ?? card.progressLabel,
+    progressLabel: change.played !== undefined ? '' : change.progressLabel ?? card.progressLabel,
     ...(change.favorite !== undefined ? { favorite: change.favorite } : {}),
     ...(change.notInterested !== undefined || change.thumbsUp === true
       ? { notInterested: change.notInterested === true } : {}),
@@ -38,25 +53,45 @@ export function changeCardWatch(card: Card, id: string, change: Change): Card {
 }
 
 const cards = (values: Card[], id: string, change: Change) => values.map(card => changeCardWatch(card, id, change));
-/** A row after one viewer mutation: a progress row drops a title marked played or removed. */
+/** A row after one viewer mutation: a progress row drops a title whose progress was cleared. */
 export const watchRow = (value: Row, id: string, change: Change): Row => row(value, id, change);
-const row = (value: Row, id: string, change: Change): Row => !value.items.some(card => card.id === id) ? value : ({
+const row = (value: Row, id: string, change: Change): Row => !value.items.some(card => matchesWatch(card, id, change)) ? value : ({
   ...value,
-  items: change.notInterested === true || (value.purpose === 'continue' && change.played === true)
+  items: change.notInterested === true || (value.purpose === 'continue' && change.played !== undefined)
     || (value.purpose === 'continue' && change.continueWatching === false)
-    ? value.items.filter(card => card.id !== id)
+    ? value.items.filter(card => !matchesWatch(card, id, change))
     : cards(value.items, id, change),
 });
 const load = <T>(known: Loadable<T>, map: (value: T) => T): Loadable<T> => known.value ? { ...known, value: map(known.value) } : known;
 
 function detail(value: DetailModel, id: string, change: Change): DetailModel {
-  const own = value.title[0]?.id === id;
+  const own = value.title.some(card => matchesWatch(card, id, change));
   return {
     ...value,
-    title: cards(value.title, id, change), episodes: cards(value.episodes, id, change),
+    title: cards(value.title, id, change), seasons: cards(value.seasons, id, change), episodes: cards(value.episodes, id, change),
     nextUp: value.nextUp ? cards(value.nextUp, id, change) : value.nextUp,
     related: value.related.map(item => row(item, id, change)),
-    ...(own && change.played === true ? { resumeSeconds: 0, resumePosition: '' } : {}),
+    ...(own && change.played !== undefined ? { resumeSeconds: 0, resumePosition: '' } : {}),
+  };
+}
+
+function homeWatch(home: HomeModel, id: string, change: Change): HomeModel {
+  const targets = change.played === false
+    ? new Map([...home.hero, ...home.rows.flatMap(row => row.items)]
+      .filter(card => matchesWatch(card, id, change)).map(card => [card.id, card]))
+    : undefined;
+  return {
+    ...home,
+    hero: cards(home.hero, id, change),
+    rows: home.rows.map(item => row(item, id, change)),
+    heroActions: targets ? home.heroActions.map(action => {
+      if (action.action !== 'resume' || (action.targetId !== id && !targets.has(action.targetId))) return action;
+      const target = targets.get(action.targetId);
+      const actionLabel = target?.kind === 'episode' && target.seasonNumberLabel && target.episodeNumberLabel
+        ? msg('hero.action.playEpisode', { season: target.seasonNumberLabel, episode: target.episodeNumberLabel })
+        : msg('hero.action.play');
+      return { ...action, action: 'play', actionLabel, actionDetail: '', progress: 0 };
+    }) : home.heroActions,
   };
 }
 
@@ -82,23 +117,23 @@ export function optimisticWatchState(state: VelaState, id: string, change: Chang
     Object.fromEntries(Object.entries(record).map(([key, known]) => [key, load(known, map)]));
   return {
     ...state,
-    home: state.home.value ? { ...state.home, value: { ...state.home.value, hero: cards(state.home.value.hero, id, change), rows: state.home.value.rows.map(item => row(item, id, change)) } as HomeModel } : state.home,
+    home: state.home.value ? { ...state.home, value: homeWatch(state.home.value, id, change) } : state.home,
     titles: mapRecord(state.titles, value => detail(value, id, change)),
     related: mapRecord(state.related, value => value.map(item => row(item, id, change))),
     rows: mapRecord(state.rows, value => row(value, id, change)),
     library: mapRecord(state.library, value => {
       let items = cards(value.items, id, change);
       if (change.notInterested === true) items = items.filter(card => card.id !== id);
-      if (change.played !== undefined && value.playedFilter) items = items.filter(card => card.id !== id || String(card.played) === value.playedFilter);
+      if (change.played !== undefined && value.playedFilter) items = items.filter(card => !matchesWatch(card, id, change) || String(card.played) === value.playedFilter);
       if (change.favorite !== undefined && value.favoriteFilter) items = items.filter(card => card.id !== id || card.favorite === true);
       return { ...value, items } as LibraryModel;
     }),
-    collections: mapRecord(state.collections, value => ({ ...value, items: change.notInterested === true ? value.items.filter(card => card.id !== id) : cards(value.items, id, change) } as CollectionModel)),
+    collections: mapRecord(state.collections, value => ({ ...value, items: change.notInterested === true ? value.items.filter(card => !matchesWatch(card, id, change)) : cards(value.items, id, change) } as CollectionModel)),
     ...(state.music ? { music: { ...state.music, liked: likedAfter(state.music.liked, id, change) } } : {}),
     search: {
       ...state.search,
       sections: state.search.sections?.map(section => section.id === state.auth.serverId ? {
-        ...section, results: section.results.map(result => result.viewer === state.auth.viewerId && result.card.id === id
+        ...section, results: section.results.map(result => result.viewer === state.auth.viewerId && matchesWatch(result.card, id, change)
           ? { ...result, card: changeCardWatch(result.card, id, change) } : result),
       } : section),
       fast: { ...state.search.fast, items: cards(state.search.fast.items, id, change) },

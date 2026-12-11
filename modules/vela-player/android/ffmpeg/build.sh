@@ -4,9 +4,9 @@
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../../../.." && pwd)
 cd "$root"
-source tools/android-env.sh
+ANDROID_HOME="${ANDROID_HOME:-$HOME/.scratch/android-sdk}"
 version=1.11.1
-work="$HOME/.scratch/vela-build/media3/$version"
+work="${VELA_ANDROID_NATIVE_BUILD_ROOT:-$HOME/.scratch/vela-build/api25}/media3/$version"
 if [ ! -d "$work/.git" ]; then
   git clone --depth 1 --branch "$version" https://github.com/androidx/media.git "$work"
 fi
@@ -20,12 +20,14 @@ ndk="$ANDROID_HOME/ndk/27.1.12297006"
 case $(uname -s) in Darwin) host=darwin-x86_64 ;; *) host=linux-x86_64 ;; esac
 toolchain="$ndk/toolchains/llvm/prebuilt/$host/bin"
 cd "$jni/ffmpeg"
-for abi in armeabi-v7a arm64-v8a x86_64; do
-  case $abi in armeabi-v7a) arch=arm; triple=armv7a-linux-androideabi ;; arm64-v8a) arch=aarch64; triple=aarch64-linux-android ;; x86_64) arch=x86_64; triple=x86_64-linux-android ;; esac
+abis=(armeabi-v7a arm64-v8a x86_64)
+if [[ "${VELA_ANDROID_EMULATOR_X86:-}" == 1 ]]; then abis+=(x86); fi
+for abi in "${abis[@]}"; do
+  case $abi in armeabi-v7a) arch=arm; triple=armv7a-linux-androideabi ;; arm64-v8a) arch=aarch64; triple=aarch64-linux-android ;; x86) arch=x86; triple=i686-linux-android ;; x86_64) arch=x86_64; triple=x86_64-linux-android ;; esac
   [ -f "android-libs/$abi/include/libavutil/avconfig.h" ] && continue
   # Vulkan is unused by audio decoding and its NDK callback ABI fails on 32-bit ARM.
   ./configure --target-os=android --arch="$arch" --enable-cross-compile \
-    --cc="$toolchain/${triple}26-clang" --cxx="$toolchain/${triple}26-clang++" \
+    --cc="$toolchain/${triple}25-clang" --cxx="$toolchain/${triple}25-clang++" \
     --ar="$toolchain/llvm-ar" --nm="$toolchain/llvm-nm" --ranlib="$toolchain/llvm-ranlib" \
     --strip="$toolchain/llvm-strip" --enable-pic --enable-static --disable-shared \
     --disable-gpl --disable-nonfree --disable-version3 --disable-doc --disable-programs \

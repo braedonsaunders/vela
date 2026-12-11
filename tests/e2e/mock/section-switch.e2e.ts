@@ -10,6 +10,7 @@ type Page = ReturnType<typeof runningBrowserPage>;
 type SwitchFrames = {
   homeSelectedAtCommit?: boolean;
   cachedContentAtCommit?: boolean;
+  outgoingHiddenAtCommit?: boolean;
   blankFrame: boolean;
   showedSkeleton: boolean;
   settled: boolean;
@@ -67,6 +68,8 @@ async function expectHomeSwitch(page: Page, { cached = false } = {}) {
         if (scene && getComputedStyle(scene).pointerEvents !== 'none') {
           result.homeSelectedAtCommit ??= !!document.querySelector('[aria-current="page"][aria-label="Home"]');
           result.cachedContentAtCommit ??= cachedContentVisible;
+          const departing = calendar?.closest('[data-testid^="section-"]');
+          result.outgoingHiddenAtCommit ??= departing?.getAttribute('aria-hidden') === 'true' && departing.hasAttribute('inert');
         }
         result.blankFrame ||= ![hero, shelf, skeleton, calendar].some(node => onScreen(node) && visible(node));
         result.showedSkeleton ||= skeletonVisible;
@@ -86,6 +89,7 @@ async function expectHomeSwitch(page: Page, { cached = false } = {}) {
     await page.keyboard.press('Enter');
     const frames = await measurement.evaluate(handle => handle.result);
     expect(frames.homeSelectedAtCommit).toBe(true);
+    expect(frames.outgoingHiddenAtCommit).toBe(true);
     expect(frames.blankFrame).toBe(false);
     expect(frames.settled).toBe(true);
     if (cached) {
