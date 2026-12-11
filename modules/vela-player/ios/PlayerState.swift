@@ -14,6 +14,7 @@ struct PlayerState {
     var paused = true
     var pausedForCache = false
     var seeking = false
+    var rendering = false
     var endReached = false
     /// Seconds of media read ahead of the position.
     var cacheAhead: Double?
@@ -52,6 +53,7 @@ struct PlayerState {
         if endReached && atEnd {
             return .ended
         }
+        if rendering { return .playing }
         if pausedForCache || seeking {
             return .buffering
         }
@@ -254,7 +256,7 @@ struct LocalSeekLanding {
 
     let request: UUID
     let target: Double
-    let departure: Double
+    private(set) var departure: Double
     private enum Submission {
         case queued
         case sent
@@ -349,7 +351,8 @@ struct LocalSeekLanding {
         return (seek.request, position.isFinite ? position : seek.departure)
     }
 
-    mutating func observe(seeking: Bool, picture: Double?, position: Double) -> Double? {
+    mutating func observe(seeking: Bool, picture: Double?, position: Double, rendering: Bool = false) -> Double? {
+        if rendering, position.isFinite { departure = position }
         guard case .active = submission, !seeking, let picture, picture.isFinite, position.isFinite else {
             previousPicture = nil
             previousPosition = nil
@@ -394,9 +397,17 @@ struct PresentationProgress {
         var framesExpected: Bool
         /// The newest video frame decoded for the current run (source axis), or nil before the first.
         var newestFrame: Double?
+        /// The renderer's picture on the source axis. This clock can advance even while
+        /// the transport clock is pinned at a seek target.
+        var renderedSourceClock: Double? = nil
+        var rendererPlaying = false
     }
 
     private var lastClock: Double?
+    private var sourceToDisplay: Double?
+    private var clockPair: (transport: Double, rendered: Double)?
+    private var lastRendered: (position: Double, at: Double)?
+    private var renderedAdvanced = false
     private var clockMovedAt: Double?
     /// Where this run's clock started, for a picture that has not shown a first frame yet.
     private var startClock: Double?
@@ -409,10 +420,65 @@ struct PresentationProgress {
         self.position = position
     }
 
-    /// Starved, and the position to report: where the picture is, never ahead of it and never back.
-    mutating func observe(_ reading: Reading) -> (starved: Bool, position: Double) {
+    /// Position and wait state must come from the same sample. A transport target is never
+    /// a renderer timestamp. Learn the axis offset while both clocks are settled.
+    mutating func observe(_ reading: Reading) -> (starved: Bool, position: Double, rendering: Bool) {
+        let pending = reading.waiting || reading.seeking
+        let rendered = reading.renderedSourceClock.flatMap { $0.isFinite ? $0 : nil }
+        if sourceToDisplay == nil {
+            if !pending, reading.rendererPlaying, let rendered, reading.clock.isFinite {
+                if let clockPair {
+                    let transportAdvance = reading.clock - clockPair.transport
+                    let renderedAdvance = rendered - clockPair.rendered
+                    // These fields publish separately. An optimistic startup cursor paired
+                    // with an outgoing frame must not set the offset for the whole load.
+                    if transportAdvance > 0.01, renderedAdvance > 0.01,
+                       abs(transportAdvance - renderedAdvance) < 0.125 {
+                        sourceToDisplay = reading.clock - rendered
+                    }
+                }
+                clockPair = (reading.clock, rendered)
+            } else {
+                clockPair = nil
+            }
+        }
+        let realPosition = rendered.flatMap { source in sourceToDisplay.map { max(0, source + $0) } }
+        var advancing = false
+        if let realPosition, reading.rendererPlaying {
+            if let lastRendered {
+                let elapsed = reading.now - lastRendered.at
+                let advance = realPosition - lastRendered.position
+                // Leave the mark in place for duplicate samples, so they cannot hide a
+                // running renderer. A discontinuity alone never proves playback resumed.
+                advancing = elapsed > 0 && elapsed < Self.stillSeconds && advance > 0.01
+                    && advance <= 0.5 + 4 * elapsed
+                if abs(advance) > 0.01 {
+                    self.lastRendered = (realPosition, reading.now)
+                    renderedAdvanced = advancing
+                } else {
+                    advancing = renderedAdvanced && elapsed < 0.5
+                }
+            } else {
+                lastRendered = (realPosition, reading.now)
+            }
+        } else {
+            lastRendered = nil
+            renderedAdvanced = false
+        }
+        if let realPosition, advancing {
+            position = realPosition
+            lastClock = realPosition
+            clockMovedAt = reading.now
+            return (false, realPosition, true)
+        }
+        // A loopback renderer can move onto a different part of the file in one step.
+        // Hold the published cursor until the next sample proves movement there.
+        if sourceToDisplay != nil, let position,
+           pending || realPosition.map({ abs($0 - reading.clock) > Self.frameSlack }) == true {
+            return (true, position, false)
+        }
         let clock = reading.clock
-        guard clock.isFinite else { return (reading.waiting, position ?? 0) }
+        guard clock.isFinite else { return (reading.waiting, position ?? 0, false) }
         defer { lastClock = clock }
         if !reading.playing || reading.seeking {
             // Paused, ended or seeking: the clock is the position (a seek's target), and the next
@@ -420,7 +486,7 @@ struct PresentationProgress {
             clockMovedAt = reading.now
             startClock = nil
             position = clock
-            return (reading.waiting && reading.playing, clock)
+            return (reading.waiting && reading.playing, clock, false)
         }
         if lastClock == nil || abs(clock - (lastClock ?? clock)) > 0.01 || clockMovedAt == nil { clockMovedAt = reading.now }
         if startClock == nil { startClock = reading.sourceClock }
@@ -441,12 +507,12 @@ struct PresentationProgress {
         let starved = reading.waiting || still || frozen
         guard starved else {
             position = clock
-            return (false, clock)
+            return (false, clock, false)
         }
         let held = position ?? picture ?? clock
         let next = max(held, min(picture ?? held, clock))
         position = next
-        return (true, next)
+        return (true, next, false)
     }
 }
 

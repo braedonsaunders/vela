@@ -516,6 +516,25 @@ test('a version switch releases a watchdog that expired while the outgoing strea
   });
 });
 
+test.each([535, 555])('rendered progress after a local seek to %s prevents a source reopen', async target => {
+  await withPlayback({}, async ({ playback, advance, requests }) => {
+    await playback.start({ kind: 'title', id: 'allen', positionSeconds: 545 });
+    const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
+      sourceGeneration: 0, seekGeneration: 0, position: 545 };
+    let reopens = 0;
+    playback.onSourceRetry('s1', () => { reopens++; });
+    playback.snapshot(sample);
+    playback.snapshot({ ...sample, state: 'buffering', seekTarget: target });
+    for (let seconds = 1; seconds <= 13; seconds++) {
+      await advance(S);
+      playback.snapshot({ ...sample, position: 370 + seconds });
+    }
+    expect(reopens).toBe(0);
+    expect(requests).toEqual(['s1']);
+    await playback.stop();
+  });
+});
+
 test.each([true, false])('a late watchdog allows a fresh post-seek report (moving: %s)', async moving => {
   await withPlayback({}, async ({ playback, advance, requests }) => {
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: 2468 });

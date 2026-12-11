@@ -16,6 +16,7 @@ final class PlaybackClient {
         case fileLoaded
         case endFile(reason: Int32, error: Int32)
         case localSeekDone(request: UUID, position: Double)
+        case presentation(position: Double, waiting: Bool, seeking: Bool, rendering: Bool, landed: UUID?)
         case refused(status: Int)
         case originalLost(position: Double)
         case readRetriesExhausted
@@ -66,7 +67,6 @@ final class PlaybackClient {
     private var seekCommand: UUID?
     private var localSeek: LocalSeekLanding?
     private var presentationTimer: Timer?
-    private var engineBuffering = false
     /// Aether's reader is reconnecting to the source (`playbackPhase` stalled): logged, not a stall by
     /// itself while what it buffered still plays.
     private var readerStalled = false
@@ -313,7 +313,6 @@ final class PlaybackClient {
             self.emit("video-pts", nil)
             self.emit("hls-variant", nil)
             self.frames.clear()
-            self.engineBuffering = false
             self.readerStalled = false
             do {
                 // Upstream messages may contain media URLs. Keep grant URLs out of logs.
@@ -421,10 +420,8 @@ final class PlaybackClient {
                     Task { @MainActor [weak self] in self?.publishFormat(force: true) }
                 }.store(in: &self.subscriptions)
                 engine.$duration.sink { [weak self] in self?.emit("duration", $0) }.store(in: &self.subscriptions)
-                engine.$isBuffering.sink { [weak self] in self?.engineBuffering = $0; self?.reportPresentation() }.store(in: &self.subscriptions)
                 engine.$playbackPhase.sink { [weak self] phase in
                     if case .stalled = phase { self?.readerStalled = true } else { self?.readerStalled = false }
-                    self?.reportPresentation()
                 }.store(in: &self.subscriptions)
                 if self.isLive, !preview {
                     // Aether publishes its live window on every clock tick, and once a second while paused;
@@ -436,7 +433,6 @@ final class PlaybackClient {
                 }.store(in: &self.subscriptions)
                 engine.$isSeeking.sink { [weak self] seeking in
                     if seeking { self?.frames.clear() }
-                    self?.emit("seeking", seeking)
                 }.store(in: &self.subscriptions)
                 engine.clock.$bufferedPosition.sink { [weak self, weak engine] buffered in
                     // Aether never lets the buffered end trail its clock, so over a starved picture it
@@ -896,15 +892,17 @@ final class PlaybackClient {
         }
     }
 
-    private func finishLocalSeek(_ ending: LocalSeekLanding.Ending) {
-        guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return }
+    @discardableResult
+    private func finishLocalSeek(_ ending: LocalSeekLanding.Ending, publish: Bool = true) -> UUID? {
+        guard let result = LocalSeekLanding.finish(&localSeek, ending) else { return nil }
         seekCommand = nil
         if case .presented = ending {
             resetSubtitleWindow()
             drawCaptions()
         }
         properties["time-pos"] = result.position
-        onEvent?(.localSeekDone(request: result.request, position: result.position))
+        if publish { onEvent?(.localSeekDone(request: result.request, position: result.position)) }
+        return result.request
     }
 
     /// Reports what is on screen (PresentationProgress): `paused-for-cache` while the engine waits, a
@@ -915,6 +913,8 @@ final class PlaybackClient {
         let starved: Bool
         let position: Double
         var seekLanding: (UUID, Double)?
+        var seeking = false
+        var rendering = false
         if let reload = audioReload, let engine, engineLoaded, audioReloadLanded(reload, engine: engine) {
             audioReload = nil
         }
@@ -939,6 +939,10 @@ final class PlaybackClient {
                 remoteAudio: remoteTracks.contains(.audio),
                 remoteVideo: remoteTracks.contains(.video) || (size.width > 0 && size.height > 0))
             if properties["audio-only-output"] as? Bool != audioOnlyOutput { emit("audio-only-output", audioOnlyOutput) }
+            let renderedSourceClock: Double? = !isLive && engine.videoRoute == .loopback
+                && engine.clock.sourceTimeFollowsPicture
+                && engine.hasFirstFrameReadyForDisplay
+                && engine.nativePlayerLayer?.isReadyForDisplay != false ? engine.clock.sourceTime : nil
             let reading = PresentationProgress.Reading(
                 clock: engine.clock.currentTime,
                 sourceClock: engine.clock.sourceTimeFollowsPicture ? engine.clock.sourceTime : engine.clock.currentTime,
@@ -946,13 +950,17 @@ final class PlaybackClient {
                 playing: engine.state == .playing,
                 seeking: engine.isSeeking,
                 // Aether's reader reconnecting is not a stall while frames it buffered still play.
-                waiting: engineBuffering,
+                waiting: engine.isBuffering,
                 framesExpected: !audioOnlyOutput && engine.clock.sourceTimeFollowsPicture && engine.sourceVideoWidth > 0
                     && (engine.videoRoute == .software || engine.videoRoute == .loopback),
-                newestFrame: frames.newest)
-            (starved, position) = presentation.observe(reading)
+                newestFrame: frames.newest, renderedSourceClock: renderedSourceClock,
+                rendererPlaying: engine.currentAVPlayer?.timeControlStatus == .playing)
+            (starved, position, rendering) = presentation.observe(reading)
+            seeking = reading.seeking
             var picture: Double?
-            if reading.playing, reading.framesExpected {
+            if rendering {
+                picture = renderedSourceClock
+            } else if renderedSourceClock == nil, reading.playing, reading.framesExpected {
                 if engine.videoRoute == .loopback {
                     // AVPlayer can present cached segments without the muxer emitting new frames.
                     picture = reading.sourceClock
@@ -962,17 +970,25 @@ final class PlaybackClient {
                 }
             }
             if let request = localSeek?.request,
-               let landed = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position) {
+               let landed = localSeek?.observe(seeking: reading.seeking, picture: picture, position: position, rendering: rendering) {
                 seekLanding = (request, landed)
             }
         } else {
             return
         }
-        if properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
-        if let (request, landed) = seekLanding {
-            finishLocalSeek(.presented(request: request, position: landed))
+        let landed = seekLanding.flatMap { finishLocalSeek(.presented(request: $0.0, position: $0.1), publish: false) }
+        let reportPosition = localSeek == nil || rendering ? position : properties["time-pos"] as? Double ?? start
+        let changed = properties["paused-for-cache"] as? Bool != starved
+            || properties["seeking"] as? Bool != seeking || properties["rendering"] as? Bool != rendering
+            || properties["time-pos"] as? Double != reportPosition
+        if changed || landed != nil {
+            if preview && properties["paused-for-cache"] as? Bool != starved { emit("paused-for-cache", starved) }
+            properties["paused-for-cache"] = starved
+            properties["seeking"] = seeking
+            properties["rendering"] = rendering
+            properties["time-pos"] = reportPosition
+            onEvent?(.presentation(position: reportPosition, waiting: starved, seeking: seeking, rendering: rendering, landed: landed))
         }
-        if localSeek == nil, properties["time-pos"] as? Double != position { emit("time-pos", position) }
         if let retryPosition = remoteHLSRetryPosition, !reconnecting {
             if !starved, abs(position - retryPosition) > 0.25 {
                 clearRemoteHLSRetry()
@@ -987,7 +1003,7 @@ final class PlaybackClient {
             // Without URLs: whether the picture moves, for a slow or dead start in the device log.
             print("[vela-player] presentation \(starved ? "starved" : "moving") at \(String(format: "%.2f", position))"
                   + " clock=\(String(format: "%.2f", engine?.clock.currentTime ?? .nan)) frame=\(String(format: "%.2f", frames.newest ?? .nan))"
-                  + " buffering=\(engineBuffering) reader=\(readerStalled) reloading=\(!engineLoaded) route=\(engine?.videoRoute.rawValue ?? "none")")
+                  + " seeking=\(seeking) rendered=\(rendering) buffering=\(engine?.isBuffering ?? false) reader=\(readerStalled) reloading=\(!engineLoaded) route=\(engine?.videoRoute.rawValue ?? "none")")
         }
         reportedStarved = starved
     }

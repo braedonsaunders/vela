@@ -2341,7 +2341,7 @@ export class Playback {
   snapshot(snapshot: LiveObservation & StallSample & { duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null }): void {
     const current = this.box.get().playback;
     if (snapshot.sessionId !== current.sessionId || this.recovering) return;
-    const presenting = snapshot.state === 'playing' || snapshot.state === 'paused';
+    const presenting = snapshot.seekTarget == null && (snapshot.state === 'playing' || snapshot.state === 'paused');
     // A report is at the generations it gives, a missing one at the newest the session has. One behind those
     // (a late report from before an accepted seek or a version) is not the viewer's place; one ahead of the
     // plan is newer than a reply the store has heard.
@@ -2381,7 +2381,8 @@ export class Playback {
     // before the engine presents it (an old clock while it loads, buffers or seeks).
     const settling = (!presenting || this.replacementPending) && this.settling?.sourceGeneration === at.sourceGeneration && this.settling.seekGeneration === at.seekGeneration;
     const awaitingPresentation = mediaPresented(snapshot) === false && !this.watch?.sessionPresented;
-    if (snapshot.position !== undefined && !stale && !settling && !awaitingPresentation && (snapshot.position > 0 || presenting)) {
+    // Some hosts publish the optimistic seek position until their renderer settles.
+    if (snapshot.seekTarget == null && snapshot.position !== undefined && !stale && !settling && !awaitingPresentation && (snapshot.position > 0 || presenting)) {
       // Until the player presents at these generations, a report there that does not present ranks below a seek's
       // answer at them; once it has, later ones advance the clock as any report.
       const shown = presenting || (this.settled.rank === REPORTED &&
