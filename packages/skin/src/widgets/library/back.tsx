@@ -1,4 +1,4 @@
-import { createContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
 import { holdBack } from '../../menu-key';
@@ -10,7 +10,18 @@ export const LibraryBackContext = createContext<{
   /** A library card took or lost focus (its own focus, not one bubbled from a menu over it). */
   focus(card: object): void;
   blur(card: object): void;
+  remove(card: object): void;
 } | null>(null);
+
+/** A library card's own focus and blur, for its Back to the selected tab; undefined outside a ten-foot library. */
+export function useLibraryCard(card: boolean): { focus(): void; blur(): void } | undefined {
+  const region = useContext(LibraryBackContext);
+  const back = card ? region : null;
+  const [key] = useState(() => ({}));
+  // A card removed while focused gets no blur.
+  useEffect(() => back ? () => back.remove(key) : undefined, [back, key]);
+  return back ? { focus: () => back.focus(key), blur: () => back.blur(key) } : undefined;
+}
 
 export function LibraryBackRegion({ active, children }: { active: boolean; children: ReactNode }) {
   const tenFoot = isTvFormFactor();
@@ -20,6 +31,9 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     if (!tab.requestTVFocus && !tab.focus) return false;
     focusOn(tab);
     return Platform.OS !== 'web' || document.activeElement === tab;
+  }, fire => {
+    const frame = requestAnimationFrame(fire);
+    return () => cancelAnimationFrame(frame);
   }));
 
   useLayoutEffect(() => {

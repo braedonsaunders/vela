@@ -3,18 +3,25 @@
 export function libraryBackStep<T, C = unknown>(
   holdBack: (onBack: () => boolean) => () => void,
   focusTab: (tab: T) => boolean,
+  /** Runs `fire` once soon (a frame); returns its cancel. */
+  defer: (fire: () => void) => () => void,
 ) {
   let enabled = false;
   let tab: { node: T } | undefined;
   let focused: C | undefined;
   let release: (() => void) | undefined;
+  let leaving: (() => void) | undefined;
   const back = () => enabled && tab !== undefined && focused !== undefined && focusTab(tab.node);
+  const stopLeaving = () => { leaving?.(); leaving = undefined; };
   // Release before moving focus, so a focus request that fails never traps Back.
   const hold = (on: boolean) => {
     if (on && !release) {
       release = holdBack(() => {
         hold(false);
-        return back();
+        const handled = back();
+        stopLeaving();
+        focused = undefined;
+        return handled;
       });
     } else if (!on && release) {
       const releasing = release;
@@ -22,32 +29,45 @@ export function libraryBackStep<T, C = unknown>(
       releasing();
     }
   };
+  const update = () => hold(enabled && tab !== undefined && focused !== undefined);
+  const forget = () => {
+    stopLeaving();
+    focused = undefined;
+    update();
+  };
 
   return {
     enable(on: boolean) {
       enabled = on;
-      if (!on) {
-        focused = undefined;
-        hold(false);
-      }
+      if (on) update();
+      else forget();
     },
     tab(node: T) {
       const registration = { node };
       tab = registration;
+      update();
       return () => {
         if (tab !== registration) return;
         tab = undefined;
-        hold(false);
+        update();
       };
     },
     focus(card: C) {
+      stopLeaving();
       focused = card;
-      hold(enabled && tab !== undefined);
+      update();
     },
+    /** A native D-pad move blurs one card before the next takes focus: wait a frame before letting go. */
     blur(card: C) {
-      if (focused !== card) return;
-      focused = undefined;
-      hold(false);
+      if (focused !== card || leaving) return;
+      leaving = defer(() => {
+        leaving = undefined;
+        if (focused === card) forget();
+      });
+    },
+    /** A card went away: let go now if it had focus. */
+    remove(card: C) {
+      if (focused === card) forget();
     },
     back,
   };

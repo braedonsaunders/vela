@@ -2,18 +2,38 @@ import { expect, test } from 'bun:test';
 import { backHolds } from '../src/back-holds';
 import { libraryBackStep } from '../src/widgets/library/back-step';
 
+function frames() {
+  const queue = new Set<() => void>();
+  return {
+    defer(fire: () => void) {
+      const entry = () => fire();
+      queue.add(entry);
+      return () => { queue.delete(entry); };
+    },
+    flush() {
+      const due = [...queue];
+      queue.clear();
+      for (const fire of due) fire();
+    },
+  };
+}
+
 function library() {
   let handler: (() => boolean) | undefined;
+  let holds = 0;
   const focusAttempts: string[] = [];
+  const frame = frames();
   const step = libraryBackStep<string, number>(
     onBack => {
       expect(handler).toBeUndefined();
       handler = onBack;
+      holds++;
       return () => { handler = undefined; };
     },
     tab => { focusAttempts.push(tab); return true; },
+    frame.defer,
   );
-  return { step, press: () => handler?.() ?? false, held: () => handler !== undefined, focusAttempts };
+  return { step, press: () => handler?.() ?? false, held: () => handler !== undefined, holds: () => holds, flush: frame.flush, focusAttempts };
 }
 
 test('card focus holds one press, even when the focus request does not move focus', () => {
@@ -27,30 +47,103 @@ test('card focus holds one press, even when the focus request does not move focu
 });
 
 for (const focusFirst of [false, true]) {
-  test(`card to card with ${focusFirst ? 'focus before blur' : 'blur before focus'} keeps the hold`, () => {
-    const { step, press } = library();
+  test(`card to card with ${focusFirst ? 'focus before blur' : 'blur before focus'} keeps one hold throughout`, () => {
+    const { step, press, held, holds, flush } = library();
     step.enable(true);
     step.tab('library');
     step.focus(1);
-    if (!focusFirst) step.blur(1);
+    if (!focusFirst) {
+      step.blur(1);
+      // A Back between the blur and the next card's focus still goes to the tab.
+      expect(held()).toBe(true);
+    }
     step.focus(2);
     if (focusFirst) step.blur(1);
+    flush();
+    expect(holds()).toBe(1);
     expect(press()).toBe(true);
   });
 }
 
-test('leaving the cards releases Back', () => {
-  const { step, held } = library();
+test('a Back between one card blurring and the next focusing goes to the tab', () => {
+  const { step, press, focusAttempts } = library();
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  step.blur(1);
+  expect(press()).toBe(true);
+  expect(focusAttempts).toEqual(['library']);
+});
+
+test('leaving the cards releases Back a frame later', () => {
+  const { step, held, flush } = library();
   step.enable(true);
   step.tab('library');
   step.focus(1);
   expect(held()).toBe(true);
   step.blur(1);
+  expect(held()).toBe(true);
+  flush();
+  expect(held()).toBe(false);
+});
+
+test('removing the focused card, tab removal, and deactivation release Back at once', () => {
+  const { step, held } = library();
+  step.enable(true);
+  const unregister = step.tab('library');
+  step.focus(1);
+  step.remove(2);
+  expect(held()).toBe(true);
+  step.remove(1);
+  expect(held()).toBe(false);
+  step.focus(2);
+  unregister();
+  expect(held()).toBe(false);
+  step.tab('collections');
+  expect(held()).toBe(true);
+  step.enable(false);
+  expect(held()).toBe(false);
+  step.enable(true);
+  expect(held()).toBe(false);
+});
+
+test('a tab registered after a card took focus holds Back, as does a strip remounted under it', () => {
+  const { step, press, held } = library();
+  step.enable(true);
+  step.focus(1);
+  expect(held()).toBe(false);
+  const unregister = step.tab('library');
+  expect(held()).toBe(true);
+  unregister();
+  expect(held()).toBe(false);
+  step.tab('library');
+  expect(press()).toBe(true);
+});
+
+test('enabling the region with a card focused holds Back', () => {
+  const { step, held } = library();
+  step.tab('library');
+  step.focus(1);
+  expect(held()).toBe(false);
+  step.enable(true);
+  expect(held()).toBe(true);
+});
+
+test('a Back forgets the card, so a tab registered later does not hold Back again', () => {
+  const { step, press, held, flush } = library();
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  expect(press()).toBe(true);
+  step.tab('library');
+  expect(held()).toBe(false);
+  step.blur(1);
+  flush();
   expect(held()).toBe(false);
 });
 
 test('a disabled region or missing tab leaves Back to navigation', () => {
-  const { step, press } = library();
+  const { step, press, flush } = library();
   const unregister = step.tab('library');
   step.focus(1);
   expect(press()).toBe(false);
@@ -58,26 +151,10 @@ test('a disabled region or missing tab leaves Back to navigation', () => {
   unregister();
   step.focus(2);
   expect(press()).toBe(false);
+  step.blur(2);
+  flush();
   step.tab('library');
-  // Registering a tab cannot hold Back by itself.
-  expect(press()).toBe(false);
-});
-
-test('a blur of the focused card, tab removal, and deactivation each release Back', () => {
-  const { step, press } = library();
-  step.enable(true);
-  const unregister = step.tab('library');
-  step.focus(1);
-  step.blur(1);
-  expect(press()).toBe(false);
-  step.focus(2);
-  unregister();
-  expect(press()).toBe(false);
-  step.tab('collections');
-  step.focus(3);
-  step.enable(false);
-  expect(press()).toBe(false);
-  step.enable(true);
+  // Registering a tab with no card focused cannot hold Back by itself.
   expect(press()).toBe(false);
 });
 
@@ -103,14 +180,16 @@ test('a menu opened over a focused card takes Back first, then the card steps to
     later: () => undefined,
     cancel: () => undefined,
   });
+  const frame = frames();
   const taken: string[] = [];
-  const step = libraryBackStep<string, number>(onBack => holds.hold(onBack), tab => { taken.push(tab); return true; });
+  const step = libraryBackStep<string, number>(onBack => holds.hold(onBack), tab => { taken.push(tab); return true; }, frame.defer);
   step.enable(true);
   step.tab('library');
   step.focus(1);
   // The menu holds Back while open; focus inside it is not a card's, so it does not reach the library.
   const closeMenu = holds.hold(() => { taken.push('menu'); closeMenu(); return true; });
   step.blur(1);
+  frame.flush();
   expect(back?.()).toBe(true);
   step.focus(1);
   expect(back?.()).toBe(true);

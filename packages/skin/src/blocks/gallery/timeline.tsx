@@ -9,6 +9,7 @@ import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
 import type { Props } from '../rich';
 import { useInteraction } from '../../widgets/common/controls';
+import { useLibraryCard } from '../../widgets/library/back';
 import { useBlockLook } from '../look';
 import { usePart, usePartStyler } from '../listen/look';
 import { useMediaLook } from '../media/parts';
@@ -174,6 +175,7 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
   const host = useHost();
   const m = useMediaLook();
   const { state, handlers } = useInteraction();
+  const libraryCard = useLibraryCard(true);
   const style = usePartStyler([directory ? 'galleryDirectory.tile' : 'timeline.tile']);
   const nameStyle = usePart('galleryDirectory.name').text;
   const countStyle = usePart('galleryDirectory.count').text;
@@ -199,6 +201,8 @@ function GalleryTile({ card, size, focusRoom, row, column, preferred, labelHeigh
       hasTVPreferredFocus={Platform.isTV && preferred}
       {...(Platform.OS === 'web' ? { dataSet: { galleryRow: row, galleryColumn: column } } : {})}
       onPress={() => { notePress(button.current, pressKey); onPress(); }}
+      onFocus={event => { handlers.onFocus(event); libraryCard?.focus(); }}
+      onBlur={() => { handlers.onBlur(); libraryCard?.blur(); }}
       style={[{ width: size, height: size + labelHeight, borderRadius: radius, transform: [{ scale }] }, style?.({ focus: state.focus, hover: state.hover })]}>
       <View style={{ height: size, borderRadius: radius, backgroundColor: m.ui.raised, overflow: 'hidden', alignItems: 'stretch', justifyContent: 'center' }}>
         {card.poster ? <Image source={host.image(card.poster)} contentFit={artwork.contentFit} recyclingKey={card.id} style={artwork.frame} />
