@@ -18,34 +18,44 @@ import type { SkinDocument } from '@vela/protocol/skin';
 function laidOut(widths: [string | null, number][], padding = 6, gap = 4) {
   const items: FitItem[] = widths.map(([key, width]) => ({ key, width }));
   const row = widths.reduce((total, [, width]) => total + width, padding * 2) + gap * (widths.length - 1);
-  return { items, row, gap };
+  return { items, row, gap, padding: padding * 2 };
 }
 const bar = laidOut([['home', 80], ['movies', 90], ['shows', 100], ['world', 140], ['live', 80], ['books', 80], ['more', 90], [null, 110]]);
 
 describe('navOverflow', () => {
   test('a row that fits without More keeps every destination', () => {
     const withoutMore = bar.row - 90 - 4;
-    expect(navOverflow(withoutMore, bar.row, bar.gap, bar.items)).toEqual([]);
-    expect(navOverflow(2000, bar.row, bar.gap, bar.items)).toEqual([]);
+    expect(navOverflow(withoutMore, bar.row, bar.padding, bar.items)).toEqual([]);
+    expect(navOverflow(2000, bar.row, bar.padding, bar.items)).toEqual([]);
   });
 
   test('destinations leave from the end, last first, making room for More and Search', () => {
     // Home, Movies, Shows, More, Search: 6 + 80 + 90 + 100 + 90 + 110 + 4 gaps of 4 + 6 = 498.
-    expect(navOverflow(498, bar.row, bar.gap, bar.items)).toEqual(['world', 'live', 'books']);
-    expect(navOverflow(496, bar.row, bar.gap, bar.items)).toEqual(['shows', 'world', 'live', 'books']);
+    expect(navOverflow(498, bar.row, bar.padding, bar.items)).toEqual(['world', 'live', 'books']);
+    expect(navOverflow(496, bar.row, bar.padding, bar.items)).toEqual(['shows', 'world', 'live', 'books']);
     // Just short of every destination without More: More (90) needs Books' and Live's room.
-    expect(navOverflow(bar.row - 96, bar.row, bar.gap, bar.items)).toEqual(['live', 'books']);
+    expect(navOverflow(bar.row - 96, bar.row, bar.padding, bar.items)).toEqual(['live', 'books']);
+  });
+
+  test('an exact fit with More drops the gaps of overflowed destinations', () => {
+    const row = laidOut([
+      ['home', 68], ['movies', 76], ['shows', 95], ['@vela/calendar', 90],
+      ['documentaries', 141], ['live', 78], ['sports', 74], ['more', 83],
+    ], 0, 2);
+    // The first five destinations and More use 553px plus five gaps.
+    expect(navOverflow(563, row.row, row.padding, row.items)).toEqual(['live', 'sports']);
+    expect(navOverflow(561, row.row, row.padding, row.items)).toEqual(['documentaries', 'live', 'sports']);
   });
 
   test('sub-pixel layout does not push out a tab that fits', () => {
-    expect(navOverflow(497.4, bar.row, bar.gap, bar.items)).toEqual(['world', 'live', 'books']);
+    expect(navOverflow(497.4, bar.row, bar.padding, bar.items)).toEqual(['world', 'live', 'books']);
   });
 
   test('keeps Calendar at its measured width and moves trailing destinations into More', () => {
     const calendarBar = laidOut([['home', 60], ['movies', 68], ['shows', 82], ['@vela/calendar', 80],
       ['world', 120], ['live', 80], ['more', 70]]);
-    expect(navOverflow(388, calendarBar.row, calendarBar.gap, calendarBar.items)).toEqual(['world', 'live']);
-    expect(navOverflow(376, calendarBar.row, calendarBar.gap, calendarBar.items)).toEqual(['@vela/calendar', 'world', 'live']);
+    expect(navOverflow(388, calendarBar.row, calendarBar.padding, calendarBar.items)).toEqual(['world', 'live']);
+    expect(navOverflow(376, calendarBar.row, calendarBar.padding, calendarBar.items)).toEqual(['@vela/calendar', 'world', 'live']);
   });
 
   test('a crowded dial reserves room for More and keeps the active tail destination reachable', () => {
@@ -54,24 +64,24 @@ describe('navOverflow', () => {
       ['music', 99], ['books', 99], ['audiobooks', 176], ['live', 122], ['sports', 112], ['games', 110],
       ['photos', 114], ['podcasts', 130], ['more', 103],
     ], 0, 2);
-    const out = navOverflow(1180, crowded.row, crowded.gap, crowded.items);
+    const out = navOverflow(1180, crowded.row, crowded.padding, crowded.items);
     expect(out).toEqual(['live', 'sports', 'games', 'photos', 'podcasts']);
     const env = { navOut: out, section: 'sports' } as Env;
     expect(accessor('nav.moreOn')!({ index: 0 }, env)).toBe('true');
   });
 
   test('Home always stays, however little room there is', () => {
-    expect(navOverflow(10, bar.row, bar.gap, bar.items)).toEqual(['movies', 'shows', 'world', 'live', 'books']);
+    expect(navOverflow(10, bar.row, bar.padding, bar.items)).toEqual(['movies', 'shows', 'world', 'live', 'books']);
   });
 
   test('keeps the startup overflow until every current cell reports', () => {
     const cells = bar.items.map(({ key }, index) => ({ id: String(index), key }));
     const widths = new Map(cells.slice(0, 2).map(({ id }, index) => [id, bar.items[index]!.width!]));
-    expect(measuredNavOverflow(498, bar.row, bar.gap, cells, widths, false)).toBeUndefined();
+    expect(measuredNavOverflow(498, bar.row, bar.padding, cells, widths, false)).toBeUndefined();
     for (const [index, { id }] of cells.entries()) widths.set(id, bar.items[index]!.width!);
     widths.set('removed', 2000);
-    expect(measuredNavOverflow(498, bar.row, bar.gap, cells, widths, false)).toEqual(['world', 'live', 'books']);
-    expect(measuredNavOverflow(0, bar.row, bar.gap, cells, widths, true)).toBeUndefined();
+    expect(measuredNavOverflow(498, bar.row, bar.padding, cells, widths, false)).toEqual(['world', 'live', 'books']);
+    expect(measuredNavOverflow(0, bar.row, bar.padding, cells, widths, true)).toBeUndefined();
   });
 
   test('narrowing a measured row makes More available even if a re-enabled library has no layout report', () => {
@@ -83,31 +93,31 @@ describe('navOverflow', () => {
     const widths = new Map(cells.map(({ id }, index) => [id, labels.items[index]!.width!]));
     const disabled = cells.filter(({ key }) => key !== 'books');
     widths.delete('4');
-    expect(measuredNavOverflow(2300, labels.row - 180 - labels.gap, labels.gap, disabled, widths, false)).toEqual([]);
-    expect(measuredNavOverflow(950, labels.row, labels.gap, cells, widths, true)).toEqual(['shows', 'world', 'books']);
+    expect(measuredNavOverflow(2300, labels.row - 180 - labels.gap, labels.padding, disabled, widths, false)).toEqual([]);
+    expect(measuredNavOverflow(950, labels.row, labels.padding, cells, widths, true)).toEqual(['shows', 'world', 'books']);
     widths.set('4', 180);
-    expect(measuredNavOverflow(950, labels.row, labels.gap, cells, widths, true)).toEqual(['world', 'books']);
-    expect(measuredNavOverflow(2300, labels.row, labels.gap, cells, widths, true)).toEqual([]);
+    expect(measuredNavOverflow(950, labels.row, labels.padding, cells, widths, true)).toEqual(['world', 'books']);
+    expect(measuredNavOverflow(2300, labels.row, labels.padding, cells, widths, true)).toEqual([]);
   });
 
   test('a wider label only needs a fresh width for that cell and the row', () => {
     const cells = bar.items.map(({ key }, index) => ({ id: String(index), key }));
     const widths = new Map(cells.map(({ id }, index) => [id, bar.items[index]!.width!]));
-    expect(measuredNavOverflow(740, bar.row, bar.gap, cells, widths, true)).toEqual([]);
+    expect(measuredNavOverflow(740, bar.row, bar.padding, cells, widths, true)).toEqual([]);
     widths.set('1', 180);
-    expect(measuredNavOverflow(740, bar.row + 90, bar.gap, cells, widths, true)).toEqual(['live', 'books']);
+    expect(measuredNavOverflow(740, bar.row + 90, bar.padding, cells, widths, true)).toEqual(['live', 'books']);
   });
 
   test('nothing measured or no room yet reports nothing out', () => {
     expect(navOverflow(500, 0, 0, [])).toEqual([]);
-    expect(navOverflow(0, bar.row, bar.gap, bar.items)).toEqual([]);
+    expect(navOverflow(0, bar.row, bar.padding, bar.items)).toEqual([]);
   });
 
   test('an item not laid out (display: none, reported at width 0) is left out of the row', () => {
     const shown = laidOut([['home', 80], ['movies', 90], ['more', 60]]);
     const hidden = [{ key: 'tv', width: 0 }, ...shown.items];
-    expect(navOverflow(shown.row - 64, shown.row, shown.gap, hidden)).toEqual([]);
-    expect(navOverflow(shown.row - 66, shown.row, shown.gap, hidden)).toEqual(['movies']);
+    expect(navOverflow(shown.row - 64, shown.row, shown.padding, hidden)).toEqual([]);
+    expect(navOverflow(shown.row - 66, shown.row, shown.padding, hidden)).toEqual(['movies']);
   });
 
   test('answers compare by their keys in order', () => {

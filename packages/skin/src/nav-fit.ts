@@ -30,25 +30,27 @@ export interface FitItem { key: string | null; width?: number }
 const SLACK = 1;
 
 /** The section keys of the destinations that do not fit `room`, given the copy's items and its own
- * width (its padding is what lies before the first item and after the last). Destinations leave
+ * width and horizontal padding (including borders). Destinations leave
  * from the end, last first; the first destination (Home) always stays. Empty when all fit without
  * the More control. */
-export function navOverflow(room: number, rowWidth: number, gap: number, items: readonly FitItem[]): string[] {
+export function navOverflow(room: number, rowWidth: number, padding: number, items: readonly FitItem[]): string[] {
   // A cell reported at zero width is hidden. A cell with no report still counts in the row.
   const cells = items.filter(item => item.width !== 0);
   if (!cells.length || room <= 0) return [];
-  const widthOf = (row: readonly FitItem[]) => row.reduce((sum, item) => sum + (item.width ?? 0), 0)
-    + gap * Math.max(0, row.length - 1);
-  // The row's width accounts for any missing cell widths as well as padding. Use the residual
-  // conservatively while reports are incomplete. Sibling positions can be stale even when their
-  // widths are current, so compute the span from widths and the row's spacing.
-  const padding = Math.max(0, rowWidth - widthOf(cells));
+  const itemWidths = (row: readonly FitItem[]) => row.reduce((sum, item) => sum + (item.width ?? 0), 0);
+  const spacing = Math.max(padding, rowWidth - itemWidths(cells));
+  const complete = cells.every(item => item.width !== undefined);
+  // The empty copy gives the fixed insets. Only the remaining space is shared by gaps.
+  // With a missing width, reserve the whole remainder until it can be divided safely.
+  const gap = complete && cells.length > 1 ? (spacing - padding) / (cells.length - 1) : 0;
+  const insets = complete ? padding : spacing;
+  const widthOf = (row: readonly FitItem[]) => insets + itemWidths(row) + gap * Math.max(0, row.length - 1);
   const destinations = cells.filter(item => item.key !== null && item.key !== 'more');
   const home = destinations[0];
   const hasUnknownDestination = destinations.slice(1).some(item => item.width === undefined);
-  if (!hasUnknownDestination && padding + widthOf(cells.filter(item => item.key !== 'more')) <= room + SLACK) return [];
+  if (!hasUnknownDestination && widthOf(cells.filter(item => item.key !== 'more')) <= room + SLACK) return [];
   const kept = cells.filter(item => item.key === null || item.key === 'more' || item === home);
-  let used = padding + widthOf(kept);
+  let used = widthOf(kept);
   const overflow: string[] = [];
   for (const item of destinations.slice(1)) {
     if (item.width === undefined || overflow.length || used + gap + item.width > room + SLACK) overflow.push(item.key!);
@@ -58,11 +60,11 @@ export function navOverflow(room: number, rowWidth: number, gap: number, items: 
 }
 
 /** Wait for all cells at startup. After that, keep overflow reachable even if a report is missing. */
-export function measuredNavOverflow(room: number, rowWidth: number, gap: number, cells: readonly NavFitCell[], widths: ReadonlyMap<string, number>, hasFit: boolean): string[] | undefined {
+export function measuredNavOverflow(room: number, rowWidth: number, padding: number, cells: readonly NavFitCell[], widths: ReadonlyMap<string, number>, hasFit: boolean): string[] | undefined {
   if (room <= 0 || rowWidth <= 0 || cells.length === 0) return undefined;
   const items = cells.map(({ id, key }) => ({ key, width: widths.get(id) }));
   if (!hasFit && (items.some(item => item.width === undefined) || !items.some(item => (item.width ?? 0) > 0))) return undefined;
-  return navOverflow(room, rowWidth, gap, items);
+  return navOverflow(room, rowWidth, padding, items);
 }
 
 /** Whether two answers are the same (the renderer re-draws the shell only on a change). */

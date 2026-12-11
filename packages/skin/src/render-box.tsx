@@ -145,7 +145,7 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const row = useRef(0);
   const widths = useRef(new Map<string, number>());
   const expected = useRef<readonly NavFitCell[]>([]);
-  const gap = useRef(0);
+  const padding = useRef<number | undefined>(undefined);
   const hasFit = useRef(false);
   const frame = useRef<number | null>(null);
   const reportFit = useRef(report);
@@ -153,7 +153,8 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const out = measuredNavOverflow(room.current, row.current, gap.current, expected.current, widths.current, hasFit.current);
+      if (padding.current === undefined) return;
+      const out = measuredNavOverflow(room.current, row.current, padding.current, expected.current, widths.current, hasFit.current);
       if (out !== undefined) {
         hasFit.current = true;
         reportFit.current(out);
@@ -175,7 +176,8 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   }, []);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
-    expect(cells, columnGap) { expected.current = cells; gap.current = columnGap; update(); },
+    insets(width) { padding.current = width; update(); },
+    expect(cells) { expected.current = cells; update(); },
     item(id, width) {
       if (width === null) widths.current.delete(id); else widths.current.set(id, width);
       update();
@@ -211,7 +213,8 @@ function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string 
 
 interface FitMeasure {
   row(width: number): void;
-  expect(cells: readonly NavFitCell[], gap: number): void;
+  insets(width: number): void;
+  expect(cells: readonly NavFitCell[]): void;
   item(id: string, width: number | null): void;
 }
 
@@ -219,11 +222,13 @@ type FitCellProps = { id: string; fit: string | null; measure: FitMeasure; child
 
 function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactElement<FitCellProps>[]; measure: FitMeasure }) {
   useLayoutEffect(() => {
-    // A non-numeric gap is already included in the natural row width. Keep that space reserved.
-    const gap = typeof style.columnGap === 'number' ? style.columnGap : 0;
-    measure.expect(cells.map(({ props }) => ({ id: props.id, key: props.fit })), gap);
-  }, [measure, cells, style.columnGap]);
-  return <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>;
+    measure.expect(cells.map(({ props }) => ({ id: props.id, key: props.fit })));
+  }, [measure, cells]);
+  return <>
+    <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>
+    {/* The same natural row without cells measures just its padding and borders. */}
+    <View collapsable={false} style={style} onLayout={event => measure.insets(event.nativeEvent.layout.width)} />
+  </>;
 }
 
 /** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */

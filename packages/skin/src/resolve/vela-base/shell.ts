@@ -1,5 +1,8 @@
 import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
-import { belowBar, chromeDisc, display, gutter, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
+import { belowBar, chromeDisc, display, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
+
+// Give the fitted destinations more of the header at narrow desktop widths.
+const headerGutter = 'max(28px, min(4vw, calc(10vw - 72px)))';
 
 // A primary destination: the current one in full ink and weight, with the underline that
 // glides between destinations (a shared element).
@@ -294,7 +297,8 @@ export const shell: Node = {
             'flex-direction': 'row',
             height: '56px',
             'box-sizing': 'border-box',
-            ...gutter,
+            'padding-left': headerGutter,
+            'padding-right': headerGutter,
             'align-items': 'center',
             gap: '10px',
           },
