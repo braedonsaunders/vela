@@ -62,6 +62,8 @@ export function snapshotHost(context: HostContext): Snapshot {
     context.tracks.audio ??
     muxedAudio;
   const readout = context.media.runtime?.readout;
+  // Recovery can name a selected path before its replacement has opened.
+  const bound = !!context.media.source && (readout?.decoderReady ?? context.surface.video.readyState >= 1);
   const rendition =
     context.media.pipeline?.current ??
     context.media.source?.renditions?.find(
@@ -71,9 +73,8 @@ export function snapshotHost(context: HostContext): Snapshot {
     );
   const bitrate = rendition?.bandwidth ?? context.media.source?.quality?.bitrate;
   const currentBitrateBps = bitrate && Number.isFinite(bitrate) && bitrate > 0 ? bitrate : null;
-  const video =
-    readout?.video ??
-    (context.surface.video.videoWidth > 0
+  const video = !bound ? null : readout ? (readout.video ?? null)
+    : (context.surface.video.videoWidth > 0
       ? {
           width: context.surface.video.videoWidth,
           height: context.surface.video.videoHeight,
@@ -93,7 +94,7 @@ export function snapshotHost(context: HostContext): Snapshot {
     state: context.session.pendingSeek ? 'buffering' : context.playback.status,
     videoPresented: context.watchdog.frameSeen || (readout?.presentedFrames ?? 0) > 0,
     sourceId: context.media.source?.id ?? null,
-    strategy: context.media.source?.strategy ?? null,
+    strategy: bound ? context.media.source?.strategy ?? null : null,
     diagnostics:
       context.media.runtime || context.tracks.subtitleFailureNotes.length || context.recovery.history.length
         ? {
@@ -139,8 +140,8 @@ export function snapshotHost(context: HostContext): Snapshot {
         requiredBandwidthBps: rendition.bandwidth * QUALITY_HEADROOM,
       })) ?? [],
     video,
-    format: context.media.runtime
-      ? (readout?.format ?? null)
+    format: !bound ? null : readout
+      ? (readout.format ?? null)
       : browserFormat(
           video,
           context.session.current?.audioTracks.find((track) => track.id === audioId),

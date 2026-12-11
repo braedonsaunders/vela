@@ -19,6 +19,16 @@ test('native phone landscape uses a compact row even on the wide Duo display', (
   expect(phoneControlLayout(540, 480, true, true).compact).toBe(false);
 });
 
+test('player facts stack only in portrait compact layouts or when there is no room for a controls row', () => {
+  expect(phoneControlLayout(400, 844, true, false).stackFacts).toBe(true);
+  expect(phoneControlLayout(844, 390, true, false).stackFacts).toBe(false);
+  expect(phoneControlLayout(667, 375, true, false).stackFacts).toBe(false);
+  expect(phoneControlLayout(768, 1024, false, false).stackFacts).toBe(false);
+  expect(phoneControlLayout(1440, 900, false, false).stackFacts).toBe(false);
+  expect(phoneControlLayout(200, 180, true, false).stackFacts).toBe(true);
+  expect(phoneControlLayout(400, 844, true, true).stackFacts).toBe(false);
+});
+
 test('narrow safe areas or book panes move both seek buttons into the menu', () => {
   const layout = phoneControlLayout(260, 800, true, false);
   expect(layout.showSteps).toBe(false);

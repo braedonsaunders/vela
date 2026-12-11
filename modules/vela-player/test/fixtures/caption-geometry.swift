@@ -122,6 +122,13 @@ enum CaptionGeometryProbe {
         let frame = CaptionGeometry.bitmapFrame(position: position, canvas: CGSize(width: 640, height: 360),
                                                 coded: CGSize(width: 640, height: 360), picture: CGRect(x: 0, y: 0, width: 1280, height: 720))!
         check(abs(frame.width - 440) < 1e-9 && abs(frame.height - 64) < 1e-9 && abs(frame.minY - 600) < 1e-9, "bitmap: \(frame)")
+        let topSign = CGRect(x: 250, y: 42, width: 340, height: 24)
+        let authored = [topSign, frame]
+        let amounts = lifts(authored, 608, screen: CGRect(x: 0, y: 0, width: 1280, height: 720))
+        let shown = zip(authored, amounts).map { $0.offsetBy(dx: 0, dy: -$1) }
+        check(shown[0] == topSign && shown[1].size == frame.size && abs(shown[1].maxY - 608) < 1e-9,
+              "an opening scrubber lifts the lower cue at authored size and leaves a top sign in place")
+        check(lifts(authored, nil) == [0, 0], "closing the scrubber restores authored positions")
         // A full-height canvas over cropped video: a cue authored in the bar stays there.
         let cropped = CGRect(x: 0, y: 140, width: 1920, height: 800)
         let low = CaptionGeometry.bitmapFrame(position: CGRect(x: 0.3, y: 0.9, width: 0.4, height: 0.05),

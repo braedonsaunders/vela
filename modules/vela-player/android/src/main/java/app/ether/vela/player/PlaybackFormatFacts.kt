@@ -9,6 +9,12 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 
+internal data class VideoOutputColor(
+  val transfer: Int?,
+  val nativeDolbyVision: Boolean,
+  val requestedSdr: Boolean,
+)
+
 internal class PlaybackFormatFacts {
   var video: Format? = null
   var videoDecoder: String? = null
@@ -21,8 +27,8 @@ internal class PlaybackFormatFacts {
   val trueHdAtmos = mutableMapOf<String, Boolean>()
   /** Per format id: the source's Dolby Vision profile and what Vela did to it before decoding. */
   val dolbyVision = mutableMapOf<String, Pair<Int, DolbyVisionAction>>()
-  /** The decoder was asked for SDR output; true when its output format says it maps HDR to SDR. */
-  var toneMapped: Boolean? = null
+  var videoColor: VideoOutputColor? = null
+  var displayHdr: () -> List<String> = { emptyList() }
   /** Hardware decoder, decodes Dolby Vision itself. */
   private var decoderKind: Pair<Boolean, Boolean>? = null
 
@@ -51,7 +57,7 @@ internal class PlaybackFormatFacts {
   private fun video(): Map<String, Any>? {
     val format = video ?: return null
     val codec = AvFormats.videoCodec(format.sampleMimeType, format.codecs) ?: return null
-    val transfer = transfer(format)
+    val transfer = transfer(format.colorInfo?.colorTransfer)
     val dv = if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) AvFormats.dolbyVision(format.codecs, transfer) else null
     return buildMap {
       put("codec", codec)
@@ -67,16 +73,26 @@ internal class PlaybackFormatFacts {
 
   private fun videoOut(display: Map<String, Any>): Map<String, Any>? {
     val format = video ?: return null
-    val transfer = transfer(format)
+    val transfer = transfer(format.colorInfo?.colorTransfer)
     val source = range(format, transfer)
     val (hardware, decodesDv) = decoderKind ?: (null to null)
     val tapped = sourceDolbyVision?.second
     val baseLayer = tapped == DolbyVisionAction.BASE_LAYER || (source == "dv" && decodesDv == false)
+    val output = videoColor
+    val outputTransfer = transfer(output?.transfer)
+    val toneMapped = outputTransfer?.takeIf { output?.requestedSdr == true }?.let { it == "sdr" }
+    // MediaCodec reports raw output. PQ or HLG plus the native decoder identifies Dolby Vision,
+    // and the active display must support the resulting range.
+    val outputRange = when {
+      outputTransfer == "sdr" -> "sdr"
+      output?.nativeDolbyVision == true -> "dv".takeIf { outputTransfer == "pq" || outputTransfer == "hlg" }
+      else -> baseRange(outputTransfer)
+    }?.takeIf { it == "sdr" || it in displayHdr() }
     return buildMap {
       putAll(display)
-      (if (toneMapped == true) "sdr" else if (baseLayer) baseRange(transfer) else source)?.let { put("range", it) }
+      outputRange?.let { put("range", it) }
       toneMapped?.let { put("toneMapped", it) }
-      if (source == "dv" && decodesDv == true) AvFormats.dolbyVision(format.codecs, transfer)?.let { put("dvProfile", it.first) }
+      if (outputRange == "dv") AvFormats.dolbyVision(format.codecs, transfer)?.let { put("dvProfile", it.first) }
       when {
         baseLayer -> put("dvConversion", "base-layer")
         tapped == DolbyVisionAction.CONVERT_TO_81 -> put("dvConversion", "p7-to-8.1")
@@ -163,7 +179,7 @@ internal class PlaybackFormatFacts {
   private fun pcmBits(encoding: Int): Int? =
     if (encoding == Format.NO_VALUE || !Util.isEncodingLinearPcm(encoding)) null else Util.getByteDepth(encoding) * 8
 
-  private fun transfer(format: Format): String? = when (format.colorInfo?.colorTransfer) {
+  private fun transfer(value: Int?): String? = when (value) {
     C.COLOR_TRANSFER_ST2084 -> "pq"
     C.COLOR_TRANSFER_HLG -> "hlg"
     C.COLOR_TRANSFER_SDR, C.COLOR_TRANSFER_GAMMA_2_2, C.COLOR_TRANSFER_SRGB, C.COLOR_TRANSFER_LINEAR -> "sdr"

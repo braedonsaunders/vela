@@ -154,7 +154,8 @@ describe('Live TV catch-up release gate', () => {
         const cell = page.getByTestId(`guide-programme-${channel}|${encodeURIComponent(programme.id)}`);
         await cell.press('Enter');
         await expect.poll(() => starts).toEqual(['channel-1', channel]);
-        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
+        // Facts appear only once the new channel confirms its picture (the quality badge and its "Starting" label are gone).
+        await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
         const mute = screen.getByTestId('player-mute');
         const label = explicitMute ? 'Unmute' : 'Mute';
         await expect(mute).toHaveAttribute('aria-label', label);
@@ -215,7 +216,8 @@ describe('Live TV catch-up release gate', () => {
         await screen.getByTestId(button).tap();
         await starting;
         await expect(status).toBeVisible();
-        await expect(screen.getByText('Starting', { exact: true })).toBeVisible();
+        // Facts appear only once the new channel confirms its picture (the quality badge and its "Starting" label are gone).
+        await expect(screen.getByTestId('player-delivery')).toHaveCount(0);
         await expect(mute).toHaveAttribute('aria-label', label);
         await app.screenshot(`live-mute-${name}-starting`);
         await waitForVideoPlayback(browser, screen);

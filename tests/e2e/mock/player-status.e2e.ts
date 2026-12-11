@@ -7,6 +7,7 @@ import { signInMockViewer } from './sign-in';
 const FILM = 'title-1-1';
 const VIEWPORTS = [
   { name: '844x390', width: 844, height: 390 },
+  { name: '667x375', width: 667, height: 375 },
   { name: '390x844', width: 390, height: 844 },
   { name: '1920x1080', width: 1920, height: 1080 },
 ] as const;
