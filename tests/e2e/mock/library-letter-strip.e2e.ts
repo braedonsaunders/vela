@@ -364,9 +364,9 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, viewport: { width: 390, height: 844 } });
+  await context.addInitScript(mutePageMedia);
+  const page = await context.newPage();
   try {
-    await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     await mockPlex(page, origin, async () => directory);
     // Each window read, by where it starts.
     const windowReads: string[] = [];
@@ -463,8 +463,8 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     await expect.poll(() => page.getByTestId('library-sort').count()).toBe(1);
     await scrollBy(page, 400);
     expect(await handle(page).count()).toBe(0);
-    await page.unrouteAll({ behavior: 'wait' });
   } finally {
+    await page.unrouteAll({ behavior: 'wait' });
     await context.close();
   }
 });
@@ -474,9 +474,9 @@ test('Plex phone handle shows at full strength at once under Reduce Motion', asy
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+  await context.addInitScript(mutePageMedia);
+  const page = await context.newPage();
   try {
-    await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     await mockPlex(page, origin, async () => directory);
     await page.goto(origin + library);
     await firstRow(page).waitFor();
@@ -491,9 +491,9 @@ test('Plex phone handle shows at full strength at once under Reduce Motion', asy
     });
     await scrollBy(page, 300);
     await expect.poll(() => page.evaluate(() => (window as unknown as { handleOpacity: string[] }).handleOpacity)).toEqual(['1']);
+  } finally {
     // Artwork may still be on its way: closing must not fail its reply.
     await page.unrouteAll({ behavior: 'wait' });
-  } finally {
     await context.close();
   }
 });
@@ -503,9 +503,9 @@ test('Plex phone handle leaves the grid\'s end column to taps and scrolling', as
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, viewport: { width: 390, height: 844 } });
+  await context.addInitScript(mutePageMedia);
+  const page = await context.newPage();
   try {
-    await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     await mockPlex(page, origin, async () => directory);
     await page.goto(origin + library);
     await firstRow(page).waitFor();
@@ -545,8 +545,8 @@ test('Plex phone handle leaves the grid\'s end column to taps and scrolling', as
     await page.mouse.move(x, away);
     await page.mouse.wheel(0, 300);
     await expect.poll(() => scrollTop(page)).toBeGreaterThan(during);
-    await page.unrouteAll({ behavior: 'wait' });
   } finally {
+    await page.unrouteAll({ behavior: 'wait' });
     await context.close();
   }
 });
