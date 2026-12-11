@@ -1,6 +1,6 @@
 // The bookkeeping behind menu-key.ts, free of React Native so it can be tested: which holds are open,
 // which one takes a Back press, and when tvOS's menu key must be enabled. Open controls get
-// the first chance, then route history, then root fallbacks.
+// the first chance, then steps within the page, route history, and root fallbacks.
 
 /** A removal this soon after Back was handled is that same press reaching the native stack. */
 export const SAME_PRESS_MS = 600;
@@ -17,6 +17,8 @@ export interface BackPlatform {
 
 export interface BackHoldOptions {
   fallback?: boolean;
+  /** A page's own step up, after open controls and before route pops. */
+  step?: boolean;
   /** A route pop takes precedence over root fallbacks and yields to open overlays. */
   route?: boolean;
   /** The host's last chance to handle Back before the platform default. */
@@ -25,10 +27,11 @@ export interface BackHoldOptions {
 
 export function backHolds(platform: BackPlatform) {
   const held: (() => boolean)[] = [];
+  const steps: (() => boolean)[] = [];
   const routes: (() => boolean)[] = [];
   const fallbacks: (() => boolean)[] = [];
   const unhandled: (() => boolean)[] = [];
-  const count = () => held.length + routes.length + fallbacks.length + unhandled.length;
+  const count = () => held.length + steps.length + routes.length + fallbacks.length + unhandled.length;
   const listeners = new Set<() => void>();
   let removeBackListener: (() => void) | undefined;
   let lastHandled = Number.NEGATIVE_INFINITY;
@@ -50,11 +53,11 @@ export function backHolds(platform: BackPlatform) {
     }
     return false;
   };
-  const onHardwareBack = () => dispatch(held) || dispatch(routes) || dispatch(fallbacks)
+  const onHardwareBack = () => dispatch(held) || dispatch(steps) || dispatch(routes) || dispatch(fallbacks)
     || [...unhandled].reverse().some(handler => handler());
   return {
     hold(onBack: () => boolean, options: BackHoldOptions = {}): () => void {
-      const list = options.unhandled ? unhandled : options.route ? routes : options.fallback ? fallbacks : held;
+      const list = options.unhandled ? unhandled : options.route ? routes : options.step ? steps : options.fallback ? fallbacks : held;
       // Use a distinct registration even if two owners share the same callback.
       const handler = () => onBack();
       list.push(handler);
@@ -88,4 +91,26 @@ export function backHolds(platform: BackPlatform) {
       dispatch(held);
     },
   };
+}
+
+/** Arms one Back press at a time. Release before moving focus or closing anything. */
+export function backSwitch(
+  hold: (onBack: () => boolean, options: BackHoldOptions) => () => void,
+  onBack: () => boolean,
+  options: BackHoldOptions = {},
+): (on: boolean) => void {
+  let release: (() => void) | undefined;
+  const arm = (on: boolean) => {
+    if (on) {
+      release ??= hold(() => {
+        arm(false);
+        return onBack();
+      }, options);
+    } else {
+      const remove = release;
+      release = undefined;
+      remove?.();
+    }
+  };
+  return arm;
 }
