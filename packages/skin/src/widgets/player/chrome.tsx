@@ -36,7 +36,7 @@ import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayComma
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import type { CaptionInsets } from '@vela/player-api';
+import { captionAuthoredSize, captionTextHeightOverride, type CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
@@ -674,14 +674,21 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   });
   const castVisible = !!castBounds;
   const controlsInset = captionInsets(picture, video, controlsTop).bottom;
-  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, castBounds?.top ?? controlsTop, panels);
+  const { left, right, top: captionTop, bottom } = captionInsets(picture, video, controlsTop, panels, castBounds?.top);
+  const source = state.snapshot?.video;
+  const aspect = source ? source.width / source.height : 0;
+  const pictureWidth = picture.right - picture.left;
+  const pictureHeight = picture.bottom - picture.top;
+  const textHeight = captionTextHeightOverride(pictureWidth, pictureHeight, aspect, state.picture?.fill ?? false);
+  const { width: authoredWidth, height: authoredHeight } = captionAuthoredSize(pictureWidth, pictureHeight, aspect);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
     const target = { left, right, top: captionTop, bottom };
     const from = captionCurrent.current;
     const put = (value: CaptionInsets) => {
-      captionCurrent.current = value;
-      onCaptionInsets(value);
+      const geometry = { ...value, textHeight, authoredWidth, authoredHeight };
+      captionCurrent.current = geometry;
+      onCaptionInsets(geometry);
     };
     // Reserve the cast band before painting the strip. Animate the cue back after it leaves.
     if (!from || look.still || castVisible) { put(target); return; }
@@ -697,7 +704,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, controlsInset, look.still, castVisible, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, textHeight, authoredWidth, authoredHeight, controlsInset, look.still, castVisible, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
