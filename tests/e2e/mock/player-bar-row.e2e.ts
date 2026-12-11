@@ -45,19 +45,27 @@ async function pointerOf(browser: Browser) {
     if (!initial) return;
     let coarse = initial === 'coarse';
     const lists: MediaQueryList[] = [];
+    let listening = 0;
     const matchMedia = window.matchMedia.bind(window);
     window.matchMedia = query => {
       const list = matchMedia(query);
       const asksCoarse = /\((any-)?pointer:\s*coarse\)/.test(query);
       if (!asksCoarse && !/\((any-)?pointer:\s*fine\)/.test(query)) return list;
       Object.defineProperty(list, 'matches', { get: () => asksCoarse === coarse });
+      // Count who listens, so a case can tell a subscribed fact from one read again by chance.
+      const add = list.addEventListener.bind(list);
+      list.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: AddEventListenerOptions | boolean) => {
+        if (type === 'change') listening += 1;
+        add(type, listener, options);
+      }) as typeof list.addEventListener;
       lists.push(list);
       return list;
     };
-    (window as unknown as { velaE2ePointer(next: boolean): void }).velaE2ePointer = next => {
+    (window as unknown as { velaE2ePointer(next: boolean): number }).velaE2ePointer = next => {
       coarse = next;
       sessionStorage.setItem('vela-e2e-touch', next ? 'coarse' : 'fine');
       for (const list of lists) list.dispatchEvent(new Event('change'));
+      return listening;
     };
   });
   const viewport = page.viewportSize();
@@ -66,8 +74,9 @@ async function pointerOf(browser: Browser) {
     async use(coarse: boolean) {
       await page.evaluate(coarse => coarse ? sessionStorage.setItem('vela-e2e-touch', 'coarse') : sessionStorage.removeItem('vela-e2e-touch'), coarse);
     },
-    async flip(coarse: boolean) {
-      await page.evaluate(next => (window as unknown as { velaE2ePointer(next: boolean): void }).velaE2ePointer(next), coarse);
+    /** Change the primary pointer; answers how many change listeners the page has added for it. */
+    flip(coarse: boolean) {
+      return page.evaluate(next => (window as unknown as { velaE2ePointer(next: boolean): number }).velaE2ePointer(next), coarse);
     },
     async restore() {
       await page.evaluate(() => sessionStorage.removeItem('vela-e2e-touch'));
@@ -154,7 +163,8 @@ test('the row follows a change of the primary pointer without a reload', async (
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     await expect.poll(() => rowGeometry(browser), { message: 'touch' }).toEqual(phone);
     // A mouse becomes the primary pointer (a keyboard cover attached): the row it had comes back.
-    await pointer.flip(false);
+    // The host follows the change itself (it listens), not only when something else redraws it.
+    expect(await pointer.flip(false)).toBeGreaterThan(0);
     await expect.poll(() => rowGeometry(browser), { message: 'mouse' }).toEqual(mouse);
     await pointer.flip(true);
     await expect.poll(() => rowGeometry(browser), { message: 'touch again' }).toEqual(phone);
