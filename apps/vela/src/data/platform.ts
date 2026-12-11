@@ -5,7 +5,7 @@ import { getRandomValues } from 'expo-crypto';
 import Constants from 'expo-constants';
 import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
-import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, reportsPlayerPressFocus, VelaPlayer, velaDownloads } from '@vela/player';
+import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, remoteTraceClock, reportsPlayerFocusMoves, reportsPlayerPressFocus, traceRemote, VelaPlayer, velaDownloads } from '@vela/player';
 import { noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
@@ -56,6 +56,20 @@ if (Platform.isTV) {
   };
   if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
   else TVEventHandler.addListener(noteRemote);
+}
+// Lab remote trace: the native host's own lines, then every remote event as it reaches JavaScript,
+// before any screen's handler, stamped on both clocks so native and JavaScript lines align.
+if (appleTv && process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1') {
+  traceRemote();
+  console.warn('[vela-player-remote]', JSON.stringify({ src: 'js-clock', js: performance.now(), native: remoteTraceClock() ?? null }));
+  TVEventHandler.addListener(event => {
+    const { eventType, eventKeyAction, focus } = event as { eventType: string; eventKeyAction?: number; focus?: string };
+    if (eventType === 'focus' || eventType === 'blur' || eventType === 'pan') return;
+    console.warn('[vela-player-remote]', JSON.stringify({
+      src: 'js-arrival', js: performance.now(), native: remoteTraceClock() ?? null,
+      type: eventType, keyAction: eventKeyAction ?? null, focus: focus ?? null,
+    }));
+  });
 }
 let pointerPressedAt: number | undefined;
 export const captureNativePointer: ViewProps['onPointerDownCapture'] = event => {

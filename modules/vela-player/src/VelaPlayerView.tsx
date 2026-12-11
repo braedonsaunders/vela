@@ -37,6 +37,8 @@ interface NativeModule {
   reportsPressFocus?: boolean;
   reportsFocusMoves?: boolean;
   sampleUIFrames?(enabled: boolean): Promise<Record<string, number>>;
+  traceRemote?(): Promise<void>;
+  remoteTraceClock?(): number;
   capabilities(): PlayerCapabilities | Promise<PlayerCapabilities>;
   attachPlaybackURL(plan: string, source: string, authorized: string, generation: number): boolean;
   detachPlaybackURL(plan: string, generation: number): void;
@@ -92,6 +94,12 @@ export function onPlayerFocusMove(listener: (move: PlayerFocusMove) => void): ()
   const subscription = nativeModule.addListener?.('onFocusMove', listener);
   return () => subscription?.remove();
 }
+
+/** Lab builds with the remote trace on: the Apple TV host logs its presses, recognizers, focus updates
+ * and published remote events as `[vela-player-remote]` lines. Other hosts do nothing. */
+export const traceRemote = (): void => { void nativeModule.traceRemote?.(); };
+/** The native trace's clock in ms (Apple TV: system uptime, as UIPress timestamps), or undefined. */
+export const remoteTraceClock = (): number | undefined => nativeModule.remoteTraceClock?.();
 
 /** UI display-link intervals for opt-in benchmarks; missed opportunities are not GPU measurements. */
 export const sampleUIFrames = (enabled: boolean): Promise<Record<string, number> | undefined> =>

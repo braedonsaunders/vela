@@ -169,6 +169,9 @@ export const pictureInPicture = (): boolean => false;
 
 export const deviceProfile = (): Record<string, unknown> | null => null;
 
+export const traceRemote = (): void => {};
+export const remoteTraceClock = (): number | undefined => undefined;
+
 export const sampleUIFrames = async (_enabled: boolean): Promise<Record<string, number> | undefined> => undefined;
 
 /** The browser's view of the network (the Network Information API, where the browser has it). */

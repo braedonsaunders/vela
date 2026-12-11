@@ -230,7 +230,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
 
   useRemote(event => {
     const actions = latest.current;
-    if (actions.active === false) return;
+    if (actions.active === false) {
+      if (process.env.EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE === '1' && (event.eventType === 'left' || event.eventType === 'right')) {
+        console.warn('[vela-player-remote]', JSON.stringify({ src: 'js-router', at: performance.now(), type: event.eventType, ignored: 'inactive' }));
+      }
+      return;
+    }
     const press = playerRemotePress(event);
     if (press && fromViewer(event)) actions.activity?.();
     if (reportsPressFocus()) {
@@ -243,7 +248,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         && (result.owner || event.eventType === 'left' || event.eventType === 'right')) {
         const handoffRemainingMs = pending ? Math.max(0, pending.until - now) : 0;
         console.warn('[vela-player-remote]', JSON.stringify({
-          at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
+          src: 'js-router', at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
           scrubberFocused: target?.focused ?? null, visible: actions.visible, owner: result.owner ?? null,
           handoffOpen: handoffRemainingMs > 0, handoffRemainingMs,
         }));
