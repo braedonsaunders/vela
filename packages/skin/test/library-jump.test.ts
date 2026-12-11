@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, firstPosterTarget, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, bucketAtFraction, currentTitle, firstPosterTarget, handleDrag, handleEnd, handleFraction, handleGrab, handleShowing, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -374,5 +374,224 @@ describe('letter strip space and the Jump button', () => {
     expect(box).toEqual({ left: 0, width: 40 });
     expect(laneOffset(box.left, true)).toEqual({ end: 0 });
     expect(laneOffset(984, false)).toEqual({ left: 984 });
+  });
+});
+
+describe('phone letter handle', () => {
+  const viewport = (width: number, height: number) => ({ width, height, insets: { top: 0, right: 0, bottom: 0, left: 0 } });
+  // A sparse letter (B, one title) between full ones, and one bucket holding most of the library.
+  const buckets: LibraryJumpBucket[] = [
+    { key: '#', label: '#', count: 10, startOffset: 0 },
+    { key: 'A', label: 'A', count: 10, startOffset: 10 },
+    { key: 'B', label: 'B', count: 1, startOffset: 20 },
+    { key: 'C', label: 'C', count: 2000, startOffset: 21 },
+    { key: 'Z', label: 'Z', count: 9, startOffset: 2021 },
+  ];
+
+  test('touch phones in portrait and landscape take the handle; mouse desktops, tablets and TVs keep the base rule', () => {
+    const touch = true, mouse = false;
+    expect(letterMode(viewport(390, 844), false, touch)).toBe('handle');
+    expect(letterMode(viewport(844, 390), false, touch)).toBe('handle');
+    // Wide landscape phones too.
+    expect(letterMode(viewport(956, 440), false, touch)).toBe('handle');
+    expect(letterMode(viewport(997, 448), false, touch)).toBe('handle');
+    expect(letterMode(viewport(820, 1180), false, touch)).toBe('strip');
+    expect(letterMode(viewport(1180, 600), false, touch)).toBe('strip');
+    // A mouse or trackpad keeps #166's rule exactly: the strip, or Jump alone below 600 wide.
+    expect(letterMode(viewport(900, 500), false, mouse)).toBe('strip');
+    expect(letterMode(viewport(850, 500), false, mouse)).toBe('strip');
+    expect(letterMode(viewport(1440, 420), false, mouse)).toBe('strip');
+    expect(letterMode(viewport(1440, 900), false, mouse)).toBe('strip');
+    expect(letterMode(viewport(400, 844), false, mouse)).toBeUndefined();
+    // Ten-foot: the strip, whatever the size or pointer.
+    expect(letterMode(viewport(1920, 1080), true, touch)).toBe('strip');
+    expect(letterMode(viewport(960, 540), true, touch)).toBe('strip');
+    expect(letterMode(viewport(390, 844), false, touch, true)).toBeUndefined();
+    expect(letterMode(viewport(1440, 900), false, mouse, true)).toBeUndefined();
+  });
+
+  test('the title at the top is the first visible one once the jumped window has loaded', () => {
+    const page = (jumpStart: number | undefined, startOffset: number | undefined, loading = false): LibraryPage =>
+      ({ loading, moreLoading: false, jumpStart, model: model({ startOffset }) });
+    expect(currentTitle(undefined, 4)).toBe(4);
+    expect(currentTitle(page(undefined, undefined), 12)).toBe(12);
+    expect(currentTitle(page(21, 21), 30)).toBe(51);
+    expect(currentTitle(page(21, 0), 30)).toBe(21);
+    expect(currentTitle(page(21, 21, true), 30)).toBe(21);
+  });
+
+  test('every letter gets an equal slice, so sparse letters are reachable and huge ones do not crowd them out', () => {
+    expect(bucketAtFraction(buckets, -1)?.key).toBe('#');
+    expect(bucketAtFraction(buckets, 0)?.key).toBe('#');
+    expect(bucketAtFraction(buckets, 0.45)?.key).toBe('B');
+    expect(bucketAtFraction(buckets, 0.999)?.key).toBe('Z');
+    expect(bucketAtFraction(buckets, 1)?.key).toBe('Z');
+    expect(bucketAtFraction(buckets, 2)?.key).toBe('Z');
+    expect(bucketAtFraction([], 0.5)).toBeUndefined();
+    const alphabet = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((key, index) => ({ key, label: key, count: 3, startOffset: index * 3 }));
+    for (const list of [buckets, alphabet]) for (const bucket of list) {
+      // A letter's first title rests at the top of its own slice and maps back to it.
+      expect(bucketAtFraction(list, handleFraction(list, bucket.startOffset))).toBe(bucket);
+      expect(bucketAtFraction(list, handleFraction(list, bucket.startOffset + bucket.count - 1))).toBe(bucket);
+    }
+  });
+
+  test('inside its slice the handle follows the title through the bucket', () => {
+    expect(handleFraction(buckets, 0)).toBe(0);
+    expect(handleFraction(buckets, 21)).toBe(0.6);
+    expect(handleFraction(buckets, 1021)).toBeCloseTo(0.7);
+    expect(handleFraction(buckets, 2029)).toBeLessThan(1);
+    expect(handleFraction(buckets, 2029)).toBeGreaterThan(0.95);
+    expect(handleFraction(buckets, 5000)).toBe(1);
+    expect(handleFraction([], 3)).toBe(0);
+  });
+
+  test('a drag follows the finger from the grab point and asks for nothing until release', () => {
+    const c = buckets[3]!;
+    const drag = handleDrag(buckets, c, 0.65, 500);
+    expect(drag.bucket()).toBe(c);
+    expect(drag.move(-110)?.key).toBe('B');
+    expect(drag.move(-1000)?.key).toBe('#');
+    expect(drag.fraction()).toBe(0);
+    expect(drag.move(1000)?.key).toBe('Z');
+    expect(drag.fraction()).toBe(1);
+    expect(drag.release()?.key).toBe('Z');
+  });
+
+  test('a tap, or a drag back to the starting letter, jumps nowhere', () => {
+    const c = buckets[3]!;
+    const tap = handleDrag(buckets, c, 0.65, 500);
+    expect(tap.move(3)).toBe(c);
+    expect(tap.release()).toBeUndefined();
+    const back = handleDrag(buckets, c, 0.65, 500);
+    back.move(-110);
+    back.move(10);
+    expect(back.bucket()).toBe(c);
+    expect(back.release()).toBeUndefined();
+    // A short tap low in A's slice stays on A.
+    const short = handleDrag(buckets, buckets[1]!, 0.39, 500);
+    short.move(2);
+    expect(short.release()).toBeUndefined();
+  });
+
+  test('a grab follows only the finger that took it', () => {
+    const c = buckets[3]!;
+    const finger = (identifier: number, pageY: number, others: { identifier: number; pageY: number }[] = []) =>
+      ({ identifier, pageY, touches: [{ identifier, pageY }, ...others] });
+    const grab = handleGrab(handleDrag(buckets, c, 0.65, 500), finger(3, 400), '600:390x844');
+    expect(grab.move(finger(3, 290), '600:390x844')).toBe('moved');
+    expect(grab.drag.bucket()?.key).toBe('B');
+    // A second finger moves: the reported touch is the other one, the grabbing finger still holds.
+    expect(grab.move({ identifier: 5, pageY: 800, touches: [{ identifier: 3, pageY: 290 }, { identifier: 5, pageY: 800 }] }, '600:390x844')).toBe('moved');
+    expect(grab.drag.bucket()?.key).toBe('B');
+    // The grabbing finger has lifted, another moves: nothing follows it.
+    expect(grab.move({ identifier: 5, pageY: 900, touches: [{ identifier: 5, pageY: 900 }] }, '600:390x844')).toBe('ignored');
+    expect(grab.drag.bucket()?.key).toBe('B');
+    expect(grab.drag.release()?.key).toBe('B');
+    // A mouse: no touch list, the pointer itself.
+    const mouse = handleGrab(handleDrag(buckets, c, 0.65, 500), { identifier: 0, pageY: 400 }, 'g');
+    expect(mouse.move({ identifier: 0, pageY: 900 }, 'g')).toBe('moved');
+    expect(mouse.drag.bucket()?.key).toBe('Z');
+  });
+
+  test('a grab gives up, with no jump, on a second finger it cannot tell apart or a new track', () => {
+    const c = buckets[3]!;
+    const blind = handleGrab(handleDrag(buckets, c, 0.65, 500), { pageY: 400 }, 'g');
+    expect(blind.move({ pageY: 380 }, 'g')).toBe('moved');
+    expect(blind.move({ pageY: 800, touches: [{ identifier: 1, pageY: 380 }, { identifier: 2, pageY: 800 }] }, 'g')).toBe('cancel');
+    const rotated = handleGrab(handleDrag(buckets, c, 0.65, 500), { identifier: 1, pageY: 400 }, '600:390x844');
+    expect(rotated.move({ identifier: 1, pageY: 300 }, '180:844x390')).toBe('cancel');
+    expect(rotated.move({ identifier: 1, pageY: 300 }, '0:390x844')).toBe('cancel');
+  });
+
+  test('a second finger ends a drag on touching down where fingers cannot be told apart', () => {
+    const c = buckets[3]!;
+    const blind = handleGrab(handleDrag(buckets, c, 0.65, 500), { pageY: 400 }, 'g');
+    expect(blind.touched({ pageY: 400, touches: [{ identifier: 1, pageY: 400 }] })).toBe('held');
+    expect(blind.touched({ pageY: 700, touches: [{ identifier: 1, pageY: 400 }, { identifier: 2, pageY: 700 }] })).toBe('cancel');
+    const known = handleGrab(handleDrag(buckets, c, 0.65, 500), { identifier: 1, pageY: 400 }, 'g');
+    expect(known.touched({ identifier: 2, pageY: 700, touches: [{ identifier: 1, pageY: 400 }, { identifier: 2, pageY: 700 }] })).toBe('held');
+  });
+
+  test('a release on a track that changed after the last frame jumps nowhere', () => {
+    const c = buckets[3]!;
+    const grab = handleGrab(handleDrag(buckets, c, 0.65, 500), { identifier: 1, pageY: 400 }, '600:390x844:390x844');
+    expect(grab.move({ identifier: 1, pageY: 900 }, '600:390x844:390x844')).toBe('moved');
+    expect(grab.release('600:390x844:844x390')).toBeUndefined();
+    const steady = handleGrab(handleDrag(buckets, c, 0.65, 500), { identifier: 1, pageY: 400 }, 'g');
+    expect(steady.move({ identifier: 1, pageY: 900 }, 'g')).toBe('moved');
+    expect(steady.release('g')?.key).toBe('Z');
+  });
+
+  test('a drag that ends with no jump lets the handle go; a jump keeps it until its window lands', () => {
+    const idle = { start: 0, loadedStart: 0, loading: false, pending: false };
+    const [m, z] = [buckets[2]!, buckets[buckets.length - 1]!];
+    // Cancelled, or released where it started: released, so a grab and its end in one batch
+    // cannot leave the handle held.
+    expect(handleEnd(undefined, idle)).toEqual({ jump: undefined, top: false, hold: false });
+    expect(handleEnd(buckets[0], idle)).toEqual({ jump: undefined, top: true, hold: false });
+    expect(handleEnd(m, idle)).toEqual({ jump: m, top: false, hold: true });
+    // Still held while an earlier jump's window is pending or loading.
+    expect(handleEnd(undefined, { ...idle, start: z.startOffset, pending: true }).hold).toBe(true);
+    expect(handleEnd(z, { ...idle, start: z.startOffset, loading: true })).toEqual({ jump: undefined, top: false, hold: true });
+    let shown = false;
+    const timers = new Map<number, () => void>();
+    let next = 0;
+    const later = ((run: () => void) => { timers.set(++next, run); return next; }) as unknown as typeof setTimeout;
+    const cancelTimer = ((id: number) => { timers.delete(id); }) as unknown as typeof clearTimeout;
+    const showing = handleShowing(value => { shown = value; }, later, cancelTimer);
+    // A grant holds it; a cancel in the same batch, before `drag` ever changes, lets it go.
+    showing.scrolled();
+    showing.hold(true);
+    showing.hold(handleEnd(undefined, idle).hold);
+    expect(timers.size).toBe(1);
+    [...timers.values()].forEach(run => run());
+    expect(shown).toBe(false);
+  });
+
+  test('the handle shows on scroll, waits while held and hides once the timer runs out', () => {
+    const timers = new Map<number, () => void>();
+    let next = 0;
+    const later = ((run: () => void, ms: number) => {
+      expect(ms).toBe(HANDLE_HIDE_MS);
+      timers.set(++next, run);
+      return next;
+    }) as unknown as typeof setTimeout;
+    const cancel = ((id: number) => { timers.delete(id); }) as unknown as typeof clearTimeout;
+    const fire = () => {
+      const runs = [...timers.values()];
+      timers.clear();
+      for (const run of runs) run();
+    };
+    const seen: boolean[] = [];
+    const showing = handleShowing(shown => seen.push(shown), later, cancel);
+
+    showing.hold(true);
+    showing.hold(false);
+    expect(seen).toEqual([]);
+    expect(timers.size).toBe(0);
+
+    showing.scrolled();
+    showing.scrolled();
+    expect(seen).toEqual([true]);
+    expect(timers.size).toBe(1);
+    fire();
+    expect(seen).toEqual([true, false]);
+
+    // A drag (or a jumped window loading) holds it: no timer runs until it lets go.
+    showing.scrolled();
+    showing.hold(true);
+    expect(timers.size).toBe(0);
+    showing.scrolled();
+    expect(timers.size).toBe(0);
+    showing.hold(false);
+    expect(timers.size).toBe(1);
+    expect(seen).toEqual([true, false, true]);
+    fire();
+    expect(seen).toEqual([true, false, true, false]);
+
+    showing.scrolled();
+    showing.cancel();
+    expect(timers.size).toBe(0);
   });
 });

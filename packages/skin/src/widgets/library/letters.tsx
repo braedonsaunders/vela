@@ -9,7 +9,7 @@ import { isTvFocus, isTvFormFactor } from '../../tv-focus';
 import { useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
-import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
+import { bucketAt, currentTitle, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
 import { LetterSpace } from './letter-overlay';
 
 type Letter = ComponentRef<typeof FocusPressable>;
@@ -56,7 +56,7 @@ function Letters({ space, layout, buckets }: {
   const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
   const start = page?.jumpStart ?? 0;
   const loadedStart = page?.model?.startOffset ?? 0;
-  const current = bucketAt(buckets, start === loadedStart && !page?.loading ? start + row : start);
+  const current = bucketAt(buckets, currentTitle(page, row));
   const entry = letters.find(bucket => bucket === current)
     ?? bucketAt(letters, current?.startOffset ?? 0) ?? letters[0];
   const [destination, setDestination] = useState<Letter | null>(null);
