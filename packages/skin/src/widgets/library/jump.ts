@@ -35,6 +35,8 @@ export function useJumpFocus(page: LibraryPage | undefined, layout?: RouteLayout
   const cancel = () => {
     loop.current?.cancel();
     loop.current = undefined;
+    // A first card still drawing is not focused after all.
+    route.current?.dropFocusFirst?.();
   };
   useEffect(() => cancel, []);
   const focusAfterJump = (targetStart: number, settled?: (focused: boolean) => void, confirm?: () => boolean) => {
@@ -44,6 +46,8 @@ export function useJumpFocus(page: LibraryPage | undefined, layout?: RouteLayout
       first: Platform.isTV ? RETURN_FOCUS_MS + 50 : 50, step: STEP_MS, giveUp: GIVE_UP_MS, confirm,
       settled: focused => {
         loop.current = undefined;
+        // Given up: a first card that mounts later does not take focus.
+        if (!focused) route.current?.dropFocusFirst?.();
         settled?.(focused);
       },
     });

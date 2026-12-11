@@ -199,8 +199,8 @@ test('a first-card request draws an undrawn card before focusing it, and waits f
   h.targets.length = 0;
   // Its row left the drawn window as focus went down.
   h.draw(0)();
-  // No card to focus yet: nothing was asked of native focus, so the caller asks again.
-  expect(h.grid.request(0)).toBe(false);
+  // No card to focus yet: the request waits for it, and the caller moves on to confirming.
+  expect(h.grid.request(0)).toBe(true);
   h.frame();
   expect(h.windows.at(-1)).toMatchObject({ center: 30, destination: 0 });
   expect(h.targets).toEqual([]);
@@ -208,7 +208,81 @@ test('a first-card request draws an undrawn card before focusing it, and waits f
   h.frame();
   h.frame();
   expect(h.targets).toEqual([0]);
+  // Focus lands: a later ask issues nothing more. The card was focused once.
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  expect(h.targets).toEqual([0]);
   expect(h.grid.request(200)).toBe(false);
+});
+
+/** Focus at 180, far below the first card, whose row is not drawn. */
+function awayFromFirst() {
+  const h = setup();
+  for (let i = 0; i < 30; i++) h.key(0);
+  h.frame();
+  h.draw(180);
+  h.frame();
+  h.frame();
+  h.grid.blurred(0);
+  h.grid.focused(180);
+  h.frame();
+  h.quiet();
+  h.draw(0)();
+  h.targets.length = 0;
+  return h;
+}
+
+test('a viewer who moves on after the first card took focus is not pulled back by a later ask', () => {
+  const h = awayFromFirst();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  // The viewer goes right before the loop's next step.
+  h.draw(1);
+  h.grid.blurred(0);
+  h.grid.focused(1);
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  expect(h.targets).toEqual([0]);
+});
+
+test('focus the viewer moves while the first card is still drawing ends the request', () => {
+  const h = awayFromFirst();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  // The viewer moves within the grid before the card mounts.
+  h.draw(181);
+  h.grid.blurred(180);
+  h.grid.focused(181);
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([]);
+});
+
+test('a first-card request dropped before its card mounts leaves focus alone', () => {
+  const h = awayFromFirst();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  h.grid.drop();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([]);
+  expect(h.grid.pending).toBeNull();
+  // A new jump asks afresh.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0]);
 });
 
 test('a first-card request native focus dropped is issued again on the next ask', () => {

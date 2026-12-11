@@ -126,9 +126,11 @@ export interface RouteLayoutValue {
   contentTop?: number;
   toolbar?: HostInstance;
   enterLetters?(): boolean;
-  /** Focus the grid's first card, drawing it first if it is not (a grid that draws only rows near
-   * focus offers this); false while there is no such card yet. */
+  /** Request focus for the grid's first card, drawing it first if it is not (a grid that draws only
+   * rows near focus offers this); false while there is no such card. One request until focus lands
+   * anywhere or `dropFocusFirst`: later calls re-issue only a request native focus never answered. */
   focusFirst?(): boolean;
+  dropFocusFirst?(): void;
   scrollToTop?(): void;
   grid(): void;
   drawn(): void;
