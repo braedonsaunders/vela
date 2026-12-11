@@ -50,7 +50,7 @@ const ROW_SKIP_PAGES = 5;
  */
 export const RECONCILE_SPACING_MS = 30_000;
 export const HOME_REFRESH_SPACING_MS = 60_000;
-/** After an ambient Home read that failed, the next ambient read waits this long instead. */
+/** After an ambient Home read that failed, the next ambient read waits this long from the failure instead. */
 export const HOME_REFRESH_FAILURE_FLOOR_MS = 5_000;
 export const HOME_SLOW_MS = 7_000;
 /** A reconcile that takes the server's answer as it is. */
@@ -389,6 +389,7 @@ export class Home {
     // An ambient read a newer load or a confirmed write has superseded publishes nothing.
     const superseded = () => reason === 'ambient' && generation !== this.publication;
     const trusted = this.trusted;
+    const started = Date.now();
     try {
       const connection = await this.session.ready();
       const fresh = await this.readFresh(connection, controller.signal, true);
@@ -412,8 +413,11 @@ export class Home {
       // A background correction leaves the current Home usable if the server is unavailable. An
       // ambient read that failed holds the next one off only briefly (a device that woke before
       // its network reads again at a signal soon after), unless a newer read has started since.
+      // The floor counts from the failure (`now` plus the time the read took), so a slow failure
+      // is not retried at once.
       if (reason === 'ambient' && !superseded() && !controller.signal.aborted) {
-        this.refreshedAt = now - HOME_REFRESH_SPACING_MS + HOME_REFRESH_FAILURE_FLOOR_MS;
+        const failedAt = now + Date.now() - started;
+        this.refreshedAt = failedAt - HOME_REFRESH_SPACING_MS + HOME_REFRESH_FAILURE_FLOOR_MS;
       }
     } finally {
       if (this.refreshController === controller) this.refreshController = undefined;

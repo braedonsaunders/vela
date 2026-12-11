@@ -515,6 +515,42 @@ test('a failed ambient Home read holds the next one off only briefly', async () 
   expect(await readsAt(answered + HOME_REFRESH_SPACING_MS)).toBe(true);
 });
 
+test('a slow failed ambient Home read holds the next one off for the floor counted from its failure', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const failing = Promise.withResolvers<Bootstrap>(), asking = Promise.withResolvers<void>();
+  let holding = false, asked = false;
+  const api = { home: async () => {
+    asked = true;
+    if (!holding) return bootstrap;
+    holding = false;
+    asking.resolve();
+    return failing.promise;
+  } };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640, undefined, undefined, undefined, async () => {});
+  const readsAt = async (time: number) => { asked = false; await home.refresh('ambient', time); return asked; };
+  const start = Date.now();
+  try {
+    setSystemTime(start);
+    await home.ensure();
+    const time = start + 61_000;
+    setSystemTime(time);
+    holding = true;
+    const refreshing = home.refresh('ambient', time);
+    await asking.promise;
+    // The read takes 20 s to fail.
+    const failedAt = time + 20_000;
+    setSystemTime(failedAt);
+    failing.reject(new VelaError({ class: 'request', code: 'bad_request', message: 'refused', retry: { allowed: false } }, 400));
+    await refreshing;
+    expect(await readsAt(failedAt + HOME_REFRESH_FAILURE_FLOOR_MS - 1)).toBe(false);
+    expect(await readsAt(failedAt + HOME_REFRESH_FAILURE_FLOOR_MS)).toBe(true);
+  } finally {
+    setSystemTime();
+  }
+});
+
 test('a failed ambient Home read leaves the spacing of a load started meanwhile alone', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const ambient = Promise.withResolvers<Bootstrap>(), asking = Promise.withResolvers<void>();
