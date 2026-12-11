@@ -714,7 +714,8 @@ function Controls(props: BottomProps) {
     </View>
   ) : (
     <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap, marginBottom: -fitRow.sink }}>
-      <View style={cluster}>
+      {/* As in the overflow row, the end faces meet the timeline's ends; the measured row keeps its width. */}
+      <View style={[cluster, { marginStart: -fitRow.start }]}>
         {play}
         {timeline || rewind ? steps : null}
         {timeline ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
@@ -732,7 +733,7 @@ function Controls(props: BottomProps) {
         {volume}
         {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
       </View>
-      <View style={[cluster, { marginLeft: 'auto', justifyContent: 'flex-end' }]}>
+      <View style={[cluster, { marginLeft: 'auto', marginEnd: -fitRow.end, justifyContent: 'flex-end' }]}>
         {!timeline && overlay?.available ? (
           <ChromeButton
             look={look}

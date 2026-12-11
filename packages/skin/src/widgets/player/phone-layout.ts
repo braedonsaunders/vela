@@ -96,8 +96,9 @@ export const compactPlayWidth = (phoneRow: boolean) => phoneRow ? PLAYER_BUTTON_
  * the bar's padding under the row (above the bottom inset). The row sinks into that padding by the
  * transparent margin under its largest visible face (Play's disc), so the disc ends where the
  * padding asked, but never further than the padding: nothing reaches into the inset. Its first and
- * last buttons reach out until their faces meet the timeline's ends: Play's disc at the start, More's
- * face at the end. Other rows keep their place.
+ * last buttons reach out until their faces meet the timeline's ends: Play's disc at the start, and at
+ * the end More's face, or in the full toolbar (a landscape phone wide enough for it) its last compact
+ * face. Other rows keep their place.
  */
 export function phoneRowFit(phoneRow: boolean, padding: number) {
   if (!phoneRow) return { sink: 0, start: 0, end: 0 };

@@ -63,37 +63,46 @@ async function pointerOf(browser: Browser) {
   };
 }
 
-/** The phone row's geometry as drawn: faces against the timeline's ends and the viewport's bottom. */
+/** The row's geometry as drawn: which row it is (the overflow row with More, or the full toolbar),
+ * its first and last faces against the timeline's ends, and Play's disc against the viewport's bottom. */
 function rowGeometry(browser: Browser) {
   return browser.evaluate(() => {
     const r = (value: number) => Math.round(value) + 0;
     const box = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
     const face = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.firstElementChild?.getBoundingClientRect();
-    const toggle = box('player-toggle'), play = face('player-toggle'), more = face('player-more-button'), scrub = box('player-scrub');
-    if (!toggle || !play || !more || !scrub) return null;
+    const toggle = box('player-toggle'), play = face('player-toggle'), scrub = box('player-scrub');
+    if (!toggle || !play || !scrub) return null;
+    // The row's last face: the rightmost of the buttons drawn under the timeline.
+    const faces = [...document.querySelectorAll('[role="button"][data-testid^="player-"]')]
+      .map(button => button.firstElementChild?.getBoundingClientRect())
+      .filter((rect): rect is DOMRect => !!rect && rect.width > 0 && rect.top > scrub.bottom);
+    const last = Math.max(...faces.map(rect => rect.right));
     return {
+      full: !document.querySelector('[data-testid="player-phone-controls"]'),
       toggle: { width: r(toggle.width), height: r(toggle.height) },
       disc: { width: r(play.width), height: r(play.height) },
-      ends: { start: r(play.left - scrub.left), end: r(scrub.right - more.right) },
+      ends: { start: r(play.left - scrub.left), end: r(scrub.right - last) },
       // Play's disc above the viewport's bottom edge (no bottom inset on web).
       row: r(innerHeight - play.bottom),
     };
   });
 }
 
-test('a phone\'s button row meets the timeline\'s ends with an ordinary Play target, and a mouse window keeps its row', async ({ app, browser, screen }) => {
+test('a phone\'s button row and full toolbar meet the timeline\'s ends with an ordinary Play target, and a mouse window keeps its row', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const restoreWatch = await watchState(browser);
   const pointer = await pointerOf(browser);
   const toggle = screen.getByTestId('player-toggle');
-  const phone = { toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 } };
+  const phone = { full: false, toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 } };
   try {
     // Play's disc ends where it did: 6 pt above the edge on a short landscape phone, 18 in portrait.
-    // A narrow window driven by a mouse is compact too, and keeps the 48 pt Play and its row.
+    // A landscape phone wide enough for the full toolbar (an iPhone 12's 844 pt) meets the timeline's
+    // ends the same way. A narrow window driven by a mouse is compact too, and keeps the 48 pt Play and its row.
     for (const [viewport, coarse, want] of [
       [{ width: 740, height: 360 }, true, { ...phone, row: 6 }],
+      [{ width: 844, height: 390 }, true, { ...phone, full: true, row: 6 }],
       [{ width: 440, height: 956 }, true, { ...phone, row: 18 }],
-      [{ width: 640, height: 480 }, false, { toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 }],
+      [{ width: 640, height: 480 }, false, { full: false, toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 }],
     ] as const) {
       // Off the watch route first, so the reload leaves no playback running.
       await app.open('/vela/');
