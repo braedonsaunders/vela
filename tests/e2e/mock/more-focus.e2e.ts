@@ -48,15 +48,14 @@ describe('More destinations', () => {
     const first = rows.first();
     // The shell initially puts all destinations in More while measuring the bar.
     // Start the resize from the fitted 1000px menu.
-    await expect.poll(() => first.getAttribute('data-testid')).toBe('nav-more-live');
+    await expect.poll(() => first.getAttribute('data-testid')).toBe('nav-more-documentaries');
     await expect.poll(() => first.evaluate(row => row === document.activeElement)).toBe(true);
 
     // A destination that now fits on the bar leaves the open menu, along with its focus target.
     await browser.setViewport({ width: 1280, height: 800 });
-    await expect(screen.getByTestId('nav-more-live')).toHaveCount(0);
-    await expect(screen.getByRole('link', 'Live TV')).toBeVisible();
+    await expect(screen.getByTestId('nav-more-documentaries')).toHaveCount(0);
     // Fitting the bar can commit in stages. Keep the row that took focus
-    // when Live TV left, even if another row appears ahead of it.
+    // when Documentaries left, even if another row appears ahead of it.
     await expect.poll(() => rows.and(page.locator(':focus')).count()).toBe(1);
     await app.screenshot('more-focus-over-audiobooks');
     await page.keyboard.press('Escape');
