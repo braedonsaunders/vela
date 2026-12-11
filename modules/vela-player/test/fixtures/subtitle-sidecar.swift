@@ -206,10 +206,11 @@ func reportedHLSDimensions() {
     precondition(snapshot["video"] is NSNull, "Startup HLS reported the first variant's metadata: \(String(describing: snapshot["video"]))")
     precondition(sourceVideo()?["width"] == nil && sourceVideo()?["height"] == nil,
                  "Startup HLS exposed the first variant's dimensions in the Info video details")
-    precondition(sourceVideo()?["codec"] as? String == "h264")
+    precondition(snapshot["format"] is NSNull)
     state.loaded = true
     report.publish(state, seekTarget: nil, force: true)
     precondition(snapshot["strategy"] as? String == "transcode")
+    precondition(sourceVideo()?["codec"] as? String == "h264")
     precondition(snapshot["video"] is NSNull, "A loaded bypass item still needs a presented size")
     state.hlsVariant = HLSVariant(picture: nil, bitrate: 4_200_000)
     report.publish(state, seekTarget: nil, force: true)
@@ -251,14 +252,26 @@ func reportedHLSDimensions() {
         }
     }
 
+    state.hlsVariant = HLSVariant(picture: HLSVideoSize(CGSize(width: 1440, height: 1080)), bitrate: 4_200_000)
+    state.format?["videoOut"] = ["range": "hdr10"]
+    state.format?["audioOut"] = ["immersive": "atmos"]
+    state.hasFrame = true
     state.loaded = false
     report.publish(state, seekTarget: nil, force: true)
-    precondition(snapshot["strategy"] is NSNull, "A retired load awaiting a fresh plan must clear delivery")
+    let outputKeys = ["strategy", "video", "format", "currentBitrateBps"]
+    for key in outputKeys {
+        precondition(snapshot[key] is NSNull, "A retired load awaiting a fresh plan must clear \(key)")
+    }
+    precondition(snapshot["videoPresented"] as? Bool == false)
     state.loaded = true
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(outputKeys.allSatisfy { !(snapshot[$0] is NSNull) })
+    precondition(snapshot["videoPresented"] as? Bool == true)
 
     state.failure = "Decoder stopped"
     report.publish(state, seekTarget: nil, force: true)
-    precondition(snapshot["strategy"] is NSNull)
+    precondition(outputKeys.allSatisfy { snapshot[$0] is NSNull })
+    precondition(snapshot["videoPresented"] as? Bool == false)
     state.failure = nil
 
     let file = plan(revision: 2, path: "original")

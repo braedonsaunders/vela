@@ -227,13 +227,14 @@ final class PlayerReport {
     // MARK: Snapshot
 
     private func snapshot(_ plan: VelaPlan, _ state: PlayerState, path: VelaPlanPath?, phase: String, seekTarget: Double?, failure: String?) -> [String: Any] {
+        let confirmedPath = state.loaded && failure == nil ? path : nil
         var out: [String: Any] = [
             "sessionId": plan.sessionId,
             "sourceGeneration": plan.sourceGeneration,
             "seekGeneration": plan.seekGeneration,
             "state": phase,
-            "videoPresented": path != nil && state.hasFrame,
-            "audioOnlyOutput": path != nil && state.audioOnlyOutput,
+            "videoPresented": confirmedPath != nil && state.hasFrame,
+            "audioOnlyOutput": confirmedPath != nil && state.audioOnlyOutput,
             "capabilities": ["pip": pip, "fullscreen": false, "audioSwitch": true],
             "qualityIds": [String](),
             "renditions": [Any](),
@@ -262,13 +263,13 @@ final class PlayerReport {
         ]
         let optional: [String: Any?] = [
             "sourceId": path?.id,
-            "strategy": state.loaded && failure == nil ? path?.kind : nil,
+            "strategy": confirmedPath?.kind,
             "backend": path == nil ? nil : backend,
             "renditionId": nil,
             "lockedQuality": nil,
-            "video": path.flatMap { video(state, remoteHLS: $0.transport == "hls") },
-            "format": reportedFormat(state, path: path),
-            "currentBitrateBps": path == nil ? nil : state.hlsVariant?.bitrate,
+            "video": confirmedPath.flatMap { video(state, remoteHLS: $0.transport == "hls") },
+            "format": reportedFormat(state, path: confirmedPath),
+            "currentBitrateBps": confirmedPath == nil ? nil : state.hlsVariant?.bitrate,
             "requiredBandwidthBps": nil,
             "bufferAheadSeconds": state.cacheAhead,
             "loadProgress": state.loadProgress,
