@@ -115,7 +115,8 @@ test('Escape closes Appearance and leaves the profile menu open', async ({ app, 
 type Place = { card: string; control: string; scrollTop: number; shown: boolean };
 
 /** Where focus is in a library grid: the card (test id, grid row and column) or the control, the
- * titles' scroll offset, and whether the card first focused there (`window.velaKept`) is drawn in sight. */
+ * titles' scroll offset, and whether the card first focused there (`window.velaKept`) is drawn wholly
+ * inside the titles' scroll view (below the pinned toolbar). */
 function installPlace() {
   Object.assign(window, { velaPlace: () => {
     const active = document.activeElement as HTMLElement | null;
@@ -125,11 +126,12 @@ function installPlace() {
     const row = active?.closest<HTMLElement>('[data-vela-grid-row]');
     const kept = (window as typeof window & { velaKept?: string }).velaKept;
     const box = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${kept}"]`)).map(card => card.getBoundingClientRect()).find(rect => rect.width > 0) : undefined;
+    const body = scroller?.getBoundingClientRect();
     return {
       card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',
       control: active?.getAttribute('role') === 'tab' ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}` : active?.getAttribute('aria-label') || active?.textContent || '',
       scrollTop: Math.round(scroller?.scrollTop ?? 0),
-      shown: !!box && box.top >= 0 && box.bottom <= innerHeight,
+      shown: !!box && !!body && box.top >= Math.max(body.top, 0) && box.bottom <= Math.min(body.bottom, innerHeight),
     };
   } });
 }
@@ -229,9 +231,8 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
   expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
   await expect(screen.getByRole('tab', 'Library')).toBeFocused();
   await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await place(page)).control).not.toBe(onTab.control);
+  await expect.poll(async () => (await place(page)).control).toBe('tab:Collections:false');
   const aside = await place(page);
-  expect(aside.card).toBe('');
   for (const seen of await frames(page)) expect(seen).toEqual(aside);
   expect(aside.scrollTop).toBe(start.scrollTop);
   expect(aside.shown).toBe(true);
