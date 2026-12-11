@@ -5,7 +5,7 @@
 // button for title-sorted libraries and the count. Filters in force show as removable chips under
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
-import { useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
@@ -20,6 +20,7 @@ import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
+import { LibraryBackContext } from './back';
 
 /** A horizontal strip that scrolls on its own and shows real buttons at a clipped edge, so
  * hidden tabs or filters are both hinted at and reachable with a pointer. Keyboard and remote
@@ -102,21 +103,34 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
     document.getElementById(`vela-library-view-${activeId}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, [activeId]);
   const [destination, setDestination] = useState<ComponentRef<typeof Button> | null>(null);
+  const tvFocus = isTvFocus();
+  const region = useContext(LibraryBackContext);
+  const back = tabs.length > 1 ? region : null;
+  const tabRef = useMemo(() => {
+    let unregister: (() => void) | undefined;
+    // React Native Web's merged refs forward null on detach and discard returned cleanups.
+    return (node: ComponentRef<typeof Button> | null) => {
+      unregister?.();
+      unregister = node ? back?.tab(node) : undefined;
+      if (tvFocus) setDestination(node);
+    };
+  }, [back, tvFocus]);
+  const focusEvents = { onFocus: back?.stripFocus };
   if (!tabs.length) return null;
   const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
   const content = <>
     <ScrollView horizontal showsHorizontalScrollIndicator={largeText} keyboardShouldPersistTaps="handled" accessibilityRole="tablist" accessibilityLabel={msg('library.views')}
       {...scrollProps} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', gap: 10, padding: 5 }}>
       {tabs.map(tab => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" label={tab.label}
-        ref={isTvFocus() && activeId === tab.id ? setDestination : undefined}
+        ref={(tvFocus || back) && activeId === tab.id ? tabRef : undefined}
         onLayout={event => { positions.current[tab.id] = event.nativeEvent.layout; if (activeId === tab.id) reveal(tab.id, false); }}
         onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
     </ScrollView>
     {!largeText && edges}
   </>;
-  return isTvFocus()
-    ? <TVFocusGuideView autoFocus destinations={destination ? [destination] : []} style={[stripStyle, { flexGrow: 1 }]}>{content}</TVFocusGuideView>
-    : <View style={[stripStyle, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
+  return tvFocus
+    ? <TVFocusGuideView {...focusEvents} autoFocus destinations={destination ? [destination] : []} style={[stripStyle, { flexGrow: 1 }]}>{content}</TVFocusGuideView>
+    : <View {...focusEvents} style={[stripStyle, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
 }
 
 /** An opened collection: back to the tab it was opened from, and its title, on one row. */
