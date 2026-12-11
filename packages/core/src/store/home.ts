@@ -145,6 +145,8 @@ export class Home {
       this.refreshedAt = Number.NEGATIVE_INFINITY;
       this.publication++;
       this.reconcilePending = undefined;
+      // A drain still reading for the old session ends on its own; the new session's stops start their own.
+      this.reconcileReading = undefined;
       this.reconcileGeneration++;
       this.reconcileController?.abort();
       this.reconcileController = undefined;
@@ -501,7 +503,8 @@ export class Home {
   }
 
   private async drainReconciles(): Promise<void> {
-    while (this.reconcilePending) {
+    const epoch = this.session.epoch;
+    while (this.reconcilePending && epoch === this.session.epoch) {
       const due = this.reconciledAt + this.reconcileSpacingMs - Date.now();
       if (due > 0) {
         const spacing = new AbortController();

@@ -721,7 +721,11 @@ function interleaving(reconcileSpacingMs = 0) {
     await gates[kind][n]!.asked.promise;
     return gates[kind][n]!.answer;
   };
-  return { box, home, session, progress, asked, askedOrDone, reset };
+  /** Lets every read that is ready to start ask the server. */
+  const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setTimeout(resolve, 0)); };
+  /** Whether a read of `kind` beyond the first `count` was asked. */
+  const askedBeyond = (kind: keyof typeof gates, count: number) => gates[kind].length > count;
+  return { box, home, session, progress, asked, askedOrDone, reset, settle, askedBeyond };
 }
 
 test('a stop shown before an older ambient Home read lands stays, whether or not its reconcile has published', async () => {
@@ -823,6 +827,35 @@ test('a reconcile left over from an earlier session does not hold back the new s
   expect(ambient).toBeDefined();
   expect(f.progress()).toBe(35);
   shelf.resolve(shelfRow('film', 42));
+});
+
+test('a stop in a new session is read at once, not behind the earlier session\'s unfinished reconcile', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  void f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const old = await f.asked('shelf');
+  f.reset();
+  const loading = f.home.ensure();
+  (await f.asked('load')).resolve(progressBootstrap('film', 30));
+  await loading;
+  // The new viewer stops at 50 while the old session's shelf read is still out.
+  f.home.watched({ titleId: 'film', positionSeconds: 50, finished: false });
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 50, finished: false });
+  await f.settle();
+  const read = f.askedBeyond('shelf', 1);
+  expect(read).toBe(true);
+  if (read) {
+    (await f.asked('shelf', 1)).resolve(shelfRow('film', 50));
+    await reconciling;
+    // Settled, the new session reads ambiently again.
+    const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+    const ambient = await f.askedOrDone('ambient', refreshing);
+    ambient?.resolve(progressBootstrap('film', 50));
+    await refreshing;
+    expect(ambient).toBeDefined();
+  }
+  expect(f.progress()).toBe(50);
+  old.resolve(shelfRow('film', 42));
 });
 
 test('an ambient Home read that lands before a newer load still publishes nothing; the load publishes', async () => {
