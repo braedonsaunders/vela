@@ -790,24 +790,32 @@ test('a superseded ambient Home read does not adopt the capabilities it brought'
 });
 
 test('an ambient Home read that would start while a stop waits for its reconcile reads nothing; the stop stands', async () => {
-  // Reconciles are spaced by 50 ms here, so the second stop waits for its read.
+  // Reconciles are spaced by 50 ms here, and the clock stands still, so the second stop waits
+  // for its read until the test moves the clock on.
   const f = interleaving(50);
-  await f.home.ensure();
-  const first = f.home.reconcile({ titleId: 'film', positionSeconds: 10, finished: false });
-  (await f.asked('shelf')).resolve(shelfRow('film', 10));
-  await first;
-  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
-  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
-  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
-  const ambient = await f.askedOrDone('ambient', refreshing);
-  // Had it asked, the server would still answer with the old place.
-  ambient?.resolve(progressBootstrap('film', 20));
-  await refreshing;
-  expect(ambient).toBeUndefined();
-  expect(f.progress()).toBe(42);
-  (await f.asked('shelf', 1)).resolve(shelfRow('film', 42));
-  await reconciling;
-  expect(f.progress()).toBe(42);
+  const start = Date.now();
+  setSystemTime(start);
+  try {
+    await f.home.ensure();
+    const first = f.home.reconcile({ titleId: 'film', positionSeconds: 10, finished: false });
+    (await f.asked('shelf')).resolve(shelfRow('film', 10));
+    await first;
+    f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+    const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+    const refreshing = f.home.refresh('ambient', start + 61_000);
+    const ambient = await f.askedOrDone('ambient', refreshing);
+    // Had it asked, the server would still answer with the old place.
+    ambient?.resolve(progressBootstrap('film', 20));
+    await refreshing;
+    expect(ambient).toBeUndefined();
+    expect(f.progress()).toBe(42);
+    setSystemTime(start + 50);
+    (await f.asked('shelf', 1)).resolve(shelfRow('film', 42));
+    await reconciling;
+    expect(f.progress()).toBe(42);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test('a reconcile left over from an earlier session does not hold back the new session\'s ambient reads', async () => {
