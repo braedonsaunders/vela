@@ -227,6 +227,13 @@ internal class Media3Engine(
       "estimateBps" to estimateBps, time = time)
   }
 
+  private fun isVideoLoad(data: MediaLoadData): Boolean {
+    if (data.trackType == C.TRACK_TYPE_VIDEO) return true
+    val format = data.trackFormat ?: return false
+    return data.trackType == C.TRACK_TYPE_DEFAULT &&
+      (format.height > 0 || MimeTypes.isVideo(format.sampleMimeType) || MimeTypes.getVideoMediaMimeType(format.codecs) != null)
+  }
+
   init {
     ass?.onFirstTrack = { main.post(::loadAttachedFonts) }
     if (!preview) Log.i("vela-media3", "dolby vision decoder profiles 0x${Integer.toHexString(taps.dolbyVisionDecoderProfiles.fold(0) { a, b -> a or b })}; " +
@@ -253,14 +260,14 @@ internal class Media3Engine(
         trace("audio_sink_advancing", time = eventTime)
       }
       override fun onDownstreamFormatChanged(eventTime: AnalyticsListener.EventTime, mediaLoadData: MediaLoadData) {
-        if (mediaLoadData.trackType == C.TRACK_TYPE_VIDEO) {
+        if (isVideoLoad(mediaLoadData)) {
           traceFormat("video_rendition", mediaLoadData.trackFormat, eventTime, mediaLoadData.trackSelectionReason)
         }
       }
       override fun onLoadStarted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
                                  mediaLoadData: MediaLoadData, retryCount: Int) {
         if (plan?.playActionId == null || tracedVideoLoad || mediaLoadData.dataType != C.DATA_TYPE_MEDIA ||
-          mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
+          !isVideoLoad(mediaLoadData)) return
         tracedVideoLoad = true
         traceFormat("first_video_load", mediaLoadData.trackFormat, eventTime, mediaLoadData.trackSelectionReason,
           DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate)
@@ -273,13 +280,14 @@ internal class Media3Engine(
       }
       override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
                                    mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData) {
-        if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
+        if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
         val source = plan ?: return
         val format = mediaLoadData.trackFormat
-        if (source.playActionId != null && !startupHasFrame) {
+        if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
           trace("startup_video_loaded", "formatId" to format?.id, "loadMs" to loadEventInfo.loadDurationMs,
             "mediaEndMs" to mediaLoadData.mediaEndTimeMs, "bytes" to loadEventInfo.bytesLoaded, time = eventTime)
         }
+        if (mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
         Log.d("vela-media3", "video load session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
           "seekGeneration=${source.seekGeneration} height=${format?.height} bitrate=${format?.bitrate} " +
           "selectionReason=${mediaLoadData.trackSelectionReason} mediaStartMs=${mediaLoadData.mediaStartTimeMs} " +
