@@ -359,12 +359,14 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
     const total = await titleCount(page);
     expect(total).toMatch(/^\d/);
     const first = (await shownKeys(page))[0]!;
-    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${first}`);
+    // Nothing is highlighted until the remote enters the strip.
+    expect(await selected(page).count()).toBe(0);
 
-    // Enter at the highlighted letter, then move down and let the selection settle.
+    // Enter at the tracked letter, then move down and let the selection settle.
     await firstRow(page).locator('a, button').last().focus();
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => focusLabel(page)).toMatch(new RegExp(`^${first}, \\d+ titles?$`));
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${first}`);
     await page.keyboard.press('ArrowDown');
     const second = (await shownKeys(page))[1]!;
     await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${second}`);
@@ -382,6 +384,9 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
     expect(reads.some(url => url.pathname.endsWith('/items') && /^\d+$/.test(url.searchParams.get('cursor') ?? ''))).toBe(false);
     // The server counts a from read from the bucket; the toolbar still counts the whole library.
     expect(await titleCount(page)).toBe(total);
+    // Focus left the strip with Select; a pointer over it shows the tracked letter again.
+    expect(await selected(page).count()).toBe(0);
+    await letter(page, first).hover();
     await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-M');
 
     // Scrolling the jumped window moves the highlight to the letters further down.
