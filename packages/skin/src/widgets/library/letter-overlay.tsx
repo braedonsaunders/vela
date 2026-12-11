@@ -25,11 +25,11 @@ export function useCoarsePointer(): boolean {
   return useSyncExternalStore(web ? listenPointer : noPointer, web ? readPointer : touchPointer);
 }
 
-/** The strip on tablets, desktop and TV, the scroll handle on touch phones; nothing with a host's
- * native grid intent, which keeps Jump only. Phones keep Jump beside the handle. Native hosts are
- * touch hosts; on web the primary pointer decides, as it does for the strip's rows. */
-export function letterHost(host: Pick<SkinHost, 'viewport' | 'nativeGridIntent'>) {
-  return letterMode(host.viewport, Platform.isTV, !web || readPointer(), host.nativeGridIntent);
+/** The strip on tablets, desktop and TV, the scroll handle on touch phones. Phones keep Jump beside
+ * the handle. Native hosts are touch hosts; on web the primary pointer decides, as it does for the
+ * strip's rows. */
+export function letterHost(host: Pick<SkinHost, 'viewport'>) {
+  return letterMode(host.viewport, Platform.isTV, !web || readPointer());
 }
 
 /** The free lane past the grid's end edge, below the toolbar (on a phone, the frame's end edge over

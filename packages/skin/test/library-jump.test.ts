@@ -415,8 +415,6 @@ describe('phone letter handle', () => {
     // Ten-foot: the strip, whatever the size or pointer.
     expect(letterMode(viewport(1920, 1080), true, touch)).toBe('strip');
     expect(letterMode(viewport(960, 540), true, touch)).toBe('strip');
-    expect(letterMode(viewport(390, 844), false, touch, true)).toBeUndefined();
-    expect(letterMode(viewport(1440, 900), false, mouse, true)).toBeUndefined();
   });
 
   test('the title at the top is the first visible one once the jumped window has loaded', () => {

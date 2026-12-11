@@ -121,12 +121,17 @@ export interface RouteLayoutValue {
   scrollY: ReturnType<typeof layoutValue<number>>;
   visibleItem: ReturnType<typeof layoutValue<number>>;
   lettersShown: ReturnType<typeof layoutValue<boolean>>;
+  /** The letters are drawn and `enterLetters` can focus one: a grid may claim the end-ward exit. */
+  lettersEnterable: ReturnType<typeof layoutValue<boolean>>;
   /** Undefined without a library grid, null while the mounted grid measures. */
   gridLane: ReturnType<typeof layoutValue<GridLane | null | undefined>>;
   /** Window y where the route's content stops being covered by the toolbar or shell bar. */
   contentTop?: number;
   toolbar?: HostInstance;
   enterLetters?(): boolean;
+  /** Focus the grid's first card, drawing it first if it is not (a grid that draws only rows near
+   * focus offers this); false while there is no such card yet. */
+  focusFirst?(): boolean;
   scrollToTop?(): void;
   grid(): void;
   drawn(): void;

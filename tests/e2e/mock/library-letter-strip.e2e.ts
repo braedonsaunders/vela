@@ -144,12 +144,15 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
     await letter(page, 'M').waitFor();
     await expect.poll(() => firstCard(page).boundingBox()).toEqual(before);
     expect(await page.getByTestId('library-jump').count()).toBe(0);
-    expect(await selected(page).getAttribute('data-testid')).toBe('library-letter-#');
+    // Visible from the start, but nothing is highlighted until the remote enters the strip.
+    expect(await letter(page, 'M').isVisible()).toBe(true);
+    expect(await selected(page).count()).toBe(0);
 
-    // Focus the last card of the first row, then enter at the highlighted letter.
+    // Focus the last card of the first row, then enter at the tracked letter, which then highlights.
     await firstRow(page).locator('a, button').last().focus();
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => focusLabel(page)).toBe('#, 10 titles');
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-#');
     await page.keyboard.press('ArrowDown');
     await expect.poll(() => new URL(page.url()).searchParams.get('start')).toBe('10');
     await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-A');
@@ -158,6 +161,8 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowLeft');
     await expect.poll(() => focusLabel(page)).toMatch(/^Open B 01/);
+    // Leaving the strip clears its highlight.
+    await expect.poll(() => selected(page).count()).toBe(0);
     await firstRow(page).locator('a, button').last().focus();
     await page.keyboard.press('ArrowRight');
     await expect.poll(() => focusLabel(page)).toBe('B, 10 titles');
@@ -182,10 +187,17 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
       if (!scroller) throw new Error('Expected the library scroll view');
       scroller.scrollTop = 1950;
     });
+    // The strip tracks the row while focus is on the cards; a pointer over it shows that letter.
+    await page.waitForFunction(() => document.querySelector('[data-vela-library-grid]') !== null);
+    expect(await selected(page).count()).toBe(0);
+    await letter(page, '#').hover();
     await expect.poll(() => selected(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    await expect.poll(() => selected(page).count()).toBe(1);
     expect(new URL(page.url()).searchParams.get('start')).toBe('80');
   } finally {
     releaseIndex();
+    // An artwork read still in flight must not fulfil after the test has moved on.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   }
 });
 
@@ -194,9 +206,9 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
   try {
     await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     let buckets = directory;
     await mockPlex(page, origin, async () => buckets);
     await page.goto(origin + library);
@@ -211,6 +223,12 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
     await letter(page, 'M').click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open M 01/);
+    // A pointer over the strip is in it; with the pointer and focus on the cards, the highlight goes.
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-M');
+    const cardBox = (await firstCard(page).boundingBox())!;
+    await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
+    await firstCard(page).focus();
+    await expect.poll(() => selected(page).count()).toBe(0);
 
     // A short window: letters spread across the alphabet and Jump reaches the rest. A focused
     // letter the subset drops hands focus to the nearest letter still shown, without jumping.
@@ -239,6 +257,7 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await jump.click();
     await page.getByTestId(`library-jump-${missing}`).click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(new RegExp(`^Open ${missing} 01`));
+    await strip(page).first().hover();
     await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${standIn}`);
     // The Jump panel keeps main's Back to top.
     await jump.click();
@@ -267,6 +286,7 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await page.getByTestId('library-jump-A').click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open A 01/);
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   }
 });
@@ -276,9 +296,9 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
   const origin = new URL(await browser.url()).origin;
   const engine = runningBrowserPage(origin).context().browser()!;
   const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, viewport: { width: 400, height: 844 } });
+  const page = await context.newPage();
   try {
     await context.addInitScript(mutePageMedia);
-    const page = await context.newPage();
     await mockPlex(page, origin, async () => directory);
     await page.goto(origin + library);
     // A phone keeps the toolbar's Jump button and draws no strip.
@@ -316,6 +336,7 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     }).toBe(true);
     await jump.waitFor();
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   }
 });

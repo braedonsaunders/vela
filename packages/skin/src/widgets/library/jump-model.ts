@@ -28,11 +28,8 @@ export function letterStripBuckets(buckets: readonly LibraryJumpBucket[] | undef
 
 /** How a host shows the letters. A touch-first host whose shorter side is under 600 (a phone, in
  * portrait or landscape) gets a handle that appears while the grid scrolls. Otherwise the strip
- * beside the grid where the toolbar is not in its phone layout, else none (Jump only). A host's
- * native grid intent keeps the toolbar's Jump only. */
-export function letterMode(viewport: { width: number; height: number }, tv: boolean, touch: boolean,
-  nativeGridIntent?: boolean): 'strip' | 'handle' | undefined {
-  if (nativeGridIntent) return undefined;
+ * beside the grid where the toolbar is not in its phone layout, else none (Jump only). */
+export function letterMode(viewport: { width: number; height: number }, tv: boolean, touch: boolean): 'strip' | 'handle' | undefined {
   if (!tv && touch && Math.min(viewport.width, viewport.height) < 600) return 'handle';
   return toolbarLayout(viewport.width, tv) === 'phone' ? undefined : 'strip';
 }
