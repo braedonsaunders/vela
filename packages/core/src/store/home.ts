@@ -387,8 +387,9 @@ export class Home {
     const epoch = this.session.epoch;
     if (reason === 'mutation' && this.reading) await this.reading;
     if (epoch !== this.session.epoch || this.reading || !this.box.get().home.value) return;
-    // A stop being confirmed (its reconcile waits or reads) is read by that reconcile, not here.
-    if (reason === 'ambient' && (this.refreshController || this.reconcileReading || now - this.refreshedAt < HOME_REFRESH_SPACING_MS)) return;
+    // A stop being confirmed (its reconcile asked for, waiting, retrying or reading) is read by
+    // that reconcile, not here. Both fields are cleared on session reset.
+    if (reason === 'ambient' && (this.refreshController || this.reconcilePending || this.reconcileController || now - this.refreshedAt < HOME_REFRESH_SPACING_MS)) return;
 
     this.refreshController?.abort();
     const controller = new AbortController();

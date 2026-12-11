@@ -700,9 +700,12 @@ function interleaving(reconcileSpacingMs = 0) {
     },
     row: async () => take(gates.shelf),
   };
-  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+  let resets: () => void = () => {};
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { resets = fn; }, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} } as unknown as Session;
   const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, reconcileSpacingMs);
+  /** A new session (sign-out, a server switch). */
+  const reset = () => { (session as unknown as { epoch: number }).epoch++; resets(); };
   const progress = () => box.get().home.value!.rows[0]!.items[0]!.progressSeconds;
   /** Settles `work` unless it asks the server for a read of `kind` first; returns that read, if it asked. */
   const askedOrDone = async (kind: keyof typeof gates, work: Promise<void>) => {
@@ -718,7 +721,7 @@ function interleaving(reconcileSpacingMs = 0) {
     await gates[kind][n]!.asked.promise;
     return gates[kind][n]!.answer;
   };
-  return { box, home, session, progress, asked, askedOrDone };
+  return { box, home, session, progress, asked, askedOrDone, reset };
 }
 
 test('a stop shown before an older ambient Home read lands stays, whether or not its reconcile has published', async () => {
@@ -792,13 +795,34 @@ test('an ambient Home read that would start while a stop waits for its reconcile
   f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
   const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
   const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
-  // If the ambient read asked, the server still answers with the old place.
-  (await f.askedOrDone('ambient', refreshing))?.resolve(progressBootstrap('film', 20));
+  const ambient = await f.askedOrDone('ambient', refreshing);
+  // Had it asked, the server would still answer with the old place.
+  ambient?.resolve(progressBootstrap('film', 20));
   await refreshing;
+  expect(ambient).toBeUndefined();
   expect(f.progress()).toBe(42);
   (await f.asked('shelf', 1)).resolve(shelfRow('film', 42));
   await reconciling;
   expect(f.progress()).toBe(42);
+});
+
+test('a reconcile left over from an earlier session does not hold back the new session\'s ambient reads', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  void f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  // The viewer signs out while the shelf read is still out; the new session reads Home.
+  f.reset();
+  const loading = f.home.ensure();
+  (await f.asked('load')).resolve(progressBootstrap('film', 30));
+  await loading;
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  const ambient = await f.askedOrDone('ambient', refreshing);
+  ambient?.resolve(progressBootstrap('film', 35));
+  await refreshing;
+  expect(ambient).toBeDefined();
+  expect(f.progress()).toBe(35);
+  shelf.resolve(shelfRow('film', 42));
 });
 
 test('a load started after a stop publishes the server\'s answer if it lands first, as on main, and the reconcile then publishes', async () => {
