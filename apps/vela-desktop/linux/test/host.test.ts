@@ -13,6 +13,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     stdin: Object.assign(new EventEmitter(), { destroy() {} }), stdout: new EventEmitter() });
   const window = Object.assign(new EventEmitter(), { getNativeWindowHandle: () => Buffer.alloc(8) });
   const snapshots: Record<string, unknown>[] = [];
+  const seekTargets: (string | number)[] = [];
   let tick: () => void;
   let position: number | null = null;
   let sendMpvEvent: (event: object) => void;
@@ -26,13 +27,14 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     },
     'node:fs': { ...requireHost('node:fs'), existsSync: () => true },
     './mpv-ipc': { connect: (_socket: string, onEvent: (event: object) => void) => ({
-      command: async (command: string, property: string) => {
+      command: async (command: string, property: string | number) => {
         sendMpvEvent = onEvent;
         if (command === 'loadfile') {
           entry++;
           return returnsEntry ? { playlist_entry_id: entry } : undefined;
         }
         if (command === 'stop') position = null;
+        if (command === 'seek') seekTargets.push(property);
         if (command === 'get_property' && property === 'time-pos') return position;
         return null;
       },
@@ -74,6 +76,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 1, strategy: 'direct' });
+    expect(seekTargets).toEqual([10]);
 
     const pending = { id: 'transcode', kind: 'transcode', transport: 'hls', readiness: 'preparing' };
     await host.update({ plan: { ...plan, paths: [pending], selectedPathId: pending.id, revision: 2, sourceGeneration: 2 } });
@@ -87,7 +90,9 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     position = 10;
     tick!();
     await new Promise(setImmediate);
-    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: null });
+    expect(snapshots.at(-1)?.mpv).toBeNull();
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, state: 'loading', strategy: null });
+    expect(seekTargets).toEqual([10]);
     sendMpvEvent!({ event: 'end-file', playlist_entry_id: 1, reason: 'error' });
     await new Promise(setImmediate);
     expect(fallbacks).toHaveLength(0);
@@ -96,6 +101,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     tick!();
     await new Promise(setImmediate);
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: null });
+    expect(seekTargets).toEqual([10, 10]);
     sendMpvEvent!({ event: 'file-loaded' });
     tick!();
     await new Promise(setImmediate);

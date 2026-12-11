@@ -152,6 +152,12 @@ async function create({ window, emit }) {
     ticking = true;
     void enqueue(async () => {
       if (!plan || !source || (!proxy && !localSource)) return;
+      const matched = activeEntry != null && (expectedEntry == null || activeEntry === expectedEntry);
+      if (!matched) {
+        send('snapshot', { sessionId:plan.sessionId, sourceGeneration:plan.sourceGeneration, seekGeneration:plan.seekGeneration,
+          state:'loading', strategy:null, mpv:null, position:plan.positionSeconds });
+        return;
+      }
       const names = ['time-pos','duration','pause','paused-for-cache','eof-reached','demuxer-cache-duration','volume','mute','frame-drop-count','track-list','video-out-params','hwdec-current','estimated-vf-fps','speed','seeking','demuxer-cache-state'];
       const values = await Promise.all(names.map(get));
       const p = Object.fromEntries(names.map((n,i) => [n,values[i]]));
@@ -171,7 +177,7 @@ async function create({ window, emit }) {
         }
         liveStartup.placed = true;
       }
-      if (activeEntry != null && p['time-pos'] != null) await describe(p);
+      if (p['time-pos'] != null) await describe(p);
       if (pendingSeek != null && p['time-pos'] != null) { await cmd('seek',pendingSeek,'absolute+exact'); pendingSeek=null; }
       const position = (p['time-pos'] || 0) + offset;
       const state = p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : p['time-pos'] == null ? 'loading' : 'playing';
