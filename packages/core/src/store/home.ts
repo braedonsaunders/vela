@@ -56,6 +56,13 @@ export const HOME_SLOW_MS = 7_000;
 /** A reconcile that takes the server's answer as it is. */
 const ANY_PROGRESS: Watched = { titleId: '', positionSeconds: 0, finished: false };
 
+/** What Home's progress shelves show of the viewer's progress: each shelf's purpose and, in order,
+ * its cards and where the viewer is in each. Row ids, receipts and cursors are not progress. */
+function progressShown(home: HomeModel): string {
+  return JSON.stringify(home.rows.filter(progressRow).map(row => [row.purpose, row.items.map(card =>
+    [card.id, card.progressSeconds, card.played, card.episodeContext, card.media?.readingFraction, card.media?.readingLocator])]));
+}
+
 /** Whether a stop of this media class can change Home's progress shelves. Music (a track, a
  * concert's audio) and photos never enter Continue, so their stops leave Home alone; an unknown
  * class (a video title the caller did not describe) does. */
@@ -384,7 +391,11 @@ export class Home {
         if (!home.value) return home;
         const current = home.value.liveAvailable === fresh.liveAvailable ? home.value : { ...home.value, liveAvailable: fresh.liveAvailable };
         const value = adoptHome(current, fresh);
-        return value === home.value ? home : this.withLate({ ...home, value, ...this.paged(home, value) });
+        if (value === home.value) return home;
+        // Progress moved on another device: library pages' progress rows read again, as after a
+        // stop (reconcile). A confirmed mutation already tells them itself.
+        const moved = reason === 'ambient' && progressShown(value) !== progressShown(home.value);
+        return this.withLate({ ...home, value, ...this.paged(home, value), ...(moved ? { progressRevision: home.progressRevision + 1 } : {}) });
       });
       // A Home read the same as the last still counts: a read-on that failed is tried again.
       this.fullReads++;

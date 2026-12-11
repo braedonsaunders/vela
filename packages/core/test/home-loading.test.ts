@@ -550,6 +550,42 @@ test('a failed ambient Home read leaves the spacing of a load started meanwhile 
   }
 });
 
+test('an ambient Home read that moves a progress shelf tells library pages, and one that renews ids or other rows does not', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  let position = 10, renewed = 0, suggested = 'ordinary';
+  const api = { home: async () => {
+    const shelf = progressBootstrap('film', position).rows[0]! as { items: object[] };
+    const other = progressBootstrap().rows[0]!;
+    return { ...bootstrap, rows: [
+      { ...shelf, id: `continue-${renewed}`, receiptToken: `receipt-${renewed}`,
+        ...(renewed ? { continuation: 'more', nextCursor: `cursor-${renewed}` } : {}),
+        items: shelf.items.map(item => ({ ...item, receiptToken: `receipt-${renewed}` })) },
+      { ...other, items: [{ id: `${suggested}:item`, kind: 'title', title: progressTitle(suggested, 0), receiptToken: '' }] },
+    ] } as unknown as Bootstrap;
+  } };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  await home.ensure();
+  expect(box.get().home.progressRevision).toBe(0);
+  const time = Date.now() + 61_000;
+  // The server renewed the shelf's id, receipts and cursor; nobody watched anything.
+  renewed = 1;
+  await home.refresh('ambient', time);
+  expect(box.get().home.value!.rows[0]!.id).toBe('continue-1');
+  expect(box.get().home.progressRevision).toBe(0);
+  // Only a row that is not a progress shelf changed.
+  suggested = 'other';
+  await home.refresh('ambient', time + HOME_REFRESH_SPACING_MS);
+  expect(box.get().home.value!.rows[1]!.items[0]!.id).toBe('other');
+  expect(box.get().home.progressRevision).toBe(0);
+  // Watched further on another device.
+  position = 42;
+  await home.refresh('ambient', time + 2 * HOME_REFRESH_SPACING_MS);
+  expect(box.get().home.value!.rows[0]!.items[0]!.progressSeconds).toBe(42);
+  expect(box.get().home.progressRevision).toBe(1);
+});
+
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;
