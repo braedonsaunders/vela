@@ -176,7 +176,7 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
   } finally {
     releaseIndex();
     // An artwork read still in flight must not fulfil after the test has moved on.
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.unrouteAll({ behavior: 'wait' });
   }
 });
 
@@ -253,7 +253,7 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await page.getByTestId('library-jump-A').click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open A 01/);
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.unrouteAll({ behavior: 'wait' });
     await context.close();
   }
 });
@@ -302,7 +302,7 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     }).toBe(true);
     await jump.waitFor();
   } finally {
-    await page.unrouteAll({ behavior: 'ignoreErrors' });
+    await page.unrouteAll({ behavior: 'wait' });
     await context.close();
   }
 });

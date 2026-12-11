@@ -199,7 +199,8 @@ test('a first-card request draws an undrawn card before focusing it, and waits f
   h.targets.length = 0;
   // Its row left the drawn window as focus went down.
   h.draw(0)();
-  expect(h.grid.request(0)).toBe(true);
+  // No card to focus yet: nothing was asked of native focus, so the caller asks again.
+  expect(h.grid.request(0)).toBe(false);
   h.frame();
   expect(h.windows.at(-1)).toMatchObject({ center: 30, destination: 0 });
   expect(h.targets).toEqual([]);
@@ -208,4 +209,31 @@ test('a first-card request draws an undrawn card before focusing it, and waits f
   h.frame();
   expect(h.targets).toEqual([0]);
   expect(h.grid.request(200)).toBe(false);
+});
+
+test('a first-card request native focus dropped is issued again on the next ask', () => {
+  const h = setup();
+  for (let i = 0; i < 30; i++) h.key(0);
+  h.frame();
+  h.draw(180);
+  h.frame();
+  h.frame();
+  h.grid.blurred(0);
+  h.grid.focused(180);
+  h.frame();
+  h.quiet();
+  h.targets.length = 0;
+  // The card is drawn: the request goes to native focus at once.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0]);
+  // Android declined it (no focus event). The next ask issues it again instead of waiting.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0, 0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  h.frame();
+  expect(h.grid.pending).toBeNull();
+  // Focus is there: nothing more is asked.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0, 0]);
 });

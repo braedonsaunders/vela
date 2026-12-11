@@ -35,7 +35,8 @@ export function gridIntentIndices({ center, anchor, destination }: GridIntentWin
 /** The directional cursor can advance while native focus still waits. Only its latest cell enters
  * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
 export interface GridIntentFocus extends GridFocus {
-  /** Move focus to this card, drawing its rows first; false while the grid has no such card yet. */
+  /** Ask native focus for this card now, or draw its rows first. True only when focus was asked
+   * for or is already there; the caller asks again until focus confirms, and each ask re-issues. */
   request(index: number): boolean;
 }
 
@@ -238,9 +239,21 @@ export function gridIntentFocus(options: {
       if (index < 0 || index >= shape.total) return false;
       inputEpoch++;
       repeatDirection = undefined;
+      if (index === focused) {
+        pending = null;
+        requested = undefined;
+        return true;
+      }
+      // An earlier request native focus never acknowledged is issued again, not waited on.
+      requested = undefined;
       pending = { row: rowOf(index, shape.columns), column: index % shape.columns };
-      schedule();
-      return true;
+      if (!cards.has(index)) {
+        // Draw it first; nothing was asked of native focus, so the caller asks again.
+        schedule();
+        return false;
+      }
+      apply();
+      return requested === index;
     },
     get pending() { return pending; },
   };
