@@ -115,7 +115,6 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
       if (tvFocus) setDestination(node);
     };
   }, [back, tvFocus]);
-  const focusEvents = { onFocus: back?.stripFocus };
   if (!tabs.length) return null;
   const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
   const content = <>
@@ -129,8 +128,8 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
     {!largeText && edges}
   </>;
   return tvFocus
-    ? <TVFocusGuideView {...focusEvents} autoFocus destinations={destination ? [destination] : []} style={[stripStyle, { flexGrow: 1 }]}>{content}</TVFocusGuideView>
-    : <View {...focusEvents} style={[stripStyle, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
+    ? <TVFocusGuideView autoFocus destinations={destination ? [destination] : []} style={[stripStyle, { flexGrow: 1 }]}>{content}</TVFocusGuideView>
+    : <View style={[stripStyle, Platform.OS === 'web' && { width: 'max-content', maxWidth: '100%' } as never]}>{content}</View>;
 }
 
 /** An opened collection: back to the tab it was opened from, and its title, on one row. */

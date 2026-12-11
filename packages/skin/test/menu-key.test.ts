@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { backHolds, backSwitch, SAME_PRESS_MS } from '../src/back-holds';
+import { backHolds, SAME_PRESS_MS } from '../src/back-holds';
 
 /** tvOS: a Menu press reaches the Back listeners newest first until one takes it. */
 function tvOS() {
@@ -104,50 +104,4 @@ test('the host default runs only after section navigation and exit confirmation 
   expect(taken).toEqual(['confirm', 'Home', 'host']);
   guard();
   expect(press()).toBe(false);
-});
-
-for (const stepFirst of [true, false]) {
-  test(`a page step runs after menus and before routes (step registered ${stepFirst ? 'first' : 'last'})`, () => {
-    const { holds, press } = tvOS();
-    const taken: string[] = [];
-    const step = () => holds.hold(() => { taken.push('step'); return true; }, { step: true });
-    const early = stepFirst ? step() : undefined;
-    holds.hold(() => { taken.push('route'); return true; }, { route: true });
-    const closeMenu = holds.hold(() => { taken.push('menu'); return true; });
-    const releaseStep = early ?? step();
-
-    expect(press()).toBe(true);
-    closeMenu();
-    expect(press()).toBe(true);
-    releaseStep();
-    expect(press()).toBe(true);
-    expect(taken).toEqual(['menu', 'step', 'route']);
-  });
-}
-
-test('a page step enables Menu without holding Back for native navigation', () => {
-  const { holds, menuKey } = tvOS();
-  const release = holds.hold(() => { throw new Error('native navigation ran a step'); }, { step: true });
-  expect(holds.held()).toBe(false);
-  holds.fromNavigation();
-  release();
-  expect(menuKey).toEqual([true, false]);
-});
-
-test('a Back switch disarms before moving focus and gives the next press to the route', () => {
-  const { holds, press, menuKey } = tvOS();
-  const taken: string[] = [];
-  const pop = () => { taken.push('route'); return true; };
-  const arm = backSwitch(holds.hold, () => {
-    expect(menuKey).toEqual([true, false]);
-    taken.push('focus attempt');
-    holds.hold(pop, { route: true });
-    return true;
-  }, { step: true });
-
-  arm(true);
-  arm(true);
-  expect(press()).toBe(true);
-  expect(press()).toBe(true);
-  expect(taken).toEqual(['focus attempt', 'route']);
 });

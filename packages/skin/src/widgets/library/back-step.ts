@@ -1,21 +1,34 @@
-import type { BackHoldOptions } from '../../back-holds';
-
-type BackSwitch = (onBack: () => boolean, options: BackHoldOptions) => (on: boolean) => void;
-
-/** One step from a library's body back to its selected tab. */
-export function libraryBackStep<T>(backSwitch: BackSwitch, focusTab: (tab: T) => boolean) {
+/** Back from a library's cards to its selected tab. As with the guide's grid, Back is held only
+ * while one of the library's own cards has focus, so a menu or panel opened over it takes Back first. */
+export function libraryBackStep<T, C = unknown>(
+  holdBack: (onBack: () => boolean) => () => void,
+  focusTab: (tab: T) => boolean,
+) {
   let enabled = false;
   let tab: { node: T } | undefined;
-  let focused: number | undefined;
-  const back = () => enabled && tab !== undefined && focusTab(tab.node);
-  const arm = backSwitch(back, { step: true });
+  let focused: C | undefined;
+  let release: (() => void) | undefined;
+  const back = () => enabled && tab !== undefined && focused !== undefined && focusTab(tab.node);
+  // Release before moving focus, so a focus request that fails never traps Back.
+  const hold = (on: boolean) => {
+    if (on && !release) {
+      release = holdBack(() => {
+        hold(false);
+        return back();
+      });
+    } else if (!on && release) {
+      const releasing = release;
+      release = undefined;
+      releasing();
+    }
+  };
 
   return {
     enable(on: boolean) {
       enabled = on;
       if (!on) {
         focused = undefined;
-        arm(false);
+        hold(false);
       }
     },
     tab(node: T) {
@@ -24,17 +37,17 @@ export function libraryBackStep<T>(backSwitch: BackSwitch, focusTab: (tab: T) =>
       return () => {
         if (tab !== registration) return;
         tab = undefined;
-        arm(false);
+        hold(false);
       };
     },
-    focus(target: number, inStrip: boolean) {
-      focused = target;
-      arm(enabled && tab !== undefined && !inStrip);
+    focus(card: C) {
+      focused = card;
+      hold(enabled && tab !== undefined);
     },
-    blur(target: number) {
-      if (focused !== target) return;
+    blur(card: C) {
+      if (focused !== card) return;
       focused = undefined;
-      arm(false);
+      hold(false);
     },
     back,
   };

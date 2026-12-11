@@ -15,6 +15,7 @@ import { drawnAs, msg } from '@vela/core';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
+import { LibraryBackContext } from './widgets/library/back';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
@@ -499,6 +500,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const episodeNav = useContext(EpisodeNavigation);
   const reveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
+  const libraryBack = useContext(LibraryBackContext);
+  // A card removed while focused gets no blur.
+  useEffect(() => libraryBack ? () => libraryBack.blur(buttonRef) : undefined, [libraryBack]);
   const offsetY = useRef(0);
   const inHeader = useContext(InHeader);
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
@@ -1099,12 +1103,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
+          if (cardPrimary) libraryBack?.focus(buttonRef);
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
         }}
         onBlur={() => {
           set('focus', false);
           if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+          if (cardPrimary) libraryBack?.blur(buttonRef);
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
           if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
         }}

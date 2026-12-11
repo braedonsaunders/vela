@@ -1,45 +1,33 @@
-import { createContext, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentRef, type ReactNode } from 'react';
+import { createContext, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
-import { backSwitch } from '../../menu-key';
+import { holdBack } from '../../menu-key';
 import { isTvFormFactor } from '../../tv-focus';
 import { libraryBackStep } from './back-step';
 
-type NativeFocusEvent = Parameters<NonNullable<ComponentProps<typeof View>['onFocus']>>[0];
-
 export const LibraryBackContext = createContext<{
   tab(node: Focusable): () => void;
-  stripFocus?(event: NativeFocusEvent): void;
+  /** A library card took or lost focus (its own focus, not one bubbled from a menu over it). */
+  focus(card: object): void;
+  blur(card: object): void;
 } | null>(null);
 
 export function LibraryBackRegion({ active, children }: { active: boolean; children: ReactNode }) {
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const [step] = useState(() => {
-    const back = libraryBackStep(backSwitch, (tab: Focusable) => {
-      if (!tab.requestTVFocus && !tab.focus) return false;
-      focusOn(tab);
-      return Platform.OS !== 'web' || document.activeElement === tab;
-    });
-    const stripEvents = new WeakSet<NativeFocusEvent['nativeEvent']>();
-    return {
-      ...back,
-      stripFocus: Platform.OS !== 'web' ? (event: NativeFocusEvent) => { stripEvents.add(event.nativeEvent); } : undefined,
-      onFocus(event: NativeFocusEvent) {
-        back.focus(event.nativeEvent.target, stripEvents.has(event.nativeEvent));
-      },
-      onBlur(event: NativeFocusEvent) {
-        back.blur(event.nativeEvent.target);
-      },
-    };
-  });
+  const [step] = useState(() => libraryBackStep<Focusable, object>(holdBack, tab => {
+    if (!tab.requestTVFocus && !tab.focus) return false;
+    focusOn(tab);
+    return Platform.OS !== 'web' || document.activeElement === tab;
+  }));
 
   useLayoutEffect(() => {
     step.enable(enabled);
     return () => step.enable(false);
   }, [enabled, step]);
 
+  // holdBack does nothing on web: a ten-foot web host sends Back as Escape.
   useLayoutEffect(() => {
     if (Platform.OS !== 'web' || !enabled) return;
     const region = ref.current as unknown as HTMLElement | null;
@@ -60,9 +48,7 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [enabled, step]);
 
-  // Native focus and blur bubble through the strip first, then through this region.
-  const focusEvents = tenFoot && Platform.OS !== 'web' ? { onFocus: step.onFocus, onBlur: step.onBlur } : {};
   return <LibraryBackContext.Provider value={tenFoot ? step : null}>
-    <View ref={ref} collapsable={false} style={{ flex: 1 }} {...focusEvents}>{children}</View>
+    <View ref={ref} collapsable={false} style={{ flex: 1 }}>{children}</View>
   </LibraryBackContext.Provider>;
 }
