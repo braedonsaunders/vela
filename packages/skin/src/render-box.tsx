@@ -40,6 +40,7 @@ import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
 import { guidedTvFocus, isTvFocus, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
+import { SectionBodyFocus } from './focus-boundary';
 import { selectEnv, selectViewport } from './host-source';
 import { FOCUSABLE_WIDGETS } from './widgets';
 import { animation } from './motion';
@@ -55,7 +56,7 @@ import { GEOMETRY, guidedScrollStyles, partition, scrollGuide, scrollStyles } fr
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { moveWebRowFocus } from './web-row-navigation';
-import { fitKey, measureCopy, navOverflow, type FitItem } from './nav-fit';
+import { fitKey, measureCopy, measuredNavOverflow, type NavFitCell } from './nav-fit';
 import { opensAtTop, pinOpeningScroll, viewerScrolledSince } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
@@ -142,30 +143,41 @@ function NavFitMeasure({ node, ctx, report, renderNode: SkinNode }: { node: Extr
   const copy = useMemo(() => measureCopy(node), [node]);
   const room = useRef(0);
   const row = useRef(0);
-  const items = useRef(new Map<string, FitItem>());
+  const widths = useRef(new Map<string, number>());
+  const expected = useRef<readonly NavFitCell[]>([]);
+  const gap = useRef(0);
+  const hasFit = useRef(false);
   const frame = useRef<number | null>(null);
+  const reportFit = useRef(report);
   const update = useCallback(() => {
     if (frame.current !== null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      const measured = [...items.current.values()].sort((a, b) => a.x - b.x);
-      // A hidden or not-yet-laid-out shell has no measurements to replace its last fit.
-      if (room.current <= 0 || row.current <= 0 || !measured.some(item => item.width > 0)) return;
-      report(navOverflow(room.current, row.current, measured));
+      const out = measuredNavOverflow(room.current, row.current, gap.current, expected.current, widths.current, hasFit.current);
+      if (out !== undefined) {
+        hasFit.current = true;
+        reportFit.current(out);
+      }
     });
-  }, [report]);
-  useEffect(() => {
+  }, []);
+  // A new resolved shell can reuse cells at the same size, which will not fire onLayout again.
+  useLayoutEffect(() => {
+    reportFit.current = report;
     update();
+  }, [report, update]);
+  useEffect(() => {
     return () => {
       if (frame.current !== null) cancelAnimationFrame(frame.current);
       frame.current = null;
-      report(undefined);
+      hasFit.current = false;
+      reportFit.current(undefined);
     };
-  }, [report, update]);
+  }, []);
   const measure = useMemo<FitMeasure>(() => ({
     row(width) { row.current = width; update(); },
-    item(key, item) {
-      if (item) items.current.set(key, item); else items.current.delete(key);
+    expect(cells, columnGap) { expected.current = cells; gap.current = columnGap; update(); },
+    item(id, width) {
+      if (width === null) widths.current.delete(id); else widths.current.set(id, width);
       update();
     },
   }), [update]);
@@ -197,13 +209,28 @@ function drawnPress(node: RNode, c: Ctx, e: Env): { action: string; arg: string 
   return undefined;
 }
 
-interface FitMeasure { row(width: number): void; item(key: string, item: FitItem | null): void }
+interface FitMeasure {
+  row(width: number): void;
+  expect(cells: readonly NavFitCell[], gap: number): void;
+  item(id: string, width: number | null): void;
+}
+
+type FitCellProps = { id: string; fit: string | null; measure: FitMeasure; children: ReactNode };
+
+function FitRow({ style, cells, measure }: { style: ViewStyle; cells: ReactElement<FitCellProps>[]; measure: FitMeasure }) {
+  useLayoutEffect(() => {
+    // A non-numeric gap is already included in the natural row width. Keep that space reserved.
+    const gap = typeof style.columnGap === 'number' ? style.columnGap : 0;
+    measure.expect(cells.map(({ props }) => ({ id: props.id, key: props.fit })), gap);
+  }, [measure, cells, style.columnGap]);
+  return <View style={style} onLayout={event => measure.row(event.nativeEvent.layout.width)}>{cells}</View>;
+}
 
 /** One item of the measuring copy, reporting its extent (and leaving the count when it goes). */
-function FitCell({ id, fit, measure, children }: { id: string; fit: string | null; measure: FitMeasure; children: ReactNode }) {
-  useEffect(() => () => measure.item(id, null), [id, measure]);
+function FitCell({ id, measure, children }: FitCellProps) {
+  useLayoutEffect(() => () => measure.item(id, null), [id, measure]);
   return (
-    <View onLayout={event => { const { x, width } = event.nativeEvent.layout; measure.item(id, { key: fit, x, width }); }}>
+    <View onLayout={event => measure.item(id, event.nativeEvent.layout.width)}>
       {children}
     </View>
   );
@@ -754,7 +781,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   if (measuring) {
     // The measuring copy: layout only (no button, name, hover or motion). Its root draws each item,
     // a repeat's one by one, in a cell that reports the item's extent.
-    const cell = (child: RNode, c: Ctx, id: string) => (
+    const cell = (child: RNode, c: Ctx, id: string): ReactElement<FitCellProps> => (
       <FitCell key={id} id={id} fit={fitKey(child, drawnPress(child, c, env), c.dest?.id)} measure={measure!}>
         <SkinNode node={child} ctx={c} />
       </FitCell>
@@ -762,13 +789,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const cells = measure ? node.children.flatMap((child, i) => child.kind === 'repeat'
       ? items(child, ctx, env).filter(c => holds(child.when, c, env) && holds(child.item.when, c, env))
         .map(c => cell(child.item, c, `${i}:${itemKey(child, c, env)}`))
-      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : children;
+      : holds(child.when, ctx, env) ? [cell(child, ctx, String(i))] : []) : [];
     return (
       <Inherited.Provider value={text}>
         <Direction.Provider value={String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column'}>
-          <View style={style as ViewStyle} onLayout={measure ? event => measure.row(event.nativeEvent.layout.width) : undefined}>
-            {cells}
-          </View>
+          {measure ? <FitRow style={style} cells={cells} measure={measure} /> : <View style={style}>{children}</View>}
         </Direction.Provider>
       </Inherited.Provider>
     );
@@ -1011,11 +1036,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const toggledFlag = press?.action === 'toggle' && press.arg ? fill(press.arg, ctx, env) : '';
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
+    // More sits near the right edge. A sparse page may have no focusable control in that column.
+    const nextFocusDown = inHeader && press?.action === 'only' && pressArg === 'more'
+      ? use(SectionBodyFocus) : undefined;
     const button = press ? (
       <FocusPressable paint={ownFocusPaint} ref={bindButton as never} style={[StyleSheet.absoluteFill, buttonHitBox, NO_RING]} disabled={disabled}
         {...(href ? { href } : {})}
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
+        nextFocusDown={nextFocusDown}
         {...(web ? { dataSet: { velaFocus: 'frame', ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}), ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}) }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           if (heroAction && (key === 'ArrowLeft' || key === 'ArrowRight')) {

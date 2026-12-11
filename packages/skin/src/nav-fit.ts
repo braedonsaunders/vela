@@ -23,7 +23,8 @@ export function hasNavFit(node: RNode): boolean {
 
 /** One measured item of the copy, left to right: a destination's section key (`home`, a library
  * id, `live`), `more` for the More control, or null for anything else the row keeps (Search). */
-export interface FitItem { key: string | null; x: number; width: number }
+export interface NavFitCell { id: string; key: string | null }
+export interface FitItem { key: string | null; width?: number }
 
 /** Sub-pixel layout (clamp()ed type) must not push out a tab that fits. */
 const SLACK = 1;
@@ -32,21 +33,36 @@ const SLACK = 1;
  * width (its padding is what lies before the first item and after the last). Destinations leave
  * from the end, last first; the first destination (Home) always stays. Empty when all fit without
  * the More control. */
-export function navOverflow(room: number, rowWidth: number, items: FitItem[]): string[] {
-  // An item drawn at no width (display: none) is not laid out in the row.
-  items = items.filter(item => item.width > 0);
-  if (!items.length || room <= 0) return [];
-  const first = items[0]!, last = items[items.length - 1]!;
-  const padding = first.x + Math.max(0, rowWidth - (last.x + last.width));
-  const gaps = items.slice(1).map((item, i) => item.x - (items[i]!.x + items[i]!.width));
-  const gap = gaps.length ? Math.max(0, Math.min(...gaps)) : 0;
-  const span = (shown: FitItem[]) => padding + shown.reduce((sum, item) => sum + item.width, 0) + gap * Math.max(0, shown.length - 1);
-  const destinations = items.filter(item => item.key !== null && item.key !== 'more');
-  if (span(items.filter(item => item.key !== 'more')) <= room + SLACK) return [];
-  const kept = items.filter(item => item.key === null || item.key === 'more');
-  let shown = 1;
-  while (shown < destinations.length && span([...kept, ...destinations.slice(0, shown + 1)]) <= room + SLACK) shown++;
-  return destinations.slice(shown).map(item => item.key!);
+export function navOverflow(room: number, rowWidth: number, gap: number, items: readonly FitItem[]): string[] {
+  // A cell reported at zero width is hidden. A cell with no report still counts in the row.
+  const cells = items.filter(item => item.width !== 0);
+  if (!cells.length || room <= 0) return [];
+  const widthOf = (row: readonly FitItem[]) => row.reduce((sum, item) => sum + (item.width ?? 0), 0)
+    + gap * Math.max(0, row.length - 1);
+  // The row's width accounts for any missing cell widths as well as padding. Use the residual
+  // conservatively while reports are incomplete. Sibling positions can be stale even when their
+  // widths are current, so compute the span from widths and the row's spacing.
+  const padding = Math.max(0, rowWidth - widthOf(cells));
+  const destinations = cells.filter(item => item.key !== null && item.key !== 'more');
+  const home = destinations[0];
+  const hasUnknownDestination = destinations.slice(1).some(item => item.width === undefined);
+  if (!hasUnknownDestination && padding + widthOf(cells.filter(item => item.key !== 'more')) <= room + SLACK) return [];
+  const kept = cells.filter(item => item.key === null || item.key === 'more' || item === home);
+  let used = padding + widthOf(kept);
+  const overflow: string[] = [];
+  for (const item of destinations.slice(1)) {
+    if (item.width === undefined || overflow.length || used + gap + item.width > room + SLACK) overflow.push(item.key!);
+    else used += gap + item.width;
+  }
+  return overflow;
+}
+
+/** Wait for all cells at startup. After that, keep overflow reachable even if a report is missing. */
+export function measuredNavOverflow(room: number, rowWidth: number, gap: number, cells: readonly NavFitCell[], widths: ReadonlyMap<string, number>, hasFit: boolean): string[] | undefined {
+  if (room <= 0 || rowWidth <= 0 || cells.length === 0) return undefined;
+  const items = cells.map(({ id, key }) => ({ key, width: widths.get(id) }));
+  if (!hasFit && (items.some(item => item.width === undefined) || !items.some(item => (item.width ?? 0) > 0))) return undefined;
+  return navOverflow(room, rowWidth, gap, items);
 }
 
 /** Whether two answers are the same (the renderer re-draws the shell only on a change). */
