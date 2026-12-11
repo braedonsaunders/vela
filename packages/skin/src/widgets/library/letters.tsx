@@ -170,6 +170,11 @@ function Letters({ space, layout, buckets }: {
   leaveRef.current = leave;
   const hasFocus = !!focused && letters.includes(focused);
   const holding = hasFocus && !stuck;
+  // The strip shows wherever it applies but highlights only while the viewer is in it: a focused
+  // letter, a pointer over it or a finger on it. The bucket is still tracked for entry.
+  const [pointerIn, setPointerIn] = useState(false);
+  const [pressing, setPressing] = useState(false);
+  const engaged = hasFocus || pointerIn || pressing;
   useLayoutEffect(() => {
     if (!holding) return;
     if (!web) return holdBack(() => leaveRef.current());
@@ -209,7 +214,7 @@ function Letters({ space, layout, buckets }: {
   const fontSize = letterFontSize((tenFoot ? 18 : 13) * fontScale, space.lane, paintHeight);
   const buttons = letters.map(bucket => {
     // In a subset the nearest shown letter stands in for the current one.
-    const selected = bucket === entry;
+    const selected = engaged && bucket === entry;
     const on = bucket === focused;
     const titles = msg(`library.count.${plural(bucket.count)}`, { count: number(bucket.count) });
     const accessibilityLabel = msg('library.jumpBucket', { letter: bucket.label, titles });
@@ -223,6 +228,7 @@ function Letters({ space, layout, buckets }: {
       accessible={web || tv} importantForAccessibility={web || tv ? undefined : 'no-hide-descendants'}
       {...(web ? { 'aria-current': selected || undefined } : {})}
       onFocus={() => onFocus(bucket)} onBlur={() => onBlur(bucket)}
+      onPressIn={() => setPressing(true)} onPressOut={() => setPressing(false)}
       onPress={event => jump(bucket, tv || (web && (tenFoot || (event.nativeEvent as { detail?: number }).detail === 0)))}
       style={{ height, width: space.width }}>
       {state => <View pointerEvents="none" style={{
@@ -243,7 +249,8 @@ function Letters({ space, layout, buckets }: {
 
   if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []}
     trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{buttons}</TVFocusGuideView>;
-  if (web) return <nav aria-label={label} onKeyDown={keyDown}>{buttons}</nav>;
+  if (web) return <nav aria-label={label} onKeyDown={keyDown}
+    onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)}>{buttons}</nav>;
   return <View accessible accessibilityRole="adjustable" accessibilityLabel={label}
     accessibilityValue={{ text: current?.label }}
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
