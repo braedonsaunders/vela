@@ -78,13 +78,17 @@ const grip = (page: Page) => page.getByTestId('library-letter-handle-grip');
 /** The grip once it has stopped moving with the scroll that showed it. */
 async function steadyGrip(page: Page) {
   let last = '';
+  let steady: { x: number; y: number; width: number; height: number } | null = null;
   await expect.poll(async () => {
-    const box = JSON.stringify(await grip(page).boundingBox());
-    const same = box === last;
-    last = box;
+    const box = await grip(page).boundingBox();
+    const seen = JSON.stringify(box);
+    // Only a drawn grip counts: two reads with no box are not a still one.
+    const same = !!box && seen === last;
+    last = seen;
+    if (same) steady = box;
     return same;
   }).toBe(true);
-  return (await grip(page).boundingBox())!;
+  return steady!;
 }
 /** A drag has started once the bubble takes its dragging size. */
 const dragging = async (page: Page) => (await bubble(page).boundingBox())?.width === 56;
