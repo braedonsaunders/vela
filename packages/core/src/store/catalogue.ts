@@ -896,6 +896,8 @@ export class Catalogue {
           indices.set(id, position);
           cards[position] = model.items[index++]!;
         }
+        // A key dropped while the model was built is not held as a snapshot either.
+        if (stale()) return load(undefined, true, {});
         if (epoch === this.session.epoch) this.librarySnapshots.set(key, { cursor, seen, indices, library: id, jump });
         builtFrom = jump.from;
         return { ...model, items: cards, canSearch: supportsLibraryBrowse(api, result.library) };
