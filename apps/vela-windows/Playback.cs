@@ -28,6 +28,7 @@ internal sealed class Playback : IDisposable
     Dictionary<string, string> mediaHeaders = new();
     JsonElement plan;
     string source = "", seek = "", phase = "idle", subtitleAppearance = "";
+    string? loadedStrategy;
     string? attachmentKey;
     long lastCommand = -1;
     double offset, captionLift;
@@ -177,6 +178,13 @@ internal sealed class Playback : IDisposable
             if (Str(plan,"sessionId") != Str(next,"sessionId") || Num(plan,"revision") != Num(next,"revision")) planReceivedAt = DateTime.UtcNow;
             plan = next.Clone();
             var path = SelectedPath();
+            if (Str(path, "readiness") != "ready" || Str(path, "url") is not string pathUrl)
+            {
+                if (source.Length != 0) Stop();
+                lastPosition = Num(plan, "positionSeconds");
+                ReportWaiting();
+                return;
+            }
             string key = $"{Str(plan,"sessionId")}:{Str(path,"id")}:{Num(plan,"sourceGeneration")}";
             string seekKey = $"{key}:{Num(plan,"seekGeneration")}";
             var nextAttachment = Str(props, "attachmentKey");
@@ -207,7 +215,6 @@ internal sealed class Playback : IDisposable
                     ? new(live, Num(plan, "seekGeneration") > 0 ? Num(plan, "positionSeconds") : null) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
-                var pathUrl = Str(path, "url") ?? throw new InvalidOperationException();
                 var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
                     && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
                 waitingForFrame = fileStarted = seekFailed = playbackRestarted = videoPresented = false;
@@ -219,6 +226,7 @@ internal sealed class Playback : IDisposable
                 }
                 var url = Url(pathUrl, liveStartup, watchdog);
                 mpv.Command(LiveTimeline.LoadCommand(url, plan, start, offset));
+                loadedStrategy = Str(path, "kind");
                 // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
                 mpv.TrySet("pause", controls.Paused ? "yes" : "no");
             }
@@ -552,7 +560,7 @@ internal sealed class Playback : IDisposable
             double duration = Read("duration") + offset;
             double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
-                state,videoPresented,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
+                state,videoPresented,strategy=loadedStrategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
                 speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
@@ -565,7 +573,7 @@ internal sealed class Playback : IDisposable
     {
         emit("snapshot", new { sessionId = Str(plan, "sessionId"), sourceGeneration = Num(plan, "sourceGeneration"),
             seekGeneration = Num(plan, "seekGeneration"), state = vodSeekTarget == null ? "loading" : "buffering",
-            position = lastPosition, seekTarget = vodSeekTarget, loadProgress = seekFailed ? null : proxy?.MediaBytes,
+            strategy = fileStarted ? loadedStrategy : null, position = lastPosition, seekTarget = vodSeekTarget, loadProgress = seekFailed ? null : proxy?.MediaBytes,
             muted = controls.Muted, volume = controls.Volume });
     }
 
@@ -584,7 +592,7 @@ internal sealed class Playback : IDisposable
             seekGeneration = Num(plan, "seekGeneration"), state = "failed", position = at,
             failure = new { message, kind = "source", recoverable } });
     }
-    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";facts=null;RestoreDisplay();Awake(false); }
+    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";loadedStrategy=null;attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";facts=null;RestoreDisplay();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);

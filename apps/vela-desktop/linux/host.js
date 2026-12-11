@@ -67,6 +67,7 @@ async function create({ window, emit }) {
   let ipc, proxy, plan, source = '', seek = '', disposed = false, timer, sequence = 0, lastCommand = -1, pendingSeek, appliedSubtitle, accessGeneration = 0, loadedAt = 0, appliedAudio, activeEntry = null, localSource = false;
   let rect = { x:0, y:0, width:0, height:0, scaleFactor:1 }, chain = Promise.resolve();
   let renderer = '', facts = null, described = 0, subtitleAppearance = '';
+  let loadedStrategy = null;
   let subtitlePosition = 100, captionLift = 0;
   const updateSubtitlePosition = () => cmd('set_property', 'sub-pos', Math.min(subtitlePosition, 100 - captionLift)).catch(() => {});
   // Live timeshift: when the plan arrived (its edge grows from then), the behind-live verdict held between
@@ -157,7 +158,7 @@ async function create({ window, emit }) {
         }
         liveStartup.placed = true;
       }
-      if (p['time-pos'] != null) await describe(p);
+      if (activeEntry != null && p['time-pos'] != null) await describe(p);
       if (pendingSeek != null && p['time-pos'] != null) { await cmd('seek',pendingSeek,'absolute+exact'); pendingSeek=null; }
       const position = (p['time-pos'] || 0) + offset;
       const state = p['eof-reached'] ? 'ended' : p['paused-for-cache'] ? 'buffering' : p.pause ? 'paused' : p['time-pos'] == null ? 'loading' : 'playing';
@@ -180,7 +181,8 @@ async function create({ window, emit }) {
       if (subtitle || !plan.selectedSubtitleTrackId) {
         appliedSubtitle = await applySubtitle(appliedSubtitle, subtitle, p['track-list'], cmd, mediaSource);
       }
-      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:facts,output:output()});
+      const strategy = activeEntry != null ? loadedStrategy : null;
+      send('snapshot', {sessionId:plan.sessionId,sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,state,strategy,position,duration:live ? null : (p.duration || 0)+offset,live,seekTarget:liveSeek?.target ?? null,bufferAheadSeconds:p['demuxer-cache-duration'] || 0,volume:(p.volume || 0)/100,muted:!!p.mute,speed:playbackRate(plan,p.speed),speeds:plan.channelId || plan.live ? [1] : [.5,.75,1,1.25,1.5,2],droppedFrames:p['frame-drop-count'] || 0,nativeVideo:p['video-out-params'],nativeHwdec:p['hwdec-current'],nativeFps:p['estimated-vf-fps'],mpv:facts,output:output()});
       if (liveSeek?.startup) return;
       send('observation', {sessionId:plan.sessionId,observation:{idempotencyKey:`${source}:${++sequence}`,sequence,
         sourceGeneration:plan.sourceGeneration,seekGeneration:plan.seekGeneration,observedAt:new Date().toISOString(),positionSeconds:position,state:state === 'loading' ? 'buffering' : state,
@@ -236,7 +238,7 @@ async function create({ window, emit }) {
   let latestProps;
   const apply = async props => {
       if (props.preview || props.session) throw new Error('Browser fallback required');
-      if (props.active === false || !props.plan) { await cmd('stop'); source=''; plan=null; return; }
+      if (props.active === false || !props.plan) { await cmd('stop'); source=''; loadedStrategy=null; plan=null; return; }
       if (props.serverError) throw new Error('Server failed');
       const appearance = JSON.stringify(props.subtitleAppearance ?? null);
       if (appearance !== subtitleAppearance) {
@@ -249,11 +251,19 @@ async function create({ window, emit }) {
       if (!acceptPlan(plan, props.plan)) return;
       const next = props.plan, selected = next.paths.find(p => p.id === next.selectedPathId);
       const local = typeof selected?.url === 'string' && /^file:/i.test(selected.url);
-      if (!proxy && !local) return;
+      const ready = selected?.readiness === 'ready' && typeof selected.url === 'string';
+      if (ready && !proxy && !local) return;
       if (!selected || !(selected.transport === 'hls' || selected.transport === 'file' && selected.original)) throw new Error('Unsupported path');
       if (plan?.sessionId !== next.sessionId) { sequence=0; lastCommand=-1; liveBehind=false; liveSeek=null; }
       if (plan?.sessionId !== next.sessionId || plan.revision !== next.revision) planReceivedAt = Date.now();
       plan=next;
+      if (!ready) {
+        if (source) await cmd('stop');
+        source=''; seek=''; localSource=false; activeEntry=null; loadedStrategy=null; pendingSeek=null; facts=null;
+        send('snapshot', { sessionId:plan.sessionId, sourceGeneration:plan.sourceGeneration, seekGeneration:plan.seekGeneration,
+          state:'loading', strategy:null, position:plan.positionSeconds });
+        return;
+      }
       const key = `${plan.sessionId}:${selected.id}:${plan.sourceGeneration}`;
       const loading = source !== key;
       if (loading) {
@@ -261,7 +271,10 @@ async function create({ window, emit }) {
         liveStartup = selected.transport === 'hls' && plan.live?.timeshift && !isStartOver(plan)
           ? { key: ++liveStartupId, live: plan.live, requested: plan.seekGeneration > 0 ? plan.positionSeconds : null } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
-        await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace'); source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
+        activeEntry = null;
+        await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
+        loadedStrategy = selected.kind;
+        source=key; localSource=local; appliedSubtitle=undefined; appliedAudio=undefined; loadedAt=Date.now(); facts=null;
         liveBehind=false; liveSeek=null;
         await cmd('set_property','speed',1);
       }
@@ -319,7 +332,7 @@ async function create({ window, emit }) {
         proxy?.close(); proxy=null;
         return enqueue(async () => { if (generation === accessGeneration && immutable) proxy=await createProxy(immutable); });
       }
-      activeEntry=null; source=''; localSource=false; proxy?.close(); proxy=null;
+      activeEntry=null; source=''; loadedStrategy=null; localSource=false; proxy?.close(); proxy=null;
       return enqueue(async () => { await cmd('stop'); source=''; seek=''; plan=null; pendingSeek=null; liveStartup=undefined;
         if (generation === accessGeneration && immutable) { proxy=await createProxy(immutable); if(latestProps) await apply(latestProps); }
       });

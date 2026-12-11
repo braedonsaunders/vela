@@ -2,6 +2,7 @@ import { afterAll, afterEach, expect, test } from 'bun:test';
 import { createHostContext } from '../web/engine/host/context';
 import { requestSwitch } from '../web/engine/host/authorizations';
 import { checkWaiting } from '../web/engine/host/watchdog';
+import { snapshotHost } from '../web/engine/host/telemetry';
 import { recoverPlayback } from '../web/engine/host/recovery';
 import { PLAYING_SWITCH_DEADLINE_MS, SWITCH_DEADLINE_MS, switchWait } from '../web/engine/host/switch-wait';
 import type { HostContext } from '../web/engine/host/state';
@@ -124,4 +125,23 @@ test('a direct-play startup with no progress asks the broker for its transcode a
     command: expect.objectContaining({ kind: 'switch', pathId: 'plex-hls', atSeconds: 50, sourceGeneration: 0, seekGeneration: 0 }),
   })]);
   expect(host.session.pendingSwitch).toMatchObject({ recovery: true });
+});
+
+test('an unattached path has no delivery or output facts while browser playback prepares', () => {
+  const host = switching([]);
+  const selected: Source = { ...original, id: 'plex-hls', strategy: 'transcode', delivery: 'hls' };
+  const audio = { id: 'a1', label: 'English', codec: 'eac3' };
+  host.session.current = { ...session, selectedSourceId: selected.id, audioTracks: [audio] };
+  host.media.source = selected;
+  host.tracks.audio = audio.id;
+  host.surface.video.removeAttribute('src');
+  Object.assign(host.surface.video, { readyState: 0 });
+  host.playback.status = 'recovering';
+  expect(snapshotHost(host)).toMatchObject({ strategy: null, video: null, format: null });
+
+  Object.assign(host.surface.video, { readyState: 1, videoWidth: 1920, videoHeight: 1080 });
+  expect(snapshotHost(host)).toMatchObject({
+    strategy: 'transcode', video: { width: 1920, height: 1080 },
+    format: { audio: { codec: 'eac3' }, audioOut: { delivery: 'system' } },
+  });
 });

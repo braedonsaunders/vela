@@ -12,9 +12,10 @@ const watch = '/__admin/download-watch/title-1-1';
 const sidecar = '/__admin/sidecar';
 type Page = ReturnType<typeof runningBrowserPage>;
 
-type NativeFacts = Pick<Snapshot, 'video' | 'format'> & Partial<Pick<Snapshot, 'state' | 'failure'>>;
+type NativeFacts = Pick<Snapshot, 'video' | 'format'> & Partial<Pick<Snapshot, 'state' | 'failure' | 'strategy'>>;
 
 const shortTitleFacts: NativeFacts = {
+  strategy: 'direct',
   video: { width: 3840, height: 2160, codec: 'hevc', dynamicRange: 'hdr10' },
   format: { video: null, videoOut: { range: 'hdr10' }, audio: null, audioOut: { delivery: 'passthrough', immersive: 'atmos' } },
 };
