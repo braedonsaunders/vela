@@ -618,6 +618,7 @@ final class PlaybackSession {
     private func askForFreshPlan(_ reason: String, originalLost: Bool = false, position: Double? = nil) {
         guard let plan, !activeSource.isEmpty else { return }
         activeSource = ""
+        state.loaded = false
         player?.set("pause", flag: true)
         keepAwake(false)
         print("[vela-player] session refresh: \(reason)")

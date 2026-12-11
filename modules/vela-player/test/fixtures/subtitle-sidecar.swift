@@ -251,6 +251,11 @@ func reportedHLSDimensions() {
         }
     }
 
+    state.loaded = false
+    report.publish(state, seekTarget: nil, force: true)
+    precondition(snapshot["strategy"] is NSNull, "A retired load awaiting a fresh plan must clear delivery")
+    state.loaded = true
+
     state.failure = "Decoder stopped"
     report.publish(state, seekTarget: nil, force: true)
     precondition(snapshot["strategy"] is NSNull)
