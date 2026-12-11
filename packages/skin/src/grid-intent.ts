@@ -42,6 +42,8 @@ export interface GridIntentFocus extends GridFocus {
   request(index: number): boolean;
   /** Forget the request: a card that mounts later is not focused. */
   drop(): void;
+  /** Focus has landed (or the viewer pressed a key) since the request: nothing more to retry. */
+  answered(): boolean;
 }
 
 export function gridIntentFocus(options: {
@@ -68,10 +70,11 @@ export function gridIntentFocus(options: {
   let inputEpoch = 0;
   let requested: number | undefined;
   // The caller's one-shot request (request/drop): its card, and whether focus has landed since.
-  let ask: { index: number; spent: boolean } | undefined;
-  const spendAsk = () => {
+  let ask: { index: number; spent: boolean; answered?: boolean } | undefined;
+  const spendAsk = (answered = true) => {
     if (!ask || ask.spent) return;
     ask.spent = true;
+    ask.answered = answered;
     if (pending && indexFor(pending) === ask.index) pending = null;
     if (requested === ask.index) requested = undefined;
   };
@@ -254,7 +257,7 @@ export function gridIntentFocus(options: {
       if (index < 0 || index >= shape.total) return false;
       if (ask?.spent) return true;
       if (index === focused) {
-        ask = { index, spent: true };
+        ask = { index, spent: true, answered: true };
         return true;
       }
       inputEpoch++;
@@ -269,9 +272,10 @@ export function gridIntentFocus(options: {
       return true;
     },
     drop() {
-      spendAsk();
+      spendAsk(false);
       ask = undefined;
     },
+    answered: () => !!ask?.answered,
     get pending() { return pending; },
   };
 }

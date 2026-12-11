@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { gridIntentFocus, gridIntentIndices } from '../src/grid-intent';
+import { jumpFocusLoop } from '../src/widgets/library/jump-model';
 
 function setup(total = 200, more = true) {
   const frames: (() => void)[] = [];
@@ -310,4 +311,55 @@ test('a first-card request native focus dropped is issued again on the next ask'
   // Focus is there: nothing more is asked.
   expect(h.grid.request(0)).toBe(true);
   expect(h.targets).toEqual([0, 0]);
+});
+
+/** The Jump panel's path: no confirmation of its own, so the grid's `answered` stands in. */
+function panelLoop(h: ReturnType<typeof awayFromFirst>) {
+  const steps: (() => void)[] = [];
+  const settled: boolean[] = [];
+  jumpFocusLoop(() => ['open:first'], () => h.grid.request(0), {
+    first: 0, step: 100, giveUp: 8000, confirm: () => h.grid.answered(), settled: focused => { settled.push(focused); },
+    later: ((run: () => void) => { steps.push(run); return 0; }) as unknown as typeof setTimeout, cancelTimer: (() => {}) as unknown as typeof clearTimeout, now: () => 0,
+  });
+  return { settled, step: () => steps.shift()?.() };
+}
+
+test('the Jump panel retries a first-card request Android dropped at mount until focus lands', () => {
+  const h = awayFromFirst();
+  const loop = panelLoop(h);
+  loop.step();
+  h.frame();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  // Asked as the card mounted; Android dropped it.
+  expect(h.targets).toEqual([0]);
+  expect(loop.settled).toEqual([]);
+  loop.step();
+  expect(h.targets).toEqual([0, 0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  loop.step();
+  expect(loop.settled).toEqual([true]);
+  expect(h.targets).toEqual([0, 0]);
+});
+
+test('the Jump panel does not pull back a viewer who moved on', () => {
+  const h = awayFromFirst();
+  const loop = panelLoop(h);
+  loop.step();
+  h.frame();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  h.draw(1);
+  h.grid.blurred(0);
+  h.grid.focused(1);
+  loop.step();
+  h.frame();
+  expect(loop.settled).toEqual([true]);
+  expect(h.targets).toEqual([0]);
 });
