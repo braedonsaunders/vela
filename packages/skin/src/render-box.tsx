@@ -729,7 +729,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   // A stop the document marks (an About line) is a line of text: its ring goes around it.
   const showFocus = cardUi.focus && (!!node.press || stop);
   const around = !node.press && marked;
-  const insetRing = showFocus && !around && !supportsOutsetFocusShadow();
+  // A group can opt out on its target when its child paints the focus indicator.
+  const groupDrawsRing = node.group && node.base.style.outline === 'none';
+  const insetRing = showFocus && !around && !groupDrawsRing && !supportsOutsetFocusShadow();
   const defaultFocus = showFocus && !focusLook(node)
     ? focusStyle(style.transform, env.still, around) : undefined;
   const focusRing = insetRing && defaultFocus

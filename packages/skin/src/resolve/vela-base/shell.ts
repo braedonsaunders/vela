@@ -1,5 +1,5 @@
 import type { BoxNode, Condition, Node, Style } from '@vela/protocol/skin';
-import { belowBar, chromeDisc, display, gutter, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
+import { belowBar, chromeDisc, chromeTarget, display, gutter, gutterSmall, is, navFocus, phone, sans, small, veil, wordmark } from './look';
 
 // A primary destination: the current one in full ink and weight, with the underline that
 // glides between destinations (a shared element).
@@ -205,6 +205,10 @@ const compactMenu: Node = {
   ],
 };
 
+const headerAvatarSize = 32;
+const tvHeader = [{ test: 'env.isTV' }];
+const searchTarget: Style = { ...chromeTarget, outline: 'none' };
+
 // The viewer's badge: their initial on a warm disc. The renderer draws their avatar over it where
 // the server gives one (viewer-avatar.ts), so a missing or failed picture leaves the initial showing.
 export const viewerBadge = (size: number, fontSize: string, compact?: { size: number; fontSize: string }): Node => ({
@@ -362,36 +366,21 @@ export const shell: Node = {
               type: 'box',
               press: { action: 'search' },
               label: '{t:ui.search}',
-              style: {
-                position: 'relative',
-                width: '44px',
-                height: '44px',
-                'box-sizing': 'border-box',
-                // The icon sits in the middle of the circle: the padding alone left it 2px up and left.
-                display: 'flex',
-                'align-items': 'center',
-                'justify-content': 'center',
-                'border-radius': '$ui.radiusControl',
-                border: '1px solid $ui.glassEdge',
-                'background-color': '$ui.control',
-                'backdrop-filter': 'blur(20px) saturate(1.3)',
-                'flex-shrink': '0',
-              },
-              // Phones: the 44pt target stays; the circle inside it draws at the chrome's 36pt.
-              small: { border: 'none', 'background-color': 'transparent', 'backdrop-filter': 'none' },
               group: true,
-              hover: { 'background-color': '$ui.controlHover' },
-              focus: navFocus,
-              states: [{ when: [small], style: {}, hover: {}, focus: {} }],
+              // Keep the header's minimum hit target outside the visible circle.
+              style: searchTarget,
+              states: [{ when: tvHeader, style: { ...searchTarget, height: '48px' } }],
               children: [
-                { type: 'icon', when: [{ ...small, not: true }], symbol: 'search', style: { width: '18px', height: '18px' } },
                 {
                   type: 'box',
-                  when: [small],
-                  style: chromeDisc(),
+                  testId: 'header-search-disc',
+                  style: chromeDisc(44),
+                  small: chromeDisc(),
+                  states: [{ when: tvHeader, style: chromeDisc(headerAvatarSize) }],
                   groupHover: { 'background-color': '$ui.controlHover' },
-                  groupFocus: navFocus,
-                  children: [{ type: 'icon', symbol: 'search', style: { width: '16px', height: '16px' } }],
+                  groupFocus: { ...navFocus, border: '2px solid $ui.ink' },
+                  children: [{ type: 'icon', symbol: 'search', style: { width: '18px', height: '18px' },
+                    small: { width: '16px', height: '16px' } }],
                 },
               ],
             },
@@ -419,7 +408,7 @@ export const shell: Node = {
               focus: navFocus,
               small: { height: `${phone.target}px`, padding: '0px', width: `${phone.target}px`, 'justify-content': 'center' },
               children: [
-                viewerBadge(32, '14px', { size: 30, fontSize: '13px' }),
+                { ...viewerBadge(headerAvatarSize, '14px', { size: 30, fontSize: '13px' }), testId: 'header-profile-avatar' },
                 {
                   type: 'text',
                   text: '{env.viewer}',
