@@ -11,6 +11,7 @@ import { Auth, initialAuth, type AuthState } from './auth';
 import { Rows } from './rows';
 import { Calendar, initialCalendar, type CalendarState } from './calendar';
 import { Catalogue } from './catalogue';
+import { Ambient } from './ambient';
 import { Disc, initialDisc, type DiscStoreState } from './disc';
 import { Downloads, initialDownloads, type DownloadsState } from './downloads';
 import { Home, initialHome, reconcilesHome, type HomeState } from './home';
@@ -105,6 +106,8 @@ export interface Vela {
   servers: Servers;
   home: Home;
   catalogue: Catalogue;
+  /** The surface on show (Home, a library's recommended rows) and its quiet read as the viewer returns. */
+  ambient: Ambient;
   rows: Rows;
   search: Search;
   /** The audio app's search (scopeTo its library), answering in `musicSearch`. */
@@ -239,6 +242,7 @@ export function createVela(options: VelaOptions): Vela {
     servers,
     home,
     catalogue,
+    ambient: new Ambient(home, catalogue),
     playlists,
     calendar: new Calendar(box, session),
     music,

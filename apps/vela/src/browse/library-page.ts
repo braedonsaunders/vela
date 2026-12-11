@@ -1,7 +1,7 @@
 // One library page: its view (the URL's sort and filters) read from core's store when it is not
 // held yet, what the page shows meanwhile, and its next page. Each view is kept in the store for
 // the session, so a revisited view shows at once and paging continues where it stopped.
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, adoptRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
@@ -178,6 +178,22 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     });
     return () => { active = false; leave.abort(); };
   }, [store, id, kind, rowsKey, rowsTab, needRows, progressRevision, focused, rowsAttempt]);
+
+  // Focused Recommended rows are the surface core reads quietly as the viewer returns (store.ambient:
+  // Home's spacing and failure floor, per library and tab); a changed answer replaces the rows on
+  // show, keeping unchanged rows and cards (adoptRows).
+  useEffect(() => id && kind && focused && needRows
+    ? store.ambient.show({ kind: 'library', id, library: kind, tab: rowsTab }) : undefined, [store, id, kind, focused, needRows, rowsTab]);
+  const heldRows = useSyncExternalStore(store.catalogue.subscribeParts,
+    () => needRows ? store.catalogue.cachedLibraryRecommendations(id, rowsTab)?.value : undefined);
+  useEffect(() => {
+    if (!heldRows) return;
+    setRows(previous => {
+      if (previous.key !== rowsKey || previous.load !== 'ready' || !previous.value) return previous;
+      const value = adoptRows(previous.value, heldRows);
+      return value === previous.value ? previous : { ...previous, value };
+    });
+  }, [heldRows, rowsKey]);
 
   // Collections and People revalidate on show and on return to the foreground.
   useEffect(() => {

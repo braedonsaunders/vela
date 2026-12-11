@@ -12,9 +12,8 @@ export default function Home() {
   const focused = useSectionFocus() ?? false;
   const { store } = vela;
   const compatibilityError = useVelaState(state => state.home.code === 'unsupported_client_build' ? state.home.error : '');
-  useEffect(() => {
-    if (focused) void store.home.refresh('ambient');
-  }, [focused, store]);
+  // Home focused is the surface that reads quietly as the viewer returns (core's ambient policy).
+  useEffect(() => focused ? store.ambient.show({ kind: 'home' }) : undefined, [focused, store]);
   // A live home (`live.home`) holds the preview tile and listings only while home is the
   // visible route without a query.
   const env = vela.host('home', 'home')?.env;
