@@ -14,6 +14,7 @@ import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
+import { letterStripHost } from './widgets/library/letter-overlay';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -506,6 +507,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const mainHeader = header?.headers.includes(node) === true;
   const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
   const homeLayout = homeHeader ? use(RouteLayout) : null;
+  const libraryLayout = route && env.route === 'library' ? use(RouteLayout) : null;
+  useLayoutEffect(() => {
+    if (!libraryLayout) return;
+    libraryLayout.scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
+    return () => { libraryLayout.scrollToTop = undefined; };
+  }, [libraryLayout]);
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = useRef({});
   const lastHeroEnd = useRef<number>(undefined);
@@ -757,7 +764,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         return <SkinNode key={vocabularyKey(context, repeat.over)} node={repeat.item} ctx={context} />;
       };
       content = <WindowedGrid grid={fx.grid} rowGap={style.rowGap ?? 0}
-        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} />;
+        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} letters={env.route === 'library' && !!env.library?.letterStrip && letterStripHost(host)} />;
     } else {
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
@@ -774,7 +781,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         : intent && model ? JSON.stringify([model.id, cells[0]?.key, model.sort, model.direction,
         model!.query, model!.kindFilter, model!.genreFilter, model!.facetFilters, model!.playedFilter,
         model!.favoriteFilter, model!.yearFilter, model!.startOffset]) : undefined;
-      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent}
+      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent} letters={libraryItems && env.route === 'library' && !!env.library?.letterStrip && letterStripHost(host)}
         loadNext={pagedLibrary ? () => host.loadMore('library', '') : undefined} />;
     }
   }

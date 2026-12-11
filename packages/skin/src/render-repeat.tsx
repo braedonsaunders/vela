@@ -5,7 +5,7 @@ import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazy
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
 import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactElement } from 'react';
-import { DeviceEventEmitter, Dimensions, Platform, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
+import { DeviceEventEmitter, Dimensions, I18nManager, Platform, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { markSearchRenderEvent } from './widgets/search/paint';
 import { guidedTvFocus } from './tv-focus';
 import { type Effects } from './translate';
@@ -227,18 +227,25 @@ const GRID_BATCH = 24;
 /** How far below the screen's bottom, in screen heights, a grid draws ahead of the viewer. */
 const GRID_REACH = 1.5;
 
-export function WindowedGrid(props: Omit<React.ComponentProps<typeof WebLibraryGrid>, 'drawn'>) {
+export function WindowedGrid({ letters, ...props }: Omit<React.ComponentProps<typeof WebLibraryGrid>, 'drawn' | 'visibleItem' | 'enterLetters' | 'lane' | 'coveredTop'> & {
+  letters?: boolean;
+}) {
   const layout = useContext(RouteLayout);
   useLayoutEffect(() => { if (props.length) layout?.grid(); }, [layout, props.length]);
-  return <WebLibraryGrid {...props} drawn={layout?.drawn} />;
+  const coveredTop = useCallback(() => layout?.contentTop, [layout]);
+  return <WebLibraryGrid {...props} drawn={layout?.drawn}
+    visibleItem={letters ? layout?.visibleItem.set : undefined}
+    lane={letters ? layout?.gridLane.set : undefined}
+    coveredTop={letters ? coveredTop : undefined}
+    enterLetters={letters ? () => layout?.enterLetters?.() : undefined} />;
 }
 
 /** A grid's cells, in a track that fills the box's content width. The track measures that width
  * itself (a box's padding may be a percentage of its parent's width), and the columns divide it:
  * auto-fill takes as many columns as fit at the minimum, then stretches them to fill the row. */
-export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
+export function GridTrack({ grid, rowGap, items, search, loadNext, intent, letters }: {
   grid: NonNullable<Effects['grid']>; rowGap: unknown; items: ReactElement[]; search?: boolean; loadNext?: () => void;
-  intent: boolean;
+  intent: boolean; letters?: boolean;
 }) {
   const [width, setWidth] = useState(0);
   // A library page is a hundred cards: the first screenful draws at once and the rest a batch at a
@@ -335,6 +342,35 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
     measurementFrame.current = null;
     measurementEpoch.current++;
   }, [ahead]);
+  const trackRef = useRef<HostInstance>(null);
+  const pitch = rowHeight + (typeof rowGap === 'number' ? rowGap : 0);
+  useEffect(() => {
+    if (!letters || !layout || !pitch || !items.length) return;
+    let measuring = false;
+    let live = true;
+    const report = () => {
+      if (measuring || !trackRef.current) return;
+      measuring = true;
+      trackRef.current.measureInWindow((x, y, width) => {
+        measuring = false;
+        if (!live || !width) return;
+        // The route frame's own edge closes the lane; native scroll indicators draw over content.
+        layout.gridLane.set(I18nManager.isRTL ? { to: x } : { from: x + width });
+        const row = Math.max(0, Math.min(Math.ceil(items.length / count) - 1, Math.floor(((layout.contentTop ?? 0) - y) / pitch)));
+        layout.visibleItem.set(row * count);
+      });
+    };
+    const unsubscribe = layout.onScroll(report);
+    report();
+    return () => { live = false; unsubscribe(); };
+  }, [letters, layout, pitch, count, items.length]);
+  // An empty window has no row to measure: it publishes no lane, so Jump stays.
+  const hasItems = items.length > 0;
+  useLayoutEffect(() => {
+    if (!letters || !layout || !hasItems) return;
+    layout.gridLane.set(null);
+    return () => layout.gridLane.set(undefined);
+  }, [letters, layout, hasItems]);
   const complete = intent || budget >= items.length;
   // Check after draw and after the grid grows, as well as after a scroll.
   useEffect(() => {
@@ -348,7 +384,6 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
   const shown = Math.min(budget, items.length);
   const rowsLeft = Math.ceil((items.length - shown) / count);
   const gapPoints = typeof rowGap === 'number' ? rowGap : 0;
-  const pitch = rowHeight + gapPoints;
   const totalRows = Math.ceil(items.length / count);
   const positioned = intent && rowHeight > 0;
   const track = {
@@ -373,9 +408,9 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
   // While rows are left to draw, the activity keeps a Down press that would leave the track on its card.
   // It also brings a card focused before its layout (focus moved here as its row was drawn) on screen.
   return (
-    <View style={track} nativeID={intent ? `${GRID_INTENT}:${count}:${items.length}:${hasNext ? 1 : 0}`
+    <View ref={letters ? trackRef : undefined} style={track} nativeID={intent ? `${GRID_INTENT}:${count}:${items.length}:${hasNext ? 1 : 0}`
       : focus ? (width > 0 && (rowsLeft > 0 || hasNext) ? GRID_OPEN : GRID_DRAWN) : undefined}
-      collapsable={focus ? false : undefined} onLayout={e => {
+      collapsable={focus || letters ? false : undefined} onLayout={e => {
       // Hidden retained sections report zero width. Keep their cells and scroll
       // extent mounted until a visible layout supplies the new usable width.
       const next = e.nativeEvent.layout.width;
@@ -384,6 +419,8 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent }: {
       // An empty library has no first cell to release the skeleton. Its track's
       // committed layout is enough, including after a populated grid becomes empty.
       if (next > 0 && !items.length) layout?.drawn();
+      // A resize or rotation moves the lane past the track's end edge.
+      if (letters) layout?.scrolled();
     }}>
       {width > 0 ? indices.map(index => {
         const item = items[index]!;

@@ -2,7 +2,7 @@
 import { createHeaderPaint } from './shell-header';
 import type { ComponentType } from 'react';
 import { createContext, use, useContext, type ReactNode } from 'react';
-import { Platform, View } from 'react-native';
+import { Platform, View, type HostInstance } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { Viewport } from './css';
 import { GroupContext, HostContext, InheritedContext, measure, type GroupState, type ScreenArg, type ScreenPress, type SkinHost } from './host';
@@ -95,7 +95,36 @@ export function scrollListeners(): ScrollListeners {
   };
 }
 
+/** Scroll reports stay local to subscribers and publish only when the value changes. */
+export function layoutValue<T>(value: T, same: (a: T, b: T) => boolean = Object.is) {
+  const changes = scrollListeners();
+  return {
+    get: () => value,
+    listen: changes.onScroll,
+    set(next: T) {
+      if (same(next, value)) return;
+      value = next;
+      changes.scrolled();
+    },
+  };
+}
+
+/** The free space past a library grid's end edge, in window x. A missing side is the route's own edge. */
+export interface GridLane { from?: number; to?: number }
+
+export const sameGridLane = (a: GridLane | null | undefined, b: GridLane | null | undefined) =>
+  a === b || (!!a && !!b && a.from === b.from && a.to === b.to);
+
 export interface RouteLayoutValue {
+  visibleItem: ReturnType<typeof layoutValue<number>>;
+  lettersShown: ReturnType<typeof layoutValue<boolean>>;
+  /** Undefined without a library grid, null while the mounted grid measures. */
+  gridLane: ReturnType<typeof layoutValue<GridLane | null | undefined>>;
+  /** Window y where the route's content stops being covered by the toolbar or shell bar. */
+  contentTop?: number;
+  toolbar?: HostInstance;
+  enterLetters?(): boolean;
+  scrollToTop?(): void;
   grid(): void;
   drawn(): void;
   revealHomeSecondary(): void;

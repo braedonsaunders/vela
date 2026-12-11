@@ -2,44 +2,45 @@
 // first poster once it has loaded and drawn.
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
+import type { LibraryJumpBucket } from '@vela/core';
+import type { SkinHost } from '../../host';
 import { focusPressDoing } from '../../escape';
 import { RETURN_FOCUS_MS } from '../common/tv-keyboard';
-import { firstPosterTarget } from './jump-model';
+import { firstPosterTarget, jumpFocusLoop } from './jump-model';
 import type { LibraryPage } from './model';
 
 export { activeJumpBucket, firstPosterTarget, JUMP_TILE_GAP, jumpGridColumns, jumpGridRows } from './jump-model';
+
+export function jumpTo(host: SkinHost, bucket: LibraryJumpBucket): number {
+  const offset = bucket.startOffset;
+  host.dispatch('libraryFilter', offset > 0 ? `start|${offset}` : 'start|');
+  return offset;
+}
 
 const STEP_MS = 100;
 const GIVE_UP_MS = 8000;
 
 /** Moves focus straight to the first poster after the viewer picks a letter and the panel closes. */
-export function useJumpFocus(page: LibraryPage | undefined): { focusAfterJump(targetStart: number): void; cancel(): void } {
+export function useJumpFocus(page: LibraryPage | undefined): {
+  focusAfterJump(targetStart: number, settled?: (focused: boolean) => void, confirm?: () => boolean): void; cancel(): void;
+} {
   const latest = useRef(page);
   latest.current = page;
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const loop = useRef<{ cancel(): void } | undefined>(undefined);
   const cancel = () => {
-    clearTimeout(timer.current);
-    timer.current = undefined;
+    loop.current?.cancel();
+    loop.current = undefined;
   };
   useEffect(() => cancel, []);
-  const focusAfterJump = (targetStart: number) => {
+  const focusAfterJump = (targetStart: number, settled?: (focused: boolean) => void, confirm?: () => boolean) => {
     cancel();
-    const started = Date.now();
-    const step = () => {
-      const target = firstPosterTarget(latest.current, targetStart);
-      if (target) {
-        if (target.length === 0 || focusPressDoing(target)) {
-          timer.current = undefined;
-          return;
-        }
-      }
-      if (Date.now() - started > GIVE_UP_MS) {
-        timer.current = undefined;
-        return;
-      }
-      timer.current = setTimeout(step, STEP_MS);
-    };
-    timer.current = setTimeout(step, Platform.isTV ? RETURN_FOCUS_MS + 50 : 50);
+    loop.current = jumpFocusLoop(() => firstPosterTarget(latest.current, targetStart), focusPressDoing, {
+      first: Platform.isTV ? RETURN_FOCUS_MS + 50 : 50, step: STEP_MS, giveUp: GIVE_UP_MS, confirm,
+      settled: focused => {
+        loop.current = undefined;
+        settled?.(focused);
+      },
+    });
   };
   return { focusAfterJump, cancel };
 }

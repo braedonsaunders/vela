@@ -7,7 +7,7 @@ import { auth } from './vela-base/auth';
 import { card, gridCard, heroCard, heroRow, libraryRow, relatedRow, row, seeAll, tileCard, tileRow, wideCard, wideRow } from './vela-base/cards';
 import { collection } from './vela-base/collection';
 import { home } from './vela-base/home';
-import { library, libraryViews, libraryFilters, libraryAlternative } from './vela-base/library';
+import { library, libraryViews, libraryLetters, libraryFilters, libraryAlternative } from './vela-base/library';
 import { enterPresets, small } from './vela-base/look';
 import { search, searchMotion } from './vela-base/search';
 import { shell } from './vela-base/shell';
@@ -180,7 +180,7 @@ export const velaBase: SkinDocument = {
       still: { keyframes: 'dissolve', duration: 240 },
     },
   },
-  templates: { velaTitleLoading: titleLoading, velaSummary: summary, velaCastPerson: castPerson, velaPersonCard: gridCard, velaPersonClose: personClose, velaEpisodeContext: episodeContext, velaCardContext: cardContext, velaCard: card, velaCardHero: heroCard, velaCardWide: wideCard, velaCardTile: tileCard, velaRow: row, velaRowHero: heroRow, velaRowWide: wideRow, velaRowTile: tileRow, velaSeeAll: seeAll, velaLibraryRow: libraryRow, velaRelatedRow: relatedRow, velaLibraryViews: libraryViews, velaLibraryFilters: libraryFilters, velaLibraryAlternative: libraryAlternative },
+  templates: { velaTitleLoading: titleLoading, velaSummary: summary, velaCastPerson: castPerson, velaPersonCard: gridCard, velaPersonClose: personClose, velaEpisodeContext: episodeContext, velaCardContext: cardContext, velaCard: card, velaCardHero: heroCard, velaCardWide: wideCard, velaCardTile: tileCard, velaRow: row, velaRowHero: heroRow, velaRowWide: wideRow, velaRowTile: tileRow, velaSeeAll: seeAll, velaLibraryRow: libraryRow, velaRelatedRow: relatedRow, velaLibraryViews: libraryViews, velaLibraryLetters: libraryLetters, velaLibraryFilters: libraryFilters, velaLibraryAlternative: libraryAlternative },
   slots: { shell, home },
   // Normalize the episode rows inside the frame without treating its root as an episode list.
   routes: { title: { ...title, children: title.children?.map(child => episodePage(child)) }, person: personRoute, library, auth, collection, search },

@@ -1,5 +1,6 @@
 // Pure helpers for the library letter strip and Jump panel.
 import type { LibraryJumpBucket } from '@vela/core';
+import type { GridLane } from '../../render-shared';
 import type { LibraryPage } from './model';
 
 /** Gap between letter tiles in the Jump panel (px). */
@@ -36,12 +37,62 @@ export function bucketAt(buckets: readonly LibraryJumpBucket[], index: number): 
   return buckets[lo - 1];
 }
 
-/** Keep the busiest letters that fit, preserving the server's order (also the tie-breaker). */
-export function fittingLetters(buckets: readonly LibraryJumpBucket[], slots: number): readonly LibraryJumpBucket[] {
+/** Row heights for one strip: the comfortable one and the smallest still usable for the input. */
+export interface LetterRows { preferred: number; minimum: number }
+
+/** Every letter at the preferred row, else every letter in smaller rows down to the minimum,
+ * else letters spread evenly across the alphabet at the minimum (Jump then reaches the rest). */
+export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows): { row: number; letters: readonly LibraryJumpBucket[] } {
+  const count = buckets.length;
+  if (!count || height <= 0) return { row: rows.preferred, letters: [] };
+  if (count * rows.preferred <= height) return { row: rows.preferred, letters: buckets };
+  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters: buckets };
+  return { row: rows.minimum, letters: spreadLetters(buckets, Math.floor(height / rows.minimum)) };
+}
+
+/** `slots` letters spread evenly over the library order, keeping the first and the last. */
+export function spreadLetters(buckets: readonly LibraryJumpBucket[], slots: number): readonly LibraryJumpBucket[] {
   if (slots >= buckets.length) return buckets;
-  if (slots <= 0) return [];
-  const busiest = new Set([...buckets].sort((a, b) => b.count - a.count).slice(0, slots));
-  return buckets.filter(bucket => busiest.has(bucket));
+  if (slots < 2) return [];
+  return Array.from({ length: slots }, (_, index) => buckets[Math.round(index * (buckets.length - 1) / (slots - 1))]!);
+}
+
+/** What the strip may draw in. Null: no grid (a list view), no toolbar, or a gutter narrower than the
+ * painted letter, so Jump stays. Undefined height: the grid or the frame still measures. */
+export type LetterSpaceValue = { height?: number; width: number; lane: number; inset: number; left: number } | null;
+
+export function letterSpace(lane: GridLane | undefined, measuring: boolean,
+  bounds: { x: number; width: number; height: number } | undefined, paint: number): LetterSpaceValue {
+  if (!lane && !measuring) return null;
+  if (bounds && !bounds.width) return null;
+  if (!lane || !bounds) return { width: 0, lane: paint, inset: 0, left: 0 };
+  const box = laneBox(lane, bounds, paint);
+  return box ? { height: bounds.height, width: box.width, lane: paint, inset: (box.width - paint) / 2, left: box.left } : null;
+}
+
+/** The strip's horizontal position from the frame's physical left. Native right-to-left layout swaps
+ * `left` to the right edge, so there it is given as `end`, which right-to-left puts on the left. */
+export function laneOffset(left: number, swapped: boolean): { left: number } | { end: number } {
+  return swapped ? { end: left } : { left };
+}
+
+/** The Jump button is hidden only once the strip has drawn every bucket. */
+export function stripReplacesJump(height: number | undefined, shown: number, buckets: number): boolean {
+  return height !== undefined && shown > 0 && shown === buckets;
+}
+
+/** The letter's font size, capped so a wide glyph (W, M) fits the lane and the row at large text. */
+export function letterFontSize(wanted: number, lane: number, paintHeight: number): number {
+  return Math.max(8, Math.min(wanted, (lane - 4) / 0.95, paintHeight * 0.72));
+}
+
+/** The strip's hit column, local to the route frame: the whole free lane past the grid and
+ * nothing more, or undefined when the lane is narrower than the painted letter. */
+export function laneBox(lane: GridLane, frame: { x: number; width: number }, paint: number): { left: number; width: number } | undefined {
+  const left = Math.max(lane.from ?? frame.x, frame.x);
+  const right = Math.min(lane.to ?? frame.x + frame.width, frame.x + frame.width);
+  if (right - left < paint) return undefined;
+  return { left: left - frame.x, width: right - left };
 }
 
 /** The bucket matching a jumped start offset, or undefined when browsing from the top. */
@@ -61,4 +112,47 @@ export function firstPosterTarget(page: LibraryPage | undefined, targetStart: nu
   const first = model.items[0];
   if (!first) return [];
   return [`select:${first.id}|${first.kind}|${first.receipt}`];
+}
+
+export function letterJumpDebounce(later = setTimeout, cancelTimer = clearTimeout) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    if (timer !== undefined) cancelTimer(timer);
+    timer = undefined;
+  };
+  return {
+    queue(jump: () => void) {
+      cancel();
+      timer = later(() => { timer = undefined; jump(); }, 300);
+    },
+    cancel,
+  };
+}
+
+/** Presses the jumped window's first poster once it is ready. `settled` hears whether a card took
+ * focus; an empty window or a window that never draws its poster in time settles unfocused. */
+export function jumpFocusLoop(read: () => string[] | undefined, press: (target: string[]) => boolean, options: {
+  first: number; step: number; giveUp: number; settled?(focused: boolean): void;
+  /** Whether focus really moved after a press; without it, a press counts as focused. */
+  confirm?(): boolean;
+  later?: typeof setTimeout; cancelTimer?: typeof clearTimeout; now?: () => number;
+}): { cancel(): void } {
+  const { later = setTimeout, cancelTimer = clearTimeout, now = Date.now } = options;
+  const started = now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let pressed = false;
+  const step = () => {
+    timer = undefined;
+    if (pressed && options.confirm?.()) return options.settled?.(true);
+    const target = read();
+    if (target?.length === 0) return options.settled?.(false);
+    if (target && press(target)) {
+      if (!options.confirm) return options.settled?.(true);
+      pressed = true;
+    }
+    if (now() - started > options.giveUp) return options.settled?.(false);
+    timer = later(step, options.step);
+  };
+  timer = later(step, options.first);
+  return { cancel() { if (timer !== undefined) cancelTimer(timer); timer = undefined; } };
 }

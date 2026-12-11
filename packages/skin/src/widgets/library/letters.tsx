@@ -1,0 +1,255 @@
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ContextType } from 'react';
+import { I18nManager, Text, TVFocusGuideView, View, useWindowDimensions } from 'react-native';
+import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
+import { FocusPressable } from '../../focus';
+import { useHost } from '../../host';
+import { holdBack } from '../../menu-key';
+import { RouteLayout, web } from '../../render-shared';
+import { isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { useFocusedTVKeys } from '../../tv-keys';
+import { useLook } from '../common/look';
+import { jumpTo, useJumpFocus } from './jump';
+import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
+import { LetterSpace } from './letter-overlay';
+
+type Letter = ComponentRef<typeof FocusPressable>;
+
+const coarseQuery = () => typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : undefined;
+const listenPointer = (change: () => void) => {
+  const query = coarseQuery();
+  query?.addEventListener?.('change', change);
+  return () => query?.removeEventListener?.('change', change);
+};
+const readPointer = () => coarseQuery()?.matches ?? false;
+const noPointer = () => () => {};
+const touchPointer = () => true;
+
+/** A mouse or trackpad on web takes compact rows; touch hosts keep finger-sized ones. */
+function useCoarsePointer(): boolean {
+  return useSyncExternalStore(web ? listenPointer : noPointer, web ? readPointer : touchPointer);
+}
+
+export function LibraryLetters() {
+  const space = useContext(LetterSpace);
+  const layout = useContext(RouteLayout);
+  const buckets = useHost().env.library?.letterStrip;
+  return space && layout && buckets ? <Letters space={space} layout={layout} buckets={buckets} /> : null;
+}
+
+function Letters({ space, layout, buckets }: {
+  space: NonNullable<ContextType<typeof LetterSpace>>;
+  layout: NonNullable<ContextType<typeof RouteLayout>>;
+  buckets: readonly LibraryJumpBucket[];
+}) {
+  const host = useHost();
+  const look = useLook();
+  const page = host.env.library;
+  const tv = isTvFocus();
+  const tenFoot = isTvFormFactor();
+  const fontScale = Math.min(2, useWindowDimensions().fontScale);
+  const coarse = useCoarsePointer();
+  const rows: LetterRows = tenFoot
+    ? { preferred: Math.round(29 * Math.max(1, fontScale)), minimum: Math.round(22 * Math.max(1, fontScale)) }
+    : coarse ? { preferred: 44, minimum: 32 } : { preferred: 26, minimum: 18 };
+  const { row: height, letters } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows),
+    [buckets, space.height, rows.preferred, rows.minimum]);
+  const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
+  const start = page?.jumpStart ?? 0;
+  const loadedStart = page?.model?.startOffset ?? 0;
+  const current = bucketAt(buckets, start === loadedStart && !page?.loading ? start + row : start);
+  const entry = letters.find(bucket => bucket === current)
+    ?? bucketAt(letters, current?.startOffset ?? 0) ?? letters[0];
+  const [destination, setDestination] = useState<Letter | null>(null);
+  const [focused, setFocused] = useState<LibraryJumpBucket>();
+  const refs = useRef(new Map<string, Letter>());
+  const focus = useRef<LibraryJumpBucket>(undefined);
+  const blurFrame = useRef(0);
+  const jumpFocus = useJumpFocus(page);
+  const debounce = useMemo(() => letterJumpDebounce(), []);
+  const leaving = useRef(false);
+  // Focus after a jump found no card: let Left, Back and the traps go so the viewer can leave.
+  const [stuck, setStuck] = useState(false);
+  const requested = useRef(start);
+  const previousStart = useRef(loadedStart);
+  useLayoutEffect(() => { requested.current = start; }, [start]);
+  useLayoutEffect(() => {
+    if (previousStart.current !== loadedStart) {
+      previousStart.current = loadedStart;
+      setStuck(false);
+      layout.visibleItem.set(0);
+      layout.scrollToTop?.();
+    }
+  }, [layout, loadedStart]);
+  useLayoutEffect(() => {
+    if (tv) setDestination(entry ? refs.current.get(entry.key) ?? null : null);
+  }, [tv, entry]);
+
+  const jump = (bucket: LibraryJumpBucket, returnToGrid = false) => {
+    debounce.cancel();
+    const offset = bucket.startOffset;
+    if (offset !== requested.current) requested.current = jumpTo(host, bucket);
+    else if (offset === loadedStart) layout.scrollToTop?.();
+    if (returnToGrid) {
+      leaving.current = true;
+      // Focus counts as moved only once the strip has lost it.
+      jumpFocus.focusAfterJump(offset, focused => {
+        leaving.current = false;
+        if (!focused) setStuck(true);
+      }, () => !focus.current);
+    }
+  };
+  const leave = () => {
+    if (!focus.current || stuck) return false;
+    if (leaving.current) {
+      // A second Back while the jumped window is still drawing: stop waiting and let it through.
+      jumpFocus.cancel();
+      leaving.current = false;
+      setStuck(true);
+      return false;
+    }
+    jump(focus.current, true);
+    return true;
+  };
+  useEffect(() => () => {
+    cancelAnimationFrame(blurFrame.current);
+    debounce.cancel();
+  }, [debounce]);
+
+  const visible = letters.length > 0;
+  // Jump stays until every bucket is drawn: while measuring, without a grid or toolbar, or with a subset.
+  const replacesJump = stripReplacesJump(space.height, letters.length, buckets.length);
+  useLayoutEffect(() => {
+    if (!replacesJump) return;
+    layout.lettersShown.set(true);
+    return () => { layout.lettersShown.set(false); };
+  }, [layout, replacesJump]);
+  useLayoutEffect(() => {
+    if (!web || !entry) return;
+    layout.enterLetters = () => {
+      const view = refs.current.get(entry.key);
+      if (!view) return false;
+      view.focus();
+      return true;
+    };
+    return () => { layout.enterLetters = undefined; };
+  }, [layout, entry]);
+
+  const onFocus = (bucket: LibraryJumpBucket) => {
+    cancelAnimationFrame(blurFrame.current);
+    const previous = focus.current;
+    focus.current = bucket;
+    setFocused(bucket);
+    jumpFocus.cancel();
+    leaving.current = false;
+    if (previous !== bucket) setStuck(false);
+    if (tv && previous && previous !== bucket) debounce.queue(() => jump(bucket));
+  };
+  const onBlur = (bucket: LibraryJumpBucket) => {
+    cancelAnimationFrame(blurFrame.current);
+    blurFrame.current = requestAnimationFrame(() => {
+      if (focus.current !== bucket) return;
+      focus.current = undefined;
+      setFocused(undefined);
+      debounce.cancel();
+    });
+  };
+
+  // A resize that drops the focused letter hands focus to the nearest letter still drawn, without a jump.
+  useLayoutEffect(() => {
+    const was = focus.current;
+    if (!was || letters.includes(was) || !letters.length) return;
+    const next = bucketAt(letters, was.startOffset) ?? letters[0]!;
+    debounce.cancel();
+    cancelAnimationFrame(blurFrame.current);
+    focus.current = next;
+    setFocused(next);
+    refs.current.get(next.key)?.focus();
+  }, [letters, debounce]);
+
+  const leaveRef = useRef(leave);
+  leaveRef.current = leave;
+  const hasFocus = !!focused && letters.includes(focused);
+  const holding = hasFocus && !stuck;
+  useLayoutEffect(() => {
+    if (!holding) return;
+    if (!web) return holdBack(() => leaveRef.current());
+    const back = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !event.isComposing && leaveRef.current()) event.preventDefault();
+    };
+    window.addEventListener('keydown', back);
+    return () => window.removeEventListener('keydown', back);
+  }, [holding]);
+  useFocusedTVKeys(hasFocus, event => {
+    if (event.eventKeyAction === 0 || leaving.current) return;
+    if (event.eventType === (I18nManager.isRTL ? 'right' : 'left')) leave();
+  });
+
+  const step = (bucket: LibraryJumpBucket | undefined, delta: number) => {
+    const at = bucket ? letters.indexOf(bucket) : -1;
+    return letters[at < 0 ? 0 : at + delta];
+  };
+  const keyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!focus.current || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const back = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowRight' : 'ArrowLeft';
+    if (event.key === back) {
+      if (leave()) event.preventDefault();
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const next = step(focus.current, event.key === 'ArrowUp' ? -1 : 1);
+      if (next) {
+        refs.current.get(next.key)?.focus();
+        debounce.queue(() => jump(next));
+      }
+    }
+  };
+
+  if (!visible) return null;
+  const label = msg('library.jumpTitle');
+  const paintHeight = tenFoot ? height - 2 : Math.min(28, height - 2);
+  const fontSize = letterFontSize((tenFoot ? 18 : 13) * fontScale, space.lane, paintHeight);
+  const buttons = letters.map(bucket => {
+    // In a subset the nearest shown letter stands in for the current one.
+    const selected = bucket === entry;
+    const on = bucket === focused;
+    const titles = msg(`library.count.${plural(bucket.count)}`, { count: number(bucket.count) });
+    const accessibilityLabel = msg('library.jumpBucket', { letter: bucket.label, titles });
+    return <FocusPressable key={bucket.key}
+      ref={view => {
+        if (view) refs.current.set(bucket.key, view);
+        else refs.current.delete(bucket.key);
+      }}
+      testID={`library-letter-${bucket.key}`} accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }}
+      accessible={web || tv} importantForAccessibility={web || tv ? undefined : 'no-hide-descendants'}
+      {...(web ? { 'aria-current': selected || undefined } : {})}
+      onFocus={() => onFocus(bucket)} onBlur={() => onBlur(bucket)}
+      onPress={event => jump(bucket, tv || (web && (tenFoot || (event.nativeEvent as { detail?: number }).detail === 0)))}
+      style={{ height, width: space.width }}>
+      {state => <View pointerEvents="none" style={{
+        position: 'absolute', end: space.inset, top: (height - paintHeight) / 2,
+        width: space.lane, height: paintHeight, borderRadius: 6,
+        alignItems: 'center', justifyContent: 'center',
+        borderWidth: 1, borderColor: selected ? look.ui.accent : 'transparent',
+        backgroundColor: on ? look.ui.accent : selected || ('hovered' in state && state.hovered) ? look.ui.control : look.ui.page,
+        opacity: tenFoot && !focused && !selected ? 0.66 : 1,
+      }}>
+        <Text accessible={false} allowFontScaling={false}
+          style={[look.text({ 'font-weight': '700' }), { fontSize, color: on ? look.ui.onAccent : selected ? look.ui.accent : look.ui.ink }]}>
+          {bucket.label}
+        </Text>
+      </View>}
+    </FocusPressable>;
+  });
+
+  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []}
+    trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{buttons}</TVFocusGuideView>;
+  if (web) return <nav aria-label={label} onKeyDown={keyDown}>{buttons}</nav>;
+  return <View accessible accessibilityRole="adjustable" accessibilityLabel={label}
+    accessibilityValue={{ text: current?.label }}
+    accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+    onAccessibilityAction={event => {
+      const delta = event.nativeEvent.actionName === 'increment' ? 1 : -1;
+      const next = step(entry, delta);
+      if (next) jump(next);
+    }}>{buttons}</View>;
+}
