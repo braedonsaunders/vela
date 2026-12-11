@@ -4,7 +4,7 @@ namespace Vela.Windows;
 
 internal sealed class Playback : IDisposable
 {
-    readonly Mpv mpv;
+    readonly MpvProcess mpv;
     MediaProxy? proxy;
     readonly Action<string, object> emit;
     readonly IntPtr window;
@@ -12,8 +12,9 @@ internal sealed class Playback : IDisposable
     readonly Downloads? downloads;
     readonly DisplayMatch display;
     readonly string? decoderFallback;
+    internal sealed record Checkpoint(string Seek, string? Attachment, double Position);
     internal sealed record Continuation(long Command = -1, long Sequence = 0, bool Muted = false,
-        double Volume = 1, double Speed = 1, bool Paused = false);
+        double Volume = 1, double Speed = 1, bool Paused = false, Checkpoint? LastFrame = null);
     volatile Continuation controls = new();
     internal Continuation Controls => controls;
     internal sealed record Opening(string Session, double SourceGeneration,
@@ -86,7 +87,7 @@ internal sealed class Playback : IDisposable
     static string Spdif(PlaybackSettings settings, AudioEndpointInfo endpoint) =>
         string.Join(',', settings.WantedPassthrough().Where(endpoint.Passthrough.Contains));
 
-    public Playback(IntPtr videoHandle, Action<string, object> emit, PlaybackSettings settings, Downloads? downloads = null,
+    public Playback(MpvProcess mpv, IntPtr videoHandle, Action<string, object> emit, PlaybackSettings settings, Downloads? downloads = null,
         DisplayMatch? display = null, string? decoderFallback = null, Continuation? resume = null)
     {
         this.emit = emit; this.settings = settings; this.downloads = downloads; window = videoHandle;
@@ -101,7 +102,8 @@ internal sealed class Playback : IDisposable
         options["volume"] = Format(controls.Volume * 100);
         options["speed"] = Format(controls.Speed);
         options["pause"] = controls.Paused ? "yes" : "no";
-        mpv = new(videoHandle, options);
+        this.mpv = mpv;
+        mpv.Open(videoHandle, options);
     }
 
     /// <summary>Frame-rate and range matching apply only while the window fills the screen.</summary>
@@ -189,6 +191,10 @@ internal sealed class Playback : IDisposable
             bool opening = retry || source != key || attachmentKey != nextAttachment;
             if (opening)
             {
+                if (!retry && !LiveTimeline.IsLive(plan) && controls.LastFrame is { } frame &&
+                    frame.Seek == seekKey && frame.Attachment == nextAttachment)
+                    start = frame.Position;
+                controls = controls with { LastFrame = null };
                 FirstFrame?.Watchdog.Finished();
                 Volatile.Write(ref firstFrame, null);
                 CloseMediaProxy();
@@ -532,6 +538,8 @@ internal sealed class Playback : IDisposable
                 vodSeekTarget = null;
             }
             lastPosition = position;
+            if (videoPresented && !LiveTimeline.IsLive(plan))
+                controls = controls with { LastFrame = new(seek, attachmentKey, position) };
             if (eof && earliestEnd is double minimum && position < minimum)
             {
                 Fail("The stream ended before the title finished.", recoverable: true, position: position);
@@ -595,6 +603,18 @@ internal sealed class Playback : IDisposable
         awake = on;
         SetThreadExecutionState(on ? EsContinuous | EsSystemRequired | EsDisplayRequired : EsContinuous);
     }
-    public void Dispose() { if(disposed)return; Stop();disposed=true;mpv.Dispose(); }
+    public void Dispose()
+    {
+        if (disposed) return;
+        disposed = true;
+        FirstFrame?.Watchdog.Finished();
+        CloseMediaProxy();
+        try { RestoreDisplay(); }
+        finally
+        {
+            Awake(false);
+            mpv.Close();
+        }
+    }
 }
 internal static class PlaybackJson { internal static double TryGetDoubleSafe(this JsonElement e) => e.ValueKind==JsonValueKind.Number && e.TryGetDouble(out var n) && double.IsFinite(n) ? n : 0; }

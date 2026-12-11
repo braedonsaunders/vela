@@ -35,7 +35,7 @@ internal sealed class Mpv : IDisposable
     }
     internal List<string> Skipped { get; } = new();
     // mpv_event starts with mpv_event_id. These IDs are part of the stable client ABI.
-    internal const int StartFile = 6, EndFile = 7, PlaybackRestart = 21;
+    internal const int Shutdown = 1, StartFile = 6, EndFile = 7, PlaybackRestart = 21;
     [StructLayout(LayoutKind.Sequential)]
     private struct Event
     {
@@ -59,9 +59,9 @@ internal sealed class Mpv : IDisposable
     }
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int mpv_set_property_string(IntPtr ctx, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
     /// <summary>A map or list property (video-params, current-tracks/audio) as JSON, or null when unavailable.</summary>
-    internal JsonElement? Node(string name)
+    internal JsonElement? Node(string name) => ParseNode(Property(name));
+    internal static JsonElement? ParseNode(string? raw)
     {
-        var raw = Property(name);
         if (string.IsNullOrEmpty(raw)) return null;
         try { using var document = JsonDocument.Parse(raw); return document.RootElement.Clone(); }
         catch (JsonException) { return null; }
