@@ -32,9 +32,9 @@ import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
-import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
+import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
 import { CompactHeroCopy, ReflowTitleActions } from './render-shared';
-import { LetterOverlay, letterHost } from './widgets/library/letter-overlay';
+import { LetterOverlay, useLetterMode } from './widgets/library/letter-overlay';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -127,6 +127,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
     scrollY: layoutValue(0),
+    handleMounted: layoutValue(false),
     visibleItem: layoutValue(0),
     lettersShown: layoutValue(false),
     lettersEnterable: layoutValue(false),
@@ -142,6 +143,11 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       startTransition(() => setHomeSecondaryReady(true));
     },
   }), []);
+  // One subscribed reading of the pointer and form factor for the letters, the grids and the scroll
+  // indicator; the indicator gives way only to a handle that is actually mounted.
+  const letterMode = useLetterMode(host);
+  const handleMounted = useSyncExternalStore(layout.handleMounted.listen, layout.handleMounted.get);
+  const letterFacts = useMemo(() => ({ mode: letterMode, handle: handleMounted }), [letterMode, handleMounted]);
   useEffect(() => {
     if (showHomeSecondary) return;
     // A custom hero may have no primary action, or the viewer may move focus elsewhere.
@@ -186,14 +192,14 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     </View>
   ) : null;
   const letters = host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
-    && host.env.library?.letterStrip && letterHost(host) && host.doc.libraryLetters;
+    && host.env.library?.letterStrip && letterMode && host.doc.libraryLetters;
   const content = (
     <>
       {/* The failure has no loading cover. Let the toolbar take up its full height, including chips. */}
       {failedLibrary ? libraryNav : null}
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
-          <RouteLayout.Provider value={layout}>
+          <RouteLayout.Provider value={layout}><LetterFacts.Provider value={letterFacts}>
           <RouteLead.Provider value={searchEntry ? <SearchField /> : lead}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
@@ -204,7 +210,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
             </InstantContent.Provider>
           </ReflowTitleActions.Provider></CompactHeroCopy.Provider></RouteLead.Provider>
             {letters && <LetterOverlay><SkinNode node={letters} ctx={ROOT_CONTEXT} /></LetterOverlay>}
-          </RouteLayout.Provider>
+          </LetterFacts.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
       </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {holdCover && (cover || leaving) ? (

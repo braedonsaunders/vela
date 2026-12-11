@@ -2,7 +2,7 @@ import { createContext, useContext, useLayoutEffect, useRef, useState, useSyncEx
 import { I18nManager, Platform, StyleSheet, View, useWindowDimensions, type HostInstance } from 'react-native';
 import { useHost, type SkinHost } from '../../host';
 import { usePageTop } from '../../page-header';
-import { RouteLayout, web, type GridLane } from '../../render-shared';
+import { LetterFacts, RouteLayout, web, type GridLane } from '../../render-shared';
 import { isTvFormFactor } from '../../tv-focus';
 import { laneOffset, letterMode, letterSpace, type LetterSpaceValue } from './jump-model';
 
@@ -27,9 +27,9 @@ export function useCoarsePointer(): boolean {
 
 /** The strip on tablets, desktop and TV, the scroll handle on touch phones. Phones keep Jump beside
  * the handle. Native hosts are touch hosts; on web the primary pointer decides, as it does for the
- * strip's rows. */
-export function letterHost(host: Pick<SkinHost, 'viewport'>) {
-  return letterMode(host.viewport, Platform.isTV, !web || readPointer());
+ * strip's rows, and a change of it is followed. The route reads this once (LetterFacts). */
+export function useLetterMode(host: Pick<SkinHost, 'viewport'>) {
+  return letterMode(host.viewport, Platform.isTV, useCoarsePointer());
 }
 
 /** The free lane past the grid's end edge, below the toolbar (on a phone, the frame's end edge over
@@ -90,7 +90,7 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   const tenFoot = isTvFormFactor();
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
   const lane = tenFoot ? Math.round(28 * Math.max(1, (fontScale + 1) / 2)) : env.small ? 18 : 24;
-  const handle = letterHost(host) === 'handle';
+  const handle = useContext(LetterFacts).mode === 'handle';
   const space = letterSpace(known.current, current === null, bounds, lane, handle);
   return <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}
     pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 19 }]}>

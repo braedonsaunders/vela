@@ -14,7 +14,6 @@ import { scrollAudience } from './lazy-items';
 import { drawnAs, msg } from '@vela/core';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
-import { letterHost } from './widgets/library/letter-overlay';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
@@ -63,7 +62,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { popoverBackground, supportsBackdropBlur } from './backdrop-blur';
 import { GridCell, GridTrack, WindowedGrid } from './render-repeat';
-import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, Group, GroupReporter, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 
@@ -764,7 +763,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         return <SkinNode key={vocabularyKey(context, repeat.over)} node={repeat.item} ctx={context} />;
       };
       content = <WindowedGrid grid={fx.grid} rowGap={style.rowGap ?? 0}
-        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} letters={env.route === 'library' && !!env.library?.letterStrip && !!letterHost(host)} />;
+        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} letters={env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode} />;
     } else {
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
@@ -781,7 +780,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         : intent && model ? JSON.stringify([model.id, cells[0]?.key, model.sort, model.direction,
         model!.query, model!.kindFilter, model!.genreFilter, model!.facetFilters, model!.playedFilter,
         model!.favoriteFilter, model!.yearFilter, model!.startOffset]) : undefined;
-      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent} letters={libraryItems && env.route === 'library' && !!env.library?.letterStrip && !!letterHost(host)}
+      content = <GridTrack key={windowKey} grid={fx.grid} rowGap={style.rowGap} items={cells} search={search} intent={intent} letters={libraryItems && env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode}
         loadNext={pagedLibrary ? () => host.loadMore('library', '') : undefined} />;
     }
   }
@@ -931,9 +930,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
-    // A phone's letter handle stands in for the vertical indicator, which measures only the loaded window.
-    const letterHandle = route && env.route === 'library' && !!env.library?.letterStrip && !!host.doc.libraryLetters
-      && letterHost(host) === 'handle';
+    // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
+    // window: only while one is mounted, so the indicator never goes with nothing in its place.
+    const letterHandle = route && use(LetterFacts).handle;
     const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}

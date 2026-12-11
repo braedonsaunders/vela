@@ -119,6 +119,8 @@ export interface RouteLayoutValue {
   /** The route's own vertical scroll offset, at least 0 (a pull past the top reads 0). It moves only
    * when the route scrolls, unlike `scrolled()`, which layout changes also call. */
   scrollY: ReturnType<typeof layoutValue<number>>;
+  /** A letter handle is drawn and usable: the route's own scroll indicator gives way to it. */
+  handleMounted: ReturnType<typeof layoutValue<boolean>>;
   visibleItem: ReturnType<typeof layoutValue<number>>;
   lettersShown: ReturnType<typeof layoutValue<boolean>>;
   /** The letters are drawn and `enterLetters` can focus one: a grid may claim the end-ward exit. */
@@ -143,6 +145,11 @@ export interface RouteLayoutValue {
 }
 
 export const RouteLayout = createContext<RouteLayoutValue | null>(null);
+
+/** How the route shows its letters, decided once from the subscribed pointer and form factor
+ * (letter-overlay's useLetterMode), and whether a usable handle is mounted (`handleMounted`). */
+export interface LetterFactsValue { mode?: 'strip' | 'handle'; handle: boolean }
+export const LetterFacts = createContext<LetterFactsValue>({ handle: false });
 
 /** What a host draws first in a route's own scroll, before the document's nodes (SkinRoute's `lead`). */
 export const RouteLead = createContext<ReactNode>(null);

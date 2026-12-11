@@ -73,9 +73,17 @@ export function LetterHandle({ space, layout, buckets }: {
     opacity.value = still ? (shown ? 1 : 0) : withTiming(shown ? 1 : 0, { duration: FADE_MS });
   }, [opacity, shown, still]);
   const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
+  // The route's scroll indicator gives way only while the handle is drawn.
+  const height = space.height ?? 0;
+  const usable = height > 0;
+  useLayoutEffect(() => {
+    if (!usable) return;
+    layout.handleMounted.set(true);
+    return () => layout.handleMounted.set(false);
+  }, [layout, usable]);
 
-  if (!space.height) return null;
-  const track = Math.max(1, space.height - GRAB.height);
+  if (!usable) return null;
+  const track = Math.max(1, height - GRAB.height);
   const bucket = drag ? drag.bucket : pending ?? bucketAt(buckets, title) ?? buckets[0];
   const fraction = drag ? drag.fraction : handleFraction(buckets, pending ? pending.startOffset : title);
   const top = fraction * track;
