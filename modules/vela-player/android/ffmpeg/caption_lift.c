@@ -1,6 +1,6 @@
 #include <jni.h>
 #include <stdlib.h>
-#include "../../ios/CaptionLift/CaptionLift.h"
+#include "CaptionLift.h"
 
 // Media3 bitmap cues expose their bounds but do not carry a per-cue forced flag.
 JNIEXPORT void JNICALL

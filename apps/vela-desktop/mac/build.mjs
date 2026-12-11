@@ -18,7 +18,7 @@ const run = (cmd, args, cwd = stage) => {
 mkdirSync(join(stage, 'Sources/VelaNative'), { recursive: true });
 mkdirSync(output, { recursive: true });
 const ios = resolve(here, '../../../modules/vela-player/ios');
-cpSync(join(ios, 'CaptionLift'), join(stage, 'Sources/VelaCaptionLift', 'include'), { recursive: true });
+cpSync(resolve(ios, '../native/caption-lift'), join(stage, 'Sources/VelaCaptionLift', 'include'), { recursive: true });
 writeFileSync(join(stage, 'Sources/VelaCaptionLift', 'CaptionLift.c'), '#include "CaptionLift.h"\n');
 // libass for ASS/SSA as authored (ASSSubtitles): the same Libass and Fribidi xcframeworks as tvOS and iOS,
 // built once per checkout by ass/build.sh (meson, ninja and pkg-config) and again when the script changes.

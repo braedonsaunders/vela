@@ -1,6 +1,6 @@
 require 'json'
 
-package = JSON.parse(File.read(File.join(__dir__, '..', 'package.json')))
+package = JSON.parse(File.read(File.join(__dir__, 'package.json')))
 Pod::Spec.new do |s|
   s.name           = 'VelaPlayer'
   s.version        = package['version']
@@ -12,27 +12,27 @@ Pod::Spec.new do |s|
   s.swift_version  = '5.9'
   s.source         = { :git => 'https://github.com/braedonsaunders/vela.git' }
   s.static_framework = true
-  s.source_files   = '*.swift', 'Visualizer/*.swift'
+  s.source_files   = 'ios/*.swift', 'ios/Visualizer/*.swift'
   # libass for ASS/SSA as authored, from ass/build.sh (not committed). Without it ASS draws as plain text.
-  ass = File.join(__dir__, 'ass', 'build')
+  ass = File.join(__dir__, 'ios', 'ass', 'build')
   if File.exist?(File.join(ass, 'Libass.xcframework'))
-    s.vendored_frameworks = ['ass/build/Libass.xcframework', 'ass/build/Fribidi.xcframework']
+    s.vendored_frameworks = ['ios/ass/build/Libass.xcframework', 'ios/ass/build/Fribidi.xcframework']
   end
-  licenses = ['Licenses/*']
-  licenses << 'ass/build/licenses/*' if File.exist?(File.join(ass, 'Libass.xcframework'))
+  licenses = ['ios/Licenses/*']
+  licenses << 'ios/ass/build/licenses/*' if File.exist?(File.join(ass, 'Libass.xcframework'))
   s.resource_bundles = {
     'VelaPlayerLicenses' => licenses,
-    'VelaVisualizerAssets' => ['VisualizerAssets/viz-native.js', 'VisualizerAssets/apple-shaders.json']
+    'VelaVisualizerAssets' => ['ios/VisualizerAssets/viz-native.js', 'ios/VisualizerAssets/apple-shaders.json']
   }
-  s.preserve_paths = 'VisualizerAssets/viz-shaders.metal', 'CaptionLift/*'
-  s.pod_target_xcconfig = { 'SWIFT_INCLUDE_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/CaptionLift"' }
+  s.preserve_paths = 'ios/VisualizerAssets/viz-shaders.metal', 'native/caption-lift/*'
+  s.pod_target_xcconfig = { 'SWIFT_INCLUDE_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/native/caption-lift"' }
   # The app copies this resource bundle after the pod builds. Compile for its
   # actual device or simulator SDK so no shader compiler runs on first open.
   viz_bundle = '${PODS_CONFIGURATION_BUILD_DIR}/VelaPlayer/VelaVisualizerAssets.bundle'
   s.script_phase = {
     :name => 'Compile music visualizer shaders',
     :execution_position => :before_compile,
-    :input_files => ['${PODS_TARGET_SRCROOT}/VisualizerAssets/viz-shaders.metal', viz_bundle + '/apple-shaders.json'],
+    :input_files => ['${PODS_TARGET_SRCROOT}/ios/VisualizerAssets/viz-shaders.metal', viz_bundle + '/apple-shaders.json'],
     :output_files => [viz_bundle + '/viz-shaders.metallib'],
     :script => <<~'SH'
       set -eu

@@ -7,7 +7,7 @@ import { join } from 'node:path';
   const scratch = await mkdtemp(join(tmpdir(), 'vela-caption-geometry-'));
   try {
     const compile = Bun.spawn(['xcrun', 'swiftc', '-module-cache-path', join(scratch, 'modules'),
-      '-I', join(import.meta.dir, '../ios/CaptionLift'), join(import.meta.dir, '../ios/CaptionGeometry.swift'), join(import.meta.dir, 'fixtures/caption-geometry.swift'),
+      '-I', join(import.meta.dir, '../native/caption-lift'), join(import.meta.dir, '../ios/CaptionGeometry.swift'), join(import.meta.dir, 'fixtures/caption-geometry.swift'),
       '-o', join(scratch, 'probe')], {
       env: { ...process.env, DEVELOPER_DIR: '/Applications/Xcode.app/Contents/Developer' }, stdout: 'pipe', stderr: 'pipe',
     });

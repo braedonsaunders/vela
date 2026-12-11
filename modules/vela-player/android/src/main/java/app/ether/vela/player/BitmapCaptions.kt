@@ -8,7 +8,14 @@ import android.view.View
 import androidx.media3.common.text.Cue
 
 internal object BitmapCaptionLift {
-  init { System.loadLibrary("vela_caption_lift") }
+  val available: Boolean by lazy {
+    try {
+      System.loadLibrary("vela_caption_lift")
+      true
+    } catch (_: UnsatisfiedLinkError) {
+      false
+    }
+  }
   @JvmStatic external fun apply(bounds: IntArray, width: Int, height: Int, edge: Int)
 }
 
@@ -50,7 +57,7 @@ internal class BitmapCaptions(context: Context) : View(context) {
       bounds[i + 2] = left + w
       bounds[i + 3] = top + h
     }
-    if (edge < height) BitmapCaptionLift.apply(bounds, width, height, edge)
+    if (edge < height && BitmapCaptionLift.available) BitmapCaptionLift.apply(bounds, width, height, edge)
     cues.forEachIndexed { index, cue ->
       val i = index * 4
       target.set(bounds[i], bounds[i + 1], bounds[i + 2], bounds[i + 3])
