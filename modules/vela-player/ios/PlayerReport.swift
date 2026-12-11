@@ -208,7 +208,7 @@ final class PlayerReport {
         let failure = path != nil || failureKey == planFailureKey ? state.failure : nil
         let phase = path == nil && failure == nil ? "loading"
             : awaitsFrame(plan, state) && (state.phase == .playing || state.phase == .paused) ? "loading"
-            : seekTarget != nil && state.phase == .loading ? "buffering" : state.phase.rawValue
+            : reportPhase(state, seekTarget: seekTarget).rawValue
         let changed = phase != lastPhase
         if force || changed || Date().timeIntervalSince(lastSnapshot) >= 0.25 {
             lastSnapshot = Date()
@@ -218,10 +218,10 @@ final class PlayerReport {
         if let failure, let failureKey, failureKey != failureReported {
             failureReported = failureKey
             self.failure(kind: state.failureKind, message: failure, recoverable: false)
-            observe(plan, state, force: true)
+            observe(plan, state, seekTarget: seekTarget, force: true)
             return
         }
-        observe(plan, state, force: false)
+        observe(plan, state, seekTarget: seekTarget, force: false)
     }
 
     // MARK: Snapshot
@@ -258,7 +258,7 @@ final class PlayerReport {
             "waiting": phase == "loading" || phase == "buffering",
             "volume": volume,
             "muted": muted,
-            "position": seekTarget ?? state.position,
+            "position": state.position,
             "playable": playable(state).map { ["start": $0.start, "end": $0.end] },
         ]
         let optional: [String: Any?] = [
@@ -363,18 +363,19 @@ final class PlayerReport {
     var holdsObservations = false
 
     /// An observation when none was sent for `heartbeatInterval`, whatever the state.
-    func heartbeat(_ state: PlayerState) {
+    func heartbeat(_ state: PlayerState, seekTarget: Double?) {
         guard let plan, !holdsObservations, Date().timeIntervalSince(lastObservation) >= Self.heartbeatInterval else {
             return
         }
-        observe(plan, state, force: true)
+        observe(plan, state, seekTarget: seekTarget, force: true)
     }
 
-    private func observe(_ plan: VelaPlan, _ state: PlayerState, force: Bool) {
+    private func observe(_ plan: VelaPlan, _ state: PlayerState, seekTarget: Double?, force: Bool) {
         guard let path = currentPath(plan) else {
             return
         }
-        let ended = state.phase == .ended
+        let phase = reportPhase(state, seekTarget: seekTarget)
+        let ended = phase == .ended
         if holdsObservations && !force && !ended {
             return
         }
@@ -383,13 +384,13 @@ final class PlayerReport {
             return
         }
         let awaitingFrame = awaitsFrame(plan, state)
-        let framePresented = firstFrame.presented(state.phase, awaitingFrame: awaitingFrame)
-        let due = Date().timeIntervalSince(lastObservation) >= 1 && state.phase != .loading
+        let framePresented = firstFrame.presented(phase, awaitingFrame: awaitingFrame)
+        let due = Date().timeIntervalSince(lastObservation) >= 1 && phase != .loading
         guard force || ended || due || framePresented else {
             return
         }
         lastObservation = Date()
-        firstFrame.sent(state.phase, awaitingFrame: awaitingFrame)
+        firstFrame.sent(phase, awaitingFrame: awaitingFrame)
         if ended {
             endedReported = generation
         }
@@ -401,7 +402,7 @@ final class PlayerReport {
             "sequence": sequence,
             "observedAt": ISO8601DateFormatter().string(from: Date()),
             "positionSeconds": state.position,
-            "state": FirstFrameReport.state(state.phase, awaitingFrame: awaitingFrame) ?? observedState(state.phase),
+            "state": FirstFrameReport.state(phase, awaitingFrame: awaitingFrame) ?? observedState(phase),
             "playableRanges": playable(state).map { ["startSeconds": $0.start, "endSeconds": $0.end] },
             "selectedPathId": path.id,
         ]
@@ -422,6 +423,16 @@ final class PlayerReport {
     /// A video load whose first frame is not presented yet (audio output excepted).
     private func awaitsFrame(_ plan: VelaPlan, _ state: PlayerState) -> Bool {
         plan.media != "audio" && !state.audioOnlyOutput && !state.hasFrame
+    }
+
+    private func reportPhase(_ state: PlayerState, seekTarget: Double?) -> PlayerState.Phase {
+        guard seekTarget != nil else { return state.phase }
+        switch state.phase {
+        case .loading, .playing, .paused:
+            return .buffering
+        default:
+            return state.phase
+        }
     }
 
     private func observedState(_ phase: PlayerState.Phase) -> String {

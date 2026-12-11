@@ -103,6 +103,12 @@ import Foundation
         let late = LocalSeekLanding.finish(&recovering, .landed(ticket: 11, position: 53))
         precondition(late?.request == seek.request && late?.position == 53 && recovering == nil)
 
+        // A newer seek can supersede a ticket while the renderer is still moving.
+        // Its interruption must return to the latest picture, not the original departure.
+        var draining: LocalSeekLanding? = seek
+        precondition(draining?.observe(seeking: true, picture: 61, position: 61, rendering: true) == nil)
+        precondition(LocalSeekLanding.finish(&draining, .interrupted(ticket: 11))?.position == 61)
+
         // A read retry starts at the departure, even when the presentation tracker cached
         // the optimistic target. Waiting for the reopened source must keep the same cursor.
         var presentation = PresentationProgress()
