@@ -147,9 +147,14 @@ export interface RouteLayoutValue {
 export const RouteLayout = createContext<RouteLayoutValue | null>(null);
 
 /** How the route shows its letters, decided once from the subscribed pointer and form factor
- * (letter-overlay's useLetterMode), and whether a usable handle is mounted (`handleMounted`). */
-export interface LetterFactsValue { mode?: 'strip' | 'handle'; handle: boolean }
-export const LetterFacts = createContext<LetterFactsValue>({ handle: false });
+ * (letter-overlay's useLetterFacts), and whether a usable handle is mounted (`handleMounted`). */
+export interface LetterFactsValue {
+  mode?: 'strip' | 'handle';
+  /** The primary pointer is a finger (native hosts, or a coarse pointer on web): finger-sized rows. */
+  coarse: boolean;
+  handle: boolean;
+}
+export const LetterFacts = createContext<LetterFactsValue>({ coarse: false, handle: false });
 
 /** What a host draws first in a route's own scroll, before the document's nodes (SkinRoute's `lead`). */
 export const RouteLead = createContext<ReactNode>(null);

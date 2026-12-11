@@ -21,15 +21,16 @@ const noPointer = () => () => {};
 const touchPointer = () => true;
 
 /** A mouse or trackpad on web takes compact rows; touch hosts keep finger-sized ones. */
-export function useCoarsePointer(): boolean {
+function useCoarsePointer(): boolean {
   return useSyncExternalStore(web ? listenPointer : noPointer, web ? readPointer : touchPointer);
 }
 
 /** The strip on tablets, desktop and TV, the scroll handle on touch phones. Phones keep Jump beside
  * the handle. Native hosts are touch hosts; on web the primary pointer decides, as it does for the
- * strip's rows, and a change of it is followed. The route reads this once (LetterFacts). */
-export function useLetterMode(host: Pick<SkinHost, 'viewport'>) {
-  return letterMode(host.viewport, Platform.isTV, useCoarsePointer());
+ * strip's rows, and a change of it is followed. The route reads both once and shares them (LetterFacts). */
+export function useLetterFacts(host: Pick<SkinHost, 'viewport'>) {
+  const coarse = useCoarsePointer();
+  return { coarse, mode: letterMode(host.viewport, Platform.isTV, coarse) };
 }
 
 /** The free lane past the grid's end edge, below the toolbar (on a phone, the frame's end edge over

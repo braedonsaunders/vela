@@ -4,14 +4,14 @@ import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
 import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
-import { RouteLayout, web } from '../../render-shared';
+import { LetterFacts, RouteLayout, web } from '../../render-shared';
 import { isTvFocus, isTvFormFactor } from '../../tv-focus';
 import { useFocusedDirectionKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus, useWindowReset } from './jump';
 import { LetterHandle } from './letter-handle';
 import { bucketAt, currentTitle, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
-import { LetterSpace, useCoarsePointer } from './letter-overlay';
+import { LetterSpace } from './letter-overlay';
 
 type Letter = ComponentRef<typeof FocusPressable>;
 
@@ -35,7 +35,8 @@ function Letters({ space, layout, buckets }: {
   const tv = isTvFocus();
   const tenFoot = isTvFormFactor();
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
-  const coarse = useCoarsePointer();
+  // The route's one subscribed reading of the pointer, as for the mode and the grids.
+  const { coarse } = useContext(LetterFacts);
   const rows: LetterRows = tenFoot
     ? { preferred: Math.round(29 * Math.max(1, fontScale)), minimum: Math.round(22 * Math.max(1, fontScale)) }
     : coarse ? { preferred: 44, minimum: 32 } : { preferred: 26, minimum: 18 };

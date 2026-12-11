@@ -34,7 +34,7 @@ import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
 import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
 import { CompactHeroCopy, ReflowTitleActions } from './render-shared';
-import { LetterOverlay, useLetterMode } from './widgets/library/letter-overlay';
+import { LetterOverlay, useLetterFacts } from './widgets/library/letter-overlay';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -145,9 +145,9 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   }), []);
   // One subscribed reading of the pointer and form factor for the letters, the grids and the scroll
   // indicator; the indicator gives way only to a handle that is actually mounted.
-  const letterMode = useLetterMode(host);
+  const { coarse, mode: letterMode } = useLetterFacts(host);
   const handleMounted = useSyncExternalStore(layout.handleMounted.listen, layout.handleMounted.get);
-  const letterFacts = useMemo(() => ({ mode: letterMode, handle: handleMounted }), [letterMode, handleMounted]);
+  const letterFacts = useMemo(() => ({ mode: letterMode, coarse, handle: handleMounted }), [letterMode, coarse, handleMounted]);
   useEffect(() => {
     if (showHomeSecondary) return;
     // A custom hero may have no primary action, or the viewer may move focus elsewhere.
