@@ -48,9 +48,15 @@ final class PlaybackSession {
     private var sidecar = SidecarSubtitle()
     private var lastCommand = -1
     private var pendingSeek: Double? {
-        didSet { localSeekRequest = nil }
+        didSet {
+            localSeekRequest = nil
+            state.rendering = false
+        }
     }
     private var localSeekRequest: UUID?
+    private var reportedSeekTarget: Double? {
+        state.rendering && localSeekRequest != nil ? nil : pendingSeek
+    }
     private var wantsPlay = true
     private var ambient = false
     private var systemMediaControls = true
@@ -143,7 +149,7 @@ final class PlaybackSession {
             pendingSound = nil
             if let muted = sound["muted"] as? Bool { _ = perform(["type": "mute", "muted": muted]) }
             if let volume = sound["volume"] as? NSNumber { _ = perform(["type": "volume", "value": volume]) }
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
         }
         if hasPendingPlan {
             hasPendingPlan = false
@@ -291,7 +297,7 @@ final class PlaybackSession {
         }
         guard path.readiness == "ready", let text = path.url, let url = resolve(text) else {
             // Preparing or on demand: the chrome shows loading until a ready path arrives.
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
             return
         }
         // Not on screen (not yet attached, or already left): keep the plan; it starts on attaching.
@@ -337,7 +343,7 @@ final class PlaybackSession {
             result["failure"] = ["kind": "action", "message": failure, "recoverable": true]
         }
         onCommand(result)
-        report.publish(state, seekTarget: pendingSeek, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true)
         updateNowPlaying()
     }
 
@@ -354,7 +360,7 @@ final class PlaybackSession {
             subtitle: nowPlayingSubtitle,
             artworkURL: artwork,
             duration: plan?.isLive == true ? nil : state.duration,
-            position: pendingSeek ?? state.position,
+            position: reportedSeekTarget ?? state.position,
             playing: state.phase == .playing,
             // Now Playing extrapolates the position at the video's speed (live always plays at 1).
             rate: plan?.isLive == true ? 1 : report.speed,
@@ -417,7 +423,7 @@ final class PlaybackSession {
         client.pictureInPicture?.onChange = { [weak self, weak client] in
             guard let self, let client, self.player === client else { return }
             self.report.pip = client.pictureInPicture?.available ?? false
-            self.report.publish(self.state, seekTarget: self.pendingSeek, force: true)
+            self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
         }
         client.onBackend = { [weak self] backend in
             guard let self else { return }
@@ -434,9 +440,9 @@ final class PlaybackSession {
             // A start that is still receiving bytes says so, though no property of the player moved.
             if let progress = self.player?.loadProgress, progress != self.state.loadProgress {
                 self.state.loadProgress = progress
-                self.report.publish(self.state, seekTarget: self.pendingSeek, force: true)
+                self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
             }
-            self.report.heartbeat(self.state)
+            self.report.heartbeat(self.state, seekTarget: self.reportedSeekTarget)
         }
         RunLoop.main.add(heartbeat, forMode: .common)
         self.heartbeat = heartbeat
@@ -542,16 +548,12 @@ final class PlaybackSession {
         if name == "video-params", !state.videoParams.isEmpty {
             logOutput()
         }
-        if name == "time-pos", localSeekRequest == nil, awaitedSeek == nil,
-           let target = pendingSeek, abs(state.position - target) < 2, !state.seeking {
-            pendingSeek = nil
-        }
         if name == "live-window", let target = pendingLiveStart, state.live?.start != nil, state.live?.edge != nil {
             // The player joined at the edge. Apply the programme start or the authorized recovery seek.
             pendingLiveStart = nil
             if pendingSeek == nil, abs(state.position - target) > 5 { seek(to: target) }
         }
-        report.publish(state, seekTarget: pendingSeek,
+        report.publish(state, seekTarget: reportedSeekTarget,
                        force: name == "hls-variant" || name == "subtitle-error" || hadFrame != state.hasFrame)
         updateNowPlaying()
     }
@@ -581,6 +583,22 @@ final class PlaybackSession {
             askForFreshPlan("media request refused (\(status))")
         case .originalLost(let position):
             askForFreshPlan("original lost", originalLost: true, position: position)
+        case .presentation(let position, let waiting, let seeking, let rendering, let landed):
+            state.position = timeline.titleTime(position)
+            state.pausedForCache = waiting
+            state.seeking = seeking && !rendering
+            if landed != nil, localSeekRequest == landed {
+                pendingSeek = nil
+            }
+            state.rendering = rendering
+            if localSeekRequest == nil, awaitedSeek == nil, !state.seeking,
+               let target = pendingSeek, abs(state.position - target) < 2 {
+                pendingSeek = nil
+            }
+            keepAwake(!ambient && (state.phase == .playing || state.phase == .buffering || state.phase == .loading))
+            report.publish(state, seekTarget: reportedSeekTarget)
+            updateNowPlaying()
+            return
         case .localSeekDone(let request, let position):
             guard localSeekRequest == request else { return }
             state.position = timeline.titleTime(position)
@@ -592,7 +610,7 @@ final class PlaybackSession {
         case .shutdown:
             break
         }
-        report.publish(state, seekTarget: pendingSeek, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true)
     }
 
     private func recoverPath() -> Bool {
@@ -784,7 +802,7 @@ final class PlaybackSession {
             guard let seconds = number(command["seconds"]) else {
                 return "seekBy needs seconds"
             }
-            return requestSeek(to: (pendingSeek ?? state.position) + seconds)
+            return requestSeek(to: (reportedSeekTarget ?? state.position) + seconds)
         case "catchUp":
             return catchUp()
         case "quality", "switchPath":
@@ -849,7 +867,7 @@ final class PlaybackSession {
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
-                let position = !plan.isLive && path.isOriginalFile ? pendingSeek ?? state.position : nil
+                let position = !plan.isLive && path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
                 start(plan, path: path, url: url, source: plan.sourceKey(path), position: position)
             }
         default:
@@ -910,7 +928,7 @@ final class PlaybackSession {
         }
         report.chooseAudio(id)
         sidecar.forget()
-        player?.selectAudio(trackId, resumingAt: timeline.mediaTime(pendingSeek ?? state.position))
+        player?.selectAudio(trackId, resumingAt: timeline.mediaTime(reportedSeekTarget ?? state.position))
         return nil
     }
 
@@ -927,7 +945,7 @@ final class PlaybackSession {
             report.chooseSubtitle(id)
             sidecar.forget()
             player?.set("sid", String(trackId))
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
             return nil
         }
         guard let id else {
@@ -941,7 +959,7 @@ final class PlaybackSession {
             report.chooseSubtitle(nil)
             sidecar.forget()
             player?.set("sid", "no")
-            report.publish(state, seekTarget: pendingSeek, force: true)
+            report.publish(state, seekTarget: reportedSeekTarget, force: true)
             return nil
         }
         guard let track = plan?.subtitleTrack(id) else {
@@ -1015,7 +1033,7 @@ extension PlaybackSession: SystemMediaOwner {
         guard failure == nil else {
             return false
         }
-        report.publish(state, seekTarget: pendingSeek, force: true)
+        report.publish(state, seekTarget: reportedSeekTarget, force: true)
         updateNowPlaying()
         return true
     }
