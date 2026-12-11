@@ -835,6 +835,18 @@ test('a load started after a stop that answers after the reconcile published kee
   expect(f.box.get().home.progressRevision).toBe(1);
 });
 
+test('a load a stop superseded does not adopt the capabilities it brought', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  load.resolve({ ...progressBootstrap('film', 20), capabilities: { skins: [], features: { extras: { available: true } } } } as unknown as Bootstrap);
+  await loading;
+  expect(f.progress()).toBe(42);
+  expect((f.session as unknown as { features?: Record<string, { available?: boolean }> }).features?.extras?.available).not.toBe(true);
+});
+
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;

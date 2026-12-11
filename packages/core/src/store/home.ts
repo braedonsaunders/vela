@@ -283,9 +283,6 @@ export class Home {
       const bootstrap = { ...home, capabilities: advertise(api, home.capabilities) };
       if (signal.aborted) return;
       this.session.check(epoch, 'home');
-      this.session.adoptCapabilities(bootstrap.capabilities);
-      this.session.searchCapabilities = bootstrap.capabilities;
-      this.settleExperiences();
       const images = await connection.images();
       const read = homeModel(bootstrap, images, this.artWidth());
       if (signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted) return;
@@ -295,6 +292,9 @@ export class Home {
         this.box.update('home', home => home.value ? { ...home, ...ready(home.value), slow: false } : home);
         return;
       }
+      this.session.adoptCapabilities(bootstrap.capabilities);
+      this.session.searchCapabilities = bootstrap.capabilities;
+      this.settleExperiences();
       // A stop still being confirmed (its reconcile waits or reads) stands over a server that may
       // not have stored it yet; the reconcile then publishes the server's answer.
       const model = this.confirming ? homeWatched(read, this.confirming) : read;
