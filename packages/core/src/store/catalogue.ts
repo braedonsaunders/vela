@@ -364,6 +364,8 @@ export class Catalogue {
     });
   }
   private readonly librarySnapshots = new Map<string, { cursor?: string; seen: Set<string>; indices: Map<string, number>; library: string; jump: LibraryJump }>();
+  /** Moves on each time a library's jump keys are dropped: a keyed read begun before it is stale. */
+  private readonly jumpGenerations = new Map<string, number>();
   /** What each collection has read so far, and where the server said to continue. */
   private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
   /** Titles on screen whose answer was partial, read again until complete. */
@@ -717,6 +719,7 @@ export class Catalogue {
   /** Holds an empty index for the rest of the session, so the letters for `id` go away, and forgets
    * every window of `id` that started at a key, so none sends it again. */
   private dropLibraryJumpIndex(id: string): void {
+    this.jumpGenerations.set(id, (this.jumpGenerations.get(id) ?? 0) + 1);
     this.setPart(partKey('jump', id), { epoch: this.session.epoch, progressRevision: 0, load: 'ready', value: [], readAt: Date.now() });
     for (const [key, snapshot] of this.librarySnapshots) if (snapshot.library === id && snapshot.jump.from) this.librarySnapshots.delete(key);
   }
@@ -828,6 +831,7 @@ export class Catalogue {
       return active.promise.then(() => epoch === this.session.epoch ? this.library(id, query, pages, background) : undefined);
     }
     const epoch = this.session.epoch;
+    const generation = this.jumpGenerations.get(id) ?? 0;
     const held = this.box.get().library[key]?.value;
     const snapshot = this.librarySnapshots.get(key);
     const extend = !background && held && held.pages < pages && snapshot?.cursor ? { held, snapshot } : undefined;
@@ -844,6 +848,10 @@ export class Catalogue {
         const jump = pinned ?? previous?.snapshot.jump ?? (!hasLibraryJumpKeys(api) ? { start: startOffset }
           : await (keyed ??= this.keyedJump(id, browseQuery, startOffset)));
         sentKey = !!jump.from;
+        // A key dropped since this read began (another window was refused) is neither sent again nor
+        // published: the window loads from the top instead.
+        const stale = () => !!jump.from && (this.jumpGenerations.get(id) ?? 0) !== generation;
+        if (stale()) return load(undefined, true, {});
         const browse: V.LibraryBrowseQuery = { ...browseQuery, limit: browseQuery.limit ?? PAGE,
           ...(jump.from ? { from: jump.from, sort: 'title', direction: 'asc' } : {}) };
         const seen = new Set(previous?.snapshot.seen);
@@ -855,7 +863,11 @@ export class Catalogue {
           if (cursor && seen.has(cursor)) throw new Error('Invalid library continuation');
           if (cursor) seen.add(cursor);
           const page = cursor;
-          result = await this.retrying(() => api.library(id, { ...browse, cursor: page }, { snapshot: true, fresh }));
+          // Retries ask again too, so each request checks the key first.
+          const answer = await this.retrying(() => stale() ? Promise.resolve(undefined)
+            : api.library(id, { ...browse, cursor: page }, { snapshot: true, fresh }));
+          if (!answer || stale()) return load(undefined, true, {});
+          result = answer;
           for (const item of result.items) entries.set(item.id, item);
           read++;
           cursor = result.continuation === 'more' ? result.nextCursor : undefined;
@@ -863,6 +875,7 @@ export class Catalogue {
         } while (cursor && read < Math.max(1, Math.floor(pages)));
 
         const images = await connection.images();
+        if (stale()) return load(undefined, true, {});
         // A `from` read counts its total from the bucket; the model keeps the whole library's.
         // Without a listing total, the index's stands in (it can miss titles added since it was read).
         const whole = jump.from ? { ...result, total: result.total !== undefined ? result.total + jump.start! : jump.total } : result;

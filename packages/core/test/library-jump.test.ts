@@ -169,11 +169,15 @@ describe('Catalogue letter jump & offset-started reads', () => {
     let expireNext = false;
     let refuseFrom = 0;
     let omitTotal = false;
+    let hold: Promise<void> | undefined;
 
     const adapter: Record<string, unknown> = {
       library: async (_id: string, query: V.LibraryBrowseQuery): Promise<V.LibraryContents> => {
         libraryCalls.push({ ...query });
         if (query.from !== undefined && refuseFrom) throw new VelaError({ code: 'unsupported_library_query', message: 'refused' } as V.ProtocolError, refuseFrom);
+        const held = hold;
+        hold = undefined;
+        await held;
         if (expireNext) {
           expireNext = false;
           throw new VelaError({ code: 'cursor_expired', message: 'expired' } as V.ProtocolError, 409);
@@ -223,6 +227,12 @@ describe('Catalogue letter jump & offset-started reads', () => {
       expireNextRead() { expireNext = true; },
       refuseFrom(status: number) { refuseFrom = status; },
       omitTotal() { omitTotal = true; },
+      /** The next read is answered only once the returned gate opens. */
+      holdNextRead() {
+        const gate = deferred<void>();
+        hold = gate.promise;
+        return gate;
+      },
       reset() {
         session.epoch++;
         for (const fn of resets) fn();
@@ -494,6 +504,32 @@ describe('Catalogue letter jump & offset-started reads', () => {
     expect(f.libraryCalls.slice(1).map(call => call.from)).toEqual(['W', undefined]);
     const before = f.libraryCalls.length;
     // Load more on the first window, which had started at W.
+    await f.catalogue.library('movies', explicit, 2);
+    expect(f.libraryCalls.length).toBeGreaterThan(before);
+    expect(f.libraryCalls.slice(before).every(call => call.from === undefined)).toBe(true);
+  });
+
+  test('a keyed read still in flight when the key is refused publishes no keyed window, so Load more never sends it', async () => {
+    const f = setupCatalogue(true, true);
+    f.setJumpResponder(async () => etherBuckets());
+    f.box.update('libraries', () => ready([{ id: 'movies', browse: { sorts: [], defaultSort: 'title', defaultDirection: 'asc' } }] as never));
+    const explicit = { sort: 'title' as const, direction: 'asc' as const, start: 340 };
+    const implicit = { start: 340 };
+    // The explicit window's first page is on its way when another window of the library is refused.
+    const gate = f.holdNextRead();
+    const late = f.catalogue.library('movies', explicit, 1);
+    while (f.libraryCalls.length < 1) await Promise.resolve();
+    expect(f.libraryCalls[0]!.from).toBe('W');
+    f.refuseFrom(400);
+    await f.catalogue.library('movies', implicit, 1);
+    expect(f.catalogue.cachedLibraryJumpIndex('movies')).toEqual([]);
+    // The late answer for W arrives after the refusal.
+    gate.resolve();
+    await late;
+    const model = f.box.get().library[libraryKey('movies', explicit)]?.value;
+    expect(model?.startOffset).toBeUndefined();
+    expect(model?.items[0]!.id).toBe('m-0');
+    const before = f.libraryCalls.length;
     await f.catalogue.library('movies', explicit, 2);
     expect(f.libraryCalls.length).toBeGreaterThan(before);
     expect(f.libraryCalls.slice(before).every(call => call.from === undefined)).toBe(true);
