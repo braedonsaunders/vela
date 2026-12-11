@@ -132,6 +132,27 @@ export function reportsPressFocus(): boolean {
   return facts.pressFocus === true;
 }
 
+/** A host that keeps a control focused while a remote press that began on it is down (Apple TV: moving
+ * focus mid-press cancels the press): a focus request made meanwhile waits for the press to end. Set
+ * by the host once its native hook is installed; until then, and on hosts without one, it is absent. */
+export type RemoteFocusGuard = (id: string | null, handoff: string | null, controls: readonly string[]) => void;
+let remoteFocusGuard: RemoteFocusGuard | undefined;
+
+export function setRemoteFocusGuard(guard: RemoteFocusGuard | undefined): void {
+  remoteFocusGuard = guard;
+}
+
+export function reportsFocusGuard(): boolean {
+  return remoteFocusGuard !== undefined;
+}
+
+/** Guard `id` (null: none); `handoff` is the control the host asks focus for once the guarded one's
+ * presses have ended; only focus requests by `handoff` or `controls` wait for those presses. No-op on a
+ * host without the guard. */
+export function guardRemoteFocus(id: string | null, handoff: string | null = null, controls: readonly string[] = []): void {
+  remoteFocusGuard?.(id, id === null ? null : handoff, id === null ? [] : controls);
+}
+
 export function menuPressReachesBackHandler(): boolean {
   return facts.menuPressReachesBackHandler === true;
 }
