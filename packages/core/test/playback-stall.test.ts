@@ -4,7 +4,8 @@ import { Playback, initialPlayback } from '../src/store/playback';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
-import type { PlaybackPlan, PlayerObservation } from '../src/wire';
+import type { PlaybackPlan, PlayerObservation, SessionCommand } from '../src/wire';
+import { VelaError } from '../src/adapter/errors';
 
 const S = 1000;
 /** Feed samples one second apart from `from`, returning the watch and the clock after the last. */
@@ -231,7 +232,7 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 });
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
-async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean }, run: (h: {
+async function withPlayback(options: { echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; seekConflict?: boolean }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
   requests: string[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
@@ -261,11 +262,12 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
       : { id: 'direct', original: true, transport: 'file', sourceId: 'source' };
     const remuxed = new Set<string>();
     const ended = new Set<string>();
+    let seekGeneration = 0;
     let sessions = 0;
     const revisions = new Map<string, number>();
     const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: ended.has(id) ? 'ended' : 'playing',
       titleId: 'allen', durationSeconds: options.duration, positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
-      sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration: 0,
+      sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration,
       selectedPathId: remuxed.has(id) ? 'remux' : path.id,
       paths: [path,
         ...(options.remuxSource ? [{ id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand', sourceId: options.remuxSource }] : [])] } as unknown as PlaybackPlan);
@@ -278,7 +280,17 @@ async function withPlayback(options: { echo?: boolean; remuxSource?: string; dur
       // A server echoing the player (as Ether and the mock do): each observation a new revision, and
       // its "buffering" the plan's "recovering".
       sessionSnapshot: async (id: string) => ({ plan: options.echo ? { ...plan(id), revision: 100 + clock, state: 'recovering' } : plan(id) }),
-      command: async (id: string, c: any) => { if (c.kind === 'stop') stops.push(id); return plan(id); },
+      command: async (id: string, command: SessionCommand) => {
+        if (command.kind === 'stop') stops.push(id);
+        if (command.kind === 'seek' && options.seekConflict) {
+          seekGeneration++;
+          if (seekGeneration === 1) throw new VelaError({ class: 'conflict', code: 'stale_generation',
+            message: 'Generation changed', retry: { allowed: false },
+            currentGenerations: { sourceGeneration: 0, seekGeneration } }, 409);
+          return { ...plan(id), positionSeconds: command.positionSeconds };
+        }
+        return plan(id);
+      },
       switchPath: async (id: string, command: { pathId: string; atSeconds: number }) => {
         switches.push(id);
         switchTargets.push(command.atSeconds);
@@ -525,17 +537,21 @@ test.each([true, false])('a late watchdog allows a fresh post-seek report (movin
   });
 });
 
-test('a late watchdog keeps a playing transcode from restarting at its pre-block position', async () => {
-  await withPlayback({ transcode: true }, async ({ playback, advance, startPositions }) => {
+test.each([false, true])('a late watchdog keeps a playing transcode from restarting at its pre-block position (seek retried: %s)', async seekConflict => {
+  await withPlayback({ transcode: true, seekConflict }, async ({ playback, advance, startPositions }) => {
     const initialPosition = 2468;
     await playback.start({ kind: 'title', id: 'allen', positionSeconds: initialPosition });
     const sample = { sessionId: 's1', live: null, state: 'playing' as const, videoPresented: true,
       sourceGeneration: 0, seekGeneration: 0 };
     playback.snapshot({ ...sample, position: initialPosition });
-    playback.snapshot({ ...sample, seekGeneration: 1, position: 160 });
+    if (seekConflict) expect(await playback.command('s1', {
+      kind: 'seek', sourceGeneration: 0, seekGeneration: 0, positionSeconds: 160, idempotencyKey: 'seek',
+    })).toBe(true);
+    const seekGeneration = seekConflict ? 2 : 1;
+    playback.snapshot({ ...sample, seekGeneration, position: 160 });
     // Playback continues while JS is blocked. Its newest clock arrives after the timer.
     await advance(13 * S, true);
-    playback.snapshot({ ...sample, seekGeneration: 1, position: 173 });
+    playback.snapshot({ ...sample, seekGeneration, position: 173 });
     await advance(2 * S);
     expect(startPositions).toEqual([initialPosition]);
     await playback.stop();

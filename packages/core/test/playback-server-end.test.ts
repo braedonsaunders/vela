@@ -489,7 +489,7 @@ test('a preview that presented keeps its evidence when the watch view attaches',
 function terminalPlan(overrides: Partial<PlaybackPlan> = {}): PlaybackPlan {
   return {
     sessionId: 's', revision: 1, state: 'ready', titleId: title.id, sourceGeneration: 1, seekGeneration: 1,
-    positionSeconds: 0, durationSeconds: 600, paths: [], selectedPathId: 'primary', audioTracks: [],
+    positionSeconds: 0, durationSeconds: 600, playingVersionId: 'release', paths: [], selectedPathId: 'primary', audioTracks: [],
     subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], fallback: { state: 'unsupported' },
     ...overrides,
   };
@@ -582,7 +582,7 @@ test.each([
     let key = 0;
     const adapter = {
       startPlayback: async () => initial,
-      sessionSnapshot: async () => ({ plan: initial, revision: initial.revision, cursor: String(initial.revision) }),
+      sessionSnapshot: async () => { const plan = calls ? bumped : initial; return { plan, revision: plan.revision, cursor: String(plan.revision) }; },
       command: () => {
         calls++;
         if (calls === 1) {

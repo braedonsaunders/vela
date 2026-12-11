@@ -29,6 +29,7 @@ import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
+import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
 import { episodeAfter, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
@@ -242,6 +243,8 @@ export class Playback {
    * answer (once; a plan on a newer source ends that for seeks sent on an older one). */
   private seeking = new Set<WaitingSeek>();
   private viewerSeekSequence = 0;
+  /** Hosts can deliver a seek after the source generation they stamped has left the screen. */
+  private readonly seekSources = new Map<number, SeekSource>();
   /** The generations of the seek, version or reopen the restart position last followed: until a report is the
    * restart position, a report there that does not present is the engine's old clock. */
   private settling: { sourceGeneration: number; seekGeneration: number } | undefined;
@@ -1412,8 +1415,10 @@ export class Playback {
     const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
     // A late stale response must not send an older viewer target again at the
     // newer seek's generations, even if the newer seek has already completed.
-    const canRetry = viewerSeek === undefined ? undefined : () =>
-      this.viewerSeekSequence === viewerSeek && this.run === run && this.box.get().playback.sessionId === sessionId;
+    const canRetry = !seek || viewerSeek === undefined ? undefined : () =>
+      this.viewerSeekSequence === viewerSeek && this.run === run && this.owns(seek);
+    const seekRetry = seek && !at?.live && !at?.catchUp
+      ? { issuedOn: this.seekSources.get(command.sourceGeneration) } : undefined;
     let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;
@@ -1438,7 +1443,7 @@ export class Playback {
       } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry, seekRetry })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1840,7 +1845,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor; seekRetry?: { issuedOn?: SeekSource } }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
@@ -1858,6 +1863,22 @@ export class Playback {
       const allowed = options?.canRetry?.();
       if (allowed === false || (allowed instanceof Promise && !(await allowed))) throw error;
       let retry: V.SessionCommand | undefined = { ...command, ...generations };
+      if (command.kind === 'seek' && options?.seekRetry) {
+        const { issuedOn } = options.seekRetry;
+        if (!issuedOn || issuedOn.sessionId !== sessionId || generations.sourceGeneration < issuedOn.generation) throw error;
+        if (generations.sourceGeneration !== issuedOn.generation) {
+          // A conflict can reach us before the version switch's plan. Use the generations
+          // of the plan that proves the file, so another intervening switch still gets a 409.
+          const coversConflict = (plan: V.PlaybackPlan | null | undefined): plan is V.PlaybackPlan =>
+            !!plan && plan.sessionId === sessionId && plan.sourceGeneration >= generations.sourceGeneration &&
+            plan.seekGeneration >= generations.seekGeneration;
+          const shown = this.box.get().playback.plan;
+          const read = coversConflict(shown) ? shown : await api.sessionSnapshot(sessionId)
+            .then(snapshot => withPlaying(snapshot.plan, snapshot)).catch(() => undefined);
+          if (!coversConflict(read) || !sameSeekSource(issuedOn, seekSource(read)) || options.canRetry?.() === false) throw error;
+          retry = { ...command, sourceGeneration: read.sourceGeneration, seekGeneration: read.seekGeneration };
+        }
+      }
       if (command.kind === 'tracks') {
         const at = options?.trackPlan;
         const file = fileOf(at);
@@ -1984,6 +2005,7 @@ export class Playback {
     this.audioPresented = false;
     this.lastPresentation = undefined;
     this.open = new Map();
+    this.seekSources.clear();
     this.settling = undefined;
     this.owedTracks = undefined;
   }
@@ -2993,6 +3015,7 @@ export class Playback {
         }
       }
       this.takePick(change.plan);
+      if (!change.plan.live) this.seekSources.set(change.plan.sourceGeneration, seekSource(change.plan));
     }
     this.box.update('playback', playback => ({ ...playback, ...change }));
   }
