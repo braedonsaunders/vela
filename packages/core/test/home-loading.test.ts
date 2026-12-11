@@ -801,23 +801,22 @@ test('an ambient Home read that would start while a stop waits for its reconcile
   expect(f.progress()).toBe(42);
 });
 
-test('a load started after a stop keeps the stop when it answers first with the server\'s older place, and the reconcile then publishes', async () => {
+test('a load started after a stop publishes the server\'s answer if it lands first, as on main, and the reconcile then publishes', async () => {
   const f = interleaving();
   await f.home.ensure();
   f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
   const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
   const shelf = await f.asked('shelf');
   const loading = f.home.load();
+  // The load is the newer read: its answer stands until the reconcile's.
   (await f.asked('load')).resolve(progressBootstrap('film', 20));
   await loading;
-  expect(f.progress()).toBe(42);
-  expect(f.box.get().home.load).toBe('ready');
+  expect(f.progress()).toBe(20);
   shelf.resolve(shelfRow('film', 42));
   await reconciling;
   expect(f.progress()).toBe(42);
   expect(f.box.get().home.progressRevision).toBe(1);
 });
-
 test('a load started after a stop that answers after the reconcile published keeps the reconciled Home', async () => {
   const f = interleaving();
   await f.home.ensure();
