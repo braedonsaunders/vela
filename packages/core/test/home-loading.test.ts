@@ -825,6 +825,22 @@ test('a reconcile left over from an earlier session does not hold back the new s
   shelf.resolve(shelfRow('film', 42));
 });
 
+test('an ambient Home read that lands before a newer load still publishes nothing; the load publishes', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  const ambient = await f.asked('ambient');
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  ambient.resolve(progressBootstrap('film', 20));
+  await refreshing;
+  expect(f.progress()).toBe(10);
+  expect(f.box.get().home.progressRevision).toBe(0);
+  load.resolve(progressBootstrap('film', 30));
+  await loading;
+  expect(f.progress()).toBe(30);
+});
+
 test('a load started after a stop publishes the server\'s answer if it lands first, as on main, and the reconcile then publishes', async () => {
   const f = interleaving();
   await f.home.ensure();
