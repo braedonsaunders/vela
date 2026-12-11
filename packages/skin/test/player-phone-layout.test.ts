@@ -255,3 +255,16 @@ test('the phone row is a compact layout on a host whose primary input is touch',
   expect(phoneRow(640, 480, false)).toBe(false);
   expect(phoneControlLayout(640, 480, false, true).compact).toBe(false);
 });
+
+test('what clears a phone\'s bar is right on the frame its row\'s sink changes', () => {
+  // The row sinks into the padding by up to 2 pt; a rotation can take a padding of 0 to 18 or back.
+  const content = 96; // the timeline and the row as laid out, without any sink
+  for (const [from, to] of [[0, 18], [18, 0], [1, 6]] as const) {
+    const old = phoneRowFit(true, from).sink;
+    // The bar reports its controls with the sink of the frame it laid out in added back.
+    const reported = content - old + old;
+    const sink = phoneRowFit(true, to).sink;
+    // Settled on the new frame: the controls' box less the new sink, and the new padding.
+    expect(bottomBarReach(reported, to - sink), `${from} to ${to}`).toBe(content - sink + to);
+  }
+});

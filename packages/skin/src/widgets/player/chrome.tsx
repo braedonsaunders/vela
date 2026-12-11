@@ -547,10 +547,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const barPadding = bottomBarPadding(look, barInset);
   // Less the phone row's sink into that padding (bars.tsx), which the panel's anchor follows too.
   const rowPadding = barPadding - phoneRowFit(look.phoneRow, barPadding).sink;
-  // Only the bar's controls are measured (the row's sink included). Its fade and its bottom padding
-  // follow the look and the inset at once, so when they change (a rotation, the navigation mode)
-  // what clears the bar moves in the same frame rather than after the bar's next layout.
-  const barReach = bottomBarReach(barControls, barPadding);
+  // Only the bar's controls are measured, without the row's sink. Their fade, their bottom padding and
+  // the sink follow the look and the inset at once, so when they change (a rotation, the navigation
+  // mode) what clears the bar moves in the same frame rather than after the bar's next layout.
+  const barReach = bottomBarReach(barControls, rowPadding);
   const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);

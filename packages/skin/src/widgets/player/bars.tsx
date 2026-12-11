@@ -287,7 +287,8 @@ interface BottomProps {
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
-  /** The height of the bar's controls (the timeline and the button row), without its fade or padding. */
+  /** The height of the bar's controls (the timeline and the button row), without its fade or padding, and
+   * with the row's sink into that padding added back (the caller subtracts the sink for its own frame). */
   onControlsLayout(height: number): void;
   bleed?: ViewStyle;
   /** The frame's bottom safe-area inset under the bar, which counts toward its bottom margin. */
@@ -371,7 +372,8 @@ export function BottomBar(props: BottomProps) {
   const { phoneRow } = look;
   const padding = bottomBarPadding(look, props.bottomInset ?? 0);
   // The bar rises from no lower than its row's settled place above the inset (a phone's row: above the edge too).
-  const slide = phoneBarSlide(phoneRow, padding - phoneRowFit(phoneRow, padding).sink, props.bottomInset ?? 0);
+  const { sink } = phoneRowFit(phoneRow, padding);
+  const slide = phoneBarSlide(phoneRow, padding - sink, props.bottomInset ?? 0);
   const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
@@ -391,7 +393,7 @@ export function BottomBar(props: BottomProps) {
       >
         {/* The controls alone, without the fade above them or the padding under them, are what the
             chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
-        <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height)}>
+        <View style={{ gap: look.size(phoneRow ? 8 : look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height + sink)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
             {state.actionError}
