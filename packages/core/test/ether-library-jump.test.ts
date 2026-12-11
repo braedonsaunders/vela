@@ -51,6 +51,12 @@ describe('parseEtherJumpIndex', () => {
       { buckets: [{ ...bucket, key: '' }], total: 4 },
       { buckets: [{ ...bucket, key: 7 }], total: 4 },
       { buckets: [bucket, null], total: 4 },
+      // Every bucket carries its own non-blank text label, empty buckets included.
+      { buckets: [{ key: 'A', count: 4 }], total: 4 },
+      { buckets: [{ ...bucket, label: 65 }], total: 4 },
+      { buckets: [{ ...bucket, label: '' }], total: 4 },
+      { buckets: [{ ...bucket, label: '  ' }], total: 4 },
+      { buckets: [{ key: '#', label: null, count: 0 }, bucket], total: 4 },
       { buckets: [bucket, bucket], total: 8 },
       // Only Ether's keys, each once, in listing order.
       { buckets: [bucket, { key: 'AA', label: 'AA', count: 1 }], total: 5 },
