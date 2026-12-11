@@ -6,7 +6,7 @@ import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
 import { RouteLayout, web } from '../../render-shared';
 import { isTvFocus, isTvFormFactor } from '../../tv-focus';
-import { useFocusedTVKeys } from '../../tv-keys';
+import { useFocusedDirectionKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus, useWindowReset } from './jump';
 import { LetterHandle } from './letter-handle';
@@ -108,7 +108,10 @@ function Letters({ space, layout, buckets }: {
   useLayoutEffect(() => {
     if (!entry) return;
     const enter = () => {
-      const view = refs.current.get(entry.key) as (Letter & { requestTVFocus?(): void }) | undefined;
+      // The tracked letter, or while it redraws the first one still drawn: never a claimed press with
+      // no letter to take it.
+      const view = (refs.current.get(entry.key) ?? letters.map(bucket => refs.current.get(bucket.key)).find(Boolean)) as
+        (Letter & { requestTVFocus?(): void }) | undefined;
       if (!view) return false;
       if (view.requestTVFocus) view.requestTVFocus();
       else view.focus();
@@ -121,7 +124,7 @@ function Letters({ space, layout, buckets }: {
       layout.enterLetters = undefined;
       layout.lettersEnterable.set(false);
     };
-  }, [layout, entry]);
+  }, [layout, entry, letters]);
 
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);
@@ -173,7 +176,8 @@ function Letters({ space, layout, buckets }: {
     window.addEventListener('keydown', back);
     return () => window.removeEventListener('keydown', back);
   }, [holding]);
-  useFocusedTVKeys(hasFocus, event => {
+  // Left leaves; the guide traps it natively. Up, Down and Select move and press natively, Back is holdBack.
+  useFocusedDirectionKeys(hasFocus, event => {
     if (event.eventKeyAction === 0 || leaving.current) return;
     if (event.eventType === (I18nManager.isRTL ? 'right' : 'left')) leave();
   });
