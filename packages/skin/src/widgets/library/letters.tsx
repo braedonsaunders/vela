@@ -128,7 +128,10 @@ function Letters({ space, layout, buckets }: {
   useLayoutEffect(() => {
     if (!entry) return;
     const enter = () => {
-      const view = refs.current.get(entry.key) as (Letter & { requestTVFocus?(): void }) | undefined;
+      // The tracked letter, or while it redraws the first one still drawn: never a claimed press with
+      // no letter to take it.
+      const view = (refs.current.get(entry.key) ?? letters.map(bucket => refs.current.get(bucket.key)).find(Boolean)) as
+        (Letter & { requestTVFocus?(): void }) | undefined;
       if (!view) return false;
       if (view.requestTVFocus) view.requestTVFocus();
       else view.focus();
@@ -141,7 +144,7 @@ function Letters({ space, layout, buckets }: {
       layout.enterLetters = undefined;
       layout.lettersEnterable.set(false);
     };
-  }, [layout, entry]);
+  }, [layout, entry, letters]);
 
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);
