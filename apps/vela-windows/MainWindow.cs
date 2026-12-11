@@ -262,6 +262,7 @@ internal sealed class MainWindow : Form
             // The bundled page learns it is the standalone Windows app (no implied server) with native playback.
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(
                 $"if (window === window.top && location.origin === {JsonSerializer.Serialize(AppOrigin)}) {{ " +
+                "Object.defineProperty(window, '__VELA_DISPLAY_MATCHING__', { value: Object.freeze({version:1}) }); " +
                 "Object.defineProperty(window, '__VELA_WINDOWS__', { value: Object.freeze({version:1}) }); " +
                 "Object.defineProperty(window, '__VELA_DESKTOP__', { value: Object.freeze({version:1, platform:'windows'}) }); }");
             await browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(WindowKeys);
@@ -445,6 +446,31 @@ internal sealed class MainWindow : Form
             {
                 CallDownloads(TextOf(message, "requestId"), TextOf(message, "method"),
                     message.TryGetProperty("args", out var args) ? args.Clone() : default);
+                return;
+            }
+            if (kind == "display-matching-preferences")
+            {
+                var requestId = TextOf(message, "requestId");
+                if (requestId == null) return;
+                const string reply = "display-matching-reply";
+                try
+                {
+                    if (message.TryGetProperty("key", out var key))
+                    {
+                        if (key.ValueKind != JsonValueKind.String || !message.TryGetProperty("enabled", out var enabled) ||
+                            enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return;
+                        playbackSettings = PlaybackSettings.SetDisplayMatching(dataPath, key.GetString()!, enabled.GetBoolean());
+                    }
+                    else playbackSettings = PlaybackSettings.Load(dataPath);
+                    Post(new { kind = reply, requestId, value = new {
+                        matchFrameRate = playbackSettings.MatchFrameRate,
+                        matchDynamicRange = playbackSettings.MatchDynamicRange,
+                    } });
+                }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or ArgumentException or InvalidOperationException)
+                {
+                    Post(new { kind = reply, requestId, error = true });
+                }
                 return;
             }
             if (kind == "capabilities")

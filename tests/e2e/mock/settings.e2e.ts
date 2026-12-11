@@ -235,3 +235,51 @@ describe('Settings deterministic release gate', () => {
     }
   });
 });
+
+test('display matching preferences follow the host capability and persist through a reload', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await openSettings(screen);
+  const rangeOff = chosen(screen, 'Match dynamic range', 'Off');
+  const rangeOn = chosen(screen, 'Match dynamic range', 'On');
+  const rateOff = chosen(screen, 'Match frame rate', 'Off');
+  const rateOn = chosen(screen, 'Match frame rate', 'On');
+  await expect(rangeOff).toBeHidden();
+  await expect(rateOff).toBeHidden();
+  await leaveSettings(screen);
+
+  await browser.addInitScript(() => {
+    const webview = new EventTarget();
+    Object.assign(webview, {
+      postMessage(message: { kind: string; requestId: string; key?: string; enabled?: boolean }) {
+        if (message.kind !== 'display-matching-preferences') return;
+        const preferences = JSON.parse(sessionStorage.getItem('mock-display-matching') ?? '{}');
+        if (message.key) {
+          preferences[message.key] = message.enabled;
+          sessionStorage.setItem('mock-display-matching', JSON.stringify(preferences));
+        }
+        queueMicrotask(() => webview.dispatchEvent(new MessageEvent('message', { data: {
+          kind: 'display-matching-reply', requestId: message.requestId,
+          value: { matchFrameRate: false, matchDynamicRange: false, ...preferences },
+        } })));
+      },
+    });
+    Object.defineProperty(window, '__VELA_DISPLAY_MATCHING__', { value: { version: 1 } });
+    const host = window as unknown as { chrome?: object };
+    Object.defineProperty(host, 'chrome', { value: { ...host.chrome, webview } });
+  });
+  await reload(browser);
+  await openSettings(screen);
+  await expect(rangeOff).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOff).toHaveAttribute('aria-checked', 'true');
+  await rangeOn.tap();
+  await expect(rangeOn).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOff).toHaveAttribute('aria-checked', 'true');
+  await rateOn.tap();
+  await expect(rateOn).toHaveAttribute('aria-checked', 'true');
+  await reload(browser);
+  await expect(rangeOn).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOn).toHaveAttribute('aria-checked', 'true');
+  await rangeOff.tap();
+  await expect(rangeOff).toHaveAttribute('aria-checked', 'true');
+  await expect(rateOn).toHaveAttribute('aria-checked', 'true');
+});

@@ -45,6 +45,22 @@ export interface SettingRow { id: string; name: string; choices: SettingChoice[]
 
 export interface SettingsGroup { id: string; title: string; note?: string; rows: SettingRow[] }
 
+export interface DisplayMatchingChoices {
+  matchFrameRate: boolean;
+  matchDynamicRange: boolean;
+}
+
+export type DisplayMatchingPreference = keyof DisplayMatchingChoices;
+
+export interface DisplayMatchingSettings {
+  choices?: DisplayMatchingChoices;
+  pending: boolean;
+  error: boolean;
+  pick(key: DisplayMatchingPreference, enabled: boolean): void;
+}
+
+const displayMatchingKeys = ['matchFrameRate', 'matchDynamicRange'] as const;
+
 type Settings = PlaybackChoices & Pick<PlayerSettingsState, 'streaming' | 'metered' | 'autoplayNext' | 'stillWatchingAfter' | 'episodeSpoilers'>;
 type SetPlaybackChoice = PlaybackSettingsActions['setPlaybackChoice'];
 
@@ -83,7 +99,7 @@ export function upNextCountdownRow(choices: PlaybackChoices, setChoice: SetPlayb
 const spoilerKeys = ['hideEpisodeStills', 'hideEpisodeSummaries', 'hideEpisodeNames'] as const;
 
 /** The Settings screen's groups, in order. A later group (Languages) is appended here. */
-export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean): SettingsGroup[] {
+export function playbackSettingsGroups(settings: Settings, actions: PlaybackSettingsActions, tv: boolean, displayMatching?: DisplayMatchingSettings): SettingsGroup[] {
   const streaming = (network: keyof StreamingSettings): SettingRow => ({
     id: `streaming-${network}`, name: streamingNetworkName(network, tv), choices: streamingChoices(), current: settings.streaming[network], enabled: true,
     pick: value => { if (value !== settings.streaming[network]) actions.setStreaming({ [network]: value as StreamingQuality }); },
@@ -99,11 +115,23 @@ export function playbackSettingsGroups(settings: Settings, actions: PlaybackSett
       { id: 'still-watching', name: msg('player.stillWatching'), choices: stillWatchingChoices(), current: String(settings.stillWatchingAfter),
         enabled: settings.autoplayNext, pick: value => actions.setStillWatchingAfter(stillWatchingCount(value)) },
     ] },
-    { id: 'playback', title: msg('ui.playback'), rows: [
+    { id: 'playback', title: msg('ui.playback'),
+      note: displayMatching?.error ? msg('player.displayMatchingError') : displayMatching?.choices ? msg('player.displayMatchingNextTitle') : undefined,
+      rows: [
       ...playbackChoiceRows(settings, setChoice),
       upNextCountdownRow(settings, setChoice, settings.autoplayNext),
       { id: 'showCastWhenPaused', name: msg('player.showCastWhenPaused'), choices: toggleChoices,
         current: settings.showCastWhenPaused ? 'on' : 'off', enabled: true, pick: value => setChoice('showCastWhenPaused', value === 'on') },
+      ...displayMatchingKeys.flatMap(id => {
+        if (!displayMatching?.choices) return [];
+        return [{
+          id, name: msg(`player.${id}`), current: displayMatching.choices[id] ? 'on' : 'off',
+          choices: toggleChoices, enabled: !displayMatching.pending,
+          pick: (value: string) => {
+            if (!displayMatching.pending && (value === 'on' || value === 'off')) displayMatching.pick(id, value === 'on');
+          },
+        }];
+      }),
     ] },
     { id: 'spoilers', title: msg('ui.spoilers'), rows: spoilerKeys.map(id => ({
       id, name: msg(`ui.${id}`), choices: toggleChoices, current: settings.episodeSpoilers[id] ? 'on' : 'off', enabled: true,

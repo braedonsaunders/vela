@@ -75,14 +75,17 @@ programme's start.
 {
   "passthrough": "auto",
   "exclusive": false,
-  "matchFrameRate": true,
-  "matchDynamicRange": true,
+  "matchFrameRate": false,
+  "matchDynamicRange": false,
   "audioDevice": ""
 }
 ```
 
 - `passthrough`: `"auto"` (every bitstream the endpoint accepts), `"off"`, or a list such
   as `["ac3", "eac3", "dts", "dts-hd", "truehd"]`.
+- `matchFrameRate` and `matchDynamicRange`: opt in under Settings → Playback. Changes apply
+  from the next title and are stored on this computer for all viewers. Switching display modes can
+  briefly blank the monitor.
 - `audioDevice`: a `wasapi/{guid}` name from the report below.
 
 ## Info card and report
