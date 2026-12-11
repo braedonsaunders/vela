@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { bottomBarPadding, bottomBarReach, bottomBarSlide, insetMargin, compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -60,4 +60,97 @@ test('the measured toolbar yields its slider before moving secondary controls in
 test('the remote row reserves Info before fitting the seek steps', () => {
   expect(compactChromeRow(336, true)).toMatchObject({ showSteps: true, rowWidth: 336 });
   expect(compactChromeRow(335, true).showSteps).toBe(false);
+});
+
+test('a bottom inset counts toward the bottom bar\'s margin instead of adding to it', () => {
+  const size = (px: number) => px;
+  const phone = { small: true, short: false, size };
+  const shortPhone = { small: true, short: true, size };
+  const tablet = { small: false, short: false, size };
+  const tv = { small: false, short: false, size: (px: number) => Math.round(px * 1.5) };
+  // No inset: the margins as before.
+  expect(bottomBarPadding(phone, 0)).toBe(18);
+  expect(bottomBarPadding(shortPhone, 0)).toBe(6);
+  expect(bottomBarPadding(tablet, 0)).toBe(30);
+  expect(bottomBarPadding(tv, 0)).toBe(45);
+  // The row ends the larger of the inset and the margin above the screen's edge.
+  const fromEdge = (look: typeof phone, inset: number) => inset + bottomBarPadding(look, inset);
+  // Landscape iPhone: 21 under a short frame (440 - 21 < 420), 20 under a 420 frame.
+  expect(phoneControlLayout(956 - 62 * 2, 440 - 21, true, false, 956, 440).short).toBe(true);
+  expect(bottomBarPadding(shortPhone, 21)).toBe(0);
+  expect(fromEdge(shortPhone, 21)).toBe(21);
+  expect(phoneControlLayout(956 - 62 * 2, 440 - 20, true, false, 956, 440).short).toBe(false);
+  expect(bottomBarPadding(phone, 20)).toBe(0);
+  expect(fromEdge(phone, 20)).toBe(20);
+  // Portrait iPhone: 34.
+  expect(bottomBarPadding(phone, 34)).toBe(0);
+  expect(fromEdge(phone, 34)).toBe(34);
+  // Off phones the margin stays on top of the inset: a tablet's row keeps its place (only its fade
+  // reaches the edge, fold-layout.ts).
+  expect(bottomBarPadding(tablet, 20)).toBe(30);
+  expect(fromEdge(tablet, 20)).toBe(50);
+  // An inset smaller than the margin.
+  expect(fromEdge(phone, 12)).toBe(18);
+});
+
+test('the bottom bar never rises from inside the bottom inset', () => {
+  // No inset: the 18 pt rise as before.
+  expect(bottomBarSlide(18, 0)).toBe(18);
+  expect(bottomBarSlide(6, 0)).toBe(18);
+  // The inset absorbs the padding: the bar only fades in.
+  expect(bottomBarSlide(0, 34)).toBe(0);
+  expect(bottomBarSlide(0, 21)).toBe(0);
+  // Padding left above a small inset: it rises by that much.
+  expect(bottomBarSlide(14, 4)).toBe(14);
+  expect(bottomBarSlide(10, 20)).toBe(10);
+  expect(bottomBarSlide(45, 10)).toBe(18);
+});
+
+test('what clears the bottom bar is right on the frame a rotation changes its fade and padding', () => {
+  const size = (px: number) => px;
+  // The bottom fade on phones (bars.tsx): 48 on a short frame, 80 on a tall one.
+  const fade = (short: boolean) => (short ? 48 : 80);
+  // The timeline and the row; a rotation does not change them, and the chrome holds the last measure.
+  const controls = 96;
+  const frame = (width: number, height: number, sides: number, top: number, inset: number) => {
+    const { short } = phoneControlLayout(width - sides * 2, height - top - inset, true, false, width, height);
+    const padding = bottomBarPadding({ small: true, short, size }, inset);
+    return { short, padding, box: fade(short) + controls + padding };
+  };
+  const cases = [
+    // An iPhone: landscape with a 21 pt inset (short), portrait with 34.
+    ['iPhone short to tall', frame(844, 390, 47, 0, 21), frame(390, 844, 0, 47, 34)],
+    ['iPhone tall to short', frame(390, 844, 0, 47, 34), frame(844, 390, 47, 0, 21)],
+    // No inset: the padding changes with the fade (6 short, 18 tall).
+    ['no inset short to tall', frame(740, 360, 0, 0, 0), frame(360, 740, 0, 0, 0)],
+    ['no inset tall to short', frame(360, 740, 0, 0, 0), frame(740, 360, 0, 0, 0)],
+  ] as const;
+  for (const [name, from, to] of cases) {
+    expect(from.short, name).not.toBe(to.short);
+    // On the rotation frame the chrome still holds the old frame's measure; settled, the new one's.
+    const onRotation = bottomBarReach(controls, to.padding);
+    const settled = to.box - fade(to.short);
+    expect(onRotation, name).toBe(settled);
+    // A measure that held the old fade would be off by the change in fade (32 pt) until layout.
+    expect(Math.abs(from.box - from.padding + to.padding - fade(to.short) - settled), name).toBe(32);
+  }
+  // Nothing is reserved before the controls are measured.
+  expect(bottomBarReach(0, 18)).toBe(0);
+});
+
+test('an iPad\'s button row stays where it was above its home indicator', () => {
+  const size = (px: number) => px;
+  // iPads (the 11 inch in both orientations, the mini upright) are not compact, so not phones.
+  for (const [width, height] of [[1180, 820], [820, 1180], [744, 1133], [1133, 744]] as const) {
+    const { compact, short } = phoneControlLayout(width, height - 24 - 20, true, false, width, height);
+    expect(compact, `${width}x${height}`).toBe(false);
+    const look = { small: compact, short, size };
+    // The 30 pt margin above the 20 pt inset, as before the inset counted on phones; it rises 18 as before.
+    expect(bottomBarPadding(look, 20)).toBe(30);
+    expect(bottomBarSlide(bottomBarPadding(look, 20), 20)).toBe(18);
+  }
+  // The live notice follows the same rule.
+  expect(insetMargin(false, 30, 20)).toBe(30);
+  expect(insetMargin(true, 18, 20)).toBe(0);
+  expect(insetMargin(true, 18, 12)).toBe(6);
 });

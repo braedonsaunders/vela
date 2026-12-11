@@ -15,7 +15,7 @@ import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarSlide, compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
@@ -287,7 +287,11 @@ interface BottomProps {
   menuHeight: number;
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
+  /** The height of the bar's controls (the timeline and the button row), without its fade or padding. */
+  onControlsLayout(height: number): void;
   bleed?: ViewStyle;
+  /** The frame's bottom safe-area inset under the bar, which counts toward its bottom margin. */
+  bottomInset?: number;
   send(command: CommandInput): void;
   toggleFullscreen(): void;
   seek(seconds: number): void;
@@ -305,7 +309,7 @@ interface BottomProps {
 /** The chrome's button for a `toggle` player overlay (surfaces/player.tsx). */
 export interface TickerToggle { available: boolean; ticker: boolean; toggleTicker(): void; /** The overlay's name (its setting's label). */ label: string }
 
-export const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
+const bottomFade = (look: PlayerLook) => look.small ? (look.short ? 48 : 80) : look.size(150);
 
 export function BottomBar(props: BottomProps) {
   const { look, state, view, visible, blocked, opened, bleed } = props;
@@ -364,7 +368,9 @@ export function BottomBar(props: BottomProps) {
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
-  const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
+  const padding = bottomBarPadding(look, props.bottomInset ?? 0);
+  const slide = bottomBarSlide(padding, props.bottomInset ?? 0);
+  const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
@@ -378,10 +384,12 @@ export function BottomBar(props: BottomProps) {
         style={{
           paddingTop: fade,
           paddingHorizontal: look.gutter,
-          paddingBottom: look.small ? (look.short ? 6 : 18) : look.size(30),
-          gap: look.size(look.small ? 10 : 14),
+          paddingBottom: padding,
         }}
       >
+        {/* The controls alone, without the fade above them or the padding under them, are what the
+            chrome measures: both follow the look and the inset in the frame they change (a rotation). */}
+        <View style={{ gap: look.size(look.small ? 10 : 14) }} onLayout={event => props.onControlsLayout(event.nativeEvent.layout.height)}>
         {state.actionError && !state.failure ? (
           <Text accessibilityRole="alert" style={look.text(13, 500, look.accent)}>
             {state.actionError}
@@ -412,6 +420,7 @@ export function BottomBar(props: BottomProps) {
         <RowFocus.Provider value={noteRowFocus}>
           <SteadyControls {...props} nextTab={nextTab ?? undefined} />
         </RowFocus.Provider>
+        </View>
         {nativeEntry && rowArmed && props.rowInfoAvailable ? (
           <View nativeID={INFO_ROW_DESTINATION} testID={INFO_ROW_DESTINATION} accessible={false} accessibilityElementsHidden
             importantForAccessibility="no-hide-descendants" aria-hidden focusable pointerEvents="box-none"

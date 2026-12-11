@@ -9,7 +9,7 @@ import { Platform, StyleSheet, View, Text, type GestureResponderEvent, type Poin
 import { defaultPlaybackChoices, clampSeek, stepLandsLive, msg, second, type TitleVersions } from '@vela/core';
 import { useAndroidMouse } from '../../android-pointer';
 import { useHost } from '../../host';
-import { BottomBar, TopBar, bottomFade, topFade, type Opened, type Reveal, type TickerToggle } from './bars';
+import { BottomBar, TopBar, topFade, type Opened, type Reveal, type TickerToggle } from './bars';
 import { usePlayerChrome, type CommandInput, type PlayerChromeState } from './context';
 import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
@@ -27,7 +27,7 @@ import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
-import { PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarReach, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds } from './paused-cast-model';
 import { belongs, present, type PlayerView } from './present';
@@ -35,7 +35,7 @@ import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
-import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
+import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
@@ -144,9 +144,9 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const [settlingSeek, setSettlingSeek] = useState(false);
   const seekTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(seekTimer.current), []);
-  /** The top and bottom bars' measured heights (fades included). */
+  /** The top bar's measured height (fade included), and the bottom bar's controls' (without its fade and padding). */
   const [topBarHeight, setTopBarHeight] = useState(0);
-  const [barHeight, setBarHeight] = useState(0);
+  const [barControls, setBarControls] = useState(0);
   const [rowHeight, setRowHeight] = useState(0);
   const [menuLayout, setMenuLayout] = useState<{ menu: Opened; width: number; height: number }>();
   const captionCurrent = useRef<CaptionInsets | null>(null);
@@ -542,8 +542,14 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     seek(skipChoice.action.toSeconds, false, false);
   });
   const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
-  const fade = bottomFade(look);
-  const skipBottom = surfaces.lift + (chromeUp && barHeight > fade ? barHeight - fade + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
+  // A plugin's bottom band stands between the bar and the bottom inset; else the inset is under it.
+  const barInset = surfaces.lift ? 0 : watchFrames(viewport).chrome.bottom;
+  const rowPadding = bottomBarPadding(look, barInset);
+  // Only the bar's controls are measured. Its fade and its bottom padding follow the look and the
+  // inset at once, so when they change (a rotation, the navigation mode) what clears the bar moves in
+  // the same frame rather than after the bar's next layout.
+  const barReach = bottomBarReach(barControls, rowPadding);
+  const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
   // Touch: a tap on the picture shows a hidden chrome, or hides a standing one (closing a menu first);
   // a second tap on the same half steps by the chosen interval (picture-tap.ts).
@@ -614,7 +620,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const shown = watchPictureBounds(viewport, { ...frames, chrome: frames.picture }, state.snapshot?.video, state.picture?.fill ?? false);
   const video = { left: shown.left, top: shown.top, right: width - shown.right, bottom: height - shown.bottom };
   const barBottom = height - frame.bottom - surfaces.lift;
-  const measuredControlsTop = barHeight > fade ? barBottom - barHeight + fade : undefined;
+  const measuredControlsTop = barReach > 0 ? barBottom - barReach : undefined;
   const controlsTop = chromeUp && !failed ? measuredControlsTop ?? Infinity : Infinity;
   const topBarFade = topFade(look);
   const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
@@ -622,7 +628,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const headerAnchor = look.stackFacts ? topClearance : top;
   // A failure card's menus float over it: opening one does not move or resize the card.
   const bottomBarVisible = idle.visible && !failed;
-  const bottomClearance = surfaces.lift + (bottomBarVisible && barHeight > fade ? barHeight - fade : 0);
+  const bottomClearance = surfaces.lift + (bottomBarVisible ? barReach : 0);
   const centerStatus = statusLayout({
     width: Math.max(0, width - frame.left - frame.right),
     height: Math.max(0, height - frame.top - frame.bottom),
@@ -639,7 +645,6 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     : undefined;
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
   const panelRight = width - frame.right - look.gutter;
-  const rowPadding = look.small ? (look.short ? 6 : 18) : look.size(30);
   const panelBottom = barBottom - rowPadding - rowHeight - look.size(12);
   const portrait = look.small && height > width;
   const menuHeight = Math.round(Math.min(
@@ -701,8 +706,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     const timer = setTimeout(() => setPresentedMenu(opened), CAPTION_MOVE_MS + 34);
     return () => clearTimeout(timer);
   }, [opened, hasPanel, look.still]);
-  // Fade across the whole picture, including the area under side insets or a book's other pane.
-  const bleed = useMemo(() => (look.small ? { left: -frame.left, right: -frame.right } : undefined), [look.small, frame.left, frame.right]);
+  // Fade across the whole picture, including the area under the safe-area insets or a book's other pane.
+  const bleeds = useMemo(
+    () => barBleeds({ top: frame.top, right: frame.right, bottom: frame.bottom, left: frame.left }, viewport.insets.top, look.small, barInset),
+    [frame.top, frame.right, frame.bottom, frame.left, viewport.insets.top, look.small, barInset]);
   const steady = useSteady({
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
@@ -767,13 +774,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
+        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleeds.top} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
       <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
-        pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
+        pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} >
         <BottomBar rowOrigin={rowOrigin} rowControls={rowControls} closeButton={closeButton} rowInfoAvailable={rowInfoAvailable}
           openRowInfo={steady.openRowInfo} recoverRowInfo={steady.recoverRowInfo} openInfo={steady.openInfo}
           look={look}
@@ -788,8 +795,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           info={info}
           menuHeight={menuHeight}
           onRowLayout={setRowHeight}
+          onControlsLayout={setBarControls}
           onMenuLayout={steady.onMenuLayout}
-          bleed={bleed}
+          bleed={bleeds.bottom}
+          bottomInset={barInset}
           send={send}
           toggleFullscreen={steady.toggleFullscreen}
           seek={steady.seek}
@@ -853,7 +862,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           if (failed?.versionUnavailable || state.startVersion?.selected !== version.id) state.startVersion?.choose(version.id);
         }}
         onAutomatic={data => setStartVersions({ ...currentStartVersions, data })} /> : null}
-      {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} /> : null}
+      {!idle.visible && !failed ? <LiveNotice look={look} watch={live} lift={surfaces.lift} inset={barInset} /> : null}
       {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
         <View pointerEvents="none" accessibilityLiveRegion="polite"
           testID={state.liveRecoveryNotice ? 'player-live-recovery-notice' : state.versionMessage ? 'player-version-notice' : 'player-quality-notice'}
