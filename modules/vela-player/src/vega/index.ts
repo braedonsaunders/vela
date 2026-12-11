@@ -32,6 +32,8 @@ export const claimPlayPause = (_listener: () => void) => () => {};
 export const reportsPlayerPressFocus = (): boolean => false;
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
+export const installPlayerFocusGuard = async (): Promise<boolean> => false;
+export const guardPlayerRemoteFocus = (_id: string | null, _handoff: string | null, _controls: readonly string[]): void => {};
 export const onNetwork = (listener: (metered: boolean) => void) => {
   listener(false);
   return () => {};

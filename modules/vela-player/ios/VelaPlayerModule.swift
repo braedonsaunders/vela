@@ -180,6 +180,14 @@ public final class VelaPlayerModule: Module {
             }
         }
         OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
+        // A guard that keeps the player's picture focused while a press begun on it is down: React Native's
+        // focus requests wait for the press to end (TVRemotePresses). Resolves whether it is installed.
+        AsyncFunction("installFocusGuard") { () -> Bool in
+            MainActor.assumeIsolated { TVRemotePresses.install() }
+        }.runOnQueue(.main)
+        Function("guardRemoteFocus") { (id: String?, handoff: String?, controls: [String]?) in
+            TVRemotePresses.guardFocus(id, handoff: handoff, controls: controls ?? [])
+        }
         // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
         AsyncFunction("traceRemote") {
             MainActor.assumeIsolated { TVRemoteTrace.install() }
@@ -192,6 +200,7 @@ public final class VelaPlayerModule: Module {
             self.stopObservingDisplay()
             #if os(tvOS)
             self.stopObservingFocusMoves()
+            TVRemotePresses.reset()
             #endif
         }
         Function("networkMetered") { [weak self] () -> Bool in

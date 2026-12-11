@@ -163,6 +163,8 @@ export const claimPlayPause = (_onPress: () => void): (() => void) => () => {};
 export const reportsPlayerPressFocus = (): boolean => false;
 export const reportsPlayerFocusMoves = (): boolean => false;
 export const onPlayerFocusMove = (_listener: (move: PlayerFocusMove) => void): (() => void) => () => {};
+export const installPlayerFocusGuard = async (): Promise<boolean> => false;
+export const guardPlayerRemoteFocus = (_id: string | null, _handoff: string | null, _controls: readonly string[]): void => {};
 
 /** A browser's picture-in-picture keeps the page in the foreground: nothing to report. */
 export const pictureInPicture = (): boolean => false;

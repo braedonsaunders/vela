@@ -1,5 +1,6 @@
 // Lab trace of Apple TV remote presses, installed only by builds with
-// EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE=1 (the JavaScript calls traceRemote). Nothing exists otherwise.
+// EXPO_PUBLIC_VELA_PLAYER_REMOTE_TRACE=1 (the JavaScript calls traceRemote). Nothing of it exists otherwise;
+// the sendEvent: wrapper it reads from is TVRemotePresses', present in every Apple TV build.
 // Every line is `[vela-player-remote] {json}` with "src":"native" and `at` in milliseconds of
 // ProcessInfo.systemUptime, the clock of UIPress.timestamp; remoteTraceClock gives the JavaScript the same.
 // The input path only captures values; JSON and logging run on a utility queue.
@@ -85,55 +86,21 @@ enum TVRemoteTrace {
             MainActor.assumeIsolated { if let window { scan(window) } }
         })
         for window in windows() { scan(window) }
-        trace(["ev": "installed", "sendEvent": application, "emitter": emitter, "recognizers": recognizerCount])
+        trace(["ev": "installed", "sendEvent": application, "focusGuard": TVRemotePresses.guarding, "emitter": emitter, "recognizers": recognizerCount])
     }
 
     // MARK: App ingress
 
-    /// Wraps the application's sendEvent: once. Arrow press events are snapshotted before and after
-    /// the original runs; the original runs exactly once with the same arguments, and every other
-    /// event passes straight on. When the application's class has no sendEvent: of its own, the
-    /// wrapper forwards to the superclass's current implementation at each call, so a later hook on
-    /// the superclass still runs; when it has its own, that one is replaced and called.
+    /// The application's sendEvent: is wrapped once by TVRemotePresses (in every build); the trace
+    /// takes each arrow press event from it before dispatch and snapshots it again after.
     private static func hookSendEvent() -> Bool {
-        let cls: AnyClass = type(of: UIApplication.shared)
-        let selector = #selector(UIApplication.sendEvent(_:))
-        guard let inherited = class_getInstanceMethod(cls, selector) else { return false }
-        typealias Call = @convention(c) (AnyObject, Selector, UIEvent) -> Void
-        let own = ownsMethod(cls, selector)
-        let replaced = unsafeBitCast(method_getImplementation(inherited), to: Call.self)
-        let superclass: AnyClass? = class_getSuperclass(cls)
-        let block: @convention(block) (AnyObject, UIEvent) -> Void = { application, event in
-            let original: Call
-            if !own, let superclass, let current = class_getMethodImplementation(superclass, selector) {
-                original = unsafeBitCast(current, to: Call.self)
-            } else {
-                original = replaced
-            }
-            guard event.type == .presses, let presses = (event as? UIPressesEvent)?.allPresses,
-                  presses.contains(where: { arrow($0.type) }) else {
-                original(application, selector, event)
-                return
-            }
-            let ingress = MainActor.assumeIsolated { before(presses) }
-            original(application, selector, event)
-            MainActor.assumeIsolated { after(ingress) }
+        TVRemotePresses.install()
+        TVRemotePresses.traceLine = { trace($0) }
+        TVRemotePresses.trace = { presses in
+            let ingress = before(presses)
+            return { after(ingress) }
         }
-        let implementation = imp_implementationWithBlock(block)
-        if own {
-            method_setImplementation(inherited, implementation)
-        } else if !class_addMethod(cls, selector, implementation, method_getTypeEncoding(inherited)) {
-            return false
-        }
-        return true
-    }
-
-    private static func ownsMethod(_ cls: AnyClass, _ selector: Selector) -> Bool {
-        var count: UInt32 = 0
-        guard let methods = class_copyMethodList(cls, &count) else { return false }
-        defer { free(methods) }
-        for index in 0..<Int(count) where method_getName(methods[index]) == selector { return true }
-        return false
+        return TVRemotePresses.hooked
     }
 
     private struct Ingress: @unchecked Sendable {
@@ -171,6 +138,8 @@ enum TVRemoteTrace {
             if item.press.phase == .began { discover(item.press) }
             var fields = item.fields
             fields["after"] = snapshot(item.press, focus: focus)
+            // The player's press facts once this phase is noted (TVRemotePresses).
+            fields["facts"] = TVRemotePresses.state()
             trace(fields)
         }
     }
@@ -260,7 +229,7 @@ enum TVRemoteTrace {
         let selector = NSSelectorFromString("sendEventWithName:body:")
         guard let inherited = class_getInstanceMethod(cls, selector) else { return false }
         typealias Call = @convention(c) (AnyObject, Selector, NSString?, AnyObject?) -> Void
-        let own = ownsMethod(cls, selector)
+        let own = TVRemotePresses.ownsMethod(cls, selector)
         let replaced = unsafeBitCast(method_getImplementation(inherited), to: Call.self)
         let superclass: AnyClass? = class_getSuperclass(cls)
         let listeners = class_getInstanceVariable(cls, "_listenerCount")
