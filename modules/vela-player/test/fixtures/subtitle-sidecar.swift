@@ -209,24 +209,32 @@ func reportedHLSDimensions() {
     state.loaded = true
     report.publish(state, seekTarget: nil, force: true)
     precondition(snapshot["video"] is NSNull, "A loaded bypass item still needs a presented size")
-    state.hlsVariant = HLSVariant(width: nil, height: nil, bitrate: 4_200_000)
+    state.hlsVariant = HLSVariant(picture: nil, bitrate: 4_200_000)
     report.publish(state, seekTarget: nil, force: true)
     precondition(snapshot["video"] is NSNull && snapshot["currentBitrateBps"] as? Double == 4_200_000)
-    state.hlsVariant = HLSVariant(width: 1280, height: 720, bitrate: 4_200_000)
+    state.hlsVariant = HLSVariant(picture: HLSVideoSize(CGSize(width: 1280, height: 720)), bitrate: 4_200_000)
     report.publish(state, seekTarget: nil, force: true)
     let presented = snapshot["video"] as? [String: Any]
     precondition(presented?["width"] as? Int64 == 1280 && presented?["height"] as? Int64 == 720)
 
     precondition(sourceVideo()?["width"] == nil && sourceVideo()?["height"] == nil)
 
-    // Both software fallback and loopback ingest can report what the new demuxer opened.
-    precondition(HLSVariant.demuxedStream(width: 0, height: 540) == nil)
-    for (width, height) in [(960 as Int32, 540 as Int32), (1440 as Int32, 1080 as Int32)] {
-        state.hlsVariant = .demuxedStream(width: width, height: height)
+    // Probe size stays in the Source block while the renderer starts and changes raster.
+    precondition(HLSVideoSize(CGSize(width: 0, height: 0)) == nil)
+    precondition(HLSVideoSize(CGSize(width: 960, height: 0)) == nil)
+    precondition(HLSVideoSize(CGSize(width: CGFloat.infinity, height: 540)) == nil)
+    let probe = HLSVideoSize(CGSize(width: 960, height: 540))
+    for size in [CGSize(width: 0, height: 0), CGSize(width: 1280, height: 720), CGSize(width: 1440, height: 1080)] {
+        let picture = HLSVideoSize(size)
+        state.hlsVariant = HLSVariant(picture: picture, bitrate: nil, source: probe)
         report.publish(state, seekTarget: nil, force: true)
-        let decoded = snapshot["video"] as? [String: Any]
-        precondition(decoded?["width"] as? Int64 == Int64(width) && decoded?["height"] as? Int64 == Int64(height))
-        precondition(sourceVideo()?["width"] as? Int64 == Int64(width) && sourceVideo()?["height"] as? Int64 == Int64(height))
+        if let picture {
+            let decoded = snapshot["video"] as? [String: Any]
+            precondition(decoded?["width"] as? Int64 == picture.width && decoded?["height"] as? Int64 == picture.height)
+        } else {
+            precondition(snapshot["video"] is NSNull)
+        }
+        precondition(sourceVideo()?["width"] as? Int64 == 960 && sourceVideo()?["height"] as? Int64 == 540)
         precondition(snapshot["currentBitrateBps"] is NSNull)
     }
 
@@ -279,7 +287,7 @@ func sourceChangesKeepOldFactsOutOfNewSnapshots() {
     report.adopt(replacement, newSession: false)
     report.bindSource(replacement, path: replacement.selectedPath!)
     var newState = PlayerState()
-    newState.hlsVariant = HLSVariant(width: 1280, height: 720, bitrate: nil)
+    newState.hlsVariant = HLSVariant(picture: HLSVideoSize(CGSize(width: 1280, height: 720)), bitrate: nil)
     newState.format = ["audioOut": ["delivery": "decoded"]]
     report.publish(newState, seekTarget: nil, force: true)
     precondition(snapshot["strategy"] as? String == "transcode")

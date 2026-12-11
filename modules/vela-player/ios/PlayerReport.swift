@@ -322,7 +322,7 @@ final class PlayerReport {
         // The first variant's raster is not reliable source metadata for an adaptive stream.
         // Playback Info gets its confirmed size from the presented picture.
         if path.transport == "hls", var sourceVideo = format["video"] as? [String: Any] {
-            let demuxed = state.hlsVariant.flatMap { $0.demuxed ? $0 : nil }
+            let demuxed = state.hlsVariant?.source
             sourceVideo["width"] = demuxed?.width
             sourceVideo["height"] = demuxed?.height
             format["video"] = sourceVideo
@@ -332,7 +332,7 @@ final class PlayerReport {
 
     private func video(_ state: PlayerState, remoteHLS: Bool) -> [String: Any]? {
         // The path identifies AVPlayer's HLS load before its first variant sample exists.
-        let (width, height) = remoteHLS ? (state.hlsVariant?.width, state.hlsVariant?.height)
+        let (width, height) = remoteHLS ? (state.hlsVariant?.picture?.width, state.hlsVariant?.picture?.height)
             : (state.videoParams["w"] as? Int64, state.videoParams["h"] as? Int64)
         guard let width, let height else {
             return nil

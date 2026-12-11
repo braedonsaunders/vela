@@ -997,24 +997,22 @@ final class PlaybackClient {
                       seeking: engine.isSeeking)
     }
 
-    /// Sample AVPlayer's presented variant on remote bypass. Other video routes
-    /// reopen and probe the stream they feed to the decoder, including HLS ingest.
+    /// Sample the active renderer. Demux probe dimensions describe only the source.
     private func readHLSVariant() {
         guard engineLoaded, !dead, !failed, remoteHLS, !preview, let engine else { return }
+        let item = engine.currentAVPlayer?.currentItem
         let variant: HLSVariant?
         switch engine.videoRoute {
         case .remoteBypass:
-            let item = engine.currentAVPlayer?.currentItem
-            let size = item?.presentationSize ?? .zero
-            let indicated = item?.accessLog()?.events.last?.indicatedBitrate ?? 0
-            let presented = size.width.isFinite && size.height.isFinite && size.width >= 1 && size.height >= 1
-            variant = item.map { _ in
-                HLSVariant(width: presented ? Int64(size.width.rounded()) : nil,
-                           height: presented ? Int64(size.height.rounded()) : nil,
-                           bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
+            variant = item.map {
+                let indicated = $0.accessLog()?.events.last?.indicatedBitrate ?? 0
+                return HLSVariant(picture: HLSVideoSize($0.presentationSize),
+                                  bitrate: indicated.isFinite && indicated > 0 ? indicated : nil)
             }
         case .software, .loopback:
-            variant = .demuxedStream(width: engine.sourceVideoWidth, height: engine.sourceVideoHeight)
+            let size = engine.videoRoute == .software ? engine.softwareDisplaySize : item?.presentationSize
+            let probe = CGSize(width: Int(engine.sourceVideoWidth), height: Int(engine.sourceVideoHeight))
+            variant = HLSVariant(picture: size.flatMap(HLSVideoSize.init), bitrate: nil, source: HLSVideoSize(probe))
         case .none, .audio:
             variant = nil
         }
