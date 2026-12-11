@@ -16,6 +16,7 @@ import type { ChromeTarget, CommandInput } from './context';
 import { catchUpWatchOf, liveWatchOf } from './target';
 import { backToLiveLeft } from './live-focus';
 import type { PlayerLook } from './look';
+import { insetMargin } from './phone-layout';
 
 export interface LiveWatch {
   /** The session plays a channel. */
@@ -270,7 +271,7 @@ export function LiveStatusLine({ look, watch }: { look: PlayerLook; watch: LiveW
  */
 export function LiveNotice({ look, watch, lift = 0, inset = 0 }: {
   look: PlayerLook; watch: LiveWatch; lift?: number;
-  /** The frame's bottom safe-area inset under the notice, which counts toward its margin as it does the bar's. */
+  /** The frame's bottom safe-area inset under the notice, which counts toward its margin on a phone as it does the bar's. */
   inset?: number;
 }) {
   // It rises in and sinks away with the shared motion, still showing its last words as it goes.
@@ -287,7 +288,7 @@ export function LiveNotice({ look, watch, lift = 0, inset = 0 }: {
       style={{
         position: 'absolute',
         left: look.gutter,
-        bottom: Math.max(0, (look.small ? 18 : look.size(30)) - inset) + lift,
+        bottom: insetMargin(look.small, look.small ? 18 : look.size(30), inset) + lift,
         maxWidth: '70%',
         flexDirection: 'row',
         alignItems: 'center',

@@ -22,12 +22,19 @@ export function bottomBarSlide(padding: number, inset: number): number {
   return inset > 0 ? Math.min(BOTTOM_BAR_SLIDE, padding) : BOTTOM_BAR_SLIDE;
 }
 
-/** The bar's padding under its row, inside the controls' frame. A bottom safe-area inset under the
- * frame (a home indicator) already keeps the row off the screen's edge, so it counts toward the
- * margin rather than adding to it: the row ends the larger of the two above the edge. With no
+/** The bar's padding under its row, inside the controls' frame. On a phone (`small`) a bottom
+ * safe-area inset under the frame (a home indicator) already keeps the row off the screen's edge, so
+ * it counts toward the margin rather than adding to it: the row ends the larger of the two above the
+ * edge. Off phones the margin stays on top of the inset, so a tablet's row keeps its place. With no
  * inset the padding is the margin as before. */
 export function bottomBarPadding(look: { small: boolean; short: boolean; size(px: number): number }, inset: number): number {
-  return Math.max(0, bottomBarBase(look) - inset);
+  return insetMargin(look.small, bottomBarBase(look), inset);
+}
+
+/** A bottom margin `margin` above a bottom inset `inset`: on a phone (`small`) the inset counts
+ * toward it; elsewhere it is added to it. */
+export function insetMargin(small: boolean, margin: number, inset: number): number {
+  return small ? Math.max(0, margin - inset) : margin;
 }
 
 /** How far the bottom bar's controls reach above the bar's bottom edge: the measured `controls` (the

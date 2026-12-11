@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { bottomBarPadding, bottomBarReach, bottomBarSlide, compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { bottomBarPadding, bottomBarReach, bottomBarSlide, insetMargin, compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -85,9 +85,10 @@ test('a bottom inset counts toward the bottom bar\'s margin instead of adding to
   // Portrait iPhone: 34.
   expect(bottomBarPadding(phone, 34)).toBe(0);
   expect(fromEdge(phone, 34)).toBe(34);
-  // A tablet's 20 pt home indicator leaves 10 of its 30.
-  expect(bottomBarPadding(tablet, 20)).toBe(10);
-  expect(fromEdge(tablet, 20)).toBe(30);
+  // Off phones the margin stays on top of the inset: a tablet's row keeps its place (only its fade
+  // reaches the edge, fold-layout.ts).
+  expect(bottomBarPadding(tablet, 20)).toBe(30);
+  expect(fromEdge(tablet, 20)).toBe(50);
   // An inset smaller than the margin.
   expect(fromEdge(phone, 12)).toBe(18);
 });
@@ -135,4 +136,21 @@ test('what clears the bottom bar is right on the frame a rotation changes its fa
   }
   // Nothing is reserved before the controls are measured.
   expect(bottomBarReach(0, 18)).toBe(0);
+});
+
+test('an iPad\'s button row stays where it was above its home indicator', () => {
+  const size = (px: number) => px;
+  // iPads (the 11 inch in both orientations, the mini upright) are not compact, so not phones.
+  for (const [width, height] of [[1180, 820], [820, 1180], [744, 1133], [1133, 744]] as const) {
+    const { compact, short } = phoneControlLayout(width, height - 24 - 20, true, false, width, height);
+    expect(compact, `${width}x${height}`).toBe(false);
+    const look = { small: compact, short, size };
+    // The 30 pt margin above the 20 pt inset, as before the inset counted on phones; it rises 18 as before.
+    expect(bottomBarPadding(look, 20)).toBe(30);
+    expect(bottomBarSlide(bottomBarPadding(look, 20), 20)).toBe(18);
+  }
+  // The live notice follows the same rule.
+  expect(insetMargin(false, 30, 20)).toBe(30);
+  expect(insetMargin(true, 18, 20)).toBe(0);
+  expect(insetMargin(true, 18, 12)).toBe(6);
 });
