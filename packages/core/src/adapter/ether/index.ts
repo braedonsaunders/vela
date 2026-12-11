@@ -24,6 +24,7 @@ import type {
   Interactions,
   LibraryDuplicates,
   LibraryLive,
+  LiveRecordings,
   LiveTv,
   Multiview,
   PlaylistImports,
@@ -72,7 +73,7 @@ const DESCRIBE_REUSE_MS = 5000;
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, EventStream, Appearance, Versions,
-  Multiview, TileReplan, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
+  Multiview, TileReplan, LiveRecordings, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private lineupBatchLimit: number | undefined;
@@ -1035,6 +1036,23 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   endMultiview(groupId: string, request: V.Mutation) {
     return this.http.request<unknown>('DELETE', `/multiview/${segment(groupId)}`, request);
+  }
+
+  liveRecordings(window: V.LiveRecordingsQuery, signal?: AbortSignal) {
+    // This viewer's own schedule changes under them: always a fresh read.
+    return this.http.request<V.LiveRecordingsResponse>('GET', `/live/recordings${query({ from: window.from, until: window.until })}`, undefined, { signal });
+  }
+
+  recordProgramme(request: V.LiveRecordRequest) {
+    return this.http.request<V.LiveRecordResult>('POST', '/live/recordings', request);
+  }
+
+  cancelRecording(id: string, request: V.Mutation) {
+    return this.http.request<V.Ack>('DELETE', `/live/recordings/${segment(id)}`, request);
+  }
+
+  cancelRecordingRule(id: string, request: V.Mutation) {
+    return this.http.request<V.Ack>('DELETE', `/live/recording-rules/${segment(id)}`, request);
   }
 
   /** A stop command for a page being unloaded, sent with the last request's credentials. */

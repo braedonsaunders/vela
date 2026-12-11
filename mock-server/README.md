@@ -285,6 +285,12 @@ default remains loopback. Sign in with the mock's `demo` / `vela` account.
 `VELA_MOCK_GUIDE_GAPS=scale-1` adds a long empty interval around the current
 hour on that channel to verify that vertical focus retains time across gaps.
 
+Live TV recording (`features.liveRecording`) is on by default with series rules: the guide's
+Record, Record series and Cancel keep an in-memory schedule per viewer, and a series rule plans
+every airing of the same name on that channel for the coming week. Set
+`VELA_MOCK_LIVE_RECORDING=absent` for an Ether without it, `off` or `not_allowed` for the
+unavailable reasons, or `no_series` for one-off recording only.
+
 `rangeFailSeconds` fails byte-range requests with HTTP 503 for N seconds from
 the first media request after the setting changes. Set it to zero and make a
 media request before rearming the same duration. Non-range requests continue.

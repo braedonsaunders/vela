@@ -1,5 +1,6 @@
 import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
+import { liveRecordingFeature, liveRecordingRoute } from './live-recording';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
 import { librarySortTitle, matchesLibrarySearch } from './library-search';
@@ -107,6 +108,14 @@ const gapHour = Math.floor(Date.now() / 3600000) * 3600000;
 const guide = (from: number, until: number, ids: string[]) => fixtureGuide(from, until, ids).filter(programme =>
   !gapChannels.has(programme.channelId) || Date.parse(programme.end) <= gapHour - 3 * 3600000 || Date.parse(programme.start) >= gapHour + 5 * 3600000);
 
+/** A guide programme by id: fixture ids end in the channel and the start (`channel-1:1767225600000`). */
+function guideProgramme(id: string): V.Programme | undefined {
+  const parts = /^(?:catchup:)?(.+):(\d+)$/.exec(id);
+  if (!parts) return undefined;
+  const start = Number(parts[2]);
+  return guide(start, start + 60000, [parts[1]!]).find(programme => programme.id === id);
+}
+
 const port = Number(process.env.PORT ?? 7777), origin = process.env.DEV_ORIGIN ?? 'http://localhost:3000';
 // VELA_MOCK_LONG_HEROES=1: featured titles with names long enough to take two lines in the hero.
 const longHeroes = process.env.VELA_MOCK_LONG_HEROES === '1';
@@ -151,6 +160,8 @@ const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_
 // Sports: its plugin screens and surfaces (screens.ts) and multiview.
 if (sportsEnabled) Object.assign(capabilities.features, { multiview: { available: true, maxTiles: 4 } });
 Object.assign(capabilities.features, catchUpFeature());
+const liveRecording = liveRecordingFeature();
+if (liveRecording) capabilities.features.liveRecording = liveRecording;
 if (mediaEnabled) Object.assign(capabilities.features, {
   mediaClasses: { available: true, classes: ['video', 'music', 'book', 'audiobook', 'podcast', 'photo'] },
   reading: { available: true, formats: ['epub', 'pdf', 'cbz'] },
@@ -1539,6 +1550,9 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     endGroup(g.id, decodeURIComponent(multiviewMatch[1]!), fail, id => { const s = sessions.get(id); if (s && s.plan.state !== 'ended') applyCommand(s, { kind: 'stop', idempotencyKey: 'multiview-end', sourceGeneration: s.plan.sourceGeneration, seekGeneration: s.plan.seekGeneration }); });
     return json({ accepted: true });
   }
+  const recordingAnswer = liveRecordingRoute(method, path, url, body, g.viewer.id, fail, guideProgramme,
+    (channelId, from, until) => guide(from, until, [channelId]));
+  if (recordingAnswer) return json(recordingAnswer);
   if (method === 'GET' && path === '/live/channels') {
     const lineup = faults.noLiveChannels ? [] : channels;
     const batch = capabilities.features.liveLineupBatch;

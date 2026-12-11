@@ -8,6 +8,7 @@ import { ProgrammeSlots } from './navigation';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useLiveContext } from './live';
 import { rowDrawing } from './drawing';
+import { useRecordingMarks } from './recording';
 import { Platform, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
@@ -68,11 +69,12 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
   const onProgrammeBlur = useCallback(() => setFocusedProgramme(undefined), []);
   const near = useMemo(() => guideRowProgrammes(channel.programmes, window, props.selectedProgramme, props.focusTarget, focusedProgramme),
     [channel, props.selectedProgramme, props.focusTarget, focusedProgramme, window]);
+  const marks = useRecordingMarks();
   const drawing = useMemo(() => {
     if (!Drawing) return;
     guideRender('drawing');
-    return rowDrawing(channel, near.map(programme => guideClockProgramme(programme, epoch)), scale, row, window, nowMinute, look, props.small);
-  }, [Drawing, channel, scale, row, window, look, props.small, near, epoch, nowMinute]);
+    return rowDrawing(channel, near.map(programme => guideClockProgramme(programme, epoch)), scale, row, window, nowMinute, look, props.small, marks);
+  }, [Drawing, channel, scale, row, window, look, props.small, near, epoch, nowMinute, marks]);
   const gap = selectedChannel && !selectedProgramme && channel.listingsLoaded && channel.listed && !channel.listingsUnavailable
     ? programmeGap(channel, selectedMinute, width / scale) : undefined;
   const [focusedGap, setFocusedGap] = useState<GuideGap>();

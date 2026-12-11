@@ -132,6 +132,10 @@ export interface ServerCapabilities {
      * (Channel.archiveDays, programme catchUp/startOver); `timeshift` is always present and independent:
      * live plans may carry `live.timeshift` (pause, rewind and go live inside the window). */
     liveCatchUp?: Feature & { maxDays?: number; timeshift: Feature & { maxMinutes?: number } };
+    /** Live TV recording from the guide: GET/POST /live/recordings, DELETE /live/recordings/:id and
+     * /live/recording-rules/:id. `available` when the server's DVR is set up and this viewer may record;
+     * otherwise `reason` is `dvr_off` or `not_allowed`. `series`: "Record series" rules are offered. */
+    liveRecording?: Feature & { series: boolean };
     /** Plugin branching levels: GET /libraries/:id/rows?tab= for any recommended tab, and
      * GET /titles/:id/children?role= (or ?level=) with TitleMedia.childCounts. */
     pluginLevels?: Feature & { tabRows?: boolean; childRoles?: boolean };
@@ -640,6 +644,20 @@ export interface Programme { id: ID; channelId: ID; name: string; summary: strin
   /** Hints from the server, absent when false: ended and inside the archive (catchUp), or on air with its
    * start inside the archive (startOver). Clients recompute from archiveDays as time passes. */
   catchUp?: boolean; startOver?: boolean }
+export type LiveRecordingStatus = 'scheduled' | 'conflict' | 'recording' | 'completed' | 'partial' | 'failed' | 'skipped' | 'cancelled';
+/** One airing this viewer scheduled (features.liveRecording). */
+export interface LiveRecording {
+  id: ID; programmeId: ID; channelId: ID; name: string;
+  start: Timestamp; end: Timestamp; status: LiveRecordingStatus;
+  /** The series rule that scheduled it; absent for a one-off. */
+  ruleId?: ID;
+}
+/** A "record series" rule this viewer made. */
+export interface LiveRecordingRule { id: ID; name: string; channelId?: ID; programmeId?: ID }
+export interface LiveRecordingsQuery { from: Timestamp; until: Timestamp }
+export interface LiveRecordingsResponse { items: LiveRecording[]; rules: LiveRecordingRule[] }
+export interface LiveRecordRequest extends Mutation { programmeId: ID; series?: boolean }
+export interface LiveRecordResult { recording?: LiveRecording; rule?: LiveRecordingRule }
 export interface GuideQuery { from: Timestamp; until: Timestamp; channelIds?: ID[]; cursor?: Cursor; limit?: number }
 export interface GuideResponse extends Page<Programme> { from: Timestamp; until: Timestamp }
 export interface GuideWindowRequest { channelIds: ID[]; from: Timestamp; until: Timestamp }

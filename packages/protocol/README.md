@@ -78,6 +78,10 @@ require a nonempty body `idempotencyKey`; no tokens in URL query parameters.
 | GET | /live/stream | topic (repeated), since, tz, alerts=1 (query) | SSE `records` StreamRecords, `source` StreamSource, `alert` AlertFrame, `heartbeat` (25 s) |
 | POST | /multiview | MultiviewRequest | MultiviewGroup (features.multiview) |
 | DELETE | /multiview/:groupId | Mutation | Ack or 204 |
+| GET | /live/recordings | LiveRecordingsQuery (query) | LiveRecordingsResponse (features.liveRecording) |
+| POST | /live/recordings | LiveRecordRequest | LiveRecordResult (features.liveRecording) |
+| DELETE | /live/recordings/:id | Mutation | Ack (features.liveRecording) |
+| DELETE | /live/recording-rules/:id | Mutation | Ack (features.liveRecording) |
 
 Plugin screens and surfaces are in [screen.ts](screen.ts) (docs/plugin-screens.md); multiview and
 the session's live event are in [live-events.ts](live-events.ts). Bootstrap `navigation` lists
@@ -87,6 +91,18 @@ A live-channel session's snapshot carries `liveEvent` (`{id, feed}` or null) and
 stream sends `event: liveEvent` with `{liveEvent}` when the programme on air changes. A
 multiview tile past an IPTV provider's connection cap is refused with HTTP 409
 `provider_connection_cap` (class `capacity`, `details: {provider, max, inUse}`).
+
+Live TV recording (`features.liveRecording: {available, series, reason?}`): absent on older
+servers. `reason` is `dvr_off` or `not_allowed` when this viewer cannot record. `GET
+/live/recordings?from=&until=` (window at most 7 days) answers this viewer's recordings
+overlapping the window (skipped and cancelled left out) and all of their series rules.
+`POST /live/recordings` with `{idempotencyKey, programmeId, series?}` answers `{recording}` for
+a one-off, or `{rule}` with `series: true` (an identical rule is reused; its airings appear in
+the list once the server plans them). `DELETE /live/recordings/:id` cancels a scheduled airing
+or stops a running one, keeping what was recorded; `DELETE /live/recording-rules/:id` removes a
+rule and its future airings. Both deletes carry `{idempotencyKey}` and answer Ack. A viewer only
+sees and changes their own; programme ids are `/live/guide` ids. Errors: 403 `feature_unavailable`,
+404 `not_found`, 400 `request`, 409 `recording_elsewhere`.
 
 Plugin levels (`features.pluginLevels`): with `tabRows`, `GET /libraries/:id/rows?tab=<id>`
 answers any `recommended` tab's own shelves (no tab, or the first recommended tab, is the

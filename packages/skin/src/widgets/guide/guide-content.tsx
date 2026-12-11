@@ -20,6 +20,7 @@ import { GuideGrid, type GridHandle } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows } from '@vela/core';
 import { GuideTile } from './header-tile';
 import { GuideHero } from './hero';
+import { RecordingsContext } from './recording';
 import { useLiveContext, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
@@ -286,6 +287,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
           compact={landscape || cinematic && (band.stacked || band.height < 240)}
           onWatch={watch}
           onReplay={archive ? replay : undefined}
+          recordings={controller.recordings}
         />
       ) : null}
       {!landscape && view.tile.state !== 'off' ? (
@@ -311,6 +313,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
       moveFromSelection={showGrid ? key => grid.current?.moveFromSelection?.(key) : undefined}
       escape={escape} top={toNavigation} rewind={rewind}>
+    <RecordingsContext.Provider value={controller.recordings}>
     <View style={page}>
       {!landscape ? preview : null}
       <GuideToolbar>
@@ -434,6 +437,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, controller, focus
         />
       </View>
     </View>
+    </RecordingsContext.Provider>
     </GuideFocusScope>
   );
 });

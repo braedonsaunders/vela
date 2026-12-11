@@ -17,6 +17,7 @@ export {
 export { guideRetry } from './live/retry';
 export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';
+export { LiveRecordings, recordable, recordingActions, recordingMark, recordingMarkLabel, recordingsWindow, type RecordableProgramme, type RecordingAction, type RecordingMark, type RecordingOffer, type RecordingsApi, type RecordingsView } from './live/recordings';
 export { consoleURL, pageServerOrigin, parseWebHandoff } from './session/web-handoff';
 export { randomId } from './protocol/id';
 export { queryString } from './query-string';

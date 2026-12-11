@@ -10,6 +10,7 @@ import { rowDrawing, type RowDrawing } from './drawing';
 import { minuteWidth, railWidth, rowHeight, programmeOverlapping } from './geometry';
 import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
+import { useRecordingMarks } from './recording';
 
 export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
@@ -111,6 +112,7 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
   const channels = useMemo(() => {
     const next = nativeGuideLineup(rows, previousLineup.current); previousLineup.current = next; return next;
   }, [rows]);
+  const marks = useRecordingMarks();
   const data = useMemo(() => {
     const range = rowWindow(viewport.first, rows.length, Math.max(1, viewport.last - viewport.first), 12);
     const window = { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
@@ -121,9 +123,9 @@ export function NativeGuideGrid(props: GridProps & { Surface: ComponentType<Nati
     return { ticks, dayLabel: model.dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow }, emptyLabel: msg('live.noListings'), rows: nativeGuideChannels(visible, window.from, window.to),
       drawings: visible.map(c => rowDrawing(guideClockChannel(c, epoch),
         c.programmes.filter(p => p.at + p.span > window.from && p.at < window.to).map(p => guideClockProgramme(p, epoch)),
-        scale, row, window, now, look, small)),
+        scale, row, window, now, look, small, marks)),
       minutes: model.minutes, scale, row, rail, now, startsAt: model.startsAt ?? Date.now() - model.nowMinute * 60000 };
-  }, [rows, viewport, model.minutes, model.ticks, model.dayLabel, model.nowLabel, now, epoch, model.startsAt, scale, row, rail, look, small]);
+  }, [rows, viewport, model.minutes, model.ticks, model.dayLabel, model.nowLabel, now, epoch, model.startsAt, scale, row, rail, look, small, marks]);
   const onWindow = useCallback(({ nativeEvent: v }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     reportedWindow.current = v;
     setViewport(old => old.first === v.first && old.last === v.last && old.from === v.from && old.to === v.to ? old : v);

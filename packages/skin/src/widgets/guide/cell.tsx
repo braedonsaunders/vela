@@ -10,6 +10,8 @@ import { cellId, labelFollows, programmeFocusFrame } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press } from './parts';
 import { useGuideProgrammeFocus, type GuideRowFocus } from './row-focus';
+import { RecordDot, useRecordingMark } from './recording';
+import { recordingMarkLabel, type RecordingMark } from '@vela/core';
 
 export interface CellProps {
   look: GuideLook;
@@ -74,6 +76,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const { look, lightweight, channel, scale, row, small, scrollX } = props;
   const { programme: p, minute: nowMinute } = useGuideCellClock(props.programme, props.nowMinute);
   const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p);
+  // Scheduled or recording: a red dot before the title (features.liveRecording).
+  const mark = useRecordingMark(p.ended ? '' : p.id);
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;
@@ -89,7 +93,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     start: p.startLabel,
     end: p.endLabel,
     channel: channel.name,
-  }) + (replay ? `, ${msg('catchUp.replayable')}` : '');
+  }) + (replay ? `, ${msg('catchUp.replayable')}` : '') + (mark ? `, ${recordingMarkLabel(mark)}` : '');
   return (
     <CellSurface
       lift
@@ -140,7 +144,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         />
       ) : null}
       {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
-        replayId={replay ? p.id : undefined}
+        replayId={replay ? p.id : undefined} mark={mark}
         lightweight={lightweight} hasDetails={width > 110} details={!lightweight && width > 110 ? metaLine(p) : undefined} /> : null}
       {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
         borderWidth: 2, borderRadius: look.radiusCell, borderColor: look.accent,
@@ -158,7 +162,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.nowMinute === b.nowMinute && a.programme.airing === b.programme.airing);
 
 /** Selection changes reuse the same text and replay glyph, including the Text layout. */
-const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, details, lightweight, hasDetails }: {
+const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, mark = '', details, lightweight, hasDetails }: {
   look: GuideLook;
   small: boolean;
   title: string;
@@ -166,6 +170,7 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
   lightweight: boolean;
   hasDetails: boolean;
   replayId?: string;
+  mark?: RecordingMark;
   details?: string;
 }) {
   return <View style={{ flex: 1, justifyContent: 'center', gap: small ? 3 : 4, paddingLeft: 12, paddingRight: 10, minWidth: 0 }}>
@@ -173,6 +178,7 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
       {replayId === undefined ? null : <View style={{ width: small ? 11 : 12 }} testID={lightweight ? undefined : `replay-${replayId}`}>
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
       </View>}
+      <RecordDot look={look} mark={mark} size={small ? 7 : 8} />
       <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
     </View>
     {hasDetails ? <View style={{ height: 20 }}>

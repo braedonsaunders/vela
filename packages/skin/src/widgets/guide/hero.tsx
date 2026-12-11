@@ -5,11 +5,12 @@ import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import { memo, useDeferredValue } from 'react';
-import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme } from '@vela/core';
+import { catchUpRefusalMessage, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
 import { controlHeight } from '../../control-height';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
+import { RecordingPills } from './recording';
 
 interface HeroProps {
   look: GuideLook;
@@ -27,9 +28,11 @@ interface HeroProps {
   onWatch(channelId: string): void;
   /** The server offers catch-up: Start over and Replay act here, and a past programme says why it cannot. */
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
+  /** This viewer's recordings (features.liveRecording): Record and Cancel act here. */
+  recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, compact = false, sidebar = false }: HeroProps) {
   const lightweight = useGuideLightweight();
   const deferArtwork = useDeferredValue(lightweight);
   if (lightweight) return null;
@@ -72,7 +75,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
           accessibilityLiveRegion="polite"
         >
           {programme ? (
-            <ProgrammeCopy look={look} channel={channel} programme={programme} small={small || compact} onWatch={onWatch} onReplay={onReplay} spacious={spacious} compact={compact} sidebar={sidebar} />
+            <ProgrammeCopy look={look} channel={channel} programme={programme} small={small || compact} onWatch={onWatch} onReplay={onReplay} recordings={recordings} spacious={spacious} compact={compact} sidebar={sidebar} />
           ) : (
             <ChannelCopy look={look} channel={channel} small={small} sidebar={sidebar} onWatch={onWatch} />
           )}
@@ -231,6 +234,7 @@ function ProgrammeCopy({
   small,
   onWatch,
   onReplay,
+  recordings,
   spacious,
   compact,
   sidebar,
@@ -244,8 +248,9 @@ function ProgrammeCopy({
   small: boolean;
   onWatch(id: string): void;
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
+  recordings?: LiveRecordings;
 }) {
-  if (spacious && !compact) return <SpaciousProgrammeCopy look={look} channel={channel} programme={programme} onWatch={onWatch} onReplay={onReplay} />;
+  if (spacious && !compact) return <SpaciousProgrammeCopy look={look} channel={channel} programme={programme} onWatch={onWatch} onReplay={onReplay} recordings={recordings} />;
   const times = msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel });
   const watchLabel = programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name });
   return (
@@ -276,11 +281,12 @@ function ProgrammeCopy({
       >
         {programme.name}
       </Line>
-      <View style={{ flexDirection: 'row', flexWrap: sidebar || spacious || (small && !!programme.replay) ? 'wrap' : 'nowrap', gap: compact ? 4 : 12, alignItems: 'center', minWidth: 0 }}>
+      <View style={{ flexDirection: 'row', flexWrap: sidebar || spacious || (small && (!!programme.replay || !!recordings)) ? 'wrap' : 'nowrap', gap: compact ? 4 : 12, alignItems: 'center', minWidth: 0 }}>
         {!small && programme.replay !== 'catchUp' ? (
           <WatchPill look={look} label={watchLabel} onPress={() => onWatch(channel.id)} testID="guide-watch" />
         ) : null}
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
+        <RecordingPills look={look} programme={programme} recordings={recordings} note={!compact} />
         <Line look={look} size={13} weight={600} tabular>
           {times}
         </Line>
@@ -329,12 +335,13 @@ function ProgrammeCopy({
 }
 
 /** Cinematic's details column: a clear reading order beside the full live picture. */
-function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay }: {
+function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay, recordings }: {
   look: GuideLook;
   channel: GuideChannel;
   programme: GuideProgramme;
   onWatch(id: string): void;
   onReplay?(channelId: string, programmeId: string, kind: 'catchUp' | 'startOver'): void;
+  recordings?: LiveRecordings;
 }) {
   return (
     <>
@@ -356,10 +363,11 @@ function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay }: 
             style={{ lineHeight: Platform.isTV ? 28 : 23 }}>{programme.summary}</Line>
         ) : null}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 4 }}>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginTop: 4 }}>
         {programme.replay !== 'catchUp' ? <WatchPill look={look} label={programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name })}
           onPress={() => onWatch(channel.id)} testID="guide-watch" /> : null}
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
+        <RecordingPills look={look} programme={programme} recordings={recordings} />
         <ReplayNote look={look} channel={channel} programme={programme} onReplay={onReplay} />
         {programme.genre ? <Line look={look} size={13} color={look.inkSecondary}>{programme.genre}</Line> : null}
         {programme.rating ? <Line look={look} size={13} color={look.inkSecondary}>{programme.rating}</Line> : null}

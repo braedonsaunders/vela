@@ -578,6 +578,18 @@ export function hasMultiview(adapter: ServerAdapter): adapter is ServerAdapter &
     && 'endMultiview' in adapter && typeof adapter.endMultiview === 'function';
 }
 
+/** Live TV recording from the guide (features.liveRecording): this viewer's recordings and series rules. */
+export interface LiveRecordings {
+  liveRecordings(query: V.LiveRecordingsQuery, signal?: AbortSignal): Promise<V.LiveRecordingsResponse>;
+  recordProgramme(request: V.LiveRecordRequest): Promise<V.LiveRecordResult>;
+  cancelRecording(id: string, request: V.Mutation): Promise<V.Ack>;
+  cancelRecordingRule(id: string, request: V.Mutation): Promise<V.Ack>;
+}
+export function hasLiveRecordings(adapter: ServerAdapter): adapter is ServerAdapter & LiveRecordings {
+  return ['liveRecordings', 'recordProgramme', 'cancelRecording', 'cancelRecordingRule'].every(name =>
+    name in adapter && typeof (adapter as unknown as Record<string, unknown>)[name] === 'function');
+}
+
 /**
  * One request that ends a session while its page goes away (the web's pagehide). The host fires it
  * without waiting for an answer (fetch with keepalive), so the adapter attaches its credentials
