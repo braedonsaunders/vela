@@ -499,20 +499,26 @@ test('a failed ambient Home read holds the next one off only briefly', async () 
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
   const home = new Home(box, session as unknown as Session, () => 640, undefined, undefined, undefined, async () => {});
   const readsAt = async (time: number) => { asked = false; await home.refresh('ambient', time); return asked; };
-  await home.ensure();
-  const old = box.get().home;
-  const time = Date.now() + 61_000;
-  // The device woke before its network: the read fails, Home stays as shown.
-  offline = true;
-  expect(await readsAt(time)).toBe(true);
-  expect(box.get().home).toBe(old);
-  offline = false;
-  expect(await readsAt(time + HOME_REFRESH_FAILURE_FLOOR_MS - 1)).toBe(false);
-  expect(await readsAt(time + HOME_REFRESH_FAILURE_FLOOR_MS)).toBe(true);
-  // A read that answered still spaces the next one.
-  const answered = time + HOME_REFRESH_FAILURE_FLOOR_MS;
-  expect(await readsAt(answered + HOME_REFRESH_SPACING_MS - 1)).toBe(false);
-  expect(await readsAt(answered + HOME_REFRESH_SPACING_MS)).toBe(true);
+  // The clock stands still, so the failure is at the read's start.
+  setSystemTime(Date.now());
+  try {
+    await home.ensure();
+    const old = box.get().home;
+    const time = Date.now() + 61_000;
+    // The device woke before its network: the read fails, Home stays as shown.
+    offline = true;
+    expect(await readsAt(time)).toBe(true);
+    expect(box.get().home).toBe(old);
+    offline = false;
+    expect(await readsAt(time + HOME_REFRESH_FAILURE_FLOOR_MS - 1)).toBe(false);
+    expect(await readsAt(time + HOME_REFRESH_FAILURE_FLOOR_MS)).toBe(true);
+    // A read that answered still spaces the next one.
+    const answered = time + HOME_REFRESH_FAILURE_FLOOR_MS;
+    expect(await readsAt(answered + HOME_REFRESH_SPACING_MS - 1)).toBe(false);
+    expect(await readsAt(answered + HOME_REFRESH_SPACING_MS)).toBe(true);
+  } finally {
+    setSystemTime();
+  }
 });
 
 test('a slow failed ambient Home read holds the next one off for the floor counted from its failure', async () => {

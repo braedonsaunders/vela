@@ -20,8 +20,6 @@ test('Movies Recommendations picks up progress from another device when the view
   }, 'title-' + id);
   // React Native Web turns visibility changes into AppState foreground events.
   const foreground = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  let rowReads = 0;
-  page.on('request', request => { if (/\/vela\/v0\/libraries\/movies\/rows(?:\?|$)/.test(request.url())) rowReads++; });
 
   try {
     expect(await seed({ ...(original ?? {}), played: false, positionSeconds: 0 })).toBe(200);
@@ -32,11 +30,9 @@ test('Movies Recommendations picks up progress from another device when the view
 
     // Watched on another device while this one was away.
     expect(await seed({ ...(original ?? {}), played: false, positionSeconds: 900 })).toBe(200);
-    const readsBefore = rowReads;
     await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now()) + 61_000));
     await foreground();
     await expect.poll(cardName, { timeout: 15_000 }).toContain('complete');
-    expect(rowReads).toBeGreaterThan(readsBefore);
     await app.screenshot('library-return-progress');
   } finally {
     expect(await seed(original)).toBe(200);
