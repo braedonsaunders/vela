@@ -71,6 +71,28 @@ const firstRow = (page: Page) => page.locator('[data-vela-grid-row="0"]');
 const firstCard = (page: Page) => firstRow(page).locator('a, button').first();
 const focusLabel = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
 const strip = (page: Page) => page.getByRole('navigation', { name: 'Jump to letter' }).getByRole('button');
+const handle = (page: Page) => page.getByTestId('library-letter-handle');
+const handleState = (page: Page) => handle(page).getAttribute('data-vela-handle');
+const bubble = (page: Page) => page.getByTestId('library-letter-bubble');
+const scrollBy = (page: Page, top: number) => page.locator('[data-vela-library-grid]').evaluate((track, by) => {
+  let scroller = track.parentElement;
+  while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (!scroller) throw new Error('Expected the library scroll view');
+  scroller.scrollTop += by;
+}, top);
+/** What a touch at a window point lands on: the handle's column or the grid. */
+const landsOn = (page: Page, x: number, y: number) => page.evaluate(([px, py]) => {
+  const target = document.elementFromPoint(px!, py!);
+  return {
+    handle: !!target?.closest('[data-testid="library-letter-handle"]'),
+    grid: !!target?.closest('[data-vela-library-grid]'),
+  };
+}, [x, y]);
+const scrollTop = (page: Page) => page.locator('[data-vela-library-grid]').evaluate(track => {
+  let scroller = track.parentElement;
+  while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  return scroller!.scrollTop;
+});
 const shownKeys = async (page: Page) => (await strip(page).evaluateAll(buttons => buttons.map(button => button.getAttribute('data-testid'))))
   .map(id => id!.slice('library-letter-'.length));
 
@@ -223,6 +245,18 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await page.getByTestId('library-jump-top').click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open # 01/);
 
+    // A short mouse window keeps the strip and its scroll bar: the handle is for touch phones.
+    const scrollBar = () => page.locator('[data-vela-library-grid]').evaluate(track => {
+      let scroller = track.parentElement;
+      while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      return scroller!.offsetWidth - scroller!.clientWidth;
+    });
+    const bar = await scrollBar();
+    await page.setViewportSize({ width: 900, height: 500 });
+    await expect.poll(async () => (await shownKeys(page)).length).toBeGreaterThan(1);
+    expect(await handle(page).count()).toBe(0);
+    expect(await scrollBar()).toBe(bar);
+
     buckets = directory.slice(0, 2);
     await page.goto(origin + library);
     // The loading toolbar can draw its own Jump until the library settles.
@@ -262,6 +296,7 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     // A tablet in portrait: the strip in the gutter, touch-sized rows, the cards left to the finger.
     await page.setViewportSize({ width: 820, height: 1180 });
     await letter(page, 'A').waitFor();
+    expect(await handle(page).count()).toBe(0);
     expect(await page.locator('[data-vela-library-grid]').getAttribute('data-vela-grid-letters')).toBe('');
     await expect.poll(() => hitBounds(page)).toMatchObject({ clearOfCards: true, clearOfScrollbar: true, cardUnderEdge: true });
     const bounds = await hitBounds(page);
@@ -280,6 +315,193 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
       return landscape.length > 1 && landscape.length < keys.length && landscape[0] === '#' && landscape.at(-1) === 'Z';
     }).toBe(true);
     await jump.waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+test('Plex phones scrub the library by letter with a handle that shows while scrolling', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const engine = runningBrowserPage(origin).context().browser()!;
+  const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, viewport: { width: 390, height: 844 } });
+  try {
+    await context.addInitScript(mutePageMedia);
+    const page = await context.newPage();
+    await mockPlex(page, origin, async () => directory);
+    let windowRead = false;
+    page.on('request', request => {
+      if (new URL(request.url()).pathname === '/library/sections/1/all') windowRead = true;
+    });
+    await page.goto(origin + library);
+    await firstRow(page).waitFor();
+    // Nothing at rest; Jump stays, and the handle is no screen-reader stop.
+    await expect.poll(() => handleState(page)).toBe('hidden');
+    expect(await page.getByTestId('library-jump').count()).toBe(1);
+    expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
+    expect(await handle(page).getAttribute('aria-hidden')).toBe('true');
+
+    // Scrolling shows it, with the letter at the top of the grid in the bubble; it hides once scrolling stops.
+    await page.locator('[data-vela-library-grid]').evaluate(async track => {
+      let scroller = track.parentElement;
+      while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      if (!scroller) throw new Error('Expected the library scroll view');
+      for (let step = 0; step < 60; step++) {
+        const card = track.querySelector('[aria-label^="Open M 03"]');
+        if (card) return card.scrollIntoView({ block: 'start' });
+        scroller.scrollTop += scroller.clientHeight / 2;
+        await new Promise(next => requestAnimationFrame(() => requestAnimationFrame(next)));
+      }
+      throw new Error('Expected M 03 in the first window');
+    });
+    await expect.poll(() => handleState(page)).toBe('shown');
+    await expect.poll(() => bubble(page).textContent()).toBe('M');
+    await expect.poll(() => handleState(page)).toBe('hidden');
+
+    // A phone in landscape takes the handle too, beside Jump.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await expect.poll(() => handleState(page)).toBe('hidden');
+    await scrollBy(page, -100);
+    await expect.poll(() => handleState(page)).toBe('shown');
+    expect(await page.getByTestId('library-jump').count()).toBe(1);
+    expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
+    // So does a wide one.
+    await page.setViewportSize({ width: 956, height: 440 });
+    await expect.poll(() => handleState(page)).toBe('hidden');
+    await scrollBy(page, 100);
+    await expect.poll(() => handleState(page)).toBe('shown');
+    expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => handleState(page)).toBe('hidden');
+
+    // A rotation mid-drag gives the drag up: no jump, and the handle hides again.
+    await scrollBy(page, 40);
+    await expect.poll(() => handleState(page)).toBe('shown');
+    const held = (await page.getByTestId('library-letter-handle-grip').boundingBox())!;
+    await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2 + 150, { steps: 3 });
+    expect((await bubble(page).boundingBox())?.width).toBe(56);
+    // Released at once, before the new track may be drawn: still no jump on the old scale.
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.mouse.up();
+    await expect.poll(async () => (await bubble(page).boundingBox())?.width).toBe(44);
+    await expect.poll(() => handleState(page)).toBe('hidden');
+    expect(new URL(page.url()).searchParams.get('start')).toBeNull();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => handleState(page)).toBe('hidden');
+
+    // A drag shows the letter under the finger and reads nothing; release jumps once, to that letter.
+    await scrollBy(page, 40);
+    await expect.poll(() => handleState(page)).toBe('shown');
+    const grip = (await page.getByTestId('library-letter-handle-grip').boundingBox())!;
+    const x = grip.x + grip.width / 2;
+    const y = grip.y + grip.height / 2;
+    const from = await bubble(page).textContent();
+    windowRead = false;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y - 120, { steps: 4 });
+    await expect.poll(() => bubble(page).textContent()).not.toBe(from);
+    await page.mouse.move(x, 843, { steps: 4 });
+    await expect.poll(() => bubble(page).textContent()).toBe('Z');
+    expect(windowRead).toBe(false);
+    expect(new URL(page.url()).searchParams.get('start')).toBeNull();
+    await page.mouse.up();
+    await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
+    expect(new URL(page.url()).searchParams.get('start')).toBe('170');
+    expect(windowRead).toBe(true);
+    await expect.poll(() => handleState(page)).toBe('hidden');
+
+    // Only a title-ascending library has one.
+    await page.goto(origin + library + '&dir=desc');
+    await firstRow(page).waitFor();
+    await page.getByTestId('library-sort').waitFor();
+    await scrollBy(page, 400);
+    expect(await handle(page).count()).toBe(0);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  } finally {
+    await context.close();
+  }
+});
+
+test('Plex phone handle shows at full strength at once under Reduce Motion', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const engine = runningBrowserPage(origin).context().browser()!;
+  const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, reducedMotion: 'reduce', viewport: { width: 390, height: 844 } });
+  try {
+    await context.addInitScript(mutePageMedia);
+    const page = await context.newPage();
+    await mockPlex(page, origin, async () => directory);
+    await page.goto(origin + library);
+    await firstRow(page).waitFor();
+    await expect.poll(() => handleState(page)).toBe('hidden');
+    // The opacity in the same frame the handle is shown: no fade in between.
+    await handle(page).evaluate(node => {
+      const seen: string[] = [];
+      (window as unknown as { handleOpacity: string[] }).handleOpacity = seen;
+      new MutationObserver(() => {
+        if (node.getAttribute('data-vela-handle') === 'shown') seen.push(getComputedStyle(node.firstElementChild!).opacity);
+      }).observe(node, { attributes: true, attributeFilter: ['data-vela-handle'] });
+    });
+    await scrollBy(page, 300);
+    await expect.poll(() => page.evaluate(() => (window as unknown as { handleOpacity: string[] }).handleOpacity)).toEqual(['1']);
+    // Artwork may still be on its way: closing must not fail its reply.
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
+  } finally {
+    await context.close();
+  }
+});
+
+test('Plex phone handle leaves the grid\'s end column to taps and scrolling', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const engine = runningBrowserPage(origin).context().browser()!;
+  const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', hasTouch: true, viewport: { width: 390, height: 844 } });
+  try {
+    await context.addInitScript(mutePageMedia);
+    const page = await context.newPage();
+    await mockPlex(page, origin, async () => directory);
+    await page.goto(origin + library);
+    await firstRow(page).waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    await expect.poll(() => handleState(page)).toBe('hidden');
+    // The end column's card, inside the handle's column and under where its grip and bubble draw.
+    const lastCard = firstRow(page).locator('a, button').last();
+    const card = (await lastCard.boundingBox())!;
+    const x = card.x + card.width - 12;
+    expect(x).toBeGreaterThan(390 - 44);
+    expect(await landsOn(page, x, card.y + card.height / 2)).toEqual({ handle: false, grid: true });
+    const label = await lastCard.getAttribute('aria-label');
+    await page.touchscreen.tap(x, card.y + card.height / 2);
+    await expect.poll(() => new URL(page.url()).pathname).not.toBe('/vela/library/1');
+    expect(label).toMatch(/^Open /);
+    await page.goBack();
+    await firstRow(page).waitFor();
+    await expect.poll(() => handleState(page)).toBe('hidden');
+
+    // Scrolling from the end column moves the grid, at rest and while the handle shows.
+    const grip = page.getByTestId('library-letter-handle-grip');
+    const hidden = (await grip.boundingBox())!;
+    expect(await landsOn(page, hidden.x + hidden.width / 2, hidden.y + hidden.height / 2)).toEqual({ handle: false, grid: true });
+    const before = await scrollTop(page);
+    await page.mouse.move(x, 600);
+    await page.mouse.wheel(0, 500);
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(before);
+    await expect.poll(() => handleState(page)).toBe('shown');
+    const shown = (await grip.boundingBox())!;
+    const ball = (await bubble(page).boundingBox())!;
+    // The grip takes the finger; the bubble and the rest of the column do not.
+    expect((await landsOn(page, shown.x + shown.width / 2, shown.y + shown.height / 2)).handle).toBe(true);
+    expect(await landsOn(page, ball.x + ball.width / 2, ball.y + ball.height / 2)).toEqual({ handle: false, grid: true });
+    const away = shown.y > 500 ? shown.y - 100 : shown.y + shown.height + 100;
+    expect(await landsOn(page, x, away)).toEqual({ handle: false, grid: true });
+    const during = await scrollTop(page);
+    await page.mouse.move(x, away);
+    await page.mouse.wheel(0, 300);
+    await expect.poll(() => scrollTop(page)).toBeGreaterThan(during);
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
   } finally {
     await context.close();
   }
