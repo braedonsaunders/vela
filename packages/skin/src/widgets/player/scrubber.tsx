@@ -39,6 +39,8 @@ interface Props {
   disabled: boolean;
   routeFocused?: boolean;
   remoteTimeline: RefObject<RemoteTimeline | null>;
+  /** The timeline gained or lost focus. */
+  onFocusChange?(focused: boolean): void;
   liveScrubSeek?: boolean;
   onSeek(seconds: number): void;
   /** Dragging or stepping: the chrome stays up meanwhile. */
@@ -52,7 +54,7 @@ interface Props {
   live?: { label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFocused, remoteTimeline, onFocusChange, onSeek, onActive, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   const claim = useFocusClaim(preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
@@ -273,9 +275,11 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, routeFoc
         onFocus={() => {
           if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: true });
           setFocused(true);
+          onFocusChange?.(true);
         }}
         onBlur={() => {
           if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-scrubber', focused: false });
+          onFocusChange?.(false);
           if (usesPressFocus) stopRepeat();
           setFocused(false);
           if (stepTarget.current !== null) commit(stepTarget.current);

@@ -1,5 +1,5 @@
 import type { Shortcuts } from './keys';
-import { reportsPressFocus } from '../../tv-focus';
+import { reportsFocusGuard, reportsPressFocus } from '../../tv-focus';
 import { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
 /** Key-down repeats are for held transport keys. Other buttons still act on release. */
@@ -11,6 +11,10 @@ export function playerRemotePress(event: RemoteEvent): boolean {
 /** The picture's focus target (chrome.tsx): focused only while the chrome is hidden. */
 export const PICTURE_TEST_ID = 'player-stage-input';
 export const SCRUBBER_TEST_ID = 'player-scrub';
+/** The player bar's controls that claim focus as the chrome comes up (the timeline, the play toggle, Next
+ * episode at the end). The Apple TV host holds only these controls' focus requests while a press begun on
+ * the picture is down (TVRemotePresses.swift); any other request passes straight through. */
+export const PLAYER_CLAIM_IDS: readonly string[] = [SCRUBBER_TEST_ID, 'player-toggle', 'player-next-episode'];
 
 type ScrubberRemoteAction = { type: 'step' | 'repeat'; direction: -1 | 1 } | { type: 'stop' };
 
@@ -115,7 +119,10 @@ export function routePressFocusEvent(
   if (picture && canSeekDirectly) {
     actions.seekBy(delta);
     actions.wake('timeline');
-    return { owner: 'picture', handoff: pending ?? (actions.visible ? null : { until: now + STEP_HANDOFF_MS }) };
+    // A host with the native focus guard keeps the picture focused while a press begun on it is down
+    // (stage-input.ts): a later press names the picture or the timeline, never nothing.
+    const opens = !actions.visible && !reportsFocusGuard();
+    return { owner: 'picture', handoff: pending ?? (opens ? { until: now + STEP_HANDOFF_MS } : null) };
   }
   if (!picture && (focus === SCRUBBER_TEST_ID || pending)) {
     if (timeline ? !timeline.disabled : pending && canSeekDirectly) {

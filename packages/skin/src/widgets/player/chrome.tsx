@@ -34,8 +34,9 @@ import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
-import { PICTURE_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { PICTURE_TEST_ID, PLAYER_CLAIM_IDS, SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
+import { keepsStageOnReveal, stageInputFocusable, stageInputMounted, stageStillKept, timelineOnReveal } from './stage-input';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
@@ -51,7 +52,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, reportsPressFocus, type FocusMove } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, guardRemoteFocus, reportsFocusGuard, reportsFocusMoves, reportsPressFocus, systemTvFocus, type FocusMove } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -154,6 +155,8 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   /** What a hidden chrome focuses when it comes up (TV): the play toggle, or the timeline after a
    * step from the remote, so that the next side presses keep stepping. */
   const [reveal, setReveal] = useState<Reveal>('toggle');
+  /** The picture's input view kept through a timeline reveal until focus has left it (stage-input.ts). */
+  const [stageKept, setStageKept] = useState(false);
   const lastStep = useRef<{ seconds: number; at: number } | null>(null);
   const lastClick = useRef<ClickMemory>(NO_CLICK);
   /** A double click's undo, waiting behind its full-screen command (picture-click.ts). */
@@ -485,13 +488,21 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     if (state.plan && (undone || view.playing)) send({ type: 'pause' });
   };
 
+  const timelineFacts = { blocked, live: live.live, liveSeekable: !!live.window?.seekable, duration: view.duration };
   const wake = (focus?: Reveal) => {
     if (focus) setReveal(focus);
+    if (Platform.isTV && keepsStageOnReveal(focus, {
+      visible: idle.visible, systemFocus: systemTvFocus(), pressFocus: reportsPressFocus(), focusGuard: reportsFocusGuard(),
+      timelineReady: timelineOnReveal(timelineFacts),
+    })) setStageKept(true);
     idle.wake();
   };
   // A chrome brought up by anything else (a press up or down, a pause) comes up on the toggle.
   useEffect(() => {
-    if (!idle.visible) setReveal('toggle');
+    if (!idle.visible) {
+      setReveal('toggle');
+      setStageKept(false);
+    }
   }, [idle.visible]);
 
   const guidedTV = guidedTvFocus();
@@ -715,6 +726,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const steady = useSteady({
     toggleFullscreen, openInfo, openRowInfo, recoverRowInfo, restoreRowInfo,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu: () => setOpened(null),
+    timelineFocus: (focused: boolean) => { if (focused) setStageKept(false); },
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
@@ -729,16 +741,30 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { left: x, top: y, right: x + width, bottom: y + height });
   }} />;
 
-  const stageInput = !showUpNext && !failed && (!Platform.isTV || !idle.visible);
+  // Kept only while the timeline is still a hand-off target, rechecked each render (stage-input.ts).
+  const kept = stageStillKept(stageKept, timelineFacts);
+  const stageInput = stageInputMounted({ tv: Platform.isTV, visible: idle.visible, kept, upNext: showUpNext, failed: !!failed });
+  // Kept through a reveal, the view is no destination of its own for accessibility.
+  const stageHidden = Platform.isTV && idle.visible && stageInput;
   useLayoutEffect(() => {
-    if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput });
+    if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput, kept });
+    if (!stageInput || !kept) setStageKept(false);
+  }, [stageInput, kept]);
+  // The host keeps the picture focused while a press begun on it is down, for as long as it is mounted.
+  useLayoutEffect(() => {
+    if (!stageInput) return;
+    guardRemoteFocus(PICTURE_TEST_ID, SCRUBBER_TEST_ID, PLAYER_CLAIM_IDS);
+    return () => guardRemoteFocus(null);
   }, [stageInput]);
 
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
-          mounted preferred target competing with the control row during native layout. */}
+          mounted preferred target competing with the control row during native layout. On a
+          host with the native focus guard (Apple TV) a timeline reveal from the picture keeps it,
+          not preferred, until focus has left it, since moving focus would cancel a press begun on
+          it (stage-input.ts). */}
       {stageInput && <Pressable
         accessible={false}
         testID={PICTURE_TEST_ID}
@@ -748,9 +774,13 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         onPointerUp={pictureUp}
         onPointerCancel={pictureCancel}
         style={StyleSheet.absoluteFill}
-        focusable={isTvFocus() ? !idle.visible : Platform.OS === 'android'}
+        focusable={isTvFocus() ? stageInputFocusable(idle.visible, kept) : Platform.OS === 'android'}
+        // Focus has left the kept picture: it goes.
+        onBlur={kept ? () => { if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', blur: true }); setStageKept(false); } : undefined}
+        accessibilityElementsHidden={stageHidden || undefined}
+        importantForAccessibility={stageHidden ? 'no-hide-descendants' : undefined}
         // A skip button over the hidden chrome takes focus instead, so select skips.
-        hasTVPreferredFocus={Platform.isTV && !skip}
+        hasTVPreferredFocus={Platform.isTV && !skip && !idle.visible}
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
@@ -796,6 +826,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           reveal={reveal}
           stepFrom={steady.stepFrom}
           remoteTimeline={remoteTimeline}
+          onTimelineFocus={steady.timelineFocus}
           blocked={blocked}
           opened={opened}
           presentPanel={!hasPanel || presentedMenu === opened}
