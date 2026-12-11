@@ -83,6 +83,12 @@ test.each([[false], [[]], [{ ...film, kind: 'show' }], [{ ...film, id: ' ' }], [
   },
 );
 
+test('a successor with the current title ID is omitted and falls back to series order', async () => {
+  const { adapter } = ether(supported, { nextUp: one });
+  expect(await adapter.watchOrderNextUp(current.id)).toBeUndefined();
+  expect(await playbackSuccessor(current, adapter)).toEqual(two);
+});
+
 test('a film can anchor a curated order, and adapters without watch order keep episode lookup', async () => {
   const { adapter } = ether(supported, {}, { nextUp: two });
   const movie = { id: film.id, kind: 'movie' as const };
