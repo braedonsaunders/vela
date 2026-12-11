@@ -87,12 +87,15 @@ export class Home {
   private liveProbe?: AbortController;
   private refreshedAt = Number.NEGATIVE_INFINITY;
   /**
-   * Home's publication generation. A load, a quiet refresh and a new session advance it as they
-   * start, and a confirmed progress read (reconcile) as it publishes. An ambient refresh or a
-   * reconcile publishes, bumps progressRevision or adjusts the spacing only while the generation
-   * is still the one it started under: a newer read or a confirmed write supersedes it.
+   * Home's publication generation: an older reply never replaces newer state, and a confirmed
+   * write is never lost. A load, a quiet refresh and a new session advance it as they start; a
+   * confirmed stop as it is shown (watched), as its reconcile is asked for and as that publishes.
+   * An ambient refresh publishes (and bumps progressRevision, adjusts the spacing) only while the generation is the one it started under. A load whose generation moved
+   * while Home was on show keeps what Home shows. A reconcile yields only to mutation refreshes.
    */
   private publication = 0;
+  /** Mutation refreshes started, which a reconcile yields to. */
+  private mutations = 0;
   /** Whether the refresh in flight (refreshController) follows a confirmed mutation. */
   private refreshMutation = false;
   private reconcilePending: Watched | undefined;
@@ -230,8 +233,7 @@ export class Home {
     const controller = new AbortController();
     this.controller = controller;
     this.refreshedAt = Date.now();
-    this.publication++;
-    const reading = this.read(controller.signal).finally(() => {
+    const reading = this.read(controller.signal, ++this.publication).finally(() => {
       controller.abort();
       if (this.reading !== reading) return;
       this.reading = undefined;
@@ -251,7 +253,7 @@ export class Home {
     await this.load();
   }
 
-  private async read(signal: AbortSignal): Promise<void> {
+  private async read(signal: AbortSignal, generation: number): Promise<void> {
     const epoch = this.session.epoch;
     const trusted = this.trusted;
     if (this.slowTimer) clearTimeout(this.slowTimer);
@@ -282,6 +284,12 @@ export class Home {
       const images = await connection.images();
       const model = homeModel(bootstrap, images, this.artWidth());
       if (signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted) return;
+      // A confirmed stop shown or published while this read was out is newer than its answer:
+      // Home stays as shown, now settled.
+      if (generation !== this.publication && this.box.get().home.value) {
+        this.box.update('home', home => home.value ? { ...home, ...ready(home.value), slow: false } : home);
+        return;
+      }
       if (model.liveAvailable) this.checkLiveChannels(connection, true);
       this.fullReads++;
       this.box.update('home', home => this.withLate({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
@@ -384,6 +392,7 @@ export class Home {
     const controller = new AbortController();
     this.refreshController = controller;
     this.refreshMutation = reason === 'mutation';
+    if (reason === 'mutation') this.mutations++;
     this.refreshedAt = now;
     const generation = ++this.publication;
     // An ambient read a newer load or a confirmed write has superseded publishes nothing.
@@ -456,6 +465,7 @@ export class Home {
 
   /** Where the viewer left a title, applied at once to Continue Watching and the hero. */
   watched(watched: Watched): void {
+    if (this.box.get().home.value) this.publication++;
     this.box.update('home', home => (home.value ? { ...home, value: homeWatched(home.value, watched) } : home));
   }
 
@@ -473,6 +483,7 @@ export class Home {
    * newer stop replaces one waiting or in flight, and reads are spaced (RECONCILE_SPACING_MS).
    */
   reconcile(watched: Watched): Promise<void> {
+    this.publication++;
     this.reconcilePending = watched;
     this.reconcileGeneration++;
     this.reconcileController?.abort();
@@ -509,7 +520,7 @@ export class Home {
 
   private async reconcileOne(watched: Watched, generation: number, signal: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
-    const publication = this.publication;
+    const mutations = this.mutations;
     for (let attempt = 0; attempt <= RECONCILE_RETRIES; attempt++) {
       try {
         const connection = await this.session.ready();
@@ -546,10 +557,9 @@ export class Home {
           await wait(this.reconcileDelayMs * (attempt + 1), signal);
           continue;
         }
-        // A load or refresh started since supersedes this read, and so does a mutation's refresh
-        // in flight. An ambient refresh in flight started before it (none starts while it reads):
-        // this confirmed answer is newer and supersedes that one.
-        if (behind || publication !== this.publication || this.refreshController && this.refreshMutation) return;
+        // A mutation's refresh started since or in flight supersedes this read, as before. A load or
+        // an ambient refresh does not: this confirmed answer then supersedes theirs.
+        if (behind || mutations !== this.mutations || this.refreshController && this.refreshMutation) return;
         this.publication++;
         // Home read itself (not only its progress shelves): a full Home read.
         if (!shelves.length) this.fullReads++;

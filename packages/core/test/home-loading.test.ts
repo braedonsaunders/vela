@@ -674,6 +674,89 @@ test('a confirmed stop read while an older ambient Home read is in flight publis
   expect(box.get().home.progressRevision).toBe(1);
 });
 
+/** Home showing `film` at 10, with an ambient read, a load and a shelf read each held until the test lets it answer. */
+function interleaving() {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const gate = () => ({ answer: Promise.withResolvers<unknown>(), asked: Promise.withResolvers<void>() });
+  type Gate = ReturnType<typeof gate>;
+  const gates: Record<'ambient' | 'load' | 'shelf', Gate[]> = { ambient: [], load: [], shelf: [] };
+  let loads = 0;
+  const take = (list: Gate[]) => {
+    const next = gate();
+    list.push(next);
+    next.asked.resolve();
+    return next.answer.promise;
+  };
+  const api = {
+    home: async (fresh = false) => {
+      if (fresh) return take(gates.ambient) as Promise<Bootstrap>;
+      return loads++ ? take(gates.load) as Promise<Bootstrap> : progressBootstrap('film', 10);
+    },
+    row: async () => take(gates.shelf),
+  };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} } as unknown as Session;
+  const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, 0);
+  const progress = () => box.get().home.value!.rows[0]!.items[0]!.progressSeconds;
+  /** The nth read of a kind once it has asked the server. */
+  const asked = async (kind: keyof typeof gates, n = 0) => {
+    while (!gates[kind][n]) await new Promise(resolve => setTimeout(resolve, 0));
+    await gates[kind][n]!.asked.promise;
+    return gates[kind][n]!.answer;
+  };
+  return { box, home, session, progress, asked };
+}
+
+test('a stop shown before an older ambient Home read lands stays, whether or not its reconcile has published', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  const ambient = await f.asked('ambient');
+  // Playback stops at 42: shown at once, then confirmed by reading the shelf.
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  ambient.resolve(progressBootstrap('film', 20));
+  await refreshing;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(0);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+test('a load that read before a confirmed stop published does not replace it', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  // The shelf read answers 42 and the reconcile publishes, while the load is still out.
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  (await f.asked('shelf')).resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  load.resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.load).toBe('ready');
+});
+
+test('a load started while a confirmed stop is read does not discard it, and a failed load leaves it standing', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  load.reject(new VelaError({ class: 'request', code: 'bad_request', message: 'refused', retry: { allowed: false } }, 400));
+  await loading;
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;
