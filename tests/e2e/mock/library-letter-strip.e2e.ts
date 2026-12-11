@@ -401,6 +401,7 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
     expect(new URL(page.url()).searchParams.get('start')).toBe(start);
     expect(await titleCount(page)).toBe(total);
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   }
 });
@@ -445,6 +446,7 @@ test('a jump the server refuses drops the letters and opens the top; ten-foot fo
     expect(items.slice(refused + 1).length).toBeGreaterThan(0);
     expect(items.slice(refused + 1).every(url => !url.searchParams.has('from') && !url.searchParams.has('cursor'))).toBe(true);
   } finally {
+    await tv.page.unrouteAll({ behavior: 'ignoreErrors' });
     await tv.context.close();
   }
 
@@ -460,6 +462,7 @@ test('a jump the server refuses drops the letters and opens the top; ten-foot fo
     await expect.poll(() => firstTitleKey(page)).toBe('A');
     expect(await focusLabel(page) ?? '').not.toMatch(/^Open /);
   } finally {
+    await desk.page.unrouteAll({ behavior: 'ignoreErrors' });
     await desk.context.close();
   }
 });
@@ -504,6 +507,7 @@ test('an Ether server without the jump feature shows no letters and no Jump, and
     expect(await page.getByTestId('library-jump-slot').count()).toBe(0);
     expect(jumps).toEqual([]);
   } finally {
+    await page.unrouteAll({ behavior: 'ignoreErrors' });
     await context.close();
   }
 });
