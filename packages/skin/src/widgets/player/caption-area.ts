@@ -36,12 +36,12 @@ export function captionInsets(
 
 export const CAPTION_MOVE_MS = 520;
 
-export function moveCaptionInsets(from: CaptionInsets, to: CaptionInsets, progress: number): CaptionInsets {
+export function moveCaptionInsets(from: CaptionInsets, to: CaptionInsets, progress: number, minimumBottom = 0): CaptionInsets {
   const t = 1 - (1 - Math.max(0, Math.min(1, progress))) ** 3;
   return {
     left: from.left + (to.left - from.left) * t,
     right: from.right + (to.right - from.right) * t,
     top: from.top + (to.top - from.top) * t,
-    bottom: from.bottom + (to.bottom - from.bottom) * t,
+    bottom: Math.max(minimumBottom, from.bottom + (to.bottom - from.bottom) * t),
   };
 }

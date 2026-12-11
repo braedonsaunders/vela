@@ -2,6 +2,7 @@
 // unflipped layers convert with `flip` at the boundary. No UIKit or AppKit, so the fixture test runs it.
 import CoreGraphics
 import Foundation
+import VelaCaptionLift
 
 struct CaptionInsets: Equatable {
     let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat
@@ -79,29 +80,14 @@ enum CaptionGeometry {
 
     /// Anchor the lift to the lowest bitmap intersecting the band, with a pixel of clearance.
     static func bitmapLifts(_ boxes: [CGRect], forced: IndexSet, edge: CGFloat?, screen: CGRect, pixel: CGFloat) -> [CGFloat] {
-        var amounts = boxes.map { _ in CGFloat.zero }
-        guard let edge else { return amounts }
-        let band = CGRect(x: screen.minX, y: edge, width: screen.width, height: max(0, screen.maxY - edge))
-        let inBand = boxes.indices.filter { !boxes[$0].intersection(band).isEmpty }
-        // At equal bottoms choose the taller piece, then the leftmost, regardless of flags.
-        guard let anchor = inBand.max(by: { a, b in
-            let lhs = boxes[a], rhs = boxes[b]
-            return (lhs.maxY, lhs.height, -lhs.minX) < (rhs.maxY, rhs.height, -rhs.minX)
-        }), !forced.contains(anchor) else { return amounts }
-        let lowest = boxes[anchor]
-        let moving = IndexSet(inBand.filter { boxes[$0].maxY > lowest.minY && !forced.contains($0) })
-        let stationary = boxes.indices.filter { !moving.contains($0) && !boxes[$0].isEmpty }.map { boxes[$0] }
-        var distance = lowest.maxY - edge
-        for i in moving {
-            let box = boxes[i]
-            distance = min(distance, box.minY - screen.minY)
-            for other in stationary where other.minY < box.maxY &&
-                min(other.maxX, box.maxX) >= max(other.minX, box.minX) {
-                distance = min(distance, box.minY - other.maxY - pixel)
-            }
+        var amounts = Array(repeating: 0.0, count: boxes.count)
+        guard let edge else { return amounts.map { CGFloat($0) } }
+        let band = VelaCaptionBox(left: screen.minX, top: edge, right: screen.maxX, bottom: screen.maxY, forced: false)
+        let frames = boxes.enumerated().map { index, box in
+            VelaCaptionBox(left: box.minX, top: box.minY, right: box.maxX, bottom: box.maxY, forced: forced.contains(index))
         }
-        for i in moving { amounts[i] = max(0, distance) }
-        return amounts
+        velaCaptionBitmapLifts(frames, frames.count, band, screen.minY, pixel, &amounts)
+        return amounts.map { CGFloat($0) }
     }
 
     /// Whether a libass event is plain bottom dialogue, the only kind lifted. Its first explicit alignment or resolved style anchors it at the

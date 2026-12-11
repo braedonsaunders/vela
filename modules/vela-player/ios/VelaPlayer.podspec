@@ -24,7 +24,8 @@ Pod::Spec.new do |s|
     'VelaPlayerLicenses' => licenses,
     'VelaVisualizerAssets' => ['VisualizerAssets/viz-native.js', 'VisualizerAssets/apple-shaders.json']
   }
-  s.preserve_paths = 'VisualizerAssets/viz-shaders.metal'
+  s.preserve_paths = 'VisualizerAssets/viz-shaders.metal', 'CaptionLift/*'
+  s.pod_target_xcconfig = { 'SWIFT_INCLUDE_PATHS' => '$(inherited) "$(PODS_TARGET_SRCROOT)/CaptionLift"' }
   # The app copies this resource bundle after the pod builds. Compile for its
   # actual device or simulator SDK so no shader compiler runs on first open.
   viz_bundle = '${PODS_CONFIGURATION_BUILD_DIR}/VelaPlayer/VelaVisualizerAssets.bundle'

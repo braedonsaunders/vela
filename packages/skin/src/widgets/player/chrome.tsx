@@ -666,6 +666,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
   });
   const castVisible = !!castBounds;
+  const controlsInset = captionInsets(picture, video, controlsTop).bottom;
   const { left, right, top: captionTop, bottom } = captionInsets(picture, video, castBounds?.top ?? controlsTop, panels);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
@@ -677,17 +678,19 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     // Reserve the cast band before painting the strip. Animate the cue back after it leaves.
     if (!from || look.still || castVisible) { put(target); return; }
+    // The scrubber can appear in the same frame. Reserve its band before animating any other inset.
+    if (from.bottom < controlsInset) put(moveCaptionInsets(from, target, 0, controlsInset));
     let tick = 0;
     let start: number | undefined;
     const animate = (now: number) => {
       start ??= now;
       const progress = (now - start) / CAPTION_MOVE_MS;
-      put(moveCaptionInsets(from, target, progress));
+      put(moveCaptionInsets(from, target, progress, controlsInset));
       if (progress < 1) tick = requestAnimationFrame(animate);
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, look.still, castVisible, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, controlsInset, look.still, castVisible, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
