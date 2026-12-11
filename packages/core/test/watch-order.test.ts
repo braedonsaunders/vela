@@ -20,6 +20,7 @@ const two: Title = { ...one, id: 'two', episodeNumber: 2 };
 function ether(features: object, response: object, filmResponse: object = {}) {
   const seen = routeFetch({
     'GET /vela/v0/capabilities': { features },
+    'GET /vela/v0/bootstrap': { capabilities: { features: {} }, rows: [] },
     'GET /vela/v0/titles/one': { ...details(one), ...response },
     'GET /vela/v0/titles/film': { ...details(film), ...filmResponse },
     'GET /vela/v0/titles/season': details({ ...one, kind: 'season', id: 'season', showName: 'The Show' }, [one, two]),
@@ -41,6 +42,13 @@ test('Ether opts in, resolves a minimal film out of series order and reads its o
   expect(seen.map(({ url }) => url.pathname + url.search)).toEqual([
     '/vela/v0/capabilities', '/vela/v0/titles/one?watchOrderNextUp=1', '/vela/v0/titles/film',
   ]);
+});
+
+test('bootstrap can omit the flag advertised by the capabilities endpoint', async () => {
+  const { adapter } = ether(supported, { nextUp: film });
+  await adapter.describe();
+  await adapter.home();
+  expect(await playbackSuccessor(current, adapter)).toEqual(film);
 });
 
 test('a playable episode can also be the curated successor', async () => {

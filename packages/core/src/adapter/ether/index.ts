@@ -310,8 +310,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   private watchOrderAvailable?: boolean;
 
-  private applyCapabilities(capabilities: V.ServerCapabilities) {
-    this.watchOrderAvailable = capabilities.features?.watchOrderNextUp?.available === true;
+  private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
     this.guideWindowLimits = capabilities.liveGuideWindow;
     const batch = capabilities.features?.liveLineupBatch;
     this.lineupBatchLimit = batch?.available === true && Number.isInteger(batch.maxLimit) && batch.maxLimit > 100
@@ -331,7 +330,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       answer.catch(() => { if (this.description === entry) this.description = undefined; });
     }
     const answer = await this.description.answer;
-    this.applyCapabilities(answer);
+    this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
+    this.applyLiveCapabilities(answer);
     return answer;
   }
 
@@ -341,13 +341,14 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
-    this.applyCapabilities(answer);
+    this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
+    this.applyLiveCapabilities(answer);
     return answer;
   }
 
   async declareClient(request: V.NegotiateRequest): Promise<void> {
     const answer = await this.http.request<V.NegotiateResponse>('POST', '/negotiate', request);
-    if (answer.capabilities) this.applyCapabilities(answer.capabilities);
+    if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
   }
 
   async appearance(signal?: AbortSignal) {
@@ -471,13 +472,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async home(fresh = false, signal?: AbortSignal): Promise<Home> {
     try {
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...BOOTSTRAP_CACHED, fresh, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.applyCapabilities(answer.capabilities);
+      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     } catch (error) {
       const expired = error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired';
       if (!expired) throw error;
       const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...FRESH, signal, headers: this.screenHeaders });
-      if (answer.capabilities) this.applyCapabilities(answer.capabilities);
+      if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     }
   }
