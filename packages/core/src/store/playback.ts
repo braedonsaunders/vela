@@ -175,6 +175,7 @@ interface Intent {
   target: PlaybackTarget;
   key: string;
   mark?: (event: string) => void;
+  playActionId?: string;
   /** Asked again under a new key after the server answered with a session that had already ended. */
   fresh?: boolean;
   liveResume?: LiveResume;
@@ -440,7 +441,7 @@ export class Playback {
       this.patch({ phase: 'failed', error: 'This title is unavailable offline' });
       return;
     }
-    await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}`, mark }, 0, 0);
+    await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}`, mark, playActionId: mark ? playActionId : undefined }, 0, 0);
   }
 
   /** Follow an existing plan whose owner is responsible for stopping it. */
@@ -553,7 +554,7 @@ export class Playback {
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
           client: target.kind === 'title' && target.audio ? this.session.audioClient : this.session.client,
           idempotencyKey: intent.key,
-        }, mark);
+        }, mark, intent.playActionId);
         showIdLookup = lookupShow?.();
         reply = await pending;
         mark?.('start_reply');
