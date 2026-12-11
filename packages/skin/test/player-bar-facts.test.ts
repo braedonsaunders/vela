@@ -30,6 +30,18 @@ test('nothing is reported before a snapshot for this session, source and seek', 
   expect(barFacts(plan, snapshot({ seekGeneration: 2 }))).toEqual(empty);
 });
 
+test('an unavailable source reports no facts from the last snapshot', () => {
+  const failed: PlaybackPlan = { ...plan, sourceFailure: 'version_unavailable' };
+  const full = snapshot({
+    video: { width: 1280, height: 720, codec: 'hevc', dynamicRange: 'hdr10' },
+    format: {
+      video: null, videoOut: { range: 'hdr10' }, audio: null, audioOut: { delivery: 'passthrough', immersive: 'atmos' },
+    },
+  } as Partial<Snapshot>);
+  expect(barFacts(plan, full).output).toHaveLength(3);
+  expect(barFacts(failed, full)).toEqual({ output: [] });
+});
+
 test('decoded size ignores orientation and preserves intermediate rasters', () => {
   for (const [width, height, label] of [
     [1440, 1080, '1080p'], [1280, 1080, '1080p'], [1400, 1050, '1080p'], [960, 720, '720p'],

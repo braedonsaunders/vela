@@ -43,7 +43,7 @@ export function resolutionClass(video: { width: number; height: number } | null 
 
 export function barFacts(plan: PlaybackPlan | null, snapshot: Snapshot | null): BarFacts {
   const output: OutputFact[] = [];
-  if (!belongs(snapshot, plan)) return { output };
+  if (plan?.sourceFailure || !belongs(snapshot, plan)) return { output };
 
   const resolution = resolutionClass(snapshot.video);
   if (resolution) output.push({ kind: 'resolution', label: resolution });
