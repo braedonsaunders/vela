@@ -39,7 +39,6 @@ internal sealed class Playback : IDisposable
     double? pendingSeek, earliestEnd, vodSeekTarget;
     double lastPosition;
     string appliedAudio = "", appliedSubtitle = "", matchedSource = "";
-    object? facts, output;
     // Live timeshift: when the plan arrived (a Start over edge grows from then), the behind-live verdict held
     // between snapshots, and a local live seek in flight (on the axis of the reported position).
     DateTime planReceivedAt, liveSeekAt;
@@ -206,7 +205,7 @@ internal sealed class Playback : IDisposable
                 // The receiver may have been switched or replaced since the last title.
                 endpoint = AudioEndpointInfo.Probe(settings.AudioDevice);
                 mpv.TrySet("audio-spdif", Spdif(settings, endpoint));
-                source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = ""; facts = null;
+                source = key; attachmentKey = nextAttachment; phase = "loading"; appliedAudio = ""; appliedSubtitle = ""; matchedSource = "";
                 // The server probed the original: switch the display before the first frame. A transcode's
                 // range may differ from the original's, so it waits for the decoded stream.
                 if (Get(path, "original").ValueKind == JsonValueKind.True) MatchDisplay(OriginalFrameRate(path), OriginalHdr(path));
@@ -426,7 +425,7 @@ internal sealed class Playback : IDisposable
     /// (modules/vela-player/src/windows/mpv-format.ts maps it). Read once a second.</summary>
     void Describe()
     {
-        if ((DateTime.UtcNow - described).TotalSeconds < 1 && facts != null) return;
+        if ((DateTime.UtcNow - described).TotalSeconds < 1 && load.Facts != null) return;
         described = DateTime.UtcNow;
         var videoTrack = mpv.Node("current-tracks/video");
         var videoParams = mpv.Node("video-params");
@@ -436,7 +435,7 @@ internal sealed class Playback : IDisposable
         MatchDisplay(fps, hdr);
         var audioOut = mpv.Node("audio-out-params");
         bool passthrough = audioOut is JsonElement ao && Str(ao, "format")?.StartsWith("spdif-", StringComparison.Ordinal) == true;
-        facts = new Dictionary<string, object?>
+        load.Facts = new Dictionary<string, object?>
         {
             ["videoTrack"] = videoTrack, ["audioTrack"] = mpv.Node("current-tracks/audio"),
             ["video-params"] = videoParams, ["video-target-params"] = mpv.Node("video-target-params"),
@@ -451,7 +450,7 @@ internal sealed class Playback : IDisposable
             : DisplayMatch.Multiple(mode.RefreshRate, fps.Value) > 0 ? "matched" : display.FrameRateState == "unsupported" ? "unsupported" : "unmatched";
         string? rangeMatch = !settings.MatchDynamicRange ? "off" : mode == null || hdr == null ? null
             : !mode.HdrSupported ? "unsupported" : mode.HdrOn == hdr ? "matched" : "unmatched";
-        output = new Dictionary<string, object?>
+        load.Output = new Dictionary<string, object?>
         {
             ["display"] = mode == null ? null : new { width = mode.Width, height = mode.Height, refreshRate = mode.RefreshRate, hdr = mode.HdrOn },
             ["frameRateMatch"] = frameRateMatch,
@@ -475,11 +474,7 @@ internal sealed class Playback : IDisposable
                     playbackRestarted = videoPresented = false;
                 }
                 if (kind == Mpv.EndFile && !load.Matches(entry)) continue;
-                if (kind == Mpv.FileLoaded)
-                {
-                    load.Opened();
-                    facts = null;
-                }
+                if (kind == Mpv.FileLoaded) load.Opened();
                 if (load.Started && kind == Mpv.PlaybackRestart) playbackRestarted = true;
                 if (failed && load.Started)
                 {
@@ -531,7 +526,6 @@ internal sealed class Playback : IDisposable
             }
             ApplyTrack("audio", Str(plan, "selectedAudioTrackId"));
             ApplyTrack("subtitle", Str(plan, "selectedSubtitleTrackId"));
-            Describe();
             double position=Read("time-pos")+offset, ahead=Read("demuxer-cache-duration");
             bool eof = mpv.Property("eof-reached") == "yes";
             bool buffering = mpv.Property("paused-for-cache") == "yes";
@@ -551,6 +545,7 @@ internal sealed class Playback : IDisposable
                 Fail("The stream ended before the title finished.", recoverable: true, position: position);
                 return;
             }
+            Describe();
             string state=eof ? "ended" : buffering ? "buffering" : mpv.Property("pause")=="yes" ? "paused" : "playing";
             Awake(state == "playing" || state == "buffering");
             Dictionary<string, object?>? live = null;
@@ -566,9 +561,10 @@ internal sealed class Playback : IDisposable
             double duration = Read("duration") + offset;
             double? trustedDuration = live == null && duration > 0 && duration >= (earliestEnd ?? 0) ? duration : null;
             var video = hasFrame ? load.PresentedVideo(hasFrame, mpv.Node("video-out-params"), mpv.Property("video-format")) : null;
+            var (_, facts, output) = load.ConfirmedFacts;
             emit("snapshot",new { sessionId=Str(plan,"sessionId"),sourceGeneration=Num(plan,"sourceGeneration"),seekGeneration=Num(plan,"seekGeneration"),
                 state,videoPresented,video,strategy=load.Strategy,position,duration=trustedDuration,live,seekTarget=liveSeekTarget,loadProgress=proxy?.MediaBytes,bufferAheadSeconds=ahead,volume=Read("volume")/100,muted=mpv.Property("mute")=="yes",
-                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=load.Strategy == null ? null : facts,output });
+                speed=Read("speed"),speeds=RateLocked() ? new[]{1.0} : new[]{.5,.75,1,1.25,1.5,2},droppedFrames=Read("frame-drop-count"),mpv=facts,output });
             if ((!startupLiveSeek || liveSeekTarget == null) && (state!=phase || (DateTime.UtcNow-observed).TotalSeconds>=1)) {
                 observed=DateTime.UtcNow; phase=state; sequence++;
                 controls = controls with { Sequence = sequence };
@@ -584,9 +580,11 @@ internal sealed class Playback : IDisposable
 
     void ReportWaiting()
     {
+        var (video, facts, output) = load.ConfirmedFacts;
         emit("snapshot", new { sessionId = Str(plan, "sessionId"), sourceGeneration = Num(plan, "sourceGeneration"),
             seekGeneration = Num(plan, "seekGeneration"), state = vodSeekTarget == null ? "loading" : "buffering",
-            strategy = load.Strategy, position = lastPosition, seekTarget = vodSeekTarget, loadProgress = seekFailed ? null : proxy?.MediaBytes,
+            strategy = load.Strategy, video, videoPresented = video != null, mpv = facts, output,
+            position = lastPosition, seekTarget = vodSeekTarget, loadProgress = seekFailed ? null : proxy?.MediaBytes,
             muted = controls.Muted, volume = controls.Volume });
     }
 
@@ -605,7 +603,7 @@ internal sealed class Playback : IDisposable
             seekGeneration = Num(plan, "seekGeneration"), state = "failed", position = at,
             failure = new { message, kind = "source", recoverable } });
     }
-    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";load.Clear();attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";facts=null;RestoreDisplay();Awake(false); }
+    public void Stop() { FirstFrame?.Watchdog.Finished(); if (!disposed) { try {mpv.Command("stop");} catch {} } CloseMediaProxy(); source="";load.Clear();attachmentKey=null;seek="";phase="idle";vodSeekTarget=null;pendingSeek=null;seekFailed=false;matchedSource="";RestoreDisplay();Awake(false); }
     // No screensaver, display sleep or lock while a film plays (or buffers to play); released when
     // paused, ended or stopped. The playback thread holds the execution state.
     [System.Runtime.InteropServices.DllImport("kernel32.dll")] static extern uint SetThreadExecutionState(uint flags);

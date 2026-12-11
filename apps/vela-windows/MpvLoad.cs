@@ -8,9 +8,14 @@ internal sealed class MpvLoad
     long? expectedEntry;
     string? kind;
     bool opened;
+    object? lastVideo;
 
     internal bool Started { get; private set; }
     internal string? Strategy => opened ? kind : null;
+    internal object? Facts { get; set; }
+    internal object? Output { get; set; }
+    internal (object? Video, object? Mpv, object? Output) ConfirmedFacts =>
+        Strategy == null ? default : (lastVideo, Facts, Output);
 
     internal void Begin(long? entry, string? strategy)
     {
@@ -25,11 +30,21 @@ internal sealed class MpvLoad
     internal bool Start(long? entry)
     {
         opened = false;
+        ClearFacts();
         return Started = Matches(entry);
     }
 
-    internal void Opened() => opened = Started && expectedEntry != null;
-    internal void Failed() => kind = null;
+    internal void Opened()
+    {
+        opened = Started && expectedEntry != null;
+        ClearFacts();
+    }
+
+    internal void Failed()
+    {
+        kind = null;
+        ClearFacts();
+    }
 
     internal object? PresentedVideo(bool hasFrame, JsonElement? parameters, string? codec)
     {
@@ -43,7 +58,7 @@ internal sealed class MpvLoad
         if (output.TryGetProperty("rotate", out var rotation) && rotation.ValueKind == JsonValueKind.Number &&
             rotation.TryGetInt32(out int degrees) && Math.Abs(degrees % 180) == 90)
             (width, height) = (height, width);
-        return new { width, height, codec = codec ?? "", dynamicRange = (string?)null };
+        return lastVideo = new { width, height, codec = codec ?? "", dynamicRange = (string?)null };
     }
 
     internal void Clear()
@@ -51,5 +66,8 @@ internal sealed class MpvLoad
         expectedEntry = null;
         Started = opened = false;
         kind = null;
+        ClearFacts();
     }
+
+    void ClearFacts() => lastVideo = Facts = Output = null;
 }

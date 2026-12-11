@@ -279,9 +279,26 @@ foreach (var (value, width, height) in new[] { (uhd.RootElement, 3840, 2160), (s
     Expect(picture.GetProperty("width").GetInt32() == width && picture.GetProperty("height").GetInt32() == height,
         "Presented dimensions follow the current post-filter display raster and rotation");
 }
+var lastPicture = load.ConfirmedFacts.Video;
+var mpvFacts = new { audio = "passthrough", range = "hdr10" };
+var displayFacts = new { mode = "hdr" };
+load.Facts = mpvFacts;
+load.Output = displayFacts;
+Expect(lastPicture != null && load.PresentedVideo(false, null, null) == null, "An in-place seek may have no current frame");
+Expect(load.ConfirmedFacts == (lastPicture, mpvFacts, displayFacts), "A waiting report keeps the last confirmed picture, mpv, and display facts");
+load.Begin(107, "transcode");
+Expect(load.ConfirmedFacts == default, "Replacing a source clears the waiting report");
+load.Start(107);
+load.Opened();
+Expect(load.ConfirmedFacts == default, "Opening another file cannot revive old output facts");
+load.PresentedVideo(true, scope.RootElement, "h264");
+load.Facts = mpvFacts;
+load.Output = displayFacts;
 load.Failed();
+Expect(load.ConfirmedFacts == default, "A failed seek clears the waiting report");
 Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Failed load has no presented size");
 load.Clear();
-Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null, "Stopped load has no presented size");
+Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null && load.ConfirmedFacts == default,
+    "Stopped load has no presented size or output facts");
 
 Console.WriteLine("Windows security and playback checks passed.");
