@@ -1,13 +1,45 @@
 import type { Shortcuts } from './keys';
+import { reportsPressFocus } from '../../tv-focus';
+import { pressed, type RemoteEvent } from './remote-event';
 
 /** The picture's focus target (chrome.tsx): focused only while the chrome is hidden. */
 export const PICTURE_TEST_ID = 'player-stage-input';
+export const SCRUBBER_TEST_ID = 'player-scrub';
+
+function remoteStepOwner(focus: string | undefined) {
+  if (focus === PICTURE_TEST_ID) return 'picture';
+  if (focus === SCRUBBER_TEST_ID) return 'scrubber';
+  if (focus === 'none') return 'unfocused';
+}
+
+type ScrubberRemoteAction = { type: 'step' | 'repeat'; direction: -1 | 1 } | { type: 'stop' };
+
+export function scrubberRemoteAction(event: RemoteEvent, focused: boolean, disabled: boolean): ScrubberRemoteAction | undefined {
+  if (disabled) return;
+  const usesPressFocus = reportsPressFocus();
+  const ownsPress = usesPressFocus ? remoteStepOwner(event.focus) === 'scrubber' : focused;
+  switch (event.eventType) {
+    case 'longLeft':
+    case 'longRight':
+      // A hold can end after native focus has left the timeline.
+      if (Number(event.eventKeyAction) !== 0) {
+        if (ownsPress || usesPressFocus) return { type: 'stop' };
+      } else if (ownsPress) {
+        return { type: 'repeat', direction: event.eventType === 'longRight' ? 1 : -1 };
+      }
+      return;
+    case 'left':
+    case 'right':
+      if (ownsPress && pressed(event)) return { type: 'step', direction: event.eventType === 'right' ? 1 : -1 };
+  }
+}
 
 /** Whether a press reached the picture rather than a control. The native focus must be on the
  * picture's target, or on nothing at all while the chrome is hidden. Visibility alone cannot
  * identify a press on the picture. */
 export function onPicture(focus: string | undefined, visible: boolean): boolean {
-  return focus === PICTURE_TEST_ID || (focus === 'none' && !visible);
+  const owner = remoteStepOwner(focus);
+  return owner === 'picture' || (owner === 'unfocused' && !visible);
 }
 
 /** Directional input is navigation, even during the render/native focus handoff. Explicit

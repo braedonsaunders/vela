@@ -326,6 +326,7 @@ function Timeline({ look, state, view, blocked, seek, onActive, visible, reveal,
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={stepFrom}
         disabled={blocked}
+        routeFocused={state.routeFocused}
         onSeek={seek}
         onActive={onActive}
         thumbnail={state.thumbnail}
@@ -361,6 +362,7 @@ function LiveTimeline({ look, state, view, blocked, seek, onActive, visible, rev
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={() => { const from = stepFrom(); return from === null ? null : from - window.start; }}
         disabled={blocked}
+        routeFocused={state.routeFocused}
         onSeek={seconds => seek(window.start + seconds)}
         onActive={onActive}
         live={{ label: seconds => time(startsAt + seconds * 1000), color: look.live, atEdge: !window.delayed && !window.startOver }}

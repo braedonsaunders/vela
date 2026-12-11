@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { setTvHostFacts } from '../src/tv-focus';
-import { onPicture, PICTURE_TEST_ID, remotePress } from '../src/widgets/player/remote-actions';
+import { onPicture, PICTURE_TEST_ID, remotePress, SCRUBBER_TEST_ID, scrubberRemoteAction } from '../src/widgets/player/remote-actions';
 import { handleRemoteIdle, type RemoteEvent } from '../src/widgets/player/remote-event';
 import type { Shortcuts } from '../src/widgets/player/keys';
 
@@ -159,6 +159,73 @@ test('a picture press only steps a live channel with a rewind window', () => {
   remotePress('left', actions, PICTURE_TEST_ID);
   remotePress('left', { ...actions, liveSteps: true }, PICTURE_TEST_ID);
   expect(calls).toEqual(['wake', -15, 'wake:timeline']);
+});
+
+test('a second arrow steps as soon as the native timeline has focus', () => {
+  setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+  try {
+    for (const [eventType, delta, direction] of [['left', -15, -1], ['right', 5, 1]] as const) {
+      const picture = recorder(false);
+      const first = { eventType, eventKeyAction: 1, focus: PICTURE_TEST_ID };
+      remotePress(first.eventType, picture.actions, first.focus);
+      expect(picture.calls).toEqual([delta, 'wake:timeline']);
+      expect(scrubberRemoteAction(first, false, false)).toBeUndefined();
+
+      const shown = recorder(true);
+      const second = { ...first, focus: SCRUBBER_TEST_ID };
+      remotePress(second.eventType, shown.actions, second.focus);
+      expect(shown.calls).toEqual(['wake']);
+      expect(scrubberRemoteAction(second, false, false)).toEqual({ type: 'step', direction });
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('a stale React scrubber focus cannot claim a picture or control press', () => {
+  setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+  try {
+    for (const focus of [PICTURE_TEST_ID, 'player-toggle', '', 'none', undefined]) {
+      const event = { eventType: 'right', eventKeyAction: 1, focus };
+      const shown = recorder(true);
+      remotePress(event.eventType, shown.actions, event.focus);
+      expect(shown.calls).toEqual(focus === PICTURE_TEST_ID ? [5, 'wake:timeline'] : ['wake']);
+      expect(scrubberRemoteAction(event, true, false)).toBeUndefined();
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('a native timeline hold starts repeating and its release can stop after focus leaves', () => {
+  setTvHostFacts({ tvFocus: 'system', tvKeyboard: false, pressFocus: true });
+  try {
+    const down = { eventType: 'longRight', eventKeyAction: 0, focus: SCRUBBER_TEST_ID };
+    expect(scrubberRemoteAction(down, false, false)).toEqual({ type: 'repeat', direction: 1 });
+    expect(scrubberRemoteAction({ ...down, focus: 'player-toggle' }, true, false)).toBeUndefined();
+    expect(scrubberRemoteAction(down, true, true)).toBeUndefined();
+    expect(scrubberRemoteAction({ ...down, eventKeyAction: 1, focus: undefined }, false, false)).toEqual({ type: 'stop' });
+    expect(scrubberRemoteAction({ ...down, eventKeyAction: undefined }, true, false)).toEqual({ type: 'stop' });
+    expect(scrubberRemoteAction({ ...down, eventType: 'right' }, true, false)).toBeUndefined();
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
+});
+
+test('hosts without the press-focus capability keep React scrubber focus and key handling', () => {
+  try {
+    for (const capturedRemote of [false, true]) {
+      setTvHostFacts({ tvFocus: 'guided', tvKeyboard: false, capturedRemote });
+      const right = { eventType: 'right', eventKeyAction: 1, focus: capturedRemote ? SCRUBBER_TEST_ID : undefined };
+      expect(scrubberRemoteAction(right, false, false)).toBeUndefined();
+      expect(scrubberRemoteAction(right, true, false)).toEqual({ type: 'step', direction: 1 });
+      expect(scrubberRemoteAction({ ...right, eventType: 'longLeft', eventKeyAction: 0 }, true, false))
+        .toEqual({ type: 'repeat', direction: -1 });
+      expect(scrubberRemoteAction({ ...right, eventType: 'longLeft' }, true, false)).toEqual({ type: 'stop' });
+    }
+  } finally {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  }
 });
 
 test('only the picture and nothing at all count as the picture', () => {
