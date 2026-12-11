@@ -586,6 +586,58 @@ test('an ambient Home read that moves a progress shelf tells library pages, and 
   expect(box.get().home.progressRevision).toBe(1);
 });
 
+test('an ambient Home read that a newer load overtook neither publishes nor tells library pages', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const ambient = Promise.withResolvers<Bootstrap>(), asking = Promise.withResolvers<void>();
+  let position = 10;
+  const api = { home: async (fresh = false) => {
+    if (!fresh) return progressBootstrap('film', position);
+    asking.resolve();
+    return ambient.promise;
+  } };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640);
+  await home.ensure();
+  const refreshing = home.refresh('ambient', Date.now() + 61_000);
+  await asking.promise;
+  position = 42;
+  await home.load();
+  const revision = box.get().home.progressRevision;
+  expect(box.get().home.value!.rows[0]!.items[0]!.progressSeconds).toBe(42);
+  // The older ambient answer lands after the load's.
+  ambient.resolve(progressBootstrap('film', 20));
+  await refreshing;
+  expect(box.get().home.value!.rows[0]!.items[0]!.progressSeconds).toBe(42);
+  expect(box.get().home.progressRevision).toBe(revision);
+});
+
+test('a confirmed stop read while an older ambient Home read is in flight publishes, and the older answer does not', async () => {
+  const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
+  const ambient = Promise.withResolvers<Bootstrap>(), asking = Promise.withResolvers<void>();
+  const api = {
+    home: async (fresh = false) => {
+      if (!fresh) return progressBootstrap('film', 10);
+      asking.resolve();
+      return ambient.promise;
+    },
+    row: async () => shelfRow('film', 42),
+  };
+  const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset() {}, negotiate: async () => {},
+    ready: async () => ({ adapter: api, images: async () => undefined }), check() {} };
+  const home = new Home(box, session as unknown as Session, () => 640, HOME_SLOW_MS, 1, 0);
+  await home.ensure();
+  const refreshing = home.refresh('ambient', Date.now() + 61_000);
+  await asking.promise;
+  await home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  expect(box.get().home.value!.rows[0]!.items[0]!.progressSeconds).toBe(42);
+  expect(box.get().home.progressRevision).toBe(1);
+  ambient.resolve(progressBootstrap('film', 20));
+  await refreshing;
+  expect(box.get().home.value!.rows[0]!.items[0]!.progressSeconds).toBe(42);
+  expect(box.get().home.progressRevision).toBe(1);
+});
+
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;

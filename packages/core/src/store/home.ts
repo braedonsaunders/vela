@@ -86,9 +86,15 @@ export class Home {
   private refreshController: AbortController | undefined;
   private liveProbe?: AbortController;
   private refreshedAt = Number.NEGATIVE_INFINITY;
-  /** The quiet refresh whose start `refreshedAt` holds; none after a load or a new session. */
-  private refreshedBy: AbortController | undefined;
-  private refreshRevision = 0;
+  /**
+   * Home's publication generation. A load, a quiet refresh and a new session advance it as they
+   * start, and a confirmed progress read (reconcile) as it publishes. An ambient refresh or a
+   * reconcile publishes, bumps progressRevision or adjusts the spacing only while the generation
+   * is still the one it started under: a newer read or a confirmed write supersedes it.
+   */
+  private publication = 0;
+  /** Whether the refresh in flight (refreshController) follows a confirmed mutation. */
+  private refreshMutation = false;
   private reconcilePending: Watched | undefined;
   private reconcileReading: Promise<void> | undefined;
   private reconcileController: AbortController | undefined;
@@ -133,8 +139,7 @@ export class Home {
       this.liveProbe?.abort();
       this.liveProbe = undefined;
       this.refreshedAt = Number.NEGATIVE_INFINITY;
-      this.refreshedBy = undefined;
-      this.refreshRevision++;
+      this.publication++;
       this.reconcilePending = undefined;
       this.reconcileGeneration++;
       this.reconcileController?.abort();
@@ -225,7 +230,7 @@ export class Home {
     const controller = new AbortController();
     this.controller = controller;
     this.refreshedAt = Date.now();
-    this.refreshedBy = undefined;
+    this.publication++;
     const reading = this.read(controller.signal).finally(() => {
       controller.abort();
       if (this.reading !== reading) return;
@@ -378,14 +383,16 @@ export class Home {
     this.refreshController?.abort();
     const controller = new AbortController();
     this.refreshController = controller;
+    this.refreshMutation = reason === 'mutation';
     this.refreshedAt = now;
-    this.refreshedBy = controller;
-    this.refreshRevision++;
+    const generation = ++this.publication;
+    // An ambient read a newer load or a confirmed write has superseded publishes nothing.
+    const superseded = () => reason === 'ambient' && generation !== this.publication;
     const trusted = this.trusted;
     try {
       const connection = await this.session.ready();
       const fresh = await this.readFresh(connection, controller.signal, true);
-      if (controller.signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted) return;
+      if (controller.signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted || superseded()) return;
       if (fresh.liveAvailable) this.checkLiveChannels(connection, true);
       this.box.update('home', home => {
         if (!home.value) return home;
@@ -405,7 +412,7 @@ export class Home {
       // A background correction leaves the current Home usable if the server is unavailable. An
       // ambient read that failed holds the next one off only briefly (a device that woke before
       // its network reads again at a signal soon after), unless a newer read has started since.
-      if (reason === 'ambient' && this.refreshedBy === controller && !controller.signal.aborted) {
+      if (reason === 'ambient' && !superseded() && !controller.signal.aborted) {
         this.refreshedAt = now - HOME_REFRESH_SPACING_MS + HOME_REFRESH_FAILURE_FLOOR_MS;
       }
     } finally {
@@ -498,7 +505,7 @@ export class Home {
 
   private async reconcileOne(watched: Watched, generation: number, signal: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
-    const revision = this.refreshRevision;
+    const publication = this.publication;
     for (let attempt = 0; attempt <= RECONCILE_RETRIES; attempt++) {
       try {
         const connection = await this.session.ready();
@@ -535,7 +542,11 @@ export class Home {
           await wait(this.reconcileDelayMs * (attempt + 1), signal);
           continue;
         }
-        if (behind || revision !== this.refreshRevision || this.refreshController) return;
+        // A load or refresh started since supersedes this read, and so does a mutation's refresh
+        // in flight. An ambient refresh in flight started before it (none starts while it reads):
+        // this confirmed answer is newer and supersedes that one.
+        if (behind || publication !== this.publication || this.refreshController && this.refreshMutation) return;
+        this.publication++;
         // Home read itself (not only its progress shelves): a full Home read.
         if (!shelves.length) this.fullReads++;
         this.box.update('home', home => {
