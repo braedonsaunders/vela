@@ -1,6 +1,17 @@
 import { expect, test } from 'bun:test';
 const withApplePlayer = require('../../../apps/vela/plugins/apple-player');
 
+function iosPluginConfig() {
+  const saved = process.env.EXPO_TV;
+  try {
+    delete process.env.EXPO_TV;
+    return withApplePlayer({ name: 'Vela', slug: 'vela' });
+  } finally {
+    if (saved === undefined) delete process.env.EXPO_TV;
+    else process.env.EXPO_TV = saved;
+  }
+}
+
 function project() {
   const configs: Record<string, any> = {
     appDebug: { buildSettings: {} }, appRelease: { buildSettings: {} },
@@ -17,7 +28,7 @@ function project() {
     getFirstTarget: () => ({ uuid: 'app' }), getFirstProject: () => ({ firstProject: {} }), generateUuid: () => serial++ === 0 ? 'package' : `id${serial}` };
 }
 async function apply(p: ReturnType<typeof project>) {
-  const config: any = withApplePlayer({ name: 'Vela', slug: 'vela' });
+  const config = iosPluginConfig();
   await config.mods.ios.xcodeproj({ ...config, modResults: p, modRequest: { projectRoot: '/fixture', platform: 'ios', modName: 'xcodeproj' } });
 }
 
@@ -55,7 +66,7 @@ test('repeated prebuilds retain exactly one copy of each dynamic package product
 });
 
 test('Apple transport permits explicitly selected public HTTP servers after prebuild', async () => {
-  const config: any = withApplePlayer({ name: 'Vela', slug: 'vela' });
+  const config = iosPluginConfig();
   const result = await config.mods.ios.infoPlist({ ...config,
     modResults: { NSAppTransportSecurity: { NSAllowsArbitraryLoads: true, NSAllowsLocalNetworking: true } },
     modRequest: { projectRoot: '/fixture', platform: 'ios', modName: 'infoPlist' } });
@@ -72,7 +83,7 @@ test('the object-audio decoder is pinned exactly beside FFmpeg', async () => {
 });
 
 test('every prebuild gives the Pods project AetherEngine traits exactly once', async () => {
-  const config: any = withApplePlayer({ name: 'Vela', slug: 'vela' });
+  const config = iosPluginConfig();
   const podfile = async (contents: string) => (await config.mods.ios.podfile({ ...config,
     modResults: { path: '/fixture/Podfile', contents, language: 'rb' },
     modRequest: { projectRoot: '/fixture', platform: 'ios', modName: 'podfile' } })).modResults.contents as string;
@@ -103,7 +114,7 @@ test("Release builds log JavaScript's warnings (playback's stall and restart lin
 // Expo's precompiled modules are built against stock React Native's headers; with React Native TV they
 // read its classes at the wrong offsets and crash at launch (0.3.0 on iPhone and iPad).
 test('every Apple prebuild builds Expo modules from source', async () => {
-  const config: any = withApplePlayer({ name: 'Vela', slug: 'vela' });
+  const config = iosPluginConfig();
   const result = await config.mods.ios.podfileProperties({ ...config,
     modResults: { 'expo.jsEngine': 'hermes', EXPO_USE_PRECOMPILED_MODULES: 'true' },
     modRequest: { projectRoot: '/fixture', platform: 'ios', modName: 'podfileProperties' } });

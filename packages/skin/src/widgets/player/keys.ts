@@ -3,13 +3,14 @@
 // separate play, pause, rewind and fast-forward keys do what they say), Back (Menu on tvOS)
 // closes an open menu; directional input wakes hidden controls and otherwise belongs to focus.
 // On Android TV a press on the hidden chrome's picture also plays, pauses or steps (remote-actions.ts).
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 import { Platform } from 'react-native';
-import { isTvFormFactor, type FocusMove } from '../../tv-focus';
+import { isTvFormFactor, reportsPressFocus, type FocusMove } from '../../tv-focus';
 import { holdBack } from '../../menu-key';
 import { fromViewer, useRemote } from './remote';
 import { INFO_BUTTON, INFO_ROW_DESTINATION } from './info-access';
-import { playerRemotePress, remotePress } from './remote-actions';
+import { playerRemotePress, remotePress, routePressFocusEvent, type RemoteTimeline, type StepHandoff } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import type { PlayerBackAction } from './back-action';
 import { chromeKeyAction, keyboardControl } from './key-target';
 
@@ -31,6 +32,7 @@ export interface Shortcuts {
   seekBack: number;
   seekForward: number;
   seekBy(seconds: number): void;
+  stepBlocked?: boolean;
   volumeBy(delta: number): void;
   toggleMute(): void;
   toggleInfo(): void;
@@ -54,9 +56,14 @@ function typing(target: EventTarget | null): boolean {
   return !!element && (element.tagName === 'INPUT' || element.tagName === 'TEXTAREA' || !!element.isContentEditable);
 }
 
-export function useShortcuts(shortcuts: Shortcuts): void {
+export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTimeline | null>): void {
   const latest = useRef(shortcuts);
   latest.current = shortcuts;
+  const handoff = useRef<StepHandoff | null>(null);
+  const { active, visible, menuOpen, infoOpen, stepBlocked } = shortcuts;
+  useLayoutEffect(() => {
+    if (active === false || !visible || menuOpen || infoOpen || stepBlocked) handoff.current = null;
+  }, [active, visible, menuOpen, infoOpen, stepBlocked]);
 
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -216,16 +223,46 @@ export function useShortcuts(shortcuts: Shortcuts): void {
       switch (s.backAction) {
         case 'menu': s.closeMenu(); return true;
         case 'info': s.closeInfo(); return true;
-        case 'controls': s.hideControls(); return true;
+        case 'controls': handoff.current = null; s.hideControls(); return true;
         case 'exit': return false;
       }
     });
   }, [holdsBack]);
 
   useRemote(event => {
-    if (latest.current.active === false || !playerRemotePress(event)) return;
-    if (fromViewer(event)) latest.current.activity?.();
     const actions = latest.current;
+    if (actions.active === false) {
+      if (REMOTE_TRACE && (event.eventType === 'left' || event.eventType === 'right')) {
+        traceRemoteEntry({ src: 'js-router', type: event.eventType, ignored: 'inactive' });
+      }
+      return;
+    }
+    const press = playerRemotePress(event);
+    if (press && fromViewer(event)) actions.activity?.();
+    if (reportsPressFocus()) {
+      const now = performance.now();
+      const target = timeline.current;
+      const pending = handoff.current;
+      // Traced builds see which reveal this press asked for; the reveal itself renders later.
+      let wakeRequest: string | undefined;
+      const routed = REMOTE_TRACE
+        ? { ...actions, wake: (focus?: 'toggle' | 'timeline') => { wakeRequest = focus ?? 'default'; actions.wake(focus); } }
+        : actions;
+      const result = routePressFocusEvent(event, routed, target, pending, now);
+      handoff.current = result.handoff;
+      if (REMOTE_TRACE && (result.owner || event.eventType === 'left' || event.eventType === 'right')) {
+        const handoffRemainingMsBefore = pending ? Math.max(0, pending.until - now) : 0;
+        traceRemoteEntry({
+          src: 'js-router', at: now, type: event.eventType, keyAction: event.eventKeyAction ?? null, focus: event.focus ?? null,
+          scrubberFocused: target?.focused ?? null, owner: result.owner ?? null,
+          visibleBefore: actions.visible, handoffOpenBefore: handoffRemainingMsBefore > 0, handoffRemainingMsBefore,
+          wakeRequest: wakeRequest ?? null, visibleAfter: actions.visible || wakeRequest !== undefined,
+          handoffAfter: result.handoff !== null, handoffAfterMs: result.handoff ? Math.max(0, result.handoff.until - now) : 0,
+        });
+      }
+      if (result.owner) return;
+    }
+    if (!press) return;
     if (event.mediaSeekRepeat) {
       if (actions.infoOpen || actions.menuOpen || (actions.liveKey && !actions.liveSteps)) return;
       actions.wake('timeline');

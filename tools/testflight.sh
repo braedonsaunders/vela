@@ -70,12 +70,12 @@ export EXPO_NO_DOTENV=1
 locked() {
   if [ -n "${VELA_NATIVE_LOCK:-}" ]; then
     mkdir -p "$(dirname "$VELA_NATIVE_LOCK")"
-    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" "$@"
+    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" ${1+"$@"}
   else
-    "$@"
+    ${1+"$@"}
   fi
 }
-asc() { bun "$root/tools/release/asc.ts" "$@"; }
+asc() { bun "$root/tools/release/asc.ts" ${1+"$@"}; }
 
 # The API key signs and uploads. xcodebuild reads it from a file: asc.ts writes the .p8 (0600) beside
 # asc.env and prints the path, key ID and issuer, which stay in variables and are never echoed.
@@ -136,6 +136,9 @@ for platform in $platforms; do
   else
     (cd "$root/apps/vela" && unset EXPO_TV && locked bun x expo prebuild -p ios --clean) >"$build/$platform-prebuild.log" 2>&1
   fi || { tail -20 "$build/$platform-prebuild.log"; echo "testflight: $platform prebuild failed; the log is $build/$platform-prebuild.log" >&2; exit 1; }
+  if [ "$tv" = 1 ]; then
+    sh "$root/tools/apple-tv-project.sh" require-source-pods
+  fi
   plist=$root/apps/vela/ios/Vela/Info.plist
   /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" -c "Set :CFBundleVersion $number" "$plist"
   # The Apple TV Top Shelf extension carries the app's version and build number (ITMS-90473).

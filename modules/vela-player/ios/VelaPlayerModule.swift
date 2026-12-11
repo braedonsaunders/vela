@@ -167,6 +167,11 @@ public final class VelaPlayerModule: Module {
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
         Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove")
         #if os(tvOS)
+        Constant("reportsPressFocus") {
+            NotificationCenter.default.responds(to: NSSelectorFromString(
+                "postNavigationPressEventWithType:keyAction:tag:target:focusEnvironment:"
+            ))
+        }
         Constant("reportsFocusMoves") { true }
         OnStartObserving("onFocusMove") {
             self.stopObservingFocusMoves()
@@ -175,6 +180,11 @@ public final class VelaPlayerModule: Module {
             }
         }
         OnStopObserving("onFocusMove") { self.stopObservingFocusMoves() }
+        // Lab builds with the remote trace on (TVRemoteTrace); never called otherwise.
+        AsyncFunction("traceRemote") {
+            MainActor.assumeIsolated { TVRemoteTrace.install() }
+        }.runOnQueue(.main)
+        Function("remoteTraceClock") { () -> Double in TVRemoteTrace.now() }
         #endif
         OnStartObserving("onCapabilitiesChanged") { self.observeDisplay() }
         OnStopObserving("onCapabilitiesChanged") { self.stopObservingDisplay() }

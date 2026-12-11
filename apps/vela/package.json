@@ -6,7 +6,7 @@
   "scripts": {
     "web": "expo start --web",
     "ios": "expo run:ios",
-    "tvos": "EXPO_TV=1 expo run:ios",
+    "tvos": "sh ../../tools/apple-tv-project.sh run",
     "export:web": "VELA_WEB_BASE=/vela expo export --platform web"
   },
   "dependencies": {

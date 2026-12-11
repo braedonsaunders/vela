@@ -1,0 +1,327 @@
+diff --git a/React/Base/RCTTVNavigationEventNotification.h b/React/Base/RCTTVNavigationEventNotification.h
+index fc98bb3c559e21ba0c899a3ecd16dd362a8b740e..6a44eacb0353907e0239dfb6a688cd5761c08a9e 100644
+--- a/React/Base/RCTTVNavigationEventNotification.h
++++ b/React/Base/RCTTVNavigationEventNotification.h
+@@ -23,6 +23,12 @@
+                                      tag:(NSNumber *_Nullable)eventTag
+                                   target:(NSNumber *_Nullable)eventTarget;
+
++- (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
++                               keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
++                                     tag:(NSNumber *_Nullable)eventTag
++                                  target:(NSNumber *_Nullable)eventTarget
++                        focusEnvironment:(UIView *_Nullable)focusEnvironment;
++
+ - (void)postNavigationTouchEventWithType:(RCTTVRemoteEvent _Nonnull)eventType body:(NSDictionary *_Nullable)eventBody;
+ @end
+
+diff --git a/React/Base/RCTTVNavigationEventNotification.mm b/React/Base/RCTTVNavigationEventNotification.mm
+index 40f9093faf3b8568be45c496b9f026c991bc5185..4571bf421ed6cb931b84950d15ececa33012a5c0 100644
+--- a/React/Base/RCTTVNavigationEventNotification.mm
++++ b/React/Base/RCTTVNavigationEventNotification.mm
+@@ -13,7 +13,8 @@
+                                 keyAction:RCTTVRemoteEventKeyActionUnknown
+                                       tag:eventTag
+                                    target:eventTarget
+-                                     body:nil];
++                                     body:nil
++                                    focus:nil];
+ }
+
+ - (void)postNavigationBlurEventWithTag:(NSNumber *_Nullable)eventTag target:(NSNumber *_Nullable)eventTarget
+@@ -22,7 +23,8 @@
+                                 keyAction:RCTTVRemoteEventKeyActionUnknown
+                                       tag:eventTag
+                                    target:eventTarget
+-                                     body:nil];
++                                     body:nil
++                                    focus:nil];
+ }
+
+ - (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
+@@ -30,12 +32,47 @@
+                                      tag:(NSNumber *_Nullable)eventTag
+                                   target:(NSNumber *_Nullable)eventTarget
+ {
+-  [self postNavigationEventWithtEventType:eventType keyAction:eventKeyAction tag:eventTag target:eventTarget body:nil];
++  [self postNavigationPressEventWithType:eventType
++                               keyAction:eventKeyAction
++                                     tag:eventTag
++                                  target:eventTarget
++                        focusEnvironment:nil];
++}
++
++- (void)postNavigationPressEventWithType:(RCTTVRemoteEvent _Nonnull)eventType
++                               keyAction:(RCTTVRemoteEventKeyAction _Nullable)eventKeyAction
++                                     tag:(NSNumber *_Nullable)eventTag
++                                  target:(NSNumber *_Nullable)eventTarget
++                        focusEnvironment:(UIView *_Nullable)focusEnvironment
++{
++  NSString *focus = nil;
++#if TARGET_OS_TV
++  // Read the originating view's focus system before posting, on the UIKit callback's thread.
++  if ([NSThread isMainThread] && focusEnvironment != nil) {
++    UIFocusSystem *focusSystem = [UIFocusSystem focusSystemForEnvironment:focusEnvironment];
++    if (focusSystem != nil) {
++      id<UIFocusItem> item = focusSystem.focusedItem;
++      if (item == nil) {
++        focus = @"none";
++      } else if ([item isKindOfClass:[UIView class]]) {
++        focus = ((UIView *)item).accessibilityIdentifier ?: @"";
++      } else {
++        focus = @"";
++      }
++    }
++  }
++#endif
++  [self postNavigationEventWithtEventType:eventType
++                                keyAction:eventKeyAction
++                                      tag:eventTag
++                                   target:eventTarget
++                                     body:nil
++                                    focus:focus];
+ }
+
+ - (void)postNavigationTouchEventWithType:(RCTTVRemoteEvent _Nonnull)eventType body:(NSDictionary *_Nullable)eventBody
+ {
+-  [self postNavigationEventWithtEventType:eventType keyAction:nil tag:nil target:nil body:eventBody];
++  [self postNavigationEventWithtEventType:eventType keyAction:nil tag:nil target:nil body:eventBody focus:nil];
+ }
+
+ #pragma mark - Private
+@@ -45,6 +82,7 @@
+                                       tag:(NSNumber *_Nullable)eventTag
+                                    target:(NSNumber *_Nullable)eventTarget
+                                      body:(NSDictionary *_Nullable)eventBody
++                                    focus:(NSString *_Nullable)focus
+
+ {
+   NSMutableDictionary *payload = [@{RCTTVNavigationEventNotificationKeyEventType : eventType} mutableCopy];
+@@ -65,6 +103,10 @@
+     payload[RCTTVNavigationEventNotificationKeyBody] = eventBody;
+   }
+
++  if (focus != nil) {
++    payload[@"focus"] = focus;
++  }
++
+   [self postNotificationName:RCTTVNavigationEventNotificationName object:[payload copy]];
+ }
+
+diff --git a/React/Base/RCTTVRemoteHandler.m b/React/Base/RCTTVRemoteHandler.m
+index 5aecbaee036442431ad65402c85d8927f66a9650..568ac84d9ab2fbc1895ae17863f7c8dd0f2bc87f 100644
+--- a/React/Base/RCTTVRemoteHandler.m
++++ b/React/Base/RCTTVRemoteHandler.m
+@@ -332,7 +332,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPlayPause
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)menuPressed:(UIGestureRecognizer *)r
+@@ -340,7 +341,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventMenu
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)longPlayPausePressed:(UIGestureRecognizer *)r
+@@ -348,7 +350,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongPlayPause
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+
+ #if RCT_DEV
+   // If shake to show is enabled on device, use long play/pause event to show dev menu
+@@ -361,7 +364,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongUp
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)longDownPressed:(UIGestureRecognizer *)r
+@@ -369,7 +373,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongDown
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)longLeftPressed:(UIGestureRecognizer *)r
+@@ -377,7 +382,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongLeft
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)longRightPressed:(UIGestureRecognizer *)r
+@@ -385,7 +391,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongRight
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)swipedUp:(UIGestureRecognizer *)r
+@@ -413,7 +420,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventUp
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)tappedDown:(UIGestureRecognizer *)r
+@@ -421,7 +429,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventDown
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)tappedPageUp:(UIGestureRecognizer *)r
+@@ -429,7 +438,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageUp
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)tappedPageDown:(UIGestureRecognizer *)r
+@@ -437,7 +447,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventPageDown
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)tappedLeft:(UIGestureRecognizer *)r
+@@ -445,7 +456,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLeft
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)tappedRight:(UIGestureRecognizer *)r
+@@ -453,7 +465,8 @@ static __volatile BOOL __gestureHandlersCancelTouches = YES;
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventRight
+                                                                keyAction:r.eventKeyAction
+                                                                      tag:nil
+-                                                                  target:nil];
++                                                                  target:nil
++                                                        focusEnvironment:r.view];
+ }
+
+ - (void)panned:(UIPanGestureRecognizer *)gesture
+diff --git a/React/Base/RCTTVRemoteSelectHandler.m b/React/Base/RCTTVRemoteSelectHandler.m
+index c5480d7a3ef5095531f8366045fcaaba8527d227..bbb6fc70d6ebc90c4c2fe1eebdc48ddcae71ab26 100644
+--- a/React/Base/RCTTVRemoteSelectHandler.m
++++ b/React/Base/RCTTVRemoteSelectHandler.m
+@@ -98,7 +98,9 @@
+       if (r.enabled) {
+         [self.view animatePressOut];
+         [self.view emitPressOutEvent];
+-        [self.view sendSelectNotification];
++        if (r.state == UIGestureRecognizerStateEnded) {
++          [self.view sendSelectNotification];
++        }
+       }
+       break;
+     default:
+diff --git a/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm b/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
+index 0ee8be9910807aa80f16b4698a8afd6e1ca8176f..548410988048073495b19c2f9e0f2970c687ceed 100644
+--- a/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
++++ b/React/Base/Surface/SurfaceHostingView/RCTSurfaceHostingProxyRootView.mm
+@@ -107,7 +107,8 @@ RCT_NOT_IMPLEMENTED(-(instancetype)initWithCoder : (NSCoder *)aDecoder)
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:self.reactTag
+-                                                                  target:self.reactTag];
++                                                                  target:self.reactTag
++                                                        focusEnvironment:self];
+ }
+
+ - (void)sendLongSelectBeganNotification
+@@ -115,7 +116,8 @@ RCT_NOT_IMPLEMENTED(-(instancetype)initWithCoder : (NSCoder *)aDecoder)
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionDown
+                                                                      tag:self.reactTag
+-                                                                  target:self.reactTag];
++                                                                  target:self.reactTag
++                                                        focusEnvironment:self];
+ }
+
+ - (void)sendLongSelectEndedNotification
+@@ -123,7 +125,8 @@ RCT_NOT_IMPLEMENTED(-(instancetype)initWithCoder : (NSCoder *)aDecoder)
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:self.reactTag
+-                                                                  target:self.reactTag];
++                                                                  target:self.reactTag
++                                                        focusEnvironment:self];
+ }
+ #endif
+
+diff --git a/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm b/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm
+index 80592a29fb2433cbf0c6fd6dd8b0bef789aeaed1..32149e9d44f4988bb4ae9decb49ad7ba2d5f8105 100644
+--- a/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm
++++ b/React/Fabric/Mounting/ComponentViews/View/RCTViewComponentView.mm
+@@ -363,7 +363,8 @@ static BOOL RCTLayerTransformCollapsesAxis(CALayer *layer)
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:@(self.tag)
+-                                                                  target:@(self.tag)];
++                                                                  target:@(self.tag)
++                                                        focusEnvironment:self];
+ }
+
+ - (void)sendLongSelectBeganNotification
+@@ -371,7 +372,8 @@ static BOOL RCTLayerTransformCollapsesAxis(CALayer *layer)
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionDown
+                                                                      tag:@(self.tag)
+-                                                                  target:@(self.tag)];
++                                                                  target:@(self.tag)
++                                                        focusEnvironment:self];
+ }
+
+ - (void)sendLongSelectEndedNotification
+@@ -379,7 +381,8 @@ static BOOL RCTLayerTransformCollapsesAxis(CALayer *layer)
+   [[NSNotificationCenter defaultCenter] postNavigationPressEventWithType:RCTTVRemoteEventLongSelect
+                                                                keyAction:RCTTVRemoteEventKeyActionUp
+                                                                      tag:@(self.tag)
+-                                                                  target:@(self.tag)];
++                                                                  target:@(self.tag)
++                                                        focusEnvironment:self];
+ }
+
+ - (void)animatePressIn

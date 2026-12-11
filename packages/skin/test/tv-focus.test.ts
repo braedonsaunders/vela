@@ -6,10 +6,12 @@ import {
   guidedTvFocus,
   isTvFocus,
   offersTvKeyboardPreference,
+  menuPressReachesBackHandler,
   receivesRemoteSearch,
   remoteEventSource,
   reportFocusMove,
   reportsFocusMoves,
+  reportsPressFocus,
   setTvHostFacts,
   subscribeFocusMoves,
   supportsImperativeNativeProps,
@@ -84,6 +86,23 @@ describe('host-supplied TV focus and keyboard facts', () => {
     } finally {
       unsubscribe();
     }
+  });
+
+  test('declares per-press focus, completed focus moves and Menu delivery independently', () => {
+    const host = { tvFocus: 'system', tvKeyboard: false } as const;
+    setTvHostFacts({ ...host, focusMoves: true });
+    expect(reportsPressFocus()).toBe(false);
+    expect(menuPressReachesBackHandler()).toBe(false);
+
+    setTvHostFacts({ ...host, pressFocus: true });
+    expect(reportsPressFocus()).toBe(true);
+    expect(reportsFocusMoves()).toBe(false);
+    expect(menuPressReachesBackHandler()).toBe(false);
+
+    setTvHostFacts({ ...host, menuPressReachesBackHandler: true });
+    expect(menuPressReachesBackHandler()).toBe(true);
+    expect(reportsPressFocus()).toBe(false);
+    expect(reportsFocusMoves()).toBe(false);
   });
 
   test('lets guided hosts opt out of imperative updates without changing the TV focus mode', () => {

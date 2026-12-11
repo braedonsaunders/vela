@@ -15,7 +15,7 @@ import { hidesPlayerCursor } from './cursor';
 import { holdsChrome } from './hold';
 import { useIdle } from './idle';
 import { useScreenAwake } from './wake-lock';
-import { playerBackAction } from './back-action';
+import { watchBackAction } from './back-action';
 import { SheetModal } from '../common/sheet-modal';
 import { sheetReturnTarget } from '../common/sheet-focus';
 import { INFO_BUTTON, infoAccess, restoreInfoFocus, rowInfoAllowed, rowInfoFromMove, type InfoInput, type InfoState } from './info-access';
@@ -34,7 +34,8 @@ import { belongs, present, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
-import { PICTURE_TEST_ID } from './remote-actions';
+import { PICTURE_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
 import type { CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
@@ -50,7 +51,7 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { VersionsSheet } from '../title-actions';
 import { PlayerOverlays, usePlayerSurfaces } from '../../surfaces/player';
 import { PlayerToasts, takeToastKey } from '../../surfaces/toasts';
-import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, type FocusMove } from '../../tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, lastInput, modalFocus, reportsFocusMoves, reportsPressFocus, type FocusMove } from '../../tv-focus';
 
 /** After Back to live on a return to the foreground, the play (the view takes one command a render). */
 const RETURN_PLAY_MS = 300;
@@ -494,11 +495,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   }, [idle.visible]);
 
   const guidedTV = guidedTvFocus();
-  const backAction = showUpNext && state.routeFocused !== false ? 'menu'
-    : info || (guidedTV && !state.disc)
-      ? playerBackAction(state.routeFocused !== false, opened !== null, info && !failed, guidedTV && idle.visible && !failed)
-      : opened !== null && !state.disc ? 'menu' : 'exit';
+  const backAction = watchBackAction({
+    tv: isTvFocus(),
+    routeFocused: state.routeFocused !== false,
+    upNext: showUpNext,
+    menuOpen: opened !== null,
+    info,
+    failed: !!failed,
+    disc: !!state.disc,
+    controlsVisible: idle.visible,
+  });
 
+  const remoteTimeline = useRef<RemoteTimeline | null>(null);
   useShortcuts({
     active: state.routeFocused !== false,
     visible: showUpNext || idle.visible,
@@ -513,6 +521,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     seekBack: choices.seekBack,
     seekForward: choices.seekForward,
     seekBy,
+    stepBlocked: blocked,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
     toggleInfo, enterRowInfo,
@@ -524,7 +533,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     liveKey: live.live || live.archive ? live.key : undefined,
     liveSteps: !!rewind,
     alertKey: takeToastKey,
-  });
+  }, remoteTimeline);
 
   const tv = look.tv && Platform.isTV;
   // Skip intro, Skip credits or Next episode, while the position is inside a range the plan names.
@@ -720,17 +729,21 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
         ? previous : { left: x, top: y, right: x + width, bottom: y + height });
   }} />;
 
+  const stageInput = !showUpNext && !failed && (!Platform.isTV || !idle.visible);
+  useLayoutEffect(() => {
+    if (REMOTE_TRACE) traceRemoteEntry({ src: 'js-stage', mounted: stageInput });
+  }, [stageInput]);
+
   return (
     <View style={StyleSheet.absoluteFill} pointerEvents="box-none" testID="player-chrome"
       nativeID={guidedTV && state.routeFocused !== false ? 'vela-player-transport' : undefined} onTouchStart={upNext.activity}>
       {/* On TV remove the picture's focus destination on reveal, rather than leaving a
           mounted preferred target competing with the control row during native layout. */}
-      {!showUpNext && !failed && (!Platform.isTV || !idle.visible) && <Pressable
+      {stageInput && <Pressable
         accessible={false}
         testID={PICTURE_TEST_ID}
-        // Android TV's remote presses on the picture are the shortcuts' (remotePress): select plays
-        // or pauses there, which a press here would undo.
-        onPress={guidedTV ? undefined : tapStage}
+        // The remote shortcut owns Select on the picture when the host supplies its focus.
+        onPress={guidedTV || reportsPressFocus() ? undefined : tapStage}
         onPointerDown={pictureDown}
         onPointerUp={pictureUp}
         onPointerCancel={pictureCancel}
@@ -782,6 +795,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           visible={idle.visible && (!failed || opened === 'quality')}
           reveal={reveal}
           stepFrom={steady.stepFrom}
+          remoteTimeline={remoteTimeline}
           blocked={blocked}
           opened={opened}
           presentPanel={!hasPanel || presentedMenu === opened}

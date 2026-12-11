@@ -23,6 +23,10 @@ export interface TvHostFacts {
   modalFocus?: 'document' | 'window';
   /** The host reports completed directional focus moves with the two control IDs. */
   focusMoves?: boolean;
+  /** The host attaches native focus to the remote press itself. */
+  pressFocus?: boolean;
+  /** A remote Menu event is also delivered to BackHandler. */
+  menuPressReachesBackHandler?: boolean;
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -122,6 +126,14 @@ export function reportFocusMove(move: FocusMove): void {
 export function subscribeFocusMoves(listener: FocusMoveListener): () => void {
   focusMoveListeners.add(listener);
   return () => { focusMoveListeners.delete(listener); };
+}
+
+export function reportsPressFocus(): boolean {
+  return facts.pressFocus === true;
+}
+
+export function menuPressReachesBackHandler(): boolean {
+  return facts.menuPressReachesBackHandler === true;
 }
 
 export function supportsOutsetFocusShadow(): boolean {

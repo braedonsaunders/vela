@@ -65,9 +65,9 @@ export TMPDIR="$build/tmp/"
 locked() {
   if [ -n "${VELA_NATIVE_LOCK:-}" ]; then
     mkdir -p "$(dirname "$VELA_NATIVE_LOCK")"
-    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" "$@"
+    perl -MFcntl=:flock -e 'open(my $f,">>",shift);flock($f,LOCK_EX);my $p=fork();if(!$p){exec @ARGV}waitpid($p,0);exit($?>>8)' "$VELA_NATIVE_LOCK" ${1+"$@"}
   else
-    "$@"
+    ${1+"$@"}
   fi
 }
 
@@ -81,9 +81,7 @@ if [ "$simulator" = 0 ] && [ -z "$team" ]; then
   echo "apple-tv: device builds need your team ID; pass --team or set VELA_APPLE_TEAM" >&2; exit 2
 fi
 
-project="$root/apps/vela/ios/Vela.xcodeproj/project.pbxproj"
-# Regenerate iPhone projects and Apple TV projects created before the Top Shelf extension.
-if [ -f "$project" ] && { ! grep -q 'SDKROOT = appletvos' "$project" || ! grep -q 'VelaTopShelfExtension.appex' "$project"; }; then
+if ! sh "$root/tools/apple-tv-project.sh" current; then
   prebuild=1
 fi
 # libass (ASS/SSA as authored) is built once per checkout and again when ass/build.sh changes; the
@@ -92,12 +90,7 @@ if ! "$root/modules/vela-player/ios/ass/build.sh" --check; then
   locked "$root/modules/vela-player/ios/ass/build.sh" --work "$build/libass"
   prebuild=1
 fi
-# A project generated before Expo modules were built from source (plugins/apple-player) links Expo's
-# precompiled modules, which crash React Native TV at launch: regenerate it.
-if [ -d "$root/apps/vela/ios" ] && ! grep -q '"EXPO_USE_PRECOMPILED_MODULES": "false"' "$root/apps/vela/ios/Podfile.properties.json" 2>/dev/null; then
-  prebuild=1
-fi
-if [ "$prebuild" = 1 ] || [ ! -d "$root/apps/vela/ios" ]; then
+if [ "$prebuild" = 1 ]; then
   (cd "$root/apps/vela" && EXPO_TV=1 locked bun x expo prebuild -p ios --clean)
 fi
 
@@ -113,6 +106,7 @@ fi
 if [ -n "$(find "$root/modules" -path '*/ios/*' -newer Pods/Manifest.lock -print -quit 2>/dev/null)" ]; then
   pod install >/dev/null
 fi
+sh "$root/tools/apple-tv-project.sh" require-source-pods
 if [ "$simulator" = 1 ]; then
   # Signed to run locally: an unsigned app has no Keychain, where the app keeps its sessions.
   # Apple silicon only: the libass and LibDovi simulator slices are arm64.
