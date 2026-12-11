@@ -13,6 +13,14 @@ describe('TV artwork width', () => {
     expect(artworkWidthForDevice(1920, { tv: true, lowRam: true })).toBe(1280);
   });
 
+  test('caps a lite-tier 2 GB stick without the low-RAM flag (Fire TV Stick 4K 2018, AFTMM)', () => {
+    const aftmm = { tv: true, totalMemoryMiB: 1843, lowRam: false, littleCoresOnly: true, maxCpuMHz: 1700, is64Bit: false, screenPixels: p1080 };
+    expect(renderTier(aftmm)).toBe('lite');
+    expect(artworkWidthForDevice(1920, aftmm)).toBe(1280);
+    // A 2 GB 64-bit 1080p stick on the same cores keeps the full render and full artwork.
+    expect(artworkWidthForDevice(1920, { ...aftmm, is64Bit: true })).toBe(1920);
+  });
+
   test('preserves requested artwork width for larger TVs, unknown memory and non-TVs', () => {
     expect(artworkWidthForDevice(3840, { tv: true, totalMemoryMiB: 1950 })).toBe(3840);
     expect(artworkWidthForDevice(1920, { tv: true, totalMemoryMiB: 0 })).toBe(1920);

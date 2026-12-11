@@ -39,6 +39,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   }
   private val video = SurfaceView(context)
   private val subtitleLayer = androidx.media3.ui.SubtitleView(context)
+  private val bitmapLayer = BitmapCaptions(context)
   private var captionInsets = Rect()
   private val captionPicture = Rect()
   private var captionTextFraction = SubtitleLook().textFraction
@@ -135,6 +136,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     }
     content.addView(video, videoLayout())
     content.addView(subtitleLayer, videoLayout())
+    content.addView(bitmapLayer, videoLayout())
     content.addView(assLayer, videoLayout())
     assLayer.source = { bitmap, force -> controller.renderAss(bitmap, force) }
     report.subtitleLook = SubtitleLook.from { lookStore.getString(it, null) }
@@ -355,10 +357,19 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     val h = maxOf(0, minOf(captionPicture.bottom, height - insets.bottom) - y)
     val textSize = minOf(captionPicture.height() * captionTextFraction, h * 0.42f)
     subtitleLayer.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
-    for (layer in listOf(subtitleLayer, assLayer)) {
-      layer.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
-      layer.layout(x, y, x + w, y + h)
-    }
+    layoutCaptions(subtitleLayer, x, y, w, h)
+
+    // Styled and bitmap cue coordinates belong to the full picture. The bottom band
+    // is an obstacle for bitmap cues, independent of the dimensions of their canvas.
+    val picture = captionPicture
+    bitmapLayer.edge = if (insets.bottom > 0) height - insets.bottom - picture.top else Int.MAX_VALUE
+    layoutCaptions(bitmapLayer, picture.left, picture.top, picture.width(), picture.height())
+    layoutCaptions(assLayer, picture.left, picture.top, picture.width(), picture.height())
+  }
+
+  private fun layoutCaptions(layer: View, x: Int, y: Int, width: Int, height: Int) {
+    layer.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY))
+    layer.layout(x, y, x + width, y + height)
   }
 
   // Picture-in-picture (PictureInPicture)
@@ -422,7 +433,9 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   }
 
   override fun subtitles(cues: androidx.media3.common.text.CueGroup) {
-    subtitleLayer.setCues(cues.cues)
+    val (images, text) = cues.cues.partition { it.bitmap != null }
+    bitmapLayer.cues = images
+    subtitleLayer.setCues(text)
   }
 
   override fun preferDisplay(facts: VideoFacts?, onModeSwitch: () -> Unit) =

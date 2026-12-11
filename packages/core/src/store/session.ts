@@ -410,7 +410,7 @@ export class Session {
   }
 
   /** The selected server with a settled, signed-in session; every authenticated read waits for this. */
-  async ready(): Promise<Connection> {
+  async ready(mark?: (event: string) => void): Promise<Connection> {
     const connection = this.selected();
     if (!this.signingIn) {
       const pending = this.signInIfDemo(connection);
@@ -419,10 +419,18 @@ export class Session {
         if (this.signingIn === pending) this.signingIn = undefined;
       });
     }
+    mark?.('sign_in_wait');
     await this.signingIn;
+    mark?.('sign_in_ready');
     // A stored session may be revalidating or rotating while reads start: they use the settled one.
-    if (this.validation) await this.validation.pending;
+    if (this.validation) {
+      mark?.('validation_wait');
+      await this.validation.pending;
+      mark?.('validation_ready');
+    }
+    mark?.('session_credentials_wait');
     if (!(await this.tokens(connection))) throw new Error(this.signInMessage(connection));
+    mark?.('session_credentials_ready');
     if (this.selected() !== connection) throw new Error('Server changed');
     return connection;
   }
@@ -479,8 +487,10 @@ export class Session {
   }
 
   /** Declare the client to a server that tailors plans to it, once per session and declaration. */
-  async negotiate(api: ServerAdapter): Promise<void> {
+  async negotiate(api: ServerAdapter, mark?: (event: string) => void): Promise<void> {
+    mark?.('capabilities_wait');
     await this.media;
+    mark?.('capabilities_ready');
     if (!hasClientDeclaration(api)) return;
     for (;;) {
       const epoch = this.epoch;
@@ -497,6 +507,7 @@ export class Session {
         continue;
       }
       if (!current) {
+        mark?.('client_declare');
         const next = { epoch, context, pending: Promise.resolve() };
         next.pending = api.declareClient({ client: this.client, idempotencyKey: this.key() })
           .then(() => {

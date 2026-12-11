@@ -4,7 +4,7 @@ import { FocusPressable as Pressable } from '../../focus';
 import { focusStyle } from '../../focus-style';
 import { BlurView } from 'expo-blur';
 import { Children, Fragment, isValidElement, useEffect, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type TextStyle } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
@@ -261,6 +261,22 @@ interface VersionChoice extends Omit<Choice, 'detail'> {
   unavailable?: boolean;
 }
 
+export function FactChip({ look, label, lit, compact, onLayout, testID }: {
+  look: PlayerLook;
+  label: string;
+  lit?: boolean;
+  compact?: boolean;
+  onLayout?(event: LayoutChangeEvent): void;
+  testID?: string;
+}) {
+  const ink = lit ? look.inkInverse : look.inkQuiet;
+  return <Text onLayout={onLayout} testID={testID} style={[compact ? look.factText(ink) : look.text(10, 600, ink), {
+    paddingHorizontal: look.size(6), paddingVertical: compact ? 0 : look.size(2), borderRadius: look.size(6),
+    backgroundColor: lit ? 'transparent' : look.control, maxWidth: compact ? undefined : '100%',
+    flexShrink: compact ? 0 : undefined,
+  }]}>{label}</Text>;
+}
+
 /** A source version gets the horizontal room it deserves: name first, compact facts below. */
 export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selected, pending, enabled, unavailable, onChoose, testID, focus: preferred }: VersionChoice) {
   const claim = useFocusClaim(selected || preferred);
@@ -295,10 +311,7 @@ export function VersionChoiceRow({ look, name, chips, stereoLabel, status, selec
       <View style={{ flex: 1, minWidth: 0, gap: look.size(6) }}>
         <Text style={[look.text(14, selected ? 650 : 550, ink), { flexShrink: 1 }]}>{name}</Text>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: look.size(5) }}>
-          {chips.map(chip => <Text key={chip} style={[look.text(10, 600, lit ? look.inkInverse : look.inkQuiet), {
-            paddingHorizontal: look.size(6), paddingVertical: look.size(2), borderRadius: look.size(6),
-            backgroundColor: lit ? 'transparent' : look.control, maxWidth: '100%',
-          }]}>{chip}</Text>)}
+          {chips.map(chip => <FactChip key={chip} look={look} label={chip} lit={lit} />)}
           {status ? <Text style={[look.text(11, 400, lit ? look.inkInverse : look.inkQuiet), { flexShrink: 1 }]}>{status}</Text> : null}
         </View>
       </View>

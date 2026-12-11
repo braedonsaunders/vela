@@ -29,8 +29,9 @@ import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
+import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
-import { episodeAfter, type EpisodeRef } from '../adapter/series';
+import { playbackSuccessor, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
 import { msg } from '../i18n';
@@ -56,11 +57,18 @@ export function hasResumePosition(target: PlaybackTarget | null): target is Extr
   return target?.kind === 'title' || target?.kind === 'programme' || target?.kind === 'extra';
 }
 
+function sameTitleStart(left: Extract<PlaybackTarget, { kind: 'title' }>, right: Extract<PlaybackTarget, { kind: 'title' }>): boolean {
+  return left.id === right.id && left.positionSeconds === right.positionSeconds && left.mediaSourceId === right.mediaSourceId &&
+    left.audioTrackId === right.audioTrackId && left.versionId === right.versionId && left.audio === right.audio &&
+    left.context?.kind === right.context?.kind && left.context?.id === right.context?.id;
+}
+
 export type PlaybackPhase = 'idle' | 'starting' | 'preparing' | 'playing' | 'ended' | 'failed';
 export type OriginalLostResult = 'reopened' | 'version_unavailable' | 'gone' | 'superseded';
 
 export interface PlaybackState {
   phase: PlaybackPhase;
+  playActionId?: string;
   target: PlaybackTarget | null;
   /** The plan the player receives (`plan` prop), every media URL validated for its server. */
   plan: V.PlaybackPlan | null;
@@ -87,6 +95,7 @@ export interface PlaybackState {
 
 export const initialPlayback: PlaybackState = {
   phase: 'idle',
+  playActionId: undefined,
   target: null,
   plan: null,
   sessionId: '',
@@ -165,6 +174,8 @@ interface Intent {
   run: object;
   target: PlaybackTarget;
   key: string;
+  mark?: (event: string) => void;
+  playActionId?: string;
   /** Asked again under a new key after the server answered with a session that had already ended. */
   fresh?: boolean;
   liveResume?: LiveResume;
@@ -197,6 +208,7 @@ const COLD_VERSIONS_SECONDS = 4;
 const TRICKPLAY_OFFER_MS = 20_000;
 
 export class Playback {
+  private pressedStart?: { actionId: string; target: Extract<PlaybackTarget, { kind: 'title' }>; expires: ReturnType<typeof setTimeout> };
   get serverHandoff(): boolean { return this.session.features?.adaptiveHLS?.serverHandoff === true; }
 
   /** The current playback's own token: work for an older one stops when this changes. */
@@ -242,6 +254,8 @@ export class Playback {
    * answer (once; a plan on a newer source ends that for seeks sent on an older one). */
   private seeking = new Set<WaitingSeek>();
   private viewerSeekSequence = 0;
+  /** Hosts can deliver a seek after the source generation they stamped has left the screen. */
+  private readonly seekSources = new Map<number, SeekSource>();
   /** The generations of the seek, version or reopen the restart position last followed: until a report is the
    * restart position, a report there that does not present is the engine's old clock. */
   private settling: { sourceGeneration: number; seekGeneration: number } | undefined;
@@ -339,6 +353,7 @@ export class Playback {
     private readonly reconcile: (watched: Watched, media?: V.MediaClass) => void,
     private readonly seriesTracks?: SeriesTracks,
     private readonly downloads?: Downloads,
+    private readonly markPlayStart?: (actionId: string, event: string) => void,
   ) {
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
@@ -353,17 +368,37 @@ export class Playback {
     });
   }
 
+  stageTitleStart(target: Extract<PlaybackTarget, { kind: 'title' }>, actionId: string): void {
+    const { auth, playback } = this.box.get();
+    if (!target.id || auth.phase !== 'signed-in' || playback.phase !== 'idle') return;
+    void this.start(target, actionId);
+    const expires = setTimeout(() => {
+      if (this.pressedStart?.actionId === actionId) void this.stop();
+    }, 10_000);
+    this.pressedStart = { target, actionId, expires };
+  }
+
+  takeTitleStart(target: Extract<PlaybackTarget, { kind: 'title' }>, actionId: string): boolean {
+    const pending = this.pressedStart;
+    if (!pending || pending.actionId !== actionId || !sameTitleStart(pending.target, target)) return false;
+    this.clearPressedStart();
+    return true;
+  }
+
+  private clearPressedStart(): void {
+    if (this.pressedStart) clearTimeout(this.pressedStart.expires);
+    this.pressedStart = undefined;
+  }
+
   /** Ask the server for a plan and follow its session. Replaces whatever played before. */
-  async start(target: PlaybackTarget): Promise<void> {
+  async start(target: PlaybackTarget, playActionId?: string): Promise<void> {
+    const mark = playActionId && this.markPlayStart ? (event: string) => this.markPlayStart?.(playActionId, event) : undefined;
+    mark?.('start');
     const current = this.box.get().playback;
-    if (!this.recovering && (current.phase === 'starting' || current.phase === 'preparing') &&
+    if ((!this.pressedStart || this.pressedStart.actionId === playActionId) &&
+        !this.recovering && (current.phase === 'starting' || current.phase === 'preparing') &&
         current.target?.kind === target.kind && current.target.id === target.id &&
-        (target.kind !== 'title' || (current.target.kind === 'title' &&
-          current.target.positionSeconds === target.positionSeconds &&
-          current.target.mediaSourceId === target.mediaSourceId &&
-          current.target.audioTrackId === target.audioTrackId &&
-          current.target.versionId === target.versionId && current.target.audio === target.audio &&
-          current.target.context?.kind === target.context?.kind && current.target.context?.id === target.context?.id)) &&
+        (target.kind !== 'title' || (current.target.kind === 'title' && sameTitleStart(current.target, target))) &&
         (target.kind !== 'library-live' || (current.target.kind === 'library-live' &&
           current.target.libraryId === target.libraryId &&
           current.target.tab === target.tab)) &&
@@ -376,16 +411,19 @@ export class Playback {
     const run = {};
     this.run = run;
     this.watch = { target: watchOf(target), session: '', restarts: 0 };
-    this.patch({ ...initialPlayback, phase: 'starting', target });
+    this.patch({ ...initialPlayback, phase: 'starting', target, playActionId });
     await stopping;
+    mark?.('previous_stop_ready');
     if (this.run !== run) return;
     if (target.kind === 'title' && !target.audio && this.downloads) {
       try {
+        mark?.('download_lookup');
         const plan = await this.downloads.planFor(target.id, {
           positionSeconds: target.positionSeconds,
           versionId: target.versionId,
           sourceId: target.mediaSourceId,
         });
+        mark?.('download_lookup_ready');
         if (this.run !== run) return;
         if (plan) {
           await this.downloads.detailFor(target.id);
@@ -403,7 +441,7 @@ export class Playback {
       this.patch({ phase: 'failed', error: 'This title is unavailable offline' });
       return;
     }
-    await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}` }, 0, 0);
+    await this.request({ run, target, key: `play-${target.kind}-${target.id}-${randomId()}`, mark, playActionId: mark ? playActionId : undefined }, 0, 0);
   }
 
   /** Follow an existing plan whose owner is responsible for stopping it. */
@@ -442,7 +480,7 @@ export class Playback {
 
   /** One playback intent: every attempt and preparation re-request carries its idempotency key. */
   private async request(intent: Intent, attempt: number, preparation: number): Promise<void> {
-    const { run } = intent;
+    const { run, mark } = intent;
     let { target } = intent;
     const epoch = this.session.epoch;
     let connection: Connection;
@@ -451,19 +489,44 @@ export class Playback {
     let showIdLookup: Promise<string | undefined> | undefined;
     let reply: V.PlaybackPlan | V.PlaybackPreparing;
     try {
-      connection = await this.session.ready();
+      mark?.('session_wait');
+      connection = await this.session.ready(mark);
+      mark?.('session_ready');
+      if (this.run !== run || epoch !== this.session.epoch) return;
       const api = connection.adapter;
-      await this.session.negotiate(api);
-      // A start before Home (a deep link) reads the server's features first: the declaration depends on them.
-      if (!this.session.features && this.session.knowFeatures) await this.session.knowFeatures(api);
-      if (this.run !== run) return;
-      viewerId = (await this.session.tokens?.(connection))?.viewer.id ?? '';
-      if (this.run !== run) return;
+      mark?.('client_wait');
+      const viewer = this.session.tokens?.(connection).then(
+        tokens => {
+          mark?.('viewer_ready');
+          return { id: tokens?.viewer.id ?? '' };
+        },
+        (error: unknown) => ({ error }),
+      );
+      await this.session.negotiate(api, mark);
+      mark?.('client_negotiated');
+      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!this.session.features && this.session.knowFeatures) {
+        mark?.('features_wait');
+        await this.session.knowFeatures(api);
+        mark?.('features_ready');
+      }
+      if (viewer) {
+        const result = await viewer;
+        if ('error' in result) throw result.error;
+        viewerId = result.id;
+      }
+      if (this.run !== run || epoch !== this.session.epoch) return;
+      let lookupShow: (() => Promise<string | undefined>) | undefined;
       if (this.seriesTracks && target.kind === 'title' && !target.audio) {
         initialShowId = target.showId || this.cachedShowId(target.id);
+        const kind = this.box.get().titles?.[target.id]?.value?.title[0]?.kind;
         const serverId = connection.record?.id ?? '';
-        if (!this.recovering && !initialShowId && serverId && viewerId && this.seriesTracks.hasForViewer(serverId, viewerId)) {
-          showIdLookup = api.detail(target.id).then(detail => (detail.title.kind === 'episode' ? detail.title.showId : undefined)).catch(() => undefined);
+        if (!this.recovering && !initialShowId && (!kind || kind === 'episode') && serverId && viewerId && this.seriesTracks.hasForViewer(serverId, viewerId)) {
+          const id = target.id;
+          lookupShow = () => Promise.resolve().then(() => {
+            mark?.('series_detail');
+            return api.detail(id);
+          }).then(detail => (detail.title.kind === 'episode' ? detail.title.showId : undefined)).catch(() => undefined).finally(() => mark?.('series_detail_ready'));
         }
       }
       if (intent.atRestart && hasResumePosition(target)) {
@@ -478,7 +541,9 @@ export class Playback {
       if (target.kind === 'library-live') {
         if (!this.session.features?.libraryLive?.available || !hasLibraryLive(api)) throw new Error('Library live is unavailable');
         reply = await api.startLibraryLive(target.libraryId, { itemId: target.id, tab: target.tab, liveMode: 'adaptive', client: this.session.client, idempotencyKey: intent.key });
-      } else reply = await api.startPlayback({
+      } else {
+        mark?.('start_request');
+        const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
             : target.kind === 'programme' ? { channelId: target.channelId, ...(target.range ?? { programmeId: target.id, ...(target.from ? { from: target.from } : {}) }) }
             : { titleId: target.id }),
@@ -489,7 +554,11 @@ export class Playback {
           ...(target.kind === 'title' && target.audioTrackId && !this.recovering ? { audioTrackId: target.audioTrackId } : {}),
           client: target.kind === 'title' && target.audio ? this.session.audioClient : this.session.client,
           idempotencyKey: intent.key,
-        });
+        }, mark, intent.playActionId);
+        showIdLookup = lookupShow?.();
+        reply = await pending;
+        mark?.('start_reply');
+      }
     } catch (error) {
       if (this.run !== run || epoch !== this.session.epoch) return;
       this.failed(intent, error, attempt, preparation);
@@ -1412,8 +1481,10 @@ export class Playback {
     const viewerSeek = seek && origin === 'viewer' ? ++this.viewerSeekSequence : undefined;
     // A late stale response must not send an older viewer target again at the
     // newer seek's generations, even if the newer seek has already completed.
-    const canRetry = viewerSeek === undefined ? undefined : () =>
-      this.viewerSeekSequence === viewerSeek && this.run === run && this.box.get().playback.sessionId === sessionId;
+    const canRetry = !seek || viewerSeek === undefined ? undefined : () =>
+      this.viewerSeekSequence === viewerSeek && this.run === run && this.owns(seek);
+    const seekRetry = seek && !at?.live && !at?.catchUp
+      ? { issuedOn: this.seekSources.get(command.sourceGeneration) } : undefined;
     let endedPlan: V.PlaybackPlan | undefined;
     try {
       let connection: Connection;
@@ -1438,7 +1509,7 @@ export class Playback {
       } : undefined;
       // A command lost on its way stays to be confirmed by a plan the session publishes; a reply or a refusal ends it. Refused,
       // it is no longer a choice sent: an earlier one of its kinds is the newest again.
-      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry })
+      const plan = await this.send(connection.adapter, sessionId, command, origin, { trackPlan: at, pickKinds: retry, onRetry, trackCursor, canRetry, seekRetry })
         .catch(error => {
           if (tracks && serverRefused(error)) { chosen.audio.delete(number); chosen.subtitle.delete(number); }
           if (pick) {
@@ -1840,7 +1911,7 @@ export class Playback {
   }
 
   private async send(api: ServerAdapter, sessionId: string, command: V.SessionCommand, origin: CommandOrigin = 'viewer',
-    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor }): Promise<V.PlaybackPlan> {
+    options?: { canRetry?: () => boolean | Promise<boolean>; trackPlan?: V.PlaybackPlan; pickKinds?: (read: V.PlaybackPlan) => V.SessionCommand | undefined; onRetry?: (retry: V.SessionCommand) => void; trackCursor?: TrackCursor; seekRetry?: { issuedOn?: SeekSource } }): Promise<V.PlaybackPlan> {
     try {
       return await sendCommand(api, sessionId, command, options?.trackCursor);
     } catch (error) {
@@ -1858,6 +1929,22 @@ export class Playback {
       const allowed = options?.canRetry?.();
       if (allowed === false || (allowed instanceof Promise && !(await allowed))) throw error;
       let retry: V.SessionCommand | undefined = { ...command, ...generations };
+      if (command.kind === 'seek' && options?.seekRetry) {
+        const { issuedOn } = options.seekRetry;
+        if (!issuedOn || issuedOn.sessionId !== sessionId || generations.sourceGeneration < issuedOn.generation) throw error;
+        if (generations.sourceGeneration !== issuedOn.generation) {
+          // A conflict can reach us before the version switch's plan. Use the generations
+          // of the plan that proves the file, so another intervening switch still gets a 409.
+          const coversConflict = (plan: V.PlaybackPlan | null | undefined): plan is V.PlaybackPlan =>
+            !!plan && plan.sessionId === sessionId && plan.sourceGeneration >= generations.sourceGeneration &&
+            plan.seekGeneration >= generations.seekGeneration;
+          const shown = this.box.get().playback.plan;
+          const read = coversConflict(shown) ? shown : await api.sessionSnapshot(sessionId)
+            .then(snapshot => withPlaying(snapshot.plan, snapshot)).catch(() => undefined);
+          if (!coversConflict(read) || !sameSeekSource(issuedOn, seekSource(read)) || options.canRetry?.() === false) throw error;
+          retry = { ...command, sourceGeneration: read.sourceGeneration, seekGeneration: read.seekGeneration };
+        }
+      }
       if (command.kind === 'tracks') {
         const at = options?.trackPlan;
         const file = fileOf(at);
@@ -1984,6 +2071,7 @@ export class Playback {
     this.audioPresented = false;
     this.lastPresentation = undefined;
     this.open = new Map();
+    this.seekSources.clear();
     this.settling = undefined;
     this.owedTracks = undefined;
   }
@@ -2319,7 +2407,7 @@ export class Playback {
   snapshot(snapshot: LiveObservation & StallSample & { duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null }): void {
     const current = this.box.get().playback;
     if (snapshot.sessionId !== current.sessionId || this.recovering) return;
-    const presenting = snapshot.state === 'playing' || snapshot.state === 'paused';
+    const presenting = snapshot.seekTarget == null && (snapshot.state === 'playing' || snapshot.state === 'paused');
     // A report is at the generations it gives, a missing one at the newest the session has. One behind those
     // (a late report from before an accepted seek or a version) is not the viewer's place; one ahead of the
     // plan is newer than a reply the store has heard.
@@ -2359,7 +2447,8 @@ export class Playback {
     // before the engine presents it (an old clock while it loads, buffers or seeks).
     const settling = (!presenting || this.replacementPending) && this.settling?.sourceGeneration === at.sourceGeneration && this.settling.seekGeneration === at.seekGeneration;
     const awaitingPresentation = mediaPresented(snapshot) === false && !this.watch?.sessionPresented;
-    if (snapshot.position !== undefined && !stale && !settling && !awaitingPresentation && (snapshot.position > 0 || presenting)) {
+    // Some hosts publish the optimistic seek position until their renderer settles.
+    if (snapshot.seekTarget == null && snapshot.position !== undefined && !stale && !settling && !awaitingPresentation && (snapshot.position > 0 || presenting)) {
       // Until the player presents at these generations, a report there that does not present ranks below a seek's
       // answer at them; once it has, later ones advance the clock as any report.
       const shown = presenting || (this.settled.rank === REPORTED &&
@@ -2814,6 +2903,7 @@ export class Playback {
   }
 
   private end(): void {
+    this.clearPressedStart();
     this.trickplay.clear();
     this.trickplayOffer = undefined;
     this.abandoned = null;
@@ -2853,12 +2943,11 @@ export class Playback {
   }
 
   /**
-   * The episode after `episode` in its series, for the player's Next episode, or null when it is the
-   * last (or its series cannot be read). Read from the server's own title details, whatever its kind.
+   * The next playable title, shared by the player's Up Next preview and advance.
    */
-  async nextEpisode(episode: EpisodeRef): Promise<Card | null> {
+  async nextTitle(title: EpisodeRef & { kind: 'movie' | 'episode' }): Promise<Card | null> {
     const connection = await this.session.ready();
-    const next = await episodeAfter(episode, id => connection.adapter.detail(id));
+    const next = await playbackSuccessor(title, connection.adapter);
     return next ? card(next, '', await connection.images()) : null;
   }
 
@@ -2993,6 +3082,7 @@ export class Playback {
         }
       }
       this.takePick(change.plan);
+      if (!change.plan.live) this.seekSources.set(change.plan.sourceGeneration, seekSource(change.plan));
     }
     this.box.update('playback', playback => ({ ...playback, ...change }));
   }

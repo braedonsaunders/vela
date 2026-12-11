@@ -42,3 +42,14 @@ test('a transition can reverse from its current position without moving past eit
   expect(moveCaptionInsets(midway, hidden, 0)).toEqual(midway);
   expect(moveCaptionInsets(midway, hidden, 1)).toEqual(hidden);
 });
+
+test('reserves the scrubber band from the first frame while a side inset can still animate', () => {
+  const hidden = captionInsets(stage, video, Infinity);
+  const controls = captionInsets(stage, video, 760);
+  const panel = { left: 1080, top: 315, right: 1400, bottom: 805 };
+  const shown = captionInsets(stage, video, 760, [panel]);
+  expect(moveCaptionInsets(hidden, shown, 0, controls.bottom)).toEqual({ ...hidden, bottom: controls.bottom });
+  expect(moveCaptionInsets(hidden, shown, 1, controls.bottom)).toEqual(shown);
+  expect(moveCaptionInsets(shown, hidden, 0, hidden.bottom)).toEqual(shown);
+  expect(moveCaptionInsets(shown, hidden, 1, hidden.bottom)).toEqual(hidden);
+});

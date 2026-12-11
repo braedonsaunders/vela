@@ -21,6 +21,16 @@ const plan: Plan = {
 } as Plan;
 
 describe('windowsSnapshot', () => {
+  test('a preparing path and sparse host telemetry do not confirm delivery', () => {
+    for (const raw of [undefined, {}, { state: 'loading' }, { state: 'failed' }]) {
+      expect(windowsSnapshot(raw, { plan })).toMatchObject({ strategy: null, video: null, format: null });
+    }
+    for (const strategy of ['direct', 'remux', 'transcode'] as const) {
+      expect(windowsSnapshot({ state: 'playing', strategy }, { plan }).strategy).toBe(strategy);
+    }
+    expect(windowsSnapshot({ strategy: 'unreported' }, { plan }).strategy).toBeNull();
+  });
+
   test('publishes only the host’s explicit first-frame signal', () => {
     expect(windowsSnapshot({ state: 'playing' }, { plan }).videoPresented).toBe(false);
     expect(windowsSnapshot({ state: 'paused', videoPresented: false }, { plan }).videoPresented).toBe(false);
@@ -30,7 +40,7 @@ describe('windowsSnapshot', () => {
   test('identity, tracks and chapters come from the plan, not native telemetry', () => {
     const snapshot = windowsSnapshot({ sessionId: 'spoofed', state: 'playing', position: 50 }, { plan });
     expect(snapshot).toMatchObject({
-      sessionId: 's1', sourceGeneration: 2, seekGeneration: 3, sourceId: 'hls', strategy: 'transcode', backend: 'file',
+      sessionId: 's1', sourceGeneration: 2, seekGeneration: 3, sourceId: 'hls', strategy: null, backend: 'file',
       state: 'playing', position: 50, duration: 3600, audioTrackId: 'a2', subtitleTrackId: 's-en',
       capabilities: { pip: false, fullscreen: true, audioSwitch: true }, chapters: plan.chapters,
     });

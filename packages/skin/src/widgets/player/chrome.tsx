@@ -628,6 +628,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const topBarFade = topFade(look);
   const topBarClearance = topBarHeight > topBarFade ? topBarHeight - topBarFade + look.size(8) : 0;
   const topClearance = Math.max(top, topBarClearance);
+  const headerAnchor = look.stackFacts ? topClearance : top;
   // A failure card's menus float over it: opening one does not move or resize the card.
   const bottomBarVisible = idle.visible && !failed;
   const bottomClearance = surfaces.lift + (bottomBarVisible && barHeight > fade ? barHeight - fade : 0);
@@ -642,7 +643,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const castHeight = look.size(look.short ? 44 : 56);
   const castBounds = choices.showCastWhenPaused && view.state === 'paused' && !waiting && !active
     && !opened && !info && !card && state.routeFocused !== false && !!state.cast?.people.length
-    ? pausedCastBounds(controlsTop, frame.top, top, castHeight, look.size(look.small ? 8 : 12),
+    ? pausedCastBounds(controlsTop, frame.top, headerAnchor, castHeight, look.size(look.small ? 8 : 12),
       skip ? look.size(PLAYER_BUTTON_WIDTH + (look.small ? 8 : 12)) + 2 : 0)
     : undefined;
   const hasPanel = chromeUp && !failed && opened !== null && !(opened === 'chapters' && Platform.OS === 'web' && !look.small);
@@ -665,16 +666,18 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const infoLayout = !failed ? playbackInfoLayout(
     measuredControlsTop === undefined ? undefined : measuredControlsTop - frame.top,
     look.size(12),
-    centerStatus.compact && topBarClearance > 0 ? topBarClearance : top,
+    centerStatus.compact && topBarClearance > 0 ? topBarClearance : headerAnchor,
     centerStatus.compact && view.source && infoSourceHeight !== undefined
       ? Math.ceil(infoSourceHeight) + look.size(12) + 2
       : undefined,
+    look.stackFacts ? Math.max(0, topBarHeight - topBarFade) : undefined,
   ) : undefined;
   if (info && infoLayout && infoBounds) panels.push({
     left: frame.left + infoBounds.left, right: frame.left + infoBounds.right,
     top: frame.top + infoBounds.top, bottom: frame.top + infoBounds.bottom,
   });
   const castVisible = !!castBounds;
+  const controlsInset = captionInsets(picture, video, controlsTop).bottom;
   const { left, right, top: captionTop, bottom } = captionInsets(picture, video, castBounds?.top ?? controlsTop, panels);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;
@@ -686,17 +689,19 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
     };
     // Reserve the cast band before painting the strip. Animate the cue back after it leaves.
     if (!from || look.still || castVisible) { put(target); return; }
+    // The scrubber can appear in the same frame. Reserve its band before animating any other inset.
+    if (from.bottom < controlsInset) put(moveCaptionInsets(from, target, 0, controlsInset));
     let tick = 0;
     let start: number | undefined;
     const animate = (now: number) => {
       start ??= now;
       const progress = (now - start) / CAPTION_MOVE_MS;
-      put(moveCaptionInsets(from, target, progress));
+      put(moveCaptionInsets(from, target, progress, controlsInset));
       if (progress < 1) tick = requestAnimationFrame(animate);
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, look.still, castVisible, onCaptionInsets]);
+  }, [left, right, captionTop, bottom, controlsInset, look.still, castVisible, onCaptionInsets]);
   // Give the cue its column/band before mounting the panel. Closing removes the
   // panel immediately so the cue has room to return along the same path.
   const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
@@ -749,7 +754,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       />}
       {/* A touch on an overlay's control ends a run of picture taps, as one on the chrome's does. */}
       <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onTouchStart={interrupt} onPointerDown={interrupt}>
-        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={top}
+        <PlayerOverlays look={look} surfaces={surfaces} chrome={chromeUp} top={headerAnchor}
           video={belongs(state.snapshot, state.plan) ? state.snapshot.video : null} fill={state.picture?.fill ?? false} />
       </View>
       {tapped && !showUpNext ? (
@@ -775,10 +780,10 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
           but a control's focus bubbles to its bar (and counts only while the chrome stands). */}
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
-        <TopBar closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
+        <TopBar facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look} title={state.title} visible={idle.visible || !!failed} onClose={state.close} bleed={bleed} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
-      <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? top : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
+      <PlayerToasts active={state.routeFocused !== false} keysBlocked={opened !== null} look={look} top={chromeUp ? headerAnchor : look.small ? 18 : look.size(30)} playingChannelId={live.live ? live.channelId : ''}
         right={info && !failed && !look.small ? look.gutter + look.size(300) + look.size(14) : undefined} />
       <View style={[styles.bottom, { bottom: surfaces.lift }, opened === 'quality' && (state.plan?.versions?.length ?? 0) > 1 && styles.menuAboveStatus]}
         pointerEvents="box-none" onFocus={tv ? idle.stir : undefined} onLayout={event => setBarHeight(event.nativeEvent.layout.height)}>
@@ -866,7 +871,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
       {(state.liveRecoveryNotice || state.versionMessage || state.qualityNotice) && !failed ? (
         <View pointerEvents="none" accessibilityLiveRegion="polite"
           testID={state.liveRecoveryNotice ? 'player-live-recovery-notice' : state.versionMessage ? 'player-version-notice' : 'player-quality-notice'}
-          style={{ position: 'absolute', top: top + look.size(64), alignSelf: 'center', maxWidth: '80%',
+          style={{ position: 'absolute', top: Math.max(headerAnchor, top + look.size(64)), alignSelf: 'center', maxWidth: '80%',
             paddingVertical: look.size(8), paddingHorizontal: look.size(14), borderRadius: look.radiusControl, backgroundColor: look.scrim }}>
           <Text style={look.text(14, 500, look.ink)}>{state.liveRecoveryNotice || state.versionMessage || state.qualityNotice}</Text>
         </View>

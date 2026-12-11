@@ -35,9 +35,11 @@ function smallMemory(facts: DeviceFacts): boolean {
   return facts.lowRam === true || (memory > 0 && memory <= TINY_MEMORY_MIB);
 }
 
-/** Keep decoded artwork within the memory budget of small TV devices. */
+/** Keep decoded artwork within the memory budget of TV devices on the lite render: a 2 GB, 32-bit
+ * efficiency-core stick (Fire TV Stick 4K 2018 reports about 1.8 GB and no low-RAM flag) runs short of
+ * memory with full-size artwork just as a 1 GB box does. */
 export function artworkWidthForDevice(width: number, facts: DeviceFacts): number {
-  return facts.tv && smallMemory(facts) ? Math.min(width, 1280) : width;
+  return renderTier(facts) === 'lite' ? Math.min(width, 1280) : width;
 }
 
 export function renderTier(facts: DeviceFacts): RenderTier {

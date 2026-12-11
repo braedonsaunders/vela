@@ -1,6 +1,7 @@
 {
   "platforms": ["apple", "android"],
   "apple": {
+    "podspecPath": "VelaPlayer.podspec",
     "modules": ["VelaPlayerModule", "VelaVisualizerModule", "VelaEmbedModule"],
     "appDelegateSubscribers": ["VelaDownloadsAppDelegateSubscriber"]
   },

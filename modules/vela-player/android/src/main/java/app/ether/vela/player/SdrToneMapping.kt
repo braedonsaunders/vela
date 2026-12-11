@@ -33,7 +33,7 @@ import androidx.media3.exoplayer.video.VideoRendererEventListener
 internal class VelaRenderersFactory(
   context: Context,
   private val wantsSdr: (Format) -> Boolean,
-  private val onToneMapped: (Boolean) -> Unit,
+  private val onVideoColor: (VideoOutputColor?) -> Unit,
   private val subtitleDelay: SubtitleDelay? = null,
   private val decodeAll: Boolean = false,
   /** Whether the route may take a bitstream now (AudioRoute.takesBitstream): asked at each track selection. */
@@ -122,7 +122,7 @@ internal class VelaRenderersFactory(
           .setEventHandler(eventHandler)
           .setEventListener(eventListener)
           .setMaxDroppedFramesToNotify(MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY),
-        wantsSdr, onToneMapped, onVideoEnded)
+        wantsSdr, onVideoColor, onVideoEnded)
     }
   }
 }
@@ -130,7 +130,7 @@ internal class VelaRenderersFactory(
 private class SdrRequestingVideoRenderer(
   builder: Builder,
   private val wantsSdr: (Format) -> Boolean,
-  private val onToneMapped: (Boolean) -> Unit,
+  private val onVideoColor: (VideoOutputColor?) -> Unit,
   private val onVideoEnded: (Boolean) -> Unit,
 ) : MediaCodecVideoRenderer(builder) {
   private var requested = false
@@ -158,8 +158,11 @@ private class SdrRequestingVideoRenderer(
 
   override fun onOutputFormatChanged(format: Format, mediaFormat: MediaFormat?) {
     super.onOutputFormatChanged(format, mediaFormat)
-    if (!requested || mediaFormat == null) return
-    onToneMapped(mediaFormat.containsKey(MediaFormat.KEY_COLOR_TRANSFER) &&
-      mediaFormat.getInteger(MediaFormat.KEY_COLOR_TRANSFER) == MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+    onVideoColor(mediaFormat?.let {
+      val transfer = if (it.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) it.getInteger(MediaFormat.KEY_COLOR_TRANSFER) else null
+      // Media3's canonical MIME also covers platform codec aliases.
+      val nativeDolbyVision = getCodecInfo()?.mimeType == MimeTypes.VIDEO_DOLBY_VISION
+      VideoOutputColor(transfer, nativeDolbyVision, requested)
+    })
   }
 }

@@ -203,19 +203,20 @@ internal class PlayerController(
       recovering = false
       state.failure = "No playable server path is available"
       state.failureKind = "source"
-      report.publish(state, null, force = true)
+      report.publish(state, null, force = true, planFailure = true)
       return
     }
     val path = next.selectedPath ?: return
     val source = next.sourceKey(path)
-    val sameFile = previous?.sessionId == next.sessionId && path.isOriginalFile &&
+    val sameFile = previous != null && report.hasSource(previous) && path.isOriginalFile &&
       previous?.selectedPath?.isOriginalFile == true &&
       (previous?.selectedPath?.url == path.url || (path.sourceId != null && previous?.selectedPath?.sourceId == path.sourceId && previous?.selectedPath?.timelineId == path.timelineId)) && previous?.selectedPath?.id == path.id
     val tracksChanged = previous?.selectedAudioTrackId != next.selectedAudioTrackId || previous?.selectedSubtitleTrackId != next.selectedSubtitleTrackId
     // A fresh media URL can carry a replacement grant for the same source.
-    val sameLoad = source == activeSource && previous?.selectedPath?.url == path.url
+    val sameLoad = source == activeSource && report.hasSource(next)
     if (sameLoad || (activeSource.isNotEmpty() && sameFile && tracksChanged && previous?.seekGeneration == next.seekGeneration)) {
       activeSource = source
+      report.bindSource(next, path)
       if (previous != null && next.seekGeneration != previous.seekGeneration) {
         seekConfirmed(next.positionSeconds, toLiveEdge = next.joinsLiveEdge)
       }
@@ -256,7 +257,7 @@ internal class PlayerController(
     readRetry = null
     engine?.play(false)
     engine?.stopPlayback()
-    report.publish(state, null, force = true)
+    report.publish(state, null, force = true, planFailure = true)
   }
 
   fun setSound(sound: Map<String, Any?>) {
@@ -345,7 +346,7 @@ internal class PlayerController(
     pendingLiveStart = null
     awaitSeek(null)
     loggedOutput = false
-    report.pathId = path.id
+    report.bindSource(plan, path)
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
     val client = Media3Engine(context, ambient, plan.live, tile != null, output,
       lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
@@ -455,6 +456,7 @@ internal class PlayerController(
   }
 
   private fun stop() {
+    report.clearSource()
     state = PlayerState()
     readRetry?.let { main.removeCallbacks(it) }
     readRetry = null

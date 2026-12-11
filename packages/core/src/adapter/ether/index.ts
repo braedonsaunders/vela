@@ -66,6 +66,24 @@ const PUBLIC_CACHED = { auth: false, cacheable: true };
 /** How long a title page waits for the first person-page probe before it is drawn without credit links. */
 const PERSON_PROBE_WAIT_MS = 1500;
 
+type Successor = Pick<V.Title, 'id' | 'name'> & { kind: 'movie' | 'episode' } & Partial<V.Title>;
+
+// A minimal successor may omit presentation fields. Only an actual JSON null ends the order.
+function playableSuccessor(value: unknown): Successor | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const title = value as Partial<V.Title>;
+  if ((title.kind !== 'movie' && title.kind !== 'episode') ||
+    typeof title.id !== 'string' || !title.id.trim() || typeof title.name !== 'string' || !title.name.trim() ||
+    (title.summary !== undefined && typeof title.summary !== 'string') ||
+    (title.artwork !== undefined && (!Array.isArray(title.artwork) || title.artwork.some(art =>
+      !art || !Array.isArray(art.sizes) || art.sizes.some(size => !size || typeof size.url !== 'string')))) ||
+    (title.genres !== undefined && (!Array.isArray(title.genres) || title.genres.some(genre => typeof genre !== 'string'))) ||
+    (title.watch !== undefined && (!title.watch || typeof title.watch.played !== 'boolean' ||
+      !Number.isFinite(title.watch.positionSeconds) || title.watch.positionSeconds < 0))) return undefined;
+  return { ...title, id: title.id, kind: title.kind, name: title.name };
+}
+
 /** Ether speaks the v0 protocol natively, so it offers every capability Vela knows. */
 const DESCRIBE_REUSE_MS = 5000;
 
@@ -290,6 +308,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   // The server and its look
 
+  private watchOrderAvailable?: boolean;
+
   private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
     this.guideWindowLimits = capabilities.liveGuideWindow;
     const batch = capabilities.features?.liveLineupBatch;
@@ -310,6 +330,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
       answer.catch(() => { if (this.description === entry) this.description = undefined; });
     }
     const answer = await this.description.answer;
+    this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
     this.applyLiveCapabilities(answer);
     return answer;
   }
@@ -320,6 +341,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   async viewerCapabilities(): Promise<V.ServerCapabilities> {
     const answer = await this.http.request<V.ServerCapabilities>('GET', '/capabilities', undefined, CACHED);
+    this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
     this.applyLiveCapabilities(answer);
     return answer;
   }
@@ -747,6 +769,23 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     } while (!signal?.aborted);
   }
 
+  async watchOrderNextUp(id: string): Promise<V.Title | null | undefined> {
+    if (this.watchOrderAvailable === undefined) await this.describe();
+    if (!this.watchOrderAvailable) return undefined;
+    const answer = await this.http.request<{ nextUp?: unknown }>('GET', `/titles/${segment(id)}?watchOrderNextUp=1`, undefined, CACHED);
+    const next = playableSuccessor(answer.nextUp);
+    if (!next || next.id === id) return next === null ? null : undefined;
+    if (next.artwork === undefined || next.summary === undefined || next.watch === undefined) {
+      const detail = await this.detail(next.id).catch(() => undefined);
+      const title = playableSuccessor(detail?.title);
+      if (title?.id === next.id && title.kind === next.kind) {
+        return { ...next, ...title, summary: title.summary ?? next.summary ?? '', artwork: title.artwork ?? next.artwork ?? [],
+          genres: title.genres ?? next.genres ?? [] };
+      }
+    }
+    return { ...next, summary: next.summary ?? '', artwork: next.artwork ?? [], genres: next.genres ?? [] };
+  }
+
   async detail(id: string, fresh = false) {
     let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}`, undefined, { ...CACHED, fresh });
     // The detail endpoint can include only the first 50 episodes.
@@ -853,11 +892,12 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.ClearVersionChoiceResponse>('DELETE', `/titles/${segment(id)}/versions/choice`, request);
   }
 
-  startPlayback(request: V.PlaybackRequest) {
+  startPlayback(request: V.PlaybackRequest, mark?: (event: string) => void, playActionId?: string) {
     const archive = request.channelId && (request.programmeId !== undefined || request.startAt !== undefined);
     const client = withRecapPreviewMarkers(request.client);
     return this.http.request<V.PlaybackPlan | V.PlaybackPreparing>('POST', '/playback',
-      { ...request, client, ...(archive ? { kind: 'channel' } : {}) });
+      { ...request, client, ...(archive ? { kind: 'channel' } : {}) },
+      { mark, ...(playActionId ? { headers: { 'X-Ether-Perf-Tag': playActionId } } : {}) });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {

@@ -18,6 +18,8 @@ const run = (cmd, args, cwd = stage) => {
 mkdirSync(join(stage, 'Sources/VelaNative'), { recursive: true });
 mkdirSync(output, { recursive: true });
 const ios = resolve(here, '../../../modules/vela-player/ios');
+cpSync(resolve(ios, '../native/caption-lift'), join(stage, 'Sources/VelaCaptionLift', 'include'), { recursive: true });
+writeFileSync(join(stage, 'Sources/VelaCaptionLift', 'CaptionLift.c'), '#include "CaptionLift.h"\n');
 // libass for ASS/SSA as authored (ASSSubtitles): the same Libass and Fribidi xcframeworks as tvOS and iOS,
 // built once per checkout by ass/build.sh (meson, ninja and pkg-config) and again when the script changes.
 const ass = join(ios, 'ass');
@@ -33,7 +35,7 @@ for (const name of ['AppKitPlaybackRendering.swift', 'NativeHost.swift']) cpSync
 const traits = require('../../vela/plugins/apple-player.js').AETHER_TRAITS.map(trait => `"${trait}"`).join(', ');
 writeFileSync(join(stage, 'Package.swift'), `// swift-tools-version: 6.1
 import PackageDescription
-let package = Package(name: "VelaNative", platforms: [.macOS("15.0")], products: [.library(name: "VelaNative", type: .dynamic, targets: ["VelaNative"])], dependencies: [.package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.78.0", traits: [${traits}]), .package(url: "https://github.com/superuser404notfound/LibTrueHD", exact: "3.2.0")], targets: [.target(name: "VelaNative", dependencies: [.product(name: "AetherEngine", package: "AetherEngine"), "Libass", "Fribidi"], linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("IOKit")]), .binaryTarget(name: "Libass", path: "Libass.xcframework"), .binaryTarget(name: "Fribidi", path: "Fribidi.xcframework")], swiftLanguageModes: [.v5])
+let package = Package(name: "VelaNative", platforms: [.macOS("15.0")], products: [.library(name: "VelaNative", type: .dynamic, targets: ["VelaNative"])], dependencies: [.package(url: "https://github.com/superuser404notfound/AetherEngine", exact: "7.78.0", traits: [${traits}]), .package(url: "https://github.com/superuser404notfound/LibTrueHD", exact: "3.2.0")], targets: [.target(name: "VelaNative", dependencies: [.product(name: "AetherEngine", package: "AetherEngine"), "Libass", "Fribidi", "VelaCaptionLift"], linkerSettings: [.linkedFramework("AppKit"), .linkedFramework("IOKit")]), .target(name: "VelaCaptionLift"), .binaryTarget(name: "Libass", path: "Libass.xcframework"), .binaryTarget(name: "Fribidi", path: "Fribidi.xcframework")], swiftLanguageModes: [.v5])
 `);
 if (process.argv.includes('--prepare-only')) process.exit(0);
 cpSync(join(here, 'Package.resolved'), join(stage, 'Package.resolved'));

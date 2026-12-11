@@ -329,6 +329,45 @@ describe('Film deterministic release gate', () => {
     }
   });
 
+  test('a stale seek never moves the replacement release', async ({ app, browser, screen }) => {
+    await signInForNativeOriginal(app, browser, screen);
+    const title = 'title-1-1';
+    const restore = await preserveWatchState(browser, [title]);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const seekRequests: number[] = [];
+    page.on('request', request => {
+      if (request.method() !== 'POST' || !new URL(request.url()).pathname.endsWith('/commands')) return;
+      const command = request.postDataJSON();
+      if (command.kind === 'seek') seekRequests.push(command.sourceGeneration);
+    });
+    try {
+      const started = page.waitForResponse(response => response.request().method() === 'POST' &&
+        new URL(response.url()).pathname.endsWith('/playback') && response.ok());
+      await app.open(`/vela/watch/${title}?positionSeconds=65&versionId=${title}-0000-4000-8000-000000000000`);
+      const first: PlaybackPlan = await (await started).json();
+      await waitForVideoPlayback(browser, screen);
+      const fault = new URL(`/__admin/sessions/${first.sessionId}/switch-before-seek`, page.url());
+      expect((await page.request.post(fault.href)).status()).toBe(204);
+      const refused = page.waitForResponse(response => response.status() === 409 &&
+        new URL(response.url()).pathname.endsWith(`/sessions/${first.sessionId}/commands`) &&
+        response.request().postDataJSON().kind === 'seek');
+      await seekFraction(screen.getByTestId('player-scrub'), 0.8);
+      expect(await (await refused).json()).toMatchObject({ error: { code: 'stale_generation',
+        currentGenerations: { sourceGeneration: first.sourceGeneration + 1, seekGeneration: first.seekGeneration + 1 } } });
+
+      await screen.getByTestId('player-quality-button').tap();
+      await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible();
+      await screen.getByTestId('player-quality-button').tap();
+      await waitForVideoPlayback(browser, screen);
+      expect(await position(screen.getByTestId('player-scrub'))).toBeLessThan(110);
+      expect(seekRequests).toEqual([first.sourceGeneration]);
+      await app.screenshot('stale-seek-keeps-replacement-position');
+    } finally {
+      await app.open('/vela/');
+      await restore();
+    }
+  });
+
   test('alternating releases under Auto stop with a version error after a slow start', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const title = 'title-1-1';

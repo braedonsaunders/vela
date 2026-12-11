@@ -14,13 +14,14 @@ import type { DetailModel } from '@vela/skin';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
-import { episodeSpoilerCard } from '@vela/skin/src/episode-spoilers';
-import { backFromNavigation, episodeLabel, useBackHeld, useNextEpisode, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
+import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
+import { backFromNavigation, nextTitleLabel, useBackHeld, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
 import { pausedCastSource } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
+import { markPlayStart } from '../../src/play-start';
 import { watchAllowed } from '../../src/watch-gate';
 import { TrailerEmbedWatch } from '../../src/trailer-embed';
 import { useVela } from '../../src/vela';
@@ -95,6 +96,10 @@ function ExtraWatch({ id }: { id: string }) {
 
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const interactive = useContext(LaunchInteractive);
+  const { playActionId } = useLocalSearchParams<{ playActionId?: string }>();
+  useLayoutEffect(() => {
+    if (playActionId) markPlayStart(playActionId, 'watch_commit');
+  }, [playActionId]);
   const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string }>();
   const { host, openTitle, store } = useVela();
   const navigation = useNavigation();
@@ -119,7 +124,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const { width, height } = useWindowDimensions();
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
   const focused = useIsFocused();
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId);
   // The desktop shells draw their native video beneath the page while it plays.
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);
@@ -150,12 +155,12 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
 
   // Media authorization belongs to the signed-in session (src/media-access.ts), not to a watch.
 
-  // An episode's next one: the chrome offers it (and on the final credits, in place of Skip
+  // The playback successor: the chrome offers it (and on the final credits, in place of Skip
   // credits). Starting it keeps this route, so the session in hand stops before the next begins.
   const detailTitle = skin?.env.detail?.title[0];
   const lookUpNext = !offline && !local && target.kind === 'title';
   const titleLoad = useVelaState(state => state.titles[id]?.load);
-  const next = useNextEpisode(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
+  const next = useNextTitle(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
   const nextEpisodePending = lookUpNext && (next === undefined
     || (detailTitle?.id !== id && titleLoad !== 'ready' && titleLoad !== 'failed'));
   const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
@@ -182,18 +187,18 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     openPerson: offline ? undefined : (person: Person) =>
       router.push({ pathname: '/person', params: { title: castTitle.id, name: person.name, library: libraryId ?? '' } }),
   };
-  const nextDisplay = useMemo(() => next && episodeSpoilerCard(next, episodeSpoilers), [next, episodeSpoilers]);
+  const nextDisplay = useMemo(() => next && playbackSuccessorSpoilerCard(next, episodeSpoilers), [next, episodeSpoilers]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next && nextDisplay ? {
     episode: nextDisplay,
-    label: episodeLabel(nextDisplay),
+    label: nextTitleLabel(nextDisplay),
     play: completeEpisode => {
       // Keep the native window's mode request alive while the next plan is fetched.
       if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(next.id);
       if (completeEpisode) void store.playback.stop({ completeEpisode: id });
       router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
-        audioTrackId: undefined, versionId: undefined, showId: next.showId || showId });
+        audioTrackId: undefined, versionId: undefined, showId: next.kind === 'episode' ? next.showId || undefined : undefined, libraryId: next.libraryId });
     },
-  } : null, [id, next, nextDisplay, showId, store]);
+  } : null, [id, next, nextDisplay, store]);
   const plex = useVelaState(state => state.servers.list.some(server => server.selected && server.kind === 'plex'));
   const sleepingEnd = useRef('');
   type ObservationEvent = Parameters<NonNullable<typeof session.view.onObservation>>[0];

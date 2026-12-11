@@ -280,10 +280,15 @@ test('Go live restores a Start over watch’s budget after a stall and an expiry
   });
 });
 
-test('Start Over recovery retries a stale seek and keeps playing at 90 seconds', async () => {
+test.each([
+  ['Start Over', startOver, { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 7200 }],
+  ['catch-up', watches[0]![1], undefined],
+  ['live timeshift', channel, { mode: 'adaptive', timeshift: { maxMinutes: 120 }, windowStartSeconds: 0,
+    liveEdgeSeconds: 7200, edgeAt: '2026-11-25T02:00:00Z' }],
+] as const)('%s recovery retries a stale seek and keeps playing at 90 seconds', async (kind, target, live) => {
   const attempts: SessionCommand[] = [];
   await withHarness(async ({ playback, box, started, stops, advance }) => {
-    await playback.start(startOver);
+    await playback.start(target);
     playback.snapshot({ sessionId: 's1', live: null, state: 'playing', videoPresented: true, position: 90,
       sourceGeneration: 0, seekGeneration: 0 });
     playback.recover('s1');
@@ -297,12 +302,15 @@ test('Start Over recovery retries a stale seek and keeps playing at 90 seconds',
     expect(started).toEqual(['s1', 's2']);
     expect(stops).not.toContain('s2');
     expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: 's2',
-      plan: { positionSeconds: 90, sourceGeneration: 2, seekGeneration: 4, live: { mode: 'startOver' } } });
+      plan: { positionSeconds: 90, sourceGeneration: 2, seekGeneration: 4 } });
+    expect(box.get().playback.plan?.live).toEqual(live);
     await playback.stop();
   }, plan => {
-    plan.live = { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 7200 };
-    plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
-    delete plan.channelId;
+    plan.live = live;
+    if (kind !== 'live timeshift') {
+      plan.catchUp = { channelId: 'news', startAt: '2026-11-25T00:00:00Z' };
+      delete plan.channelId;
+    }
   }, {
     command(plan, command) {
       if (command.kind !== 'seek' || plan.sessionId !== 's2') return;

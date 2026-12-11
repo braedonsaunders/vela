@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import java.util.UUID
 import android.view.Surface
@@ -19,6 +20,9 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.LoadEventInfo
+import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
@@ -71,7 +75,9 @@ internal class Media3Engine(
   private val tunneledPlayback: TunneledPlaybackRecovery = TunneledPlaybackRecovery(),
   private val canRejectVideoTrial: () -> Boolean = { false },
 ) : PlaybackEngine {
-  override val state = PlayerState()
+  override val state = PlayerState().also {
+    it.format.displayHdr = { if (preview) emptyList() else PlayerCapabilities.displayHdr(context, activeMode = true) }
+  }
   override var onChange: () -> Unit = {}
   override var onFailure: (Int, Boolean, Boolean, Long?) -> Unit = { _, _, _, _ -> }
   override var onSubtitleCues: (CueGroup) -> Unit = {}
@@ -138,9 +144,10 @@ internal class Media3Engine(
         C.COLOR_TRANSFER_HLG -> preview || "hlg" !in displayHdr
         else -> false
       } },
-      onToneMapped = { mapped ->
-        if (!preview) Log.i("vela-media3", "hdr to sdr tone mapping requested; decoder ${if (mapped) "maps" else "cannot map"}")
-        main.post { state.format.toneMapped = mapped }
+      onVideoColor = { color ->
+        if (!preview && color?.requestedSdr == true)
+          Log.i("vela-media3", "hdr to sdr tone mapping requested; decoder output transfer=${color.transfer}")
+        main.post { state.format.videoColor = color }
       },
       subtitleDelay = subtitleDelay.takeIf { !preview },
       decodeAll = output.decodeAll && !preview,
@@ -201,6 +208,32 @@ internal class Media3Engine(
     override fun run() { update(); main.postDelayed(this, 250) }
   }
 
+  private var tracedVideoLoad = false
+
+  private fun trace(event: String, vararg facts: Pair<String, Any?>, time: AnalyticsListener.EventTime? = null,
+                    atMs: Long = time?.realtimeMs ?: SystemClock.elapsedRealtime()) {
+    val source = plan ?: return
+    val id = source.playActionId ?: return
+    PlayStartLog.mark(id, event, atMs, "sourceGeneration" to source.sourceGeneration,
+      "seekGeneration" to source.seekGeneration, "bufferMs" to (time?.totalBufferedDurationMs ?: player.totalBufferedDuration), *facts)
+  }
+
+  private fun traceFormat(event: String, format: Format?, time: AnalyticsListener.EventTime, reason: Int? = null,
+                          estimateBps: Long? = null) {
+    if (plan?.playActionId == null) return
+    trace(event, "formatId" to format?.id, "mime" to format?.sampleMimeType, "codecs" to format?.codecs,
+      "width" to format?.width, "height" to format?.height, "bitrateBps" to format?.bitrate,
+      "sampleRate" to format?.sampleRate, "channels" to format?.channelCount, "reason" to reason,
+      "estimateBps" to estimateBps, time = time)
+  }
+
+  private fun isVideoLoad(data: MediaLoadData): Boolean {
+    if (data.trackType == C.TRACK_TYPE_VIDEO) return true
+    val format = data.trackFormat ?: return false
+    return data.trackType == C.TRACK_TYPE_DEFAULT &&
+      (format.height > 0 || MimeTypes.isVideo(format.sampleMimeType) || MimeTypes.getVideoMediaMimeType(format.codecs) != null)
+  }
+
   init {
     ass?.onFirstTrack = { main.post(::loadAttachedFonts) }
     if (!preview) Log.i("vela-media3", "dolby vision decoder profiles 0x${Integer.toHexString(taps.dolbyVisionDecoderProfiles.fold(0) { a, b -> a or b })}; " +
@@ -220,6 +253,25 @@ internal class Media3Engine(
       frameRelease = releaseTimeNs
     }
     if (!preview) player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+        trace("rendered_first_frame", "positionMs" to eventTime.eventPlaybackPositionMs, time = eventTime, atMs = renderTimeMs)
+      }
+      override fun onAudioPositionAdvancing(eventTime: AnalyticsListener.EventTime, playoutStartSystemTimeMs: Long) {
+        trace("audio_sink_advancing", time = eventTime)
+      }
+      override fun onDownstreamFormatChanged(eventTime: AnalyticsListener.EventTime, mediaLoadData: MediaLoadData) {
+        if (isVideoLoad(mediaLoadData)) {
+          traceFormat("video_rendition", mediaLoadData.trackFormat, eventTime, mediaLoadData.trackSelectionReason)
+        }
+      }
+      override fun onLoadStarted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
+                                 mediaLoadData: MediaLoadData, retryCount: Int) {
+        if (plan?.playActionId == null || tracedVideoLoad || mediaLoadData.dataType != C.DATA_TYPE_MEDIA ||
+          !isVideoLoad(mediaLoadData)) return
+        tracedVideoLoad = true
+        traceFormat("first_video_load", mediaLoadData.trackFormat, eventTime, mediaLoadData.trackSelectionReason,
+          DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate)
+      }
       override fun onBandwidthEstimate(eventTime: AnalyticsListener.EventTime, totalLoadTimeMs: Int, totalBytesLoaded: Long, bitrateEstimate: Long) {
         val source = plan ?: return
         Log.d("vela-media3", "bandwidth session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
@@ -228,9 +280,14 @@ internal class Media3Engine(
       }
       override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: androidx.media3.exoplayer.source.LoadEventInfo,
                                    mediaLoadData: androidx.media3.exoplayer.source.MediaLoadData) {
-        if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA || mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
+        if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
         val source = plan ?: return
         val format = mediaLoadData.trackFormat
+        if (source.playActionId != null && !startupHasFrame && isVideoLoad(mediaLoadData)) {
+          trace("startup_video_loaded", "formatId" to format?.id, "loadMs" to loadEventInfo.loadDurationMs,
+            "mediaEndMs" to mediaLoadData.mediaEndTimeMs, "bytes" to loadEventInfo.bytesLoaded, time = eventTime)
+        }
+        if (mediaLoadData.trackType != C.TRACK_TYPE_VIDEO) return
         Log.d("vela-media3", "video load session=${source.sessionId} sourceGeneration=${source.sourceGeneration} " +
           "seekGeneration=${source.seekGeneration} height=${format?.height} bitrate=${format?.bitrate} " +
           "selectionReason=${mediaLoadData.trackSelectionReason} mediaStartMs=${mediaLoadData.mediaStartTimeMs} " +
@@ -238,24 +295,31 @@ internal class Media3Engine(
           "bytes=${loadEventInfo.bytesLoaded} bufferMs=${eventTime.totalBufferedDurationMs}")
       }
       override fun onAudioDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+        trace("audio_decoder_init", "decoder" to decoderName, "initMs" to initializationDurationMs, time = eventTime, atMs = initializedTimestampMs)
         Log.i("vela-media3", "audio decoder $decoderName")
         state.format.audioDecoder = decoderName
       }
       override fun onVideoDecoderInitialized(eventTime: AnalyticsListener.EventTime, decoderName: String, initializedTimestampMs: Long, initializationDurationMs: Long) {
+        trace("video_decoder_init", "decoder" to decoderName, "initMs" to initializationDurationMs, time = eventTime, atMs = initializedTimestampMs)
         Log.i("vela-media3", "video decoder $decoderName")
         videoTrial.reset()
         state.format.videoDecoder = decoderName
+        state.format.videoColor = null
       }
       override fun onVideoInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+        traceFormat("video_input_format", format, eventTime)
         Log.i("vela-media3", "video input ${format.sampleMimeType} ${format.codecs} ${format.width}x${format.height}@${format.frameRate} ${format.colorInfo}")
         videoTrial.reset()
         state.format.video = format
       }
       override fun onAudioInputFormatChanged(eventTime: AnalyticsListener.EventTime, format: Format, decoderReuseEvaluation: androidx.media3.exoplayer.DecoderReuseEvaluation?) {
+        traceFormat("audio_input_format", format, eventTime)
         Log.i("vela-media3", "audio input ${format.sampleMimeType} ${format.codecs} ${format.channelCount}ch ${format.sampleRate}Hz pcm ${format.pcmEncoding}")
         state.format.audio = format
       }
       override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, audioTrackConfig: androidx.media3.exoplayer.audio.AudioSink.AudioTrackConfig) {
+        trace("audio_sink_initialized", "encoding" to audioTrackConfig.encoding, "sampleRate" to audioTrackConfig.sampleRate,
+          "tunneling" to audioTrackConfig.tunneling, "offload" to audioTrackConfig.offload, time = eventTime)
         val route = runCatching { AudioRoute.probe(context) }.getOrNull()
         Log.i("vela-media3", "audio output encoding ${audioTrackConfig.encoding} mask 0x${Integer.toHexString(audioTrackConfig.channelConfig)} " +
           "${audioTrackConfig.sampleRate}Hz tunneling ${audioTrackConfig.tunneling} offload ${audioTrackConfig.offload}; route ${route?.route} " +
@@ -267,22 +331,28 @@ internal class Media3Engine(
         state.format.audio = null; state.format.audioTrack = null; state.format.audioDecoder = null
       }
       override fun onVideoDisabled(eventTime: AnalyticsListener.EventTime, counters: androidx.media3.exoplayer.DecoderCounters) {
-        state.format.video = null; state.format.videoDecoder = null
+        state.format.video = null; state.format.videoDecoder = null; state.format.videoColor = null
         videoTrial.reset()
       }
     })
     player.addListener(object : Player.Listener {
       override fun onEvents(player: Player, events: Player.Events) { update() }
+      override fun onIsPlayingChanged(isPlaying: Boolean) {
+        trace("is_playing", "value" to isPlaying)
+      }
       override fun onPlaybackStateChanged(playbackState: Int) {
+        trace("playback_state", "value" to playbackState)
         if (playbackState == Player.STATE_ENDED) startupSelector?.finish()
         if (!preview && playbackState == Player.STATE_ENDED) {
           Log.i("vela-media3", "ended positionMs=${player.currentPosition} durationMs=${player.duration} tunneling=${player.isTunnelingEnabled}")
         }
       }
       override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
+        trace("playback_suppression", "reason" to playbackSuppressionReason)
         updateStartupActivity(player.playWhenReady)
       }
       override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+        trace("play_when_ready", "value" to playWhenReady, "reason" to reason)
         updateStartupActivity(playWhenReady)
         if (playWhenReady) {
           audioRecovery.requestPlay(true)
@@ -381,6 +451,7 @@ internal class Media3Engine(
   override fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean, recoveryAtMs: Double?, windowOffset: Boolean) {
     windowedSubtitle(null)
     this.plan = plan
+    tracedVideoLoad = false
     originalUri = url.takeIf { plan?.selectedPath?.isOriginalFile == true }
     timeline = MediaTimeline.of(plan)
     if (!preview) Log.i("vela-media3", "media timeline origin ${timeline.origin}s")
@@ -390,6 +461,7 @@ internal class Media3Engine(
     } else null
     reportTimeshiftEviction = recoveryAtMs != null
     state.live = null
+    state.format.videoColor = null
     state.position = position ?: 0.0
     refused = false
     selectedVideoSupport = VideoSupport.NONE
@@ -424,6 +496,11 @@ internal class Media3Engine(
     })
     player.repeatMode = if (loop) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
     val start = position.takeIf { timeshiftSeek == null }
+    if (plan?.playActionId != null) {
+      trace("media_prepare", "transport" to plan.selectedPath?.transport,
+        "estimateBps" to DefaultBandwidthMeter.getSingletonInstance(context).bitrateEstimate,
+        "maxVideoBitrateBps" to selector.parameters.maxVideoBitrate)
+    }
     player.setMediaItem(builder.build(), start?.let { (timeline.mediaTime(it) * 1000).toLong() } ?: C.TIME_UNSET)
     player.prepare()
   }

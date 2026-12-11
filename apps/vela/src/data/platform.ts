@@ -124,6 +124,7 @@ export function platform(): VelaPlatform {
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
+    markPlayStart: VelaPlayer.markPlayStart,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,
     clientLaunch: canLaunchPluginApp(),

@@ -27,6 +27,7 @@ export interface RequestOptions {
   /** A request completing a challenge may require the same bearer that opened it. */
   boundTokens?: V.Tokens;
   signal?: AbortSignal;
+  mark?: (event: string) => void;
   /** Extra request headers (X-Vela-Screen-Renderer). */
   headers?: Record<string, string>;
 }
@@ -100,7 +101,9 @@ export class EtherTransport {
   async request<T>(method: Method, path: string, body?: unknown, options: RequestOptions = {}): Promise<T> {
     const { auth = true, cacheable = false, persistent = false, fresh = false, retryAuth = true, signal } = options;
     signal?.throwIfAborted();
+    options.mark?.('http_auth_wait');
     let tokens = auth ? options.boundTokens ?? await abortable(this.credentials.get(), signal) : null;
+    options.mark?.('http_auth_ready');
     if (auth && !tokens) throw new Error('Sign in required');
     // Only a cacheable request has a cache identity: a player's observation every second needs none.
     const renderer = options.headers?.['X-Vela-Screen-Renderer'];
@@ -115,13 +118,14 @@ export class EtherTransport {
       const init: RequestInit = { method, signal, headers };
       if (fresh) init.cache = 'no-store';
       if (body !== undefined) init.body = JSON.stringify(body);
-      return this.fetchBound(`/vela/v0${path}`, init, token);
+      return this.fetchBound(`/vela/v0${path}`, init, token, options.mark);
     };
     let response = await send(tokens);
     // A native response reads its status and headers from the platform on every access: once each.
     let status = response.status;
     // An expired Studio preview token is not the session's: no token rotation for it.
     if (status === 401 && tokens && retryAuth && !(options.headers?.['X-Vela-Screen-Preview'] && await previewRefused(response))) {
+      options.mark?.('http_auth_refresh');
       tokens = await abortable(this.refresh(tokens), signal);
       signal?.throwIfAborted();
       response = await send(tokens, false);
@@ -321,14 +325,16 @@ export class EtherTransport {
     return url.href;
   }
 
-  private fetchBound(path: string, init: RequestInit, token: Token): Promise<Response> {
+  private fetchBound(path: string, init: RequestInit, token: Token, mark?: (event: string) => void): Promise<Response> {
     const headers: Record<string, string> = { ...init.headers as Record<string, string> };
     if (token) {
       this.lastTokens = token;
       headers.Authorization = `Bearer ${token.accessToken}`;
       headers['X-Vela-Device-Id'] = this.credentials.device.id;
     }
-    return fetch(this.boundURL(path), { ...init, redirect: 'error', headers });
+    const url = this.boundURL(path);
+    mark?.('http_dispatch');
+    return fetch(url, { ...init, redirect: 'error', headers });
   }
 
   /**
