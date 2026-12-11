@@ -327,8 +327,13 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   useLayoutEffect(() => {
     if (!strip || !focus || !('request' in focus)) return;
     const first = () => focus.request(0);
+    const drop = () => focus.drop();
     strip.focusFirst = first;
-    return () => { if (strip.focusFirst === first) strip.focusFirst = undefined; };
+    strip.dropFocusFirst = drop;
+    return () => {
+      if (strip.focusFirst === first) strip.focusFirst = undefined;
+      if (strip.dropFocusFirst === drop) strip.dropFocusFirst = undefined;
+    };
   }, [strip, focus]);
   const ahead = useCallback(() => {
     if (measurementFrame.current !== null) return;
