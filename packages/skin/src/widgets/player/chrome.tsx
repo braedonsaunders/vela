@@ -36,7 +36,7 @@ import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayComma
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
 import { PICTURE_TEST_ID } from './remote-actions';
 import { watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
-import { captionAuthoredSize, captionTextHeight, type CaptionInsets } from '@vela/player-api';
+import { captionAuthoredSize, captionTextHeightOverride, type CaptionInsets } from '@vela/player-api';
 import { CAPTION_MOVE_MS, captionInsets, moveCaptionInsets, type CaptionRect } from './caption-area';
 import { Status, type Failed } from './status';
 import { statusLayout } from './status-layout';
@@ -674,7 +674,7 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const aspect = source ? source.width / source.height : 0;
   const pictureWidth = picture.right - picture.left;
   const pictureHeight = picture.bottom - picture.top;
-  const textHeight = aspect > 0 ? captionTextHeight(pictureWidth, pictureHeight, video.bottom - video.top, aspect) : undefined;
+  const textHeight = captionTextHeightOverride(pictureWidth, pictureHeight, aspect, state.picture?.fill ?? false);
   const { width: authoredWidth, height: authoredHeight } = captionAuthoredSize(pictureWidth, pictureHeight, aspect);
   useLayoutEffect(() => {
     if (!onCaptionInsets) return;

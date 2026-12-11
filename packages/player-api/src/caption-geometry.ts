@@ -1,11 +1,11 @@
-/** Reference height for plain dialogue. The short side is stable through rotation.
- * Fit the source aspect into that width and cap it to the visible picture height.
- * Chrome reservations affect line placement independently of this reference. */
-export function captionTextHeight(
-  surfaceWidth: number, surfaceHeight: number, visibleHeight: number, videoAspect: number,
-): number {
-  const aspect = Number.isFinite(videoAspect) ? Math.max(1, videoAspect) : 1;
-  return Math.max(0, Math.min(visibleHeight, Math.min(surfaceWidth, surfaceHeight) / aspect));
+/** Portrait Fill can crop most of a wide picture out of the text's line width.
+ * Use the fitted height there. In Fit and in landscape, keep the renderer's
+ * existing picture-height reference. */
+export function captionTextHeightOverride(
+  width: number, height: number, aspect: number, fill: boolean,
+): number | undefined {
+  if (!fill || width >= height || width <= 0 || !(aspect > 0) || !Number.isFinite(aspect)) return undefined;
+  return captionAuthoredSize(width, height, aspect).height;
 }
 
 /** Keep the authored caption canvas proportional and inside the visible picture. */

@@ -1,16 +1,22 @@
 import { expect, test } from 'bun:test';
-import { captionAuthoredSize, captionTextHeight } from '../src/caption-geometry';
+import { captionAuthoredSize, captionTextHeightOverride } from '../src/caption-geometry';
 
-test('plain captions keep their reference size through rotation and picture mode changes', () => {
+test('plain captions keep their published picture heights in landscape Fit and Fill', () => {
   const aspect = 2.4;
-  const portrait = { width: 600, height: 960 };
-  const landscape = { width: 960, height: 600 };
-  for (const surface of [portrait, landscape]) {
-    const fitted = captionAuthoredSize(surface.width, surface.height, aspect);
-    expect(captionTextHeight(surface.width, surface.height, fitted.height, aspect)).toBe(250);
-    expect(captionTextHeight(surface.width, surface.height, surface.height, aspect)).toBe(250);
-  }
-  expect(captionTextHeight(600, 960, 180, aspect)).toBe(180);
+  const reference = (fill: boolean) => captionTextHeightOverride(960, 600, aspect, fill)
+    ?? (fill ? 600 : 400);
+  expect(reference(false)).toBe(400);
+  expect(reference(true)).toBe(600);
+  expect(captionTextHeightOverride(960, 600, aspect, false)).toBeUndefined();
+  expect(captionTextHeightOverride(960, 600, aspect, true)).toBeUndefined();
+});
+
+test('portrait Fit keeps its published reference and portrait Fill uses that same fitted height', () => {
+  expect(captionTextHeightOverride(600, 960, 2.4, false)).toBeUndefined();
+  expect(captionTextHeightOverride(600, 960, 2.4, true)).toBe(250);
+  expect(captionTextHeightOverride(390, 844, 16 / 9, false)).toBeUndefined();
+  expect(captionTextHeightOverride(390, 844, 16 / 9, true)).toBe(219.375);
+  expect(captionTextHeightOverride(390, 844, 0, true)).toBeUndefined();
 });
 
 test('the authored canvas fits portrait Fill without squeezing a wide bitmap or script', () => {

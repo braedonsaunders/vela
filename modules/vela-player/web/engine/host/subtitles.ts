@@ -1,4 +1,4 @@
-import { captionAuthoredSize, captionTextHeight } from '@vela/player-api';
+import { captionAuthoredSize, captionTextHeightOverride } from '@vela/player-api';
 import { localMediaPolicy, localMediaURL } from '../local-media';
 import type { SubtitleSession } from '../universal/subtitles/session';
 import type { SubtitleFailure } from '../universal/subtitles/types';
@@ -72,7 +72,8 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
         const video = original?.supportsSubtitles ? original.videoSize : undefined;
         const width = context.surface.video.videoWidth || video?.width || rect.width;
         const height = context.surface.video.videoHeight || video?.height || rect.height;
-        const scale = context.surface.video.style.objectFit === 'cover'
+        const fill = context.surface.video.style.objectFit === 'cover';
+        const scale = fill
           ? Math.max(rect.width / width, rect.height / height)
           : Math.min(rect.width / width, rect.height / height);
         const x = Math.max(0, (rect.width - width * scale) / 2);
@@ -91,7 +92,7 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
           y: top,
           width: Math.max(1, rect.width - Math.max(x, insets?.right ?? 0) - left),
           height: Math.max(1, rect.height - Math.max(y, insets?.bottom ?? 0) - top),
-          pictureHeight: insets?.textHeight ?? captionTextHeight(rect.width, rect.height, rect.height - 2 * y, width / height),
+          pictureHeight: captionTextHeightOverride(rect.width, rect.height, width / height, fill) ?? rect.height - 2 * y,
         };
       },
       onTracks: () => {
