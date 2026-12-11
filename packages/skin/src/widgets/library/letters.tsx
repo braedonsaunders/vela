@@ -114,6 +114,14 @@ function Letters({ space, layout, buckets }: {
     cancelAnimationFrame(blurFrame.current);
     debounce.cancel();
   }, [debounce]);
+  // Dropped while it holds focus on ten-foot (the server refused the jump and the letters went away):
+  // the route takes focus on to the first poster of whatever loads. The route clears its handoff
+  // first when it is leaving too.
+  const handOn = useRef(() => {});
+  handOn.current = () => {
+    if (tenFoot && (focus.current || leaving.current)) layout.jumpFocus?.focusAfterJump(requested.current);
+  };
+  useEffect(() => () => handOn.current(), []);
 
   const visible = letters.length > 0;
   // Jump stays until every bucket is drawn: while measuring, without a grid or toolbar, or with a subset.

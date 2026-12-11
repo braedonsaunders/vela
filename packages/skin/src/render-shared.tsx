@@ -124,6 +124,8 @@ export interface RouteLayoutValue {
   contentTop?: number;
   toolbar?: HostInstance;
   enterLetters?(): boolean;
+  /** The route's own focus handoff to a jumped window's first poster: it outlives the letter strip. */
+  jumpFocus?: { focusAfterJump(targetStart: number): void };
   scrollToTop?(): void;
   grid(): void;
   drawn(): void;

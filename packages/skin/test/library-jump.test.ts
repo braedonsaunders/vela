@@ -139,6 +139,15 @@ describe('activeJumpBucket, jumpGridColumns and firstPosterTarget', () => {
 
     const readyTop: LibraryPage = { loading: false, moreLoading: false, model: model({ startOffset: undefined, items: [poster] }) };
     expect(firstPosterTarget(readyTop, 0)).toEqual(['select:w1|movie|r1']);
+
+    // A jump that fell back to the top (no key, or the server refused it) lands on the top's first poster.
+    const fellBack: LibraryPage = { loading: false, moreLoading: false, jumpFellBack: 340, model: model({ startOffset: undefined, items: [poster] }) };
+    expect(firstPosterTarget(fellBack, 340)).toEqual(['select:w1|movie|r1']);
+    expect(firstPosterTarget({ ...fellBack, loading: true }, 340)).toBeUndefined();
+    // Only for the jump being attempted: another letter picked from the fallen-back view, or the same
+    // one while it is read again (no fall back on show), waits for its own window.
+    expect(firstPosterTarget(fellBack, 500)).toBeUndefined();
+    expect(firstPosterTarget({ ...fellBack, jumpFellBack: undefined }, 340)).toBeUndefined();
   });
 });
 

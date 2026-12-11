@@ -104,11 +104,12 @@ export function activeJumpBucket(
   return bucketAt(buckets, jumpStart);
 }
 
-/** The `select:` press action for the first poster of a ready jumped window, or undefined while still loading. */
+/** The `select:` press action for the first poster of a ready jumped window, or undefined while still
+ * loading. A jump that fell back to the top lands on the top's first poster. */
 export function firstPosterTarget(page: LibraryPage | undefined, targetStart: number): string[] | undefined {
   if (!page || page.loading) return undefined;
   const model = page.model;
-  if (!model || (model.startOffset ?? 0) !== targetStart) return undefined;
+  if (!model || (model.startOffset ?? 0) !== targetStart && page.jumpFellBack !== targetStart) return undefined;
   const first = model.items[0];
   if (!first) return [];
   return [`select:${first.id}|${first.kind}|${first.receipt}`];

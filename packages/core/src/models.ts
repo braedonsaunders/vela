@@ -261,6 +261,9 @@ export interface LibraryJumpBucket {
   count: number;
   /** Zero-based item offset where this bucket starts in ascending title sort. */
   startOffset: number;
+  /** The server's key to start the listing at this bucket (`LibraryBrowseQuery.from`), when it takes one
+   * instead of a numeric offset (Ether). */
+  from?: string;
 }
 
 /** One library, browsed with a sort and filters. */

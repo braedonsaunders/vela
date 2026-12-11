@@ -12,7 +12,7 @@ import { hasClientAppLaunch, hasSeasonEpisodes, hasLibraryLevels, type LibraryLe
 import { trailerEmbedAllowed } from '../trailer-embed';
 import { capabilitiesOf } from '../adapter/advertise';
 import { hasDiscMenus, supportsDiscMenu } from '../adapter/capabilities';
-import { hasLibraryFacets, hasLibraryJumpIndex, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
+import { hasLibraryFacets, hasLibraryJumpIndex, hasLibraryJumpKeys, supportsLibraryBrowse, hasLibraryLive, hasLibraryRecommendations, hasPersonFilmography, hasVersions } from '../adapter/capabilities';
 import { personDates } from '../discovery/person-date';
 import { adoptRows } from '../discovery/progress';
 import { artworkURL, type Images } from '../discovery/artwork';
@@ -63,6 +63,19 @@ export function libraryKey(id: string, query: LibraryQuery): string {
   if (limit !== undefined || start !== undefined) key.push(limit);
   if (start !== undefined) key.push(start);
   return JSON.stringify(key);
+}
+
+/** Where a library window starts: a numeric offset, and on a keyed server the bucket key with it. */
+interface LibraryJump { start?: number; from?: string; total?: number }
+
+/** A listing a bucket key can start: no search, filter, tab or collection, sorted by title ascending
+ * as asked or, when the query leaves it out, as the library sorts by default. */
+function keyedJumpQuery(query: Omit<LibraryQuery, 'start'>, defaults: { sort?: string; direction?: string }): boolean {
+  // Any filter present, even an empty search, is sent with the read, and the server refuses `from` with it.
+  if (query.query !== undefined || query.kind !== undefined || query.genre !== undefined || query.year !== undefined
+    || query.played !== undefined || query.favorite !== undefined || query.collectionId !== undefined || query.tab !== undefined
+    || Object.values(query.facets ?? {}).some(values => values.length)) return false;
+  return (query.sort ?? defaults.sort) === 'title' && (query.direction ?? defaults.direction) === 'asc';
 }
 
 const PAGE = 100;
@@ -350,7 +363,7 @@ export class Catalogue {
       return next;
     });
   }
-  private readonly librarySnapshots = new Map<string, { cursor?: string; seen: Set<string>; indices: Map<string, number> }>();
+  private readonly librarySnapshots = new Map<string, { cursor?: string; seen: Set<string>; indices: Map<string, number>; library: string; jump: LibraryJump }>();
   /** What each collection has read so far, and where the server said to continue. */
   private readonly collectionReads = new Map<string, { items: V.RowEntry[]; cursor?: string; continuation: string }>();
   /** Titles on screen whose answer was partial, read again until complete. */
@@ -692,6 +705,34 @@ export class Catalogue {
     });
   }
 
+  /** The library's sort when a query leaves it out: as a window of it was answered (from the top,
+   * or this one read before), else as the library list declares it. */
+  private libraryDefaults(id: string, query: Omit<LibraryQuery, 'start'>, start?: number): { sort?: string; direction?: string } {
+    const state = this.box.get();
+    const top = state.library[libraryKey(id, query)]?.value ?? state.library[libraryKey(id, { ...query, start })]?.value;
+    const declared = state.libraries?.value?.find(library => library.id === id)?.browse;
+    return { sort: top?.sort ?? declared?.defaultSort, direction: top?.direction ?? declared?.defaultDirection };
+  }
+
+  /** Holds an empty index for the rest of the session, so the letters for `id` go away, and forgets
+   * every window of `id` that started at a key, so none sends it again. */
+  private dropLibraryJumpIndex(id: string): void {
+    this.setPart(partKey('jump', id), { epoch: this.session.epoch, progressRevision: 0, load: 'ready', value: [], readAt: Date.now() });
+    for (const [key, snapshot] of this.librarySnapshots) if (snapshot.library === id && snapshot.jump.from) this.librarySnapshots.delete(key);
+  }
+
+  /** Where a jumped window starts on a server that starts one only by bucket key: the bucket at
+   * `offset` in the held index (read now if it is not held), for an unfiltered title-ascending
+   * listing. Anything else (no index, a failed read, an offset off a bucket start) is the top. */
+  private async keyedJump(id: string, query: Omit<LibraryQuery, 'start'>, offset: number | undefined): Promise<LibraryJump> {
+    if (offset === undefined || !keyedJumpQuery(query, this.libraryDefaults(id, query, offset))) return {};
+    const buckets = this.cachedLibraryJumpIndex(id) ?? await this.libraryJumpIndex(id).catch(() => undefined);
+    const bucket = buckets?.find(candidate => candidate.startOffset === offset && candidate.from);
+    if (!bucket) return {};
+    const last = buckets!.at(-1)!;
+    return { start: offset, from: bucket.from, total: last.startOffset + last.count };
+  }
+
   /** One part read, shared while in flight. Only successful values are cached. The
    * read's own signal aborts (no further retry) once every reader's `signal` has; a reader
    * without one keeps it going. */
@@ -794,11 +835,20 @@ export class Catalogue {
       const api = connection.adapter;
       const { start, ...browseQuery } = query;
       const startOffset = normalizedStart(start);
-      const browse: V.LibraryBrowseQuery = { ...browseQuery, limit: browseQuery.limit ?? PAGE };
-      const load = async (previous: typeof extend, fresh: boolean) => {
+      // Plex starts a jumped window at its numeric offset. A server that starts one only by bucket key
+      // (Ether's `from`) gets the key on every page, or the top when no key fits. Later pages keep the
+      // jump their snapshot started with.
+      let keyed: Promise<LibraryJump> | undefined;
+      let sentKey = false;
+      const load = async (previous: typeof extend, fresh: boolean, pinned?: LibraryJump) => {
+        const jump = pinned ?? previous?.snapshot.jump ?? (!hasLibraryJumpKeys(api) ? { start: startOffset }
+          : await (keyed ??= this.keyedJump(id, browseQuery, startOffset)));
+        sentKey = !!jump.from;
+        const browse: V.LibraryBrowseQuery = { ...browseQuery, limit: browseQuery.limit ?? PAGE,
+          ...(jump.from ? { from: jump.from, sort: 'title', direction: 'asc' } : {}) };
         const seen = new Set(previous?.snapshot.seen);
         const entries = new Map<string, V.RowEntry>();
-        let cursor = previous?.snapshot.cursor ?? (startOffset !== undefined ? String(startOffset) : undefined);
+        let cursor = previous?.snapshot.cursor ?? (jump.start !== undefined && !jump.from ? String(jump.start) : undefined);
         let read = previous?.held.pages ?? 0;
         let result: V.LibraryContents;
         do {
@@ -813,7 +863,10 @@ export class Catalogue {
         } while (cursor && read < Math.max(1, Math.floor(pages)));
 
         const images = await connection.images();
-        const model = libraryModel(result, [...entries.values()], read, query, images, this.artWidth());
+        // A `from` read counts its total from the bucket; the model keeps the whole library's.
+        // Without a listing total, the index's stands in (it can miss titles added since it was read).
+        const whole = jump.from ? { ...result, total: result.total !== undefined ? result.total + jump.start! : jump.total } : result;
+        const model = libraryModel(whole, [...entries.values()], read, { ...query, start: jump.start }, images, this.artWidth());
         const cards = [...(previous?.held.items ?? [])];
         const indices = new Map(previous?.snapshot.indices);
         let index = 0;
@@ -822,15 +875,29 @@ export class Catalogue {
           indices.set(id, position);
           cards[position] = model.items[index++]!;
         }
-        if (epoch === this.session.epoch) this.librarySnapshots.set(key, { cursor, seen, indices });
+        if (epoch === this.session.epoch) this.librarySnapshots.set(key, { cursor, seen, indices, library: id, jump });
         return { ...model, items: cards, canSearch: supportsLibraryBrowse(api, result.library) };
+      };
+      // A server that refuses the key after all (the library no longer qualifies) loses its letters
+      // for the session, and the window loads once from the top.
+      const refused = (error: unknown) => sentKey && error instanceof VelaError && (error.status === 400 || error.status === 404);
+      const fromTop = () => {
+        this.dropLibraryJumpIndex(id);
+        return load(undefined, true, {});
       };
       try {
         return await load(extend, false);
       } catch (error) {
-        if (!(error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired')
-          || epoch !== this.session.epoch) throw error;
-        return load(undefined, true);
+        if (epoch !== this.session.epoch) throw error;
+        if (refused(error)) return fromTop();
+        if (!(error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired')) throw error;
+        try {
+          // The restart keeps the key its window started with.
+          return await load(undefined, true, extend?.snapshot.jump);
+        } catch (retry) {
+          if (epoch === this.session.epoch && refused(retry)) return fromTop();
+          throw retry;
+        }
       }
     }, background);
     this.libraryReads.set(key, { pages, promise: reading });

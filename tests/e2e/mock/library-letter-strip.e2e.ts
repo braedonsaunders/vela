@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
+import { jumpKey } from '../../../mock-server/library-jump';
 
 const plexId = '00000000-0000-4000-8000-000000000002';
 const library = '/vela/library/1?view=library';
@@ -280,6 +281,202 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
       return landscape.length > 1 && landscape.length < keys.length && landscape[0] === '#' && landscape.at(-1) === 'Z';
     }).toBe(true);
     await jump.waitFor();
+  } finally {
+    await context.close();
+  }
+});
+
+/** A fresh context signed in to the Ether mock as the demo viewer. With a TV host, which is
+ * standalone and has no page-origin server, the same session is saved as a chosen Ether server. */
+async function etherPage(origin: string, viewport: { width: number; height: number }, host?: string) {
+  const engine = runningBrowserPage(origin).context().browser()!;
+  const context = await engine.newContext({ serviceWorkers: 'block', locale: 'en-US', viewport });
+  await context.addInitScript(mutePageMedia);
+  const page = await context.newPage();
+  await page.goto(origin + '/vela/');
+  await page.getByRole('button', { name: 'Sign in with a username instead', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
+  await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
+  await page.getByTestId('profile-menu').waitFor();
+  if (host) {
+    await page.evaluate(({ origin, etherId }) => {
+      localStorage.setItem('vela.servers', JSON.stringify({ selectedId: etherId, servers: [
+        { id: etherId, name: 'Demo Server', kind: 'ether', origin, basePath: '/' },
+      ] }));
+      localStorage.setItem('vela.server-sessions', JSON.stringify({ [etherId]: JSON.parse(localStorage.getItem('vela.session')!) }));
+    }, { origin, etherId: '00000000-0000-4000-8000-000000000003' });
+    await page.addInitScript({ content: host });
+  }
+  return { context, page };
+}
+
+const etherMovies = '/vela/library/movies?view=library&sort=title&dir=asc';
+const titleCount = (page: Page) => page.getByTestId('library-toolbar').getByText(/^\d[\d,]* titles$/).first().textContent();
+const firstTitleKey = async (page: Page) => {
+  const label = await firstCard(page).getAttribute('aria-label');
+  const name = /^Open (.+?)(?:, |$)/.exec(label ?? '')?.[1];
+  return name ? jumpKey(name) : undefined;
+};
+
+test('Ether letters start the listing at the bucket key and keep the whole library on the ten-foot remote', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
+  const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
+  const { context, page } = await etherPage(origin, { width: 1920, height: 1080 }, host);
+  try {
+    const reads: URL[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (/^\/vela\/v0\/libraries\/movies\/(items|jump)$/.test(url.pathname)) reads.push(url);
+    });
+    await page.goto(origin + etherMovies);
+    await letter(page, 'M').waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    expect(reads.some(url => url.pathname.endsWith('/jump') && url.searchParams.get('sort') === 'title' && url.searchParams.get('direction') === 'asc')).toBe(true);
+    const total = await titleCount(page);
+    expect(total).toMatch(/^\d/);
+    const first = (await shownKeys(page))[0]!;
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${first}`);
+
+    // Enter at the highlighted letter, then move down and let the selection settle.
+    await firstRow(page).locator('a, button').last().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => focusLabel(page)).toMatch(new RegExp(`^${first}, \\d+ titles?$`));
+    await page.keyboard.press('ArrowDown');
+    const second = (await shownKeys(page))[1]!;
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${second}`);
+    await expect.poll(() => Number(new URL(page.url()).searchParams.get('start'))).toBeGreaterThan(0);
+    await expect.poll(() => firstTitleKey(page)).toBe(second);
+
+    // Select on M: focus lands on the first card of M, read from the M bucket with no numeric cursor.
+    await letter(page, 'M').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(async () => /^Open /.test(await focusLabel(page) ?? '') && await firstTitleKey(page)).toBe('M');
+    expect(await focusLabel(page)).toBe(await firstCard(page).getAttribute('aria-label'));
+    const items = reads.filter(url => url.pathname.endsWith('/items') && url.searchParams.get('from') === 'M');
+    expect(items.length).toBeGreaterThan(0);
+    expect(items[0]!.searchParams.has('cursor')).toBe(false);
+    expect(reads.some(url => url.pathname.endsWith('/items') && /^\d+$/.test(url.searchParams.get('cursor') ?? ''))).toBe(false);
+    // The server counts a from read from the bucket; the toolbar still counts the whole library.
+    expect(await titleCount(page)).toBe(total);
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-M');
+
+    // Scrolling the jumped window moves the highlight to the letters further down.
+    const start = new URL(page.url()).searchParams.get('start');
+    await page.locator('[data-vela-library-grid]').evaluate(track => {
+      let scroller = track.parentElement;
+      while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      if (!scroller) throw new Error('Expected the library scroll view');
+      scroller.scrollTop = scroller.scrollHeight;
+    });
+    await expect.poll(() => selected(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    expect(new URL(page.url()).searchParams.get('start')).toBe(start);
+    expect(await titleCount(page)).toBe(total);
+  } finally {
+    await context.close();
+  }
+});
+
+/** Answers every listing read that carries `from` with 400, as a server would for a library that no
+ * longer qualifies, and records each listing read. */
+async function refuseFrom(page: Page, origin: string): Promise<URL[]> {
+  const items: URL[] = [];
+  await page.route(url => url.origin === origin && url.pathname === '/vela/v0/libraries/movies/items', async route => {
+    const url = new URL(route.request().url());
+    items.push(url);
+    if (!url.searchParams.has('from')) return route.fallback();
+    await route.fulfill({ status: 400, json: { error: { class: 'invalid', code: 'unsupported_library_query', message: 'from is not supported here' } } });
+  });
+  return items;
+}
+
+test('a jump the server refuses drops the letters and opens the top; ten-foot focus lands on its first poster, a pointer\'s nowhere', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
+  const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
+  const tv = await etherPage(origin, { width: 1920, height: 1080 }, host);
+  try {
+    const { page } = tv;
+    await page.goto(origin + etherMovies);
+    await letter(page, 'M').waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    const items = await refuseFrom(page, origin);
+    await firstRow(page).locator('a, button').last().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => focusLabel(page)).toMatch(/^[A-Z#], \d+ titles?$/);
+    await letter(page, 'M').focus();
+    await page.keyboard.press('Enter');
+    // The strip goes away with focus on it; focus moves on to the first poster of the top.
+    await expect.poll(() => page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
+    await expect.poll(async () => /^Open /.test(await focusLabel(page) ?? '') && await firstTitleKey(page)).toBe('A');
+    expect(await focusLabel(page)).toBe(await firstCard(page).getAttribute('aria-label'));
+    expect(await page.getByTestId('library-jump').count()).toBe(0);
+    const refused = items.findIndex(url => url.searchParams.has('from'));
+    expect(refused).toBeGreaterThanOrEqual(0);
+    expect(items.slice(refused + 1).length).toBeGreaterThan(0);
+    expect(items.slice(refused + 1).every(url => !url.searchParams.has('from') && !url.searchParams.has('cursor'))).toBe(true);
+  } finally {
+    await tv.context.close();
+  }
+
+  const desk = await etherPage(origin, { width: 1440, height: 900 });
+  try {
+    const { page } = desk;
+    await page.goto(origin + etherMovies);
+    await letter(page, 'M').waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    await refuseFrom(page, origin);
+    await letter(page, 'M').click();
+    await expect.poll(() => page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
+    await expect.poll(() => firstTitleKey(page)).toBe('A');
+    expect(await focusLabel(page) ?? '').not.toMatch(/^Open /);
+  } finally {
+    await desk.context.close();
+  }
+});
+
+test('an Ether server without the jump feature shows no letters and no Jump, and a jumped link opens at the top', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const { context, page } = await etherPage(origin, { width: 1440, height: 900 });
+  try {
+    let described = 0;
+    const jumps: string[] = [];
+    const items: URL[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/vela/v0/libraries/movies/items') items.push(url);
+    });
+    // An older server: the capabilities say nothing of libraryJump and /jump does not exist.
+    await page.route(url => url.origin === origin && url.pathname === '/vela/v0/capabilities', async route => {
+      const headers = { ...route.request().headers() };
+      delete headers['if-none-match'];
+      const answer = await (await route.fetch({ headers })).json() as { features: Record<string, unknown> };
+      delete answer.features.libraryJump;
+      described++;
+      await route.fulfill({ json: answer, headers: { 'cache-control': 'no-store' } });
+    });
+    await page.route(url => url.origin === origin && /\/libraries\/[^/]+\/jump$/.test(url.pathname), async route => {
+      jumps.push(route.request().url());
+      await route.fulfill({ status: 404, json: { error: { class: 'not-found', code: 'not_found', message: 'Not found' } } });
+    });
+    // A jumped link: the store settles the server's (absent) index before it reads the listing, so
+    // once the grid draws the capability check is done. It opens at the top, never at a numeric offset.
+    await page.goto(origin + etherMovies + '&start=40');
+    await firstRow(page).waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    await expect.poll(() => titleCount(page)).toMatch(/^\d/);
+    expect(described).toBeGreaterThan(0);
+    expect(await firstTitleKey(page)).toBe('A');
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every(url => !url.searchParams.has('cursor') && !url.searchParams.has('from'))).toBe(true);
+    expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
+    expect(await page.getByTestId('library-jump').count()).toBe(0);
+    expect(await page.getByTestId('library-jump-slot').count()).toBe(0);
+    expect(jumps).toEqual([]);
   } finally {
     await context.close();
   }
