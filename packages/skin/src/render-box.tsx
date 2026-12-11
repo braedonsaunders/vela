@@ -15,7 +15,7 @@ import { drawnAs, msg } from '@vela/core';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
-import { PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
+import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
@@ -951,7 +951,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           <View style={PINNED}>
             <PinnedLibraryStrip.Provider value><SkinNode node={node.children[pinIndex]!} ctx={ctx} /></PinnedLibraryStrip.Provider>
           </View>
-          {element}
+          <BelowPinnedToolbar.Provider value>{element}</BelowPinnedToolbar.Provider>
         </View>
       );
     }

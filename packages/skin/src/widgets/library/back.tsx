@@ -11,6 +11,10 @@ import { LIBRARY_BACK_HOLD, libraryBackStep } from './back-step';
  * strip that scrolls away with the titles (Mochi, Lounge) leaves Back to the page, as before. */
 export const PinnedLibraryStrip = createContext(false);
 
+/** True inside titles whose toolbar is pinned above them: their scroll view starts below it, so
+ * nothing sticky in them makes room for it. */
+export const BelowPinnedToolbar = createContext(false);
+
 /** A library card, with the button that last took its focus. */
 export interface LibraryCard { node: Focusable | null }
 
