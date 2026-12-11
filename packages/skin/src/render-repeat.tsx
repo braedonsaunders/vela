@@ -274,7 +274,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   const hasNext = loadNext !== undefined;
   const route = useContext(RouteLayout);
   // The letters beside a grid that draws only rows near focus: its row-end exit and first-card request.
-  const strip = letters ? route : null;
+  const strip = letters && intent ? route : null;
   const stripRef = useRef(strip);
   stripRef.current = strip;
   const enterable = useSyncExternalStore(strip?.lettersEnterable.listen ?? noListen, strip?.lettersEnterable.get ?? notEnterable);
