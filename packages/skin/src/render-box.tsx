@@ -38,7 +38,7 @@ import { focusStyle, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
-import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
+import { KeepScrollContext, RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, scrollKeeper } from './tv-reveal';
 import { guidedTvFocus, isTvFocus, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
@@ -550,6 +550,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
+  const routeKeep = useMemo(() => revealHeight === undefined ? null : scrollKeeper(scrollRef, offsetY), [revealHeight]);
   const parentHomeFocus = useContext(HomeScrollFocus);
   const homePage = guidedTV && !!route && env.route === 'home';
   const homeRows = homePage ? env.home?.rows : undefined;
@@ -1230,6 +1231,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const ownBand = Platform.isTV && (vertical || node.id === 'vela-library-alternative');
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
   let provided: ReactNode = routeReveal ? <RevealContext.Provider value={routeReveal}>{element}</RevealContext.Provider> : element;
+  if (routeKeep) provided = <KeepScrollContext.Provider value={routeKeep}>{provided}</KeepScrollContext.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;

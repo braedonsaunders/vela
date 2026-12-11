@@ -48,6 +48,22 @@ export function revealer(scroll: { current: unknown }, offset: { current: number
   };
 }
 
+/** Moves focus without moving the route (guided TV). Android's scroll view brings a newly focused
+ * view on screen by its laid-out place, without the transform that pins a sticky header, so focus
+ * moved into a stuck header (a library's tabs) scrolled the route back up to where the header was
+ * laid out. The route's offset is put back after the move; null off guided TV. */
+export type KeepScroll = (move: () => void) => void;
+export const KeepScrollContext = createContext<KeepScroll | null>(null);
+
+export function scrollKeeper(scroll: { current: unknown }, offset: { current: number }): KeepScroll {
+  return move => {
+    const y = offset.current;
+    move();
+    // Both are commands to the same native queue, so this runs after the focus request's scroll.
+    (scroll.current as RouteScroll | null)?.scrollTo({ y, animated: false });
+  };
+}
+
 interface HomeCardAnchor {
   row: string;
   card: string;

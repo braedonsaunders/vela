@@ -3,10 +3,14 @@ import { Platform, View } from 'react-native';
 import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
 import { holdBack } from '../../menu-key';
 import { isTvFormFactor } from '../../tv-focus';
+import type { KeepScroll } from '../../tv-reveal';
 import { libraryBackStep } from './back-step';
 
+/** The selected tab, and its route's way to focus it without scrolling (guided TV). */
+export interface LibraryTab { node: Focusable; keep: KeepScroll | null }
+
 export const LibraryBackContext = createContext<{
-  tab(node: Focusable): () => void;
+  tab(tab: LibraryTab): () => void;
   /** A library card took or lost focus (its own focus, not one bubbled from a menu over it). */
   focus(card: object): void;
   blur(card: object): void;
@@ -27,10 +31,16 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
-  const [step] = useState(() => libraryBackStep<Focusable, object>(holdBack, tab => {
-    if (!tab.requestTVFocus && !tab.focus) return false;
-    focusOn(tab);
-    return Platform.OS !== 'web' || document.activeElement === tab;
+  const [step] = useState(() => libraryBackStep<LibraryTab, object>(holdBack, ({ node, keep }) => {
+    if (!node.requestTVFocus && !node.focus) return false;
+    // The grid stays where it is under the tab.
+    if (Platform.OS === 'web') {
+      (node as unknown as HTMLElement).focus({ preventScroll: true });
+      return document.activeElement === node as unknown;
+    }
+    if (keep) keep(() => focusOn(node));
+    else focusOn(node);
+    return true;
   }, fire => {
     const frame = requestAnimationFrame(fire);
     return () => cancelAnimationFrame(frame);

@@ -20,6 +20,7 @@ import { shouldReflowLibraryToolbar, tabOverflow } from './toolbar-layout';
 import { Button, control, controlText } from './toolbar-controls';
 import { FiltersPanel, JumpPanel, SortPanel, type Anchor } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
+import { KeepScrollContext } from '../../tv-reveal';
 import { LibraryBackContext } from './back';
 
 /** A horizontal strip that scrolls on its own and shows real buttons at a clipped edge, so
@@ -106,15 +107,16 @@ export function LibraryTabStrip({ tabs, activeId, select }: {
   const tvFocus = isTvFocus();
   const region = useContext(LibraryBackContext);
   const back = tabs.length > 1 ? region : null;
+  const keep = useContext(KeepScrollContext);
   const tabRef = useMemo(() => {
     let unregister: (() => void) | undefined;
     // React Native Web's merged refs forward null on detach and discard returned cleanups.
     return (node: ComponentRef<typeof Button> | null) => {
       unregister?.();
-      unregister = node ? back?.tab(node) : undefined;
+      unregister = node ? back?.tab({ node, keep }) : undefined;
       if (tvFocus) setDestination(node);
     };
-  }, [back, tvFocus]);
+  }, [back, keep, tvFocus]);
   if (!tabs.length) return null;
   const stripStyle = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
   const content = <>
