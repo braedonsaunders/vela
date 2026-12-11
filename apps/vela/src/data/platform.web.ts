@@ -142,6 +142,14 @@ export function primaryInput(): PrimaryInput {
   return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'pointer';
 }
 
+/** Hear the browser's primary pointer change (a tablet's keyboard cover, a convertible folded over). */
+export function subscribePrimaryInput(notify: () => void): () => void {
+  if (typeof matchMedia !== 'function') return () => {};
+  const query = matchMedia('(pointer: coarse)');
+  query.addEventListener?.('change', notify);
+  return () => query.removeEventListener?.('change', notify);
+}
+
 /** Input capabilities of the browser disc host. */
 export function discInputCapabilities() {
   const mediaQueries = typeof matchMedia === 'function';

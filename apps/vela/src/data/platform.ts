@@ -131,6 +131,9 @@ export function hasPlayerPointer() { return false; }
 /** A native app is driven by touch, or by the remote on a television. */
 export function primaryInput(): PrimaryInput { return isTvFormFactor() ? 'remote' : 'touch'; }
 
+/** A native app's primary input does not change while it runs. */
+export function subscribePrimaryInput(_notify: () => void): () => void { return () => {}; }
+
 export function discInputCapabilities() {
   return { pointer: !Platform.isTV, touch: !Platform.isTV };
 }

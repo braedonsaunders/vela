@@ -36,17 +36,28 @@ async function watchState(browser: Browser) {
   };
 }
 
-/** A phone's primary pointer for the page while its flag is set: the player lays out its phone row. */
+/** A phone's primary pointer for the page while its flag is set: the player lays out its phone row.
+ * `flip` changes the primary pointer on the running page, as a browser reports it (a change event). */
 async function pointerOf(browser: Browser) {
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await page.addInitScript(() => {
-    if (sessionStorage.getItem('vela-e2e-touch') !== 'coarse') return;
+    const initial = sessionStorage.getItem('vela-e2e-touch');
+    if (!initial) return;
+    let coarse = initial === 'coarse';
+    const lists: MediaQueryList[] = [];
     const matchMedia = window.matchMedia.bind(window);
     window.matchMedia = query => {
       const list = matchMedia(query);
-      const coarse = /\((any-)?pointer:\s*coarse\)/.test(query);
-      if (coarse || /\((any-)?pointer:\s*fine\)/.test(query)) Object.defineProperty(list, 'matches', { value: coarse });
+      const asksCoarse = /\((any-)?pointer:\s*coarse\)/.test(query);
+      if (!asksCoarse && !/\((any-)?pointer:\s*fine\)/.test(query)) return list;
+      Object.defineProperty(list, 'matches', { get: () => asksCoarse === coarse });
+      lists.push(list);
       return list;
+    };
+    (window as unknown as { velaE2ePointer(next: boolean): void }).velaE2ePointer = next => {
+      coarse = next;
+      sessionStorage.setItem('vela-e2e-touch', next ? 'coarse' : 'fine');
+      for (const list of lists) list.dispatchEvent(new Event('change'));
     };
   });
   const viewport = page.viewportSize();
@@ -54,6 +65,9 @@ async function pointerOf(browser: Browser) {
     page,
     async use(coarse: boolean) {
       await page.evaluate(coarse => coarse ? sessionStorage.setItem('vela-e2e-touch', 'coarse') : sessionStorage.removeItem('vela-e2e-touch'), coarse);
+    },
+    async flip(coarse: boolean) {
+      await page.evaluate(next => (window as unknown as { velaE2ePointer(next: boolean): void }).velaE2ePointer(next), coarse);
     },
     async restore() {
       await page.evaluate(() => sessionStorage.removeItem('vela-e2e-touch'));
@@ -115,6 +129,35 @@ test('a phone\'s button row and full toolbar meet the timeline\'s ends with an o
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect.poll(() => rowGeometry(browser), { message: `${viewport.width}×${viewport.height}` }).toEqual(want);
     }
+  } finally {
+    await app.open('/vela/');
+    await restoreWatch();
+    await pointer.restore();
+  }
+});
+
+test('the row follows a change of the primary pointer without a reload', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const restoreWatch = await watchState(browser);
+  const pointer = await pointerOf(browser);
+  const toggle = screen.getByTestId('player-toggle');
+  const phone = { full: false, toggle: { width: 44, height: 44 }, disc: { width: 40, height: 40 }, ends: { start: 0, end: 0 }, row: 18 };
+  const mouse = { full: false, toggle: { width: 48, height: 48 }, disc: { width: 48, height: 48 }, ends: { start: 0, end: 6 }, row: 18 };
+  try {
+    await app.open('/vela/');
+    await pointer.use(true);
+    await pointer.page.setViewportSize({ width: 640, height: 480 });
+    await browser.reload();
+    await app.open('/vela/watch/' + FILM + '?positionSeconds=20');
+    await waitForVideoPlayback(browser, screen);
+    await toggle.press('Enter');
+    await expect(toggle).toHaveAttribute('aria-label', 'Play');
+    await expect.poll(() => rowGeometry(browser), { message: 'touch' }).toEqual(phone);
+    // A mouse becomes the primary pointer (a keyboard cover attached): the row it had comes back.
+    await pointer.flip(false);
+    await expect.poll(() => rowGeometry(browser), { message: 'mouse' }).toEqual(mouse);
+    await pointer.flip(true);
+    await expect.poll(() => rowGeometry(browser), { message: 'touch again' }).toEqual(phone);
   } finally {
     await app.open('/vela/');
     await restoreWatch();
