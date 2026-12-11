@@ -44,9 +44,10 @@ test('the fourth profile PIN digit submits once, clears on error, and allows ret
     await expect(screen.getByText('That Plex Home PIN was not accepted.', { exact: true })).toBeVisible();
     await expect.poll(() => digits(0).count()).toBe(1);
     for (const digit of '1234') await page.keyboard.press(digit);
-    await expect(dialog).toBeHidden();
     await expect.poll(() => attempts.slice()).toEqual(['1235', '1234']);
+    await expect(dialog).toBeHidden();
     await expect(screen.getByRole('link', 'Home')).toBeVisible();
+    await app.screenshot('profile-pin-unlocked');
   } finally {
     release();
     await page.unroute(selectProfile);
