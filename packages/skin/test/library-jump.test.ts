@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, firstPosterTarget, jumpGridColumns, jumpGridRows } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, firstPosterTarget, fittingLetters, jumpGridColumns, jumpGridRows, letterStripBuckets } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -139,5 +139,34 @@ describe('activeJumpBucket, jumpGridColumns and firstPosterTarget', () => {
 
     const readyTop: LibraryPage = { loading: false, moreLoading: false, model: model({ startOffset: undefined, items: [poster] }) };
     expect(firstPosterTarget(readyTop, 0)).toEqual(['select:w1|movie|r1']);
+  });
+});
+
+describe('letter strip buckets', () => {
+  const buckets: LibraryJumpBucket[] = [
+    { key: '#', label: '#', count: 4, startOffset: 0 },
+    { key: 'A', label: 'A', count: 20, startOffset: 4 },
+    { key: 'H', label: 'H', count: 36, startOffset: 24 },
+    { key: 'W', label: 'W', count: 20, startOffset: 60 },
+  ];
+
+  test('uses the bucket count, even if only one page of titles is loaded', () => {
+    expect(letterStripBuckets(undefined)).toBeUndefined();
+    expect(letterStripBuckets([{ ...buckets[0]!, count: 90 }])).toBeUndefined();
+    expect(letterStripBuckets(buckets.slice(0, -1))).toBeUndefined();
+    expect(letterStripBuckets(buckets)).toBe(buckets);
+  });
+
+  test('looks up both jump boundaries and rows between them', () => {
+    for (const [index, key] of [[0, '#'], [3, '#'], [4, 'A'], [23, 'A'], [24, 'H'], [79, 'W']] as const) {
+      expect(bucketAt(buckets, index)?.key).toBe(key);
+    }
+    expect(bucketAt([], 0)).toBeUndefined();
+  });
+
+  test('keeps busiest letters in library order and breaks ties by library order', () => {
+    expect(fittingLetters(buckets, 4)).toBe(buckets);
+    expect(fittingLetters(buckets, 2).map(bucket => bucket.key)).toEqual(['A', 'H']);
+    expect(fittingLetters(buckets, 0)).toEqual([]);
   });
 });

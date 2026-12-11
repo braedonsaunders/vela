@@ -5,6 +5,7 @@ import { startTransition, useCallback, useEffect, useMemo, useRef, useState } fr
 import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, adoptRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
+import { letterStripBuckets } from '@vela/skin/src/widgets/library/jump-model';
 import type { LibraryPage } from '@vela/skin/src/widgets/library/model';
 import { watchViewerVisibility } from '../data/viewer-visibility';
 import { useSectionFocus } from '../section-focus';
@@ -265,7 +266,6 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     }
     let active = true;
     const leave = new AbortController();
-    setJump({ key: jumpKey, load: 'loading', attempt: 0 });
     void store.catalogue.libraryJumpIndex(id, false, leave.signal).then(value => {
       if (active) setJump({ key: jumpKey, load: 'ready', attempt: 0, value: value ?? [] });
     }).catch(() => {
@@ -320,6 +320,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       viewRequest: requestedView ?? '',
       extras,
       jumpBuckets,
+      letterStrip: letterStripBuckets(jumpBuckets),
       jumpStart: jumpEligible ? browseQuery.start : undefined,
       // Only the part the view shows: Recommended never waits on, or fails with, collections.
       extrasLoading: extrasView && (!part || part.load === 'idle' || part.load === 'loading'),

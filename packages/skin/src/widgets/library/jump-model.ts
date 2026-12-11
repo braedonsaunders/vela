@@ -1,4 +1,4 @@
-// Pure letter-jump helpers for the library toolbar: active bucket matching, grid column sizing, and post-jump poster target.
+// Pure helpers for the library letter strip and Jump panel.
 import type { LibraryJumpBucket } from '@vela/core';
 import type { LibraryPage } from './model';
 
@@ -20,18 +20,37 @@ export function jumpGridRows<T>(items: readonly T[], columns: number): T[][] {
   return rows;
 }
 
+export function letterStripBuckets(buckets: readonly LibraryJumpBucket[] | undefined): readonly LibraryJumpBucket[] | undefined {
+  if (buckets && buckets.length >= 2 && buckets.reduce((sum, bucket) => sum + bucket.count, 0) >= 80) return buckets;
+}
+
+/** The bucket containing the first visible title in the full library. */
+export function bucketAt(buckets: readonly LibraryJumpBucket[], index: number): LibraryJumpBucket | undefined {
+  let lo = 0;
+  let hi = buckets.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (buckets[mid]!.startOffset <= index) lo = mid + 1;
+    else hi = mid;
+  }
+  return buckets[lo - 1];
+}
+
+/** Keep the busiest letters that fit, preserving the server's order (also the tie-breaker). */
+export function fittingLetters(buckets: readonly LibraryJumpBucket[], slots: number): readonly LibraryJumpBucket[] {
+  if (slots >= buckets.length) return buckets;
+  if (slots <= 0) return [];
+  const busiest = new Set([...buckets].sort((a, b) => b.count - a.count).slice(0, slots));
+  return buckets.filter(bucket => busiest.has(bucket));
+}
+
 /** The bucket matching a jumped start offset, or undefined when browsing from the top. */
 export function activeJumpBucket(
   buckets: readonly LibraryJumpBucket[] | undefined,
   jumpStart: number | undefined,
 ): LibraryJumpBucket | undefined {
   if (!buckets?.length || !jumpStart || jumpStart <= 0) return undefined;
-  let matched: LibraryJumpBucket | undefined;
-  for (const bucket of buckets) {
-    if (bucket.startOffset === jumpStart) return bucket;
-    if (bucket.startOffset < jumpStart) matched = bucket;
-  }
-  return matched;
+  return bucketAt(buckets, jumpStart);
 }
 
 /** The `select:` press action for the first poster of a ready jumped window, or undefined while still loading. */
