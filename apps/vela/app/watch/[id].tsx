@@ -21,6 +21,7 @@ import { playerUsesHandheldGeometry } from '@vela/skin/src/widgets/player/look';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
 import { startPosition } from '../../src/play-action';
+import { markPlayStart } from '../../src/play-start';
 import { watchAllowed } from '../../src/watch-gate';
 import { TrailerEmbedWatch } from '../../src/trailer-embed';
 import { useVela } from '../../src/vela';
@@ -95,6 +96,10 @@ function ExtraWatch({ id }: { id: string }) {
 
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const interactive = useContext(LaunchInteractive);
+  const { playActionId } = useLocalSearchParams<{ playActionId?: string }>();
+  useLayoutEffect(() => {
+    if (playActionId) markPlayStart(playActionId, 'watch_commit');
+  }, [playActionId]);
   const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string }>();
   const { host, openTitle, store } = useVela();
   const navigation = useNavigation();
@@ -119,7 +124,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const { width, height } = useWindowDimensions();
   const webPicture = Platform.OS === 'web' && phoneControlLayout(width, height, playerUsesHandheldGeometry(), false).compact;
   const focused = useIsFocused();
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId);
   // The desktop shells draw their native video beneath the page while it plays.
   const [videoBeneathPage, setVideoBeneathPage] = useState(false);
   useEffect(() => onVideoBeneathPage(setVideoBeneathPage), []);

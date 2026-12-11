@@ -853,11 +853,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.ClearVersionChoiceResponse>('DELETE', `/titles/${segment(id)}/versions/choice`, request);
   }
 
-  startPlayback(request: V.PlaybackRequest) {
+  startPlayback(request: V.PlaybackRequest, mark?: (event: string) => void) {
     const archive = request.channelId && (request.programmeId !== undefined || request.startAt !== undefined);
     const client = withRecapPreviewMarkers(request.client);
     return this.http.request<V.PlaybackPlan | V.PlaybackPreparing>('POST', '/playback',
-      { ...request, client, ...(archive ? { kind: 'channel' } : {}) });
+      { ...request, client, ...(archive ? { kind: 'channel' } : {}) }, { mark });
   }
 
   reportObservation(sessionId: string, observation: V.PlayerObservation) {

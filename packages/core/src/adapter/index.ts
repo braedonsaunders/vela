@@ -29,7 +29,7 @@ export interface ServerAdapter {
   search(request: CatalogueSearch, signal?: AbortSignal): Promise<V.SearchResponse>;
 
   /** A playback plan for a title, extra or channel; a server may ask to come back while an extra is prepared. */
-  startPlayback(request: V.PlaybackRequest): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
+  startPlayback(request: V.PlaybackRequest, mark?: (event: string) => void): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
   /** The player's progress report for a session. */
   reportObservation(sessionId: string, observation: V.PlayerObservation): Promise<V.Ack>;
   /** Transport control. Track, path and fallback commands are capabilities (`./commands`). */
