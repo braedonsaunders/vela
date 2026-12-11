@@ -835,6 +835,9 @@ export class Catalogue {
     const held = this.box.get().library[key]?.value;
     const snapshot = this.librarySnapshots.get(key);
     const extend = !background && held && held.pages < pages && snapshot?.cursor ? { held, snapshot } : undefined;
+    // The key the last built window started at; one dropped before it is published is read again.
+    let builtFrom: string | undefined;
+    const publishable = () => !builtFrom || (this.jumpGenerations.get(id) ?? 0) === generation;
     const reading = this.read('library', key, async connection => {
       const api = connection.adapter;
       const { start, ...browseQuery } = query;
@@ -889,6 +892,7 @@ export class Catalogue {
           cards[position] = model.items[index++]!;
         }
         if (epoch === this.session.epoch) this.librarySnapshots.set(key, { cursor, seen, indices, library: id, jump });
+        builtFrom = jump.from;
         return { ...model, items: cards, canSearch: supportsLibraryBrowse(api, result.library) };
       };
       // A server that refuses the key after all (the library no longer qualifies) loses its letters
@@ -912,7 +916,7 @@ export class Catalogue {
           throw retry;
         }
       }
-    }, background);
+    }, background, undefined, publishable);
     this.libraryReads.set(key, { pages, promise: reading });
     void reading.finally(() => {
       if (this.libraryReads.get(key)?.promise === reading) this.libraryReads.delete(key);
@@ -981,6 +985,8 @@ export class Catalogue {
     work: (connection: Connection) => Promise<SliceValue<K>>,
     background = false,
     signal?: AbortSignal,
+    /** Whether the value just built may still be published; when not, it is built again. */
+    publishable?: () => boolean,
   ): Promise<void> {
     if (signal?.aborted) return;
     const epoch = this.session.epoch;
@@ -1008,7 +1014,8 @@ export class Catalogue {
     try {
       connection = await this.session.ready();
       if (signal?.aborted) return;
-      const value = await work(connection);
+      let value = await work(connection);
+      while (publishable && !publishable() && epoch === this.session.epoch && !signal?.aborted) value = await work(connection);
       if (epoch === this.session.epoch && !signal?.aborted) set(ready(value));
     } catch (error) {
       if (signal?.aborted || epoch !== this.session.epoch) return;

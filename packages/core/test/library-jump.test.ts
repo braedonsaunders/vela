@@ -216,12 +216,21 @@ describe('Catalogue letter jump & offset-started reads', () => {
       onReset(fn: () => void) { resets.push(fn); },
       async ready() { return { adapter, images: async () => ({ origin: 'https://fixture.test' }) }; },
     };
-    const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+    let building: (() => void) | undefined;
+    // The art width is read as each window's model is built, after its last await.
+    const catalogue = new Catalogue(box, session as unknown as Session, () => {
+      const run = building;
+      building = undefined;
+      run?.();
+      return 640;
+    });
     return {
       box,
       catalogue,
       session,
       libraryCalls,
+      /** Runs once while the next window's model is built. */
+      whileBuilding(fn: () => void) { building = fn; },
       get jumpCalls() { return jumpCalls; },
       setJumpResponder(fn: typeof jumpResponder) { jumpResponder = fn; },
       expireNextRead() { expireNext = true; },
@@ -526,6 +535,23 @@ describe('Catalogue letter jump & offset-started reads', () => {
     // The late answer for W arrives after the refusal.
     gate.resolve();
     await late;
+    const model = f.box.get().library[libraryKey('movies', explicit)]?.value;
+    expect(model?.startOffset).toBeUndefined();
+    expect(model?.items[0]!.id).toBe('m-0');
+    const before = f.libraryCalls.length;
+    await f.catalogue.library('movies', explicit, 2);
+    expect(f.libraryCalls.length).toBeGreaterThan(before);
+    expect(f.libraryCalls.slice(before).every(call => call.from === undefined)).toBe(true);
+  });
+
+  test('a key refused while its window is being built is not published, and Load more never sends it', async () => {
+    const f = setupCatalogue(true, true);
+    f.setJumpResponder(async () => etherBuckets());
+    const explicit = { sort: 'title' as const, direction: 'asc' as const, start: 340 };
+    // The refusal of another window lands after the read's last await, before its value is published.
+    f.whileBuilding(() => { (f.catalogue as unknown as { dropLibraryJumpIndex(id: string): void }).dropLibraryJumpIndex('movies'); });
+    await f.catalogue.library('movies', explicit, 1);
+    expect(f.libraryCalls[0]!.from).toBe('W');
     const model = f.box.get().library[libraryKey('movies', explicit)]?.value;
     expect(model?.startOffset).toBeUndefined();
     expect(model?.items[0]!.id).toBe('m-0');
