@@ -2648,12 +2648,20 @@ export class Playback {
     this.watchdog = undefined;
     if (deadline === null || deadline === Infinity) return;
     this.watchdogAt = deadline;
-    this.watchdog = setTimeout(() => {
+    const scheduledAt = Math.max(deadline, Date.now());
+    const check = (allowObservationGrace: boolean) => {
       this.watchdog = undefined;
       const now = Date.now(), stall = this.stall;
       const plan = this.box.get().playback.plan;
       if (!stall || plan?.sessionId !== sessionId) return;
       if (this.versionRecovery?.sessionId === sessionId && !this.versionRecovery.signal.aborted) return;
+      // A blocked JS thread can run this overdue timer before it delivers the
+      // clock from a player that kept moving. Allow one sampling interval before
+      // reopening or ending playback from the old observation.
+      if (allowObservationGrace && now - scheduledAt >= 1_000) {
+        this.watchdog = setTimeout(() => check(false), 1_250);
+        return;
+      }
       const endAt = this.tailReportAt(stall, plan);
       if (endAt !== null) {
         if (now < endAt) { this.armWatchdog(sessionId); return; }
@@ -2694,7 +2702,8 @@ export class Playback {
         return;
       }
       this.recover(sessionId, stallReason(stall, now), undefined, true);
-    }, Math.max(0, deadline - Date.now()));
+    };
+    this.watchdog = setTimeout(() => check(true), Math.max(0, scheduledAt - Date.now()));
   }
 
   /**
