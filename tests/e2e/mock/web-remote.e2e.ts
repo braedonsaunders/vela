@@ -279,7 +279,14 @@ test('webOS Back blurs the library search field without moving to its tab', asyn
   await waitForLaunchDismissal(screen);
   const search = page.getByRole('textbox', { name: 'Search Collections' });
   await expect.poll(() => search.count()).toBe(1);
-  await search.focus();
+  // The route's opening focus can land after the field draws: focus it until it keeps focus.
+  await expect.poll(() => search.evaluate(async element => {
+    for (let frame = 0; frame < 3; frame++) {
+      if (document.activeElement !== element) (element as HTMLElement).focus();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    return document.activeElement === element;
+  })).toBe(true);
   await expect(screen.getByRole('textbox', 'Search Collections')).toBeFocused();
   const url = page.url();
   expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
