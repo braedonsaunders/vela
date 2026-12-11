@@ -801,6 +801,40 @@ test('an ambient Home read that would start while a stop waits for its reconcile
   expect(f.progress()).toBe(42);
 });
 
+test('a load started after a stop keeps the stop when it answers first with the server\'s older place, and the reconcile then publishes', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.load).toBe('ready');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+test('a load started after a stop that answers after the reconcile published keeps the reconciled Home', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  load.resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.load).toBe('ready');
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
   const box = new StateBox({ home: initialHome, libraries: idle(), auth: {}, libraryOrders: {} } as unknown as VelaState);
   let offered = true;

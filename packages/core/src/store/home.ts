@@ -101,6 +101,9 @@ export class Home {
   private refreshMutation = false;
   private reconcilePending: Watched | undefined;
   private reconcileReading: Promise<void> | undefined;
+  /** The stop a reconcile asked for and not yet settled (waiting or reading): a load that
+   * publishes meanwhile keeps it, as Home showed it (watched). */
+  private confirming: Watched | undefined;
   private reconcileController: AbortController | undefined;
   private reconcileGeneration = 0;
   /** When the last progress read started, and the wait before the next one (RECONCILE_SPACING_MS). */
@@ -145,6 +148,7 @@ export class Home {
       this.refreshedAt = Number.NEGATIVE_INFINITY;
       this.publication++;
       this.reconcilePending = undefined;
+      this.confirming = undefined;
       this.reconcileGeneration++;
       this.reconcileController?.abort();
       this.reconcileController = undefined;
@@ -283,14 +287,17 @@ export class Home {
       this.session.searchCapabilities = bootstrap.capabilities;
       this.settleExperiences();
       const images = await connection.images();
-      const model = homeModel(bootstrap, images, this.artWidth());
+      const read = homeModel(bootstrap, images, this.artWidth());
       if (signal.aborted || epoch !== this.session.epoch || trusted !== this.trusted) return;
       // A confirmed stop shown or published while this read was out is newer than its answer:
-      // Home stays as shown, now settled.
+      // Home stays as shown, now settled. Its other rows are read again at the next refresh.
       if (generation !== this.publication && this.box.get().home.value) {
         this.box.update('home', home => home.value ? { ...home, ...ready(home.value), slow: false } : home);
         return;
       }
+      // A stop still being confirmed (its reconcile waits or reads) stands over a server that may
+      // not have stored it yet; the reconcile then publishes the server's answer.
+      const model = this.confirming ? homeWatched(read, this.confirming) : read;
       if (model.liveAvailable) this.checkLiveChannels(connection, true);
       this.fullReads++;
       this.box.update('home', home => this.withLate({ ...home, ...ready(model), slow: false, rowsLoading: [], moreRows: 'idle' }));
@@ -488,11 +495,14 @@ export class Home {
   reconcile(watched: Watched): Promise<void> {
     this.publication++;
     this.reconcilePending = watched;
+    this.confirming = watched === ANY_PROGRESS ? undefined : watched;
     this.reconcileGeneration++;
     this.reconcileController?.abort();
     if (!this.reconcileReading) {
       const reading = this.drainReconciles().finally(() => {
-        if (this.reconcileReading === reading) this.reconcileReading = undefined;
+        if (this.reconcileReading !== reading) return;
+        this.reconcileReading = undefined;
+        this.confirming = undefined;
       });
       this.reconcileReading = reading;
     }
