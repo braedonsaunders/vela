@@ -36,6 +36,8 @@ export function gridIntentIndices({ center, anchor, destination }: GridIntentWin
  * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
 export function gridIntentFocus(options: {
   axis?: 'horizontal';
+  /** The viewer left a row's last card end-ward (the host's `gridExit`); answers whether focus went. */
+  exit?(): boolean;
   window(value: GridIntentWindow, background: boolean): void;
   page?(): void;
   later(run: () => void): void;
@@ -205,6 +207,12 @@ export function gridIntentFocus(options: {
       }
       if (event.eventKeyAction !== 0) return false;
       const from = event.focusTag === undefined ? undefined : tags.get(event.focusTag) ?? recentTags.get(event.focusTag);
+      if (event.gridExit) {
+        if (from === undefined) return false;
+        repeatDirection = undefined;
+        pending = null;
+        return options.exit?.() ?? false;
+      }
       if (!event.gridIntent || from === undefined || !shape.total) {
         repeatDirection = undefined;
         pending = null;

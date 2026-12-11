@@ -155,3 +155,24 @@ test('held repeats defer superseded mounts and release flushes their final desti
   h.frame();
   expect(h.targets).toEqual([36]);
 });
+
+test('a fresh end-ward press reported as the row exit goes to the letters, and only from this grid', () => {
+  let exits = 0;
+  let enters = true;
+  const grid = gridIntentFocus({
+    later: task => task(), afterMount: task => task(), window: () => {}, whenQuiet: () => {},
+    now: () => 0, afterDelay: () => {}, exit: () => { exits++; return enters; },
+  });
+  grid.shape({ columns: 6, shown: 24, total: 200, more: true });
+  grid.register(5, { requestTVFocus: () => {} }, 6);
+  grid.focused(5);
+  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(true);
+  expect(exits).toBe(1);
+  expect(grid.pending).toBeNull();
+  // Another grid's card, and the release, are not this grid's exit.
+  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 99 })).toBe(false);
+  expect(grid.key({ eventType: 'right', eventKeyAction: 1, gridExit: true, focusTag: 6 })).toBe(false);
+  expect(exits).toBe(1);
+  enters = false;
+  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(false);
+});

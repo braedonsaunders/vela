@@ -128,6 +128,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     ...scrollListeners(),
     visibleItem: layoutValue(0),
     lettersShown: layoutValue(false),
+    lettersEnterable: layoutValue(false),
     gridLane: layoutValue<GridLane | null | undefined>(undefined, sameGridLane),
     heroEnds: new Map(),
     grid() { gridWaiting.current = true; },

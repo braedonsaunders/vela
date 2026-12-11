@@ -123,15 +123,24 @@ function Letters({ space, layout, buckets }: {
     layout.lettersShown.set(true);
     return () => { layout.lettersShown.set(false); };
   }, [layout, replacesJump]);
+  // A grid's end-ward exit from a row's last card (the web grid, or a native grid that reports it)
+  // enters at the tracked letter.
   useLayoutEffect(() => {
-    if (!web || !entry) return;
-    layout.enterLetters = () => {
-      const view = refs.current.get(entry.key);
+    if (!entry) return;
+    const enter = () => {
+      const view = refs.current.get(entry.key) as (Letter & { requestTVFocus?(): void }) | undefined;
       if (!view) return false;
-      view.focus();
+      if (view.requestTVFocus) view.requestTVFocus();
+      else view.focus();
       return true;
     };
-    return () => { layout.enterLetters = undefined; };
+    layout.enterLetters = enter;
+    layout.lettersEnterable.set(true);
+    return () => {
+      if (layout.enterLetters !== enter) return;
+      layout.enterLetters = undefined;
+      layout.lettersEnterable.set(false);
+    };
   }, [layout, entry]);
 
   const onFocus = (bucket: LibraryJumpBucket) => {

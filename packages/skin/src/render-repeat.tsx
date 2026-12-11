@@ -4,7 +4,7 @@ import { GRID_INTENT, GRID_POSITION, gridIntentFocus, gridIntentIndices, type Gr
 import { LAZY_STILL_MS, gridDrawn, lazyBatch, lazyExtent, lazyInitialCount, lazyNear, lazyPitch, lazyReach, type LazySample } from './lazy-items';
 import { WebLibraryGrid } from './web-library-grid';
 import { titleGridColumns } from './title-text';
-import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, type ReactElement } from 'react';
+import { memo, startTransition, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useLayoutEffect, useSyncExternalStore, type ReactElement } from 'react';
 import { DeviceEventEmitter, Dimensions, I18nManager, Platform, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import { markSearchRenderEvent } from './widgets/search/paint';
 import { guidedTvFocus } from './tv-focus';
@@ -227,6 +227,9 @@ const GRID_BATCH = 24;
 /** How far below the screen's bottom, in screen heights, a grid draws ahead of the viewer. */
 const GRID_REACH = 1.5;
 
+const noListen = () => () => {};
+const notEnterable = () => false;
+
 export function WindowedGrid({ letters, ...props }: Omit<React.ComponentProps<typeof WebLibraryGrid>, 'drawn' | 'visibleItem' | 'enterLetters' | 'lane' | 'coveredTop'> & {
   letters?: boolean;
 }) {
@@ -269,6 +272,12 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   const page = useRef(loadNext);
   page.current = loadNext;
   const hasNext = loadNext !== undefined;
+  const route = useContext(RouteLayout);
+  // The letters beside a grid that draws only rows near focus: its row-end exit.
+  const strip = letters ? route : null;
+  const stripRef = useRef(strip);
+  stripRef.current = strip;
+  const enterable = useSyncExternalStore(strip?.lettersEnterable.listen ?? noListen, strip?.lettersEnterable.get ?? notEnterable);
   const focus = useMemo(() => {
     const nextPage = () => page.current?.();
     const later = (run: () => void) => requestAnimationFrame(run);
@@ -285,6 +294,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
       const input = {
         window: drawWindow, page: nextPage, later, whenQuiet, afterMount: queueMicrotask,
         now: () => performance.now(), afterDelay: (run: () => void, ms: number) => setTimeout(run, ms),
+        exit: () => stripRef.current?.enterLetters?.() ?? false,
       };
       if (process.env.EXPO_PUBLIC_VELA_GRID_TRACE !== '1') return gridIntentFocus(input);
       const samples: string[] = [];
@@ -313,7 +323,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
     committedBudget.current = budget;
     requestedFrom.current = null;
   }, [budget]);
-  const layout = useContext(RouteLayout);
+  const layout = route;
   const ahead = useCallback(() => {
     if (measurementFrame.current !== null) return;
     measurementFrame.current = requestAnimationFrame(() => {
@@ -408,7 +418,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
   // While rows are left to draw, the activity keeps a Down press that would leave the track on its card.
   // It also brings a card focused before its layout (focus moved here as its row was drawn) on screen.
   return (
-    <View ref={letters ? trackRef : undefined} style={track} nativeID={intent ? `${GRID_INTENT}:${count}:${items.length}:${hasNext ? 1 : 0}`
+    <View ref={letters ? trackRef : undefined} style={track} nativeID={intent ? `${GRID_INTENT}:${count}:${items.length}:${hasNext ? 1 : 0}${enterable ? ':1' : ''}`
       : focus ? (width > 0 && (rowsLeft > 0 || hasNext) ? GRID_OPEN : GRID_DRAWN) : undefined}
       collapsable={focus || letters ? false : undefined} onLayout={e => {
       // Hidden retained sections report zero width. Keep their cells and scroll
