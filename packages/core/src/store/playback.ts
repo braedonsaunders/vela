@@ -494,22 +494,26 @@ export class Playback {
       if (this.run !== run || epoch !== this.session.epoch) return;
       const api = connection.adapter;
       mark?.('client_wait');
-      const [, viewer] = await Promise.all([
-        (async () => {
-          await this.session.negotiate(api, mark);
-          mark?.('client_negotiated');
-          if (!this.session.features && this.session.knowFeatures && this.run === run && epoch === this.session.epoch) {
-            mark?.('features_wait');
-            await this.session.knowFeatures(api);
-            mark?.('features_ready');
-          }
-        })(),
-        this.session.tokens?.(connection).then(tokens => {
+      const viewer = this.session.tokens?.(connection).then(
+        tokens => {
           mark?.('viewer_ready');
-          return tokens?.viewer.id;
-        }),
-      ]);
-      viewerId = viewer ?? '';
+          return { id: tokens?.viewer.id ?? '' };
+        },
+        (error: unknown) => ({ error }),
+      );
+      await this.session.negotiate(api, mark);
+      mark?.('client_negotiated');
+      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!this.session.features && this.session.knowFeatures) {
+        mark?.('features_wait');
+        await this.session.knowFeatures(api);
+        mark?.('features_ready');
+      }
+      if (viewer) {
+        const result = await viewer;
+        if ('error' in result) throw result.error;
+        viewerId = result.id;
+      }
       if (this.run !== run || epoch !== this.session.epoch) return;
       let lookupShow: (() => Promise<string | undefined>) | undefined;
       if (this.seriesTracks && target.kind === 'title' && !target.audio) {
