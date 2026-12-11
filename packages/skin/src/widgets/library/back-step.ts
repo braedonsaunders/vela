@@ -70,6 +70,9 @@ export function libraryBackStep<T, C = unknown>(
     },
     tab(node: T) {
       const registration = { node };
+      // Another tab selected: the card Back left belongs to the other tab's titles (they stay drawn while
+      // the new tab's slide in).
+      if (tab?.node !== node) remember(undefined);
       tab = registration;
       update();
       return () => {
@@ -99,6 +102,8 @@ export function libraryBackStep<T, C = unknown>(
       if (returnTo === card) remember(undefined);
     },
     back,
+    /** The registered (selected) tab. */
+    selected: () => tab?.node,
     /** The card the last Back left, while the tab it went to is still the selected one. */
     returning: () => returnTo,
     subscribe(listener: () => void) {

@@ -238,6 +238,22 @@ test('the remembered card is dropped when it goes away, the tab changes or the r
   expect(step.returning()).toBeUndefined();
 });
 
+test('another tab registering drops the remembered card, while the same tab registering again keeps it', () => {
+  const { step, press } = library();
+  step.enable(true);
+  step.tab('movies');
+  step.focus(4);
+  press();
+  // The same tab remounted (a strip redrawn under it).
+  step.tab('movies');
+  expect(step.returning()).toBe(4);
+  expect(step.selected()).toBe('movies');
+  // The incoming tab's strip registers before the outgoing one, still sliding out, unregisters.
+  step.tab('collections');
+  expect(step.returning()).toBeUndefined();
+  expect(step.selected()).toBe('collections');
+});
+
 test('a Back whose tab cannot take focus remembers no card', () => {
   let handler: (() => boolean) | undefined;
   const step = libraryBackStep<string, number>(onBack => { handler = onBack; return () => { handler = undefined; }; }, () => false, frames().defer);

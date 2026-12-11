@@ -74,14 +74,15 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     };
     // Down from the selected tab goes back to the card Back left, where it still is, before the
     // host's nearest-control move picks whichever card sits under the tab.
+    // A card scrolled out of sight since (a wheel) or one that cannot take focus leaves Down to that move.
     const onArrow = (event: KeyboardEvent) => {
       if (event.key !== 'ArrowDown' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const focused = region.ownerDocument.activeElement;
+      const doc = region.ownerDocument;
+      const tab = step.selected() as unknown as Element | undefined;
       const card = step.returning()?.node as unknown as HTMLElement | null | undefined;
-      if (!card?.isConnected || !focused || !region.contains(focused) || focused.getAttribute('role') !== 'tab'
-        || focused.getAttribute('aria-selected') !== 'true') return;
-      event.preventDefault();
+      if (!tab || doc.activeElement !== tab || !card?.isConnected || !region.contains(card) || hasOpenEscapeScope() || !inSight(card)) return;
       card.focus({ preventScroll: true });
+      if (doc.activeElement === card) event.preventDefault();
     };
     // Give control key handlers and document's Escape scopes first refusal.
     window.addEventListener('keydown', onKeyDown);
@@ -97,3 +98,10 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   </LibraryBackContext.Provider>;
 }
 
+/** Drawn, enabled and at least partly inside the window. */
+function inSight(card: HTMLElement): boolean {
+  if (card.closest('[aria-hidden="true"], [inert]') || card.getAttribute('aria-disabled') === 'true') return false;
+  const box = card.getBoundingClientRect();
+  const view = card.ownerDocument.defaultView;
+  return box.width > 0 && box.height > 0 && !!view && box.bottom > 0 && box.top < view.innerHeight && box.right > 0 && box.left < view.innerWidth;
+}
