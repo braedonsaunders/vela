@@ -6,7 +6,7 @@ import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
 import { RouteLayout, web } from '../../render-shared';
 import { isTvFocus, isTvFormFactor } from '../../tv-focus';
-import { useFocusedTVKeys } from '../../tv-keys';
+import { useFocusedDirectionKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
 import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
@@ -193,7 +193,8 @@ function Letters({ space, layout, buckets }: {
     window.addEventListener('keydown', back);
     return () => window.removeEventListener('keydown', back);
   }, [holding]);
-  useFocusedTVKeys(hasFocus, event => {
+  // Left leaves; the guide traps it natively. Up, Down and Select move and press natively, Back is holdBack.
+  useFocusedDirectionKeys(hasFocus, event => {
     if (event.eventKeyAction === 0 || leaving.current) return;
     if (event.eventType === (I18nManager.isRTL ? 'right' : 'left')) leave();
   });
