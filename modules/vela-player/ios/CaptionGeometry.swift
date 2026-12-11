@@ -6,7 +6,8 @@ import Foundation
 @_implementationOnly import VelaCaptionLift
 
 struct CaptionInsets: Equatable {
-    let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat
+    let left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat, textHeight: CGFloat
+    let authoredWidth: CGFloat, authoredHeight: CGFloat
 
     init(_ fields: [String: Any]? = nil) {
         func points(_ name: String) -> CGFloat {
@@ -15,6 +16,15 @@ struct CaptionInsets: Equatable {
         }
         left = points("left"); right = points("right")
         top = points("top"); bottom = points("bottom")
+        textHeight = points("textHeight")
+        authoredWidth = points("authoredWidth"); authoredHeight = points("authoredHeight")
+    }
+
+    func authoredPicture(in visible: CGRect) -> CGRect {
+        guard authoredWidth > 0, authoredHeight > 0 else { return visible }
+        let scale = min(1, visible.width / authoredWidth, visible.height / authoredHeight)
+        let width = authoredWidth * scale, height = authoredHeight * scale
+        return CGRect(x: visible.midX - width / 2, y: visible.midY - height / 2, width: width, height: height)
     }
 
     func fit(_ picture: CGRect, in bounds: CGRect, flipped: Bool = true) -> CGRect {

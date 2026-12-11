@@ -58,6 +58,11 @@ export interface CaptionInsets {
   right: number;
   top: number;
   bottom: number;
+  /** Unobstructed plain text sizing reference in view points. */
+  textHeight?: number;
+  /** Proportional caption canvas centered on the player, in view points. */
+  authoredWidth?: number;
+  authoredHeight?: number;
 }
 
 export interface PlaybackSound {

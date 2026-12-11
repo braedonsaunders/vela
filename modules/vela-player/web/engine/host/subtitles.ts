@@ -1,3 +1,4 @@
+import { captionAuthoredSize, captionTextHeight } from '@vela/player-api';
 import { localMediaPolicy, localMediaURL } from '../local-media';
 import type { SubtitleSession } from '../universal/subtitles/session';
 import type { SubtitleFailure } from '../universal/subtitles/types';
@@ -79,12 +80,18 @@ export async function ensureOverlay(context: HostContext): Promise<SubtitleSessi
         const insets = context.surface.captionInsets;
         const left = Math.max(x, insets?.left ?? 0);
         const top = Math.max(y, insets?.top ?? 0);
+        const authored = captionAuthoredSize(rect.width, rect.height, width / height);
         return {
+          authored: {
+            x: (rect.width - authored.width) / 2,
+            y: (rect.height - authored.height) / 2,
+            ...authored,
+          },
           x: left,
           y: top,
           width: Math.max(1, rect.width - Math.max(x, insets?.right ?? 0) - left),
           height: Math.max(1, rect.height - Math.max(y, insets?.bottom ?? 0) - top),
-          pictureHeight: rect.height - 2 * y,
+          pictureHeight: insets?.textHeight ?? captionTextHeight(rect.width, rect.height, rect.height - 2 * y, width / height),
         };
       },
       onTracks: () => {

@@ -53,3 +53,16 @@ test('reserves the scrubber band from the first frame while a side inset can sti
   expect(moveCaptionInsets(shown, hidden, 0, hidden.bottom)).toEqual(shown);
   expect(moveCaptionInsets(shown, hidden, 1, hidden.bottom)).toEqual(hidden);
 });
+
+test('the highest visible bottom obstruction sets the caption floor in Fit and Fill', () => {
+  const picture = { left: 0, top: 0, right: 960, bottom: 600 };
+  const fit = { ...picture, top: 100, bottom: 500 };
+  const controlsTop = 520;
+  const castTop = 460;
+  for (const video of [picture, fit]) {
+    expect(captionInsets(picture, video, controlsTop, [], castTop).bottom).toBe(150);
+  }
+  expect(captionInsets(picture, picture, controlsTop).bottom).toBe(90);
+  expect(captionInsets(picture, fit, controlsTop).bottom).toBe(100);
+  expect(captionInsets(picture, picture, controlsTop, [], 550).bottom).toBe(90);
+});

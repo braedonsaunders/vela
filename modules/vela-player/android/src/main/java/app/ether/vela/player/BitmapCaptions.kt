@@ -58,11 +58,16 @@ internal class BitmapCaptions(context: Context) : View(context) {
       bounds[i + 3] = top + h
     }
     if (edge < height && BitmapCaptionLift.available) BitmapCaptionLift.apply(bounds, width, height, edge)
+    // Preserve the bitmap's dimensions even when its authored position leaves too little
+    // clearance to lift it intact.
+    val save = canvas.save()
+    canvas.clipRect(0, 0, width, minOf(height, edge))
     cues.forEachIndexed { index, cue ->
       val i = index * 4
       target.set(bounds[i], bounds[i + 1], bounds[i + 2], bounds[i + 3])
       canvas.drawBitmap(requireNotNull(cue.bitmap), null, target, paint)
     }
+    canvas.restoreToCount(save)
   }
 
   private fun anchorOffset(anchor: Int, size: Int): Int = when (anchor) {

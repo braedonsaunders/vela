@@ -1,22 +1,34 @@
 import type { PGSDisplay, PGSBitmap } from './pgs';
 import type { SubtitlePreferences } from './types';
 import type { SubtitleTextCue, SubtitleTextRun, SubtitleTextStyle } from './text';
-export interface SubtitleViewport {
+interface CaptionBox {
   x: number;
   y: number;
   width: number;
   height: number;
+}
+export interface SubtitleViewport extends CaptionBox {
   pictureHeight: number;
+  authored?: CaptionBox;
 }
 const bitmapCanvases = new WeakMap<PGSBitmap, HTMLCanvasElement>();
 export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay, viewport: SubtitleViewport) {
+  const picture = viewport.authored ?? viewport;
+  const scale = Math.min(picture.width / display.width, picture.height / display.height);
+  const x = picture.x + (picture.width - display.width * scale) / 2;
+  const y = picture.y + (picture.height - display.height * scale) / 2;
+  const floor = Math.min(picture.y + picture.height, viewport.y + viewport.height);
+  const frames = display.bitmaps.map(bitmap => {
+    const crop = bitmap.crop ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
+    return { bitmap, crop, top: y + bitmap.y * scale, left: x + bitmap.x * scale };
+  });
+  const bottom = frames.reduce((edge, frame) => Math.max(edge, frame.top + frame.crop.height * scale), floor);
+  const lift = frames.reduce((distance, frame) => Math.min(distance, Math.max(0, frame.top - picture.y)), bottom - floor);
   context.save();
   context.beginPath();
-  context.rect(viewport.x, viewport.y, viewport.width, viewport.height);
+  context.rect(picture.x, picture.y, picture.width, Math.max(0, floor - picture.y));
   context.clip();
-  const sx = viewport.width / display.width,
-    sy = viewport.height / display.height;
-  for (const bitmap of display.bitmaps) {
+  for (const { bitmap, crop, top, left } of frames) {
     let canvas = bitmapCanvases.get(bitmap);
     if (!canvas) {
       canvas = document.createElement('canvas');
@@ -27,17 +39,16 @@ export function paintPGS(context: CanvasRenderingContext2D, display: PGSDisplay,
       writer.putImageData(new ImageData(bitmap.rgba.slice(), bitmap.width, bitmap.height), 0, 0);
       bitmapCanvases.set(bitmap, canvas);
     }
-    const crop = bitmap.crop ?? { x: 0, y: 0, width: bitmap.width, height: bitmap.height };
     context.drawImage(
       canvas,
       crop.x,
       crop.y,
       crop.width,
       crop.height,
-      viewport.x + bitmap.x * sx,
-      viewport.y + bitmap.y * sy,
-      crop.width * sx,
-      crop.height * sy,
+      left,
+      top - lift,
+      crop.width * scale,
+      crop.height * scale,
     );
   }
   context.restore();
