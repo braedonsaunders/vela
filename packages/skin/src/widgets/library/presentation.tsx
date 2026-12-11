@@ -202,7 +202,7 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const layout = useContext(RouteLayout);
   const lettersShown = useSyncExternalStore(layout?.lettersShown.listen ?? noLetterSubscription, layout?.lettersShown.get ?? noLetters);
   const jumpButton = useRef<ComponentRef<typeof Button>>(null);
-  const jumpFocus = useJumpFocus(page);
+  const jumpFocus = useJumpFocus(page, layout);
   if (!model) return null;
   const locked = lockedFacet(page);
   const active = activeFilters(model, labels, locked).length;

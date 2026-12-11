@@ -129,6 +129,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     ...scrollListeners(),
     visibleItem: layoutValue(0),
     lettersShown: layoutValue(false),
+    lettersEnterable: layoutValue(false),
     gridLane: layoutValue<GridLane | null | undefined>(undefined, sameGridLane),
     heroEnds: new Map(),
     grid() { gridWaiting.current = true; },
@@ -142,7 +143,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     },
   }), []);
   // Kept here, not in the strip: a strip dropped while it holds focus hands focus on through it.
-  const jumpFocus = useJumpFocus(host.env.library);
+  const jumpFocus = useJumpFocus(host.env.library, layout);
   useLayoutEffect(() => {
     layout.jumpFocus = jumpFocus;
     return () => { layout.jumpFocus = undefined; };

@@ -12,9 +12,9 @@ export const LetterSpace = createContext<LetterSpaceValue>(null);
 type Frame = { x: number; width: number; top: number; height: number };
 
 /** Phones keep the toolbar's Jump button: the strip is for tablets, desktop and TV.
- * Same width test as the compact toolbar; a host's native grid intent also keeps Jump. */
-export function letterStripHost(host: Pick<SkinHost, 'viewport' | 'nativeGridIntent'>): boolean {
-  return !host.nativeGridIntent && toolbarLayout(host.viewport.width, Platform.isTV) !== 'phone';
+ * Same width test as the compact toolbar. */
+export function letterStripHost(host: Pick<SkinHost, 'viewport'>): boolean {
+  return toolbarLayout(host.viewport.width, Platform.isTV) !== 'phone';
 }
 
 /** The free lane past the grid's end edge, below the toolbar. The strip has no space in the scroll flow. */
