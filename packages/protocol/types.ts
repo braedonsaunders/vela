@@ -78,6 +78,8 @@ export interface ServerCapabilities {
   /** Ether can enroll another Plex Home viewer without revoking the initiating grant. */
   plexHomeProfileEnroll?: boolean;
   features: { passwordSignIn: Feature; deviceGrant: Feature; quickConnect: Feature;
+    /** Opt in on title detail to read the curated playback successor. */
+    watchOrderNextUp?: Feature;
     /** Opt-in larger pages for the full viewer channel lineup. */
     liveLineupBatch?: Feature & { maxLimit: number };
     descriptiveSearch: Feature; aiSearch: Feature;
@@ -296,7 +298,7 @@ export interface CalendarEvent {
 export interface CalendarResponse { events: CalendarEvent[] }
 
 export interface TitleDetail extends PartialAnswer { title: Title; canPlay?: boolean; seasons?: Title[]; episodes?: Title[];
-  /** Server-selected next episode; null means none. Omitted by older servers. */ nextUp?: Title | null;
+  /** Series progress on container details. On an opted-in playable title, a curated successor, null to stop, or omitted to use series order. */ nextUp?: Title | null;
   extras: Extra[]; chapters: Chapter[]; crew?: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[]; mediaSummary?: MediaSummary; cast: { id?: ID; name: string; role?: string; artwork?: ArtworkRef }[] }
 /** A plugin-defined action displayed in the shared player controls. */
 export interface ClientLaunchAction {

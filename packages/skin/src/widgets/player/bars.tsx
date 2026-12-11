@@ -11,6 +11,7 @@ import { easing } from '../../motion';
 import { ChromeButton, focusPlayerButton, RowFocus, type RowFocusEvent } from './button';
 import { ChapterStrip } from './chapters';
 import { LiveDial, LiveMark, LiveMultiview, LiveStatusLine, LiveZap, type LiveWatch } from './live';
+import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
@@ -704,7 +705,7 @@ function Controls(props: BottomProps) {
         {timeline ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
           disabled={blocked} testID="player-start-over" onPress={() => seek(0)} /> : null}
         {/* An episode's next one, at any time, and after it ends (where it takes TV focus). */}
-        {timeline && state.nextEpisode ? <ChromeButton look={look} icon="next" label={msg('player.nextEpisodeNamed', { name: state.nextEpisode.label })}
+        {timeline && state.nextEpisode ? <ChromeButton look={look} icon="next" label={nextButtonLabel(state.nextEpisode)}
           preferred={Platform.isTV && visible && view.ended} testID="player-next-episode" onPress={state.nextEpisode.play} /> : null}
         {/* On a channel: the programme on air from its start (its start is in the archive); in Start over, back to its beginning. */}
         {!timeline && live.archive === 'startOver' && live.window ? <ChromeButton look={look} icon="restart" label={msg('ui.startOver')}
@@ -859,7 +860,7 @@ function PhoneActions({ look, state, view, blocked, live, overlay, seek, seekBy,
       {timeline || typeof atStart === 'number' ? action('restart', msg('ui.startOver'), 'player-start-over',
         () => seek(typeof atStart === 'number' ? atStart : 0), blocked) : null}
       {!timeline && !live.archive && live.startOver ? action('restart', msg('catchUp.startOver'), 'player-start-over', live.startOver, blocked) : null}
-      {timeline && state.nextEpisode ? action('next', msg('player.nextEpisodeNamed', { name: state.nextEpisode.label }),
+      {timeline && state.nextEpisode ? action('next', nextButtonLabel(state.nextEpisode),
         'player-next-episode', state.nextEpisode.play) : null}
       {!(live.window?.delayed && live.window.seekable) && (live.live || live.archive === 'catchUp') && (live.behind > 0 || live.archive || (live.paused && !!live.window?.seekable))
         ? action('live', msg('catchUp.backToLive'), 'player-go-live', live.backToLive) : null}

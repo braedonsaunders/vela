@@ -31,7 +31,7 @@ import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
 import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
-import { episodeAfter, type EpisodeRef } from '../adapter/series';
+import { playbackSuccessor, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
 import { msg } from '../i18n';
@@ -2876,12 +2876,11 @@ export class Playback {
   }
 
   /**
-   * The episode after `episode` in its series, for the player's Next episode, or null when it is the
-   * last (or its series cannot be read). Read from the server's own title details, whatever its kind.
+   * The next playable title, shared by the player's Up Next preview and advance.
    */
-  async nextEpisode(episode: EpisodeRef): Promise<Card | null> {
+  async nextTitle(title: EpisodeRef & { kind: 'movie' | 'episode' }): Promise<Card | null> {
     const connection = await this.session.ready();
-    const next = await episodeAfter(episode, id => connection.adapter.detail(id));
+    const next = await playbackSuccessor(title, connection.adapter);
     return next ? card(next, '', await connection.images()) : null;
   }
 
