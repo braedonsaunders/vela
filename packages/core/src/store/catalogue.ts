@@ -293,7 +293,7 @@ export class Catalogue {
   private readonly partReads = new Map<string, { epoch: number; progressRevision: number; promise: Promise<unknown>; join(signal?: AbortSignal): boolean }>();
   /** When each recommended rows part may next be read quietly as the viewer returns
    * (refreshLibraryRecommendations): Home's ambient spacing and failure floor, per library and tab. */
-  private readonly rowsDue = new Map<string, number>();
+  private readonly rowsDue = new Map<string, { at: number; failed: boolean }>();
   /** Collections are a side read some servers answer in tens of seconds: they wait in a lane of
    * their own, so they never hold every connection to the server (lane.ts). */
   private readonly sideLane = new Lane(SIDE_READS);
@@ -654,11 +654,14 @@ export class Catalogue {
    * per library and tab. Any read of the rows spaces the next by HOME_REFRESH_SPACING_MS, a failed
    * one by HOME_REFRESH_FAILURE_FLOOR_MS from its failure, and a return while one is read asks
    * nothing more. Only rows already held are read again; the answer replaces them (adoptRows).
+   * `moved`: the page's rows are behind the progress revision (a stop, a confirmed change), so
+   * they read at once, held back only by a failure's floor. Undefined when nothing was read.
    */
-  async refreshLibraryRecommendations(id: string, kind: V.Library['kind'], tab?: string): Promise<void> {
+  async refreshLibraryRecommendations(id: string, kind: V.Library['kind'], tab?: string, moved = false): Promise<Row[] | undefined> {
     const key = partKey('rows', id, this.rowsTab(tab));
-    if (!this.heldPart(key) || Date.now() < (this.rowsDue.get(key) ?? Number.NEGATIVE_INFINITY)) return;
-    await this.libraryRecommendations(id, kind, true, tab, undefined, true);
+    const due = this.rowsDue.get(key);
+    if (!this.heldPart(key) || due && Date.now() < due.at && (!moved || due.failed)) return undefined;
+    return this.libraryRecommendations(id, kind, true, tab, undefined, !moved);
   }
 
   /** Library Recommended and designed collections share their held rows and read lifecycle. */
@@ -746,7 +749,7 @@ export class Catalogue {
       }
     })();
     this.partReads.set(key, { epoch, progressRevision, promise, join });
-    if (name === 'rows') this.rowsDue.set(key, Date.now() + HOME_REFRESH_SPACING_MS);
+    if (name === 'rows') this.rowsDue.set(key, { at: Date.now() + HOME_REFRESH_SPACING_MS, failed: false });
     if (!held) this.setPart(key, { epoch, progressRevision, load: 'loading' });
     const current = () => epoch === this.session.epoch && this.partReads.get(key)?.promise === promise;
     try {
@@ -761,7 +764,7 @@ export class Catalogue {
         if (controller.signal.aborted) this.setPart(key, held ? previous : undefined);
         else {
           this.setPart(key, { epoch, progressRevision: held?.progressRevision ?? progressRevision, load: 'failed', value: held?.value, readAt: name === 'collections' ? Date.now() : undefined });
-          if (name === 'rows') this.rowsDue.set(key, Date.now() + HOME_REFRESH_FAILURE_FLOOR_MS);
+          if (name === 'rows') this.rowsDue.set(key, { at: Date.now() + HOME_REFRESH_FAILURE_FLOOR_MS, failed: true });
         }
       }
       throw error;

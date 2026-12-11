@@ -27,6 +27,14 @@ function setup() {
     shown: () => catalogue.cachedLibraryRecommendations('movies')?.value.map(value => value.name),
     /** Whether the viewer's return at `time` read the rows. */
     async readsAt(time: number) { setSystemTime(time); asked = false; await ambient.returned(); return asked; },
+    /** Whether a quiet read because progress moved (a stop advanced the progress revision past the held rows) read the rows at `time`. */
+    async movedAt(time: number) {
+      setSystemTime(time);
+      box.update('home', home => ({ ...home, progressRevision: home.progressRevision + 1 }));
+      asked = false;
+      await catalogue.refreshLibraryRecommendations('movies', 'movies', undefined, true).catch(() => {});
+      return asked;
+    },
   };
 }
 
@@ -85,4 +93,26 @@ test('the surface on show decides what a return reads; a surface that lost focus
   expect(f.homeReads).toEqual(['ambient']);
   // Rows never read are not read on return: the page reads them itself.
   expect(f.shown()).toBeUndefined();
+});
+
+test('a quiet read because progress moved goes ahead within the spacing, but not within the floor after a failure', async () => {
+  const f = setup();
+  const start = Date.now();
+  try {
+    setSystemTime(start);
+    await f.catalogue.libraryRecommendations('movies', 'movies');
+    f.answer(async () => [row('After')]);
+    expect(await f.movedAt(start + 1)).toBe(true);
+    expect(f.shown()).toEqual(['After']);
+    f.answer(async () => { throw new Error('Network unavailable'); });
+    const failedAt = start + 2;
+    expect(await f.movedAt(failedAt)).toBe(true);
+    // The viewer switches tabs and comes back at once: the floor holds for this path too.
+    f.answer(async () => [row('Later')]);
+    expect(await f.movedAt(failedAt + HOME_REFRESH_FAILURE_FLOOR_MS - 1)).toBe(false);
+    expect(await f.movedAt(failedAt + HOME_REFRESH_FAILURE_FLOOR_MS)).toBe(true);
+    expect(f.shown()).toEqual(['Later']);
+  } finally {
+    setSystemTime();
+  }
 });

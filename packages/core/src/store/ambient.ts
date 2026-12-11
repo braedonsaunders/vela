@@ -25,7 +25,7 @@ export class Ambient {
   returned(): Promise<void> {
     const surface = this.shown;
     if (surface?.kind === 'home') return this.home.refresh('ambient');
-    if (surface) return this.catalogue.refreshLibraryRecommendations(surface.id, surface.library, surface.tab).catch(() => {});
+    if (surface) return this.catalogue.refreshLibraryRecommendations(surface.id, surface.library, surface.tab).then(() => {}, () => {});
     return Promise.resolve();
   }
 }

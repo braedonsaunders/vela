@@ -158,11 +158,11 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       // answer held a TV's JS thread for 0.6-2 s on returns to the section. A changed answer
       // takes the server's rows (adoptRows: their ids, order and membership, a re-minted id
       // included); unchanged rows and cards keep their objects, so only what moved draws again.
+      // Through core's gate: at once, unless a quiet read just failed (its floor holds).
       const shown = held;
-      void store.catalogue.libraryRecommendations(id, kind, progressRevision > 0, rowsTab).then(value => {
-        if (!active) return;
+      void store.catalogue.refreshLibraryRecommendations(id, kind, rowsTab, true).then(value => {
+        if (!active || !value) return;
         checked.current = check;
-        if (!value) return;
         const next = adoptRows(shown, value);
         if (next === shown) return;
         startTransition(() => setRows({ key: rowsKey, load: 'ready', attempt: rowsAttempt, value: next, progressRevision }));
