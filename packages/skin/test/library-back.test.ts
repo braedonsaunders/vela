@@ -263,12 +263,34 @@ test('a focused card holds Back without counting as an overlay, and still runs b
   step.enable(true);
   step.tab('library');
   step.focus(1);
-  // Play/Pause's playable alert follows useBackHeld (surfaces.tsx): a card's hold leaves it free.
-  expect(holds.held()).toBe(false);
+  // Play/Pause's playable alert follows useBackHolding (surfaces.tsx): a card's hold leaves it free.
+  expect(holds.holding()).toBe(false);
   const closeMenu = holds.hold(() => { taken.push('menu'); closeMenu(); return true; });
-  expect(holds.held()).toBe(true);
+  expect(holds.holding()).toBe(true);
   expect(back?.()).toBe(true);
   expect(back?.()).toBe(true);
   expect(back?.()).toBe(true);
   expect(taken).toEqual(['menu', 'library', 'pop']);
+});
+
+test('right after Back steps from a card to its tab, nothing holds the keys, though the press window is open', () => {
+  let back: (() => boolean) | undefined;
+  let now = 1000;
+  const holds = backHolds({
+    listen(handler) { back = handler; return () => { back = undefined; }; },
+    now: () => now,
+    later: () => undefined,
+    cancel: () => undefined,
+  });
+  holds.hold(() => true, { route: true });
+  const step = libraryBackStep<string, number>(onBack => holds.hold(onBack, LIBRARY_BACK_HOLD), () => true, frames().defer);
+  step.enable(true);
+  step.tab('library');
+  step.focus(1);
+  expect(back?.()).toBe(true);
+  // Down to the card, then Play/Pause, within the same-press window.
+  step.focus(1);
+  now += 200;
+  expect(holds.held()).toBe(true);
+  expect(holds.holding()).toBe(false);
 });

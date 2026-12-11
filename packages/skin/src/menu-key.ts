@@ -46,6 +46,12 @@ export function useBackHeld(): boolean {
   return useSyncExternalStore(holds.subscribe, holds.held, () => false);
 }
 
+/** Whether something open holds Back now, without the window after a handled press that
+ * `useBackHeld` adds for the native stack. For keys that only an open control should take. */
+export function useBackHolding(): boolean {
+  return useSyncExternalStore(holds.subscribe, holds.holding, () => false);
+}
+
 /** A screen's removal was prevented while Back was held: unless the press was already handled
  * (tvOS's Menu reaches both), it closes the innermost open thing, as Back would. */
 export function backFromNavigation(): void {
