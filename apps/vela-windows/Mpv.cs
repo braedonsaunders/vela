@@ -11,6 +11,8 @@ internal sealed class Mpv : IDisposable
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int mpv_initialize(IntPtr ctx);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int mpv_set_option_string(IntPtr ctx, [MarshalAs(UnmanagedType.LPUTF8Str)] string name, [MarshalAs(UnmanagedType.LPUTF8Str)] string value);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int mpv_command(IntPtr ctx, IntPtr args);
+    [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern int mpv_command_ret(IntPtr ctx, IntPtr args, out ResultNode result);
+    [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern void mpv_free_node_contents(ref ResultNode result);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr mpv_get_property_string(IntPtr ctx, [MarshalAs(UnmanagedType.LPUTF8Str)] string name);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern void mpv_free(IntPtr value);
     [DllImport("libmpv-2.dll", CallingConvention = CallingConvention.Cdecl)] private static extern IntPtr mpv_wait_event(IntPtr ctx, double timeout);
@@ -35,7 +37,7 @@ internal sealed class Mpv : IDisposable
     }
     internal List<string> Skipped { get; } = new();
     // mpv_event starts with mpv_event_id. These IDs are part of the stable client ABI.
-    internal const int StartFile = 6, EndFile = 7, PlaybackRestart = 21;
+    internal const int StartFile = 6, EndFile = 7, FileLoaded = 8, PlaybackRestart = 21;
     [StructLayout(LayoutKind.Sequential)]
     private struct Event
     {
@@ -44,12 +46,55 @@ internal sealed class Mpv : IDisposable
         public IntPtr Data;
     }
 
-    internal int NextEvent(out bool failed)
+    [StructLayout(LayoutKind.Sequential)]
+    private struct EndFileEvent
+    {
+        public int Reason, Error;
+        public long Entry;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ResultNode
+    {
+        // The native union holds both int64 and pointer values.
+        public long Value;
+        public int Format;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ResultList
+    {
+        public int Count;
+        public IntPtr Values, Keys;
+    }
+
+    internal int NextEvent(out long? entry, out bool failed)
     {
         var next = Marshal.PtrToStructure<Event>(mpv_wait_event(handle, 0));
-        // mpv_event_end_file starts with the reason. MPV_END_FILE_REASON_ERROR is 4.
-        failed = next.Id == EndFile && next.Data != IntPtr.Zero && Marshal.ReadInt32(next.Data) == 4;
+        entry = null;
+        failed = false;
+        if (next.Data != IntPtr.Zero && next.Id == StartFile)
+            entry = Marshal.ReadInt64(next.Data);
+        if (next.Data != IntPtr.Zero && next.Id == EndFile)
+        {
+            var ended = Marshal.PtrToStructure<EndFileEvent>(next.Data);
+            entry = ended.Entry;
+            failed = ended.Reason == 4; // MPV_END_FILE_REASON_ERROR
+        }
         return next.Id;
+    }
+
+    private static long? ReadLoadResult(ResultNode result)
+    {
+        if (result.Format != 8 || result.Value == 0) return null; // MPV_FORMAT_NODE_MAP
+        var map = Marshal.PtrToStructure<ResultList>(new IntPtr(result.Value));
+        for (int i = 0; i < map.Count; i++)
+        {
+            if (Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(map.Keys, i * IntPtr.Size)) != "playlist_entry_id") continue;
+            var entry = Marshal.PtrToStructure<ResultNode>(map.Values + i * Marshal.SizeOf<ResultNode>());
+            return entry.Format == 4 ? entry.Value : null; // MPV_FORMAT_INT64
+        }
+        return null;
     }
     /// <summary>Sets a property, reporting rather than throwing when this build refuses the value.</summary>
     internal bool TrySet(string name, string value)
@@ -66,7 +111,10 @@ internal sealed class Mpv : IDisposable
         try { using var document = JsonDocument.Parse(raw); return document.RootElement.Clone(); }
         catch (JsonException) { return null; }
     }
-    internal void Command(params string[] args)
+    internal void Command(params string[] args) => Command(args, readLoadResult: false);
+    internal long? LoadFile(string[] args) => Command(args, readLoadResult: true);
+
+    private long? Command(string[] args, bool readLoadResult)
     {
         ObjectDisposedException.ThrowIf(handle == IntPtr.Zero, this);
         var strings = args.Select(Marshal.StringToCoTaskMemUTF8).ToArray();
@@ -75,7 +123,14 @@ internal sealed class Mpv : IDisposable
         {
             for (int i = 0; i < strings.Length; i++) Marshal.WriteIntPtr(array, i * IntPtr.Size, strings[i]);
             Marshal.WriteIntPtr(array, strings.Length * IntPtr.Size, IntPtr.Zero);
-            Check(mpv_command(handle, array));
+            if (!readLoadResult)
+            {
+                Check(mpv_command(handle, array));
+                return null;
+            }
+            Check(mpv_command_ret(handle, array, out var result));
+            try { return ReadLoadResult(result); }
+            finally { mpv_free_node_contents(ref result); }
         }
         finally { Marshal.FreeHGlobal(array); foreach (var value in strings) Marshal.FreeCoTaskMem(value); }
     }

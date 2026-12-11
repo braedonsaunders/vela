@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../UpdateAssets.cs;../../Authenticode.cs;../../MediaScope.cs;../../MediaProxy.cs;../../LiveTimeline.cs;../../WebViewPolicy.cs;../../HostConfiguration.cs;../../SecretVault.cs;../../PlaybackLane.cs;../../FirstFrameWatchdog.cs" />
+    <Compile Include="../../UpdateAssets.cs;../../Authenticode.cs;../../MediaScope.cs;../../MediaProxy.cs;../../LiveTimeline.cs;../../WebViewPolicy.cs;../../HostConfiguration.cs;../../SecretVault.cs;../../PlaybackLane.cs;../../FirstFrameWatchdog.cs;../../MpvLoad.cs" />
     <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
   </ItemGroup>
 </Project>

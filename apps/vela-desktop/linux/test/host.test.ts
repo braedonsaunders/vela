@@ -15,8 +15,10 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
   const snapshots: Record<string, unknown>[] = [];
   let tick: () => void;
   let position: number | null = null;
-  let startFile: () => void;
+  let sendMpvEvent: (event: object) => void;
   let entry = 0;
+  let returnsEntry = true;
+  const fallbacks: unknown[] = [];
   const overrides = {
     'node:child_process': {
       spawn: () => { queueMicrotask(() => child.stdout.emit('data', 'ready test')); return child; },
@@ -25,7 +27,11 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     'node:fs': { ...requireHost('node:fs'), existsSync: () => true },
     './mpv-ipc': { connect: (_socket: string, onEvent: (event: object) => void) => ({
       command: async (command: string, property: string) => {
-        if (command === 'loadfile') startFile = () => onEvent({ event: 'start-file', playlist_entry_id: ++entry });
+        sendMpvEvent = onEvent;
+        if (command === 'loadfile') {
+          entry++;
+          return returnsEntry ? { playlist_entry_id: entry } : undefined;
+        }
         if (command === 'stop') position = null;
         if (command === 'get_property' && property === 'time-pos') return position;
         return null;
@@ -46,6 +52,7 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
   const { create } = module.exports as typeof import('../host.js');
   const host = await create({ window, emit: (event: string, value: Record<string, unknown>) => {
     if (event === 'snapshot') snapshots.push(value);
+    if (event === 'fallback') fallbacks.push(value);
   } });
   try {
     await host.setAccess({ origin: 'https://example.test', pathPrefix: '/', headers: {} });
@@ -57,7 +64,12 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     await new Promise(setImmediate);
     expect(snapshots.at(-1)?.strategy ?? null).toBeNull();
 
-    startFile!();
+    sendMpvEvent!({ event: 'start-file', playlist_entry_id: 1 });
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ state: 'loading', strategy: null });
+
+    sendMpvEvent!({ event: 'file-loaded' });
     position = 10;
     tick!();
     await new Promise(setImmediate);
@@ -70,11 +82,44 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
 
     const ready = { ...pending, readiness: 'ready', url: 'https://example.test/hls' };
     await host.update({ plan: { ...plan, paths: [ready], selectedPathId: ready.id, revision: 3, sourceGeneration: 2 } });
-    startFile!();
+    sendMpvEvent!({ event: 'start-file', playlist_entry_id: 1 });
+    sendMpvEvent!({ event: 'file-loaded' });
     position = 10;
     tick!();
     await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: null });
+    sendMpvEvent!({ event: 'end-file', playlist_entry_id: 1, reason: 'error' });
+    await new Promise(setImmediate);
+    expect(fallbacks).toHaveLength(0);
+
+    sendMpvEvent!({ event: 'start-file', playlist_entry_id: 2 });
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: null });
+    sendMpvEvent!({ event: 'file-loaded' });
+    tick!();
+    await new Promise(setImmediate);
     expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 2, strategy: 'transcode' });
+
+    returnsEntry = false;
+    await host.update({ plan: { ...plan, revision: 4, sourceGeneration: 3 } });
+    sendMpvEvent!({ event: 'start-file', playlist_entry_id: 3 });
+    sendMpvEvent!({ event: 'file-loaded' });
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 3, strategy: null });
+
+    // A failed open at a resume position has no file-loaded and never confirms delivery.
+    returnsEntry = true;
+    await host.update({ plan: { ...plan, revision: 5, sourceGeneration: 4 } });
+    position = null;
+    sendMpvEvent!({ event: 'start-file', playlist_entry_id: 4 });
+    tick!();
+    await new Promise(setImmediate);
+    expect(snapshots.at(-1)).toMatchObject({ sourceGeneration: 4, strategy: null });
+    sendMpvEvent!({ event: 'end-file', playlist_entry_id: 4, reason: 'error' });
+    await new Promise(setImmediate);
+    expect(fallbacks).toHaveLength(1);
   } finally {
     await host.destroy();
   }

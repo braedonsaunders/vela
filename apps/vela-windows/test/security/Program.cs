@@ -235,4 +235,31 @@ using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))
     Expect(!presented.TryFallback(), "A presented or superseded load never falls back");
 }
 
+var load = new MpvLoad();
+load.Begin(101, "direct");
+if (!load.Start(101) || load.Strategy != null) throw new Exception("start-file confirmed a slow URL");
+load.Failed();
+if (load.Strategy != null) throw new Exception("a failed open reported delivery");
+
+load.Begin(102, "remux");
+load.Begin(103, "transcode");
+if (load.Start(102) || load.Matches(102)) throw new Exception("retired file events matched the new load");
+load.Opened();
+if (load.Strategy != null) throw new Exception("a retired file-loaded confirmed the replacement");
+if (!load.Start(103) || load.Strategy != null) throw new Exception("replacement was confirmed before file-loaded");
+load.Opened();
+if (load.Strategy != "transcode") throw new Exception("the loaded replacement did not confirm delivery");
+load.Failed();
+if (load.Strategy != null) throw new Exception("a failed resume seek retained confirmed delivery");
+
+load.Begin(null, "direct");
+load.Start(104);
+load.Opened();
+if (load.Strategy != null) throw new Exception("a load without a returned ID confirmed delivery");
+load.Begin(105, "direct");
+load.Start(105);
+load.Opened();
+load.Clear();
+if (load.Strategy != null || load.Started) throw new Exception("stop retained the load");
+
 Console.WriteLine("Windows security and playback checks passed.");
