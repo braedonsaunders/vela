@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, bucketAtFraction, currentTitle, firstPosterTarget, handleDrag, handleEnd, handleFraction, handleGrab, handleShowing, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, bucketAtFraction, currentTitle, firstPosterTarget, handleDrag, handleEnd, handleFraction, handleGrab, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -366,6 +366,15 @@ describe('letter strip space and the Jump button', () => {
     expect(stripReplacesJump(700, 27, 27)).toBe(true);
     expect(stripReplacesJump(700, 15, 27)).toBe(false);
     expect(stripReplacesJump(700, 0, 27)).toBe(false);
+  });
+
+  test('a phone handle floats at the frame\'s end edge: it needs a grid and a toolbar, not a free lane', () => {
+    const narrow = { from: 388, to: 390 };
+    expect(letterSpace(narrow, false, { x: 0, width: 390, height: 600 }, 18, true)).toEqual({ height: 600, width: HANDLE_COLUMN, lane: 0, inset: 0, left: 0, handle: true });
+    expect(letterSpace(narrow, false, { x: 0, width: 390, height: 600 }, 18)).toBeNull();
+    expect(letterSpace(narrow, false, undefined, 18, true)!.height).toBeUndefined();
+    expect(letterSpace(undefined, false, bounds, 18, true)).toBeNull();
+    expect(letterSpace(narrow, false, { x: 0, width: 0, height: 0 }, 18, true)).toBeNull();
   });
 
   test('native right-to-left places the lane from the physical left through end', () => {

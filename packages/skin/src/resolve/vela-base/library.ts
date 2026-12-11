@@ -77,7 +77,8 @@ export const glassSelect: Style = {
   color: '$ui.ink',
   'font-size': '14px',
 };
-export const libraryLetters: Node = { type: 'widget', widget: 'libraryLetters' };
+// The letters' frame passes input through: only the strip's letters and the handle's grip take it.
+export const libraryLetters: Node = { type: 'widget', widget: 'libraryLetters', style: { 'pointer-events': 'box-none' } };
 
 export const libraryViews: Node = { type: 'widget', id: 'vela-library-views', widget: 'libraryToolbar', style: { ...gutter, 'min-width': '0px' }, small: { ...gutterSmall } };
 

@@ -32,7 +32,8 @@ export function letterHost(host: Pick<SkinHost, 'viewport' | 'nativeGridIntent'>
   return letterMode(host.viewport, Platform.isTV, !web || readPointer(), host.nativeGridIntent);
 }
 
-/** The free lane past the grid's end edge, below the toolbar. The strip has no space in the scroll flow. */
+/** The free lane past the grid's end edge, below the toolbar (on a phone, the frame's end edge over
+ * the grid). The letters have no space in the scroll flow. */
 export function LetterOverlay({ children }: { children: ReactNode }) {
   const host = useHost();
   const { viewport, env } = host;
@@ -89,11 +90,12 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
   const tenFoot = isTvFormFactor();
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
   const lane = tenFoot ? Math.round(28 * Math.max(1, (fontScale + 1) / 2)) : env.small ? 18 : 24;
-  const space = letterSpace(known.current, current === null, bounds, lane);
+  const handle = letterHost(host) === 'handle';
+  const space = letterSpace(known.current, current === null, bounds, lane, handle);
   return <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}
     pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 19 }]}>
     {space && <View pointerEvents="box-none" style={{ position: 'absolute', top: bounds?.top ?? 0, width: space.width,
-      ...laneOffset(space.left, !web && I18nManager.isRTL) }}>
+      ...(handle ? { end: 0 } : laneOffset(space.left, !web && I18nManager.isRTL)) }}>
       <LetterSpace.Provider value={space}>{children}</LetterSpace.Provider>
     </View>}
   </View>;

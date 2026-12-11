@@ -1,10 +1,11 @@
 // Letter-jump focus handoff for the library toolbar: moves focus straight to the jumped window's
 // first poster once it has loaded and drawn.
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import type { LibraryJumpBucket } from '@vela/core';
 import type { SkinHost } from '../../host';
 import { focusPressDoing } from '../../escape';
+import type { RouteLayoutValue } from '../../render-shared';
 import { RETURN_FOCUS_MS } from '../common/tv-keyboard';
 import { firstPosterTarget, jumpFocusLoop } from './jump-model';
 import type { LibraryPage } from './model';
@@ -15,6 +16,21 @@ export function jumpTo(host: SkinHost, bucket: LibraryJumpBucket): number {
   const offset = bucket.startOffset;
   host.dispatch('libraryFilter', offset > 0 ? `start|${offset}` : 'start|');
   return offset;
+}
+
+/** A newly loaded window opens at its top: no visible row carried over from the last one.
+ * `reset` runs first, before the scroll to the top. */
+export function useWindowReset(layout: RouteLayoutValue, loadedStart: number, reset: () => void) {
+  const latest = useRef(reset);
+  latest.current = reset;
+  const previous = useRef(loadedStart);
+  useLayoutEffect(() => {
+    if (previous.current === loadedStart) return;
+    previous.current = loadedStart;
+    latest.current();
+    layout.visibleItem.set(0);
+    layout.scrollToTop?.();
+  }, [layout, loadedStart]);
 }
 
 const STEP_MS = 100;

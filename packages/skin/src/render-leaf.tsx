@@ -343,7 +343,8 @@ export function Widget({ node, ctx }: { node: Extract<RNode, { kind: 'widget' }>
   return (
     <Inherited.Provider value={text}>
       <WidgetInteractionContext.Provider value={interaction}>
-        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle}><Part params={node.params} ctx={ctx} />{insetRing && <InsetFocusRing corners={style as ViewStyle} />}</Frame>
+        {/* React Native Web draws a style's box-none only from the prop: inline CSS has no box-none. */}
+        <Frame style={{ ...style, ...selectHeight, ...ring } as ViewStyle} pointerEvents={style.pointerEvents === 'box-none' ? 'box-none' : undefined}><Part params={node.params} ctx={ctx} />{insetRing && <InsetFocusRing corners={style as ViewStyle} />}</Frame>
       </WidgetInteractionContext.Provider>
     </Inherited.Provider>
   );

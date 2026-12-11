@@ -931,6 +931,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
+    // A phone's letter handle stands in for the vertical indicator, which measures only the loaded window.
+    const letterHandle = route && env.route === 'library' && !!env.library?.letterStrip && !!host.doc.libraryLetters
+      && letterHost(host) === 'handle';
     const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
@@ -938,7 +941,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={mediaViewport?.onLayout ?? onPagerLayout} onContentSizeChange={onPagerContent}
         {...(web && horizontal && rowId ? { dataSet: { velaRow: rowId } } : {})} {...a11y} {...dialog}>

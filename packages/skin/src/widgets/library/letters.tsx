@@ -8,7 +8,8 @@ import { RouteLayout, web } from '../../render-shared';
 import { isTvFocus, isTvFormFactor } from '../../tv-focus';
 import { useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
-import { jumpTo, useJumpFocus } from './jump';
+import { jumpTo, useJumpFocus, useWindowReset } from './jump';
+import { LetterHandle } from './letter-handle';
 import { bucketAt, currentTitle, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
 import { LetterSpace, useCoarsePointer } from './letter-overlay';
 
@@ -18,7 +19,9 @@ export function LibraryLetters() {
   const space = useContext(LetterSpace);
   const layout = useContext(RouteLayout);
   const buckets = useHost().env.library?.letterStrip;
-  return space && layout && buckets ? <Letters space={space} layout={layout} buckets={buckets} /> : null;
+  if (!space || !layout || !buckets) return null;
+  return space.handle ? <LetterHandle space={space} layout={layout} buckets={buckets} />
+    : <Letters space={space} layout={layout} buckets={buckets} />;
 }
 
 function Letters({ space, layout, buckets }: {
@@ -55,16 +58,8 @@ function Letters({ space, layout, buckets }: {
   // Focus after a jump found no card: let Left, Back and the traps go so the viewer can leave.
   const [stuck, setStuck] = useState(false);
   const requested = useRef(start);
-  const previousStart = useRef(loadedStart);
   useLayoutEffect(() => { requested.current = start; }, [start]);
-  useLayoutEffect(() => {
-    if (previousStart.current !== loadedStart) {
-      previousStart.current = loadedStart;
-      setStuck(false);
-      layout.visibleItem.set(0);
-      layout.scrollToTop?.();
-    }
-  }, [layout, loadedStart]);
+  useWindowReset(layout, loadedStart, () => setStuck(false));
   useLayoutEffect(() => {
     if (tv) setDestination(entry ? refs.current.get(entry.key) ?? null : null);
   }, [tv, entry]);

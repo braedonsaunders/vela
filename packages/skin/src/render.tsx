@@ -185,7 +185,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     </View>
   ) : null;
   const letters = host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
-    && host.env.library?.letterStrip && letterHost(host) === 'strip' && host.doc.libraryLetters;
+    && host.env.library?.letterStrip && letterHost(host) && host.doc.libraryLetters;
   const content = (
     <>
       {/* The failure has no loading cover. Let the toolbar take up its full height, including chips. */}

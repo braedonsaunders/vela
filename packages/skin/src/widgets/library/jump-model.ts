@@ -78,12 +78,17 @@ export function spreadLetters(buckets: readonly LibraryJumpBucket[], slots: numb
 
 /** What the strip may draw in. Null: no grid (a list view), no toolbar, or a gutter narrower than the
  * painted letter, so Jump stays. Undefined height: the grid or the frame still measures. */
-export type LetterSpaceValue = { height?: number; width: number; lane: number; inset: number; left: number } | null;
+export type LetterSpaceValue = { height?: number; width: number; lane: number; inset: number; left: number; handle?: boolean } | null;
 
+/** The phone handle's column at the frame's end edge: its grab area and the bubble beside it. */
+export const HANDLE_COLUMN = 108;
+
+/** `handle`: a phone's scroll handle, which floats over the grid's end edge and needs no free lane. */
 export function letterSpace(lane: GridLane | undefined, measuring: boolean,
-  bounds: { x: number; width: number; height: number } | undefined, paint: number): LetterSpaceValue {
+  bounds: { x: number; width: number; height: number } | undefined, paint: number, handle = false): LetterSpaceValue {
   if (!lane && !measuring) return null;
   if (bounds && !bounds.width) return null;
+  if (handle) return { height: lane && bounds ? bounds.height : undefined, width: HANDLE_COLUMN, lane: 0, inset: 0, left: 0, handle };
   if (!lane || !bounds) return { width: 0, lane: paint, inset: 0, left: 0 };
   const box = laneBox(lane, bounds, paint);
   return box ? { height: bounds.height, width: box.width, lane: paint, inset: (box.width - paint) / 2, left: box.left } : null;
