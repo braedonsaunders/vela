@@ -15,7 +15,7 @@ import { nextButtonLabel } from './next-title';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import { playerUsesHandheldGeometry, type PlayerLook } from './look';
-import { compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarSlide, compactChromeRow, fitChromeRow, PHONE_CONTROL_GAP, PHONE_PLAY_WIDTH, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import { AudioMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu, type MenuName } from './menus';
 import { fitBarFacts, type BarFacts } from './bar-facts';
@@ -215,6 +215,7 @@ export const TopBar = memo(function TopBar({ look, title, visible, bleed, onClos
       <LinearGradient
         colors={[look.scrim, look.scrim, clear(look.scrim)]}
         locations={[0, 0.55, 1]}
+        testID="player-top-scrim"
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
@@ -288,6 +289,8 @@ interface BottomProps {
   onMenuLayout(width: number, height: number): void;
   onRowLayout(height: number): void;
   bleed?: ViewStyle;
+  /** The frame's bottom safe-area inset under the bar, which counts toward its bottom margin. */
+  bottomInset?: number;
   send(command: CommandInput): void;
   toggleFullscreen(): void;
   seek(seconds: number): void;
@@ -364,12 +367,15 @@ export function BottomBar(props: BottomProps) {
   // Forward Tab from the final row button wraps to Close, bypassing the directional destination.
   const nextTab = rowArmed && props.closeButton.current ? findNodeHandle(props.closeButton.current as never) : null;
   const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
-  const shown = useMemo(() => shownStyle(look, visible, 18), [look, visible]);
+  const padding = bottomBarPadding(look, props.bottomInset ?? 0);
+  const slide = bottomBarSlide(padding, props.bottomInset ?? 0);
+  const shown = useMemo(() => shownStyle(look, visible, slide), [look, visible, slide]);
   return (
     <FocusZone visible={visible} style={shown} backdrop={
       <LinearGradient
         colors={[clear(look.scrim), look.scrim, look.scrim]}
         locations={[0, 0.45, 1]}
+        testID="player-bottom-scrim"
         style={[{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }, bleed]}
         pointerEvents="none"
       />
@@ -378,7 +384,7 @@ export function BottomBar(props: BottomProps) {
         style={{
           paddingTop: fade,
           paddingHorizontal: look.gutter,
-          paddingBottom: look.small ? (look.short ? 6 : 18) : look.size(30),
+          paddingBottom: padding,
           gap: look.size(look.small ? 10 : 14),
         }}
       >

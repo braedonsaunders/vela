@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { Viewport } from '../src/css';
-import { watchFrames, watchPictureBounds } from '../src/widgets/player/fold-layout';
+import { barBleeds, watchFrames, watchPictureBounds } from '../src/widgets/player/fold-layout';
 
 // The iPhone Duo's inner display upright (669×951 pt): the Dynamic Island's 82 pt at the top, the
 // home indicator's 34 at the bottom, and iOS's division across the middle when partly open.
@@ -63,4 +63,35 @@ test('a tabletop picture stays above the fold even while the controls are below 
   expect(picture.top).toBe(82);
   expect(picture.bottom).toBe(495.5);
   expect(picture.left).toBeCloseTo(2.5);
+});
+
+test('the bars\' fades reach the screen\'s edges past the safe-area insets', () => {
+  // Desktop and TV: no insets, no bleed (as before).
+  const none = { top: 0, right: 0, bottom: 0, left: 0 };
+  expect(barBleeds(none, 0, false, 0)).toEqual({ top: undefined, bottom: undefined });
+  // A phone with no insets keeps its side bleed of zero (as before).
+  expect(barBleeds(none, 0, true, 0)).toEqual({ top: { left: -0, right: -0 }, bottom: { left: -0, right: -0 } });
+  // Landscape iPhone: notch sides 62 and a 21 pt home indicator.
+  const landscape = { top: 0, right: 62, bottom: 21, left: 62 };
+  expect(barBleeds(landscape, 0, true, 21)).toEqual({
+    top: { left: -62, right: -62 },
+    bottom: { left: -62, right: -62, bottom: -21 },
+  });
+  // Portrait iPhone: the status bar's 59 above, the home indicator's 34 below.
+  const portrait = watchFrames({ width: 402, height: 874, insets: { top: 59, right: 0, bottom: 34, left: 0 }, sides: { left: 0, right: 0 } }).chrome;
+  expect(barBleeds(portrait, 59, true, 34)).toEqual({
+    top: { left: -0, right: -0, top: -59 },
+    bottom: { left: -0, right: -0, bottom: -34 },
+  });
+  // A tablet's home indicator: only the bottom fade grows; no side bleed off phones.
+  expect(barBleeds({ top: 24, right: 0, bottom: 20, left: 0 }, 24, false, 20)).toEqual({ top: { top: -24 }, bottom: { bottom: -20 } });
+  // A tablet with a side inset (a navigation bar or a cutout at its side) dims under it too.
+  expect(barBleeds({ top: 0, right: 48, bottom: 0, left: 0 }, 0, false, 0)).toEqual({
+    top: { left: -0, right: -48 }, bottom: { left: -0, right: -48 },
+  });
+  // A plugin band under the bar: the caller passes 0 and the bottom fade stays in the frame.
+  expect(barBleeds({ top: 0, right: 0, bottom: 20, left: 0 }, 0, false, 0)).toEqual({ top: undefined, bottom: undefined });
+  // A tabletop's controls start at the fold, not at the top inset: the top fade stays in its half.
+  const tabletop = watchFrames({ ...upright, fold: { posture: 'tabletop', division: across } }).chrome;
+  expect(barBleeds(tabletop, upright.insets.top, true, 34).top).toEqual({ left: -0, right: -0 });
 });

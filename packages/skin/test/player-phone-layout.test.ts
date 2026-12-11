@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { bottomBarPadding, bottomBarSlide, compactChromeRow, fitChromeRow, phoneControlLayout, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -60,4 +60,47 @@ test('the measured toolbar yields its slider before moving secondary controls in
 test('the remote row reserves Info before fitting the seek steps', () => {
   expect(compactChromeRow(336, true)).toMatchObject({ showSteps: true, rowWidth: 336 });
   expect(compactChromeRow(335, true).showSteps).toBe(false);
+});
+
+test('a bottom inset counts toward the bottom bar\'s margin instead of adding to it', () => {
+  const size = (px: number) => px;
+  const phone = { small: true, short: false, size };
+  const shortPhone = { small: true, short: true, size };
+  const tablet = { small: false, short: false, size };
+  const tv = { small: false, short: false, size: (px: number) => Math.round(px * 1.5) };
+  // No inset: the margins as before.
+  expect(bottomBarPadding(phone, 0)).toBe(18);
+  expect(bottomBarPadding(shortPhone, 0)).toBe(6);
+  expect(bottomBarPadding(tablet, 0)).toBe(30);
+  expect(bottomBarPadding(tv, 0)).toBe(45);
+  // The row ends the larger of the inset and the margin above the screen's edge.
+  const fromEdge = (look: typeof phone, inset: number) => inset + bottomBarPadding(look, inset);
+  // Landscape iPhone: 21 under a short frame (440 - 21 < 420), 20 under a 420 frame.
+  expect(phoneControlLayout(956 - 62 * 2, 440 - 21, true, false, 956, 440).short).toBe(true);
+  expect(bottomBarPadding(shortPhone, 21)).toBe(0);
+  expect(fromEdge(shortPhone, 21)).toBe(21);
+  expect(phoneControlLayout(956 - 62 * 2, 440 - 20, true, false, 956, 440).short).toBe(false);
+  expect(bottomBarPadding(phone, 20)).toBe(0);
+  expect(fromEdge(phone, 20)).toBe(20);
+  // Portrait iPhone: 34.
+  expect(bottomBarPadding(phone, 34)).toBe(0);
+  expect(fromEdge(phone, 34)).toBe(34);
+  // A tablet's 20 pt home indicator leaves 10 of its 30.
+  expect(bottomBarPadding(tablet, 20)).toBe(10);
+  expect(fromEdge(tablet, 20)).toBe(30);
+  // An inset smaller than the margin.
+  expect(fromEdge(phone, 12)).toBe(18);
+});
+
+test('the bottom bar never rises from inside the bottom inset', () => {
+  // No inset: the 18 pt rise as before.
+  expect(bottomBarSlide(18, 0)).toBe(18);
+  expect(bottomBarSlide(6, 0)).toBe(18);
+  // The inset absorbs the padding: the bar only fades in.
+  expect(bottomBarSlide(0, 34)).toBe(0);
+  expect(bottomBarSlide(0, 21)).toBe(0);
+  // Padding left above a small inset: it rises by that much.
+  expect(bottomBarSlide(14, 4)).toBe(14);
+  expect(bottomBarSlide(10, 20)).toBe(10);
+  expect(bottomBarSlide(45, 10)).toBe(18);
 });

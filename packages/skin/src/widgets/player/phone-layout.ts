@@ -6,6 +6,30 @@ const BASE_CONTROLS = 4; // Play, mute, captions, more.
 const STEP_CONTROLS = 2;
 const PHONE_BREAKPOINT = 720;
 
+/** The bottom bar's own margin under its button row: 6 on a short phone, 18 on other phones, 30
+ * design points on larger screens. */
+export function bottomBarBase(look: { small: boolean; short: boolean; size(px: number): number }): number {
+  return look.small ? (look.short ? 6 : 18) : look.size(30);
+}
+
+/** How far the bottom bar rises as it appears. */
+export const BOTTOM_BAR_SLIDE = 18;
+
+/** How far the bottom bar rises as it appears, from `padding` above a bottom inset `inset`: never
+ * from inside the inset (its row takes touches as it rises), so by no more than the padding left
+ * above it; it then only fades in. With no inset, as before. */
+export function bottomBarSlide(padding: number, inset: number): number {
+  return inset > 0 ? Math.min(BOTTOM_BAR_SLIDE, padding) : BOTTOM_BAR_SLIDE;
+}
+
+/** The bar's padding under its row, inside the controls' frame. A bottom safe-area inset under the
+ * frame (a home indicator) already keeps the row off the screen's edge, so it counts toward the
+ * margin rather than adding to it: the row ends the larger of the two above the edge. With no
+ * inset the padding is the margin as before. */
+export function bottomBarPadding(look: { small: boolean; short: boolean; size(px: number): number }, inset: number): number {
+  return Math.max(0, bottomBarBase(look) - inset);
+}
+
 function rowWidth(controls: number): number {
   return PHONE_PLAY_WIDTH + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }
