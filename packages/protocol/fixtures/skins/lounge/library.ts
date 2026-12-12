@@ -63,10 +63,11 @@ export const library: Node = {
         'flex-direction': 'column',
         gap: 'clamp(16px, 1.4vw, 26px)',
         'padding-top': 'clamp(120px, 10.5vw, 200px)',
-        'padding-bottom': 'clamp(8px, 1vw, 18px)',
         ...gutter,
       },
       small: { 'padding-top': '84px', ...gutterSmall },
+      // On a TV the bar's room is kept by the pinned views above.
+      tv: { 'padding-top': 'clamp(16px, 1.4vw, 26px)' },
       children: [
         {
           type: 'text',
@@ -94,9 +95,25 @@ export const library: Node = {
             'font-variant-numeric': 'tabular-nums',
           },
         },
-        { type: 'use', template: 'velaLibraryViews', when: [{ test: 'env.load', is: 'eq', value: 'ready' }] },
-
       ],
+    },
+    // The views, under the count. On a TV they stay at the top above the titles, below the bar (the
+    // route pins a sticky toolbar there), so Back from a card can step to the tab without moving the
+    // grid; the name and count scroll away with the titles.
+    {
+      type: 'box',
+      when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
+      style: {
+        position: 'relative',
+        display: 'flex',
+        'flex-direction': 'column',
+        'padding-top': 'clamp(16px, 1.4vw, 26px)',
+        'padding-bottom': 'clamp(8px, 1vw, 18px)',
+        ...gutter,
+      },
+      small: { ...gutterSmall },
+      tv: { position: 'sticky', top: '0px', 'padding-top': 'calc(env(vela-page-header-bottom) + 8px)' },
+      children: [{ type: 'use', template: 'velaLibraryViews' }],
     },
     { type: 'use', template: 'velaLibraryAlternative' },
     // The shelf: a grid of posters that fills the width, with room for a focused one to grow.

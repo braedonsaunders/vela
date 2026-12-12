@@ -8,7 +8,8 @@ import { LIBRARY_BACK_HOLD, libraryBackStep } from './back-step';
 /** True inside a library toolbar drawn outside the scrolling titles (render-box pins a ten-foot
  * library's sticky toolbar; the gallery draws its header above its timeline). Only such a strip takes
  * Back from the cards: focusing a tab there never scrolls the titles, so the grid keeps its place. A
- * strip that scrolls away with the titles (Mochi, Lounge) leaves Back to the page, as before. */
+ * strip that scrolls away with the titles (a document that does not make its views a sticky route child)
+ * leaves Back to the page, as before. */
 export const PinnedLibraryStrip = createContext(false);
 
 /** True inside titles whose toolbar is pinned above them: their scroll view starts below it, so

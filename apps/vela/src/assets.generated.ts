@@ -74,7 +74,7 @@ export const ASSETS: Record<string, number | string> = {
   "/vela/v0/appearance/skins/latenight/1.0.30/michroma.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/michroma.ttf"),
   "/vela/v0/appearance/skins/latenight/1.0.30/preview.svg": require("../../../packages/protocol/fixtures/skins/latenight/assets/preview.svg"),
   "/vela/v0/appearance/skins/latenight/1.0.30/vt323.ttf": require("../../../packages/protocol/fixtures/skins/latenight/assets/vt323.ttf"),
-  "/vela/v0/appearance/skins/lounge/1.0.29/preview.jpg": require("../../../packages/protocol/fixtures/skins/lounge/assets/preview.jpg"),
+  "/vela/v0/appearance/skins/lounge/1.0.30/preview.jpg": require("../../../packages/protocol/fixtures/skins/lounge/assets/preview.jpg"),
   "/vela/v0/appearance/skins/broadcast/1.0.14/preview.jpg": require("../../../packages/protocol/fixtures/skins/broadcast/assets/preview.jpg"),
   "/vela/v0/appearance/skins/broadcast/1.0.14/barlow-condensed-600.ttf": require("../../../packages/protocol/fixtures/skins/broadcast/assets/barlow-condensed-600.ttf"),
   "/vela/v0/appearance/skins/broadcast/1.0.14/barlow-condensed-700.ttf": require("../../../packages/protocol/fixtures/skins/broadcast/assets/barlow-condensed-700.ttf"),
