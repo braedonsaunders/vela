@@ -38,7 +38,8 @@ async function focusSettledCard(page: Page, testId: string) {
 async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
-  await page.addInitScript({ content: host + '\nif (sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
+  // about:blank (below) has no session storage to read.
+  await page.addInitScript({ content: host + '\nif (location.protocol !== "about:" && sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
   await page.addInitScript(() => {
     const state = { fallbacks: 0, exits: 0 };
     Object.assign(window, { remoteBackState: state, PalmSystem: {
