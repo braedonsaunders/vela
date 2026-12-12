@@ -91,6 +91,12 @@ export function isTvFormFactor(): boolean {
   return isTvFocus() || facts.tvFormFactor === true;
 }
 
+/** Whether a document's `tv` styles apply: on every ten-foot host, as for its screens and for the
+ * library toolbar a route pins above its titles, not only in a native TV build. */
+export function resolvesTvStyles(): boolean {
+  return isTvFormFactor();
+}
+
 /** True with a native TV focus mode (`'guided'` or `'system'`). */
 export function isTvFocus(): boolean {
   return facts.tvFocus !== 'none';
