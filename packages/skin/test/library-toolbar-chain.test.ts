@@ -1,0 +1,32 @@
+import { expect, test } from 'bun:test';
+import { CHAIN, chainLinks } from '../src/widgets/library/toolbar-layout';
+
+const toolbar = {
+  sort: { rank: CHAIN.sort, tag: 50 },
+  'tab:library': { rank: 0, tag: 10 },
+  search: { rank: CHAIN.search, tag: 30 },
+  'tab:collections': { rank: 2, tag: 12 },
+  filters: { rank: CHAIN.filters, tag: 40 },
+  'tab:recommended': { rank: 1, tag: 11 },
+};
+
+test('the last tab goes Right to Search and Search goes Left back to it', () => {
+  expect(chainLinks(toolbar, 'tab:collections')).toEqual({ nextFocusLeft: 11, nextFocusRight: 30 });
+  expect(chainLinks(toolbar, 'search')).toEqual({ nextFocusLeft: 12, nextFocusRight: 40 });
+});
+
+test('controls link in toolbar order whatever order they registered in', () => {
+  expect(chainLinks(toolbar, 'tab:recommended')).toEqual({ nextFocusLeft: 10, nextFocusRight: 12 });
+  expect(chainLinks(toolbar, 'filters')).toEqual({ nextFocusLeft: 30, nextFocusRight: 50 });
+});
+
+test('the ends keep the platform default outward', () => {
+  expect(chainLinks(toolbar, 'tab:library')).toEqual({ nextFocusLeft: undefined, nextFocusRight: 11 });
+  expect(chainLinks(toolbar, 'sort')).toEqual({ nextFocusLeft: 40, nextFocusRight: undefined });
+});
+
+test('a control that is not drawn is skipped, and an unknown one gets no links', () => {
+  const { search: _search, ...noSearch } = toolbar;
+  expect(chainLinks(noSearch, 'tab:collections').nextFocusRight).toBe(40);
+  expect(chainLinks(noSearch, 'search')).toEqual({});
+});
