@@ -213,7 +213,12 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
   let locked = false;
   let long = false;
   let left = -Infinity;
-  let released = -Infinity;
+  // A release heard before any card moved for its press (the release can reach JS before the
+  // card's focus): it belongs to the next card move only, and only within CARD_STEP_MS.
+  let pendingRelease = -Infinity;
+  // A card moved since the last release: that release belonged to this move's press.
+  let movedSinceRelease = false;
+  let onCard = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const set = (next: boolean) => {
     if (next === locked) return;
@@ -233,12 +238,18 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
     /** A library card lost focus. */
     left() {
       left = now();
+      onCard = false;
     },
     /** A library card took focus. */
     moved() {
-      // Placed by code (no card just blurred), or reached by a press whose release JS already heard
-      // (a quick tap's release can arrive before the card's focus): nothing is held.
-      if (now() - left > CARD_STEP_MS || now() - released <= CARD_STEP_MS) return open();
+      onCard = true;
+      const stepped = now() - left <= CARD_STEP_MS;
+      const ended = now() - pendingRelease <= CARD_STEP_MS;
+      pendingRelease = -Infinity;
+      // Placed by code (no card just blurred), or reached by a press whose release JS already
+      // heard: nothing is held.
+      if (!stepped || ended) return open();
+      movedSinceRelease = true;
       set(true);
       if (long) return;
       cancel();
@@ -248,8 +259,11 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
       if (/^long(Up|Down|Left|Right)$/.test(event.eventType ?? '') && event.eventKeyAction === 0) {
         long = true;
         cancel();
+        // A hold on a card closes the letters by itself, whatever the moves before it looked like.
+        if (onCard) set(true);
       } else if (event.eventKeyAction === 1) {
-        released = now();
+        pendingRelease = movedSinceRelease ? -Infinity : now();
+        movedSinceRelease = false;
         open();
       }
     },

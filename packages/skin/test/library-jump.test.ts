@@ -510,6 +510,35 @@ describe('held arrow on tvOS', () => {
     expect(seen).toEqual([true]);
   });
 
+  test('a tap then a hold begun within 100 ms: the hold still closes the letters', () => {
+    const { time, seen, lock, step } = setup();
+    step(); // the tap moves to the second-to-last card
+    time.tick(80);
+    lock.key(right(1)); // its release, after the move: it belongs to that move
+    time.tick(40);
+    step(); // a new press, held, moves to the last card
+    expect(seen).toEqual([true, false, true]);
+    time.tick(400);
+    lock.key(longRight(0));
+    time.tick(3000);
+    expect(seen).toEqual([true, false, true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false, true, false]);
+  });
+
+  test('a long press on a card closes the letters even when its move did not', () => {
+    const { seen, lock } = setup();
+    lock.moved(); // focus placed by code: open
+    lock.key(longRight(0)); // a hold starts on that card
+    expect(seen).toEqual([true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false]);
+    // A hold in the letters (no card focused) does not close them.
+    lock.left();
+    lock.key(longRight(0));
+    expect(seen).toEqual([true, false]);
+  });
+
   test('leaving the app opens the letters', () => {
     const { seen, lock, step } = setup();
     step();
