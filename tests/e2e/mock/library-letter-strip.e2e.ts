@@ -271,7 +271,8 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     expect(shown).not.toContain('A');
     await expect.poll(() => focusLabel(page)).toMatch(/^#, /);
     await page.waitForTimeout(600);
-    expect(new URL(page.url()).searchParams.get('start')).toBe('80');
+    // Still the window Enter on Z opened.
+    expect(new URL(page.url()).searchParams.get('start')).toBe('170');
     const jump = page.getByTestId('library-jump');
     await jump.waitFor();
     expect(await toolbarHeight()).toBe(fullHeight);
