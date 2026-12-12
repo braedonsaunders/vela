@@ -1,7 +1,7 @@
 // One library page: its view (the URL's sort and filters) read from core's store when it is not
 // held yet, what the page shows meanwhile, and its next page. Each view is kept in the store for
 // the session, so a revisited view shows at once and paging continues where it stopped.
-import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { libraryCardArtwork, libraryTabs, libraryKey, recommendationTab, recommendationTabWaits, adoptRows, settledPluginLevels, tabCard, type Card, type Choice, type CollectionPage, type LibraryExtras, type LibraryJumpBucket, type LibraryLiveModel, type LibraryQuery, type Row } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { Env } from '@vela/skin';
@@ -113,6 +113,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     const cached = store.catalogue.cachedLibraryGenres(id);
     return cached ? { key: genresKey, load: 'ready', attempt: 0, value: cached } : noPart;
   });
+  // The store drops a library's index when the server refuses a jump by key; the letters follow it.
+  const heldJump = useSyncExternalStore(store.catalogue.subscribeParts, () => store.catalogue.cachedLibraryJumpIndex(id));
   const [jump, setJump] = useState<Part<LibraryJumpBucket[]>>(() => {
     const cached = store.catalogue.cachedLibraryJumpIndex(id);
     return cached ? { key: jumpKey, load: 'ready', attempt: 0, value: cached } : noPart;
@@ -294,7 +296,8 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     const held = current?.value;
     const extrasView = usableView === 'recommended' || usableView === 'collections' || usableView === 'people' || usableView === 'genres' && canRecommend;
     const part = extrasView ? viewPart(usableView, rowsPart, collectionsPart, genresPart) : undefined;
-    const jumpBuckets = jumpEligible && jump.key === jumpKey && jump.load === 'ready' && jump.value && jump.value.length >= 2 ? jump.value : undefined;
+    const jumpValue = jump.key === jumpKey && jump.load === 'ready' ? heldJump ?? jump.value : undefined;
+    const jumpBuckets = jumpEligible && jumpValue && jumpValue.length >= 2 ? jumpValue : undefined;
     // While a new view is read, the library's last view stays on show under the new controls.
     return {
       model: (() => {
@@ -321,12 +324,15 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
       extras,
       jumpBuckets,
       letterStrip: letterStripBuckets(jumpBuckets),
-      jumpStart: jumpEligible ? browseQuery.start : undefined,
+      // A window that loaded from the top instead of its jump shows where it really is.
+      jumpStart: jumpEligible ? held ? held.startOffset : browseQuery.start : undefined,
+      // Only for an answer on show, not while the window is read again (a letter picked again).
+      jumpFellBack: held && current?.load !== 'loading' && (browseQuery.start ?? 0) > 0 && held.startOffset === undefined ? browseQuery.start : undefined,
       // Only the part the view shows: Recommended never waits on, or fails with, collections.
       extrasLoading: extrasView && (!part || part.load === 'idle' || part.load === 'loading'),
       extrasFailed: extrasView && (part?.load === 'failed' || !!part?.moreFailed),
     };
-  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, jumpEligible, jump, jumpKey]);
+  }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, jumpEligible, jump, jumpKey, heldJump]);
 
   const failed = current?.load === 'failed';
   const load: Env['load'] = failed ? 'failed' : page.model ? 'ready' : 'loading';

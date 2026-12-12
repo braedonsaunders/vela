@@ -4,7 +4,7 @@ import { useHost, type SkinHost } from '../../host';
 import { usePageTop } from '../../page-header';
 import { LetterFacts, RouteLayout, web, type GridLane } from '../../render-shared';
 import { isTvFormFactor } from '../../tv-focus';
-import { laneOffset, letterMode, letterSpace, type LetterSpaceValue } from './jump-model';
+import { laneOffset, letterMode, letterSpace, tenFootUnit, type LetterSpaceValue } from './jump-model';
 
 export const LetterSpace = createContext<LetterSpaceValue>(null);
 
@@ -89,8 +89,9 @@ export function LetterOverlay({ children }: { children: ReactNode }) {
     return () => { live = false; cancelAnimationFrame(pending); unsubscribe(); layout.contentTop = undefined; };
   }, [layout, bottom, pageTop, viewport.insets.top]);
   const tenFoot = isTvFormFactor();
+  const unit = tenFoot ? tenFootUnit(viewport.width, viewport.height) : 1;
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
-  const lane = tenFoot ? Math.round(28 * Math.max(1, (fontScale + 1) / 2)) : env.small ? 18 : 24;
+  const lane = tenFoot ? Math.round(28 * unit * Math.max(1, (fontScale + 1) / 2)) : env.small ? 18 : 24;
   const handle = useContext(LetterFacts).mode === 'handle';
   const space = letterSpace(known.current, current === null, bounds, lane, handle);
   return <View ref={frame} collapsable={false} onLayout={() => measure.current?.()}

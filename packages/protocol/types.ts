@@ -93,6 +93,9 @@ export interface ServerCapabilities {
     favorites?: Feature;
     /** Missing on servers without the viewer calendar endpoint. */
     calendar?: Feature;
+    /** GET /libraries/:id/jump and `from` on a title-ascending /libraries/:id/items (A–Z jump).
+     * Older servers omit it and answer /jump with 404. */
+    libraryJump?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };
@@ -772,7 +775,14 @@ export interface LibrariesQuery { cursor?: Cursor; limit?: number }
 export interface LibraryBrowseQuery extends LibrariesQuery {
   tab?: string; query?: string; facets?: Record<string, string[]>;
   sort?: LibrarySort; direction?: SortDirection; kind?: TitleKind; genre?: string; year?: number; played?: boolean; favorite?: boolean; collectionId?: ID;
+  /** A LibraryJumpEntry key (features.libraryJump): start an unfiltered title-ascending listing at that
+   * bucket. Send it again with each nextCursor. `total` then counts from the bucket's start. */
+  from?: string;
 }
+/** GET /libraries/:id/jump (features.libraryJump): one bucket per first character, in listing order. */
+export interface LibraryJumpEntry { key: string; label: string; count: number }
+/** Empty `buckets` means no jump index (not ready or not applicable). `total` is the sum of the counts. */
+export interface LibraryJumpContents { buckets: LibraryJumpEntry[]; total: number }
 export interface LibraryContents extends Page<RowEntry> {
   library: Library; sort: LibrarySort; direction: SortDirection;
   /** Titles matching the whole query (all pages), when the server counts them; optional. */

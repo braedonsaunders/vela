@@ -175,6 +175,15 @@ export function hasLibraryJumpIndex(adapter: ServerAdapter): adapter is ServerAd
   return 'libraryJumpIndex' in adapter && typeof (adapter as unknown as LibraryJumpIndex).libraryJumpIndex === 'function';
 }
 
+/** The listing starts at a jump bucket only by its key (`LibraryJumpBucket.from`), never at a numeric
+ * offset: without a key a jumped window loads from the top. */
+export interface LibraryJumpKeys {
+  readonly libraryJumpKeys: true;
+}
+export function hasLibraryJumpKeys(adapter: ServerAdapter): adapter is ServerAdapter & LibraryJumpKeys {
+  return 'libraryJumpKeys' in adapter && adapter.libraryJumpKeys === true;
+}
+
 /** Static live streams exposed inside a content library, separate from Live TV and its guide. */
 export interface LibraryLive {
   libraryLive(id: string, query: V.LibraryLiveQuery): Promise<V.LibraryLiveContents>;

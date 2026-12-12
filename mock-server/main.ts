@@ -2,7 +2,8 @@ import { mockJellyfin } from './jellyfin';
 import { calendarFeature, calendarFlags, calendarResponse } from './calendar';
 import { closeViewerDiscs, discEndpoint, discFeaturePlan, discMedia, discMenusEnabled, discMenusFeature, discTitles, multiDiscVersions } from './disc';
 import { applyOfflineWatch, downloadFeature, downloadReads, issueDownload, serveDownload } from './downloads';
-import { librarySortTitle, matchesLibrarySearch } from './library-search';
+import { matchesLibrarySearch } from './library-search';
+import { byTitle, JUMP_KEYS, jumpIndex, jumpStart } from './library-jump';
 import { pluginLibraryEntries, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
 import { renderArtwork } from './artwork';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
@@ -133,12 +134,20 @@ const capabilities: V.ServerCapabilities = { searchLibraries: true, searchKinds:
     if (!ownerSwitches.playlists) return disabledByOwner;
     if (process.env.VELA_MOCK_OLD !== '1') return { available: true, maxEntries: 5000 };
   },
-  get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
+  get typeAheadSearch() { return faults.typeAheadSearch ? typeAheadFeature : undefined; }, passwordSignIn: yes, deviceGrant: yes, quickConnect: yes, descriptiveSearch: yes, ...(process.env.VELA_MOCK_UNIFIED_SEARCH === '1' ? { unifiedSearch: yes } : {}), aiSearch: no, proactiveFallback: no, liveTV: yes, ...(process.env.VELA_MOCK_OLD !== '1' ? { libraryLive: yes, libraryJump: yes, removeFromContinue: yes, versions: yes, notInterested: { available: process.env.VELA_MOCK_NOT_INTERESTED !== '0', thumbsUp: process.env.VELA_MOCK_THUMBS_UP !== '0' } } : {}), extras: yes, trailerPreview: yes, initialTrackSelection: no, sessionTrackChanges: no, extraPlayback: yes, get adaptiveHLS() { return faults.serverHandoffObservations > 0 ? { ...yes, serverHandoff: true } : yes; } }, skins: [{ id: 'cinematic', name: 'Cinematic' }, { id: 'editorial', name: 'Editorial' }], defaultSkinId: 'cinematic' };
 if (discMenusEnabled) {
   capabilities.features.discMenus = discMenusFeature;
   allTitles.push(...discTitles);
   titles.push(...discTitles);
 }
+// Movies also holds a ligature title (Ether folds Æ to "ae", so it files under A) and a non-Latin
+// one (after "z", the jump index's "…" bucket).
+const foldedTitles: V.Title[] = [['title-aeon', 'Æon of the Lighthouse'], ['title-yoru', '夜の港']].map(([id, name], n) => ({
+  ...titles[n]!, id: id!, name: name!, artwork: [artwork(titles[n]!.id), artwork(titles[n]!.id, 'backdrop')],
+  watch: { positionSeconds: 0, played: false, favorite: false, watchlisted: false },
+}));
+allTitles.push(...foldedTitles);
+const foldedEntries = foldedTitles.map(title => ({ kind: 'title' as const, id: `movies:${title.id}`, receiptToken: title.id, title }));
 const discEntries = discTitles.map(title => ({ kind: 'title' as const, id: title.id, receiptToken: title.id, title }));
 const discRows: V.Row[] = discMenusEnabled ? [{
   id: 'disc-fixtures', name: 'Disc Menu Fixtures', purpose: 'collection',
@@ -221,7 +230,7 @@ const libraryEntries = (id: string, level?: string): V.RowEntry[] => {
   if (isMedia(id)) return mediaLibraryEntries(id, level) ?? [];
   return [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
-    ...((labPreset ? id === '1' : id === 'movies') ? discEntries : []),
+    ...((labPreset ? id === '1' : id === 'movies') ? [...discEntries, ...foldedEntries] : []),
   ];
 };
 const fixtureCollectionId = '00000000000000010011c37937e08001';
@@ -1152,6 +1161,23 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       return json(s.plan);
     }
   }
+  // The A–Z jump index (library-jump.ts): catalogue libraries only, title ascending, no other parameters.
+  const jumpMatch = /^\/libraries\/([^/]+)\/jump$/.exec(path);
+  if (method === 'GET' && jumpMatch && capabilities.features.libraryJump?.available) {
+    const library = visibleLibraries.find(l => l.id === jumpMatch[1]);
+    if (!library) fail('not-found', 'library_not_found', 'Library not found');
+    const q = url.searchParams, options = library.browse;
+    const unsupported = () => fail('request', 'unsupported_library_query', 'The jump index needs an unfiltered title-ascending listing');
+    for (const key of q.keys()) if (!['tab', 'sort', 'direction'].includes(key) || q.getAll(key).length !== 1) unsupported();
+    const tab = q.has('tab') ? library.tabs?.find(candidate => candidate.id === q.get('tab')) : undefined;
+    if (q.has('tab') && !tab) fail('not-found', 'tab_not_found', 'Tab not found');
+    if ((q.get('sort') ?? options.defaultSort) !== 'title' || (q.get('direction') ?? options.defaultDirection) !== 'asc') unsupported();
+    const entries = libraryEntries(library.id).map(e => presentEntry(g, e));
+    const titles = entries.flatMap(e => e.kind === 'title' && !notInterested(g, e.title.id) && !isHiddenDuplicateTitle(g.viewer.id, e.title.id) ? [e] : []);
+    // Not a catalogue listing (media, plugin or mixed entries, or a tab of its own): no index.
+    if (isMedia(library.id) || entries.some(e => e.kind !== 'title') || (tab && (tab.kind !== 'library' || tab.level))) return json({ buckets: [], total: 0 } satisfies V.LibraryJumpContents);
+    return json(jumpIndex(titles.sort(byTitle).map(e => e.title.name)));
+  }
   const libraryMatch = /^\/libraries\/([^/]+)\/items$/.exec(path);
   if (method === 'GET' && libraryMatch) {
     const library = visibleLibraries.find(l => l.id === libraryMatch[1]);
@@ -1162,7 +1188,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     }
     const q = url.searchParams, options = library.browse;
     const invalid = () => fail('request', 'invalid_library_query', 'Unsupported or malformed library query');
-    for (const key of q.keys()) if (key.startsWith('facet.') ? !options.filters.facets?.some(f => `facet.${f.id}` === key) : !['cursor','limit','tab','sort','direction','kind','genre','year','played','favorite','collectionId','query'].includes(key) || q.getAll(key).length !== 1) invalid();
+    for (const key of q.keys()) if (key.startsWith('facet.') ? !options.filters.facets?.some(f => `facet.${f.id}` === key) : !['cursor','limit','tab','sort','direction','kind','genre','year','played','favorite','collectionId','query', ...(capabilities.features.libraryJump?.available ? ['from'] : [])].includes(key) || q.getAll(key).length !== 1) invalid();
     // View tabs, and library tabs that list one level (Albums, Tracks, Series) or a media library's root.
     const tab = q.get('tab') ? library.tabs?.find(candidate => candidate.id === q.get('tab') && (candidate.kind === 'view' || candidate.kind === 'library' && (candidate.level !== undefined || isMedia(library.id)))) : undefined;
     if ((q.has('tab') && !tab) || (tab?.kind === 'view' && q.has('query') && !tab.search)) invalid();
@@ -1175,6 +1201,12 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     if (genre !== null && (!options.filters.genre || !genre.trim() || genre.length > 100)) invalid();
     if (year !== null && (!options.filters.year || !/^\d{1,4}$/.test(year) || Number(year) < 1)) invalid();
     for (const key of ['played','favorite'] as const) if (q.has(key) && (!options.filters[key] || !['true','false'].includes(q.get(key)!))) invalid();
+    // `from` starts an unfiltered title-ascending listing at a jump bucket; `total` then counts from there.
+    const from = q.get('from');
+    if (from !== null && (!JUMP_KEYS.includes(from) || sort !== 'title' || direction !== 'asc' || isMedia(library.id)
+      || ['tab', 'kind', 'genre', 'year', 'played', 'favorite', 'collectionId', 'query'].some(key => q.has(key)) || [...q.keys()].some(key => key.startsWith('facet.')))) {
+      fail('request', 'unsupported_library_query', 'from needs an unfiltered title-ascending listing');
+    }
     let items = libraryEntries(library.id, tab?.level).map(e => presentEntry(g, e)).filter(e => {
       if (e.kind !== 'title') return !collectionId;
       const t = e.title;
@@ -1189,11 +1221,13 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       fixtureCollectionOrder.indexOf(a.kind === 'title' ? a.title.id : '') - fixtureCollectionOrder.indexOf(b.kind === 'title' ? b.title.id : ''));
     if (sort !== 'server' && sort !== 'index') items.sort((a, b) => {
       if (a.kind !== 'title' || b.kind !== 'title') return 0;
-      const cmp = sort === 'title' ? librarySortTitle(a.title.name).localeCompare(librarySortTitle(b.title.name), 'en', { numeric: true }) : sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')
+      if (sort === 'title') return byTitle(a, b) * (direction === 'desc' ? -1 : 1);
+      const cmp = sort === 'released' ? (a.title.airDate ?? '').localeCompare(b.title.airDate ?? '')
         : sort === 'lastViewed' ? (a.title.watch?.lastViewedAt ?? '').localeCompare(b.title.watch?.lastViewedAt ?? '') : (a.title.year ?? 0) - (b.title.year ?? 0);
       return (cmp || a.id.localeCompare(b.id)) * (direction === 'desc' ? -1 : 1);
     });
-    const query = [tab?.id, sort, direction, kind, genre?.trim().toLowerCase(), year, q.get('played'), q.get('favorite'), q.get('query'), q.get('limit') ?? '50', collectionId];
+    if (from !== null) items = items.slice(jumpStart(items.map(e => e.kind === 'title' ? e.title.name : ''), from));
+    const query = [tab?.id, sort, direction, kind, genre?.trim().toLowerCase(), year, q.get('played'), q.get('favorite'), q.get('query'), q.get('limit') ?? '50', collectionId, ...(from !== null ? [from] : [])];
     const scope = `library:${library.id}:${viewer.policyRevision}:${mac(JSON.stringify([query, q.getAll('query'), [...q].filter(([key]) => key.startsWith('facet.')), items]))}`;
     items = items.map(i => ({ ...i, receiptToken: receipt(g, `library:${scope}:${i.id}`) }));
     const paging = new URL(url);

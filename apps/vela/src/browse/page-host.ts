@@ -78,6 +78,8 @@ export function libraryHost(host: SkinHost, id: string, query: LibraryQuery, lib
       case 'libraryFilter': {
         if (arg.startsWith('tabQuery|')) return library.setSearch(arg.slice('tabQuery|'.length));
         if (arg.startsWith('liveFilter|')) return library.setLiveFilter(arg.slice('liveFilter|'.length));
+        // The letter a jump that fell back to the top asked for: read the window again to start there.
+        if (arg.startsWith('start|') && library.page.jumpFellBack && filteredBy(query, arg).start === query.start) return library.retry();
         const next = filteredBy(query, arg);
         const filters = libraryFilters(next);
         // Only an actual browse-filter edit replaces the saved selection. A collection's

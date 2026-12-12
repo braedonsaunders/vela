@@ -131,6 +131,11 @@ export interface RouteLayoutValue {
   contentTop?: number;
   toolbar?: HostInstance;
   enterLetters?(): boolean;
+  /** The route's own focus handoff to a jumped window's first poster: it outlives the letter strip. */
+  jumpFocus?: { focusAfterJump(targetStart: number): void };
+  /** A card of the library took focus (tvOS, where the system focus engine moves it): the letters
+   * hear of it to tell a held arrow's repeats from a fresh press. */
+  cardFocused?(): void;
   /** Request focus for the grid's first card, drawing it first if it is not (a grid that draws only
    * rows near focus offers this); false while there is no such card. One request until focus lands
    * anywhere or `dropFocusFirst`: later calls re-issue only a request native focus never answered. */

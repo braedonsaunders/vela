@@ -35,6 +35,7 @@ import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repea
 import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
 import { CompactHeroCopy, ReflowTitleActions } from './render-shared';
 import { LetterOverlay, useLetterFacts } from './widgets/library/letter-overlay';
+import { useJumpFocus } from './widgets/library/jump';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -148,6 +149,12 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const { coarse, mode: letterMode } = useLetterFacts(host);
   const handleMounted = useSyncExternalStore(layout.handleMounted.listen, layout.handleMounted.get);
   const letterFacts = useMemo(() => ({ mode: letterMode, coarse, handle: handleMounted }), [letterMode, coarse, handleMounted]);
+  // Kept here, not in the strip: a strip dropped while it holds focus hands focus on through it.
+  const jumpFocus = useJumpFocus(host.env.library, layout);
+  useLayoutEffect(() => {
+    layout.jumpFocus = jumpFocus;
+    return () => { layout.jumpFocus = undefined; };
+  });
   useEffect(() => {
     if (showHomeSecondary) return;
     // A custom hero may have no primary action, or the viewer may move focus elsewhere.
