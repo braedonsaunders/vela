@@ -74,6 +74,41 @@ const strip = (page: Page) => page.getByRole('navigation', { name: 'Jump to lett
 const shownKeys = async (page: Page) => (await strip(page).evaluateAll(buttons => buttons.map(button => button.getAttribute('data-testid'))))
   .map(id => id!.slice('library-letter-'.length));
 
+/** A finger pressed on one letter's middle and moved toward another's in steps: real touch events
+ * where the engine takes them (Chromium's touch emulation), else the primary pointer. */
+async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: ReturnType<typeof letter>) {
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  const x = a.x + a.width / 2;
+  const y0 = a.y + a.height / 2;
+  const y1 = b.y + b.height / 2;
+  const touch = page.context().browser()?.browserType().name() === 'chromium'
+    ? await page.context().newCDPSession(page) : undefined;
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) => touch!.send('Input.dispatchTouchEvent', {
+    type, touchPoints: y === undefined ? [] : [{ x, y, id: 1 }],
+  });
+  if (touch) await send('touchStart', y0);
+  else {
+    await page.mouse.move(x, y0);
+    await page.mouse.down();
+  }
+  let at = 0;
+  return {
+    async moveTo(fraction: number) {
+      for (const step of [1, 2, 3, 4]) {
+        const y = y0 + (y1 - y0) * (at + (fraction - at) * step / 4);
+        if (touch) await send('touchMove', y);
+        else await page.mouse.move(x, y);
+      }
+      at = fraction;
+    },
+    async release() {
+      if (touch) await send('touchEnd');
+      else await page.mouse.up();
+    },
+  };
+}
+
 /** Where the strip's hit column sits against the last card column and the scroller's content edge,
  * and what a touch just inside the last card's end edge, level with a letter, lands on. */
 function hitBounds(page: Page) {
@@ -292,6 +327,26 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     else expect(await jump.count()).toBe(0);
     await letter(page, 'M').tap();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open M 01/);
+
+    // A finger swept along the strip from B to H: the highlight follows it, nothing is read while it
+    // moves, and release jumps once, to H.
+    const reads: string[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname === '/library/sections/1/all') reads.push(url.searchParams.get('X-Plex-Container-Start') ?? '0');
+    });
+    const sweep = await touchSweep(page, letter(page, 'B'), letter(page, 'H'));
+    await sweep.moveTo(0.5);
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-E');
+    await sweep.moveTo(1);
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-H');
+    expect(reads).toEqual([]);
+    expect(new URL(page.url()).searchParams.get('start')).toBe('80');
+    await sweep.release();
+    await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open H 01/);
+    expect(new URL(page.url()).searchParams.get('start')).toBe('55');
+    expect(reads.filter(start => start !== '55')).toEqual([]);
+    await expect.poll(() => selected(page).count()).toBe(0);
 
     // Landscape: where every letter does not fit, the ends stay and Jump returns.
     await page.setViewportSize({ width: 1180, height: 600 });
