@@ -53,16 +53,29 @@ export function populatedLetters(buckets: readonly LibraryJumpBucket[]): readonl
   return buckets.every(bucket => bucket.count > 0) ? buckets : buckets.filter(bucket => bucket.count > 0);
 }
 
-/** Every populated letter at the preferred row, else in smaller rows down to the minimum, else
- * letters spread evenly across the alphabet at the minimum (Jump then reaches the rest). Empty
- * letters never take a row. */
-export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows): { row: number; letters: readonly LibraryJumpBucket[] } {
+/** Every populated letter at the preferred row, else in smaller rows down to the minimum. Below the
+ * minimum a pointer host spreads letters evenly across the alphabet (Jump then reaches the rest);
+ * a remote host (`scroll`) keeps every letter at the minimum in a strip that scrolls with focus,
+ * since a remote cannot reach a letter that is not drawn. Empty letters never take a row. */
+export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows, scroll = false): { row: number; letters: readonly LibraryJumpBucket[]; scroll: boolean } {
   const letters = populatedLetters(buckets);
   const count = letters.length;
-  if (!count || height <= 0) return { row: rows.preferred, letters: [] };
-  if (count * rows.preferred <= height) return { row: rows.preferred, letters };
-  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters };
-  return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)) };
+  if (!count || height <= 0) return { row: rows.preferred, letters: [], scroll: false };
+  if (count * rows.preferred <= height) return { row: rows.preferred, letters, scroll: false };
+  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters, scroll: false };
+  if (scroll) return { row: rows.minimum, letters, scroll: true };
+  return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)), scroll: false };
+}
+
+/** The scroll offset that keeps row `index` wholly inside a window `height` tall, moving as little as
+ * possible from `offset` and never past either end of the `count` rows. */
+export function keepRowInView(offset: number, index: number, row: number, count: number, height: number): number {
+  const max = Math.max(0, count * row - height);
+  const top = index * row;
+  let next = offset;
+  if (top < next) next = top;
+  else if (top + row > next + height) next = top + row - height;
+  return Math.min(max, Math.max(0, next));
 }
 
 /** The ten-foot strip's rows on a 1080-line canvas in points: 29, and a floor of 20 that every
@@ -181,17 +194,26 @@ export function jumpFocusLoop(read: () => string[] | undefined, press: (target: 
 }
 
 /** How long a card that just took focus keeps the letters closed when no release is heard (a swipe
- * on the touch surface, a programmatic move): past the system's 0.5 s hold, so a held arrow has
- * reported its long press by then. */
+ * on the touch surface): past the system's 0.5 s hold, so a held arrow has reported its long press
+ * by then. JS hears no press-began on tvOS (a tap reports only its release, a hold only its long
+ * press at 0.5 s and its end), so this one timer stands in for "the press that moved focus is
+ * still down". */
 export const HELD_MOVE_MS = 700;
 
+/** How close a card's focus must follow another card's blur to count as the focus engine moving
+ * between cards (one native focus update), not code placing focus. */
+export const CARD_STEP_MS = 100;
+
 /** tvOS's focus engine moves focus again and again while an arrow is held, and reports nothing to
- * the app until the press ends or, at 0.5 s, turns long. So a card taking focus closes the letters
- * until that press is over: its release (any key up), or the end of the long press it became. A
- * fresh press from the row's last card then enters; a held one stops at the card. */
-export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout, cancelTimer = clearTimeout) {
+ * the app until the press ends or, at 0.5 s, turns long. So a card that took focus by a move from
+ * another card closes the letters until that press is over: any key's release, or HELD_MOVE_MS
+ * with no long press. Focus placed on a card by code (from the letters, a jump, a restore) does
+ * not close them, and leaving the app opens them. A fresh press from the row's last card enters;
+ * a held one stops at the card. */
+export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout, cancelTimer = clearTimeout, now = () => Date.now()) {
   let locked = false;
   let long = false;
+  let left = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const set = (next: boolean) => {
     if (next === locked) return;
@@ -208,20 +230,26 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
     set(false);
   };
   return {
+    /** A library card lost focus. */
+    left() {
+      left = now();
+    },
+    /** A library card took focus. */
     moved() {
+      if (now() - left > CARD_STEP_MS) return open();
       set(true);
+      if (long) return;
       cancel();
-      timer = later(long ? open : () => { timer = undefined; if (!long) set(false); }, long ? 10_000 : HELD_MOVE_MS);
+      timer = later(() => { timer = undefined; if (!long) set(false); }, HELD_MOVE_MS);
     },
     key(event: { eventType?: string; eventKeyAction?: number }) {
-      const held = /^long(Up|Down|Left|Right)$/.test(event.eventType ?? '');
-      if (held && event.eventKeyAction === 0) {
+      if (/^long(Up|Down|Left|Right)$/.test(event.eventType ?? '') && event.eventKeyAction === 0) {
         long = true;
         cancel();
-        // A release never heard (the app left mid-press) must not close the letters for good.
-        timer = later(open, 10_000);
-      } else if (event.eventKeyAction === 1 && (held || !long)) open();
+      } else if (event.eventKeyAction === 1) open();
     },
+    /** The app left the foreground, or the strip went away: whatever press was down is over. */
+    interrupt: open,
     cancel,
   };
 }

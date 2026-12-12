@@ -68,6 +68,8 @@ async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typ
 
 const letter = (page: Page, key: string) => page.getByTestId(`library-letter-${key}`);
 const selected = (page: Page) => page.locator('nav[aria-label="Jump to letter"] [aria-current="true"]');
+/** The letter drawn highlighted: the selection, or the tracked letter under a resting pointer. */
+const lit = (page: Page) => page.locator('nav[aria-label="Jump to letter"] [data-vela-letter-lit="true"]');
 const firstRow = (page: Page) => page.locator('[data-vela-grid-row="0"]');
 const firstCard = (page: Page) => firstRow(page).locator('a, button').first();
 const focusLabel = (page: Page) => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
@@ -205,8 +207,10 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
     await page.waitForFunction(() => document.querySelector('[data-vela-library-grid]') !== null);
     expect(await selected(page).count()).toBe(0);
     await letter(page, '#').hover();
-    await expect.poll(() => selected(page).getAttribute('data-testid')).not.toBe('library-letter-M');
-    await expect.poll(() => selected(page).count()).toBe(1);
+    await expect.poll(() => lit(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    await expect.poll(() => lit(page).count()).toBe(1);
+    // Lit, not selected: a resting pointer is not a selection.
+    expect(await selected(page).count()).toBe(0);
     expect(new URL(page.url()).searchParams.get('start')).toBe('80');
   } finally {
     releaseIndex();
@@ -239,6 +243,14 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open M 01/);
     // A pointer over the strip is in it; with the pointer and focus on the cards, the highlight goes.
     await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-M');
+    // The pointer stays over the strip while Enter on a letter sends focus to the cards: nothing is
+    // selected any more, the tracked letter is only lit under the pointer.
+    await letter(page, 'Z').focus();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('aria-label') ?? '')).toMatch(/^Open Z 01/);
+    await expect.poll(() => selected(page).count()).toBe(0);
+    await expect.poll(() => lit(page).getAttribute('data-testid')).toBe('library-letter-Z');
     const cardBox = (await firstCard(page).boundingBox())!;
     await page.mouse.move(cardBox.x + cardBox.width / 2, cardBox.y + cardBox.height / 2);
     await firstCard(page).focus();
@@ -272,7 +284,7 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     await page.getByTestId(`library-jump-${missing}`).click();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(new RegExp(`^Open ${missing} 01`));
     await strip(page).first().hover();
-    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe(`library-letter-${standIn}`);
+    await expect.poll(() => lit(page).getAttribute('data-testid')).toBe(`library-letter-${standIn}`);
     // The Jump panel keeps main's Back to top.
     await jump.click();
     await page.getByTestId('library-jump-top').click();
@@ -349,7 +361,9 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await sweep.release();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open H 01/);
     expect(new URL(page.url()).searchParams.get('start')).toBe('55');
-    expect(reads.filter(start => start !== '55')).toEqual([]);
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(reads).toEqual(['55']);
     // A sweep focuses nothing: the strip goes back to rest.
     await expect.poll(() => selected(page).count()).toBe(0);
 

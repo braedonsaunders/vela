@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ContextType } from 'react';
-import { I18nManager, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { AppState, I18nManager, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
 import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
@@ -9,7 +9,7 @@ import { isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { useFocusedDirectionKeys, useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
-import { bucketAt, fitLetters, heldMoveLock, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
+import { bucketAt, fitLetters, heldMoveLock, keepRowInView, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
 import { HANDLE_SLOP, handleGrab, stripDrag, type HandleTouch } from './letter-drag';
 import { LetterSpace } from './letter-overlay';
 
@@ -52,8 +52,10 @@ function Letters({ space, layout, buckets }: {
   const unit = tenFoot ? tenFootUnit(host.viewport.width, host.viewport.height) : 1;
   const rows: LetterRows = tenFoot ? tenFootRows(unit, fontScale)
     : coarse ? { preferred: 44, minimum: 32 } : { preferred: 26, minimum: 18 };
-  const { row: height, letters } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows),
-    [buckets, space.height, rows.preferred, rows.minimum]);
+  // A remote cannot reach a letter that is not drawn: on a ten-foot host every letter stays, in a
+  // strip that scrolls with focus when even the floor is too tall.
+  const { row: height, letters, scroll } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows, tenFoot),
+    [buckets, space.height, rows.preferred, rows.minimum, tenFoot]);
   const row = useSyncExternalStore(layout.visibleItem.listen, layout.visibleItem.get);
   const start = page?.jumpStart ?? 0;
   const loadedStart = page?.model?.startOffset ?? 0;
@@ -162,16 +164,39 @@ function Letters({ space, layout, buckets }: {
   useLayoutEffect(() => {
     if (!systemTV) return;
     const moved = () => held.moved();
+    const left = () => held.left();
     layout.cardFocused = moved;
+    layout.cardLeft = left;
+    const app = AppState.addEventListener('change', state => { if (state !== 'active') held.interrupt(); });
     return () => {
       if (layout.cardFocused === moved) layout.cardFocused = undefined;
+      if (layout.cardLeft === left) layout.cardLeft = undefined;
+      app.remove();
       held.cancel();
     };
   }, [layout, held, systemTV]);
   useFocusedTVKeys(systemTV, event => held.key(event));
 
+  // A scrolling strip keeps the focused letter, or at rest the current one, wholly in view.
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const scrolled = useRef(0);
+  const show = (bucket: LibraryJumpBucket | undefined) => {
+    const index = bucket ? letters.indexOf(bucket) : -1;
+    if (!scroll || index < 0 || !space.height) return;
+    const y = keepRowInView(scrolled.current, index, height, letters.length, space.height);
+    if (y === scrolled.current) return;
+    scrolled.current = y;
+    scroller.current?.scrollTo({ y, animated: false });
+  };
+  const showRef = useRef(show);
+  showRef.current = show;
+  useLayoutEffect(() => {
+    if (!focus.current) showRef.current(entry);
+  }, [entry, scroll, height, space.height]);
+
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);
+    show(bucket);
     const previous = focus.current;
     focus.current = bucket;
     setFocused(bucket);
@@ -219,11 +244,14 @@ function Letters({ space, layout, buckets }: {
   // the finger lights up while it moves, and release jumps once.
   const touchDrag = !tv && !tenFoot && coarse;
   const [dragged, setDragged] = useState<LibraryJumpBucket>();
-  const grab = useRef<{ grab: ReturnType<typeof handleGrab>; pageY: number }>(undefined);
+  const grab = useRef<ReturnType<typeof handleGrab>>(undefined);
   const geometry = `${space.height ?? 0}:${height}:${letters.length}:${host.viewport.width}x${host.viewport.height}`;
   const geometryNow = useRef(geometry);
   geometryNow.current = geometry;
-  const engaged = hasFocus || pointerIn || pressing || !!dragged;
+  // In the strip: a focused letter, a press or a drag. That alone is the semantic selection
+  // (aria-current); a pointer resting over the strip only lights the tracked letter.
+  const engaged = hasFocus || pressing || !!dragged;
+  const lights = engaged || pointerIn;
   useLayoutEffect(() => {
     if (!holding) return;
     if (!web) return holdBack(() => leaveRef.current());
@@ -264,7 +292,9 @@ function Letters({ space, layout, buckets }: {
   const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight);
   const buttons = letters.map(bucket => {
     // In a subset the nearest shown letter stands in for the current one.
-    const selected = engaged && bucket === (dragged ?? entry);
+    const tracked = bucket === (dragged ?? entry);
+    const selected = engaged && tracked;
+    const lit = lights && tracked;
     const on = dragged ? bucket === dragged : bucket === focused;
     const titles = msg(`library.count.${plural(bucket.count)}`, { count: number(bucket.count) });
     const accessibilityLabel = msg('library.jumpBucket', { letter: bucket.label, titles });
@@ -276,14 +306,14 @@ function Letters({ space, layout, buckets }: {
       testID={`library-letter-${bucket.key}`} accessibilityRole="button"
       accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }}
       accessible={web || tv} importantForAccessibility={web || tv ? undefined : 'no-hide-descendants'}
-      {...(web ? { 'aria-current': selected || undefined } : {})}
+      {...(web ? { 'aria-current': selected || undefined, dataSet: { velaLetterLit: lit ? 'true' : 'false' } } : {})}
       onFocus={() => onFocus(bucket)}
       onBlur={event => onBlur(bucket, (event.nativeEvent as { relatedTarget?: unknown }).relatedTarget)}
       onPressIn={event => {
         setPressing(true);
         if (!touchDrag) return;
         const touch = event.nativeEvent as HandleTouch & { locationY: number };
-        grab.current = { grab: handleGrab(stripDrag(letters, bucket, touch.locationY, height), touch, geometryNow.current), pageY: touch.pageY };
+        grab.current = handleGrab(stripDrag(letters, bucket, touch.locationY, height), touch, geometryNow.current);
       }}
       onPressOut={() => setPressing(false)}
       onPress={event => {
@@ -295,12 +325,12 @@ function Letters({ space, layout, buckets }: {
         position: 'absolute', end: space.inset, top: (height - paintHeight) / 2,
         width: space.lane, height: paintHeight, borderRadius: 6,
         alignItems: 'center', justifyContent: 'center',
-        borderWidth: 1, borderColor: selected ? look.ui.accent : 'transparent',
-        backgroundColor: on ? look.ui.accent : selected || ('hovered' in state && state.hovered) ? look.ui.control : look.ui.page,
-        opacity: tenFoot && !focused && !selected ? 0.66 : 1,
+        borderWidth: 1, borderColor: lit ? look.ui.accent : 'transparent',
+        backgroundColor: on ? look.ui.accent : lit || ('hovered' in state && state.hovered) ? look.ui.control : look.ui.page,
+        opacity: tenFoot && !focused && !lit ? 0.66 : 1,
       }}>
         <Text accessible={false} allowFontScaling={false}
-          style={[look.text({ 'font-weight': '700' }), { fontSize, color: on ? look.ui.onAccent : selected ? look.ui.accent : look.ui.ink }]}>
+          style={[look.text({ 'font-weight': '700' }), { fontSize, color: on ? look.ui.onAccent : lit ? look.ui.accent : look.ui.ink }]}>
           {bucket.label}
         </Text>
       </View>}
@@ -316,34 +346,39 @@ function Letters({ space, layout, buckets }: {
   // still presses its letter.
   const dragging = touchDrag ? {
     onMoveShouldSetResponderCapture: (event: GestureResponderEvent) => {
-      const current = grab.current;
-      return !!current && Math.abs(event.nativeEvent.pageY - current.pageY) >= HANDLE_SLOP;
+      // Only the finger that pressed the letter claims the drag, not a second one moving elsewhere.
+      const travel = grab.current?.travel(event.nativeEvent as HandleTouch);
+      return travel !== undefined && Math.abs(travel) >= HANDLE_SLOP;
     },
     onResponderTerminationRequest: () => false,
     onResponderGrant: (event: GestureResponderEvent) => {
-      const current = grab.current?.grab;
+      const current = grab.current;
       if (!current || current.move(event.nativeEvent as HandleTouch, geometryNow.current) === 'cancel') return endDrag();
       setDragged(current.drag.bucket());
     },
     onResponderStart: (event: GestureResponderEvent) => {
-      if (grab.current?.grab.touched(event.nativeEvent as HandleTouch) === 'cancel') endDrag();
+      if (grab.current?.touched(event.nativeEvent as HandleTouch) === 'cancel') endDrag();
     },
     onResponderMove: (event: GestureResponderEvent) => {
-      const current = grab.current?.grab;
+      const current = grab.current;
       if (!current) return;
       const step = current.move(event.nativeEvent as HandleTouch, geometryNow.current);
       if (step === 'cancel') endDrag();
       else if (step === 'moved') setDragged(current.drag.bucket());
     },
-    onResponderRelease: () => endDrag(grab.current?.grab.release(geometryNow.current)),
+    onResponderRelease: () => endDrag(grab.current?.release(geometryNow.current)),
     onResponderTerminate: () => endDrag(),
   } : {};
-  const column = touchDrag
-    ? <View {...dragging} style={web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : undefined}>{buttons}</View>
+  const list = scroll
+    ? <ScrollView ref={scroller} style={{ height: space.height }} showsVerticalScrollIndicator={false}
+      scrollEventThrottle={16} onScroll={event => { scrolled.current = event.nativeEvent.contentOffset.y; }}>{buttons}</ScrollView>
     : buttons;
+  const column = touchDrag
+    ? <View {...dragging} style={web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : undefined}>{list}</View>
+    : list;
 
   if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []} focusable={repeating ? false : undefined}
-    trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{buttons}</TVFocusGuideView>;
+    trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{list}</TVFocusGuideView>;
   if (web) return <nav aria-label={label} onKeyDown={keyDown}
     onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)}>{column}</nav>;
   return <View accessible accessibilityRole="adjustable" accessibilityLabel={label}

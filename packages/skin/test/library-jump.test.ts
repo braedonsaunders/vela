@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, firstPosterTarget, fitLetters, HELD_MOVE_MS, heldMoveLock, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, populatedLetters, spreadLetters, stripReplacesJump, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, firstPosterTarget, CARD_STEP_MS, fitLetters, HELD_MOVE_MS, heldMoveLock, keepRowInView, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, populatedLetters, spreadLetters, stripReplacesJump, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -185,12 +185,12 @@ describe('letter strip fit', () => {
 
   test('a desktop window shows every letter at the compact row', () => {
     // 1440×900: about 760 px below the toolbar.
-    expect(fitLetters(alphabet, 760, fine)).toEqual({ row: 26, letters: alphabet });
+    expect(fitLetters(alphabet, 760, fine)).toEqual({ row: 26, letters: alphabet, scroll: false });
   });
 
   test('a shorter strip keeps every letter in smaller rows down to the minimum', () => {
-    expect(fitLetters(alphabet, 600, fine)).toEqual({ row: 22, letters: alphabet });
-    expect(fitLetters(alphabet, 27 * 32, coarse)).toEqual({ row: 32, letters: alphabet });
+    expect(fitLetters(alphabet, 600, fine)).toEqual({ row: 22, letters: alphabet, scroll: false });
+    expect(fitLetters(alphabet, 27 * 32, coarse)).toEqual({ row: 32, letters: alphabet, scroll: false });
   });
 
   test('below the minimum the letters spread across the alphabet with both ends kept', () => {
@@ -250,7 +250,7 @@ describe('letter strip fit', () => {
     const sparse = alphabet.map(bucket => ({ ...bucket, count: 'AEIOU'.includes(bucket.key) ? 0 : bucket.count }));
     expect(keys(populatedLetters(sparse))).toBe('#BCDFGHJKLMNPQRSTVWXYZ');
     expect(populatedLetters(alphabet)).toBe(alphabet);
-    expect(fitLetters(sparse, 22 * 22, { preferred: 29, minimum: 20 })).toEqual({ row: 22, letters: populatedLetters(sparse) });
+    expect(fitLetters(sparse, 22 * 22, { preferred: 29, minimum: 20 })).toEqual({ row: 22, letters: populatedLetters(sparse), scroll: false });
   });
 
   test('the spread does not depend on the counts', () => {
@@ -439,6 +439,7 @@ describe('held arrow on tvOS', () => {
     const timers = new Map<number, { at: number; run: () => void }>();
     let id = 0;
     return {
+      now: () => now,
       later: ((run: () => void, ms: number) => { timers.set(++id, { at: now + ms, run }); return id; }) as unknown as typeof setTimeout,
       cancel: ((handle: number) => { timers.delete(handle); }) as unknown as typeof clearTimeout,
       tick(ms: number) {
@@ -449,50 +450,112 @@ describe('held arrow on tvOS', () => {
   };
   const right = (eventKeyAction: number) => ({ eventType: 'right', eventKeyAction });
   const longRight = (eventKeyAction: number) => ({ eventType: 'longRight', eventKeyAction });
-
-  test('a held Right closes the letters from its first move until it is let go', () => {
+  const setup = () => {
     const time = clock();
     const seen: boolean[] = [];
-    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
-    lock.moved(); // second-to-last card -> last card, the press still down
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel, time.now);
+    /** The focus engine moves from one card to the next: blur, then focus in the same update. */
+    const step = () => { lock.left(); lock.moved(); };
+    return { time, seen, lock, step };
+  };
+
+  test('a held Right closes the letters from its first move until it is let go, however long', () => {
+    const { time, seen, lock, step } = setup();
+    step(); // second-to-last card -> last card, the press still down
     time.tick(500); // the first repeat would come now; the long press is reported with it
     lock.key(longRight(0));
     time.tick(3000);
-    lock.moved(); // a mid-row hold keeps moving cards
-    time.tick(3000);
+    step(); // a mid-row hold keeps moving cards
+    time.tick(30_000); // no timer opens a hold, however long
     expect(seen).toEqual([true]);
     lock.key(longRight(1));
     expect(seen).toEqual([true, false]);
   });
 
   test('a fresh press after the release enters: the press that reached the last card has ended', () => {
-    const time = clock();
-    const seen: boolean[] = [];
-    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
-    lock.moved();
+    const { time, seen, lock, step } = setup();
+    step();
     time.tick(90);
     lock.key(right(1));
     expect(seen).toEqual([true, false]);
-    // A tap that is still a tap when a long press is under way does not open early.
-    lock.moved();
-    lock.key(longRight(0));
-    lock.key(right(1));
-    expect(seen).toEqual([true, false, true]);
   });
 
-  test('a move with no release heard (a swipe, a programmatic move) opens after a short wait', () => {
-    const time = clock();
-    const seen: boolean[] = [];
-    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+  test('a card focused by code does not close the letters, so a quick fresh Right still enters', () => {
+    const { time, seen, lock } = setup();
+    lock.moved(); // focus placed on the last card from the letters or by a jump: no card blurred
+    lock.key(right(1)); // a fresh Right 200 ms later, released
+    time.tick(200);
+    expect(seen).toEqual([]);
+    // A card blurred long before does not count either.
+    lock.left();
+    time.tick(CARD_STEP_MS + 1);
     lock.moved();
+    expect(seen).toEqual([]);
+  });
+
+  test('any release opens, so a long press whose end was missed is undone by the next key', () => {
+    const { seen, lock, step } = setup();
+    step();
+    lock.key(longRight(0));
+    // the long press's own end is lost; the next ordinary press's release opens
+    lock.key(right(1));
+    expect(seen).toEqual([true, false]);
+    step();
+    lock.key(longRight(0));
+    lock.key({ eventType: 'menu', eventKeyAction: 1 });
+    expect(seen).toEqual([true, false, true, false]);
+  });
+
+  test('leaving the app opens the letters', () => {
+    const { seen, lock, step } = setup();
+    step();
+    lock.key(longRight(0));
+    lock.interrupt();
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('a move with no release heard and no long press (a swipe) opens after a short wait', () => {
+    const { time, seen, step } = setup();
+    step();
     time.tick(HELD_MOVE_MS - 1);
     expect(seen).toEqual([true]);
     time.tick(1);
     expect(seen).toEqual([true, false]);
-    // A long press whose end is never heard does not close the letters for good.
-    lock.moved();
-    lock.key(longRight(0));
-    time.tick(10_000);
-    expect(seen).toEqual([true, false, true, false]);
+  });
+});
+
+describe('ten-foot letters that do not fit at the floor', () => {
+  // Lounge, the tightest built-in skin, at Android TV's 540 dp: 279 dp for the strip, rows of 10.
+  const height = 279;
+  const rows = tenFootRows(0.5, 1);
+  const make = (count: number) => Array.from({ length: count }, (_, index) =>
+    ({ key: `k${index}`, label: `L${index}`, count: 1 + index, startOffset: index * 50 }));
+
+  for (const count of [28, 30, 40]) test(`${count} buckets: every one drawn, the strip scrolls, the focused one always in view`, () => {
+    const buckets = [...make(count), { key: 'empty', label: 'E', count: 0, startOffset: count * 50 }];
+    const fit = fitLetters(buckets, height, rows, true);
+    expect(fit.scroll).toBe(true);
+    expect(fit.row).toBe(rows.minimum);
+    expect(fit.letters.map(bucket => bucket.key)).toEqual(make(count).map(bucket => bucket.key));
+    // A pointer host keeps spreading.
+    expect(fitLetters(buckets, height, rows).letters.length).toBeLessThan(count);
+    // Down from the first letter to the last and back up: the focused row stays wholly inside the window.
+    let offset = 0;
+    const walk = [...Array(count).keys(), ...[...Array(count).keys()].reverse()];
+    for (const index of walk) {
+      offset = keepRowInView(offset, index, fit.row, count, height);
+      expect(index * fit.row).toBeGreaterThanOrEqual(offset);
+      expect((index + 1) * fit.row).toBeLessThanOrEqual(offset + height);
+      expect(offset).toBeGreaterThanOrEqual(0);
+      expect(offset).toBeLessThanOrEqual(count * fit.row - height);
+    }
+    expect(keepRowInView(0, count - 1, fit.row, count, height)).toBe(count * fit.row - height);
+    expect(keepRowInView(999, 0, fit.row, count, height)).toBe(0);
+  });
+
+  test('letters that fit at the floor do not scroll', () => {
+    const fit = fitLetters(make(27), height, rows, true);
+    expect(fit.scroll).toBe(false);
+    expect(fit.letters.length).toBe(27);
   });
 });
