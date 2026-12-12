@@ -144,11 +144,10 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       startTransition(() => setHomeSecondaryReady(true));
     },
   }), []);
-  // One subscribed reading of the pointer and form factor for the letters, the grids and the scroll
-  // indicator; the indicator gives way only to a handle that is actually mounted.
+  // One subscribed reading of the pointer and form factor for the letters and the grids. The scroll
+  // indicator follows the handle's grip in the route Box itself (`handleMounted`).
   const { coarse, mode: letterMode } = useLetterFacts(host);
-  const handleMounted = useSyncExternalStore(layout.handleMounted.listen, layout.handleMounted.get);
-  const letterFacts = useMemo(() => ({ mode: letterMode, coarse, handle: handleMounted }), [letterMode, coarse, handleMounted]);
+  const letterFacts = useMemo(() => ({ mode: letterMode, coarse }), [letterMode, coarse]);
   // Kept here, not in the strip: a strip dropped while it holds focus hands focus on through it.
   const jumpFocus = useJumpFocus(host.env.library, layout);
   useLayoutEffect(() => {

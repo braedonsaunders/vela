@@ -369,6 +369,10 @@ function usePreviewArtworkStyle<T extends ViewStyle>(node: Extract<RNode, { kind
   return layout?.artwork === node ? { ...style, height: layout.artworkHeight, aspectRatio: undefined } : style;
 }
 
+/** A route that has no letter handle: nothing to subscribe to. */
+const noListen = () => () => {};
+const isOff = () => false;
+
 /** Box's drawing of a box that only draws: its style in its group's and state's look, its text
  * inheritance, pointer policy and accessibility, and its children, without the press, focus,
  * scroll, hero, motion and menu machinery (and their hooks and effects) Box keeps for the rest. */
@@ -507,6 +511,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
   const homeLayout = homeHeader ? use(RouteLayout) : null;
   const libraryLayout = route && env.route === 'library' ? use(RouteLayout) : null;
+  // Subscribed here, in the route's own Box, so a grip showing or fading re-renders only this Box.
+  const handleOn = useSyncExternalStore(libraryLayout?.handleMounted.listen ?? noListen, libraryLayout?.handleMounted.get ?? isOff);
   useLayoutEffect(() => {
     if (!libraryLayout) return;
     libraryLayout.scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
@@ -933,7 +939,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       ? use(MediaFrameViewport) : undefined;
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
-    const letterHandle = route && use(LetterFacts).handle;
+    const letterHandle = route && handleOn;
     const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
