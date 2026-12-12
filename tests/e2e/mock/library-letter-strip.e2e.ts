@@ -360,7 +360,9 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await sweep.release();
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open H 01/);
     expect(new URL(page.url()).searchParams.get('start')).toBe('55');
-    expect(reads.filter(start => start !== '55')).toEqual([]);
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(reads).toEqual(['55']);
     // A sweep focuses nothing: the strip goes back to rest.
     await expect.poll(() => selected(page).count()).toBe(0);
 
