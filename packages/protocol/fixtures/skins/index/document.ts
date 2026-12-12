@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.24';
+const version = '1.0.25';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 /** A rule under a box (and nothing on its other sides). */
@@ -435,19 +435,39 @@ const library: Node = {
   children: [
     status('{s:findingTitles}', [{ test: 'env.load', is: 'eq', value: 'loading' }]),
     status('{s:libraryFailed}', [{ test: 'env.load', is: 'eq', value: 'failed' }], true),
+    // The way back, the library's name and the views. On a TV they stay above the titles (the route
+    // pins a sticky toolbar there), so Back from a card can step to the tab without moving the list.
+    // The name sits over the views as the renderer lifts it for a plain list (resolve/inherit.ts).
     {
       type: 'box',
       when: [ready],
-      press: { action: 'home' },
-      label: '{s:back}',
-      style: bordered,
-      ...borderedStates,
-      children: [{ type: 'text', text: '{s:back}' }],
+      style: { display: 'flex', 'flex-direction': 'column' },
+      tv: { position: 'sticky', top: '0px' },
+      children: [
+        {
+          type: 'box',
+          press: { action: 'home' },
+          label: '{s:back}',
+          style: bordered,
+          ...borderedStates,
+          children: [{ type: 'text', text: '{s:back}' }],
+        },
+        {
+          type: 'box',
+          style: { display: 'flex', 'flex-direction': 'column', padding: '20px 4%', gap: '4px', 'padding-bottom': '0px' },
+          children: [{ type: 'text', text: '{library.name}', role: 'heading', level: 2, style: { 'font-size': '24px', 'font-weight': '700' } }],
+        },
+        { type: 'use', template: 'velaLibraryViews' },
+        { type: 'use', template: 'velaLibraryFilters' },
+      ],
     },
-    { type: 'use', template: 'velaLibraryViews', when: [ready] },
-    { type: 'use', template: 'velaLibraryFilters', when: [ready] },
     { type: 'use', template: 'velaLibraryAlternative' },
-    catalogue('{library.name}', 'library.items', [ready, { test: 'library.view', is: 'eq', value: 'library' }]),
+    {
+      type: 'box',
+      when: [ready, { test: 'library.view', is: 'eq', value: 'library' }],
+      style: { display: 'flex', 'flex-direction': 'column', padding: '20px 4%', gap: '4px' },
+      children: [{ type: 'repeat', over: 'library.items', item: { type: 'use', template: 'card' } }],
+    },
     { type: 'box', role: 'status', when: [ready, { test: 'library.view', is: 'eq', value: 'library' }, { test: 'library.itemCount', is: 'eq', value: '0' }],
       style: { padding: '24px 4%', display: 'flex', 'flex-direction': 'column', gap: '8px' }, children: [
         { type: 'text', text: '{t:library.empty}', style: { 'font-size': '20px' } },
