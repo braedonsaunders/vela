@@ -637,9 +637,9 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     };
     await touchAt(page, 'touchstart', x, y);
     await expect.poll(() => dragging(page)).toBe(true);
-    // Halfway down the track the bubble names a letter from the middle of the alphabet.
+    // Halfway down the track the bubble has moved past F to a letter from the middle of the alphabet.
     await slide(y, 422);
-    await expect.poll(async () => /^[F-T]$/.test(await bubble(page).textContent() ?? '')).toBe(true);
+    await expect.poll(async () => /^[G-T]$/.test(await bubble(page).textContent() ?? '')).toBe(true);
     await slide(422, 843);
     await expect.poll(() => bubble(page).textContent()).toBe('Z');
     expect(windowReads).toEqual([]);
