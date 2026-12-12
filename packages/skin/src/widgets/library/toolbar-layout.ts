@@ -8,8 +8,11 @@ export function tabOverflow(x: number, viewport: number, content: number): { bef
   return { before: x > 2, after: content > viewport + 2 && x + viewport < content - 2 };
 }
 
-/** Where a control sits along the toolbar: the tabs first (their index), then the controls. */
-export const CHAIN = { search: 100, filters: 101, sort: 102, jump: 103, live: 110 } as const;
+/** Where a control sits along the toolbar: the tabs first (their index), then the controls, in a
+ * group of their own far above any tab count. */
+const CONTROLS = 1_000_000_000;
+/** The filters in force (their chips, then Clear all) follow on the row under the controls. */
+export const CHAIN = { search: CONTROLS, filters: CONTROLS + 1, sort: CONTROLS + 2, jump: CONTROLS + 3, live: CONTROLS + 10, chips: CONTROLS + 1000 } as const;
 
 export interface ChainLinks { nextFocusLeft?: number; nextFocusRight?: number }
 

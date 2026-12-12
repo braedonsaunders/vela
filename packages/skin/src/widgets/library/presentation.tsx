@@ -269,9 +269,9 @@ function ActiveChips({ labels }: { labels: Record<string, Record<string, string>
   if (!active.length) return null;
   return <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" accessibilityLabel={msg('library.activeFilters')}
     style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 3 }}>
-    {active.map(filter => <Button key={filter.key} label={filter.label} trailing="close" selected accessibilityLabel={msg('library.removeFilter', { label: filter.label })}
+    {active.map((filter, index) => <Button key={filter.key} chain={{ key: `chip:${filter.key}`, rank: CHAIN.chips + index }} label={filter.label} trailing="close" selected accessibilityLabel={msg('library.removeFilter', { label: filter.label })}
       onPress={() => host.dispatch('libraryFilter', filter.arg)} />)}
-    {active.length > 1 && <Button label={msg('library.clearFilters')} quiet onPress={() => host.dispatch('libraryFilter', clearFiltersArg(page?.model, lockedFacet(page)))} />}
+    {active.length > 1 && <Button chain={{ key: 'chips:clear', rank: CHAIN.chips + active.length }} label={msg('library.clearFilters')} quiet onPress={() => host.dispatch('libraryFilter', clearFiltersArg(page?.model, lockedFacet(page)))} />}
   </ScrollView>;
 }
 
