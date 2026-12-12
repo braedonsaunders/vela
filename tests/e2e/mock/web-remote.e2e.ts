@@ -267,7 +267,7 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
 });
 
-test('webOS Back leaves a library whose tabs scroll away with the titles (Mochi) in one press', async ({ app, browser, screen }) => {
+test('webOS Back from a Mochi library grid focuses the active tab, and Down returns to the same card', async ({ app, browser, screen }) => {
   await browser.setViewport({ width: 1920, height: 1080 });
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
@@ -282,8 +282,32 @@ test('webOS Back leaves a library whose tabs scroll away with the titles (Mochi)
   const tabs = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab');
   await expect.poll(() => tabs.count()).toBeGreaterThan(1);
   await openLibraryTab(page);
+  await expect.poll(() => page.getByRole('tablist', { name: 'Library views' }).count()).toBe(1);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await focusSettledCard(page, 'title-title-1-1');
+  await page.evaluate(installPlace);
+  // A few rows down, so the titles have scrolled under the pinned heading and views.
+  for (let press = 0; press < 4; press++) {
+    const before = await place(page);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await place(page)).card).not.toBe(before.card);
+  }
+  await page.evaluate(() => Object.assign(window, { velaKept: (document.activeElement as HTMLElement).dataset.testid }));
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  const start = await place(page);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  expect(start.shown).toBe(true);
+  const onTab = { card: '', control: 'tab:Library:true', scrollTop: start.scrollTop, shown: true };
 
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  for (const seen of await frames(page)) expect(seen).toEqual(onTab);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await place(page)).card).toBe(start.card);
+  for (const seen of await frames(page)) expect(seen).toEqual(start);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
   expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
 });
