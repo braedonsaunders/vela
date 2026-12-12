@@ -213,6 +213,7 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
   let locked = false;
   let long = false;
   let left = -Infinity;
+  let released = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const set = (next: boolean) => {
     if (next === locked) return;
@@ -235,7 +236,9 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
     },
     /** A library card took focus. */
     moved() {
-      if (now() - left > CARD_STEP_MS) return open();
+      // Placed by code (no card just blurred), or reached by a press whose release JS already heard
+      // (a quick tap's release can arrive before the card's focus): nothing is held.
+      if (now() - left > CARD_STEP_MS || now() - released <= CARD_STEP_MS) return open();
       set(true);
       if (long) return;
       cancel();
@@ -245,7 +248,10 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
       if (/^long(Up|Down|Left|Right)$/.test(event.eventType ?? '') && event.eventKeyAction === 0) {
         long = true;
         cancel();
-      } else if (event.eventKeyAction === 1) open();
+      } else if (event.eventKeyAction === 1) {
+        released = now();
+        open();
+      }
     },
     /** The app left the foreground, or the strip went away: whatever press was down is over. */
     interrupt: open,
