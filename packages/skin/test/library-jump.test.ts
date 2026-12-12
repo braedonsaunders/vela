@@ -2,7 +2,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, bucketAtFraction, currentTitle, firstPosterTarget, handleDrag, handleEnd, handleFraction, handleGrab, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
+import { bucketAtFraction, handleDrag, handleGrab } from '../src/widgets/library/letter-drag';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({

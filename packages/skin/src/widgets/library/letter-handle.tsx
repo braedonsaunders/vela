@@ -8,7 +8,8 @@ import { useHost } from '../../host';
 import { web, type RouteLayoutValue } from '../../render-shared';
 import { useLook } from '../common/look';
 import { jumpTo, useWindowReset } from './jump';
-import { bucketAt, currentTitle, handleDrag, handleEnd, handleFraction, handleGrab, handleShowing, type HandleTouch, type LetterSpaceValue } from './jump-model';
+import { bucketAt, currentTitle, handleEnd, handleFraction, handleShowing, type LetterSpaceValue } from './jump-model';
+import { handleDrag, handleGrab, type HandleTouch } from './letter-drag';
 
 /** A finger-sized grab area around the slim pill; the rest of the edge still scrolls the grid. */
 const GRAB = { width: 44, height: 76 };
