@@ -155,6 +155,7 @@ export interface ResolvedDocument {
   guideLayout?: 'cinematic';
   /** The shared library switch, also available while a route is still loading. */
   libraryViews?: RNode;
+  libraryLetters?: RNode;
   /** Every route the document draws (home from slots.home or routes.home), resolved. */
   routes: Partial<Record<RouteName, RNode>>;
   /** Shared video series and plugin container pages use the active skin’s theme. */
@@ -1081,6 +1082,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
   const home = doc.slots?.home ?? doc.routes?.home;
   const homeTree = home && withHeroArtwork(home);
   const libraryViews = { type: 'use', template: 'velaLibraryViews' } as const;
+  const libraryLetters = { type: 'use', template: 'velaLibraryLetters' } as const;
   const mediaTree = mediaTitleTree(doc.routes?.title);
   const pluginTree = pluginPageTree(doc.routes?.title) ?? pluginPageTree(velaBase.routes!.title!)!;
   const { tv, fold, platform } = options;
@@ -1100,6 +1102,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     };
     const others = Object.entries(doc.routes ?? {}).filter(([name, tree]) => name !== 'home' && tree) as [string, Node][];
     const drawShell = () => doc.slots?.shell && convert(doc.slots.shell, 1, r);
+    const drawLibraryLetters = () => doc.templates?.velaLibraryLetters && convert(libraryLetters, 1, r);
     const drawLibraryViews = () => doc.templates?.velaLibraryViews && convert(libraryViews, 1, r);
     const routes: Record<string, RNode> = {};
     if (homeTree && !options.lazy) routes.home = convert(homeTree, 1, r);
@@ -1124,7 +1127,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
       document: doc,
       guideLayout: doc.routes?.live?.type === 'widget' && doc.routes.live.widget === 'guide'
         && doc.routes.live.params?.layout === 'cinematic' ? 'cinematic' : undefined,
-      ...(options.lazy ? {} : { shell: drawShell(), libraryViews: drawLibraryViews() }),
+      ...(options.lazy ? {} : { shell: drawShell(), libraryViews: drawLibraryViews(), libraryLetters: drawLibraryLetters() }),
       routes: routes as ResolvedDocument['routes'],
       ...(options.lazy ? {} : media()),
       motion: (doc.motion ?? {}) as Record<string, Motion>,
@@ -1144,6 +1147,7 @@ export function prepareDocument(own: SkinDocument, locale = 'en', branding?: Bra
     };
     Object.defineProperty(resolved, 'shell', { enumerable: true, get: once(drawShell) });
     Object.defineProperty(resolved, 'libraryViews', { enumerable: true, get: once(drawLibraryViews) });
+    Object.defineProperty(resolved, 'libraryLetters', { enumerable: true, get: once(drawLibraryLetters) });
     for (const [name, tree] of homeTree ? [['home', homeTree] as const, ...others] : others) {
       const read = once(() => {
         try { return route(name, tree); } catch (error) {

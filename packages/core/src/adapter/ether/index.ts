@@ -23,6 +23,8 @@ import type {
   HistoryRecap,
   Interactions,
   LibraryDuplicates,
+  LibraryJumpIndex,
+  LibraryJumpKeys,
   LibraryLive,
   LiveTv,
   Multiview,
@@ -55,6 +57,8 @@ import type { ScreenTarget } from '../../screens/keys';
 import { streamSearch, type ScreenStreamQuery } from '../../screens/stream';
 import { plexHomeSelection, plexTokens } from './plex';
 import { etherSubtitleLanguages, etherSubtitleSearch, SUBTITLE_PREPARE_LIMIT_MS, subtitleRetryDelayMs } from './subtitles';
+import { parseEtherJumpIndex } from './jump-index';
+import type { LibraryJumpBucket } from '../../models';
 
 const CACHED = { cacheable: true };
 const BOOTSTRAP_CACHED = { cacheable: true, persistent: true };
@@ -89,7 +93,7 @@ const DESCRIBE_REUSE_MS = 5000;
 
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
-  AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, EventStream, Appearance, Versions,
+  AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, LibraryJumpIndex, LibraryJumpKeys, EventStream, Appearance, Versions,
   Multiview, TileReplan, SubtitleSearch, ViewerCalendar, PluginScreens, HistoryRecap, PlaylistImports, LibraryDuplicates, UnloadStop, MediaDownloads, OfflineProgress {
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
@@ -99,6 +103,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   readonly publicDescription = true;
   readonly independentCrossServerSearch = true;
   readonly needsHomeChannelProbe = true;
+  readonly libraryJumpKeys = true;
   supportsPersonFilmography = false;
   supportsLibraryRecommendations = false;
   private personSupport: 'unknown' | 'yes' | 'no' = 'unknown';
@@ -180,6 +185,16 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async libraryGenres(id: string): Promise<{ id: string; label: string }[]> {
     const library = await this.findLibrary(id);
     return (library?.browse.filters.genres ?? []).map(name => ({ id: name, label: name }));
+  }
+
+  /** A–Z buckets for the unfiltered title-ascending listing, only from a server that advertises
+   * features.libraryJump; each bucket's key starts the listing there (`from`). */
+  async libraryJumpIndex(id: string, browse?: Pick<V.LibraryBrowseQuery, 'tab' | 'sort' | 'direction'>): Promise<LibraryJumpBucket[]> {
+    const sort = browse?.sort ?? 'title';
+    const direction = browse?.direction ?? 'asc';
+    if (sort !== 'title' || direction !== 'asc' || browse?.tab) return [];
+    if (!(await this.describe()).features?.libraryJump?.available) return [];
+    return parseEtherJumpIndex(await this.http.request<V.LibraryJumpContents>('GET', `/libraries/${segment(id)}/jump${query({ sort, direction })}`, undefined, CACHED));
   }
 
   async libraryLevels(id: string): Promise<V.LibraryLevel[]> {

@@ -32,8 +32,10 @@ import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
-import { ChangeCount, Host, InstantContent, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, plainBoxes, screenPress, scrollListeners, type RouteLayoutValue, uiOf } from './render-shared';
+import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
 import { CompactHeroCopy, ReflowTitleActions } from './render-shared';
+import { LetterOverlay, useLetterFacts } from './widgets/library/letter-overlay';
+import { useJumpFocus } from './widgets/library/jump';
 import { shouldReflowTitleActions } from './restart-action';
 
 export { ScreenActive } from './screen-active';
@@ -125,6 +127,12 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   }
   const layout = useMemo<RouteLayoutValue>(() => ({
     ...scrollListeners(),
+    scrollY: layoutValue(0),
+    handleMounted: layoutValue(false),
+    visibleItem: layoutValue(0),
+    lettersShown: layoutValue(false),
+    lettersEnterable: layoutValue(false),
+    gridLane: layoutValue<GridLane | null | undefined>(undefined, sameGridLane),
     heroEnds: new Map(),
     grid() { gridWaiting.current = true; },
     drawn() {
@@ -136,6 +144,16 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       startTransition(() => setHomeSecondaryReady(true));
     },
   }), []);
+  // One subscribed reading of the pointer and form factor for the letters and the grids. The scroll
+  // indicator follows the handle's grip in the route Box itself (`handleMounted`).
+  const { coarse, mode: letterMode } = useLetterFacts(host);
+  const letterFacts = useMemo(() => ({ mode: letterMode, coarse }), [letterMode, coarse]);
+  // Kept here, not in the strip: a strip dropped while it holds focus hands focus on through it.
+  const jumpFocus = useJumpFocus(host.env.library, layout);
+  useLayoutEffect(() => {
+    layout.jumpFocus = jumpFocus;
+    return () => { layout.jumpFocus = undefined; };
+  });
   useEffect(() => {
     if (showHomeSecondary) return;
     // A custom hero may have no primary action, or the viewer may move focus elsewhere.
@@ -179,13 +197,16 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       <Host.Provider value={host}><LoadingLibraryNav.Provider value><SkinNode node={host.doc.libraryViews} ctx={ROOT_CONTEXT} /></LoadingLibraryNav.Provider></Host.Provider>
     </View>
   ) : null;
+  const letters = host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
+    && host.env.library?.letterStrip && letterMode && host.doc.libraryLetters;
   const content = (
     <>
       {/* The failure has no loading cover. Let the toolbar take up its full height, including chips. */}
       {failedLibrary ? libraryNav : null}
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
-          <RouteLayout.Provider value={layout}><RouteLead.Provider value={searchEntry ? <SearchField /> : lead}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
+          <RouteLayout.Provider value={layout}><LetterFacts.Provider value={letterFacts}>
+          <RouteLead.Provider value={searchEntry ? <SearchField /> : lead}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load === 'loading' ? (
@@ -193,7 +214,9 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
                 ) : <SkinNode node={node} ctx={rootCtx} route />}
               </HiddenLibraryNav.Provider>
             </InstantContent.Provider>
-          </ReflowTitleActions.Provider></CompactHeroCopy.Provider></RouteLead.Provider></RouteLayout.Provider>
+          </ReflowTitleActions.Provider></CompactHeroCopy.Provider></RouteLead.Provider>
+            {letters && <LetterOverlay><SkinNode node={letters} ctx={ROOT_CONTEXT} /></LetterOverlay>}
+          </LetterFacts.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
       </NavFit.Provider></TrackedHost></HomeSecondaryContent.Provider>
       {holdCover && (cover || leaving) ? (
@@ -224,7 +247,7 @@ function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0]) {
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.searchEntry === b.searchEntry && a.lead === b.lead && a.ctx === b.ctx
   && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
-  && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews]));
+  && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews, b.host.doc.libraryLetters]));
 
 /** The shared switch outside an animated library scene. */
 export function SkinLibraryViews({ host }: { host: SkinHost }) {

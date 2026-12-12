@@ -477,6 +477,7 @@
   "library.jumpLabel": "Jump to letter",
   "library.jumpActive": "Jumped to {letter}. Jump to letter",
   "library.jumpTop": "Back to top",
+  "library.jumpBucket": "{letter}, {titles}",
   "library.order": "Order",
   "library.ascending": "Ascending",
   "library.descending": "Descending",

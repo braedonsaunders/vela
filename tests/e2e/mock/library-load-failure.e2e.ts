@@ -14,7 +14,7 @@ test('a failed filtered library keeps its controls above the error and recovers 
     const toolbar = document.querySelector('[data-testid="library-toolbar"]');
     return toolbar?.querySelector('[aria-live="polite"]')?.textContent ?? '';
   });
-  await expect.poll(count).toBe('164 titles');
+  await expect.poll(count).toBe('166 titles');
   const origin = await browser.evaluate(() => location.origin);
   const page = runningBrowserPage(origin);
   const arm = (reads: number) => page.request.post(new URL('/__admin/faults', origin).href, { data: { libraryBrowseFailures: reads } });
@@ -57,7 +57,7 @@ test('a failed filtered library keeps its controls above the error and recovers 
     const rejected = encodeURIComponent(JSON.stringify({ favorite: true, year: 12345 }));
     await app.open(`/vela/library/movies?view=library&savedFilters=${rejected}`);
     await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
-    await expect.poll(count).toBe('164 titles');
+    await expect.poll(count).toBe('166 titles');
     await expect(retry).toBeHidden();
   } finally {
     await arm(0);

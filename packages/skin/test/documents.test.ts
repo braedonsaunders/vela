@@ -844,3 +844,15 @@ test('a hidden authored Versions action does not suppress the visible fallback',
   expect(versionsNodes(resolveDocument(doc, 390).routes.title!).map(node => node.testId))
     .toEqual(['wide-versions', 'detail-versions']);
 });
+
+test('library letter template is inherited, can be omitted, and resolves lazily', () => {
+  for (const options of [{}, { lazy: true }]) {
+    for (const [name, doc] of documents) {
+      expect(resolveDocument(doc, 1440, 'en', undefined, options).libraryLetters, name).toMatchObject({ kind: 'widget', widget: 'libraryLetters' });
+    }
+    const omitted = resolveDocument({
+      ...cinematicDoc, templates: { ...cinematicDoc.templates, velaLibraryLetters: { type: 'box' } },
+    }, 1440, 'en', undefined, options);
+    expect(omitted.libraryLetters).toMatchObject({ kind: 'box', children: [] });
+  }
+});

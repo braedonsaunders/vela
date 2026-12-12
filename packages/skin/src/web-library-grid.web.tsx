@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { View, useWindowDimensions } from 'react-native';
+import type { GridLane } from './render-shared';
 import { titleGridColumns } from './title-text';
 import { gridOffsets, gridRowAt, gridWindow } from './web-grid-layout';
 
@@ -9,6 +10,12 @@ export interface Props {
   length: number;
   getItem(index: number): ReactElement;
   drawn?(): void;
+  visibleItem?(index: number): void;
+  enterLetters?(): boolean | undefined;
+  /** Receives the free space between the track's end edge and the scroller's content edge. */
+  lane?(lane: GridLane | null | undefined): void;
+  /** Window y where content stops being covered, for the first visible row. */
+  coveredTop?(): number | undefined;
 }
 
 function scrollParent(node: HTMLElement): HTMLElement {
@@ -23,6 +30,14 @@ function localTop(track: HTMLElement, scroller: HTMLElement): number {
   return top - track.getBoundingClientRect().top;
 }
 
+/** The scroller's content box in window x, without its scrollbar. */
+function contentEdges(scroller: HTMLElement) {
+  if (scroller === document.scrollingElement) return { left: 0, right: document.documentElement.clientWidth, top: 0 };
+  const box = scroller.getBoundingClientRect();
+  const left = box.left + scroller.clientLeft;
+  return { left, right: left + scroller.clientWidth, top: box.top };
+}
+
 function controls(row: HTMLElement): HTMLElement[] {
   return Array.from(row.querySelectorAll<HTMLElement>('button, a[href], [tabindex], input, select, textarea'))
     .filter(control => control.tabIndex >= 0 && !control.matches(':disabled, [aria-disabled="true"]') && control.getClientRects().length);
@@ -30,7 +45,7 @@ function controls(row: HTMLElement): HTMLElement[] {
 
 /** Keep real cells in the viewport plus overscan. A measured row contributes its real height
  * even after it unmounts. The last focused row stays available for return from a title or menu. */
-export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) {
+export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleItem, enterLetters, lane, coveredTop }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const parents = useRef<HTMLElement | null>(null);
   const observer = useRef<ResizeObserver | null>(null);
@@ -50,6 +65,13 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
     return gridOffsets(rowCount, heights, estimate, rowGap);
   }, [rowCount, measurements, width, cell, rowGap]);
   const geometry = useRef({ offsets, columns });
+  const coverRef = useRef(coveredTop);
+  coverRef.current = coveredTop;
+  // A sticky toolbar or an overlay bar hides the scroller's top: the first visible row starts below it.
+  const covered = (scroller: HTMLElement) => {
+    const bottom = coverRef.current?.();
+    return bottom === undefined ? 0 : Math.max(0, bottom - contentEdges(scroller).top);
+  };
   const currentWidth = useRef(width);
   currentWidth.current = width;
 
@@ -58,12 +80,22 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
     if (!node || typeof ResizeObserver === 'undefined') return;
     const scroller = parents.current = scrollParent(node);
     const target = scroller === document.scrollingElement ? window : scroller;
+    const rtl = !!lane && getComputedStyle(node).direction === 'rtl';
     let frame = 0;
+    lane?.(null);
     const update = () => {
-      const actual = Math.round(node.getBoundingClientRect().width);
+      const box = node.getBoundingClientRect();
+      const actual = Math.round(box.width);
       if (actual <= 0 || !node.getClientRects().length) return;
       if (actual !== currentWidth.current) setWidth(actual);
-      const next = gridWindow(geometry.current.offsets, localTop(node, scroller), scroller.clientHeight);
+      const top = localTop(node, scroller);
+      const { offsets, columns } = geometry.current;
+      if (lane) {
+        const edges = contentEdges(scroller);
+        lane(rtl ? { from: edges.left, to: box.left } : { from: box.right, to: edges.right });
+      }
+      if (visibleItem) visibleItem(gridRowAt(offsets, top + covered(scroller)) * columns);
+      const next = gridWindow(offsets, top, scroller.clientHeight);
       setRange(old => old.start === next.start && old.end === next.end ? old : next);
     };
     const schedule = () => {
@@ -101,8 +133,9 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
       observer.current = null;
       target.removeEventListener('scroll', schedule);
       window.removeEventListener('resize', schedule);
+      lane?.(undefined);
     };
-  }, []);
+  }, [visibleItem, lane]);
 
   useLayoutEffect(() => {
     const previous = geometry.current;
@@ -115,9 +148,10 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
       const delta = (offsets[row] ?? previous.offsets[row]!) - previous.offsets[row]!;
       if (delta) { scroller.scrollTop += delta; top = localTop(node, scroller); }
     }
+    if (visibleItem) visibleItem(gridRowAt(offsets, top + covered(scroller)) * columns);
     const next = gridWindow(offsets, top, scroller.clientHeight);
     setRange(old => old.start === next.start && old.end === next.end ? old : next);
-  }, [offsets, columns, width]);
+  }, [offsets, columns, width, visibleItem]);
 
   useLayoutEffect(() => {
     if (width && (!length || measurements.width === width)) drawn?.();
@@ -133,11 +167,17 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
     (pending.backwards ? targets.at(-1) : targets[0])?.focus();
   });
 
-  const tab = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.key !== 'Tab' || event.altKey || event.ctrlKey || event.metaKey) return;
+  const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target as HTMLElement;
     const row = target.closest<HTMLElement>('[data-vela-grid-row]');
     if (!row || !event.currentTarget.contains(row)) return;
+    if (enterLetters && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      const endKey = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+      if (event.key === endKey && target === controls(row).at(-1) && enterLetters()) event.preventDefault();
+      return;
+    }
+    if (event.key !== 'Tab') return;
     const index = Number(row.dataset.velaGridRow);
     const desired = index + (event.shiftKey ? -1 : 1);
     if (desired < 0 || desired >= rowCount || rows.current.has(desired)) return;
@@ -151,7 +191,7 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn }: Props) 
   const visible = Array.from({ length: Math.max(0, Math.min(rowCount, range.end) - range.start) }, (_, i) => range.start + i);
   if (pinned >= 0 && pinned < rowCount && !visible.includes(pinned)) visible.push(pinned);
   visible.sort((a, b) => a - b);
-  return <div ref={track} data-vela-library-grid="" data-vela-grid-items={length} onKeyDown={tab}
+  return <div ref={track} data-vela-library-grid="" data-vela-grid-items={length} data-vela-grid-letters={lane ? '' : undefined} onKeyDown={keyDown}
     onFocusCapture={event => {
       const row = (event.target as HTMLElement).closest<HTMLElement>('[data-vela-grid-row]');
       if (row) setPinned(Number(row.dataset.velaGridRow));

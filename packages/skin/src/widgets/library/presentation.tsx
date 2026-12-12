@@ -5,12 +5,13 @@
 // button for title-sorted libraries and the count. Filters in force show as removable chips under
 // it, only while there are any. A failed view's Try again is the view's own
 // (velaLibraryAlternative), never the toolbar's.
-import { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { Platform, Pressable, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { msg, number, plural } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import { shellHasLibraryTabs } from './navigation';
 import { activeFilters, clearFiltersArg, hasFilterControls, libraryTitleTotal, lockedFacet, tabSearchEnabled, toolbarLayout, toolbarTabs } from './toolbar-model';
+import { RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { isTvFocus } from '../../tv-focus';
 import { useLook } from '../common/look';
@@ -173,6 +174,9 @@ function LibrarySearch({ grow = false, expanded = false }: { grow?: boolean; exp
     style={[look.text(controlText), Platform.OS === 'web' && { fontSize: 16 }]} />;
 }
 
+const noLetters = () => false;
+const noLetterSubscription = () => () => {};
+
 type Open = { panel: 'filters' | 'sort' | 'jump'; anchor?: Anchor } | undefined;
 
 /** Measures a button in the window, so its panel can open under it. */
@@ -195,8 +199,10 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
   const iconSearch = compact && (host.viewport.width < 360 || largeText);
   const filtersButton = useRef<ComponentRef<typeof Button>>(null);
   const sortButton = useRef<ComponentRef<typeof Button>>(null);
+  const layout = useContext(RouteLayout);
+  const lettersShown = useSyncExternalStore(layout?.lettersShown.listen ?? noLetterSubscription, layout?.lettersShown.get ?? noLetters);
   const jumpButton = useRef<ComponentRef<typeof Button>>(null);
-  const jumpFocus = useJumpFocus(page);
+  const jumpFocus = useJumpFocus(page, layout);
   if (!model) return null;
   const locked = lockedFacet(page);
   const active = activeFilters(model, labels, locked).length;
@@ -222,10 +228,17 @@ function BrowseControls({ ctx, compact, grow, labels, onLabels }: {
       badge={active || undefined} selected={active > 0} expanded={open?.panel === 'filters'} onPress={() => anchorOf(filtersButton.current as never, anchor => setOpen({ panel: 'filters', anchor }))} />}
     {model.sorts.length > 1 && <Button ref={sortButton} testID="library-sort" icon="sort" iconOnly={compact} label={sortLabel} accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
       expanded={open?.panel === 'sort'} onPress={() => anchorOf(sortButton.current as never, anchor => setOpen({ panel: 'sort', anchor }))} />}
-    {!!jumpBuckets?.length && <Button ref={jumpButton} testID="library-jump" label={activeJump ? activeJump.label : msg('library.jump')}
-      accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
-      selected={!!activeJump} expanded={open?.panel === 'jump'}
-      onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />}
+    {!!jumpBuckets?.length && (lettersShown
+      // The strip shows every letter: Jump keeps its slot, unseen, so the toolbar never rewraps
+      // (and the cards never move) when the strip switches between all letters and a subset.
+      ? <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+        style={Platform.OS === 'web' ? { visibility: 'hidden' } as never : { opacity: 0 }}>
+        <Button testID="library-jump-slot" disabled focusable={false} label={activeJump ? activeJump.label : msg('library.jump')} onPress={() => {}} />
+      </View>
+      : <Button ref={jumpButton} testID="library-jump" label={activeJump ? activeJump.label : msg('library.jump')}
+        accessibilityLabel={activeJump ? msg('library.jumpActive', { letter: activeJump.label }) : msg('library.jumpLabel')}
+        selected={!!activeJump} expanded={open?.panel === 'jump'}
+        onPress={() => { jumpFocus.cancel(); anchorOf(jumpButton.current as never, anchor => setOpen({ panel: 'jump', anchor })); }} />)}
     {!largeText && countLabel}
     </View>
     {largeText && countLabel}
@@ -253,6 +266,12 @@ function ActiveChips({ labels }: { labels: Record<string, Record<string, string>
 export function LibraryToolbar(props: WidgetProps) {
   const host = useHost();
   const page = host.env.library;
+  const route = useContext(RouteLayout);
+  const toolbar = useCallback((view: HostInstance | null) => {
+    if (!route) return;
+    route.toolbar = view ?? undefined;
+    route.scrolled();
+  }, [route]);
   const [labels, addLabels] = useFacetLabels();
   const tabsInShell = host.env.small && shellHasLibraryTabs(host.doc.document.slots?.shell);
   const layout = toolbarLayout(host.viewport.width, Platform.isTV);
@@ -280,7 +299,8 @@ export function LibraryToolbar(props: WidgetProps) {
   const controls = (grow: boolean) => <BrowseControls key={`${page?.model?.id}:${page?.tabId}`} ctx={props.ctx} compact={layout === 'phone'} grow={grow} labels={labels} onLabels={addLabels} />;
   // Browsing: one row where the width allows, the tabs taking what the controls leave and
   // scrolling inside it; otherwise the tabs over the controls. Chips only while filters are in force.
-  return <View testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
+  return <View ref={toolbar} onLayout={route?.scrolled} collapsable={false}
+    testID="library-toolbar" accessibilityRole="toolbar" accessibilityLabel={msg('library.toolbar')} style={frame}>
     {(layout === 'row' && !largeText) || !lead
       ? <View style={{ flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: 12, minWidth: 0 }}>
         {lead && <View style={{ flexShrink: 1, flexGrow: 1, minWidth: 0, flexDirection: 'row' }}>{lead}</View>}
