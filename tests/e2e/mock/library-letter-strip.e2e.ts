@@ -16,7 +16,7 @@ const titles = directory.flatMap(({ title, size }, bucket) => Array.from({ lengt
 
 type Page = ReturnType<typeof runningBrowserPage>;
 
-async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typeof directory>) {
+async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typeof directory>, listing = titles) {
   await page.addInitScript(({ id }) => {
     localStorage.setItem('vela.servers', JSON.stringify({ selectedId: id, servers: [
       { id, name: 'Mock Plex', kind: 'plex', origin: location.origin, basePath: '/', machineIdentifier: 'mock-plex' },
@@ -55,7 +55,7 @@ async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typ
       case '/library/sections/1/all': {
         const start = Number(url.searchParams.get('X-Plex-Container-Start') || 0);
         const size = Number(url.searchParams.get('X-Plex-Container-Size') || 100);
-        container = { Metadata: titles.slice(start, start + size), totalSize: titles.length, librarySectionID: '1' };
+        container = { Metadata: listing.slice(start, start + size), totalSize: listing.length, librarySectionID: '1' };
         break;
       }
       default:
@@ -214,6 +214,57 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
   } finally {
     releaseIndex();
     // An artwork read still in flight must not fulfil after the test has moved on.
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
+/** Whether the letter lies wholly inside its strip's scroll window. */
+const inWindow = (target: ReturnType<typeof letter>) => target.evaluate(button => {
+  let scroller = button.parentElement;
+  while (scroller && !/^(auto|scroll|hidden)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (!scroller) return true;
+  const box = button.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  return box.top >= view.top - 0.5 && box.bottom <= view.bottom + 0.5;
+});
+
+test('ten-foot letters that do not fit scroll with focus and survive a resize back and forth', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
+  const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
+  await page.addInitScript({ content: host });
+  // Fifty letters: more than a 1080p strip holds even at its floor.
+  const many = Array.from({ length: 50 }, (_, index) => ({ key: `K${String(index).padStart(2, '0')}`, title: `K${String(index).padStart(2, '0')}`, size: 2 }));
+  const listing = many.flatMap(({ title }, bucket) => [0, 1].map(index => ({
+    type: 'movie', ratingKey: bucket * 100 + index + 1, title: `${title} ${index + 1}`, year: 2020,
+    thumb: `/library/metadata/${(bucket * 2 + index) % 40 + 1}/thumb`,
+  })));
+  await mockPlex(page, origin, async () => many, listing);
+  try {
+    await page.goto(origin + library);
+    await firstRow(page).waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    const first = letter(page, 'K00');
+    const last = letter(page, 'K49');
+    await first.waitFor();
+    // Every letter is kept; the window starts at the top.
+    expect(await strip(page).count()).toBe(50);
+    expect(await inWindow(first)).toBe(true);
+    expect(await inWindow(last)).toBe(false);
+
+    // At the last letter, a resize that fits every letter and back keeps it focused and in view.
+    await last.focus();
+    await expect.poll(() => inWindow(last)).toBe(true);
+    await page.setViewportSize({ width: 1920, height: 2600 });
+    await expect.poll(() => inWindow(first)).toBe(true);
+    expect(await inWindow(last)).toBe(true);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect.poll(() => inWindow(last)).toBe(true);
+    await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
+  } finally {
     await page.unrouteAll({ behavior: 'wait' });
   }
 });
