@@ -10,6 +10,7 @@ import { config, DEVELOPMENT_SERVER } from './config';
 import { consoleURL, pageServerOrigin, parseWebHandoff } from '@vela/core';
 import { secrets } from './secrets';
 import { webAppHost } from './web-app-host';
+import type { PrimaryInput } from '@vela/skin/src/host';
 import { webDownloads } from './downloads-web';
 
 export const rootBackLeavesApp = false;
@@ -132,6 +133,21 @@ export function platform(): VelaPlatform {
 export function hasPlayerPointer() {
   // Desktop WebViews can report no fine pointer on virtual displays while receiving mouse input.
   return webAppHost()?.pointer ?? (!!desktopShell() || (typeof matchMedia === 'function' && matchMedia('(any-pointer: fine)').matches));
+}
+
+/** A browser's primary input: the remote on a television host, else its primary pointer (a finger
+ * reports a coarse one). */
+export function primaryInput(): PrimaryInput {
+  if (isTvFormFactor()) return 'remote';
+  return typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches ? 'touch' : 'pointer';
+}
+
+/** Hear the browser's primary pointer change (a tablet's keyboard cover, a convertible folded over). */
+export function subscribePrimaryInput(notify: () => void): () => void {
+  if (typeof matchMedia !== 'function') return () => {};
+  const query = matchMedia('(pointer: coarse)');
+  query.addEventListener?.('change', notify);
+  return () => query.removeEventListener?.('change', notify);
 }
 
 /** Input capabilities of the browser disc host. */

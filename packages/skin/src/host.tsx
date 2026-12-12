@@ -12,6 +12,8 @@ import type { Ctx, Env } from './vocabulary';
 import { HostReader, HostSource } from './host-source';
 export { HostReader, HostSource } from './host-source';
 
+export type PrimaryInput = 'touch' | 'pointer' | 'remote';
+
 /** What the app gives the renderer. Areas add their capabilities (a live controller, the player
  * view) by augmenting this interface from their own files. */
 export interface SkinHost {
@@ -21,6 +23,9 @@ export interface SkinHost {
   env: Env;
   viewport: Viewport;
   playerPointer?: boolean;
+  /** The host's primary input: `touch` (a finger on the screen), `pointer` (a mouse or trackpad) or
+   * `remote` (a television's). The player's phone geometry keys on it; absent, a pointer. */
+  primaryInput?: PrimaryInput;
   /** Native focus events are delivered to a UI worklet. */
   nativeFocusPaint?: boolean;
   /** The host forwards reserved directional keys from a windowed grid. */

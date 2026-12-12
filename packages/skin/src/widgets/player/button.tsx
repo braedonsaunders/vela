@@ -9,11 +9,13 @@ import { focusElement, focusTarget, type Focusable } from '../../escape';
 import { isFocusVisible } from '../../focus-visible';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
-import { PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { COMPACT_FACE, focusOutline, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { useFocusClaim } from '../common/focus-claim';
 
 export type RowFocusEvent = 'attach' | 'focus' | 'blur' | 'detach';
 export const RowFocus = createContext<((id: string, event: RowFocusEvent) => void) | null>(null);
+/** Inside a phone's button row: a face as large as its target keeps its focus outline inside it. */
+export const OutlineInside = createContext(false);
 
 export function focusPlayerButton(id: string): boolean {
   if (!focusElement(id)) return false;
@@ -41,6 +43,8 @@ interface Props {
   /** A smaller visible highlight inside the unchanged pointer/touch target. */
   compact?: boolean;
   size?: number;
+  /** The visible face inside the touch target, when it is smaller than `size`. */
+  face?: number;
   preferred?: boolean;
   testID?: string;
   onFocusChange?(focused: boolean): void;
@@ -64,6 +68,7 @@ export function ChromeButton({
   selected,
   compact,
   size,
+  face: faceSize,
   preferred,
   testID,
   onFocusChange,
@@ -82,7 +87,8 @@ export function ChromeButton({
   const [hover, setHover] = useState(false);
   const [focus, setFocus] = useState(false);
   const box = look.size(size ?? (primary ? 52 : PLAYER_BUTTON_WIDTH));
-  const face = compact && !look.tv ? look.size(32) : box;
+  const face = faceSize !== undefined ? look.size(faceSize) : compact && !look.tv ? look.size(COMPACT_FACE) : box;
+  const outline = focusOutline(look.tv, look.size, face, box, useContext(OutlineInside));
   const filled = primary || (look.tv && focus);
   const wash = selected || hover ? look.controlHover : 'transparent';
   const ink = filled ? look.inkInverse : look.ink;
@@ -107,8 +113,8 @@ export function ChromeButton({
     backgroundColor: filled ? look.ink : wash,
     outlineColor: look.accent,
     outlineStyle: 'solid',
-    outlineWidth: focus ? (look.tv ? look.size(3) : 2) : 0,
-    outlineOffset: look.tv ? look.size(3) : 0,
+    outlineWidth: focus ? outline.width : 0,
+    outlineOffset: outline.offset,
   };
   return (
     <Pressable

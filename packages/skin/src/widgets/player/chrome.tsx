@@ -27,7 +27,7 @@ import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
-import { bottomBarPadding, bottomBarReach, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, bottomBarReach, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { PausedCast } from './paused-cast';
 import { pausedCastBounds } from './paused-cast-model';
 import { belongs, present, type PlayerView } from './present';
@@ -544,10 +544,12 @@ function Chrome({ state, onCaptionInsets, onUpNextVisible, onCursorHidden }: Chr
   const skip = skipChoice?.mode === 'button' ? skipChoice.action : null;
   // A plugin's bottom band stands between the bar and the bottom inset; else the inset is under it.
   const barInset = surfaces.lift ? 0 : watchFrames(viewport).chrome.bottom;
-  const rowPadding = bottomBarPadding(look, barInset);
-  // Only the bar's controls are measured. Its fade and its bottom padding follow the look and the
-  // inset at once, so when they change (a rotation, the navigation mode) what clears the bar moves in
-  // the same frame rather than after the bar's next layout.
+  const barPadding = bottomBarPadding(look, barInset);
+  // Less the phone row's sink into that padding (bars.tsx), which the panel's anchor follows too.
+  const rowPadding = barPadding - phoneRowFit(look.phoneRow, barPadding).sink;
+  // Only the bar's controls are measured, without the row's sink. Their fade, their bottom padding and
+  // the sink follow the look and the inset at once, so when they change (a rotation, the navigation
+  // mode) what clears the bar moves in the same frame rather than after the bar's next layout.
   const barReach = bottomBarReach(barControls, rowPadding);
   const skipBottom = surfaces.lift + (chromeUp && barReach > 0 ? barReach + look.size(look.small ? 8 : 12) : look.size(look.small ? 20 : 44));
 
