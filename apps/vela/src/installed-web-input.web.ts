@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { router } from './router';
 import { webAppHost } from './data/web-app-host';
+import { directionTargetEligible } from '@vela/skin/src/web-direction';
 import { isDirection, nextDirectionalTarget, textKeepsDirection } from './installed-web-focus';
 
 const focusable = 'a[href], button, input, select, textarea, [tabindex]';
@@ -22,10 +23,7 @@ function move(event: KeyboardEvent) {
     if (!(current instanceof HTMLInputElement)
       || textKeepsDirection(event.key, current.selectionStart, current.selectionEnd, current.value.length)) return;
   }
-  const targets = Array.from(scope.querySelectorAll<HTMLElement>(focusable)).filter(el =>
-    el !== current && el.tabIndex >= 0 && !el.closest(blocked)
-    && el.getClientRects().length && getComputedStyle(el).visibility === 'visible',
-  );
+  const targets = Array.from(scope.querySelectorAll<HTMLElement>(focusable)).filter(el => el !== current && directionTargetEligible(el));
   const target = current && current !== document.body && scope.contains(current)
     ? nextDirectionalTarget(center(current), event.key, targets, center)
     : targets[0];

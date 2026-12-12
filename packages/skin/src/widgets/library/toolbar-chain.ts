@@ -6,6 +6,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { findNodeHandle, Platform } from 'react-native';
 import { isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { directionTargetEligible, textKeepsDirection } from '../../web-direction';
 import { chainLinks, chainNeighbour, type ChainLinks, type ChainEntries } from './toolbar-layout';
 
 export { CHAIN } from './toolbar-layout';
@@ -37,13 +38,19 @@ export function useToolbarChain(): Chain | null {
       const active = document.activeElement;
       const key = [...nodes.current].find(([, node]) => node === active)?.[0];
       if (!key) return;
-      if (active instanceof HTMLInputElement && active.value
-        && (event.key === 'ArrowLeft' ? (active.selectionStart ?? 0) > 0 : (active.selectionEnd ?? 0) < active.value.length)) return;
-      const next = chainNeighbour(order.current, key, event.key === 'ArrowLeft' ? -1 : 1);
-      const target = next === undefined ? undefined : nodes.current.get(next) as HTMLElement | undefined;
-      if (!target?.isConnected || !target.getClientRects().length) return;
-      event.preventDefault();
-      target.focus();
+      // A field keeps the keys that move its caret or collapse its selection, as the host's own move does.
+      if (active instanceof HTMLInputElement
+        && textKeepsDirection(event.key, active.selectionStart, active.selectionEnd, active.value.length)) return;
+      // The nearest drawn, enabled neighbour along the chain; none leaves the key to the host.
+      const step = event.key === 'ArrowLeft' ? -1 : 1;
+      for (let next = chainNeighbour(order.current, key, step); next !== undefined; next = chainNeighbour(order.current, next, step)) {
+        const target = nodes.current.get(next) as HTMLElement | undefined;
+        if (!target || !directionTargetEligible(target)) continue;
+        target.focus();
+        if (document.activeElement !== target) continue;
+        event.preventDefault();
+        return;
+      }
     };
     window.addEventListener('keydown', onArrow, true);
     return () => window.removeEventListener('keydown', onArrow, true);

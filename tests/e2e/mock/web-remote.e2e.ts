@@ -338,6 +338,45 @@ test('webOS Back blurs the library search field without moving to its tab', asyn
   expect(page.url()).toBe(url);
 });
 
+test('webOS Left and Right in a library search field collapse a selection and move the caret before leaving', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await app.open('/vela/library/movies?view=library');
+  await waitForLaunchDismissal(screen);
+  const search = page.getByRole('textbox', { name: 'Search this library' });
+  await expect.poll(() => search.count()).toBe(1);
+  await expect.poll(() => search.evaluate(async element => {
+    for (let frame = 0; frame < 3; frame++) {
+      if (document.activeElement !== element) (element as HTMLElement).focus();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    return document.activeElement === element;
+  })).toBe(true);
+  await page.keyboard.type('wild');
+  const field = () => search.evaluate(element => {
+    const input = element as HTMLInputElement;
+    return { focused: document.activeElement === input, start: input.selectionStart, end: input.selectionEnd };
+  });
+  // All of the text selected: Left collapses it to the start and stays in the field.
+  await search.evaluate(element => (element as HTMLInputElement).select());
+  await page.keyboard.press('ArrowLeft');
+  expect(await field()).toEqual({ focused: true, start: 0, end: 0 });
+  // A caret inside the text moves; at the end, Right leaves along the toolbar.
+  await page.keyboard.press('ArrowRight');
+  expect(await field()).toEqual({ focused: true, start: 1, end: 1 });
+  await search.evaluate(element => (element as HTMLInputElement).select());
+  await page.keyboard.press('ArrowRight');
+  expect(await field()).toEqual({ focused: true, start: 4, end: 4 });
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await field()).focused).toBe(false);
+  // To Filters, the next control along the toolbar, not the navigation above it.
+  await expect.poll(() => page.evaluate(() => {
+    const active = document.activeElement;
+    return active && !active.closest('nav, [role="navigation"]') ? active.getAttribute('aria-label') ?? (active as HTMLElement).innerText.trim() : '';
+  })).toBe('Filters');
+});
+
 test('webOS Back closes a library card menu before moving to the selected tab', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
