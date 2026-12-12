@@ -143,7 +143,7 @@ function touchAt(page: Page, type: 'touchstart' | 'touchmove' | 'touchend', x: n
 }
 
 /** A finger pressed on one letter's middle and moved toward another's in steps. */
-async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: ReturnType<typeof letter>) {
+async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: ReturnType<typeof letter>, rest = true) {
   const a = (await from.boundingBox())!;
   const b = (await to.boundingBox())!;
   const x = a.x + a.width / 2;
@@ -151,8 +151,9 @@ async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: Retur
   const y1 = b.y + b.height / 2;
   const send = (type: 'touchstart' | 'touchmove' | 'touchend', y: number) => touchAt(page, type, x, y);
   await send('touchstart', y0);
-  // The press registers after the responder's short delay and lights the strip; a finger rests that long.
-  await expect.poll(() => selected(page).count()).toBe(1);
+  // A resting finger: the press registers after the responder's short delay and lights the strip. A
+  // flick moves on at once.
+  if (rest) await expect.poll(() => selected(page).count()).toBe(1);
   let at = 0;
   return {
     async moveTo(fraction: number) {
@@ -519,6 +520,22 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await page.waitForTimeout(500);
     expect(reads).toEqual(['55']);
     // A sweep focuses nothing: the strip goes back to rest.
+    await expect.poll(() => selected(page).count()).toBe(0);
+
+    // A flick that moves before the press registers still follows the finger and jumps once, to B.
+    reads.length = 0;
+    const flick = await touchSweep(page, letter(page, 'H'), letter(page, 'B'), false);
+    await flick.moveTo(0.5);
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-E');
+    await flick.moveTo(1);
+    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-B');
+    expect(reads).toEqual([]);
+    await flick.release();
+    await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open B 01/);
+    expect(new URL(page.url()).searchParams.get('start')).toBe('20');
+    await expect.poll(() => reads.length).toBeGreaterThan(0);
+    await page.waitForTimeout(500);
+    expect(reads).toEqual(['20']);
     await expect.poll(() => selected(page).count()).toBe(0);
 
     // Landscape: where every letter does not fit, the ends stay and Jump returns.

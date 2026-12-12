@@ -274,6 +274,18 @@ function Letters({ space, layout, buckets }: {
   const label = msg('library.jumpTitle');
   const paintHeight = tenFoot ? height - 2 : Math.min(28, height - 2);
   const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight);
+  /** The finger that touched a letter, in the responder's terms. Native touch events carry them; the
+   * web hands over the DOM's TouchEvent. */
+  function fingerDown(event: GestureResponderEvent): HandleTouch & { locationY: number } {
+    if (!web) return event.nativeEvent as HandleTouch & { locationY: number };
+    const dom = event.nativeEvent as unknown as TouchEvent;
+    const finger = dom.changedTouches[0]!;
+    const top = (event.currentTarget as unknown as Element).getBoundingClientRect().top;
+    return {
+      identifier: finger.identifier, pageY: finger.pageY, locationY: finger.clientY - top,
+      touches: Array.from(dom.touches, touch => ({ identifier: touch.identifier, pageY: touch.pageY })),
+    };
+  }
   const buttons = letters.map(bucket => {
     // In a subset the nearest shown letter stands in for the current one.
     const tracked = bucket === (dragged ?? entry);
@@ -293,12 +305,13 @@ function Letters({ space, layout, buckets }: {
       {...(web ? { 'aria-current': selected || undefined, dataSet: { velaLetterLit: lit ? 'true' : 'false' } } : {})}
       onFocus={() => onFocus(bucket)}
       onBlur={event => onBlur(bucket, (event.nativeEvent as { relatedTarget?: unknown }).relatedTarget)}
-      onPressIn={event => {
-        setPressing(true);
-        if (!touchDrag) return;
-        const touch = event.nativeEvent as HandleTouch & { locationY: number };
+      // The grab starts with the finger, not with the press: the web registers a press only after a
+      // short delay, and a flick that moves before then would lose its start.
+      onTouchStart={touchDrag ? event => {
+        const touch = fingerDown(event);
         grab.current = handleGrab(stripDrag(letters, bucket, touch.locationY, height), touch, geometryNow.current);
-      }}
+      } : undefined}
+      onPressIn={() => setPressing(true)}
       onPressOut={() => setPressing(false)}
       onPress={event => {
         grab.current = undefined;
