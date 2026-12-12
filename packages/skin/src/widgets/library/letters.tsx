@@ -66,7 +66,7 @@ function Letters({ space, layout, buckets }: {
   useWindowReset(layout, loadedStart, () => setStuck(false));
   useLayoutEffect(() => {
     if (tv) setDestination(entry ? refs.current.get(entry.key) ?? null : null);
-  }, [tv, entry]);
+  }, [tv, entry, letters]);
 
   const jump = (bucket: LibraryJumpBucket, returnToGrid = false) => {
     debounce.cancel();
@@ -158,13 +158,16 @@ function Letters({ space, layout, buckets }: {
   }, [layout, held, systemTV]);
   useFocusedTVKeys(systemTV, event => held.key(event));
 
-  // A scrolling strip keeps the focused letter, or at rest the current one, wholly in view.
+  // A ten-foot strip sits in one scroll view whether its letters fit or not, so a change between
+  // the two never remounts the letters. It keeps the focused letter, or else the current one,
+  // wholly in view, and its offset inside what the letters now span.
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const scrolled = useRef(0);
   const show = (bucket: LibraryJumpBucket | undefined) => {
+    if (!tenFoot || !space.height) return;
     const index = bucket ? letters.indexOf(bucket) : -1;
-    if (!scroll || index < 0 || !space.height) return;
-    const y = keepRowInView(scrolled.current, index, height, letters.length, space.height);
+    const max = Math.max(0, letters.length * height - space.height);
+    const y = index < 0 ? Math.min(max, scrolled.current) : keepRowInView(scrolled.current, index, height, letters.length, space.height);
     if (y === scrolled.current) return;
     scrolled.current = y;
     scroller.current?.scrollTo({ y, animated: false });
@@ -172,8 +175,8 @@ function Letters({ space, layout, buckets }: {
   const showRef = useRef(show);
   showRef.current = show;
   useLayoutEffect(() => {
-    if (!focus.current) showRef.current(entry);
-  }, [entry, scroll, height, space.height]);
+    showRef.current(focus.current ?? entry);
+  }, [entry, focused, scroll, height, letters, space.height]);
 
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);
@@ -350,8 +353,8 @@ function Letters({ space, layout, buckets }: {
     onResponderRelease: () => endDrag(grab.current?.release(geometryNow.current)),
     onResponderTerminate: () => endDrag(),
   } : {};
-  const list = scroll
-    ? <ScrollView ref={scroller} style={{ height: space.height }} showsVerticalScrollIndicator={false}
+  const list = tenFoot
+    ? <ScrollView ref={scroller} style={scroll ? { height: space.height } : undefined} showsVerticalScrollIndicator={false} scrollEnabled={scroll}
       scrollEventThrottle={16} onScroll={event => { scrolled.current = event.nativeEvent.contentOffset.y; }}>{buttons}</ScrollView>
     : buttons;
   const column = touchDrag

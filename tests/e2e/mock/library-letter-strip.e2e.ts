@@ -17,7 +17,7 @@ const titles = directory.flatMap(({ title, size }, bucket) => Array.from({ lengt
 
 type Page = ReturnType<typeof runningBrowserPage>;
 
-async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typeof directory>) {
+async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typeof directory>, listing = titles) {
   await page.addInitScript(({ id }) => {
     localStorage.setItem('vela.servers', JSON.stringify({ selectedId: id, servers: [
       { id, name: 'Mock Plex', kind: 'plex', origin: location.origin, basePath: '/', machineIdentifier: 'mock-plex' },
@@ -56,7 +56,7 @@ async function mockPlex(page: Page, origin: string, readIndex: () => Promise<typ
       case '/library/sections/1/all': {
         const start = Number(url.searchParams.get('X-Plex-Container-Start') || 0);
         const size = Number(url.searchParams.get('X-Plex-Container-Size') || 100);
-        container = { Metadata: titles.slice(start, start + size), totalSize: titles.length, librarySectionID: '1' };
+        container = { Metadata: listing.slice(start, start + size), totalSize: listing.length, librarySectionID: '1' };
         break;
       }
       default:
@@ -259,6 +259,67 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
   }
 });
 
+/** Whether the letter lies wholly inside its strip's scroll window. */
+const inWindow = (target: ReturnType<typeof letter>) => target.evaluate(button => {
+  let scroller = button.parentElement;
+  while (scroller && !/^(auto|scroll|hidden)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+  if (!scroller) return true;
+  const box = button.getBoundingClientRect();
+  const view = scroller.getBoundingClientRect();
+  return box.top >= view.top - 0.5 && box.bottom <= view.bottom + 0.5;
+});
+
+test('ten-foot letters that do not fit scroll with focus and survive a resize back and forth', async ({ app, browser }) => {
+  await app.open('/vela/');
+  const origin = new URL(await browser.url()).origin;
+  const page = runningBrowserPage(origin);
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
+  const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
+  await page.addInitScript({ content: host });
+  // Fifty letters: more than a 1080p strip holds even at its floor.
+  const many = Array.from({ length: 50 }, (_, index) => ({ key: `K${String(index).padStart(2, '0')}`, title: `K${String(index).padStart(2, '0')}`, size: 2 }));
+  const listing = many.flatMap(({ title }, bucket) => [0, 1].map(index => ({
+    type: 'movie', ratingKey: bucket * 100 + index + 1, title: `${title} ${index + 1}`, year: 2020,
+    thumb: `/library/metadata/${(bucket * 2 + index) % 40 + 1}/thumb`,
+  })));
+  await mockPlex(page, origin, async () => many, listing);
+  try {
+    await page.goto(origin + library);
+    await firstRow(page).waitFor();
+    await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+    const first = letter(page, 'K00');
+    const last = letter(page, 'K49');
+    await first.waitFor();
+    // Every letter is kept; the window starts at the top.
+    expect(await strip(page).count()).toBe(50);
+    expect(await inWindow(first)).toBe(true);
+    expect(await inWindow(last)).toBe(false);
+
+    // Moving down the letters keeps the focused one in view; leaving before the jump fires puts the
+    // window back on the current letter.
+    await first.focus();
+    for (let step = 0; step < 49; step++) await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
+    expect(await inWindow(last)).toBe(true);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect.poll(() => inWindow(first)).toBe(true);
+    expect(new URL(page.url()).searchParams.get('start')).toBeNull();
+
+    // At the last letter, a resize that fits every letter and back keeps it focused and in view.
+    await last.focus();
+    await expect.poll(() => inWindow(last)).toBe(true);
+    await page.setViewportSize({ width: 1920, height: 2600 });
+    await expect.poll(() => inWindow(first)).toBe(true);
+    expect(await inWindow(last)).toBe(true);
+    await page.setViewportSize({ width: 1920, height: 1080 });
+    await expect.poll(() => inWindow(last)).toBe(true);
+    await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
+  } finally {
+    await page.unrouteAll({ behavior: 'wait' });
+  }
+});
+
 test('Plex letters fit a desktop window, spread on a short one and keep Jump for the rest', async ({ app, browser }) => {
   await app.open('/vela/');
   const origin = new URL(await browser.url()).origin;
@@ -312,7 +373,8 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     expect(shown).not.toContain('A');
     await expect.poll(() => focusLabel(page)).toMatch(/^#, /);
     await page.waitForTimeout(600);
-    expect(new URL(page.url()).searchParams.get('start')).toBe('80');
+    // Still the window Enter on Z opened.
+    expect(new URL(page.url()).searchParams.get('start')).toBe('170');
     const jump = page.getByTestId('library-jump');
     await jump.waitFor();
     expect(await toolbarHeight()).toBe(fullHeight);
@@ -702,12 +764,14 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
     expect(reads.some(url => url.pathname.endsWith('/items') && /^\d+$/.test(url.searchParams.get('cursor') ?? ''))).toBe(false);
     // The server counts a from read from the bucket; the toolbar still counts the whole library.
     expect(await titleCount(page)).toBe(total);
-    // Focus left the strip with Select; a pointer over it shows the tracked letter again.
+    // Focus left the strip with Select; a pointer over it lights the tracked letter again, without
+    // selecting it.
     expect(await selected(page).count()).toBe(0);
     await letter(page, first).hover();
-    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-M');
+    await expect.poll(() => lit(page).getAttribute('data-testid')).toBe('library-letter-M');
+    expect(await selected(page).count()).toBe(0);
 
-    // Scrolling the jumped window moves the highlight to the letters further down.
+    // Scrolling the jumped window moves the lit letter further down.
     const start = new URL(page.url()).searchParams.get('start');
     await page.locator('[data-vela-library-grid]').evaluate(track => {
       let scroller = track.parentElement;
@@ -715,7 +779,8 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
       if (!scroller) throw new Error('Expected the library scroll view');
       scroller.scrollTop = scroller.scrollHeight;
     });
-    await expect.poll(() => selected(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    await expect.poll(() => lit(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    expect(await selected(page).count()).toBe(0);
     expect(new URL(page.url()).searchParams.get('start')).toBe(start);
     expect(await titleCount(page)).toBe(total);
   } finally {
