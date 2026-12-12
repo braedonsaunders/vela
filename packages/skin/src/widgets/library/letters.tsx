@@ -156,14 +156,19 @@ function Letters({ space, layout, buckets }: {
     if (previous !== bucket) setStuck(false);
     if (tv && previous && previous !== bucket) debounce.queue(() => jump(bucket));
   };
-  const onBlur = (bucket: LibraryJumpBucket) => {
+  const onBlur = (bucket: LibraryJumpBucket, next?: unknown) => {
     cancelAnimationFrame(blurFrame.current);
-    blurFrame.current = requestAnimationFrame(() => {
+    const clear = () => {
       if (focus.current !== bucket) return;
       focus.current = undefined;
       setFocused(undefined);
       debounce.cancel();
-    });
+    };
+    // On the web the blur names where focus goes: out of the strip (to a card, or nowhere) clears the
+    // letter at once. Native focus names no next view, and a move to the next letter blurs this one
+    // first, so there the letter waits a frame for that letter's focus.
+    if (web && ![...refs.current.values()].includes(next as Letter)) clear();
+    else blurFrame.current = requestAnimationFrame(clear);
   };
 
   // A resize that drops the focused letter hands focus to the nearest letter still drawn, without a jump.
@@ -240,7 +245,8 @@ function Letters({ space, layout, buckets }: {
       accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }}
       accessible={web || tv} importantForAccessibility={web || tv ? undefined : 'no-hide-descendants'}
       {...(web ? { 'aria-current': selected || undefined } : {})}
-      onFocus={() => onFocus(bucket)} onBlur={() => onBlur(bucket)}
+      onFocus={() => onFocus(bucket)}
+      onBlur={event => onBlur(bucket, (event.nativeEvent as { relatedTarget?: unknown }).relatedTarget)}
       onPressIn={() => setPressing(true)} onPressOut={() => setPressing(false)}
       onPress={event => jump(bucket, tv || (web && (tenFoot || (event.nativeEvent as { detail?: number }).detail === 0)))}
       style={{ height, width: space.width }}>
