@@ -1,9 +1,10 @@
 import { expect, setSystemTime, test } from 'bun:test';
 import { VelaError } from '../src/adapter/errors';
-import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, HOME_SLOW_MS, Home, homePresentation, initialHome, reconcilesHome } from '../src/store/home';
+import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS, HOME_SLOW_MS, Home, LEDGER_MS, homePresentation, initialHome, reconcilesHome } from '../src/store/home';
 import { StateBox, idle, type Load } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { Session } from '../src/store/session';
+import { homeWatch } from '../src/store/watch-state';
 import type { Bootstrap } from '../src/wire';
 
 const bootstrap = { viewer: { id: 'v', name: 'Viewer' }, heroes: [], rows: [], defaultSkinId: 'cinematic', capabilities: { skins: [], features: {} } } as unknown as Bootstrap;
@@ -681,11 +682,11 @@ test('a confirmed stop read while an older ambient Home read is in flight publis
 });
 
 /** Home showing `film` at 10, with an ambient read, a load and a shelf read each held until the test lets it answer. */
-function interleaving(reconcileSpacingMs = 0) {
+function interleaving(reconcileSpacingMs = 0, clock = { now: 0 }) {
   const box = new StateBox({ home: initialHome, libraries: idle() } as unknown as VelaState);
   const gate = () => ({ answer: Promise.withResolvers<unknown>(), asked: Promise.withResolvers<void>() });
   type Gate = ReturnType<typeof gate>;
-  const gates: Record<'ambient' | 'load' | 'shelf', Gate[]> = { ambient: [], load: [], shelf: [] };
+  const gates: Record<'ambient' | 'load' | 'shelf' | 'page', Gate[]> = { ambient: [], load: [], shelf: [], page: [] };
   let loads = 0;
   const take = (list: Gate[]) => {
     const next = gate();
@@ -699,11 +700,12 @@ function interleaving(reconcileSpacingMs = 0) {
       return loads++ ? take(gates.load) as Promise<Bootstrap> : progressBootstrap('film', 10);
     },
     row: async () => take(gates.shelf),
+    rows: async () => take(gates.page),
   };
   let resets: () => void = () => {};
   const session = { epoch: 0, adoptCapabilities: Session.prototype.adoptCapabilities, onReset(fn: () => void) { resets = fn; }, negotiate: async () => {},
     ready: async () => ({ adapter: api, images: async () => undefined }), check() {} } as unknown as Session;
-  const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, reconcileSpacingMs);
+  const home = new Home(box, session, () => 640, HOME_SLOW_MS, 1, reconcileSpacingMs, undefined, () => clock.now);
   /** A new session (sign-out, a server switch). */
   const reset = () => { (session as unknown as { epoch: number }).epoch++; resets(); };
   const progress = () => box.get().home.value!.rows[0]!.items[0]!.progressSeconds;
@@ -725,7 +727,7 @@ function interleaving(reconcileSpacingMs = 0) {
   const settle = async () => { for (let turn = 0; turn < 20; turn++) await new Promise(resolve => setTimeout(resolve, 0)); };
   /** Whether a read of `kind` beyond the first `count` was asked. */
   const askedBeyond = (kind: keyof typeof gates, count: number) => gates[kind].length > count;
-  return { box, home, session, progress, asked, askedOrDone, reset, settle, askedBeyond };
+  return { box, home, session, progress, asked, askedOrDone, reset, settle, askedBeyond, clock };
 }
 
 test('a stop shown before an older ambient Home read lands stays, whether or not its reconcile has published', async () => {
@@ -787,6 +789,20 @@ test('a superseded ambient Home read does not adopt the capabilities it brought'
   ambient.resolve({ ...progressBootstrap('film', 20), capabilities: { skins: [], features: { extras: { available: true } } } } as unknown as Bootstrap);
   await refreshing;
   expect((f.session as unknown as { features?: Record<string, { available?: boolean }> }).features?.extras?.available).not.toBe(true);
+});
+
+test('an ambient Home read is revoked when a stop is shown', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const refreshing = f.home.refresh('ambient', Date.now() + 61_000);
+  const ambient = await f.asked('ambient');
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  ambient.resolve(withOther(20));
+  await refreshing;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue']);
+  expect(extrasAdopted(f.session)).toBe(false);
+  expect(f.box.get().home.progressRevision).toBe(0);
 });
 
 test('an ambient Home read that would start while a stop waits for its reconcile reads nothing; the stop stands', async () => {
@@ -882,22 +898,6 @@ test('an ambient Home read that lands before a newer load still publishes nothin
   expect(f.progress()).toBe(30);
 });
 
-test('a load started after a stop publishes the server\'s answer if it lands first, as on main, and the reconcile then publishes', async () => {
-  const f = interleaving();
-  await f.home.ensure();
-  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
-  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
-  const shelf = await f.asked('shelf');
-  const loading = f.home.load();
-  // The load is the newer read: its answer stands until the reconcile's.
-  (await f.asked('load')).resolve(progressBootstrap('film', 20));
-  await loading;
-  expect(f.progress()).toBe(20);
-  shelf.resolve(shelfRow('film', 42));
-  await reconciling;
-  expect(f.progress()).toBe(42);
-  expect(f.box.get().home.progressRevision).toBe(1);
-});
 test('a load started after a stop that answers after the reconcile published keeps the reconciled Home', async () => {
   const f = interleaving();
   await f.home.ensure();
@@ -939,6 +939,789 @@ test('a load a stop superseded does not adopt the capabilities it brought', asyn
   await loading;
   expect(f.progress()).toBe(42);
   expect((f.session as unknown as { features?: Record<string, { available?: boolean }> }).features?.extras?.available).not.toBe(true);
+});
+
+/** Home with `film` at `positionSeconds` on Continue, then an ordinary row `other`; `extras` offered. */
+const withOther = (positionSeconds: number, other = 'other') => ({
+  ...progressBootstrap('film', positionSeconds),
+  rows: [...progressBootstrap('film', positionSeconds).rows, { id: other, name: 'Other', purpose: 'recommendation', receiptToken: '', continuation: 'exhausted', items: [
+    { id: `${other}:item`, kind: 'title', title: progressTitle(other, 0), receiptToken: '' },
+  ] }],
+  capabilities: { skins: [], features: { extras: { available: true } } },
+}) as unknown as Bootstrap;
+/** Home with `film` at `positionSeconds`, last viewed (the server's word) at `lastViewedAt`. */
+const viewedBootstrap = (positionSeconds: number, lastViewedAt: string) => {
+  const value = progressBootstrap('film', positionSeconds) as unknown as { rows: { items: { title: { watch: Record<string, unknown> } }[] }[] };
+  value.rows[0]!.items[0]!.title.watch = { ...value.rows[0]!.items[0]!.title.watch, lastViewedAt };
+  return value as unknown as Bootstrap;
+};
+const refused = () => new VelaError({ class: 'request', code: 'bad_request', message: 'refused', retry: { allowed: false } }, 400);
+const extrasAdopted = (session: Session) => (session as unknown as { features?: Record<string, { available?: boolean }> }).features?.extras?.available === true;
+
+test('a load started after an acknowledged stop keeps the stop until its reconcile settles, and takes its other rows and capabilities', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  // The server's feed lags behind the stop it acknowledged.
+  (await f.asked('load')).resolve(withOther(20));
+  await loading;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue', 'other']);
+  expect(extrasAdopted(f.session)).toBe(true);
+  expect(f.box.get().home.load).toBe('ready');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+test('when an acknowledged stop\'s reconcile fails, the stop stays on show and the next read shows the server\'s answer', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(42);
+  // Neither the shelf nor Home itself can be read: the reconcile gives up.
+  shelf.reject(refused());
+  (await f.asked('ambient')).reject(refused());
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(0);
+  // The stop is no longer held: the next read publishes what the server says.
+  const again = f.home.load();
+  (await f.asked('load', 1)).resolve(progressBootstrap('film', 20));
+  await again;
+  expect(f.progress()).toBe(20);
+});
+
+test('a load keeps a newer place from another device over an acknowledged stop, and later stale reads do not bring the stop back', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+  f.home.watched(stop);
+  void f.home.reconcile(stop);
+  await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(viewedBootstrap(90, '2026-12-11T10:05:00Z'));
+  await loading;
+  expect(f.progress()).toBe(90);
+  // A lagging read dated at the stop is older than the 90 already seen.
+  const older = f.home.load();
+  (await f.asked('load', 1)).resolve(viewedBootstrap(20, '2026-12-11T10:00:00Z'));
+  await older;
+  expect(f.progress()).toBe(90);
+});
+
+test('a load dated the same as an acknowledged stop keeps the stop', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+  f.home.watched(stop);
+  void f.home.reconcile(stop);
+  await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(viewedBootstrap(20, '2026-12-11T10:00:00Z'));
+  await loading;
+  expect(f.progress()).toBe(42);
+});
+
+test('a newer place from another device seen while a stop is held stands over the stop\'s older reconcile answer', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(viewedBootstrap(90, '2026-12-11T10:05:00Z'));
+  await loading;
+  // The shelf read started before the other device's write: it answers the stop.
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(90);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  // Settled: nothing is held any more.
+  const after = f.home.load();
+  (await f.asked('load', 1)).resolve(progressBootstrap('film', 95));
+  await after;
+  expect(f.progress()).toBe(95);
+});
+
+test('a reconcile answer replaces a newer place seen while held only when the server dates it later still', async () => {
+  for (const [dated, shown] of [['2026-12-11T10:05:00Z', 90], ['2026-12-11T10:09:00Z', 42]] as const) {
+    const f = interleaving();
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const shelf = await f.asked('shelf');
+    const loading = f.home.load();
+    (await f.asked('load')).resolve(viewedBootstrap(90, '2026-12-11T10:05:00Z'));
+    await loading;
+    const row = shelfRow('film', 42) as unknown as { items: { title: { watch: Record<string, unknown> } }[] };
+    row.items[0]!.title.watch = { ...row.items[0]!.title.watch, lastViewedAt: dated };
+    shelf.resolve(row);
+    await reconciling;
+    // Dated the same as the 90 seen: the same write at most, so the 90 stays; dated later: the reconcile's answer.
+    expect({ dated, progress: f.progress() }).toEqual({ dated, progress: shown });
+  }
+});
+
+test('a reconcile of a stop the server did not acknowledge holds nothing over a load', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  // A failed stop: the player's own cursor is reconciled, never shown.
+  void f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(20);
+});
+
+test('a shown stop that no reconcile follows (a track, a photo) holds nothing over a later load', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop, false);
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(20);
+});
+
+test('a load a stop superseded that then fails settles Home ready with no error, before or after the reconcile publishes', async () => {
+  const f = interleaving();
+  let relocations = 0;
+  (f.session as unknown as { relocatePlex(): Promise<boolean> }).relocatePlex = async () => { relocations++; return false; };
+  await f.home.ensure();
+  const settled = () => {
+    const { load, slow, error, failure, code, status } = f.box.get().home;
+    return { load, slow, error, failure, code, status };
+  };
+  const ok = { load: 'ready' as Load, slow: false, error: '', failure: undefined, code: undefined, status: undefined };
+  // It fails while the reconcile still reads.
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  load.reject(refused());
+  await loading;
+  expect(settled()).toEqual(ok);
+  expect(f.progress()).toBe(42);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  // It fails after the reconcile published.
+  const second = f.home.load();
+  const secondLoad = await f.asked('load', 1);
+  const reconciled = f.home.reconcile({ titleId: 'film', positionSeconds: 50, finished: false });
+  (await f.asked('shelf', 1)).resolve(shelfRow('film', 50));
+  await reconciled;
+  secondLoad.reject(refused());
+  await second;
+  expect(settled()).toEqual(ok);
+  expect(f.progress()).toBe(50);
+  expect(relocations).toBe(0);
+});
+
+test('a mutation refresh that a newer load overtook publishes nothing and does not read again', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 42));
+  await loading;
+  expect(f.progress()).toBe(42);
+  mutation.resolve(progressBootstrap('film', 20));
+  await mutating;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+});
+
+test('a mutation refresh loses when a load starts even if the load fails', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  mutation.resolve(withOther(30));
+  await mutating;
+  expect(f.progress()).toBe(10);
+  load.reject(refused());
+  await loading;
+  await f.settle();
+  expect(f.progress()).toBe(10);
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue']);
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+});
+
+test('a mutation refresh revoked by a stop publishes no rows', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  // The mutation's answer was read before the stop.
+  mutation.resolve(withOther(20));
+  await mutating;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue']);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+});
+
+test('a reconcile and a newer mutation refresh both publish, and the reconcile reads once', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  mutation.resolve(withOther(42));
+  await mutating;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue', 'other']);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  expect(f.askedBeyond('shelf', 1)).toBe(false);
+});
+
+test('a reconcile with a newer mutation refresh in flight publishes its answer and revision bump; that refresh failing changes nothing', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  mutation.reject(refused());
+  await mutating;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  expect(f.askedBeyond('shelf', 1)).toBe(false);
+});
+
+test('a reconcile whose answer lands after a newer mutation refresh published keeps that answer and still tells library pages', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(withOther(42, 'marked'));
+  await mutating;
+  // The shelf read started before the mutation: its shelf still lists a title the mutation's read no longer does.
+  const stale = shelfRow('film', 42) as unknown as { items: unknown[] };
+  stale.items = [...stale.items, ...(shelfRow('gone', 5) as unknown as { items: unknown[] }).items];
+  shelf.resolve(stale);
+  await reconciling;
+  expect(f.box.get().home.value!.rows.map(row => [row.id, row.items.map(card => card.id)])).toEqual([['continue', ['film']], ['marked', ['marked']]]);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+test('a reconcile publishes over an older mutation refresh still reading, which then publishes its rows and keeps the reconciled place', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  (await f.asked('shelf')).resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  mutation.resolve(withOther(20));
+  await mutating;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue', 'other']);
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+  // A read started after the reconcile settled shows the server.
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(20);
+});
+
+test('a reconcile and a mutation refresh finishing in the same turn settle once, at every interleaving', async () => {
+  for (let turns = 0; turns < 40; turns++) {
+    const f = interleaving();
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const shelf = await f.asked('shelf');
+    const mutating = f.home.refresh('mutation');
+    const mutation = await f.asked('ambient');
+    mutation.resolve(progressBootstrap('film', 42));
+    for (let turn = 0; turn < turns; turn++) await Promise.resolve();
+    shelf.resolve(shelfRow('film', 42));
+    await reconciling;
+    await mutating;
+    await f.settle();
+    expect({ turns, revision: f.box.get().home.progressRevision }).toEqual({ turns, revision: 1 });
+    // Nothing is left held: a later read shows the server's answer.
+    const loading = f.home.load();
+    (await f.asked('load')).resolve(progressBootstrap('film', 20));
+    await loading;
+    expect({ turns, progress: f.progress() }).toEqual({ turns, progress: 20 });
+  }
+});
+
+test('the viewer marking a held title unwatched shows the reset, not the held stop', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  void f.home.reconcile(stop);
+  await f.asked('shelf');
+  // The mark is confirmed; Home reads again for it.
+  f.home.changed('film', { played: false });
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(progressBootstrap('film', 0));
+  await mutating;
+  expect(f.progress()).toBe(0);
+});
+
+test('a reconcile with mutation refreshes publishing and failing around it publishes once and reads once', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const reconciling = f.home.reconcile({ titleId: 'film', positionSeconds: 42, finished: false });
+  const shelf = await f.asked('shelf');
+  const first = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(progressBootstrap('film', 42));
+  await first;
+  const second = f.home.refresh('mutation');
+  const failing = await f.asked('ambient', 1);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  expect(f.box.get().home.progressRevision).toBe(1);
+  failing.reject(refused());
+  await second;
+  await f.settle();
+  expect(f.askedBeyond('shelf', 1)).toBe(false);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+test('a reconcile and a mutation refresh failing in the same turn still settle the stop, at every interleaving', async () => {
+  for (let turns = 0; turns < 40; turns++) {
+    const f = interleaving();
+    await f.home.ensure();
+    const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+    f.home.watched(stop);
+    const reconciling = f.home.reconcile(stop);
+    const shelf = await f.asked('shelf');
+    const mutating = f.home.refresh('mutation');
+    const mutation = await f.asked('ambient');
+    shelf.resolve(shelfRow('film', 42));
+    for (let turn = 0; turn < turns; turn++) await Promise.resolve();
+    mutation.reject(refused());
+    await reconciling;
+    await mutating;
+    await f.settle();
+    expect({ turns, revision: f.box.get().home.progressRevision }).toEqual({ turns, revision: 1 });
+    const loading = f.home.load();
+    (await f.asked('load')).resolve(progressBootstrap('film', 20));
+    await loading;
+    expect({ turns, progress: f.progress() }).toEqual({ turns, progress: 20 });
+  }
+});
+
+test('a favourite or watchlist change while a stop is kept does not let its lagging refresh roll the stop back', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  // A watchlist change: no played change, so nothing is noted for Home; it only reads again.
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(progressBootstrap('film', 20));
+  await mutating;
+  expect(f.progress()).toBe(42);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+});
+
+/** Home with episode 2 of `show` season 1 (Ether: a season number, no season id) at `positionSeconds`, on a `purpose` shelf. */
+const episodeBootstrap = (positionSeconds: number, purpose = 'continue') => ({
+  ...bootstrap,
+  rows: [{ id: purpose, name: purpose, purpose, receiptToken: '', continuation: 'exhausted', items: [
+    { id: 'entry:ep', kind: 'title', title: { ...progressTitle('ep', positionSeconds), kind: 'episode', showId: 'show', seasonNumber: 1, episodeNumber: 2 }, receiptToken: '' },
+  ] }],
+}) as unknown as Bootstrap;
+const episodeShown = (f: ReturnType<typeof interleaving>) =>
+  f.box.get().home.value!.rows.flatMap(row => row.items.filter(card => card.id === 'ep').map(card => [row.id, card.progressSeconds]));
+
+test('marking a season unwatched after a stop of one of its episodes shows the reset, matched by season number', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(episodeBootstrap(10));
+  await loading;
+  const stop = { titleId: 'ep', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  void f.home.reconcile(stop);
+  await f.asked('shelf');
+  // As catalogue does: the optimistic mark first (it drops the episode from Continue), then the confirmed change.
+  const season = { played: false, season: { showId: 'show', seasonNumber: 1 } };
+  f.box.update('home', home => ({ ...home, value: homeWatch(home.value!, 'season-1', season) }));
+  expect(episodeShown(f)).toEqual([]);
+  f.home.changed('season-1', season);
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(episodeBootstrap(0, 'recommendation'));
+  await mutating;
+  expect(episodeShown(f)).toEqual([['recommendation', 0]]);
+});
+
+test('a reconcile answer dated later than a newer place kept meanwhile wins, however far from the stop', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(viewedBootstrap(90, '2026-12-11T10:05:00Z'));
+  await loading;
+  expect(f.progress()).toBe(90);
+  const row = shelfRow('film', 120) as unknown as { items: { title: { watch: Record<string, unknown> } }[] };
+  row.items[0]!.title.watch = { ...row.items[0]!.title.watch, lastViewedAt: '2026-12-11T10:09:00Z' };
+  shelf.resolve(row);
+  await reconciling;
+  expect(f.progress()).toBe(120);
+  expect(f.askedBeyond('shelf', 1)).toBe(false);
+});
+
+test('a kept stop expires after LEDGER_MS on the local clock, with no reconcile settling it', async () => {
+  const clock = { now: 1_000 };
+  const f = interleaving(0, clock);
+  await f.home.ensure();
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  const first = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await first;
+  expect(f.progress()).toBe(42);
+  clock.now += LEDGER_MS;
+  const second = f.home.load();
+  (await f.asked('load', 1)).resolve(progressBootstrap('film', 20));
+  await second;
+  expect(f.progress()).toBe(20);
+});
+
+test('the ledger holds only what was written in the last LEDGER_MS, settled or not, however many titles a session plays', async () => {
+  const clock = { now: 0 };
+  const f = interleaving(0, clock);
+  await f.home.ensure();
+  const size = () => (f.home as unknown as { ledger: Map<string, unknown> }).ledger.size;
+  for (let n = 0; n < 50; n++) {
+    clock.now += LEDGER_MS / 10;
+    f.home.watched({ titleId: `title-${n}`, positionSeconds: 42, finished: false });
+  }
+  expect(size()).toBe(10);
+  // A settled reconcile marks its entry; the entry still leaves at expiry.
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  (await f.asked('shelf')).resolve(shelfRow('film', 42));
+  await reconciling;
+  clock.now += LEDGER_MS;
+  f.home.watched({ titleId: 'last', positionSeconds: 42, finished: false });
+  expect(size()).toBe(1);
+  f.reset();
+  expect(size()).toBe(0);
+});
+
+
+/** Home with `film` at `a` and `show` at `b` on Continue. */
+const twoBoot = (a: number, b: number) => ({
+  ...bootstrap,
+  rows: [{ id: 'continue', name: 'Continue Watching', purpose: 'continue', receiptToken: '', continuation: 'exhausted', items: [
+    { id: 'entry:film', kind: 'title', title: progressTitle('film', a), receiptToken: '' },
+    { id: 'entry:show', kind: 'title', title: progressTitle('show', b), receiptToken: '' },
+  ] }],
+}) as unknown as Bootstrap;
+const twoShown = (f: ReturnType<typeof interleaving>) =>
+  Object.fromEntries(f.box.get().home.value!.rows[0]!.items.map(card => [card.id, card.progressSeconds]));
+
+test('a stop of another title, whose reconcile replaces the first stop\'s, keeps the first stop over a lagging answer', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(twoBoot(10, 10));
+  await loading;
+  const film = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(film);
+  const reconcilingFilm = f.home.reconcile(film);
+  const filmShelf = await f.asked('shelf');
+  const show = { titleId: 'show', positionSeconds: 30, finished: false };
+  f.home.watched(show);
+  void f.home.reconcile(show);
+  filmShelf.resolve(twoBoot(42, 10).rows[0]);
+  // The server stored the show; the film still lags in its feed.
+  (await f.asked('shelf', 1)).resolve(twoBoot(20, 30).rows[0]);
+  await reconcilingFilm;
+  await f.settle();
+  expect(twoShown(f)).toEqual({ film: 42, show: 30 });
+});
+
+test('a progress refresh (a book\'s reading place) that replaces a stop\'s reconcile keeps the stop over a lagging answer', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const progress = f.home.refreshProgress();
+  shelf.resolve(shelfRow('film', 42));
+  (await f.asked('ambient')).resolve(progressBootstrap('film', 20));
+  await reconciling;
+  await progress;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+});
+
+test('a second stop of the same title while the first reconcile reads keeps the newer stop over a lagging load', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const first = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(first);
+  void f.home.reconcile(first);
+  const firstShelf = await f.asked('shelf');
+  const second = { titleId: 'film', positionSeconds: 60, finished: false };
+  f.home.watched(second);
+  const reconciling = f.home.reconcile(second);
+  firstShelf.resolve(shelfRow('film', 42));
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 42));
+  await loading;
+  expect(f.progress()).toBe(60);
+  (await f.asked('shelf', 1)).resolve(shelfRow('film', 60));
+  await reconciling;
+  expect(f.progress()).toBe(60);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+test('a new session while a stop is kept forgets it; the new session shows the server', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  f.reset();
+  mutation.resolve(progressBootstrap('film', 42));
+  await mutating;
+  const loading = f.home.ensure();
+  (await f.asked('load')).resolve(progressBootstrap('film', 5));
+  await loading;
+  await f.settle();
+  expect(f.progress()).toBe(5);
+  expect(f.box.get().home.load).toBe('ready');
+});
+
+test('a mutation refresh for another title publishing while a stop is kept keeps the stop; its reconcile then settles it', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  f.home.changed('other', { played: true });
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(withOther(20));
+  await mutating;
+  expect(f.progress()).toBe(42);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 20));
+  await loading;
+  expect(f.progress()).toBe(20);
+});
+
+test('a mutation refresh older than a settled reconcile, overtaken by a load that fails, keeps the reconciled place and does not read again', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  const mutation = await f.asked('ambient');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  mutation.resolve(progressBootstrap('film', 20));
+  await mutating;
+  load.reject(refused());
+  await loading;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  expect(f.askedBeyond('ambient', 1)).toBe(false);
+  const again = f.home.load();
+  (await f.asked('load', 1)).resolve(progressBootstrap('film', 20));
+  await again;
+  expect(f.progress()).toBe(20);
+});
+
+test('an older-dated card from another device while a stop is kept does not replace it', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(viewedBootstrap(5, '2026-12-11T09:00:00Z'));
+  await mutating;
+  expect(f.progress()).toBe(42);
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+});
+
+test('a load started before a stop that fails while a mutation refresh reads leaves Home ready with the stop', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const loading = f.home.load();
+  const load = await f.asked('load');
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  load.reject(refused());
+  await loading;
+  expect(f.box.get().home.load).toBe('ready');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  (await f.asked('ambient')).reject(refused());
+  await mutating;
+  await f.settle();
+  expect(f.progress()).toBe(42);
+  expect(f.box.get().home.progressRevision).toBe(1);
+  expect(f.box.get().home.load).toBe('ready');
+  expect(f.askedBeyond('shelf', 1)).toBe(false);
+});
+
+test('a full reconcile older than a mutation refresh that published keeps that refresh\'s rows, and still bumps the revision', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  // A title Home does not show: the reconcile reads Home itself.
+  const reconciling = f.home.reconcile({ titleId: 'new', positionSeconds: 42, finished: false });
+  const full = await f.asked('ambient');
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient', 1)).resolve(withOther(10, 'marked'));
+  await mutating;
+  full.resolve(progressBootstrap('film', 10));
+  await reconciling;
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue', 'marked']);
+  expect(f.box.get().home.progressRevision).toBe(1);
+});
+
+
+test('a page of rows read before a reconcile settled lays the ledger over its own cards only', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const first = f.home.load();
+  (await f.asked('load')).resolve({ ...progressBootstrap('film', 10), nextCursor: 'c1' });
+  await first;
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const shelf = await f.asked('shelf');
+  const paging = f.home.moreRows();
+  const page = await f.asked('page');
+  shelf.resolve(shelfRow('film', 42));
+  await reconciling;
+  // A later read: the film moved on elsewhere (undated).
+  const later = f.home.load();
+  (await f.asked('load', 1)).resolve({ ...progressBootstrap('film', 80), nextCursor: 'c1' });
+  await later;
+  expect(f.progress()).toBe(80);
+  page.resolve({ items: [{ id: 'more', name: 'More', purpose: 'recommendation', receiptToken: '', continuation: 'exhausted',
+    items: [{ id: 'more:ordinary', kind: 'title', title: progressTitle('ordinary', 0), receiptToken: '' }] }], continuation: 'exhausted' });
+  await paging;
+  expect(f.box.get().home.value!.rows.map(row => row.id)).toEqual(['continue', 'more']);
+  expect(f.progress()).toBe(80);
+});
+
+test('a finished title that leaves Continue during its reconcile is settled all the same: a later read shows the server', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const stop = { titleId: 'film', positionSeconds: 100, finished: true };
+  f.home.watched(stop);
+  const reconciling = f.home.reconcile(stop);
+  const emptied = shelfRow('film', 0) as unknown as { items: unknown[] };
+  emptied.items = [];
+  (await f.asked('shelf')).resolve(emptied);
+  await reconciling;
+  expect(f.box.get().home.value!.rows).toEqual([]);
+  // Watched again elsewhere: the server's place shows, not the kept finish.
+  const loading = f.home.load();
+  (await f.asked('load')).resolve(progressBootstrap('film', 30));
+  await loading;
+  expect(f.progress()).toBe(30);
+});
+
+/** Home with `film` as a hero and on Continue at `positionSeconds`, last viewed at `lastViewedAt` (when given). */
+const heroBootstrap = (positionSeconds: number, lastViewedAt?: string) => {
+  const title = { ...progressTitle('film', positionSeconds), watch: { positionSeconds, played: false, favorite: false, watchlisted: false, ...(lastViewedAt ? { lastViewedAt } : {}) } };
+  return { ...progressBootstrap('film', positionSeconds), heroes: [{ title, reason: 'resume', action: { kind: 'resume', titleId: 'film' }, receiptToken: '' }],
+    rows: [{ id: 'continue', name: 'Continue Watching', purpose: 'continue', receiptToken: '', continuation: 'exhausted', items: [{ id: 'entry:film', kind: 'title', title, receiptToken: '' }] }] } as unknown as Bootstrap;
+};
+
+test('a later-dated place a refresh brings for a hero title stands over a kept stop, on the hero and the shelf', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const first = f.home.load();
+  (await f.asked('load')).resolve(heroBootstrap(10));
+  await first;
+  const stop = { titleId: 'film', positionSeconds: 42, finished: false, viewedAt: '2026-12-11T10:00:00Z' };
+  f.home.watched(stop);
+  void f.home.reconcile(stop);
+  await f.asked('shelf');
+  const mutating = f.home.refresh('mutation');
+  (await f.asked('ambient')).resolve(heroBootstrap(80, '2026-12-11T10:05:00Z'));
+  await mutating;
+  expect([f.box.get().home.value!.hero[0]!.progressSeconds, f.progress()]).toEqual([80, 80]);
 });
 
 test('Home uses the channel probe capability to check one channel in the background and checks again on refresh', async () => {
@@ -1003,4 +1786,20 @@ test('Home clears a previous compatibility refusal on reload and on a codeless f
   expect(box.get().home).toMatchObject({ load: 'failed', error: 'Network unavailable', code: undefined, status: undefined });
   await home.load();
   expect(box.get().home.load).toBe('ready');
+});
+
+test('a stop during relocation supersedes the load failure', async () => {
+  const f = interleaving();
+  await f.home.ensure();
+  const started = Promise.withResolvers<void>();
+  const relocated = Promise.withResolvers<boolean>();
+  f.session.relocatePlex = async () => { started.resolve(); return relocated.promise; };
+  const loading = f.home.load();
+  (await f.asked('load')).reject(refused());
+  await started.promise;
+  f.home.watched({ titleId: 'film', positionSeconds: 42, finished: false });
+  relocated.resolve(false);
+  await loading;
+  expect(f.box.get().home).toMatchObject({ load: 'ready', slow: false, error: '', failure: undefined, code: undefined, status: undefined });
+  expect(f.progress()).toBe(42);
 });

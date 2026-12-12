@@ -182,7 +182,10 @@ export function createVela(options: VelaOptions): Vela {
   const servers = new Servers(box, session, options, downloads);
   const previews = new Previews(box, session);
   const home = new Home(box, session, width);
-  const catalogue = new Catalogue(box, session, width, {}, () => void home.refresh('mutation'), options.trailerEmbed === true, options.clientLaunch);
+  const catalogue = new Catalogue(box, session, width, {}, (id, change) => {
+    if (id && change) home.changed(id, change);
+    void home.refresh('mutation');
+  }, options.trailerEmbed === true, options.clientLaunch);
   const playlists = new Playlists(box, session, width);
   const music = new Music(box, session, width);
   // Library views hear of a forgotten server first: one that cannot be reset stops the removal
@@ -195,9 +198,9 @@ export function createVela(options: VelaOptions): Vela {
   const playback = new Playback(
     box,
     session,
-    watched => {
+    (watched, media) => {
       catalogue.watched(watched);
-      home.watched(watched);
+      home.watched(watched, reconcilesHome(media));
     },
     (watched, media) => {
       catalogue.reconcile(watched);

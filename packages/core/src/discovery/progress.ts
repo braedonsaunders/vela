@@ -261,9 +261,3 @@ export function recorded(value: Card | undefined, watched: Watched): boolean {
 export function detailCard(detail: DetailModel, titleId: string): Card | undefined {
   return detail.title.find(card => card.id === titleId) ?? detail.episodes.find(card => card.id === titleId);
 }
-
-/** The card for the watched title on home (hero or a row), if home shows one. */
-export function homeCard(home: HomeModel, titleId: string): Card | undefined {
-  return home.hero.find(card => card.id === titleId)
-    ?? home.rows.flatMap(row => row.items).find(card => card.id === titleId);
-}
