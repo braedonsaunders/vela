@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, firstPosterTarget, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, firstPosterTarget, fitLetters, HELD_MOVE_MS, heldMoveLock, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, populatedLetters, spreadLetters, stripReplacesJump, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -206,6 +206,53 @@ describe('letter strip fit', () => {
     expect(fitLetters(alphabet, 0, fine).letters).toEqual([]);
   });
 
+  test('TV rows take the same share of a 1080-point and a 540-dp canvas', () => {
+    expect(tenFootUnit(1920, 1080)).toBe(1);
+    expect(tenFootUnit(960, 540)).toBe(0.5);
+    expect(tenFootRows(1, 1)).toEqual({ preferred: 29, minimum: 20 });
+    expect(tenFootRows(0.5, 1)).toEqual({ preferred: 15, minimum: 10 });
+    // Large text grows the comfortable row, never the floor.
+    expect(tenFootRows(1, 1.5)).toEqual({ preferred: 44, minimum: 20 });
+  });
+
+  // The ten-foot strip's height (strip top to frame bottom) in each built-in grid skin's Movies
+  // library, measured in Chromium with the webOS host at 1920×1080, 1280×720 and 1536×864 px (the
+  // last is the 1080-point tvOS canvas and the 540-dp Android TV canvas at their own px scales,
+  // 1.25 and 0.625; the strip's 14-point inset is not scaled). Index lists, so it draws no strip.
+  const measured: Record<string, { web1080: number; web720: number; at864: number }> = {
+    cinematic: { web1080: 948, web720: 588, at864: 732 },
+    mochi: { web1080: 810.2, web720: 450.2, at864: 594.2 },
+    marquee: { web1080: 884, web720: 524, at864: 668 },
+    jellytwin: { web1080: 938, web720: 578, at864: 722 },
+    lounge: { web1080: 633.5, web720: 390.5, at864: 487.2 },
+    latenight: { web1080: 882, web720: 522, at864: 666 },
+    kids: { web1080: 896, web720: 536, at864: 680 },
+    broadcast: { web1080: 932, web720: 572, at864: 716 },
+  };
+  for (const [skin, space] of Object.entries(measured)) {
+    test(`every letter fits the ${skin} skin's ten-foot strip at the floor or above`, () => {
+      const hosts = [
+        { name: 'tvOS 1920×1080 pt', height: 1.25 * (space.at864 + 14) - 14, unit: tenFootUnit(1920, 1080) },
+        { name: 'Android TV 960×540 dp', height: 0.625 * (space.at864 + 14) - 14, unit: tenFootUnit(960, 540) },
+        { name: 'web 1920×1080', height: space.web1080, unit: tenFootUnit(1920, 1080) },
+        { name: 'web 1280×720', height: space.web720, unit: tenFootUnit(1280, 720) },
+      ];
+      for (const host of hosts) {
+        const rows = tenFootRows(host.unit, 1);
+        const fit = fitLetters(alphabet, host.height, rows);
+        expect({ host: host.name, letters: fit.letters.length }).toEqual({ host: host.name, letters: 27 });
+        expect(fit.row).toBeGreaterThanOrEqual(rows.minimum);
+      }
+    });
+  }
+
+  test('empty letters never take a row', () => {
+    const sparse = alphabet.map(bucket => ({ ...bucket, count: 'AEIOU'.includes(bucket.key) ? 0 : bucket.count }));
+    expect(keys(populatedLetters(sparse))).toBe('#BCDFGHJKLMNPQRSTVWXYZ');
+    expect(populatedLetters(alphabet)).toBe(alphabet);
+    expect(fitLetters(sparse, 22 * 22, { preferred: 29, minimum: 20 })).toEqual({ row: 22, letters: populatedLetters(sparse) });
+  });
+
   test('the spread does not depend on the counts', () => {
     const busy = alphabet.map(bucket => ({ ...bucket, count: bucket.key === 'Q' ? 500 : 1 }));
     expect(keys(spreadLetters(busy, 5))).toBe('#GMTZ');
@@ -383,5 +430,69 @@ describe('letter strip space and the Jump button', () => {
     expect(box).toEqual({ left: 0, width: 40 });
     expect(laneOffset(box.left, true)).toEqual({ end: 0 });
     expect(laneOffset(984, false)).toEqual({ left: 984 });
+  });
+});
+
+describe('held arrow on tvOS', () => {
+  const clock = () => {
+    let now = 0;
+    const timers = new Map<number, { at: number; run: () => void }>();
+    let id = 0;
+    return {
+      later: ((run: () => void, ms: number) => { timers.set(++id, { at: now + ms, run }); return id; }) as unknown as typeof setTimeout,
+      cancel: ((handle: number) => { timers.delete(handle); }) as unknown as typeof clearTimeout,
+      tick(ms: number) {
+        now += ms;
+        for (const [key, timer] of [...timers]) if (timer.at <= now) { timers.delete(key); timer.run(); }
+      },
+    };
+  };
+  const right = (eventKeyAction: number) => ({ eventType: 'right', eventKeyAction });
+  const longRight = (eventKeyAction: number) => ({ eventType: 'longRight', eventKeyAction });
+
+  test('a held Right closes the letters from its first move until it is let go', () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+    lock.moved(); // second-to-last card -> last card, the press still down
+    time.tick(500); // the first repeat would come now; the long press is reported with it
+    lock.key(longRight(0));
+    time.tick(3000);
+    lock.moved(); // a mid-row hold keeps moving cards
+    time.tick(3000);
+    expect(seen).toEqual([true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('a fresh press after the release enters: the press that reached the last card has ended', () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+    lock.moved();
+    time.tick(90);
+    lock.key(right(1));
+    expect(seen).toEqual([true, false]);
+    // A tap that is still a tap when a long press is under way does not open early.
+    lock.moved();
+    lock.key(longRight(0));
+    lock.key(right(1));
+    expect(seen).toEqual([true, false, true]);
+  });
+
+  test('a move with no release heard (a swipe, a programmatic move) opens after a short wait', () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+    lock.moved();
+    time.tick(HELD_MOVE_MS - 1);
+    expect(seen).toEqual([true]);
+    time.tick(1);
+    expect(seen).toEqual([true, false]);
+    // A long press whose end is never heard does not close the letters for good.
+    lock.moved();
+    lock.key(longRight(0));
+    time.tick(10_000);
+    expect(seen).toEqual([true, false, true, false]);
   });
 });

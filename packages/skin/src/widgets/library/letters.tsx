@@ -1,15 +1,16 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ContextType } from 'react';
-import { I18nManager, Text, TVFocusGuideView, View, useWindowDimensions } from 'react-native';
+import { I18nManager, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
 import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
 import { RouteLayout, web } from '../../render-shared';
-import { isTvFocus, isTvFormFactor } from '../../tv-focus';
-import { useFocusedDirectionKeys } from '../../tv-keys';
+import { isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
+import { useFocusedDirectionKeys, useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
-import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
+import { bucketAt, fitLetters, heldMoveLock, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
+import { HANDLE_SLOP, handleGrab, stripDrag, type HandleTouch } from './letter-drag';
 import { LetterSpace } from './letter-overlay';
 
 type Letter = ComponentRef<typeof FocusPressable>;
@@ -48,8 +49,8 @@ function Letters({ space, layout, buckets }: {
   const tenFoot = isTvFormFactor();
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
   const coarse = useCoarsePointer();
-  const rows: LetterRows = tenFoot
-    ? { preferred: Math.round(29 * Math.max(1, fontScale)), minimum: Math.round(22 * Math.max(1, fontScale)) }
+  const unit = tenFoot ? tenFootUnit(host.viewport.width, host.viewport.height) : 1;
+  const rows: LetterRows = tenFoot ? tenFootRows(unit, fontScale)
     : coarse ? { preferred: 44, minimum: 32 } : { preferred: 26, minimum: 18 };
   const { row: height, letters } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows),
     [buckets, space.height, rows.preferred, rows.minimum]);
@@ -125,7 +126,7 @@ function Letters({ space, layout, buckets }: {
 
   const visible = letters.length > 0;
   // Jump stays until every bucket is drawn: while measuring, without a grid or toolbar, or with a subset.
-  const replacesJump = stripReplacesJump(space.height, letters.length, buckets.length);
+  const replacesJump = stripReplacesJump(space.height, letters.length, populatedLetters(buckets).length);
   useLayoutEffect(() => {
     if (!replacesJump) return;
     layout.lettersShown.set(true);
@@ -154,6 +155,21 @@ function Letters({ space, layout, buckets }: {
     };
   }, [layout, entry, letters]);
 
+  // tvOS: a held arrow's repeats never enter the letters; a fresh press from the last card does.
+  const systemTV = tv && systemTvFocus();
+  const [repeating, setRepeating] = useState(false);
+  const held = useMemo(() => heldMoveLock(setRepeating), []);
+  useLayoutEffect(() => {
+    if (!systemTV) return;
+    const moved = () => held.moved();
+    layout.cardFocused = moved;
+    return () => {
+      if (layout.cardFocused === moved) layout.cardFocused = undefined;
+      held.cancel();
+    };
+  }, [layout, held, systemTV]);
+  useFocusedTVKeys(systemTV, event => held.key(event));
+
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);
     const previous = focus.current;
@@ -164,14 +180,19 @@ function Letters({ space, layout, buckets }: {
     if (previous !== bucket) setStuck(false);
     if (tv && previous && previous !== bucket) debounce.queue(() => jump(bucket));
   };
-  const onBlur = (bucket: LibraryJumpBucket) => {
+  const onBlur = (bucket: LibraryJumpBucket, next?: unknown) => {
     cancelAnimationFrame(blurFrame.current);
-    blurFrame.current = requestAnimationFrame(() => {
+    const clear = () => {
       if (focus.current !== bucket) return;
       focus.current = undefined;
       setFocused(undefined);
       debounce.cancel();
-    });
+    };
+    // On the web the blur names where focus goes: out of the strip (to a card, or nowhere) clears the
+    // letter at once. Native focus names no next view, and a move to the next letter blurs this one
+    // first, so there the letter waits a frame for that letter's focus.
+    if (web && ![...refs.current.values()].includes(next as Letter)) clear();
+    else blurFrame.current = requestAnimationFrame(clear);
   };
 
   // A resize that drops the focused letter hands focus to the nearest letter still drawn, without a jump.
@@ -194,7 +215,15 @@ function Letters({ space, layout, buckets }: {
   // letter, a pointer over it or a finger on it. The bucket is still tracked for entry.
   const [pointerIn, setPointerIn] = useState(false);
   const [pressing, setPressing] = useState(false);
-  const engaged = hasFocus || pointerIn || pressing;
+  // A touch strip follows a finger dragged along it, as the phone's handle does: the letter under
+  // the finger lights up while it moves, and release jumps once.
+  const touchDrag = !tv && !tenFoot && coarse;
+  const [dragged, setDragged] = useState<LibraryJumpBucket>();
+  const grab = useRef<{ grab: ReturnType<typeof handleGrab>; pageY: number }>(undefined);
+  const geometry = `${space.height ?? 0}:${height}:${letters.length}:${host.viewport.width}x${host.viewport.height}`;
+  const geometryNow = useRef(geometry);
+  geometryNow.current = geometry;
+  const engaged = hasFocus || pointerIn || pressing || !!dragged;
   useLayoutEffect(() => {
     if (!holding) return;
     if (!web) return holdBack(() => leaveRef.current());
@@ -232,11 +261,11 @@ function Letters({ space, layout, buckets }: {
   if (!visible) return null;
   const label = msg('library.jumpTitle');
   const paintHeight = tenFoot ? height - 2 : Math.min(28, height - 2);
-  const fontSize = letterFontSize((tenFoot ? 18 : 13) * fontScale, space.lane, paintHeight);
+  const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight);
   const buttons = letters.map(bucket => {
     // In a subset the nearest shown letter stands in for the current one.
-    const selected = engaged && bucket === entry;
-    const on = bucket === focused;
+    const selected = engaged && bucket === (dragged ?? entry);
+    const on = dragged ? bucket === dragged : bucket === focused;
     const titles = msg(`library.count.${plural(bucket.count)}`, { count: number(bucket.count) });
     const accessibilityLabel = msg('library.jumpBucket', { letter: bucket.label, titles });
     return <FocusPressable key={bucket.key}
@@ -248,9 +277,19 @@ function Letters({ space, layout, buckets }: {
       accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }}
       accessible={web || tv} importantForAccessibility={web || tv ? undefined : 'no-hide-descendants'}
       {...(web ? { 'aria-current': selected || undefined } : {})}
-      onFocus={() => onFocus(bucket)} onBlur={() => onBlur(bucket)}
-      onPressIn={() => setPressing(true)} onPressOut={() => setPressing(false)}
-      onPress={event => jump(bucket, tv || (web && (tenFoot || (event.nativeEvent as { detail?: number }).detail === 0)))}
+      onFocus={() => onFocus(bucket)}
+      onBlur={event => onBlur(bucket, (event.nativeEvent as { relatedTarget?: unknown }).relatedTarget)}
+      onPressIn={event => {
+        setPressing(true);
+        if (!touchDrag) return;
+        const touch = event.nativeEvent as HandleTouch & { locationY: number };
+        grab.current = { grab: handleGrab(stripDrag(letters, bucket, touch.locationY, height), touch, geometryNow.current), pageY: touch.pageY };
+      }}
+      onPressOut={() => setPressing(false)}
+      onPress={event => {
+        grab.current = undefined;
+        jump(bucket, tv || (web && (tenFoot || (event.nativeEvent as { detail?: number }).detail === 0)));
+      }}
       style={{ height, width: space.width }}>
       {state => <View pointerEvents="none" style={{
         position: 'absolute', end: space.inset, top: (height - paintHeight) / 2,
@@ -268,10 +307,45 @@ function Letters({ space, layout, buckets }: {
     </FocusPressable>;
   });
 
-  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []}
+  const endDrag = (target?: LibraryJumpBucket) => {
+    grab.current = undefined;
+    setDragged(undefined);
+    if (target) jump(target);
+  };
+  // The column takes the touch from the letter once the finger has moved past the slop, so a tap
+  // still presses its letter.
+  const dragging = touchDrag ? {
+    onMoveShouldSetResponderCapture: (event: GestureResponderEvent) => {
+      const current = grab.current;
+      return !!current && Math.abs(event.nativeEvent.pageY - current.pageY) >= HANDLE_SLOP;
+    },
+    onResponderTerminationRequest: () => false,
+    onResponderGrant: (event: GestureResponderEvent) => {
+      const current = grab.current?.grab;
+      if (!current || current.move(event.nativeEvent as HandleTouch, geometryNow.current) === 'cancel') return endDrag();
+      setDragged(current.drag.bucket());
+    },
+    onResponderStart: (event: GestureResponderEvent) => {
+      if (grab.current?.grab.touched(event.nativeEvent as HandleTouch) === 'cancel') endDrag();
+    },
+    onResponderMove: (event: GestureResponderEvent) => {
+      const current = grab.current?.grab;
+      if (!current) return;
+      const step = current.move(event.nativeEvent as HandleTouch, geometryNow.current);
+      if (step === 'cancel') endDrag();
+      else if (step === 'moved') setDragged(current.drag.bucket());
+    },
+    onResponderRelease: () => endDrag(grab.current?.grab.release(geometryNow.current)),
+    onResponderTerminate: () => endDrag(),
+  } : {};
+  const column = touchDrag
+    ? <View {...dragging} style={web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : undefined}>{buttons}</View>
+    : buttons;
+
+  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []} focusable={repeating ? false : undefined}
     trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{buttons}</TVFocusGuideView>;
   if (web) return <nav aria-label={label} onKeyDown={keyDown}
-    onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)}>{buttons}</nav>;
+    onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)}>{column}</nav>;
   return <View accessible accessibilityRole="adjustable" accessibilityLabel={label}
     accessibilityValue={{ text: current?.label }}
     accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -279,5 +353,5 @@ function Letters({ space, layout, buckets }: {
       const delta = event.nativeEvent.actionName === 'increment' ? 1 : -1;
       const next = step(entry, delta);
       if (next) jump(next);
-    }}>{buttons}</View>;
+    }}>{column}</View>;
 }
