@@ -253,9 +253,12 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
     await expect.poll(async () => (await place(page)).control, { message: `${key} to ${control}` }).toBe(control);
     for (const seen of await frames(page)) expect(seen).toEqual({ ...onTab, control });
   };
-  // From the selected tab Right to the last control, Left to the first tab, and Right back.
+  // From the selected tab Right to the last control, Left to the first tab, and Right back. A press
+  // past either end stays put (the platform's nearest control from there is a card or a far link).
   for (const control of controls.slice(at + 1)) await along('ArrowRight', control);
+  await along('ArrowRight', controls.at(-1)!);
   for (const control of controls.slice(0, -1).reverse()) await along('ArrowLeft', control);
+  await along('ArrowLeft', controls[0]!);
   for (const control of controls.slice(1, at + 1)) await along('ArrowRight', control);
   await page.keyboard.press('ArrowDown');
   await expect.poll(async () => (await place(page)).card).toBe(start.card);

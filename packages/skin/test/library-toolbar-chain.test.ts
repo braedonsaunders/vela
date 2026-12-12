@@ -20,9 +20,9 @@ test('controls link in toolbar order whatever order they registered in', () => {
   expect(chainLinks(toolbar, 'filters')).toEqual({ nextFocusLeft: 30, nextFocusRight: 50 });
 });
 
-test('the ends keep the platform default outward', () => {
-  expect(chainLinks(toolbar, 'tab:library')).toEqual({ nextFocusLeft: undefined, nextFocusRight: 11 });
-  expect(chainLinks(toolbar, 'sort')).toEqual({ nextFocusLeft: 40, nextFocusRight: undefined });
+test('the ends link to themselves, so a press past them stays put', () => {
+  expect(chainLinks(toolbar, 'tab:library')).toEqual({ nextFocusLeft: 10, nextFocusRight: 11 });
+  expect(chainLinks(toolbar, 'sort')).toEqual({ nextFocusLeft: 40, nextFocusRight: 50 });
 });
 
 test('a control that is not drawn is skipped, and an unknown one gets no links', () => {

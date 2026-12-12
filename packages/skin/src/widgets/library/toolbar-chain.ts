@@ -41,15 +41,15 @@ export function useToolbarChain(): Chain | null {
       // A field keeps the keys that move its caret or collapse its selection, as the host's own move does.
       if (active instanceof HTMLInputElement
         && textKeepsDirection(event.key, active.selectionStart, active.selectionEnd, active.value.length)) return;
-      // The nearest drawn, enabled neighbour along the chain; none leaves the key to the host.
+      // The nearest drawn, enabled neighbour along the chain. Past either end focus stays put, as on
+      // native TV, rather than the host's nearest control (a card below, or a link elsewhere).
+      event.preventDefault();
       const step = event.key === 'ArrowLeft' ? -1 : 1;
       for (let next = chainNeighbour(order.current, key, step); next !== undefined; next = chainNeighbour(order.current, next, step)) {
         const target = nodes.current.get(next) as HTMLElement | undefined;
         if (!target || !directionTargetEligible(target)) continue;
         target.focus();
-        if (document.activeElement !== target) continue;
-        event.preventDefault();
-        return;
+        if (document.activeElement === target) return;
       }
     };
     window.addEventListener('keydown', onArrow, true);
