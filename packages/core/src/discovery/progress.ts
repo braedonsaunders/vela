@@ -10,7 +10,13 @@ export interface Watched {
   titleId: string;
   positionSeconds: number;
   finished: boolean;
+  played?: boolean;
   durationSeconds?: number;
+  /** When the server says the title was last viewed, as it acknowledged this place (its watch
+   * state's `lastViewedAt`), if it said. */
+  viewedAt?: string;
+  /** Orders stops of one title that carry the same values (a replay to the same place). */
+  sequence?: number;
 }
 
 function card(value: Card, watched: Watched): Card {
@@ -23,12 +29,21 @@ function card(value: Card, watched: Watched): Card {
     progressSeconds: position,
     played: watched.finished || value.played,
     progressLabel: duration ? percent(Math.min(1, Math.max(0, position / duration))) : '',
+    ...(watched.viewedAt ? { lastViewedAt: watched.viewedAt } : {}),
   };
 }
 
-function heroAction(action: HeroAction, hero: Card | undefined, watched: Watched): HeroAction {
-  if (action.heroId !== watched.titleId || action.action !== 'resume' || !hero) return action;
-  const duration = hero.durationSeconds;
+/** Where a server card says the viewer is in its title. */
+export function watchedCard(value: Card): Watched {
+  return { titleId: value.id, positionSeconds: value.progressSeconds, finished: value.played && !value.progressSeconds,
+    ...(value.durationSeconds ? { durationSeconds: value.durationSeconds } : {}), ...(value.lastViewedAt ? { viewedAt: value.lastViewedAt } : {}) };
+}
+
+/** A resume hero's decoration at `watched`, when `watched` is its playback target (the hero's own
+ * title, or the episode a show hero resumes); `target`: that title's card. */
+function heroAction(action: HeroAction, target: Card | undefined, watched: Watched): HeroAction {
+  if ((action.targetId || action.heroId) !== watched.titleId || action.action !== 'resume' || !target) return action;
+  const duration = target.durationSeconds;
   const position = watched.finished ? 0 : watched.positionSeconds;
   const remaining = duration > position ? duration - position : 0;
   return {
@@ -48,7 +63,7 @@ export function homeWatched(home: HomeModel, watched: Watched): HomeModel {
   return {
     ...home,
     hero,
-    heroActions: home.heroActions.map(action => heroAction(action, hero.find(h => h.id === action.heroId), watched)),
+    heroActions: home.heroActions.map(action => heroAction(action, [...hero, ...rows.flatMap(row => row.items)].find(each => each.id === watched.titleId), watched)),
     rows,
   };
 }
@@ -89,7 +104,7 @@ export function freshRow(shown: Row | undefined, fresh: Row): Row {
 function withProgress(shown: Card, fresh: Card | undefined): Card {
   if (!fresh) return shown;
   const media = shown.media && fresh.media ? { ...shown.media, readingFraction: fresh.media.readingFraction, readingLocator: fresh.media.readingLocator, readingLabel: fresh.media.readingLabel } : shown.media;
-  const next: Card = { ...shown, progressSeconds: fresh.progressSeconds, progressLabel: fresh.progressLabel, played: fresh.played, ...(media ? { media } : {}) };
+  const next: Card = { ...shown, progressSeconds: fresh.progressSeconds, progressLabel: fresh.progressLabel, played: fresh.played, lastViewedAt: fresh.lastViewedAt, ...(media ? { media } : {}) };
   return sameValue(shown, next) ? shown : next;
 }
 
@@ -172,9 +187,11 @@ export function adoptHome(current: HomeModel, fresh: HomeModel): HomeModel {
   const freshHeroes = new Map(fresh.hero.map(hero => [hero.id, hero]));
   const hero = current.hero.map(value => {
     const next = freshHeroes.get(value.id);
-    if (!next || value.progressSeconds === next.progressSeconds && value.progressLabel === next.progressLabel && value.played === next.played && (!next.libraryId || value.libraryId === next.libraryId)) return value;
+    if (!next || value.progressSeconds === next.progressSeconds && value.progressLabel === next.progressLabel && value.played === next.played
+      && value.lastViewedAt === next.lastViewedAt && (!next.libraryId || value.libraryId === next.libraryId)) return value;
     // The library too: a later read may name the one a title is in (Jellyfin looks it up).
-    return { ...value, progressSeconds: next.progressSeconds, progressLabel: next.progressLabel, played: next.played, ...(next.libraryId ? { libraryId: next.libraryId } : {}) };
+    return { ...value, progressSeconds: next.progressSeconds, progressLabel: next.progressLabel, played: next.played, lastViewedAt: next.lastViewedAt,
+      ...(next.libraryId ? { libraryId: next.libraryId } : {}) };
   });
   const freshActions = new Map(fresh.heroActions.map(action => [action.heroId, action]));
   const heroActions = current.heroActions.map(action => {
@@ -205,9 +222,15 @@ export function reconcileShelves(current: HomeModel, shelves: Row[]): HomeModel 
     rows.push(items.every((value, at) => value === row.items[at]) ? row : { ...row, items });
   }
   const hero = current.hero.map(value => withProgress(value, cards.get(value.id)));
+  // A resume hero follows its playback target's place on the shelves read.
+  const actions = current.heroActions.map(action => {
+    const target = cards.get(action.targetId);
+    return target ? heroAction(action, target, watchedCard(target)) : action;
+  });
+  const heroActions = actions.every((value, index) => sameValue(value, current.heroActions[index])) ? current.heroActions : actions;
   const same = rows.length === current.rows.length && rows.every((row, index) => row === current.rows[index])
-    && hero.every((value, index) => value === current.hero[index]);
-  return same ? current : { ...current, hero, rows };
+    && hero.every((value, index) => value === current.hero[index]) && heroActions === current.heroActions;
+  return same ? current : { ...current, hero, heroActions, rows };
 }
 
 export function detailWatched(detail: DetailModel, watched: Watched): DetailModel {
