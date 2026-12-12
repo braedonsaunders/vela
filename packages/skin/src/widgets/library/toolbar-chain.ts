@@ -1,11 +1,12 @@
 // Left and Right along the library toolbar on a native TV: the tabs, then Search, Filters, Sort and
 // Jump, each linked to its neighbours by view tag. The toolbar sits outside the scrolling titles on
 // ten-foot, so Android's own focus search from the last tab finds a poster under it nearer than the
-// Search beside it. The web moves to the nearest control and needs no links.
-import { createContext, useContext, useMemo, useRef, useState } from 'react';
+// Search beside it. Ten-foot web has the same problem with its nearest-control move (the top
+// navigation is nearer), so there the chain answers Left and Right itself.
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { findNodeHandle, Platform } from 'react-native';
-import { isTvFocus } from '../../tv-focus';
-import { chainLinks, type ChainLinks, type ChainEntries } from './toolbar-layout';
+import { isTvFocus, isTvFormFactor } from '../../tv-focus';
+import { chainLinks, chainNeighbour, type ChainLinks, type ChainEntries } from './toolbar-layout';
 
 export { CHAIN } from './toolbar-layout';
 
@@ -17,18 +18,46 @@ interface Chain {
 const ToolbarChain = createContext<Chain | null>(null);
 export const ToolbarChainProvider = ToolbarChain.Provider;
 
-/** The toolbar's chain on a native TV; null elsewhere. */
+/** The toolbar's chain on a native TV and on ten-foot web; null elsewhere. */
 export function useToolbarChain(): Chain | null {
-  const enabled = Platform.OS !== 'web' && isTvFocus();
+  const web = Platform.OS === 'web';
+  const enabled = web ? isTvFormFactor() : isTvFocus();
   const [entries, setEntries] = useState<ChainEntries>({});
+  const nodes = useRef(new Map<string, unknown>());
   const refs = useRef(new Map<string, (node: unknown) => void>());
+  const order = useRef<ChainEntries>({});
+  order.current = entries;
+  // The web host moves to the nearest control, which from the last tab is a navigation link above
+  // it. Before it (and before a field's own editor navigation), Left and Right follow the chain.
+  useEffect(() => {
+    if (!enabled || !web) return;
+    const onArrow = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+      const active = document.activeElement;
+      const key = [...nodes.current].find(([, node]) => node === active)?.[0];
+      if (!key) return;
+      if (active instanceof HTMLInputElement && active.value
+        && (event.key === 'ArrowLeft' ? (active.selectionStart ?? 0) > 0 : (active.selectionEnd ?? 0) < active.value.length)) return;
+      const next = chainNeighbour(order.current, key, event.key === 'ArrowLeft' ? -1 : 1);
+      const target = next === undefined ? undefined : nodes.current.get(next) as HTMLElement | undefined;
+      if (!target?.isConnected || !target.getClientRects().length) return;
+      event.preventDefault();
+      target.focus();
+    };
+    window.addEventListener('keydown', onArrow, true);
+    return () => window.removeEventListener('keydown', onArrow, true);
+  }, [enabled, web]);
   return useMemo(() => enabled ? {
     ref(key, rank) {
       const name = `${key}@${rank}`;
       let ref = refs.current.get(name);
       if (!ref) {
         ref = node => {
-          const tag = node ? findNodeHandle(node as never) : null;
+          // A view tag on native; the web reads the element itself.
+          const tag = node ? web ? 0 : findNodeHandle(node as never) : null;
+          if (node) nodes.current.set(key, node);
+          else if (order.current[key]?.rank === rank) nodes.current.delete(key);
           setEntries(current => {
             const was = current[key];
             if (tag == null) {
@@ -43,8 +72,8 @@ export function useToolbarChain(): Chain | null {
       }
       return ref;
     },
-    links: key => chainLinks(entries, key),
-  } : null, [enabled, entries]);
+    links: key => web ? {} : chainLinks(entries, key),
+  } : null, [enabled, web, entries]);
 }
 
 /** A control's place in the toolbar's chain: a ref for its focusable view and its links. */

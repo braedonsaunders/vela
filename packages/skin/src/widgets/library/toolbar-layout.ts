@@ -15,11 +15,16 @@ export interface ChainLinks { nextFocusLeft?: number; nextFocusRight?: number }
 
 export type ChainEntries = Readonly<Record<string, { rank: number; tag: number }>>;
 
+/** The key of a control's drawn neighbour along the toolbar (-1 left, 1 right); none past either end. */
+export function chainNeighbour(entries: ChainEntries, key: string, step: -1 | 1): string | undefined {
+  if (!entries[key]) return undefined;
+  const order = Object.keys(entries).sort((a, b) => entries[a]!.rank - entries[b]!.rank);
+  return order[order.indexOf(key) + step];
+}
+
 /** The tags of a control's drawn neighbours along the toolbar; none at either end. */
 export function chainLinks(entries: ChainEntries, key: string): ChainLinks {
-  const own = entries[key];
-  if (!own) return {};
-  const order = Object.values(entries).sort((a, b) => a.rank - b.rank);
-  const at = order.indexOf(own);
-  return { nextFocusLeft: order[at - 1]?.tag, nextFocusRight: order[at + 1]?.tag };
+  if (!entries[key]) return {};
+  const tag = (step: -1 | 1) => { const next = chainNeighbour(entries, key, step); return next === undefined ? undefined : entries[next]!.tag; };
+  return { nextFocusLeft: tag(-1), nextFocusRight: tag(1) };
 }

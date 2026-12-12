@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { CHAIN, chainLinks } from '../src/widgets/library/toolbar-layout';
+import { CHAIN, chainLinks, chainNeighbour } from '../src/widgets/library/toolbar-layout';
 
 const toolbar = {
   sort: { rank: CHAIN.sort, tag: 50 },
@@ -29,4 +29,11 @@ test('a control that is not drawn is skipped, and an unknown one gets no links',
   const { search: _search, ...noSearch } = toolbar;
   expect(chainLinks(noSearch, 'tab:collections').nextFocusRight).toBe(40);
   expect(chainLinks(noSearch, 'search')).toEqual({});
+});
+
+test('the neighbour keys follow the same order', () => {
+  expect(chainNeighbour(toolbar, 'tab:collections', 1)).toBe('search');
+  expect(chainNeighbour(toolbar, 'search', -1)).toBe('tab:collections');
+  expect(chainNeighbour(toolbar, 'sort', 1)).toBeUndefined();
+  expect(chainNeighbour(toolbar, 'missing', 1)).toBeUndefined();
 });
