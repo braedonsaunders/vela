@@ -236,7 +236,7 @@ function Letters({ space, layout, buckets }: {
   // the finger lights up while it moves, and release jumps once.
   const touchDrag = !tv && !tenFoot && coarse;
   const [dragged, setDragged] = useState<LibraryJumpBucket>();
-  const grab = useRef<{ grab: ReturnType<typeof handleGrab>; pageY: number }>(undefined);
+  const grab = useRef<ReturnType<typeof handleGrab>>(undefined);
   const geometry = `${space.height ?? 0}:${height}:${letters.length}:${host.viewport.width}x${host.viewport.height}`;
   const geometryNow = useRef(geometry);
   geometryNow.current = geometry;
@@ -300,7 +300,7 @@ function Letters({ space, layout, buckets }: {
         setPressing(true);
         if (!touchDrag) return;
         const touch = event.nativeEvent as HandleTouch & { locationY: number };
-        grab.current = { grab: handleGrab(stripDrag(letters, bucket, touch.locationY, height), touch, geometryNow.current), pageY: touch.pageY };
+        grab.current = handleGrab(stripDrag(letters, bucket, touch.locationY, height), touch, geometryNow.current);
       }}
       onPressOut={() => setPressing(false)}
       onPress={event => {
@@ -333,26 +333,27 @@ function Letters({ space, layout, buckets }: {
   // still presses its letter.
   const dragging = touchDrag ? {
     onMoveShouldSetResponderCapture: (event: GestureResponderEvent) => {
-      const current = grab.current;
-      return !!current && Math.abs(event.nativeEvent.pageY - current.pageY) >= HANDLE_SLOP;
+      // Only the finger that pressed the letter claims the drag, not a second one moving elsewhere.
+      const travel = grab.current?.travel(event.nativeEvent as HandleTouch);
+      return travel !== undefined && Math.abs(travel) >= HANDLE_SLOP;
     },
     onResponderTerminationRequest: () => false,
     onResponderGrant: (event: GestureResponderEvent) => {
-      const current = grab.current?.grab;
+      const current = grab.current;
       if (!current || current.move(event.nativeEvent as HandleTouch, geometryNow.current) === 'cancel') return endDrag();
       setDragged(current.drag.bucket());
     },
     onResponderStart: (event: GestureResponderEvent) => {
-      if (grab.current?.grab.touched(event.nativeEvent as HandleTouch) === 'cancel') endDrag();
+      if (grab.current?.touched(event.nativeEvent as HandleTouch) === 'cancel') endDrag();
     },
     onResponderMove: (event: GestureResponderEvent) => {
-      const current = grab.current?.grab;
+      const current = grab.current;
       if (!current) return;
       const step = current.move(event.nativeEvent as HandleTouch, geometryNow.current);
       if (step === 'cancel') endDrag();
       else if (step === 'moved') setDragged(current.drag.bucket());
     },
-    onResponderRelease: () => endDrag(grab.current?.grab.release(geometryNow.current)),
+    onResponderRelease: () => endDrag(grab.current?.release(geometryNow.current)),
     onResponderTerminate: () => endDrag(),
   } : {};
   const list = scroll
