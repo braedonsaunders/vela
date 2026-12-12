@@ -117,17 +117,12 @@ const scrollTop = (page: Page) => page.locator('[data-vela-library-grid]').evalu
 const shownKeys = async (page: Page) => (await strip(page).evaluateAll(buttons => buttons.map(button => button.getAttribute('data-testid'))))
   .map(id => id!.slice('library-letter-'.length));
 
-/** A finger pressed on one letter's middle and moved toward another's in steps, as touch events
- * dispatched in the page. Playwright's touchscreen only taps, and its mouse does not stand in for a
- * finger here, so every engine gets the same events, all targeted at the pressed letter as a browser
- * does. WebKit has no Touch constructor, so it builds them with document.createTouch. */
-async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: ReturnType<typeof letter>) {
-  const a = (await from.boundingBox())!;
-  const b = (await to.boundingBox())!;
-  const x = a.x + a.width / 2;
-  const y0 = a.y + a.height / 2;
-  const y1 = b.y + b.height / 2;
-  const send = (type: 'touchstart' | 'touchmove' | 'touchend', y: number) => page.evaluate(([type, x, y]) => {
+/** One finger's touch event at (x, y), dispatched in the page. Playwright's touchscreen only taps, and
+ * its mouse does not stand in for a finger on every engine, so each engine gets the same events, all
+ * targeted at the element first touched, as a browser does. WebKit has no Touch constructor, so it
+ * builds them with document.createTouch. */
+function touchAt(page: Page, type: 'touchstart' | 'touchmove' | 'touchend', x: number, y: number) {
+  return page.evaluate(([type, x, y]) => {
     const held = window as unknown as { sweptFrom?: Element };
     const target = held.sweptFrom ??= document.elementFromPoint(x, y)!;
     const legacy = document as unknown as {
@@ -145,6 +140,16 @@ async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: Retur
     target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: list(touch) }));
     if (type === 'touchend') delete held.sweptFrom;
   }, [type, x, y] as const);
+}
+
+/** A finger pressed on one letter's middle and moved toward another's in steps. */
+async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: ReturnType<typeof letter>) {
+  const a = (await from.boundingBox())!;
+  const b = (await to.boundingBox())!;
+  const x = a.x + a.width / 2;
+  const y0 = a.y + a.height / 2;
+  const y1 = b.y + b.height / 2;
+  const send = (type: 'touchstart' | 'touchmove' | 'touchend', y: number) => touchAt(page, type, x, y);
   await send('touchstart', y0);
   // The press registers after the responder's short delay and lights the strip; a finger rests that long.
   await expect.poll(() => selected(page).count()).toBe(1);
@@ -609,17 +614,20 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
     windowReads.length = 0;
-    await page.mouse.move(x, y);
-    await page.mouse.down();
+    // A finger, as on a phone: pressed on the grip, then slid down the track in steps.
+    const slide = async (from: number, to: number) => {
+      for (const step of [1, 2, 3, 4]) await touchAt(page, 'touchmove', x, from + (to - from) * step / 4);
+    };
+    await touchAt(page, 'touchstart', x, y);
     await expect.poll(() => dragging(page)).toBe(true);
     // Halfway down the track the bubble names a letter from the middle of the alphabet.
-    await page.mouse.move(x, 422, { steps: 4 });
+    await slide(y, 422);
     await expect.poll(async () => /^[F-T]$/.test(await bubble(page).textContent() ?? '')).toBe(true);
-    await page.mouse.move(x, 843, { steps: 4 });
+    await slide(422, 843);
     await expect.poll(() => bubble(page).textContent()).toBe('Z');
     expect(windowReads).toEqual([]);
     expect(new URL(page.url()).searchParams.get('start')).toBeNull();
-    await page.mouse.up();
+    await touchAt(page, 'touchend', x, 843);
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open Z 01/);
     expect(new URL(page.url()).searchParams.get('start')).toBe('170');
     // Exactly one jump: one window read, at Z.
