@@ -275,6 +275,18 @@ test('ten-foot letters that do not fit scroll with focus and survive a resize ba
     await page.setViewportSize({ width: 1920, height: 1080 });
     await expect.poll(() => inWindow(last)).toBe(true);
     await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
+
+    // Wait for the new posters, not just the URL. A replacement button could have the same label.
+    const target = await letter(page, 'K48').elementHandle();
+    await page.keyboard.press('ArrowUp');
+    await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open K48 1/);
+    expect(await target!.evaluate(button => button === document.activeElement)).toBe(true);
+    await page.keyboard.press('Enter');
+    await expect.poll(() => focusLabel(page)).toMatch(/^Open K48 1/);
+    await firstRow(page).locator('a, button').last().focus();
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => focusLabel(page)).toBe('K48, 2 titles');
+    expect(await inWindow(letter(page, 'K48'))).toBe(true);
   } finally {
     await page.unrouteAll({ behavior: 'wait' });
   }
