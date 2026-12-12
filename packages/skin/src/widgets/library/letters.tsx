@@ -240,7 +240,10 @@ function Letters({ space, layout, buckets }: {
   const geometry = `${space.height ?? 0}:${height}:${letters.length}:${host.viewport.width}x${host.viewport.height}`;
   const geometryNow = useRef(geometry);
   geometryNow.current = geometry;
-  const engaged = hasFocus || pointerIn || pressing || !!dragged;
+  // In the strip: a focused letter, a press or a drag. That alone is the semantic selection
+  // (aria-current); a pointer resting over the strip only lights the tracked letter.
+  const engaged = hasFocus || pressing || !!dragged;
+  const lights = engaged || pointerIn;
   useLayoutEffect(() => {
     if (!holding) return;
     if (!web) return holdBack(() => leaveRef.current());
@@ -281,7 +284,9 @@ function Letters({ space, layout, buckets }: {
   const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight);
   const buttons = letters.map(bucket => {
     // In a subset the nearest shown letter stands in for the current one.
-    const selected = engaged && bucket === (dragged ?? entry);
+    const tracked = bucket === (dragged ?? entry);
+    const selected = engaged && tracked;
+    const lit = lights && tracked;
     const on = dragged ? bucket === dragged : bucket === focused;
     const titles = msg(`library.count.${plural(bucket.count)}`, { count: number(bucket.count) });
     const accessibilityLabel = msg('library.jumpBucket', { letter: bucket.label, titles });
@@ -293,7 +298,7 @@ function Letters({ space, layout, buckets }: {
       testID={`library-letter-${bucket.key}`} accessibilityRole="button"
       accessibilityLabel={accessibilityLabel} accessibilityState={{ selected }}
       accessible={web || tv} importantForAccessibility={web || tv ? undefined : 'no-hide-descendants'}
-      {...(web ? { 'aria-current': selected || undefined } : {})}
+      {...(web ? { 'aria-current': selected || undefined, dataSet: { velaLetterLit: lit ? 'true' : 'false' } } : {})}
       onFocus={() => onFocus(bucket)}
       onBlur={event => onBlur(bucket, (event.nativeEvent as { relatedTarget?: unknown }).relatedTarget)}
       onPressIn={event => {
@@ -312,12 +317,12 @@ function Letters({ space, layout, buckets }: {
         position: 'absolute', end: space.inset, top: (height - paintHeight) / 2,
         width: space.lane, height: paintHeight, borderRadius: 6,
         alignItems: 'center', justifyContent: 'center',
-        borderWidth: 1, borderColor: selected ? look.ui.accent : 'transparent',
-        backgroundColor: on ? look.ui.accent : selected || ('hovered' in state && state.hovered) ? look.ui.control : look.ui.page,
-        opacity: tenFoot && !focused && !selected ? 0.66 : 1,
+        borderWidth: 1, borderColor: lit ? look.ui.accent : 'transparent',
+        backgroundColor: on ? look.ui.accent : lit || ('hovered' in state && state.hovered) ? look.ui.control : look.ui.page,
+        opacity: tenFoot && !focused && !lit ? 0.66 : 1,
       }}>
         <Text accessible={false} allowFontScaling={false}
-          style={[look.text({ 'font-weight': '700' }), { fontSize, color: on ? look.ui.onAccent : selected ? look.ui.accent : look.ui.ink }]}>
+          style={[look.text({ 'font-weight': '700' }), { fontSize, color: on ? look.ui.onAccent : lit ? look.ui.accent : look.ui.ink }]}>
           {bucket.label}
         </Text>
       </View>}
