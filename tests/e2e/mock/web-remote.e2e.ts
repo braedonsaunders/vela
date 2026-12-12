@@ -134,7 +134,8 @@ function installPlace() {
       card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',
       control: velaControl(active),
       scrollTop: Math.round(scroller?.scrollTop ?? 0),
-      shown: !!box && !!body && box.top >= Math.max(body.top, 0) && box.bottom <= Math.min(body.bottom, innerHeight),
+      // A few pixels of slack for a skin that lifts the focused card (Mochi scales it past its layout box).
+      shown: !!box && !!body && box.top >= Math.max(body.top, 0) - 8 && box.bottom <= Math.min(body.bottom, innerHeight) + 8,
     };
   } });
 }
@@ -244,7 +245,7 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
   });
   const at = controls.indexOf(onTab.control);
   // The last tab, then Search (Android TV's own search went from Collections to a poster here).
-  expect(controls.slice(at + 1, at + 3)).toEqual(['tab:Collections:false', 'Search']);
+  expect(controls.slice(at + 1, at + 3)).toEqual(['tab:Collections:false', 'Search this library']);
   expect(controls).toContain('Filters');
   expect(controls.some(control => control.startsWith('Sort'))).toBe(true);
   const along = async (key: 'ArrowRight' | 'ArrowLeft', control: string) => {
