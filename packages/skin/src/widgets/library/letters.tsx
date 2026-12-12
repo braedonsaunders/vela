@@ -186,8 +186,8 @@ function Letters({ space, layout, buckets }: {
   const showRef = useRef(show);
   showRef.current = show;
   useLayoutEffect(() => {
-    if (!focus.current) showRef.current(entry);
-  }, [entry, scroll, height, letters, space.height]);
+    showRef.current(focus.current ?? entry);
+  }, [entry, focused, scroll, height, letters, space.height]);
 
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);

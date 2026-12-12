@@ -255,6 +255,16 @@ test('ten-foot letters that do not fit scroll with focus and survive a resize ba
     expect(await inWindow(first)).toBe(true);
     expect(await inWindow(last)).toBe(false);
 
+    // Moving down the letters keeps the focused one in view; leaving before the jump fires puts the
+    // window back on the current letter.
+    await first.focus();
+    for (let step = 0; step < 49; step++) await page.keyboard.press('ArrowDown');
+    await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
+    expect(await inWindow(last)).toBe(true);
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect.poll(() => inWindow(first)).toBe(true);
+    expect(new URL(page.url()).searchParams.get('start')).toBeNull();
+
     // At the last letter, a resize that fits every letter and back keeps it focused and in view.
     await last.focus();
     await expect.poll(() => inWindow(last)).toBe(true);
