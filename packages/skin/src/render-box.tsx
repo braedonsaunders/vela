@@ -1112,6 +1112,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         }}
         onBlur={() => {
           set('focus', false);
+          libraryCards?.cardLeft?.();
           if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);

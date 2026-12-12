@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type ContextType } from 'react';
-import { I18nManager, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
+import { AppState, I18nManager, ScrollView, Text, TVFocusGuideView, View, useWindowDimensions, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { msg, number, plural, type LibraryJumpBucket } from '@vela/core';
 import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
@@ -156,9 +156,14 @@ function Letters({ space, layout, buckets }: {
   useLayoutEffect(() => {
     if (!systemTV) return;
     const moved = () => held.moved();
+    const left = () => held.left();
     layout.cardFocused = moved;
+    layout.cardLeft = left;
+    const app = AppState.addEventListener('change', state => { if (state !== 'active') held.interrupt(); });
     return () => {
       if (layout.cardFocused === moved) layout.cardFocused = undefined;
+      if (layout.cardLeft === left) layout.cardLeft = undefined;
+      app.remove();
       held.cancel();
     };
   }, [layout, held, systemTV]);
