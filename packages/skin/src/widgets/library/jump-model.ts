@@ -53,16 +53,29 @@ export function populatedLetters(buckets: readonly LibraryJumpBucket[]): readonl
   return buckets.every(bucket => bucket.count > 0) ? buckets : buckets.filter(bucket => bucket.count > 0);
 }
 
-/** Every populated letter at the preferred row, else in smaller rows down to the minimum, else
- * letters spread evenly across the alphabet at the minimum (Jump then reaches the rest). Empty
- * letters never take a row. */
-export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows): { row: number; letters: readonly LibraryJumpBucket[] } {
+/** Every populated letter at the preferred row, else in smaller rows down to the minimum. Below the
+ * minimum a pointer host spreads letters evenly across the alphabet (Jump then reaches the rest);
+ * a remote host (`scroll`) keeps every letter at the minimum in a strip that scrolls with focus,
+ * since a remote cannot reach a letter that is not drawn. Empty letters never take a row. */
+export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows, scroll = false): { row: number; letters: readonly LibraryJumpBucket[]; scroll: boolean } {
   const letters = populatedLetters(buckets);
   const count = letters.length;
-  if (!count || height <= 0) return { row: rows.preferred, letters: [] };
-  if (count * rows.preferred <= height) return { row: rows.preferred, letters };
-  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters };
-  return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)) };
+  if (!count || height <= 0) return { row: rows.preferred, letters: [], scroll: false };
+  if (count * rows.preferred <= height) return { row: rows.preferred, letters, scroll: false };
+  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters, scroll: false };
+  if (scroll) return { row: rows.minimum, letters, scroll: true };
+  return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)), scroll: false };
+}
+
+/** The scroll offset that keeps row `index` wholly inside a window `height` tall, moving as little as
+ * possible from `offset` and never past either end of the `count` rows. */
+export function keepRowInView(offset: number, index: number, row: number, count: number, height: number): number {
+  const max = Math.max(0, count * row - height);
+  const top = index * row;
+  let next = offset;
+  if (top < next) next = top;
+  else if (top + row > next + height) next = top + row - height;
+  return Math.min(max, Math.max(0, next));
 }
 
 /** The ten-foot strip's rows on a 1080-line canvas in points: 29, and a floor of 20 that every
