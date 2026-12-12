@@ -169,6 +169,14 @@ async function openLibraryTab(page: Page) {
     return true;
   })).toBe(true);
   await page.getByRole('tab', { name: 'Library', exact: true }).press('Enter');
+  // The old view stays drawn, inert, while the new one slides in; the slide's end hands focus to the
+  // new view's Library tab a frame later. Until then a focus the test gives can be taken away again.
+  // The pressed tab is not selected, and is inert or gone once the view changes, so this holds only
+  // after the handoff.
+  await expect.poll(() => page.evaluate(() => {
+    const active = document.activeElement;
+    return !!active?.matches('[role="tab"][aria-label="Library"][aria-selected="true"]') && !active.closest('[inert]');
+  })).toBe(true);
 }
 
 /** Signs in, opens Movies' Library tab from Home, loads a second page and focuses a card in it. */
