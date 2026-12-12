@@ -457,12 +457,14 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
     expect(reads.some(url => url.pathname.endsWith('/items') && /^\d+$/.test(url.searchParams.get('cursor') ?? ''))).toBe(false);
     // The server counts a from read from the bucket; the toolbar still counts the whole library.
     expect(await titleCount(page)).toBe(total);
-    // Focus left the strip with Select; a pointer over it shows the tracked letter again.
+    // Focus left the strip with Select; a pointer over it lights the tracked letter again, without
+    // selecting it.
     expect(await selected(page).count()).toBe(0);
     await letter(page, first).hover();
-    await expect.poll(() => selected(page).getAttribute('data-testid')).toBe('library-letter-M');
+    await expect.poll(() => lit(page).getAttribute('data-testid')).toBe('library-letter-M');
+    expect(await selected(page).count()).toBe(0);
 
-    // Scrolling the jumped window moves the highlight to the letters further down.
+    // Scrolling the jumped window moves the lit letter further down.
     const start = new URL(page.url()).searchParams.get('start');
     await page.locator('[data-vela-library-grid]').evaluate(track => {
       let scroller = track.parentElement;
@@ -470,7 +472,8 @@ test('Ether letters start the listing at the bucket key and keep the whole libra
       if (!scroller) throw new Error('Expected the library scroll view');
       scroller.scrollTop = scroller.scrollHeight;
     });
-    await expect.poll(() => selected(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    await expect.poll(() => lit(page).getAttribute('data-testid')).not.toBe('library-letter-M');
+    expect(await selected(page).count()).toBe(0);
     expect(new URL(page.url()).searchParams.get('start')).toBe(start);
     expect(await titleCount(page)).toBe(total);
   } finally {
