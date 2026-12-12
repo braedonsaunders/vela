@@ -253,12 +253,10 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
     await expect.poll(async () => (await place(page)).control, { message: `${key} to ${control}` }).toBe(control);
     for (const seen of await frames(page)) expect(seen).toEqual({ ...onTab, control });
   };
-  // From the selected tab Right to the last control, Left to the first tab, and Right back. A press
-  // past either end stays put (the platform's nearest control from there is a card or a far link).
+  // Press past the last control, then return via the first tab.
   for (const control of controls.slice(at + 1)) await along('ArrowRight', control);
   await along('ArrowRight', controls.at(-1)!);
   for (const control of controls.slice(0, -1).reverse()) await along('ArrowLeft', control);
-  await along('ArrowLeft', controls[0]!);
   for (const control of controls.slice(1, at + 1)) await along('ArrowRight', control);
   await page.keyboard.press('ArrowDown');
   await expect.poll(async () => (await place(page)).card).toBe(start.card);
@@ -839,3 +837,35 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     })).status, { path, saved })).toBe(200);
   }
 });
+
+// With the Movies grid at the top, these are the host's Left destinations on main.
+for (const skin of ['Cinematic', 'Mochi', 'Lounge', 'Index']) {
+  test(`webOS Left leaves the first library tab and Right stops at the last control in ${skin}`, async ({ app, browser, screen }) => {
+    await browser.setViewport(skin === 'Lounge' ? { width: 1280, height: 720 } : { width: 1920, height: 1080 });
+    await app.open('/vela/');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await signInRemote(page);
+    await page.getByTestId('profile-menu').press('Enter');
+    await page.getByTestId('skin-picker').click();
+    await page.getByRole('button', { name: skin, exact: true }).click();
+    await page.getByRole('button', { name: skin, exact: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('link', { name: 'Movies', exact: true }).first().click();
+    await waitForLaunchDismissal(screen);
+    await openLibraryTab(page);
+    await focusSettledCard(page, 'title-title-1-1');
+    const first = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab').first();
+    await expect.poll(() => page.getByRole('tablist', { name: 'Library views' }).count()).toBe(1);
+    await expect.poll(async () => { await first.focus(); return first.evaluate(tab => tab === document.activeElement); }).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    await expect(screen.getByRole('link', skin === 'Index' ? 'Movies' : 'Vela home')).toBeFocused();
+
+    const last = page.getByTestId('library-sort');
+    await last.focus();
+    await page.evaluate(installPlace);
+    const before = await place(page);
+    expect(before.control).toBeTruthy();
+    await page.keyboard.press('ArrowRight');
+    for (const seen of await frames(page)) expect(seen).toEqual(before);
+    expect(await last.evaluate(node => node === document.activeElement)).toBe(true);
+  });
+}

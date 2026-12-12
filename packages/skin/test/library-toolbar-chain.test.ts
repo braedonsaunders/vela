@@ -20,8 +20,8 @@ test('controls link in toolbar order whatever order they registered in', () => {
   expect(chainLinks(toolbar, 'filters')).toEqual({ nextFocusLeft: 30, nextFocusRight: 50 });
 });
 
-test('the ends link to themselves, so a press past them stays put', () => {
-  expect(chainLinks(toolbar, 'tab:library')).toEqual({ nextFocusLeft: 10, nextFocusRight: 11 });
+test('the last control links Right to itself; the first keeps the platform Left (side navigation)', () => {
+  expect(chainLinks(toolbar, 'tab:library')).toEqual({ nextFocusLeft: undefined, nextFocusRight: 11 });
   expect(chainLinks(toolbar, 'sort')).toEqual({ nextFocusLeft: 40, nextFocusRight: 50 });
 });
 

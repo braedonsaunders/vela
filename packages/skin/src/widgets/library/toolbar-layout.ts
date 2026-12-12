@@ -25,11 +25,15 @@ export function chainNeighbour(entries: ChainEntries, key: string, step: -1 | 1)
   return order[order.indexOf(key) + step];
 }
 
-/** The tags of a control's drawn neighbours along the toolbar. Either end links to itself, so a
- * press past it stays put instead of falling to the platform's nearest view (a poster below). */
+/** Keep the platform's Left at the first control so Index can reach its side navigation.
+ * Stop Right at the last control so focus cannot drop to a poster below. */
 export function chainLinks(entries: ChainEntries, key: string): ChainLinks {
   const own = entries[key];
   if (!own) return {};
-  const tag = (step: -1 | 1) => { const next = chainNeighbour(entries, key, step); return next === undefined ? own.tag : entries[next]!.tag; };
-  return { nextFocusLeft: tag(-1), nextFocusRight: tag(1) };
+  const left = chainNeighbour(entries, key, -1);
+  const right = chainNeighbour(entries, key, 1);
+  return {
+    nextFocusLeft: left === undefined ? undefined : entries[left]!.tag,
+    nextFocusRight: right === undefined ? own.tag : entries[right]!.tag,
+  };
 }
