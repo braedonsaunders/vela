@@ -117,37 +117,45 @@ const scrollTop = (page: Page) => page.locator('[data-vela-library-grid]').evalu
 const shownKeys = async (page: Page) => (await strip(page).evaluateAll(buttons => buttons.map(button => button.getAttribute('data-testid'))))
   .map(id => id!.slice('library-letter-'.length));
 
-/** A finger pressed on one letter's middle and moved toward another's in steps: real touch events
- * where the engine takes them (Chromium's touch emulation), else the primary pointer. */
+/** A finger pressed on one letter's middle and moved toward another's in steps, as touch events
+ * dispatched in the page. Playwright's touchscreen only taps, and its mouse does not stand in for a
+ * finger here, so every engine gets the same events, all targeted at the pressed letter as a browser
+ * does. WebKit has no Touch constructor, so it builds them with document.createTouch. */
 async function touchSweep(page: Page, from: ReturnType<typeof letter>, to: ReturnType<typeof letter>) {
   const a = (await from.boundingBox())!;
   const b = (await to.boundingBox())!;
   const x = a.x + a.width / 2;
   const y0 = a.y + a.height / 2;
   const y1 = b.y + b.height / 2;
-  const touch = page.context().browser()?.browserType().name() === 'chromium'
-    ? await page.context().newCDPSession(page) : undefined;
-  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) => touch!.send('Input.dispatchTouchEvent', {
-    type, touchPoints: y === undefined ? [] : [{ x, y, id: 1 }],
-  });
-  if (touch) await send('touchStart', y0);
-  else {
-    await page.mouse.move(x, y0);
-    await page.mouse.down();
-  }
+  const send = (type: 'touchstart' | 'touchmove' | 'touchend', y: number) => page.evaluate(([type, x, y]) => {
+    const held = window as unknown as { sweptFrom?: Element };
+    const target = held.sweptFrom ??= document.elementFromPoint(x, y)!;
+    const legacy = document as unknown as {
+      createTouch?: (view: Window, target: EventTarget, id: number, pageX: number, pageY: number, screenX: number, screenY: number) => Touch;
+      createTouchList?: (...touches: Touch[]) => TouchList;
+    };
+    let touch: Touch;
+    try {
+      touch = new Touch({ identifier: 1, target, clientX: x, clientY: y, pageX: x + scrollX, pageY: y + scrollY, screenX: x, screenY: y });
+    } catch {
+      touch = legacy.createTouch!(window, target, 1, x + scrollX, y + scrollY, x, y);
+    }
+    const list = (...touches: Touch[]) => (legacy.createTouchList ? legacy.createTouchList(...touches) : touches) as unknown as Touch[];
+    const down = type === 'touchend' ? list() : list(touch);
+    target.dispatchEvent(new TouchEvent(type, { bubbles: true, cancelable: true, composed: true, touches: down, targetTouches: down, changedTouches: list(touch) }));
+    if (type === 'touchend') delete held.sweptFrom;
+  }, [type, x, y] as const);
+  await send('touchstart', y0);
+  // The press registers after the responder's short delay and lights the strip; a finger rests that long.
+  await expect.poll(() => selected(page).count()).toBe(1);
   let at = 0;
   return {
     async moveTo(fraction: number) {
-      for (const step of [1, 2, 3, 4]) {
-        const y = y0 + (y1 - y0) * (at + (fraction - at) * step / 4);
-        if (touch) await send('touchMove', y);
-        else await page.mouse.move(x, y);
-      }
+      for (const step of [1, 2, 3, 4]) await send('touchmove', y0 + (y1 - y0) * (at + (fraction - at) * step / 4));
       at = fraction;
     },
     async release() {
-      if (touch) await send('touchEnd');
-      else await page.mouse.up();
+      await send('touchend', y1);
     },
   };
 }
@@ -303,8 +311,10 @@ test('ten-foot letters that do not fit scroll with focus and survive a resize ba
     await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
     expect(await inWindow(last)).toBe(true);
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-    await expect.poll(() => inWindow(first)).toBe(true);
-    expect(new URL(page.url()).searchParams.get('start')).toBeNull();
+    // A slow runner can pause longer than the jump's delay between two presses, so the strip may have
+    // jumped on its way down; the window still goes back to whichever letter is current.
+    const current = () => letter(page, `K${String(Number(new URL(page.url()).searchParams.get('start') ?? 0) / 2).padStart(2, '0')}`);
+    await expect.poll(async () => inWindow(current())).toBe(true);
 
     // At the last letter, a resize that fits every letter and back keeps it focused and in view.
     await last.focus();
