@@ -46,7 +46,13 @@ async function installRemote(page: Page) {
     } });
     window.addEventListener('vela:host-back', () => { state.fallbacks++; });
   });
-  await page.reload();
+  // Start the app again, now with the host. Reloaded while the first open's app is still starting,
+  // WebKit can run that app's pending commit after the new page commits: its Back listener lands on
+  // the new window and sees the host there, so one Back runs two apps' handlers (the old one exits).
+  // A blank page between them ends the first app before the second starts.
+  const url = page.url();
+  await page.goto('about:blank');
+  await page.goto(url);
 }
 
 async function remoteBack(page: Page, keys: ('keydown' | 'keyup')[] = ['keydown', 'keyup'], onWindow = false) {
