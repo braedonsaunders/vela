@@ -66,8 +66,14 @@ export const library: Node = {
         ...gutter,
       },
       small: { 'padding-top': '84px', ...gutterSmall },
-      // On a TV the bar's room is kept by the pinned views above.
+      // On a TV the bar's room is kept by the pinned views below, which exist only once the library is
+      // ready. Until then (loading, failed) the heading keeps its own room under the bar and its bottom
+      // space, as before the views moved out. The first state that holds wins, so the small one is first.
       tv: { 'padding-top': 'clamp(16px, 1.4vw, 26px)' },
+      states: [
+        { when: [{ test: 'env.load', is: 'ne', value: 'ready' }, { test: 'env.width', is: 'lt', value: '640' }], style: { 'padding-top': '84px', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
+        { when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { 'padding-top': 'clamp(120px, 10.5vw, 200px)', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
+      ],
       children: [
         {
           type: 'text',
@@ -113,7 +119,9 @@ export const library: Node = {
       },
       small: { ...gutterSmall },
       tv: { position: 'sticky', top: '0px', 'padding-top': 'calc(env(vela-page-header-bottom) + 8px)' },
-      children: [{ type: 'use', template: 'velaLibraryViews' }],
+      // Drawn only with the heading's ready look (its states), so the two never both keep room.
+      states: [{ when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { position: 'relative', 'padding-top': '0px', 'padding-bottom': '0px' } }],
+      children: [{ type: 'use', template: 'velaLibraryViews', when: [{ test: 'env.load', is: 'eq', value: 'ready' }] }],
     },
     { type: 'use', template: 'velaLibraryAlternative' },
     // The shelf: a grid of posters that fills the width, with room for a focused one to grow.
