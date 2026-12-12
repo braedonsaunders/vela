@@ -25,8 +25,14 @@ export interface LibraryPage {
   extrasFailed?: boolean;
   /** Non-empty first-character jump buckets when the view and server support jumping. */
   jumpBuckets?: LibraryJumpBucket[];
-  /** Requested zero-based starting offset for a letter-jumped window (absent when at the top). */
+  /** Buckets for a large enough title-sorted grid. Smaller libraries can still use Jump. */
+  letterStrip?: readonly LibraryJumpBucket[];
+  /** Zero-based starting offset of a letter-jumped window (absent when at the top, also when the
+   * window asked for one loaded from the top instead). */
   jumpStart?: number;
+  /** The start a jumped window asked for when it loaded from the top instead (no key fitted, or the
+   * server refused it); absent while it is read again. */
+  jumpFellBack?: number;
   /** The view on show: the current sort and filters' answer, or while it is read, the last one. */
   model?: LibraryModel;
   /** The first page of the current sort and filters is being read. */

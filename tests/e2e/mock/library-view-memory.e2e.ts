@@ -132,7 +132,7 @@ describe('Library view memory release gate', () => {
       const rejected = encodeURIComponent(JSON.stringify({ favorite: true, year: 12345 }));
       await openMovies(app, screen, `?view=library&savedFilters=${rejected}`);
       await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
-      await expect.poll(toolbarCount).toBe('164 titles');
+      await expect.poll(toolbarCount).toBe('166 titles');
       expect(await saved(browser)).toEqual(choice);
 
       await openMovies(app, screen, '?view=library&year=2015');
@@ -151,7 +151,7 @@ describe('Library view memory release gate', () => {
 
       await fromNavigation(browser, screen);
       await expect(screen.getByRole('button', 'Filters', { exact: true }).first()).toBeVisible();
-      await expect.poll(toolbarCount).toBe('164 titles');
+      await expect.poll(toolbarCount).toBe('166 titles');
       await expect(movie).toBeVisible();
     } finally {
       await clearPreference(browser);

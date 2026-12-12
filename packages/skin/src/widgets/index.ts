@@ -14,6 +14,7 @@ import { CardPreview, HeroPreview } from './common/preview';
 import { Select } from './common/select';
 import { Sentinel } from './common/sentinel';
 import { LibraryTabs, LibraryFacets, LibraryToolbar } from './library/presentation';
+import { LibraryLetters } from './library/letters';
 import { LibrarySmartView } from './library/smart-view';
 import { YearInput } from './library/year-input';
 
@@ -43,6 +44,7 @@ export const WIDGETS: Record<string, ComponentType<WidgetProps>> = {
   liveTile: LiveTileWidget,
   yearInput: YearInput,
   libraryToolbar: LibraryToolbar,
+  libraryLetters: LibraryLetters,
   libraryTabs: LibraryTabs,
   libraryFacets: LibraryFacets,
   librarySmartView: LibrarySmartView,
@@ -61,6 +63,7 @@ export const FOCUSABLE_WIDGETS = new Set([
   'guide',
   'yearInput',
   'libraryToolbar',
+  'libraryLetters',
   'libraryTabs',
   'libraryFacets',
   'librarySmartView',

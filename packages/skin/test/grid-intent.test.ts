@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { gridIntentFocus, gridIntentIndices } from '../src/grid-intent';
+import { jumpFocusLoop } from '../src/widgets/library/jump-model';
 
 function setup(total = 200, more = true) {
   const frames: (() => void)[] = [];
@@ -154,4 +155,211 @@ test('held repeats defer superseded mounts and release flushes their final desti
   h.draw(36);
   h.frame();
   expect(h.targets).toEqual([36]);
+});
+
+test('a fresh end-ward press reported as the row exit goes to the letters, and only from this grid', () => {
+  let exits = 0;
+  let enters = true;
+  const grid = gridIntentFocus({
+    later: task => task(), afterMount: task => task(), window: () => {}, whenQuiet: () => {},
+    now: () => 0, afterDelay: () => {}, exit: () => { exits++; return enters; },
+  });
+  grid.shape({ columns: 6, shown: 24, total: 200, more: true });
+  grid.register(5, { requestTVFocus: () => {} }, 6);
+  grid.focused(5);
+  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(true);
+  expect(exits).toBe(1);
+  expect(grid.pending).toBeNull();
+  // Another grid's card, and the release, are not this grid's exit.
+  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 99 })).toBe(false);
+  expect(grid.key({ eventType: 'right', eventKeyAction: 1, gridExit: true, focusTag: 6 })).toBe(false);
+  expect(exits).toBe(1);
+  enters = false;
+  expect(grid.key({ eventType: 'right', eventKeyAction: 0, gridExit: true, focusTag: 6 })).toBe(false);
+});
+
+test('a first-card request draws an undrawn card before focusing it, and waits for the grid', () => {
+  const early = gridIntentFocus({
+    later: () => {}, afterMount: () => {}, window: () => {}, whenQuiet: () => {}, now: () => 0, afterDelay: () => {},
+  });
+  // Before the grid has drawn its shape there is no card to ask for: the caller asks again.
+  expect(early.request(0)).toBe(false);
+
+  const h = setup();
+  for (let i = 0; i < 30; i++) h.key(0);
+  h.frame();
+  h.draw(180);
+  h.frame();
+  h.frame();
+  h.grid.blurred(0);
+  h.grid.focused(180);
+  h.frame();
+  h.quiet();
+  expect(h.windows.at(-1)).toEqual({ center: 30 });
+  // The jumped window's first card is far above the rows drawn around focus.
+  h.targets.length = 0;
+  // Its row left the drawn window as focus went down.
+  h.draw(0)();
+  // No card to focus yet: the request waits for it, and the caller moves on to confirming.
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  expect(h.windows.at(-1)).toMatchObject({ center: 30, destination: 0 });
+  expect(h.targets).toEqual([]);
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  // Focus lands: a later ask issues nothing more. The card was focused once.
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  expect(h.grid.request(200)).toBe(false);
+});
+
+/** Focus at 180, far below the first card, whose row is not drawn. */
+function awayFromFirst() {
+  const h = setup();
+  for (let i = 0; i < 30; i++) h.key(0);
+  h.frame();
+  h.draw(180);
+  h.frame();
+  h.frame();
+  h.grid.blurred(0);
+  h.grid.focused(180);
+  h.frame();
+  h.quiet();
+  h.draw(0)();
+  h.targets.length = 0;
+  return h;
+}
+
+test('a viewer who moves on after the first card took focus is not pulled back by a later ask', () => {
+  const h = awayFromFirst();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  // The viewer goes right before the loop's next step.
+  h.draw(1);
+  h.grid.blurred(0);
+  h.grid.focused(1);
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  expect(h.targets).toEqual([0]);
+});
+
+test('focus the viewer moves while the first card is still drawing ends the request', () => {
+  const h = awayFromFirst();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  // The viewer moves within the grid before the card mounts.
+  h.draw(181);
+  h.grid.blurred(180);
+  h.grid.focused(181);
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([]);
+});
+
+test('a first-card request dropped before its card mounts leaves focus alone', () => {
+  const h = awayFromFirst();
+  expect(h.grid.request(0)).toBe(true);
+  h.frame();
+  h.grid.drop();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([]);
+  expect(h.grid.pending).toBeNull();
+  // A new jump asks afresh.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0]);
+});
+
+test('a first-card request native focus dropped is issued again on the next ask', () => {
+  const h = setup();
+  for (let i = 0; i < 30; i++) h.key(0);
+  h.frame();
+  h.draw(180);
+  h.frame();
+  h.frame();
+  h.grid.blurred(0);
+  h.grid.focused(180);
+  h.frame();
+  h.quiet();
+  h.targets.length = 0;
+  // The card is drawn: the request goes to native focus at once.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0]);
+  // Android declined it (no focus event). The next ask issues it again instead of waiting.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0, 0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  h.frame();
+  expect(h.grid.pending).toBeNull();
+  // Focus is there: nothing more is asked.
+  expect(h.grid.request(0)).toBe(true);
+  expect(h.targets).toEqual([0, 0]);
+});
+
+/** The Jump panel's path: no confirmation of its own, so the grid's `answered` stands in. */
+function panelLoop(h: ReturnType<typeof awayFromFirst>) {
+  const steps: (() => void)[] = [];
+  const settled: boolean[] = [];
+  jumpFocusLoop(() => ['open:first'], () => h.grid.request(0), {
+    first: 0, step: 100, giveUp: 8000, confirm: () => h.grid.answered(), settled: focused => { settled.push(focused); },
+    later: ((run: () => void) => { steps.push(run); return 0; }) as unknown as typeof setTimeout, cancelTimer: (() => {}) as unknown as typeof clearTimeout, now: () => 0,
+  });
+  return { settled, step: () => steps.shift()?.() };
+}
+
+test('the Jump panel retries a first-card request Android dropped at mount until focus lands', () => {
+  const h = awayFromFirst();
+  const loop = panelLoop(h);
+  loop.step();
+  h.frame();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  // Asked as the card mounted; Android dropped it.
+  expect(h.targets).toEqual([0]);
+  expect(loop.settled).toEqual([]);
+  loop.step();
+  expect(h.targets).toEqual([0, 0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  loop.step();
+  expect(loop.settled).toEqual([true]);
+  expect(h.targets).toEqual([0, 0]);
+});
+
+test('the Jump panel does not pull back a viewer who moved on', () => {
+  const h = awayFromFirst();
+  const loop = panelLoop(h);
+  loop.step();
+  h.frame();
+  h.draw(0);
+  h.frame();
+  h.frame();
+  expect(h.targets).toEqual([0]);
+  h.grid.blurred(180);
+  h.grid.focused(0);
+  h.draw(1);
+  h.grid.blurred(0);
+  h.grid.focused(1);
+  loop.step();
+  h.frame();
+  expect(loop.settled).toEqual([true]);
+  expect(h.targets).toEqual([0]);
 });

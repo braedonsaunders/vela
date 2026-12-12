@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, firstPosterTarget, jumpGridColumns, jumpGridRows } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, firstPosterTarget, CARD_STEP_MS, fitLetters, HELD_MOVE_MS, heldMoveLock, keepRowInView, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, populatedLetters, spreadLetters, stripReplacesJump, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -139,5 +139,473 @@ describe('activeJumpBucket, jumpGridColumns and firstPosterTarget', () => {
 
     const readyTop: LibraryPage = { loading: false, moreLoading: false, model: model({ startOffset: undefined, items: [poster] }) };
     expect(firstPosterTarget(readyTop, 0)).toEqual(['select:w1|movie|r1']);
+
+    // A jump that fell back to the top (no key, or the server refused it) lands on the top's first poster.
+    const fellBack: LibraryPage = { loading: false, moreLoading: false, jumpFellBack: 340, model: model({ startOffset: undefined, items: [poster] }) };
+    expect(firstPosterTarget(fellBack, 340)).toEqual(['select:w1|movie|r1']);
+    expect(firstPosterTarget({ ...fellBack, loading: true }, 340)).toBeUndefined();
+    // Only for the jump being attempted: another letter picked from the fallen-back view, or the same
+    // one while it is read again (no fall back on show), waits for its own window.
+    expect(firstPosterTarget(fellBack, 500)).toBeUndefined();
+    expect(firstPosterTarget({ ...fellBack, jumpFellBack: undefined }, 340)).toBeUndefined();
+  });
+});
+
+describe('letter strip buckets', () => {
+  const buckets: LibraryJumpBucket[] = [
+    { key: '#', label: '#', count: 4, startOffset: 0 },
+    { key: 'A', label: 'A', count: 20, startOffset: 4 },
+    { key: 'H', label: 'H', count: 36, startOffset: 24 },
+    { key: 'W', label: 'W', count: 20, startOffset: 60 },
+  ];
+
+  test('uses the bucket count, even if only one page of titles is loaded', () => {
+    expect(letterStripBuckets(undefined)).toBeUndefined();
+    expect(letterStripBuckets([{ ...buckets[0]!, count: 90 }])).toBeUndefined();
+    expect(letterStripBuckets(buckets.slice(0, -1))).toBeUndefined();
+    expect(letterStripBuckets(buckets)).toBe(buckets);
+  });
+
+  test('looks up both jump boundaries and rows between them', () => {
+    for (const [index, key] of [[0, '#'], [3, '#'], [4, 'A'], [23, 'A'], [24, 'H'], [79, 'W']] as const) {
+      expect(bucketAt(buckets, index)?.key).toBe(key);
+    }
+    expect(bucketAt([], 0)).toBeUndefined();
+  });
+
+});
+
+describe('letter strip fit', () => {
+  const alphabet: LibraryJumpBucket[] = ['#', ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'].map((key, index) => ({
+    key, label: key, count: index === 13 ? 30 : 5, startOffset: index * 5,
+  }));
+  const keys = (letters: readonly LibraryJumpBucket[]) => letters.map(bucket => bucket.key).join('');
+  const fine = { preferred: 26, minimum: 18 };
+  const coarse = { preferred: 44, minimum: 32 };
+
+  test('a desktop window shows every letter at the compact row', () => {
+    // 1440×900: about 760 px below the toolbar.
+    expect(fitLetters(alphabet, 760, fine)).toEqual({ row: 26, letters: alphabet, scroll: false });
+  });
+
+  test('a shorter strip keeps every letter in smaller rows down to the minimum', () => {
+    expect(fitLetters(alphabet, 600, fine)).toEqual({ row: 22, letters: alphabet, scroll: false });
+    expect(fitLetters(alphabet, 27 * 32, coarse)).toEqual({ row: 32, letters: alphabet, scroll: false });
+  });
+
+  test('below the minimum the letters spread across the alphabet with both ends kept', () => {
+    const phone = fitLetters(alphabet, 560, coarse);
+    expect(phone.row).toBe(32);
+    expect(phone.letters).toHaveLength(17);
+    expect(phone.letters[0]!.key).toBe('#');
+    expect(phone.letters.at(-1)!.key).toBe('Z');
+    expect(keys(fitLetters(alphabet, 180, fine).letters)).toBe('#CFILNQTWZ');
+    expect(keys(spreadLetters(alphabet, 5))).toBe('#GMTZ');
+    expect(spreadLetters(alphabet, 1)).toEqual([]);
+    expect(spreadLetters(alphabet, 27)).toBe(alphabet);
+    expect(fitLetters(alphabet, 0, fine).letters).toEqual([]);
+  });
+
+  test('TV rows take the same share of a 1080-point and a 540-dp canvas', () => {
+    expect(tenFootUnit(1920, 1080)).toBe(1);
+    expect(tenFootUnit(960, 540)).toBe(0.5);
+    expect(tenFootRows(1, 1)).toEqual({ preferred: 29, minimum: 20 });
+    expect(tenFootRows(0.5, 1)).toEqual({ preferred: 15, minimum: 10 });
+    // Large text grows the comfortable row, never the floor.
+    expect(tenFootRows(1, 1.5)).toEqual({ preferred: 44, minimum: 20 });
+  });
+
+  // The ten-foot strip's height (strip top to frame bottom) in each built-in grid skin's Movies
+  // library, measured in Chromium with the webOS host at 1920×1080, 1280×720 and 1536×864 px (the
+  // last is the 1080-point tvOS canvas and the 540-dp Android TV canvas at their own px scales,
+  // 1.25 and 0.625; the strip's 14-point inset is not scaled). Index lists, so it draws no strip.
+  const measured: Record<string, { web1080: number; web720: number; at864: number }> = {
+    cinematic: { web1080: 948, web720: 588, at864: 732 },
+    mochi: { web1080: 810.2, web720: 450.2, at864: 594.2 },
+    marquee: { web1080: 884, web720: 524, at864: 668 },
+    jellytwin: { web1080: 938, web720: 578, at864: 722 },
+    lounge: { web1080: 633.5, web720: 390.5, at864: 487.2 },
+    latenight: { web1080: 882, web720: 522, at864: 666 },
+    kids: { web1080: 896, web720: 536, at864: 680 },
+    broadcast: { web1080: 932, web720: 572, at864: 716 },
+  };
+  for (const [skin, space] of Object.entries(measured)) {
+    test(`every letter fits the ${skin} skin's ten-foot strip at the floor or above`, () => {
+      const hosts = [
+        { name: 'tvOS 1920×1080 pt', height: 1.25 * (space.at864 + 14) - 14, unit: tenFootUnit(1920, 1080) },
+        { name: 'Android TV 960×540 dp', height: 0.625 * (space.at864 + 14) - 14, unit: tenFootUnit(960, 540) },
+        { name: 'web 1920×1080', height: space.web1080, unit: tenFootUnit(1920, 1080) },
+        { name: 'web 1280×720', height: space.web720, unit: tenFootUnit(1280, 720) },
+      ];
+      for (const host of hosts) {
+        const rows = tenFootRows(host.unit, 1);
+        const fit = fitLetters(alphabet, host.height, rows);
+        expect({ host: host.name, letters: fit.letters.length }).toEqual({ host: host.name, letters: 27 });
+        expect(fit.row).toBeGreaterThanOrEqual(rows.minimum);
+      }
+    });
+  }
+
+  test('empty letters never take a row', () => {
+    const sparse = alphabet.map(bucket => ({ ...bucket, count: 'AEIOU'.includes(bucket.key) ? 0 : bucket.count }));
+    expect(keys(populatedLetters(sparse))).toBe('#BCDFGHJKLMNPQRSTVWXYZ');
+    expect(populatedLetters(alphabet)).toBe(alphabet);
+    expect(fitLetters(sparse, 22 * 22, { preferred: 29, minimum: 20 })).toEqual({ row: 22, letters: populatedLetters(sparse), scroll: false });
+  });
+
+  test('the spread does not depend on the counts', () => {
+    const busy = alphabet.map(bucket => ({ ...bucket, count: bucket.key === 'Q' ? 500 : 1 }));
+    expect(keys(spreadLetters(busy, 5))).toBe('#GMTZ');
+  });
+
+  test('the hit column is the free lane past the grid, never the cards or the scrollbar', () => {
+    const frame = { x: 0, width: 400 };
+    // Phone: cards end at 382 and the route frame at 400.
+    expect(laneBox({ from: 382 }, frame, 18)).toEqual({ left: 382, width: 18 });
+    // A narrower gutter than the painted letter hides the strip.
+    expect(laneBox({ from: 386 }, frame, 18)).toBeUndefined();
+    // Desktop web: the scroller's content ends before its 15 px scrollbar.
+    expect(laneBox({ from: 1367, to: 1425 }, { x: 0, width: 1440 }, 24)).toEqual({ left: 1367, width: 58 });
+    // Right-to-left: the lane runs from the frame's start to the grid.
+    expect(laneBox({ to: 18 }, { x: 0, width: 400 }, 18)).toEqual({ left: 0, width: 18 });
+    // A frame offset in the window.
+    expect(laneBox({ from: 1000, to: 1050 }, { x: 100, width: 960 }, 24)).toEqual({ left: 900, width: 50 });
+  });
+
+  test('a wide glyph fits the lane at large text', () => {
+    expect(letterFontSize(13, 24, 24)).toBe(13);
+    expect(letterFontSize(26, 24, 40)).toBeCloseTo(20 / 0.95);
+    expect(letterFontSize(26, 18, 28)).toBeCloseTo(14 / 0.95);
+    expect(letterFontSize(26, 40, 18)).toBeCloseTo(18 * 0.72);
+  });
+});
+
+describe('focus after a jump', () => {
+  const clock = () => {
+    let time = 0;
+    let queued: (() => void) | undefined;
+    const later = ((run: () => void) => { queued = run; return 1; }) as unknown as typeof setTimeout;
+    const cancelTimer = (() => { queued = undefined; }) as unknown as typeof clearTimeout;
+    return {
+      later, cancelTimer, now: () => time,
+      tick(ms: number) { time += ms; const run = queued; queued = undefined; run?.(); },
+      get waiting() { return !!queued; },
+    };
+  };
+  const options = { first: 50, step: 100, giveUp: 8000 };
+
+  test('settles focused once the first poster takes focus', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    let ready = false;
+    jumpFocusLoop(() => ready ? ['select:a'] : undefined, () => true, { ...options, ...time, settled: focused => settled.push(focused) });
+    time.tick(50);
+    expect(settled).toEqual([]);
+    ready = true;
+    time.tick(100);
+    expect(settled).toEqual([true]);
+    expect(time.waiting).toBe(false);
+  });
+
+  test('settles unfocused for an empty window, so the strip lets the viewer leave', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    jumpFocusLoop(() => [], () => true, { ...options, ...time, settled: focused => settled.push(focused) });
+    time.tick(50);
+    expect(settled).toEqual([false]);
+  });
+
+  test('settles unfocused when the window stalls past the give-up time', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    jumpFocusLoop(() => undefined, () => true, { ...options, ...time, settled: focused => settled.push(focused) });
+    time.tick(50);
+    for (let step = 0; step < 79 && time.waiting; step++) time.tick(100);
+    expect(settled).toEqual([]);
+    time.tick(100);
+    expect(settled).toEqual([false]);
+    expect(time.waiting).toBe(false);
+  });
+
+  test('a poster that never takes focus also gives up', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    jumpFocusLoop(() => ['select:a'], () => false, { ...options, ...time, settled: focused => settled.push(focused) });
+    time.tick(50);
+    while (time.waiting) time.tick(100);
+    expect(settled).toEqual([false]);
+  });
+
+  test('a poster that rejects focus is not success: it settles unfocused at the give-up time', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    let pressed = 0;
+    jumpFocusLoop(() => ['select:a'], () => { pressed++; return true; }, {
+      ...options, ...time, confirm: () => false, settled: focused => settled.push(focused),
+    });
+    time.tick(50);
+    time.tick(100);
+    expect(settled).toEqual([]);
+    while (time.waiting) time.tick(100);
+    expect(settled).toEqual([false]);
+    expect(pressed).toBeGreaterThan(1);
+  });
+
+  test('success waits for confirmed focus', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    let moved = false;
+    jumpFocusLoop(() => ['select:a'], () => { moved = true; return true; }, {
+      ...options, ...time, confirm: () => moved, settled: focused => settled.push(focused),
+    });
+    time.tick(50);
+    expect(settled).toEqual([]);
+    time.tick(100);
+    expect(settled).toEqual([true]);
+  });
+
+  test('cancel stops without settling', () => {
+    const time = clock();
+    const settled: boolean[] = [];
+    const loop = jumpFocusLoop(() => undefined, () => true, { ...options, ...time, settled: focused => settled.push(focused) });
+    loop.cancel();
+    expect(time.waiting).toBe(false);
+    expect(settled).toEqual([]);
+  });
+});
+
+test('direction changes queue only the latest jump and Select cancels the queued jump', () => {
+  let pending: (() => void) | undefined;
+  const later = ((run: () => void, ms: number) => {
+    expect(ms).toBe(300);
+    pending = run;
+    return 1;
+  }) as typeof setTimeout;
+  const cancel = (() => { pending = undefined; }) as typeof clearTimeout;
+  const debounce = letterJumpDebounce(later, cancel);
+  const jumped: string[] = [];
+  debounce.queue(() => jumped.push('A'));
+  debounce.queue(() => jumped.push('B'));
+  expect(jumped).toEqual([]);
+  pending?.();
+  expect(jumped).toEqual(['B']);
+
+  debounce.queue(() => jumped.push('C'));
+  debounce.cancel();
+  jumped.push('C');
+  pending?.();
+  expect(jumped).toEqual(['B', 'C']);
+});
+
+describe('letter strip space and the Jump button', () => {
+  const bounds = { x: 0, width: 1440, height: 700 };
+  const lane = { from: 1382, to: 1425 };
+
+  test('first frame: the frame or the grid still measures, so Jump stays', () => {
+    const measuring = letterSpace(lane, false, undefined, 24);
+    expect(measuring).toMatchObject({ width: 0 });
+    expect(measuring!.height).toBeUndefined();
+    expect(letterSpace(undefined, true, bounds, 24)!.height).toBeUndefined();
+    expect(stripReplacesJump(undefined, 0, 27)).toBe(false);
+  });
+
+  test('no toolbar: no strip, so nothing hides Jump', () => {
+    expect(letterSpace(lane, false, { x: 0, width: 0, height: 0 }, 24)).toBeNull();
+  });
+
+  test('a native grid with no items publishes no lane: no strip', () => {
+    expect(letterSpace(undefined, false, bounds, 24)).toBeNull();
+  });
+
+  test('Jump hides only when every bucket is drawn', () => {
+    expect(letterSpace(lane, false, bounds, 24)).toEqual({ height: 700, width: 43, lane: 24, inset: 9.5, left: 1382 });
+    expect(stripReplacesJump(700, 27, 27)).toBe(true);
+    expect(stripReplacesJump(700, 15, 27)).toBe(false);
+    expect(stripReplacesJump(700, 0, 27)).toBe(false);
+  });
+
+  test('a lane narrower than the wanted paint (a 4K web TV in a 40 px gutter) paints narrower instead of vanishing', () => {
+    const space = letterSpace({ from: 3800, to: 3840 }, false, { x: 0, width: 3840, height: 1900 }, 56);
+    expect(space).toEqual({ height: 1900, width: 40, lane: 40, inset: 0, left: 3800 });
+    expect(letterFontSize(36, space!.lane, 40)).toBeLessThanOrEqual((40 - 4) / 0.95);
+    // Too narrow for any legible letter: no strip.
+    expect(letterSpace({ from: 3830, to: 3840 }, false, { x: 0, width: 3840, height: 1900 }, 56)).toBeNull();
+  });
+
+  test('native right-to-left places the lane from the physical left through end', () => {
+    // RTL: the lane runs from the frame's left edge to the grid's start (physical left of the track).
+    const box = laneBox({ to: 40 }, { x: 0, width: 1024 }, 28)!;
+    expect(box).toEqual({ left: 0, width: 40 });
+    expect(laneOffset(box.left, true)).toEqual({ end: 0 });
+    expect(laneOffset(984, false)).toEqual({ left: 984 });
+  });
+});
+
+describe('held arrow on tvOS', () => {
+  const clock = () => {
+    let now = 0;
+    const timers = new Map<number, { at: number; run: () => void }>();
+    let id = 0;
+    return {
+      now: () => now,
+      later: ((run: () => void, ms: number) => { timers.set(++id, { at: now + ms, run }); return id; }) as unknown as typeof setTimeout,
+      cancel: ((handle: number) => { timers.delete(handle); }) as unknown as typeof clearTimeout,
+      tick(ms: number) {
+        now += ms;
+        for (const [key, timer] of [...timers]) if (timer.at <= now) { timers.delete(key); timer.run(); }
+      },
+    };
+  };
+  const right = (eventKeyAction: number) => ({ eventType: 'right', eventKeyAction });
+  const longRight = (eventKeyAction: number) => ({ eventType: 'longRight', eventKeyAction });
+  const setup = () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel, time.now);
+    /** The focus engine moves from one card to the next: blur, then focus in the same update. */
+    const step = () => { lock.left(); lock.moved(); };
+    return { time, seen, lock, step };
+  };
+
+  test('a held Right closes the letters from its first move until it is let go, however long', () => {
+    const { time, seen, lock, step } = setup();
+    step(); // second-to-last card -> last card, the press still down
+    time.tick(500); // the first repeat would come now; the long press is reported with it
+    lock.key(longRight(0));
+    time.tick(3000);
+    step(); // a mid-row hold keeps moving cards
+    time.tick(30_000); // no timer opens a hold, however long
+    expect(seen).toEqual([true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('a fresh press after the release enters: the press that reached the last card has ended', () => {
+    const { time, seen, lock, step } = setup();
+    step();
+    time.tick(90);
+    lock.key(right(1));
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('a card focused by code does not close the letters, so a quick fresh Right still enters', () => {
+    const { time, seen, lock } = setup();
+    lock.moved(); // focus placed on the last card from the letters or by a jump: no card blurred
+    lock.key(right(1)); // a fresh Right 200 ms later, released
+    time.tick(200);
+    expect(seen).toEqual([]);
+    // A card blurred long before does not count either.
+    lock.left();
+    time.tick(CARD_STEP_MS + 1);
+    lock.moved();
+    expect(seen).toEqual([]);
+  });
+
+  test('any release opens, so a long press whose end was missed is undone by the next key', () => {
+    const { time, seen, lock, step } = setup();
+    step();
+    lock.key(longRight(0));
+    // the long press's own end is lost; the next ordinary press's release opens
+    lock.key(right(1));
+    expect(seen).toEqual([true, false]);
+    time.tick(CARD_STEP_MS + 1);
+    step();
+    lock.key(longRight(0));
+    lock.key({ eventType: 'menu', eventKeyAction: 1 });
+    expect(seen).toEqual([true, false, true, false]);
+  });
+
+  test('a tap whose release JS hears before the card focus does not close the letters', () => {
+    const { time, seen, lock, step } = setup();
+    lock.key(right(1)); // the release first
+    time.tick(10);
+    step(); // then the focus update of that same tap
+    expect(seen).toEqual([]);
+    // A later held press is still caught.
+    time.tick(CARD_STEP_MS + 1);
+    step();
+    expect(seen).toEqual([true]);
+  });
+
+  test('a tap then a hold begun within 100 ms: the hold still closes the letters', () => {
+    const { time, seen, lock, step } = setup();
+    step(); // the tap moves to the second-to-last card
+    time.tick(80);
+    lock.key(right(1)); // its release, after the move: it belongs to that move
+    time.tick(40);
+    step(); // a new press, held, moves to the last card
+    expect(seen).toEqual([true, false, true]);
+    time.tick(400);
+    lock.key(longRight(0));
+    time.tick(3000);
+    expect(seen).toEqual([true, false, true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false, true, false]);
+  });
+
+  test('a long press on a card closes the letters even when its move did not', () => {
+    const { seen, lock } = setup();
+    lock.moved(); // focus placed by code: open
+    lock.key(longRight(0)); // a hold starts on that card
+    expect(seen).toEqual([true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false]);
+    // A hold in the letters (no card focused) does not close them.
+    lock.left();
+    lock.key(longRight(0));
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('leaving the app opens the letters', () => {
+    const { seen, lock, step } = setup();
+    step();
+    lock.key(longRight(0));
+    lock.interrupt();
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('a move with no release heard and no long press (a swipe) opens after a short wait', () => {
+    const { time, seen, step } = setup();
+    step();
+    time.tick(HELD_MOVE_MS - 1);
+    expect(seen).toEqual([true]);
+    time.tick(1);
+    expect(seen).toEqual([true, false]);
+  });
+});
+
+describe('ten-foot letters that do not fit at the floor', () => {
+  // Lounge, the tightest built-in skin, at Android TV's 540 dp: 279 dp for the strip, rows of 10.
+  const height = 279;
+  const rows = tenFootRows(0.5, 1);
+  const make = (count: number) => Array.from({ length: count }, (_, index) =>
+    ({ key: `k${index}`, label: `L${index}`, count: 1 + index, startOffset: index * 50 }));
+
+  for (const count of [28, 30, 40]) test(`${count} buckets: every one drawn, the strip scrolls, the focused one always in view`, () => {
+    const buckets = [...make(count), { key: 'empty', label: 'E', count: 0, startOffset: count * 50 }];
+    const fit = fitLetters(buckets, height, rows, true);
+    expect(fit.scroll).toBe(true);
+    expect(fit.row).toBe(rows.minimum);
+    expect(fit.letters.map(bucket => bucket.key)).toEqual(make(count).map(bucket => bucket.key));
+    // A pointer host keeps spreading.
+    expect(fitLetters(buckets, height, rows).letters.length).toBeLessThan(count);
+    // Down from the first letter to the last and back up: the focused row stays wholly inside the window.
+    let offset = 0;
+    const walk = [...Array(count).keys(), ...[...Array(count).keys()].reverse()];
+    for (const index of walk) {
+      offset = keepRowInView(offset, index, fit.row, count, height);
+      expect(index * fit.row).toBeGreaterThanOrEqual(offset);
+      expect((index + 1) * fit.row).toBeLessThanOrEqual(offset + height);
+      expect(offset).toBeGreaterThanOrEqual(0);
+      expect(offset).toBeLessThanOrEqual(count * fit.row - height);
+    }
+    expect(keepRowInView(0, count - 1, fit.row, count, height)).toBe(count * fit.row - height);
+    expect(keepRowInView(999, 0, fit.row, count, height)).toBe(0);
+  });
+
+  test('letters that fit at the floor do not scroll', () => {
+    const fit = fitLetters(make(27), height, rows, true);
+    expect(fit.scroll).toBe(false);
+    expect(fit.letters.length).toBe(27);
   });
 });
