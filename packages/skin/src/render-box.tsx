@@ -553,6 +553,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const openingMoved = useRef(false);
   const guidedTV = guidedTvFocus();
   const systemTV = systemTvFocus();
+  const libraryCards = systemTV && ctx.card && env.route === 'library' ? use(RouteLayout) : null;
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const routeReveal = useMemo(() => revealHeight === undefined ? null : revealer(scrollRef, offsetY, revealHeight), [revealHeight]);
@@ -1086,6 +1087,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
         onFocus={event => {
           const visible = isFocusVisible(event.currentTarget);
           set('focus', visible);
+          libraryCards?.cardFocused?.();
           if (searchCard && (ctx.index === 0 || env.search?.typeAhead) && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (!searchCard && ctx.card?.kind === 'season' && cardPrimary?.action === 'select') host.prefetch?.('select', cardArg);
           if (header?.hero && canFocusHome) {

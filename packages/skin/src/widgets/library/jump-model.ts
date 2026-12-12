@@ -178,3 +178,49 @@ export function jumpFocusLoop(read: () => string[] | undefined, press: (target: 
   timer = later(step, options.first);
   return { cancel() { if (timer !== undefined) cancelTimer(timer); timer = undefined; } };
 }
+
+/** How long a card that just took focus keeps the letters closed when no release is heard (a swipe
+ * on the touch surface, a programmatic move): past the system's 0.5 s hold, so a held arrow has
+ * reported its long press by then. */
+export const HELD_MOVE_MS = 700;
+
+/** tvOS's focus engine moves focus again and again while an arrow is held, and reports nothing to
+ * the app until the press ends or, at 0.5 s, turns long. So a card taking focus closes the letters
+ * until that press is over: its release (any key up), or the end of the long press it became. A
+ * fresh press from the row's last card then enters; a held one stops at the card. */
+export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout, cancelTimer = clearTimeout) {
+  let locked = false;
+  let long = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (next: boolean) => {
+    if (next === locked) return;
+    locked = next;
+    lock(next);
+  };
+  const cancel = () => {
+    if (timer !== undefined) cancelTimer(timer);
+    timer = undefined;
+  };
+  const open = () => {
+    cancel();
+    long = false;
+    set(false);
+  };
+  return {
+    moved() {
+      set(true);
+      cancel();
+      timer = later(long ? open : () => { timer = undefined; if (!long) set(false); }, long ? 10_000 : HELD_MOVE_MS);
+    },
+    key(event: { eventType?: string; eventKeyAction?: number }) {
+      const held = /^long(Up|Down|Left|Right)$/.test(event.eventType ?? '');
+      if (held && event.eventKeyAction === 0) {
+        long = true;
+        cancel();
+        // A release never heard (the app left mid-press) must not close the letters for good.
+        timer = later(open, 10_000);
+      } else if (event.eventKeyAction === 1 && (held || !long)) open();
+    },
+    cancel,
+  };
+}

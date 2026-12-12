@@ -5,11 +5,11 @@ import { FocusPressable } from '../../focus';
 import { useHost } from '../../host';
 import { holdBack } from '../../menu-key';
 import { RouteLayout, web } from '../../render-shared';
-import { isTvFocus, isTvFormFactor } from '../../tv-focus';
-import { useFocusedDirectionKeys } from '../../tv-keys';
+import { isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
+import { useFocusedDirectionKeys, useFocusedTVKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
-import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
+import { bucketAt, fitLetters, heldMoveLock, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
 import { HANDLE_SLOP, handleGrab, stripDrag, type HandleTouch } from './letter-drag';
 import { LetterSpace } from './letter-overlay';
 
@@ -146,6 +146,21 @@ function Letters({ space, layout, buckets }: {
       layout.lettersEnterable.set(false);
     };
   }, [layout, entry, letters]);
+
+  // tvOS: a held arrow's repeats never enter the letters; a fresh press from the last card does.
+  const systemTV = tv && systemTvFocus();
+  const [repeating, setRepeating] = useState(false);
+  const held = useMemo(() => heldMoveLock(setRepeating), []);
+  useLayoutEffect(() => {
+    if (!systemTV) return;
+    const moved = () => held.moved();
+    layout.cardFocused = moved;
+    return () => {
+      if (layout.cardFocused === moved) layout.cardFocused = undefined;
+      held.cancel();
+    };
+  }, [layout, held, systemTV]);
+  useFocusedTVKeys(systemTV, event => held.key(event));
 
   const onFocus = (bucket: LibraryJumpBucket) => {
     cancelAnimationFrame(blurFrame.current);
@@ -319,7 +334,7 @@ function Letters({ space, layout, buckets }: {
     ? <View {...dragging} style={web ? { touchAction: 'none', userSelect: 'none' } as ViewStyle : undefined}>{buttons}</View>
     : buttons;
 
-  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []}
+  if (tv) return <TVFocusGuideView destinations={destination ? [destination] : []} focusable={repeating ? false : undefined}
     trapFocusLeft={!stuck} trapFocusRight={!stuck} trapFocusUp={!stuck} trapFocusDown={!stuck} style={{ height: space.height }}>{buttons}</TVFocusGuideView>;
   if (web) return <nav aria-label={label} onKeyDown={keyDown}
     onPointerEnter={() => setPointerIn(true)} onPointerLeave={() => setPointerIn(false)}>{column}</nav>;

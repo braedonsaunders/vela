@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, firstPosterTarget, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, populatedLetters, spreadLetters, stripReplacesJump, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, firstPosterTarget, fitLetters, HELD_MOVE_MS, heldMoveLock, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, populatedLetters, spreadLetters, stripReplacesJump, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
 import type { LibraryPage } from '../src/widgets/library/model';
 
 const model = (over: Partial<LibraryModel> = {}): LibraryModel => ({
@@ -421,5 +421,69 @@ describe('letter strip space and the Jump button', () => {
     expect(box).toEqual({ left: 0, width: 40 });
     expect(laneOffset(box.left, true)).toEqual({ end: 0 });
     expect(laneOffset(984, false)).toEqual({ left: 984 });
+  });
+});
+
+describe('held arrow on tvOS', () => {
+  const clock = () => {
+    let now = 0;
+    const timers = new Map<number, { at: number; run: () => void }>();
+    let id = 0;
+    return {
+      later: ((run: () => void, ms: number) => { timers.set(++id, { at: now + ms, run }); return id; }) as unknown as typeof setTimeout,
+      cancel: ((handle: number) => { timers.delete(handle); }) as unknown as typeof clearTimeout,
+      tick(ms: number) {
+        now += ms;
+        for (const [key, timer] of [...timers]) if (timer.at <= now) { timers.delete(key); timer.run(); }
+      },
+    };
+  };
+  const right = (eventKeyAction: number) => ({ eventType: 'right', eventKeyAction });
+  const longRight = (eventKeyAction: number) => ({ eventType: 'longRight', eventKeyAction });
+
+  test('a held Right closes the letters from its first move until it is let go', () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+    lock.moved(); // second-to-last card -> last card, the press still down
+    time.tick(500); // the first repeat would come now; the long press is reported with it
+    lock.key(longRight(0));
+    time.tick(3000);
+    lock.moved(); // a mid-row hold keeps moving cards
+    time.tick(3000);
+    expect(seen).toEqual([true]);
+    lock.key(longRight(1));
+    expect(seen).toEqual([true, false]);
+  });
+
+  test('a fresh press after the release enters: the press that reached the last card has ended', () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+    lock.moved();
+    time.tick(90);
+    lock.key(right(1));
+    expect(seen).toEqual([true, false]);
+    // A tap that is still a tap when a long press is under way does not open early.
+    lock.moved();
+    lock.key(longRight(0));
+    lock.key(right(1));
+    expect(seen).toEqual([true, false, true]);
+  });
+
+  test('a move with no release heard (a swipe, a programmatic move) opens after a short wait', () => {
+    const time = clock();
+    const seen: boolean[] = [];
+    const lock = heldMoveLock(locked => seen.push(locked), time.later, time.cancel);
+    lock.moved();
+    time.tick(HELD_MOVE_MS - 1);
+    expect(seen).toEqual([true]);
+    time.tick(1);
+    expect(seen).toEqual([true, false]);
+    // A long press whose end is never heard does not close the letters for good.
+    lock.moved();
+    lock.key(longRight(0));
+    time.tick(10_000);
+    expect(seen).toEqual([true, false, true, false]);
   });
 });
