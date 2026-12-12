@@ -310,11 +310,17 @@ test('ten-foot letters that do not fit scroll with focus and survive a resize ba
     for (let step = 0; step < 49; step++) await page.keyboard.press('ArrowDown');
     await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
     expect(await inWindow(last)).toBe(true);
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    const left = await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      return location.search;
+    });
     // A slow runner can pause longer than the jump's delay between two presses, so the strip may have
     // jumped on its way down; the window still goes back to whichever letter is current.
-    const current = () => letter(page, `K${String(Number(new URL(page.url()).searchParams.get('start') ?? 0) / 2).padStart(2, '0')}`);
-    await expect.poll(async () => inWindow(current())).toBe(true);
+    const start = Number(new URLSearchParams(left).get('start') ?? 0);
+    await expect.poll(() => inWindow(letter(page, `K${String(start / 2).padStart(2, '0')}`))).toBe(true);
+    // Leaving dropped the jump the last presses queued.
+    await page.waitForTimeout(500);
+    expect(await page.evaluate(() => location.search)).toBe(left);
 
     // At the last letter, a resize that fits every letter and back keeps it focused and in view.
     await last.focus();
