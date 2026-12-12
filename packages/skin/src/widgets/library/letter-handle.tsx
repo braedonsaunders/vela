@@ -79,7 +79,11 @@ export function LetterHandle({ space, layout, buckets }: {
   const height = space.height ?? 0;
   const usable = height > 0;
   const presence = useMemo(() => handlePresence(present => layout.handleMounted.set(present), FADE_MS), [layout]);
-  useLayoutEffect(() => presence.shown(usable && shown, still), [presence, usable, shown, still]);
+  // A track that lost its height (a rotation mid-fade) draws nothing at once: no fade to wait for.
+  useLayoutEffect(() => {
+    if (usable) presence.shown(shown, still);
+    else presence.cancel();
+  }, [presence, usable, shown, still]);
   useLayoutEffect(() => presence.cancel, [presence]);
 
   if (!usable) return null;

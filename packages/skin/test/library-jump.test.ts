@@ -828,9 +828,14 @@ describe('the phone handle and the scroll indicator', () => {
     // Reduce Motion draws no fade: gone at once.
     presence.shown(false, true);
     expect(reported).toEqual([true, false, true, false]);
+    // The track lost its height while shown (a rotation): not present at once, no fade awaited.
+    presence.shown(true, false);
+    presence.cancel();
+    tick(0);
+    expect(reported).toEqual([true, false, true, false, true, false]);
     // Unmounted while shown: not present.
     presence.shown(true, false);
     presence.cancel();
-    expect(reported).toEqual([true, false, true, false, true, false]);
+    expect(reported).toEqual([true, false, true, false, true, false, true, false]);
   });
 });
