@@ -26,7 +26,7 @@ import { PendingTitles } from './pending';
 import type { Session } from './session';
 import { failed, loading, ready, StateBox, type Loadable } from './state';
 import type { VelaState } from './index';
-import { optimisticTitleWatch, optimisticWatchState, watchRow } from './watch-state';
+import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
 import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS } from './home';
 
@@ -184,7 +184,8 @@ export class Catalogue {
         this.box.update('titleFeedback', state => ({ ...state, revision: state.revision + 1 }));
       }
       if (change.watchlisted !== undefined || change.favorite !== undefined || change.played !== undefined || change.continueWatching === false || feedbackChange) {
-        void this.refreshHome();
+        const feedback = feedbackChange && result?.watch ? { notInterested: result.watch.notInterested, thumbsUp: result.watch.thumbsUp } : {};
+        this.refreshHome(id, { ...change, ...feedback, ...(title?.kind === 'season' && change.played !== undefined ? { season: title } : {}) });
       }
       // Patch held shelves immediately and let on-screen recommendations refresh.
       if (change.played !== undefined || change.continueWatching === false || feedbackChange) {
@@ -366,7 +367,8 @@ export class Catalogue {
     private readonly session: Session,
     private readonly artWidth: () => number,
     private readonly retryOptions: Pick<ReadRetryOptions, 'sleep'> = {},
-    private readonly refreshHome: () => void = () => {},
+    /** Home reads again after a confirmed mutation; a played/unplayed change names its title and change. */
+    private readonly refreshHome: (id?: string, change?: Change) => void = () => {},
     /** This device plays YouTube trailers in the privacy-enhanced embed (VelaPlatform.trailerEmbed). */
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,

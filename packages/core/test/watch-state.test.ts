@@ -178,3 +178,39 @@ test('marking unwatched immediately clears resume and Continue Watching across k
     });
   }
 });
+
+test('a confirmed Continue removal names its change to Home', async () => {
+  const box = new StateBox(stateWithCards());
+  const adapter = { titleActions: async () => null, setTitleWatch: async () => undefined };
+  const session = { epoch: 0, onReset() {}, key: () => 'k', check() {}, async ready() { return { adapter }; } };
+  const told: unknown[] = [];
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640, {}, (id, change) => { told.push([id, change]); });
+  await catalogue.setTitleWatch('keep', { continueWatching: false });
+  expect(told).toEqual([['keep', { continueWatching: false }]]);
+});
+
+test('marking a show watched leaves its partly watched episode on Continue until confirmed, and a failure keeps it after a page was appended', async () => {
+  const state = stateWithCards();
+  const episode = { ...card('target'), kind: 'episode', showId: 'show', seasonNumber: 1 } as Card;
+  state.home.value!.rows[0]!.items[0] = episode;
+  const box = new StateBox(state);
+  let reject!: (reason: Error) => void;
+  const pending = new Promise<never>((_resolve, no) => { reject = no; });
+  const adapter = { titleActions: async () => null, setTitleWatch: () => pending };
+  const session = { onReset() {}, key: () => 'k', async ready() { return { adapter }; } };
+  const catalogue = new Catalogue(box, session as unknown as Session, () => 640);
+  const mutation = catalogue.setTitleWatch('show', { played: true });
+  await Promise.resolve();
+  box.update('home', home => ({ ...home, value: { ...home.value!, rows: home.value!.rows.map(row => ({ ...row, items: [...row.items, card('paged')] })) } }));
+  reject(new Error('refused'));
+  await expect(mutation).rejects.toThrow();
+  expect(box.get().home.value!.rows[0]!.items.map(value => value.id)).toEqual(['target', 'keep', 'paged']);
+});
+
+test('marking Specials watched leaves an episode of another season (its own season id, no number) alone', () => {
+  const state = stateWithCards();
+  const other = { ...card('target'), kind: 'episode', showId: 'show', seasonId: 'season-2', seasonNumber: 0 } as Card;
+  state.home.value!.rows[0]!.items[0] = other;
+  const next = optimisticWatchState(state, 'specials', { played: true, season: { showId: 'show', seasonNumber: 0 } });
+  expect(next.home.value!.rows[0]!.items.map(value => [value.id, value.progressSeconds])).toEqual([['target', 600], ['keep', 600]]);
+});
