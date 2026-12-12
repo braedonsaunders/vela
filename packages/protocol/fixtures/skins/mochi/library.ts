@@ -140,14 +140,25 @@ export const library: Node = {
       ],
     },
     failed('{s:libraryFailed}'),
+    // The sticker heading and the views. On a TV they stay above the titles (the route pins a
+    // sticky toolbar there), so Back from a card can step to the tab without moving the grid.
     {
       type: 'box',
       when: [ready],
-      style: { ...col, position: 'relative', gap: '20px', 'padding-bottom': '80px' },
+      style: { ...col, position: 'relative', gap: '20px' },
       small: { gap: '14px' },
+      tv: { position: 'sticky', top: '0px' },
       children: [
         pageHeading('{s:library}', '{library.name}', '{library.backdrop}'),
         { type: 'use', template: 'velaLibraryViews' },
+      ],
+    },
+    {
+      type: 'box',
+      when: [ready],
+      style: { ...col, position: 'relative', gap: '20px', 'padding-top': '20px', 'padding-bottom': '80px' },
+      small: { gap: '14px', 'padding-top': '14px' },
+      children: [
         { type: 'use', template: 'velaLibraryAlternative' },
         {
           type: 'box',

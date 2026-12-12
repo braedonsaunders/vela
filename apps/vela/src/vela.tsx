@@ -27,6 +27,7 @@ import {
 } from '@vela/skin';
 import { devicePlatform } from '@vela/skin/src/screen/platform';
 import { prepareDocument } from '@vela/skin/src/resolve';
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { searchPosterWidth } from '@vela/skin/src/widgets/search/artwork';
 import { HostContext } from '@vela/skin/src/host';
 import { focusElement } from '@vela/skin/src/escape';
@@ -510,13 +511,15 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const fold = useFold();
   const folded = fold.posture !== 'flat';
   const platform = devicePlatform();
+  // A document's tv styles apply on every ten-foot host (webOS too), not only in a native TV build.
+  const tenFoot = isTvFormFactor();
   const prepared = useMemo(() => {
     try {
-      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin, tv: platform === 'tv', fold: folded, platform }), error: null };
+      return { read: prepareDocument(raw, 'en', branding, { lazy: !previewSkin, tv: tenFoot, fold: folded, platform }), error: null };
     } catch (error) {
       return { read: null, error: String(error) };
     }
-  }, [raw, branding, previewSkin, folded, platform]);
+  }, [raw, branding, previewSkin, folded, platform, tenFoot]);
   const resolved = useMemo(() => {
     try {
       const doc = prepared.read?.(width);

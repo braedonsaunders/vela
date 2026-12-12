@@ -82,6 +82,8 @@ export function backHolds(platform: BackPlatform) {
     },
     /** An open control holds Back, or a press was just handled. */
     held: () => held.length > 0 || samePress(),
+    /** An open control holds Back now, whatever the last press did. */
+    holding: () => held.length > 0,
     /** A pushed screen's removal: unless the press was already handled, the innermost real hold takes it. */
     fromNavigation(): void {
       if (samePress()) return;

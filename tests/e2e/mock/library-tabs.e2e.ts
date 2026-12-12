@@ -1,5 +1,6 @@
 import { expect } from 'e2e';
 import { describe, test } from '@e2e-dev/web';
+import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
 describe('Library tab strip layout release gate', () => {
@@ -28,6 +29,18 @@ describe('Library tab strip layout release gate', () => {
     await app.screenshot('selected-library-tab-focus-ring');
     await style(false);
     await expect.poll(style).toMatchObject({ boxShadow: 'none' });
+  });
+
+  test('desktop Escape leaves focus on the library grid card', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    await app.open('/vela/library/movies');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await screen.getByRole('tab', 'Library').first().tap();
+    const card = page.locator('[data-testid^="title-title-1-"]').filter({ visible: true }).first();
+    await card.focus();
+    await expect.poll(() => card.evaluate(node => node === document.activeElement)).toBe(true);
+    await page.keyboard.press('Escape');
+    expect(await card.evaluate(node => node === document.activeElement)).toBe(true);
   });
 
   test('a collections tab gives the tabs their own row on a phone and keeps one row from 820 px up', async ({ app, browser, screen }) => {

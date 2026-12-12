@@ -63,10 +63,17 @@ export const library: Node = {
         'flex-direction': 'column',
         gap: 'clamp(16px, 1.4vw, 26px)',
         'padding-top': 'clamp(120px, 10.5vw, 200px)',
-        'padding-bottom': 'clamp(8px, 1vw, 18px)',
         ...gutter,
       },
       small: { 'padding-top': '84px', ...gutterSmall },
+      // On a TV the bar's room is kept by the pinned views below, which exist only once the library is
+      // ready. Until then (loading, failed) the heading keeps its own room under the bar and its bottom
+      // space, as before the views moved out. The first state that holds wins, so the small one is first.
+      tv: { 'padding-top': 'clamp(16px, 1.4vw, 26px)' },
+      states: [
+        { when: [{ test: 'env.load', is: 'ne', value: 'ready' }, { test: 'env.width', is: 'lt', value: '640' }], style: { 'padding-top': '84px', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
+        { when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { 'padding-top': 'clamp(120px, 10.5vw, 200px)', 'padding-bottom': 'clamp(8px, 1vw, 18px)' } },
+      ],
       children: [
         {
           type: 'text',
@@ -94,9 +101,27 @@ export const library: Node = {
             'font-variant-numeric': 'tabular-nums',
           },
         },
-        { type: 'use', template: 'velaLibraryViews', when: [{ test: 'env.load', is: 'eq', value: 'ready' }] },
-
       ],
+    },
+    // The views, under the count. On a TV they stay at the top above the titles, below the bar (the
+    // route pins a sticky toolbar there), so Back from a card can step to the tab without moving the
+    // grid; the name and count scroll away with the titles.
+    {
+      type: 'box',
+      when: [{ test: 'env.load', is: 'eq', value: 'ready' }],
+      style: {
+        position: 'relative',
+        display: 'flex',
+        'flex-direction': 'column',
+        'padding-top': 'clamp(16px, 1.4vw, 26px)',
+        'padding-bottom': 'clamp(8px, 1vw, 18px)',
+        ...gutter,
+      },
+      small: { ...gutterSmall },
+      tv: { position: 'sticky', top: '0px', 'padding-top': 'calc(env(vela-page-header-bottom) + 8px)' },
+      // Drawn only with the heading's ready look (its states), so the two never both keep room.
+      states: [{ when: [{ test: 'env.load', is: 'ne', value: 'ready' }], style: { position: 'relative', 'padding-top': '0px', 'padding-bottom': '0px' } }],
+      children: [{ type: 'use', template: 'velaLibraryViews', when: [{ test: 'env.load', is: 'eq', value: 'ready' }] }],
     },
     { type: 'use', template: 'velaLibraryAlternative' },
     // The shelf: a grid of posters that fills the width, with room for a focused one to grow.

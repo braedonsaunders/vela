@@ -6,7 +6,7 @@ import { router } from './router';
 import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState, type ReactNode } from 'react';
 import { useVela as useCore } from '@vela/core/react';
 import { View } from 'react-native';
-import { useBackHeld } from '@vela/skin/src/menu-key';
+import { useBackHolding } from '@vela/skin/src/menu-key';
 import { HostContext, useHost } from '@vela/skin/src/host';
 import { usePlayerLook } from '@vela/skin/src/widgets/player/look';
 import { SurfaceAppContext, type SurfaceApp } from '@vela/skin/src/surfaces/view';
@@ -112,7 +112,9 @@ function SurfaceToasts() {
 function Placed({ pathname }: { pathname: string }) {
   const look = usePlayerLook();
   const chrome = useContext(ToastChromeState);
-  const menuHoldingBack = useBackHeld();
+  // Only a control open now blocks the keys: a Back a moment ago (from a library card to its tab)
+  // does not, so Play/Pause right after it still reaches a playable alert.
+  const menuHoldingBack = useBackHolding();
   const host = useHost();
   const { viewport } = host;
   const safeTop = viewport.insets.top;

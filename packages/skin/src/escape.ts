@@ -388,6 +388,12 @@ export function DismissScope({ open, dismiss, returnTarget, guide, children }: {
   return createElement(Level.Provider, { value: level }, children);
 }
 
+/** Whether an Escape scope still owns the key, even when a host event bypasses document. */
+export function hasOpenEscapeScope(): boolean {
+  for (const scope of scopes) if (scope.isOpen()) return true;
+  return false;
+}
+
 /** Escape the innermost open scope; answers whether one was open. */
 function escapeInnermost(): boolean {
   let innermost: Scope | undefined;
@@ -416,7 +422,7 @@ function stopListening(): void {
   unlisten = undefined;
 }
 
-function focusOn(target: Focusable): void {
+export function focusOn(target: Focusable): void {
   if (target.requestTVFocus) target.requestTVFocus();
   else target.focus?.();
 }

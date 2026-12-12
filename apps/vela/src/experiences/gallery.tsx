@@ -11,6 +11,8 @@ import { builtinHref, builtinScreenId } from '@vela/skin/src/resolve/builtin';
 import { ExperienceView } from '@vela/skin/src/screen/experience';
 import { addressOfPlace, placeOfAddress, type ExperiencePlace } from '@vela/skin/src/screen/experience-route';
 import { LibraryTabStrip } from '@vela/skin/src/widgets/library/presentation';
+import { PinnedLibraryStrip } from '@vela/skin/src/widgets/library/back';
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { Button } from '@vela/skin/src/widgets/library/toolbar-controls';
 import type { LibraryParams } from '../browse/library-query';
 import { DocumentScreen } from '../screen';
@@ -119,7 +121,8 @@ function GalleryHeader({ tab, albums, people, select, back }: {
       {back
         ? <Button icon="back" label={tabs.find(item => item.id === tab)?.label ?? msg('media.ui.back')}
           accessibilityLabel={msg('library.backTo', { tab: tab === 'albums' ? msg('media.ui.albums') : msg('gallery.people') })} onPress={back} />
-        : <LibraryTabStrip tabs={tabs} activeId={tab} select={select} />}
+        // The header stays above the timeline, which scrolls on its own; on ten-foot it takes Back.
+        : <PinnedLibraryStrip.Provider value={isTvFormFactor()}><LibraryTabStrip tabs={tabs} activeId={tab} select={select} /></PinnedLibraryStrip.Provider>}
     </View>
   );
 }

@@ -10,6 +10,7 @@ import { ScreenActive, SkinRoot, SkinRoute, SkinLibraryViews, SkipToContent, foc
 import type { RNode } from '@vela/skin/src/resolve';
 import { viewerPressedSince } from '@vela/skin/src/route-focus';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
+import { LibraryBackRegion } from '@vela/skin/src/widgets/library/back';
 import { useVela } from './vela';
 import { FocusBoundary } from './focus-boundary';
 import { documentIsVisible } from './visible-route';
@@ -250,9 +251,11 @@ function LibraryScenes({ host, node, openingFocus, draw, active: routeActive }: 
     </SectionScene>;
   };
   return <View ref={frame as never} style={{ flex: 1, overflow: 'hidden' }}>
-    {outgoing.current && !still ? scene(outgoing.current.host, false) : null}
-    {scene(host, true)}
-    {fixedNav.current && pinNav ? <View style={[{ position: 'absolute', top: fixedNav.current.top, left: fixedNav.current.left,
-      width: fixedNav.current.width, zIndex: 20 }, fixedNav.current.surface as never]}><SkinLibraryViews host={host} /></View> : null}
+    <LibraryBackRegion active={routeActive}>
+      {outgoing.current && !still ? scene(outgoing.current.host, false) : null}
+      {scene(host, true)}
+      {fixedNav.current && pinNav ? <View style={[{ position: 'absolute', top: fixedNav.current.top, left: fixedNav.current.left,
+        width: fixedNav.current.width, zIndex: 20 }, fixedNav.current.surface as never]}><SkinLibraryViews host={host} /></View> : null}
+    </LibraryBackRegion>
   </View>;
 }

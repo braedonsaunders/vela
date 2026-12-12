@@ -15,6 +15,7 @@ import { drawnAs, msg } from '@vela/core';
 import { fitHeroResumePart, growHeroResume, hasHeroResumeDetail, heroResumeLayout, heroResumePadding, reflowTitleActionStyle, restartAction, secondaryPlayAction } from './restart-action';
 import { LibraryContextMenu } from './widgets/library-context-menu';
 import { CardContextMenu, type CardMenuAnchor, type CardMenuOpenMode } from './widgets/card-context-menu';
+import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widgets/library/back';
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
@@ -38,7 +39,7 @@ import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerPressedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing } from './tv-reveal';
-import { guidedTvFocus, isTvFocus, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
+import { guidedTvFocus, isTvFocus, isTvFormFactor, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useFocusedTVKeys } from './tv-keys';
 import { SectionBodyFocus } from './focus-boundary';
 import { selectEnv, selectViewport } from './host-source';
@@ -568,6 +569,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
   const cardPrimary = menuCard && node.press && (node.press.action === 'play' || node.press.action === 'playExtra' || node.press.action === 'person' || node.press.action === 'openHit' || cardArg.split('|')[0] === menuCard.id)
     ? { action: node.press.action, arg: cardArg }
     : null;
+  const libraryCard = useLibraryCard(!!cardPrimary);
   const library = ctx.dest && env.canManageLibraries && ctx.dest.kind !== 'screen' && ctx.dest.kind !== 'calendar'
     && ((node.press?.action === 'library' && cardArg === ctx.dest.id)
       || (node.press?.action === 'live' && ctx.dest.kind === 'live')) ? ctx.dest : undefined;
@@ -739,7 +741,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     : defaultFocus;
   const vertical = !!route || (!!fx.scrollY && !fx.scrollX);
   const stops = Platform.isTV && vertical ? readingStops(node) : undefined;
+  // On TV a library's sticky toolbar is drawn above the route's scroll view, not in it: focus in the
+  // toolbar can then never scroll the titles (Android scrolled a stuck header's laid-out place into
+  // view, the route's top, and the grid drew nothing there).
+  const pinIndex = routeScroll && isTvFormFactor() ? node.children.findIndex(child => pinnedToolbar(child, ctx, env)) : -1;
   const children = node.children.map((child, i) => {
+    if (i === pinIndex) return null;
     if (overHero && headerFill(child)) return null;
     if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} /></InHeader.Provider>;
     if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} /></ReadingStop.Provider>;
@@ -857,7 +864,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
-    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i] : []));
+    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i > pinIndex && pinIndex >= 0 ? i - 1 : i] : []));
     const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
     const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -926,7 +933,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
     const scroller = (
-      <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
+      <AScroll ref={scrollRef as never} horizontal={horizontal} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         // Let the search clear button receive taps while the keyboard is open.
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
@@ -940,6 +947,16 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
       </AScroll>
     );
     element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
+    if (pinIndex >= 0) {
+      element = (
+        <View style={[ROUTE_SCROLL, outerStyle as ViewStyle]}>
+          <View style={PINNED}>
+            <PinnedLibraryStrip.Provider value><SkinNode node={node.children[pinIndex]!} ctx={ctx} /></PinnedLibraryStrip.Provider>
+          </View>
+          <BelowPinnedToolbar.Provider value>{element}</BelowPinnedToolbar.Provider>
+        </View>
+      );
+    }
     if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;
@@ -1101,12 +1118,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
+          libraryCard?.focus(buttonRef.current);
           if (reveal && buttonRef.current) reveal(buttonRef.current, false, !gridCell?.immediate);
         }}
         onBlur={() => {
           set('focus', false);
           if (header?.hero && canFocusHome && ctx.row && !inHero && !inHeader) header.paint.setRowFocused(false);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.blurred(gridCell.index);
+          libraryCard?.blur();
           if (heroButton && buttonRef.current) buttonCarry?.focused(buttonRef.current, false);
           if ((Platform.isTV || web) && (inHero || heroControl)) holdHero(host.setFlag, false, Platform.isTV);
         }}
@@ -1357,6 +1376,16 @@ function RowGuide({ children }: { children: ReactElement<{ style: unknown }> }) 
 const ROUTE_SCROLL: ViewStyle = { flex: 1 };
 
 const BOX_SCROLL: ViewStyle = { flexGrow: 0 };
+
+// Above the titles, so a focused tab's ring or lift is not drawn under them.
+const PINNED: ViewStyle = { zIndex: 1 };
+
+/** A route's sticky toolbar holding the library's views (tabs, search, filters, sort), as the
+ * library page documents draw it. */
+function pinnedToolbar(child: RNode, ctx: Ctx, env: Env): boolean {
+  return child.kind === 'box' && child.base.style.position === 'sticky' && holds(child.when, ctx, env)
+    && child.children.some(inner => inner.id === 'vela-library-views');
+}
 
 // The guaranteed ring is drawn inside the frame; web focus-visible overrides the button too.
 const NO_RING = (web ? { outlineStyle: 'none', outlineWidth: 0 } : { outlineWidth: 0 }) as ViewStyle;

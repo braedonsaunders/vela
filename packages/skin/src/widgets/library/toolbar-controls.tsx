@@ -1,6 +1,6 @@
 // The library toolbar's controls: pill buttons (tabs, filter chips, Filters and Sort), and the
 // field frame its search and year inputs sit in. Skins own their dimensions, shape, font and colours.
-import { forwardRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { forwardRef, useCallback, useContext, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { FocusPressable } from '../../focus';
 import { InheritedContext, useHost } from '../../host';
@@ -9,6 +9,8 @@ import { useFocusClaim } from '../common/focus-claim';
 import { useLook } from '../common/look';
 import { tabFocusRing } from '../../resolve/vela-base/look';
 import { controlHeightRows } from '../../control-height';
+import { PinnedLibraryStrip } from './back';
+import { useChainLink } from './toolbar-chain';
 
 export const control = { height: '$ui.controlHeight', padding: '0px 12px', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control', border: '1px solid $ui.glassEdge', 'justify-content': 'center', 'flex-shrink': '0' };
 export const controlText = { color: '$ui.ink', 'font-size': '$ui.controlFontSize', 'font-weight': '500' };
@@ -46,12 +48,24 @@ export interface ButtonProps {
   badge?: number;
   expanded?: boolean;
   wrapLabel?: boolean;
+  /** TV: the view Down goes to (a native view tag). */
+  nextFocusDown?: number;
+  /** Its place along the toolbar's Left/Right chain (toolbar-chain.ts). */
+  chain?: { key: string; rank: number };
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, nextFocusDown, chain,
 }, ref) {
   const look = useLook();
+  const link = useChainLink(chain?.key, chain?.rank);
+  const linkRef = link.ref;
+  const bind = useCallback((node: ComponentRef<typeof FocusPressable> | null) => {
+    if (typeof ref === 'function') ref(node);
+    else if (ref) ref.current = node;
+    linkRef?.(node);
+  }, [ref, linkRef]);
+  const pinned = useContext(PinnedLibraryStrip);
   const compact = useCompactControls();
   const [focused, focus] = useState(false);
   const claim = useFocusClaim(preferred);
@@ -90,10 +104,10 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
       </View>}
       {trailing && <Glyph symbol={trailing} size={Math.round(glyphSize * 0.8)} color={look.ui.inkSecondary} />}
     </View>;
-  return <FocusPressable ref={ref} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
+  return <FocusPressable ref={bind} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
     disabled={disabled} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
-    hasTVPreferredFocus={claim} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') (event.target as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => focus(false)} onPress={onPress}
+    hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
     style={[compact ? { minHeight: 44, justifyContent: 'center', flexShrink: 0 } : pill, wrapLabel && { maxWidth: '100%' }]}>
     {compact ? <View style={pill}>{content}</View> : content}
@@ -106,4 +120,19 @@ export function ToolbarField({ children, width, flex }: { children: ReactNode; w
     {/* On the web the edge is drawn inside, so the select or field itself fills the whole 44px target. */}
     <View style={[look.box({ ...control, height: 'auto', ...controlHeightRows(control.height) }), width ? { width } : {}, flex ? { flexGrow: 1, flexShrink: 1, minWidth: 0 } : {}, Platform.OS === 'web' && { borderWidth: 0, boxShadow: `inset 0px 0px 0px 1px ${look.ui.glassEdge}` } as never]}>{children}</View>
   </InheritedContext.Provider>;
+}
+
+/** Brings a focused control into view on the web. A tab in a strip pinned above the titles only
+ * scrolls its strip sideways: nothing above it may scroll the page. */
+function revealOnWeb(target: HTMLElement, sideways: boolean) {
+  if (!sideways) {
+    target.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+    return;
+  }
+  let strip = target.parentElement;
+  while (strip && !(strip.scrollWidth > strip.clientWidth && /auto|scroll/.test(getComputedStyle(strip).overflowX))) strip = strip.parentElement;
+  if (!strip) return;
+  const own = target.getBoundingClientRect(), frame = strip.getBoundingClientRect();
+  if (own.left < frame.left) strip.scrollLeft -= frame.left - own.left;
+  else if (own.right > frame.right) strip.scrollLeft += own.right - frame.right;
 }

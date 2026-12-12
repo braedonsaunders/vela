@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
+import type { Library, LibraryContents, Page as ProtocolPage } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { tabTo, videoState, waitForVideoPlayback } from './player-ready';
 import { openSettings } from './settings-controls';
@@ -19,10 +20,26 @@ async function waitForPaint(target: ReturnType<Page['locator']>) {
   })).toBe(true);
 }
 
+async function focusSettledCard(page: Page, testId: string) {
+  // The loading cover draws a copy of the page and fades out; the opening focus can land after the
+  // grid draws. Wait for the one card on show, then focus it until it keeps focus.
+  const cards = page.getByTestId(testId).filter({ visible: true });
+  await expect.poll(() => cards.count()).toBe(1);
+  const card = cards.first();
+  await waitForPaint(card);
+  await expect.poll(() => card.evaluate(node => {
+    const element = node as HTMLElement;
+    if (document.activeElement !== element) element.focus();
+    return document.activeElement === element;
+  })).toBe(true);
+  return card;
+}
+
 async function installRemote(page: Page) {
   const entry = fileURLToPath(new URL('../../../apps/vela-webos/host.ts', import.meta.url));
   const host = execFileSync(process.env.VELA_E2E_BUN ?? 'bun', ['build', entry, '--target=browser'], { encoding: 'utf8' });
-  await page.addInitScript({ content: host + '\nif (sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
+  // about:blank (below) has no session storage to read.
+  await page.addInitScript({ content: host + '\nif (location.protocol !== "about:" && sessionStorage.getItem("e2e-own-keyboard")) window.__VELA_WEB_APP_HOST__.tv.tvKeyboard = true;' });
   await page.addInitScript(() => {
     const state = { fallbacks: 0, exits: 0 };
     Object.assign(window, { remoteBackState: state, PalmSystem: {
@@ -30,7 +47,13 @@ async function installRemote(page: Page) {
     } });
     window.addEventListener('vela:host-back', () => { state.fallbacks++; });
   });
-  await page.reload();
+  // Start the app again, now with the host. Reloaded while the first open's app is still starting,
+  // WebKit can run that app's pending commit after the new page commits: its Back listener lands on
+  // the new window and sees the host there, so one Back runs two apps' handlers (the old one exits).
+  // A blank page between them ends the first app before the second starts.
+  const url = page.url();
+  await page.goto('about:blank');
+  await page.goto(url);
 }
 
 async function remoteBack(page: Page, keys: ('keydown' | 'keyup')[] = ['keydown', 'keyup'], onWindow = false) {
@@ -94,6 +117,333 @@ test('Escape closes Appearance and leaves the profile menu open', async ({ app, 
   await page.keyboard.press('Escape');
   await expect(screen.getByRole('heading', 'Appearance')).toBeHidden();
   await expect(screen.getByTestId('profile-menu-panel')).toBeVisible();
+});
+
+type Place = { card: string; control: string; scrollTop: number; shown: boolean };
+
+/** Where focus is in a library grid: the card (test id, grid row and column) or the control, the
+ * titles' scroll offset, and whether the card first focused there (`window.velaKept`) is drawn wholly
+ * inside the titles' scroll view (below the pinned toolbar). */
+function installPlace() {
+  const velaControl = (active: Element | null) => active?.getAttribute('role') === 'tab'
+    ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}`
+    : active?.getAttribute('aria-label') || active?.textContent || '';
+  Object.assign(window, { velaControl, velaPlace: () => {
+    const active = document.activeElement as HTMLElement | null;
+    const track = document.querySelector('[data-vela-library-grid]');
+    let scroller = track?.parentElement ?? null;
+    while (scroller && !['auto', 'scroll'].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+    const row = active?.closest<HTMLElement>('[data-vela-grid-row]');
+    const kept = (window as typeof window & { velaKept?: string }).velaKept;
+    const box = kept ? Array.from(document.querySelectorAll<HTMLElement>(`[data-testid="${kept}"]`)).map(card => card.getBoundingClientRect()).find(rect => rect.width > 0) : undefined;
+    const body = scroller?.getBoundingClientRect();
+    return {
+      card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',
+      control: velaControl(active),
+      scrollTop: Math.round(scroller?.scrollTop ?? 0),
+      // A few pixels of slack for a skin that lifts the focused card (Mochi scales it past its layout box).
+      shown: !!box && !!body && box.top >= Math.max(body.top, 0) - 8 && box.bottom <= Math.min(body.bottom, innerHeight) + 8,
+    };
+  } });
+}
+
+const place = (page: Page) => page.evaluate(() => (window as typeof window & { velaPlace(): Place }).velaPlace());
+
+/** The place over the next few frames, so a move that lands a frame or two late is seen. */
+const frames = (page: Page, count = 6) => page.evaluate(async count => {
+  const seen: Place[] = [];
+  for (let i = 0; i < count; i++) {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    seen.push((window as typeof window & { velaPlace(): Place }).velaPlace());
+  }
+  return seen;
+}, count);
+
+/** Presses Enter on the Library tab once one copy of it has stayed alone for a few frames (a
+ * view sliding in draws a copy of the tabs over it until the slide ends). */
+async function openLibraryTab(page: Page) {
+  await expect.poll(() => page.evaluate(async () => {
+    for (let frame = 0; frame < 4; frame++) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      if (document.querySelectorAll('[role="tab"][aria-label="Library"]').length !== 1) return false;
+    }
+    return true;
+  })).toBe(true);
+  await page.getByRole('tab', { name: 'Library', exact: true }).press('Enter');
+  // The old view stays drawn, inert, while the new one slides in; the slide's end hands focus to the
+  // new view's Library tab a frame later. Until then a focus the test gives can be taken away again.
+  // The pressed tab is not selected, and is inert or gone once the view changes, so this holds only
+  // after the handoff.
+  await expect.poll(() => page.evaluate(() => {
+    const active = document.activeElement;
+    return !!active?.matches('[role="tab"][aria-label="Library"][aria-selected="true"]') && !active.closest('[inert]');
+  })).toBe(true);
+}
+
+/** Signs in, opens Movies' Library tab from Home, loads a second page and focuses a card in it. */
+async function deepLibraryCard(page: Page, screen: Parameters<typeof waitForLaunchDismissal>[0]) {
+  await signInRemote(page);
+  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await waitForLaunchDismissal(screen);
+  await openLibraryTab(page);
+  // The view slides in under a pinned copy of the tabs; once that copy is gone, the slide's end
+  // hands focus back to the tab a frame later.
+  await expect.poll(() => page.getByRole('tablist', { name: 'Library views' }).count()).toBe(1);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  const grid = page.locator('[data-vela-library-grid]');
+  const loaded = () => grid.evaluate(node => Number((node as HTMLElement).dataset.velaGridItems));
+  await focusSettledCard(page, 'title-title-1-1');
+  await page.evaluate(installPlace);
+  // Walk down to Show more and load the next page.
+  const pageSize = await loaded();
+  for (let press = 0; press < 40 && (await place(page)).card; press++) {
+    const before = await place(page);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => JSON.stringify(await place(page))).not.toBe(JSON.stringify(before));
+  }
+  expect((await place(page)).control).toBe('Show more');
+  await page.keyboard.press('Enter');
+  await expect.poll(loaded).toBeGreaterThan(pageSize);
+  // Show more goes with the last page and focus with it: start again from the first new card.
+  const columns = await grid.evaluate(node => node.querySelector('[data-vela-grid-row]')!.querySelectorAll('[data-testid^="title-"]').length);
+  const firstNew = Math.floor(pageSize / columns);
+  await expect.poll(() => grid.evaluate((node, row) => {
+    const card = node.querySelector<HTMLElement>(`[data-vela-grid-row="${row}"] [data-testid^="title-"]`);
+    if (card && document.activeElement !== card) card.focus();
+    return !!card && document.activeElement === card;
+  }, firstNew)).toBe(true);
+  for (let press = 0; press < 2; press++) {
+    const before = await place(page);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await place(page)).card).not.toBe(before.card);
+  }
+  const row = Number((await place(page)).card.split('@')[1]!.split(':')[0]);
+  expect(row * columns).toBeGreaterThanOrEqual(pageSize);
+  await page.evaluate(() => Object.assign(window, { velaKept: (document.activeElement as HTMLElement).dataset.testid }));
+  // Let the scroll that brought the card into view finish: the same place over several frames.
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  const start = await place(page);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  expect(start.shown).toBe(true);
+  return start;
+}
+
+test('webOS Back from far down a library grid focuses the active tab, and Down returns to the same card', async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const start = await deepLibraryCard(page, screen);
+  await app.screenshot('library-grid-focus');
+  const onTab = { card: '', control: 'tab:Library:true', scrollTop: start.scrollTop, shown: true };
+
+  expect(await remoteBack(page, ['keydown', 'keyup'], true)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  for (const seen of await frames(page)) expect(seen).toEqual(onTab);
+  await app.screenshot('library-tab-focus');
+
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await place(page)).card).toBe(start.card);
+  for (const seen of await frames(page)) expect(seen).toEqual(start);
+
+  // Right along every toolbar control and Left back: each press reaches the next control, and the
+  // titles stay put and drawn. Down from the tab then still returns to the card.
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  // The toolbar's remote-focusable controls in order, named as the place names the focused one.
+  const controls = await page.evaluate(() => {
+    const toolbar = document.querySelector('[data-testid="library-toolbar"]')!;
+    const name = (window as typeof window & { velaControl(el: Element | null): string }).velaControl;
+    return Array.from(toolbar.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+      .map(name);
+  });
+  const at = controls.indexOf(onTab.control);
+  // The last tab, then Search (Android TV's own search went from Collections to a poster here).
+  expect(controls.slice(at + 1, at + 3)).toEqual(['tab:Collections:false', 'Search this library']);
+  expect(controls).toContain('Filters');
+  expect(controls.some(control => control.startsWith('Sort'))).toBe(true);
+  const along = async (key: 'ArrowRight' | 'ArrowLeft', control: string) => {
+    await page.keyboard.press(key);
+    await expect.poll(async () => (await place(page)).control, { message: `${key} to ${control}` }).toBe(control);
+    for (const seen of await frames(page)) expect(seen).toEqual({ ...onTab, control });
+  };
+  // Press past the last control, then return via the first tab.
+  for (const control of controls.slice(at + 1)) await along('ArrowRight', control);
+  await along('ArrowRight', controls.at(-1)!);
+  for (const control of controls.slice(0, -1).reverse()) await along('ArrowLeft', control);
+  for (const control of controls.slice(1, at + 1)) await along('ArrowRight', control);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await place(page)).card).toBe(start.card);
+  for (const seen of await frames(page)) expect(seen).toEqual(start);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  expect((await place(page)).scrollTop).toBe(start.scrollTop);
+  expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
+});
+
+test('webOS Back from a Mochi library grid focuses the active tab, and Down returns to the same card', async ({ app, browser, screen }) => {
+  await browser.setViewport({ width: 1920, height: 1080 });
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  const profile = page.getByTestId('profile-menu');
+  await profile.press('Enter');
+  await page.getByTestId('skin-picker').press('Enter');
+  await page.getByRole('button', { name: 'Mochi', exact: true }).click();
+  await page.getByRole('button', { name: 'Mochi', exact: true }).waitFor({ state: 'hidden' });
+  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await waitForLaunchDismissal(screen);
+  const tabs = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab');
+  await expect.poll(() => tabs.count()).toBeGreaterThan(1);
+  await openLibraryTab(page);
+  await expect.poll(() => page.getByRole('tablist', { name: 'Library views' }).count()).toBe(1);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await focusSettledCard(page, 'title-title-1-1');
+  await page.evaluate(installPlace);
+  // A few rows down, so the titles have scrolled under the pinned heading and views.
+  for (let press = 0; press < 4; press++) {
+    const before = await place(page);
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => (await place(page)).card).not.toBe(before.card);
+  }
+  await page.evaluate(() => Object.assign(window, { velaKept: (document.activeElement as HTMLElement).dataset.testid }));
+  await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
+  const start = await place(page);
+  expect(start.scrollTop).toBeGreaterThan(0);
+  expect(start.shown).toBe(true);
+  const onTab = { card: '', control: 'tab:Library:true', scrollTop: start.scrollTop, shown: true };
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  for (const seen of await frames(page)) expect(seen).toEqual(onTab);
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(async () => (await place(page)).card).toBe(start.card);
+  for (const seen of await frames(page)) expect(seen).toEqual(start);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect(screen.getByRole('tab', 'Library')).toBeFocused();
+  expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
+});
+
+test('webOS Back blurs the library search field without moving to its tab', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  // Start in Collections so switching tabs cannot restore focus while testing Back.
+  await app.open('/vela/library/movies?view=collections');
+  await waitForLaunchDismissal(screen);
+  const search = page.getByRole('textbox', { name: 'Search Collections' });
+  await expect.poll(() => search.count()).toBe(1);
+  // The route's opening focus can land after the field draws: focus it until it keeps focus.
+  await expect.poll(() => search.evaluate(async element => {
+    for (let frame = 0; frame < 3; frame++) {
+      if (document.activeElement !== element) (element as HTMLElement).focus();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    return document.activeElement === element;
+  })).toBe(true);
+  await expect(screen.getByRole('textbox', 'Search Collections')).toBeFocused();
+  const url = page.url();
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  expect(await search.evaluate(element => document.activeElement === element)).toBe(false);
+  await expect(screen.getByRole('tab', 'Collections')).not.toBeFocused();
+  expect(page.url()).toBe(url);
+});
+
+test('webOS Left and Right in a library search field collapse a selection and move the caret before leaving', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await app.open('/vela/library/movies?view=library');
+  await waitForLaunchDismissal(screen);
+  const search = page.getByRole('textbox', { name: 'Search this library' });
+  await expect.poll(() => search.count()).toBe(1);
+  await expect.poll(() => search.evaluate(async element => {
+    for (let frame = 0; frame < 3; frame++) {
+      if (document.activeElement !== element) (element as HTMLElement).focus();
+      await new Promise(resolve => requestAnimationFrame(resolve));
+    }
+    return document.activeElement === element;
+  })).toBe(true);
+  await page.keyboard.type('wild');
+  const field = () => search.evaluate(element => {
+    const input = element as HTMLInputElement;
+    return { focused: document.activeElement === input, start: input.selectionStart, end: input.selectionEnd };
+  });
+  // All of the text selected: Left collapses it to the start and stays in the field.
+  await search.evaluate(element => (element as HTMLInputElement).select());
+  await page.keyboard.press('ArrowLeft');
+  expect(await field()).toEqual({ focused: true, start: 0, end: 0 });
+  // A caret inside the text moves; at the end, Right leaves along the toolbar.
+  await page.keyboard.press('ArrowRight');
+  expect(await field()).toEqual({ focused: true, start: 1, end: 1 });
+  await search.evaluate(element => (element as HTMLInputElement).select());
+  await page.keyboard.press('ArrowRight');
+  expect(await field()).toEqual({ focused: true, start: 4, end: 4 });
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(async () => (await field()).focused).toBe(false);
+  // To Filters, the next control along the toolbar, not the navigation above it.
+  await expect.poll(() => page.evaluate(() => {
+    const active = document.activeElement;
+    return active && !active.closest('nav, [role="navigation"]') ? active.getAttribute('aria-label') ?? (active as HTMLElement).innerText.trim() : '';
+  })).toBe('Filters');
+});
+
+test('webOS Back closes a library card menu before moving to the selected tab', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await signInRemote(page);
+  await app.open('/vela/library/movies?view=library');
+  await waitForLaunchDismissal(screen);
+  const tab = page.getByRole('tab', { name: 'Library', exact: true, selected: true });
+  await expect.poll(() => tab.count()).toBe(1);
+  const card = await focusSettledCard(page, 'title-title-1-1');
+  await card.click({ button: 'right' });
+  const menu = screen.getByTestId('card-context-menu');
+  await expect(menu).toBeVisible();
+
+  // The scope should handle keydown, even when the remote sends no keyup.
+  expect(await remoteBack(page, ['keydown'])).toEqual({ fallbacks: 0, exits: 0 });
+  // The closing menu's Escape scope remains registered until it unmounts.
+  await page.getByTestId('card-context-menu').waitFor({ state: 'detached' });
+  // Let the menu's queued focus restoration finish before sending another press.
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  await expect.poll(() => card.evaluate(element => document.activeElement === element)).toBe(true);
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
+  await expect.poll(() => tab.evaluate(element => document.activeElement === element)).toBe(true);
+});
+
+test('webOS Back leaves a single-tab library in one press', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const singleTabMovies = (library: Library) => library.id === 'movies'
+    ? { ...library, tabs: library.tabs?.filter(tab => tab.kind === 'library') }
+    : library;
+  // The items response also carries the library declaration and can replace the earlier list entry.
+  await page.route(/\/vela\/v0\/libraries(?:\/movies\/items)?(?:\?|$)/, async route => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const data = await response.json() as ProtocolPage<Library> | LibraryContents;
+    const json = 'library' in data
+      ? { ...data, library: singleTabMovies(data.library) }
+      : { ...data, items: data.items.map(singleTabMovies) };
+    await route.fulfill({ response, json });
+  });
+  await signInRemote(page);
+  await page.getByRole('link', { name: 'Movies', exact: true }).click();
+  await waitForLaunchDismissal(screen);
+  const tabs = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab');
+  await expect.poll(() => tabs.count()).toBe(1);
+  expect(await tabs.first().getAttribute('aria-selected')).toBe('true');
+  await focusSettledCard(page, 'title-title-1-1');
+
+  expect(await remoteBack(page)).toEqual({ fallbacks: 1, exits: 0 });
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/');
 });
 
 test('webOS Back closes one dialog and stays in the app', async ({ app, browser, screen }) => {
@@ -502,3 +852,35 @@ test('the remote reaches Playback info through More on wide and compact rows', a
     })).status, { path, saved })).toBe(200);
   }
 });
+
+// With the Movies grid at the top, these are the host's Left destinations on main.
+for (const skin of ['Cinematic', 'Mochi', 'Lounge', 'Index']) {
+  test(`webOS Left leaves the first library tab and Right stops at the last control in ${skin}`, async ({ app, browser, screen }) => {
+    await browser.setViewport(skin === 'Lounge' ? { width: 1280, height: 720 } : { width: 1920, height: 1080 });
+    await app.open('/vela/');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await signInRemote(page);
+    await page.getByTestId('profile-menu').press('Enter');
+    await page.getByTestId('skin-picker').click();
+    await page.getByRole('button', { name: skin, exact: true }).click();
+    await page.getByRole('button', { name: skin, exact: true }).waitFor({ state: 'hidden' });
+    await page.getByRole('link', { name: 'Movies', exact: true }).first().click();
+    await waitForLaunchDismissal(screen);
+    await openLibraryTab(page);
+    await focusSettledCard(page, 'title-title-1-1');
+    const first = page.getByRole('tablist', { name: 'Library views' }).getByRole('tab').first();
+    await expect.poll(() => page.getByRole('tablist', { name: 'Library views' }).count()).toBe(1);
+    await expect.poll(async () => { await first.focus(); return first.evaluate(tab => tab === document.activeElement); }).toBe(true);
+    await page.keyboard.press('ArrowLeft');
+    await expect(screen.getByRole('link', skin === 'Index' ? 'Movies' : 'Vela home')).toBeFocused();
+
+    const last = page.getByTestId('library-sort');
+    await last.focus();
+    await page.evaluate(installPlace);
+    const before = await place(page);
+    expect(before.control).toBeTruthy();
+    await page.keyboard.press('ArrowRight');
+    for (const seen of await frames(page)) expect(seen).toEqual(before);
+    expect(await last.evaluate(node => node === document.activeElement)).toBe(true);
+  });
+}
