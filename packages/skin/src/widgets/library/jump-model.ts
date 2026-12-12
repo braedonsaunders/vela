@@ -1,6 +1,7 @@
 // Pure helpers for the library letter strip and Jump panel.
 import type { LibraryJumpBucket } from '@vela/core';
 import type { GridLane } from '../../render-shared';
+import { tvPixelScale } from '../../tv-pixel-scale';
 import type { LibraryPage } from './model';
 
 /** Gap between letter tiles in the Jump panel (px). */
@@ -40,14 +41,35 @@ export function bucketAt(buckets: readonly LibraryJumpBucket[], index: number): 
 /** Row heights for one strip: the comfortable one and the smallest still usable for the input. */
 export interface LetterRows { preferred: number; minimum: number }
 
-/** Every letter at the preferred row, else every letter in smaller rows down to the minimum,
- * else letters spread evenly across the alphabet at the minimum (Jump then reaches the rest). */
+/** Ten-foot letter sizes are authored on tvOS's 1080-line canvas in points. A density-scaled TV
+ * canvas (Android TV's 960×540 dp) scales them as the guide does, so the strip takes the same share
+ * of the screen on both. */
+export function tenFootUnit(width: number, height: number): number {
+  return tvPixelScale(width, height) / 1.25;
+}
+
+/** The letters with titles: an empty bucket never takes a row. */
+export function populatedLetters(buckets: readonly LibraryJumpBucket[]): readonly LibraryJumpBucket[] {
+  return buckets.every(bucket => bucket.count > 0) ? buckets : buckets.filter(bucket => bucket.count > 0);
+}
+
+/** Every populated letter at the preferred row, else in smaller rows down to the minimum, else
+ * letters spread evenly across the alphabet at the minimum (Jump then reaches the rest). Empty
+ * letters never take a row. */
 export function fitLetters(buckets: readonly LibraryJumpBucket[], height: number, rows: LetterRows): { row: number; letters: readonly LibraryJumpBucket[] } {
-  const count = buckets.length;
+  const letters = populatedLetters(buckets);
+  const count = letters.length;
   if (!count || height <= 0) return { row: rows.preferred, letters: [] };
-  if (count * rows.preferred <= height) return { row: rows.preferred, letters: buckets };
-  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters: buckets };
-  return { row: rows.minimum, letters: spreadLetters(buckets, Math.floor(height / rows.minimum)) };
+  if (count * rows.preferred <= height) return { row: rows.preferred, letters };
+  if (count * rows.minimum <= height) return { row: Math.floor(height / count), letters };
+  return { row: rows.minimum, letters: spreadLetters(letters, Math.floor(height / rows.minimum)) };
+}
+
+/** The ten-foot strip's rows on a 1080-line canvas in points: 29, and a floor of 20 that every
+ * built-in skin's library fits 27 letters in at 1080p, 720p and Android TV's 540 dp. The text-size
+ * setting grows only the comfortable row; at the floor the glyph shrinks to the row instead. */
+export function tenFootRows(unit: number, fontScale: number): LetterRows {
+  return { preferred: Math.round(29 * Math.max(1, fontScale) * unit), minimum: Math.round(20 * unit) };
 }
 
 /** `slots` letters spread evenly over the library order, keeping the first and the last. */

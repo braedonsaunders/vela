@@ -9,7 +9,7 @@ import { isTvFocus, isTvFormFactor } from '../../tv-focus';
 import { useFocusedDirectionKeys } from '../../tv-keys';
 import { useLook } from '../common/look';
 import { jumpTo, useJumpFocus } from './jump';
-import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, stripReplacesJump, type LetterRows } from './jump-model';
+import { bucketAt, fitLetters, letterJumpDebounce, letterFontSize, populatedLetters, stripReplacesJump, tenFootRows, tenFootUnit, type LetterRows } from './jump-model';
 import { LetterSpace } from './letter-overlay';
 
 type Letter = ComponentRef<typeof FocusPressable>;
@@ -48,8 +48,8 @@ function Letters({ space, layout, buckets }: {
   const tenFoot = isTvFormFactor();
   const fontScale = Math.min(2, useWindowDimensions().fontScale);
   const coarse = useCoarsePointer();
-  const rows: LetterRows = tenFoot
-    ? { preferred: Math.round(29 * Math.max(1, fontScale)), minimum: Math.round(22 * Math.max(1, fontScale)) }
+  const unit = tenFoot ? tenFootUnit(host.viewport.width, host.viewport.height) : 1;
+  const rows: LetterRows = tenFoot ? tenFootRows(unit, fontScale)
     : coarse ? { preferred: 44, minimum: 32 } : { preferred: 26, minimum: 18 };
   const { row: height, letters } = useMemo(() => fitLetters(buckets, space.height ?? 0, rows),
     [buckets, space.height, rows.preferred, rows.minimum]);
@@ -117,7 +117,7 @@ function Letters({ space, layout, buckets }: {
 
   const visible = letters.length > 0;
   // Jump stays until every bucket is drawn: while measuring, without a grid or toolbar, or with a subset.
-  const replacesJump = stripReplacesJump(space.height, letters.length, buckets.length);
+  const replacesJump = stripReplacesJump(space.height, letters.length, populatedLetters(buckets).length);
   useLayoutEffect(() => {
     if (!replacesJump) return;
     layout.lettersShown.set(true);
@@ -224,7 +224,7 @@ function Letters({ space, layout, buckets }: {
   if (!visible) return null;
   const label = msg('library.jumpTitle');
   const paintHeight = tenFoot ? height - 2 : Math.min(28, height - 2);
-  const fontSize = letterFontSize((tenFoot ? 18 : 13) * fontScale, space.lane, paintHeight);
+  const fontSize = letterFontSize((tenFoot ? 18 * unit : 13) * fontScale, space.lane, paintHeight);
   const buttons = letters.map(bucket => {
     // In a subset the nearest shown letter stands in for the current one.
     const selected = engaged && bucket === entry;
