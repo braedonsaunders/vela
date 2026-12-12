@@ -334,6 +334,8 @@ export class Playback {
 
   /** The last position the player reported for the current session. */
   private lastPosition: LastPosition | undefined;
+  /** Counts confirmed stops, so two stops of a title at the same place stay distinct. */
+  private stops = 0;
   private lastPresentation?: { sourceGeneration: number; paused: boolean };
 
   /** The session's scrub thumbnail sheets, and an offer read apart from the plan (`trickplayOffer`). */
@@ -349,7 +351,7 @@ export class Playback {
   constructor(
     private readonly box: StateBox<VelaState>,
     private readonly session: Session,
-    private readonly watched: (watched: Watched) => void,
+    private readonly watched: (watched: Watched, media?: V.MediaClass) => void,
     private readonly reconcile: (watched: Watched, media?: V.MediaClass) => void,
     private readonly seriesTracks?: SeriesTracks,
     private readonly downloads?: Downloads,
@@ -2846,6 +2848,8 @@ export class Playback {
     });
     let confirmedPosition: number | undefined;
     let confirmedDuration: number | undefined;
+    let confirmedViewedAt: string | undefined;
+    let confirmedPlayed: boolean | undefined;
     try {
       const adapter = held?.adapter ?? (await this.session.ready()).adapter;
       const ack = await reported;
@@ -2874,11 +2878,13 @@ export class Playback {
         const detail = await adapter.detail(titleId, true);
         confirmedPosition = detail.title.watch?.positionSeconds;
         confirmedDuration = detail.title.watch?.durationSeconds;
+        confirmedViewedAt = detail.title.watch?.lastViewedAt;
+        confirmedPlayed = detail.title.watch?.played;
       }
     } catch {
       // Keep a failed stop eligible for pagehide cleanup.
     }
-    if (!viewerChanged && epoch === this.session.epoch && (phase !== 'ended' || completeEpisode || held?.deferredWatch)) this.afterWatching(plan, target, confirmedPosition, last, reported, runtime ?? confirmedDuration);
+    if (!viewerChanged && epoch === this.session.epoch && (phase !== 'ended' || completeEpisode || held?.deferredWatch)) this.afterWatching(plan, target, confirmedPosition, last, reported, runtime ?? confirmedDuration, false, confirmedViewedAt, confirmedPlayed);
   }
 
   /**
@@ -2887,17 +2893,19 @@ export class Playback {
    */
   private afterWatching(plan: V.PlaybackPlan, target: PlaybackTarget | null, confirmedPosition?: number,
     last = this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined, reported = this.reporting,
-    confirmedDuration?: number, completed = false): void {
+    confirmedDuration?: number, completed = false, confirmedViewedAt?: string, confirmedPlayed?: boolean): void {
     const titleId = plan.titleId ?? (target?.kind === 'title' ? target.id : '');
     if (!titleId || plan.extraId || target?.kind === 'extra' || plan.purpose === 'preview') return;
     const finished = completed || last?.ended === true;
     if (!last && !finished) return;
     const durationSeconds = confirmedDuration ?? (last && !plan.sourceFailure ? plan.durationSeconds : undefined);
-    const watched: Watched = { titleId, positionSeconds: confirmedPosition ?? last?.seconds ?? 0, finished, durationSeconds };
+    const watched: Watched = { titleId, positionSeconds: confirmedPosition ?? last?.seconds ?? 0, finished, durationSeconds, sequence: ++this.stops,
+      ...(confirmedPlayed !== undefined ? { played: confirmedPlayed } : {}),
+      ...(confirmedPosition !== undefined && confirmedViewedAt ? { viewedAt: confirmedViewedAt } : {}) };
     // Resume eligibility belongs to the server (Ether, for example, drops positions below
     // 5%). Publish only its answer, never a local position that will immediately disappear.
-    if (confirmedPosition !== undefined) this.watched(watched);
     const media = target?.kind === 'title' ? target.media : undefined;
+    if (confirmedPosition !== undefined) this.watched(watched, media);
     const epoch = this.session.epoch;
     void reported.then(() => { if (epoch === this.session.epoch) this.reconcile(watched, media); });
   }

@@ -135,6 +135,10 @@ test('persists a movie, resumes a partial, plays offline, replays progress and d
       const action = page.getByTestId('detail-download');
       const row = page.getByTestId(`download-${titleId}`);
       await expect.poll(() => action.getAttribute('aria-label'), { timeout: 30_000 }).toBe('Download');
+      // The action is drawn while the launch cover still holds input: an Enter before it lifts is lost.
+      await expect.poll(() => page.getByTestId('vela-launch').count(), { timeout: 30_000 }).toBe(0);
+      await visible(action);
+      await expect.poll(async () => await action.isEnabled() && await action.evaluate(node => !node.closest('[inert]'))).toBe(true);
       await admin(page, downloadReadsPath, 'DELETE');
       await admin(page, '/__admin/faults', 'POST', { downloadTruncate: 1, bandwidthBps: 4_000_000 });
       await page.evaluate(stubStorage, true);

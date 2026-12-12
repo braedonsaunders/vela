@@ -26,8 +26,9 @@ import { PendingTitles } from './pending';
 import type { Session } from './session';
 import { failed, loading, ready, StateBox, type Loadable } from './state';
 import type { VelaState } from './index';
-import { optimisticTitleWatch, optimisticWatchState, watchRow } from './watch-state';
+import { optimisticTitleWatch, optimisticWatchState, watchRow, type Change } from './watch-state';
 import { readRetryDelay, withReadRetry, type ReadRetryOptions } from './read-retry';
+import { HOME_REFRESH_FAILURE_FLOOR_MS, HOME_REFRESH_SPACING_MS } from './home';
 
 /** A library view: sort, direction and filters; absent fields are the server's defaults. */
 export interface LibraryQuery {
@@ -183,7 +184,8 @@ export class Catalogue {
         this.box.update('titleFeedback', state => ({ ...state, revision: state.revision + 1 }));
       }
       if (change.watchlisted !== undefined || change.favorite !== undefined || change.played !== undefined || change.continueWatching === false || feedbackChange) {
-        void this.refreshHome();
+        const feedback = feedbackChange && result?.watch ? { notInterested: result.watch.notInterested, thumbsUp: result.watch.thumbsUp } : {};
+        this.refreshHome(id, { ...change, ...feedback, ...(title?.kind === 'season' && change.played !== undefined ? { season: title } : {}) });
       }
       // Patch held shelves immediately and let on-screen recommendations refresh.
       if (change.played !== undefined || change.continueWatching === false || feedbackChange) {
@@ -290,6 +292,9 @@ export class Catalogue {
   /** Part reads in flight, shared by a prefetch and the page that then opens. A shared read stops
    * retrying only once every reader that joined it has left (`join`). */
   private readonly partReads = new Map<string, { epoch: number; progressRevision: number; promise: Promise<unknown>; join(signal?: AbortSignal): boolean }>();
+  /** When each recommended rows part may next be read quietly as the viewer returns
+   * (refreshLibraryRecommendations): Home's ambient spacing and failure floor, per library and tab. */
+  private readonly rowsDue = new Map<string, { at: number; failed: boolean }>();
   /** Collections are a side read some servers answer in tens of seconds: they wait in a lane of
    * their own, so they never hold every connection to the server (lane.ts). */
   private readonly sideLane = new Lane(SIDE_READS);
@@ -362,7 +367,8 @@ export class Catalogue {
     private readonly session: Session,
     private readonly artWidth: () => number,
     private readonly retryOptions: Pick<ReadRetryOptions, 'sleep'> = {},
-    private readonly refreshHome: () => void = () => {},
+    /** Home reads again after a confirmed mutation; a played/unplayed change names its title and change. */
+    private readonly refreshHome: (id?: string, change?: Change) => void = () => {},
     /** This device plays YouTube trailers in the privacy-enhanced embed (VelaPlatform.trailerEmbed). */
     private readonly platformEmbedsTrailers = false,
     private readonly platformLaunchesApps?: boolean,
@@ -376,6 +382,7 @@ export class Catalogue {
       this.collectionReads.clear();
       this.playbackDurations.clear();
       this.parts.update('held', () => new Map());
+      this.rowsDue.clear();
       this.pending.clear();
       for (const timer of this.reconcileTimers) clearTimeout(timer);
       this.reconcileTimers.clear();
@@ -628,9 +635,9 @@ export class Catalogue {
    * read serves a prefetch and the page that opens; the answer is held for the session at the
    * progress revision it was read at.
    */
-  async libraryRecommendations(id: string, kind: V.Library['kind'], freshRows = false, tab?: string, signal?: AbortSignal): Promise<Row[] | undefined> {
+  async libraryRecommendations(id: string, kind: V.Library['kind'], freshRows = false, tab?: string, signal?: AbortSignal, refresh = false): Promise<Row[] | undefined> {
     const rowsTab = this.rowsTab(tab);
-    const page = await this.readPageRows(partKey('rows', id, rowsTab), false, signal, async (connection, shared) => {
+    const page = await this.readPageRows(partKey('rows', id, rowsTab), refresh, signal, async (connection, shared) => {
       const adapter = connection.adapter;
       if (!hasLibraryRecommendations(adapter)) return undefined;
       const [value, images] = await Promise.all([
@@ -641,6 +648,23 @@ export class Catalogue {
       return { rows: value.map(row => { const model = feedRow(row, images, this.artWidth()); return { ...model, items: model.items.map(item => withDateDisplay(item, display)) }; }) };
     });
     return page?.rows;
+  }
+
+  /**
+   * A library's recommended rows on show, read again quietly as the viewer returns to them (the app
+   * foregrounded, the section focused; store.ambient): the policy Home's ambient refresh follows,
+   * per library and tab. Any read of the rows spaces the next by HOME_REFRESH_SPACING_MS, a failed
+   * one by HOME_REFRESH_FAILURE_FLOOR_MS from its failure, and a return while one is read asks
+   * nothing more. Only rows already held are read again; the answer replaces them (adoptRows).
+   * `moved`: the page's rows are behind the progress revision (a stop, a confirmed change), so
+   * they read at once, held or not, held back only by a failure's floor. Undefined when nothing was read.
+   */
+  async refreshLibraryRecommendations(id: string, kind: V.Library['kind'], tab?: string, moved = false): Promise<Row[] | undefined> {
+    const key = partKey('rows', id, this.rowsTab(tab));
+    const due = this.rowsDue.get(key);
+    // Rows that moved read even if the session's cache dropped them (the page still shows its own).
+    if (!moved && !this.heldPart(key) || due && Date.now() < due.at && (!moved || due.failed)) return undefined;
+    return this.libraryRecommendations(id, kind, true, tab, undefined, !moved);
   }
 
   /** Library Recommended and designed collections share their held rows and read lifecycle. */
@@ -728,6 +752,7 @@ export class Catalogue {
       }
     })();
     this.partReads.set(key, { epoch, progressRevision, promise, join });
+    if (name === 'rows') this.rowsDue.set(key, { at: Date.now() + HOME_REFRESH_SPACING_MS, failed: false });
     if (!held) this.setPart(key, { epoch, progressRevision, load: 'loading' });
     const current = () => epoch === this.session.epoch && this.partReads.get(key)?.promise === promise;
     try {
@@ -740,7 +765,10 @@ export class Catalogue {
     } catch (error) {
       if (current()) {
         if (controller.signal.aborted) this.setPart(key, held ? previous : undefined);
-        else this.setPart(key, { epoch, progressRevision: held?.progressRevision ?? progressRevision, load: 'failed', value: held?.value, readAt: name === 'collections' ? Date.now() : undefined });
+        else {
+          this.setPart(key, { epoch, progressRevision: held?.progressRevision ?? progressRevision, load: 'failed', value: held?.value, readAt: name === 'collections' ? Date.now() : undefined });
+          if (name === 'rows') this.rowsDue.set(key, { at: Date.now() + HOME_REFRESH_FAILURE_FLOOR_MS, failed: true });
+        }
       }
       throw error;
     } finally {

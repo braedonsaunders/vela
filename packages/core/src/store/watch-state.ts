@@ -5,7 +5,7 @@ import type { VelaState } from './index';
 import type { Loadable } from './state';
 import type { LikedList, MusicState } from './music';
 
-type Change = Omit<WatchRequest, 'idempotencyKey'> & {
+export type Change = Omit<WatchRequest, 'idempotencyKey'> & {
   positionSeconds?: number;
   progressLabel?: string;
   season?: Pick<Card, 'showId' | 'seasonNumber'>;
@@ -75,7 +75,7 @@ function detail(value: DetailModel, id: string, change: Change): DetailModel {
   };
 }
 
-function homeWatch(home: HomeModel, id: string, change: Change): HomeModel {
+export function homeWatch(home: HomeModel, id: string, change: Change): HomeModel {
   const targets = change.played === false
     ? new Map([...home.hero, ...home.rows.flatMap(row => row.items)]
       .filter(card => matchesWatch(card, id, change)).map(card => [card.id, card]))

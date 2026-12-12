@@ -569,18 +569,20 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     return () => { foreground.remove(); clearInterval(interval); };
   }, [store, state.auth.phase, state.auth.serverKind, live, multiviewController, calendarVisible]);
   const backHeld = useBackHeld();
-  const homeVisible = pathname === '/' && !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
+  // The viewer came back to the surface on show (Home, a library's recommended rows; store.ambient,
+  // which the focused section names). This only reports the foreground facts; core's policy decides.
+  const surfaceVisible = !pickerOpen && !playlistTarget && !state.auth.plexSwitching && !backHeld;
   useEffect(() => {
-    if (!homeVisible || state.auth.phase !== 'signed-in') return;
+    if (!surfaceVisible || state.auth.phase !== 'signed-in') return;
     const web = Platform.OS === 'web';
     const refresh = () => {
       if (web ? document.hidden || !document.hasFocus() || document.querySelector('[aria-modal="true"], [role="menu"]')
         : AppState.currentState !== 'active') return;
-      void store.home.refresh('ambient');
+      void store.ambient.returned();
     };
     const foreground = AppState.addEventListener('change', next => { if (next === 'active') refresh(); });
     const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', refresh) : undefined;
-    // Lite devices only read in response to foregrounding; a TV left on Home costs no polling.
+    // Lite devices only read in response to foregrounding; a TV left on a page costs no polling.
     const idle = appRenderTier() === 'lite' ? undefined : setInterval(refresh, 10 * 60_000);
     if (web) {
       window.addEventListener('focus', refresh);
@@ -595,7 +597,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
         document.removeEventListener('visibilitychange', refresh);
       }
     };
-  }, [store, homeVisible, state.auth.phase]);
+  }, [store, surfaceVisible, state.auth.phase]);
   const pickDocument = useCallback((index: number) => {
     if (appearance?.force) return;
     setChoice(documents[index]!.id);
