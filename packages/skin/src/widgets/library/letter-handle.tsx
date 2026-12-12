@@ -8,7 +8,7 @@ import { useHost } from '../../host';
 import { web, type RouteLayoutValue } from '../../render-shared';
 import { useLook } from '../common/look';
 import { jumpTo, useWindowReset } from './jump';
-import { bucketAt, currentTitle, handleEnd, handleFraction, handleShowing, type LetterSpaceValue } from './jump-model';
+import { bucketAt, currentTitle, handleEnd, handleFraction, handlePresence, handleShowing, type LetterSpaceValue } from './jump-model';
 import { handleDrag, handleGrab, type HandleTouch } from './letter-drag';
 
 /** A finger-sized grab area around the slim pill; the rest of the edge still scrolls the grid. */
@@ -74,14 +74,13 @@ export function LetterHandle({ space, layout, buckets }: {
     opacity.value = still ? (shown ? 1 : 0) : withTiming(shown ? 1 : 0, { duration: FADE_MS });
   }, [opacity, shown, still]);
   const fade = useAnimatedStyle(() => ({ opacity: opacity.value }));
-  // The route's scroll indicator gives way only while the handle is drawn.
+  // The route's scroll indicator gives way only while the grip is visible or takes input: from a
+  // scroll until its fade-out ends. A handle at rest, faded to nothing, leaves the indicator.
   const height = space.height ?? 0;
   const usable = height > 0;
-  useLayoutEffect(() => {
-    if (!usable) return;
-    layout.handleMounted.set(true);
-    return () => layout.handleMounted.set(false);
-  }, [layout, usable]);
+  const presence = useMemo(() => handlePresence(present => layout.handleMounted.set(present), FADE_MS), [layout]);
+  useLayoutEffect(() => presence.shown(usable && shown, still), [presence, usable, shown, still]);
+  useLayoutEffect(() => presence.cancel, [presence]);
 
   if (!usable) return null;
   const track = Math.max(1, height - GRAB.height);

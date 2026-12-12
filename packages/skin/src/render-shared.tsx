@@ -119,7 +119,8 @@ export interface RouteLayoutValue {
   /** The route's own vertical scroll offset, at least 0 (a pull past the top reads 0). It moves only
    * when the route scrolls, unlike `scrolled()`, which layout changes also call. */
   scrollY: ReturnType<typeof layoutValue<number>>;
-  /** A letter handle is drawn and usable: the route's own scroll indicator gives way to it. */
+  /** A letter handle's grip is visible or takes input (from a scroll until it has faded out): the
+   * route's own scroll indicator gives way to it only then. */
   handleMounted: ReturnType<typeof layoutValue<boolean>>;
   visibleItem: ReturnType<typeof layoutValue<number>>;
   lettersShown: ReturnType<typeof layoutValue<boolean>>;

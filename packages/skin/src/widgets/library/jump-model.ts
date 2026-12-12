@@ -304,3 +304,31 @@ export function heldMoveLock(lock: (locked: boolean) => void, later = setTimeout
     cancel,
   };
 }
+
+/** Whether the phone handle's grip is on screen for the route's scroll indicator: from the moment it
+ * shows until its fade-out has ended (at once under Reduce Motion, which draws no fade). `report`
+ * hears only changes. */
+export function handlePresence(report: (present: boolean) => void, fadeMs: number, later = setTimeout, cancelTimer = clearTimeout) {
+  let present = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const set = (next: boolean) => {
+    if (next === present) return;
+    present = next;
+    report(next);
+  };
+  const cancel = () => {
+    if (timer !== undefined) cancelTimer(timer);
+    timer = undefined;
+  };
+  return {
+    shown(shown: boolean, still: boolean) {
+      cancel();
+      if (shown || still) set(shown);
+      else if (present) timer = later(() => { timer = undefined; set(false); }, fadeMs);
+    },
+    cancel() {
+      cancel();
+      set(false);
+    },
+  };
+}

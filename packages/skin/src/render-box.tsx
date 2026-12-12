@@ -932,7 +932,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, renderNode
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
-    // window: only while one is mounted, so the indicator never goes with nothing in its place.
+    // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && use(LetterFacts).handle;
     const scroller = (
       <AScroll ref={scrollRef as never} horizontal={horizontal} style={[route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}

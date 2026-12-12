@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { LibraryJumpBucket, LibraryModel } from '@vela/core';
 import { filteredBy, flipped, jumpIndexEligible, paramsOf, queryOf, sortedBy } from '../../../apps/vela/src/browse/library-query';
-import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
+import { activeJumpBucket, bucketAt, currentTitle, firstPosterTarget, handleEnd, handleFraction, handlePresence, handleShowing, HANDLE_COLUMN, HANDLE_HIDE_MS, letterMode, fitLetters, jumpFocusLoop, jumpGridColumns, jumpGridRows, laneBox, laneOffset, letterFontSize, letterJumpDebounce, letterSpace, letterStripBuckets, spreadLetters, stripReplacesJump, HELD_MOVE_MS, heldMoveLock, populatedLetters, tenFootRows, tenFootUnit } from '../src/widgets/library/jump-model';
 import { bucketAtFraction, handleDrag, handleGrab } from '../src/widgets/library/letter-drag';
 import type { LibraryPage } from '../src/widgets/library/model';
 
@@ -721,5 +721,53 @@ describe('held arrow on tvOS', () => {
     lock.key(longRight(0));
     time.tick(10_000);
     expect(seen).toEqual([true, false, true, false]);
+  });
+});
+
+describe('the phone handle and the scroll indicator', () => {
+  test('the handle counts as present from its fade-in, through a drag, until its fade-out ends', () => {
+    let now = 0;
+    const timers = new Map<number, { at: number; run: () => void }>();
+    let id = 0;
+    const later = ((run: () => void, ms: number) => { timers.set(++id, { at: now + ms, run }); return id; }) as unknown as typeof setTimeout;
+    const cancel = ((handle: number) => { timers.delete(handle); }) as unknown as typeof clearTimeout;
+    const tick = (ms: number) => {
+      now += ms;
+      for (const [key, timer] of [...timers].sort((a, b) => a[1].at - b[1].at)) if (timer.at <= now) { timers.delete(key); timer.run(); }
+    };
+    const reported: boolean[] = [];
+    const presence = handlePresence(present => reported.push(present), 150, later, cancel);
+    // The handle component draws `shown` and hands it on, as its layout effect does.
+    const showing = handleShowing(shown => presence.shown(shown, false), later, cancel);
+
+    expect(reported).toEqual([]);
+    showing.scrolled(); // fade-in starts: the indicator gives way at once
+    expect(reported).toEqual([true]);
+    tick(1000);
+    showing.hold(true); // a drag holds the grip
+    tick(5000);
+    expect(reported).toEqual([true]);
+    showing.hold(false);
+    tick(HANDLE_HIDE_MS - 1);
+    expect(reported).toEqual([true]);
+    tick(1); // the grip starts to fade and stops taking input; it is still drawn
+    expect(reported).toEqual([true]);
+    tick(149);
+    expect(reported).toEqual([true]);
+    tick(1); // faded to nothing: the indicator comes back
+    expect(reported).toEqual([true, false]);
+    // A scroll during the fade keeps it present without a gap.
+    showing.scrolled();
+    tick(HANDLE_HIDE_MS + 50);
+    showing.scrolled();
+    tick(200);
+    expect(reported).toEqual([true, false, true]);
+    // Reduce Motion draws no fade: gone at once.
+    presence.shown(false, true);
+    expect(reported).toEqual([true, false, true, false]);
+    // Unmounted while shown: not present.
+    presence.shown(true, false);
+    presence.cancel();
+    expect(reported).toEqual([true, false, true, false, true, false]);
   });
 });
