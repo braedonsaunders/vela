@@ -92,17 +92,23 @@ export function spreadLetters(buckets: readonly LibraryJumpBucket[], slots: numb
   return Array.from({ length: slots }, (_, index) => buckets[Math.round(index * (buckets.length - 1) / (slots - 1))]!);
 }
 
-/** What the strip may draw in. Null: no grid (a list view), no toolbar, or a gutter narrower than the
- * painted letter, so Jump stays. Undefined height: the grid or the frame still measures. */
+/** What the strip may draw in. Null: no grid (a list view), no toolbar, or a gutter too narrow for any
+ * letter (NARROWEST_LANE), so Jump stays. Undefined height: the grid or the frame still measures. */
 export type LetterSpaceValue = { height?: number; width: number; lane: number; inset: number; left: number } | null;
+
+/** The narrowest lane a letter is still painted in. */
+const NARROWEST_LANE = 16;
 
 export function letterSpace(lane: GridLane | undefined, measuring: boolean,
   bounds: { x: number; width: number; height: number } | undefined, paint: number): LetterSpaceValue {
   if (!lane && !measuring) return null;
   if (bounds && !bounds.width) return null;
   if (!lane || !bounds) return { width: 0, lane: paint, inset: 0, left: 0 };
-  const box = laneBox(lane, bounds, paint);
-  return box ? { height: bounds.height, width: box.width, lane: paint, inset: (box.width - paint) / 2, left: box.left } : null;
+  // A lane narrower than the wanted paint (a fixed gutter on a large web TV) paints what fits.
+  const box = laneBox(lane, bounds, Math.min(paint, NARROWEST_LANE));
+  if (!box) return null;
+  const painted = Math.min(paint, box.width);
+  return { height: bounds.height, width: box.width, lane: painted, inset: (box.width - painted) / 2, left: box.left };
 }
 
 /** The strip's horizontal position from the frame's physical left. Native right-to-left layout swaps

@@ -415,6 +415,14 @@ describe('letter strip space and the Jump button', () => {
     expect(stripReplacesJump(700, 0, 27)).toBe(false);
   });
 
+  test('a lane narrower than the wanted paint (a 4K web TV in a 40 px gutter) paints narrower instead of vanishing', () => {
+    const space = letterSpace({ from: 3800, to: 3840 }, false, { x: 0, width: 3840, height: 1900 }, 56);
+    expect(space).toEqual({ height: 1900, width: 40, lane: 40, inset: 0, left: 3800 });
+    expect(letterFontSize(36, space!.lane, 40)).toBeLessThanOrEqual((40 - 4) / 0.95);
+    // Too narrow for any legible letter: no strip.
+    expect(letterSpace({ from: 3830, to: 3840 }, false, { x: 0, width: 3840, height: 1900 }, 56)).toBeNull();
+  });
+
   test('native right-to-left places the lane from the physical left through end', () => {
     // RTL: the lane runs from the frame's left edge to the grid's start (physical left of the track).
     const box = laneBox({ to: 40 }, { x: 0, width: 1024 }, 28)!;
