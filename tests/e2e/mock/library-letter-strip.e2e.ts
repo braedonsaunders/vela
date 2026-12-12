@@ -264,23 +264,29 @@ test('ten-foot letters that do not fit scroll with focus and survive a resize ba
     expect(await inWindow(first)).toBe(true);
     expect(await inWindow(last)).toBe(false);
 
-    // Moving down the letters keeps the focused one in view; leaving before the jump fires puts the
-    // window back on the current letter.
+    // Moving down the letters keeps the focused one in view. Each press puts off the jump, so it lands
+    // on K49 once the presses stop.
     await first.focus();
     for (let step = 0; step < 49; step++) await page.keyboard.press('ArrowDown');
     await expect.poll(() => focusLabel(page)).toBe('K49, 2 titles');
     expect(await inWindow(last)).toBe(true);
-    const left = await page.evaluate(() => {
+    await expect.poll(() => new URL(page.url()).searchParams.get('start')).toBe('98');
+
+    // Leaving before a queued jump fires drops it and puts the window back on the current letter. The
+    // press and the blur run in one task, so the jump's delay cannot pass between them.
+    await first.focus();
+    await expect.poll(() => inWindow(last)).toBe(false);
+    const moved = await page.evaluate(() => {
+      document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
+      const to = document.activeElement?.getAttribute('data-testid');
       (document.activeElement as HTMLElement | null)?.blur();
-      return location.search;
+      return to;
     });
-    // A slow runner can pause longer than the jump's delay between two presses, so the strip may have
-    // jumped on its way down; the window still goes back to whichever letter is current.
-    const start = Number(new URLSearchParams(left).get('start') ?? 0);
-    await expect.poll(() => inWindow(letter(page, `K${String(start / 2).padStart(2, '0')}`))).toBe(true);
-    // Leaving dropped the jump the last presses queued.
+    expect(moved).toBe('library-letter-K01');
+    await expect.poll(() => inWindow(last)).toBe(true);
+    expect(await inWindow(first)).toBe(false);
     await page.waitForTimeout(500);
-    expect(await page.evaluate(() => location.search)).toBe(left);
+    expect(new URL(page.url()).searchParams.get('start')).toBe('98');
 
     // At the last letter, a resize that fits every letter and back keeps it focused and in view.
     await last.focus();
