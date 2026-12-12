@@ -48,3 +48,20 @@ describe('dragging along the touch strip', () => {
     expect(grab.release('rotated')).toBeUndefined();
   });
 });
+
+describe('the strip claims a drag only from the finger that pressed it', () => {
+  test('a second finger moving far away has no travel; the first finger does', () => {
+    const letters = ['B', 'C', 'D', 'E', 'F', 'G', 'H'].map((key, index) => ({ key, label: key, count: 1, startOffset: index }));
+    const grab = handleGrab(stripDrag(letters, letters[0]!, 20, 42), { identifier: 1, pageY: 300, touches: [{ identifier: 1, pageY: 300 }] }, 'g');
+    // Finger 2 moves over H while finger 1 holds B still.
+    expect(grab.travel({ identifier: 2, pageY: 560, touches: [{ identifier: 1, pageY: 300 }, { identifier: 2, pageY: 560 }] })).toBe(0);
+    // Finger 1 has lifted; finger 2 alone moves: nothing to claim.
+    expect(grab.travel({ identifier: 2, pageY: 600, touches: [{ identifier: 2, pageY: 600 }] })).toBeUndefined();
+    // Finger 1 itself moves.
+    expect(grab.travel({ identifier: 1, pageY: 310, touches: [{ identifier: 1, pageY: 310 }] })).toBe(10);
+    // A host that cannot tell fingers apart: a second finger claims nothing.
+    const blind = handleGrab(stripDrag(letters, letters[0]!, 20, 42), { pageY: 300 }, 'g');
+    expect(blind.travel({ pageY: 560, touches: [{ identifier: 1, pageY: 300 }, { identifier: 2, pageY: 560 }] })).toBeUndefined();
+    expect(blind.travel({ pageY: 320 })).toBe(20);
+  });
+});

@@ -52,6 +52,12 @@ export function handleGrab(drag: ReturnType<typeof handleDrag>, start: HandleTou
   return {
     drag,
     geometry,
+    /** How far the grabbing finger has travelled from the grab, or undefined when the event does
+     * not carry it (another finger moved; a second finger where fingers cannot be told apart). */
+    travel(event: HandleTouch): number | undefined {
+      const y = fingerY(event);
+      return typeof y === 'number' ? y - start.pageY : undefined;
+    },
     /** `moved`: the drag follows the grabbing finger; `ignored`: another finger moved. */
     move(event: HandleTouch, now: string): 'moved' | 'ignored' | 'cancel' {
       if (now !== geometry) return 'cancel';
