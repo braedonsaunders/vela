@@ -721,16 +721,29 @@ describe('held arrow on tvOS', () => {
   });
 
   test('any release opens, so a long press whose end was missed is undone by the next key', () => {
-    const { seen, lock, step } = setup();
+    const { time, seen, lock, step } = setup();
     step();
     lock.key(longRight(0));
     // the long press's own end is lost; the next ordinary press's release opens
     lock.key(right(1));
     expect(seen).toEqual([true, false]);
+    time.tick(CARD_STEP_MS + 1);
     step();
     lock.key(longRight(0));
     lock.key({ eventType: 'menu', eventKeyAction: 1 });
     expect(seen).toEqual([true, false, true, false]);
+  });
+
+  test('a tap whose release JS hears before the card focus does not close the letters', () => {
+    const { time, seen, lock, step } = setup();
+    lock.key(right(1)); // the release first
+    time.tick(10);
+    step(); // then the focus update of that same tap
+    expect(seen).toEqual([]);
+    // A later held press is still caught.
+    time.tick(CARD_STEP_MS + 1);
+    step();
+    expect(seen).toEqual([true]);
   });
 
   test('leaving the app opens the letters', () => {
