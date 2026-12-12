@@ -25,18 +25,30 @@ internal object PlayerCapabilities {
     "pcm_s16le", "pcm_s24le", "pcm_s32le", "pcm_bluray", "pcm_dvd",
   )
 
-  fun capabilities(context: android.content.Context?): Map<String, Any> {
-    val displayHdr = displayHdr(context)
-    val hdr = playableHdr(displayHdr, decoders)
+  @Volatile private var videoDeclaration: Map<String, Any>? = null
+
+  private fun videoDeclaration(context: android.content.Context?): Map<String, Any> {
+    videoDeclaration?.let { return it }
+    return synchronized(this) {
+      videoDeclaration ?: probeVideoDeclaration(context).also { if (context != null) videoDeclaration = it }
+    }
+  }
+
+  private fun probeVideoDeclaration(context: android.content.Context?): Map<String, Any> {
+    val hdr = playableHdr(displayHdr(context), decoders)
     val dvProfiles = if ("dv" in hdr) {
       AvFormats.dolbyVisionProfiles(dolbyVisionDecoderProfiles(), DolbyVision.convertsProfile7)
     } else emptyList()
-    val route = context?.let { runCatching { AudioRoute.probe(it) }.getOrNull() }
-    // Decoded PCM shaped for a low-RAM device or an unknown sink is 16-bit, at 48 kHz at most there (PcmFit).
-    val limit = context?.let { runCatching { AudioRoute.pcmLimit(it) }.getOrNull() }
     return probed + buildMap {
       put("hdr", if (dvProfiles.isEmpty()) hdr - "dv" else hdr)
       put("dolbyVisionProfiles", dvProfiles)
+    }
+  }
+
+  fun capabilities(context: android.content.Context?): Map<String, Any> {
+    val route = context?.let { runCatching { AudioRoute.probe(it) }.getOrNull() }
+    val limit = context?.let { runCatching { AudioRoute.pcmLimit(it) }.getOrNull() }
+    return videoDeclaration(context) + buildMap {
       route?.let { put("audioOutput", AvFormats.audioOutput(it.passthrough, it.maxChannels,
         listOfNotNull(it.maxSampleRate, limit?.maxSampleRate).minOrNull(), floatPcm = limit == null)) }
     }

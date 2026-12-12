@@ -6,7 +6,8 @@ import Constants from 'expo-constants';
 import { DeviceEventEmitter, Platform, TVEventHandler, type ViewProps } from 'react-native';
 import { platformEmbedsTrailers, type VelaPlatform } from '@vela/core';
 import { canEmbed, canLaunchPluginApp, onPlayerFocusMove, reportsPlayerFocusMoves, VelaPlayer, velaDownloads } from '@vela/player';
-import { noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import { isTvFormFactor, noteInput, reportFocusMove, setTvHostFacts, type TvHostFacts } from '@vela/skin/src/tv-focus';
+import type { PrimaryInput } from '@vela/skin/src/host';
 import { setBackdropBlurSupported } from '@vela/skin/src/backdrop-blur';
 import { screenArtWidth } from '../render-tier';
 import { config, DEVELOPMENT_SERVER } from './config';
@@ -109,6 +110,7 @@ export function platform(): VelaPlatform {
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
+    markPlayStart: VelaPlayer.markPlayStart,
     audio: VelaPlayer.audioCapabilities(),
     downloads: velaDownloads,
     clientLaunch: canLaunchPluginApp(),
@@ -125,6 +127,12 @@ export function listenWebHandoff(_receive: (value: { code?: string; consoleUrl?:
 
 /** Input capabilities of the native disc host. */
 export function hasPlayerPointer() { return false; }
+
+/** A native app is driven by touch, or by the remote on a television. */
+export function primaryInput(): PrimaryInput { return isTvFormFactor() ? 'remote' : 'touch'; }
+
+/** A native app's primary input does not change while it runs. */
+export function subscribePrimaryInput(_notify: () => void): () => void { return () => {}; }
 
 export function discInputCapabilities() {
   return { pointer: !Platform.isTV, touch: !Platform.isTV };

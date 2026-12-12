@@ -1,4 +1,6 @@
 import type { Title, TitleDetail } from '../wire';
+import type { ServerAdapter } from './index';
+import { hasWatchOrder } from './capabilities';
 
 /** Numbered seasons/episodes in order; season zero (specials) follows the regular run. */
 export function seriesOrder(items: Title[]): Title[] {
@@ -52,4 +54,13 @@ export async function episodeAfter(episode: EpisodeRef, detail: (id: string) => 
     if (first) return first;
   }
   return null;
+}
+
+/** The player's single successor decision for the Up Next preview, countdown and manual advance. */
+export async function playbackSuccessor(title: EpisodeRef & { kind: 'movie' | 'episode' }, adapter: ServerAdapter): Promise<Title | null> {
+  if (hasWatchOrder(adapter)) {
+    const next = await adapter.watchOrderNextUp(title.id).catch(() => undefined);
+    if (next !== undefined) return next;
+  }
+  return title.kind === 'episode' && title.showId ? episodeAfter(title, id => adapter.detail(id)) : null;
 }

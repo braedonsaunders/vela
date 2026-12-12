@@ -119,7 +119,8 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             textKey = ""
             return
         }
-        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: picture, available: rect, coded: coded, surface: surface) {
+        let authored = captionInsets.authoredPicture(in: picture)
+        if windowedSubtitleCues == nil, drawStyled(engine: engine, cues: cues, time: time, picture: authored, available: rect, coded: coded, surface: surface) {
             captions.attributedText = nil
             textKey = ""
             return
@@ -130,7 +131,7 @@ final class UIKitPlaybackRendering: PlaybackRendering {
         let frames = cues.compactMap { cue -> (Int, CGImage, CGRect, Bool)? in
             guard case .image(let image) = cue.body else { return nil }
             let canvas = image.canvasSize == .zero ? coded : image.canvasSize
-            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: picture).map { (cue.id, image.cgImage, $0, image.isForced) }
+            return CaptionGeometry.bitmapFrame(position: image.position, canvas: canvas, coded: coded, picture: authored).map { (cue.id, image.cgImage, $0, image.isForced) }
         }
         let bitmapEdge = captionInsets.bottom > 0 ? surface.bounds.maxY - captionInsets.bottom : nil
         let pixel = 1 / (surface.window?.screen.nativeScale ?? 1)
@@ -146,7 +147,7 @@ final class UIKitPlaybackRendering: PlaybackRendering {
             view.image = UIImage(cgImage: image)
             view.frame = frame.offsetBy(dx: 0, dy: -lift)
         }
-        drawText(cues.filter { if case .image = $0.body { return false }; return true }, rect: rect, pictureHeight: picture.height)
+        drawText(cues.filter { if case .image = $0.body { return false }; return true }, rect: rect, pictureHeight: captionInsets.textHeight > 0 ? captionInsets.textHeight : picture.height)
     }
 
     /// Text cues in the viewer's appearance, sized and placed against the picture, keeping the runs'

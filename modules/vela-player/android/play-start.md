@@ -1,0 +1,10 @@
+# Android Play startup trace
+
+Collect the `vela-start` logcat tag through the lab. Each message starts with `[vela-start] `, followed by one JSON object. Group by `id` and sort by `tMs`, Android elapsed realtime in milliseconds since boot. Use the JSON clock, not logcat's timestamp or the order the lines arrive: decoder and rendered-frame events can be delivered after the event they describe.
+
+- `press` is the app's Play action dispatch, not the lab command start or the raw key event. `watch_navigate` and `watch_commit` bound the route handoff. `http_dispatch` is immediately before the Ether `fetch`, not server receipt. One ID can have multiple dispatches (auth replay or preparation retry); use the first for startup latency.
+- `session_*`, `sign_in_*`, `validation_*`, `capabilities_*`, `client_*` and `http_auth_*` separate the startup waits. An absent declaration or validation event can mean that work was already done or not needed. `series_detail*` is optional remembered episode-track lookup, not a Play prerequisite.
+- `media_prepare` shows the bandwidth meter and native selector limits before loading. `first_video_load` reports the opening format and current bandwidth estimate; `video_rendition` and input format events report later changes. Correlate bitrate and dimensions with the server's selected rung; Media3 format IDs are not Ether rung IDs.
+- `rendered_first_frame` is when Media3 rendered to its output, not when the HDMI picture had non-black content. `bufferMs` is player-wide buffered duration as reported at the associated event. `audio_sink_initialized` is track creation and `audio_sink_advancing` is observed sink advancement. These are independent of `is_playing`.
+
+Align HDMI capture to the Play input separately; don't subtract an HDMI capture or server wall-clock timestamp from Android elapsed realtime. Preserve both `press`→`http_dispatch` and `press`→`rendered_first_frame` and report HDMI visibility as a separate boundary. This trace does not change the 500 ms VOD start threshold, renderer choice or rendition selection.

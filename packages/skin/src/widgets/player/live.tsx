@@ -16,6 +16,7 @@ import type { ChromeTarget, CommandInput } from './context';
 import { catchUpWatchOf, liveWatchOf } from './target';
 import { backToLiveLeft } from './live-focus';
 import type { PlayerLook } from './look';
+import { insetMargin } from './phone-layout';
 
 export interface LiveWatch {
   /** The session plays a channel. */
@@ -268,7 +269,11 @@ export function LiveStatusLine({ look, watch }: { look: PlayerLook; watch: LiveW
  * While the chrome rests, a channel in trouble keeps one small line in the corner (never the
  * whole overlay): out of the focus tree and the pointer's way, gone once delivery recovers.
  */
-export function LiveNotice({ look, watch, lift = 0 }: { look: PlayerLook; watch: LiveWatch; lift?: number }) {
+export function LiveNotice({ look, watch, lift = 0, inset = 0 }: {
+  look: PlayerLook; watch: LiveWatch; lift?: number;
+  /** The frame's bottom safe-area inset under the notice, which counts toward its margin on a phone as it does the bar's. */
+  inset?: number;
+}) {
   // It rises in and sinks away with the shared motion, still showing its last words as it goes.
   const shown = watch.live && watch.notices.length > 0;
   const notice = useLast(shown ? watch.notices[0] : undefined);
@@ -283,7 +288,7 @@ export function LiveNotice({ look, watch, lift = 0 }: { look: PlayerLook; watch:
       style={{
         position: 'absolute',
         left: look.gutter,
-        bottom: (look.small ? 18 : look.size(30)) + lift,
+        bottom: insetMargin(look.small, look.small ? 18 : look.size(30), inset) + lift,
         maxWidth: '70%',
         flexDirection: 'row',
         alignItems: 'center',

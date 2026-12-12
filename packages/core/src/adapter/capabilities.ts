@@ -70,6 +70,14 @@ export function hasPlexProfileEnrollment(adapter: ServerAdapter): adapter is Ser
   return 'enrollPlexProfile' in adapter && typeof adapter.enrollPlexProfile === 'function';
 }
 
+/** The opted-in title detail answer: undefined leaves the ordinary episode lookup in charge. */
+export interface WatchOrder {
+  watchOrderNextUp(id: string): Promise<V.Title | null | undefined>;
+}
+export function hasWatchOrder(adapter: ServerAdapter): adapter is ServerAdapter & WatchOrder {
+  return 'watchOrderNextUp' in adapter && typeof adapter.watchOrderNextUp === 'function';
+}
+
 export interface ViewerCapabilities {
   viewerCapabilities(): Promise<V.ServerCapabilities>;
 }

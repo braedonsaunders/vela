@@ -15,7 +15,7 @@ import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
-import { playerUsesHandheldGeometry, type PlayerLook } from './look';
+import type { PlayerLook } from './look';
 import { bubbleLeft, scrubberReach, timecode, type PlayerView } from './present';
 import { pressed, useRemote } from './remote';
 import { measureScrubTrack, scrubFraction, scrubResult, type ScrubGesture } from './scrub-gesture';
@@ -212,7 +212,7 @@ export function Scrubber({ look, view, seekBack, seekForward, disabled, onSeek, 
   // On a phone or touch screen the timeline takes touches beyond its drawn row (44 points in
   // all, over the clock row below). Its bottom margin and its wrapper's top margin (in bars.tsx)
   // keep the layout as it was, and the wrapper contains the whole target.
-  const reach = scrubberReach(look.tv, playerUsesHandheldGeometry());
+  const reach = scrubberReach(look.tv, look.touch);
   const still = preview !== null && thumbnail ? thumbnail(preview) : null;
   // The last frame drawn stays mounted (unseen) between previews, so its sheet, a large image, is
   // decoded once rather than each time the bubble comes up.

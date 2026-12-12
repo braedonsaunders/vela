@@ -58,6 +58,11 @@ export interface CaptionInsets {
   right: number;
   top: number;
   bottom: number;
+  /** Unobstructed plain text sizing override in view points for portrait Fill. */
+  textHeight?: number;
+  /** Proportional caption canvas centered on the player, in view points. */
+  authoredWidth?: number;
+  authoredHeight?: number;
 }
 
 export interface PlaybackSound {
@@ -73,6 +78,7 @@ export interface VelaPlayerProps {
   session?: PlaybackSession;
   /** A server plan, translated by the implementation; used instead of `session`. */
   plan?: PlaybackPlan;
+  playActionId?: string;
   /** The latest command. Each id is consumed once; an id at or below the last consumed one is ignored. */
   command?: Command;
   /** A muted preview (hero or live tile): no observations, no fullscreen or picture-in-picture. */
@@ -137,6 +143,7 @@ export type PlayerCapabilities = Omit<ClientCapabilities, 'device' | 'protocolVe
 
 /** The imperative side every implementation exports as `VelaPlayer`. */
 export interface VelaPlayerModule {
+  markPlayStart?(actionId: string, event: string): void;
   /** Synchronous host support, available before Watch receives a media snapshot. */
   pipSupported?(props: Pick<VelaPlayerProps, 'ambient' | 'tile' | 'systemMediaControls'>): boolean | undefined;
   setMediaAccess(access: MediaAccess | null): void;

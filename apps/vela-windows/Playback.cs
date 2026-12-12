@@ -327,7 +327,8 @@ internal sealed class Playback : IDisposable
         string raw = appearance.GetRawText();
         if (raw == subtitleAppearance) return;
         subtitleAppearance = raw;
-        mpv.TrySet("sub-scale", Str(appearance, "subtitleSize") switch { "small" => "0.8", "large" => "1.25", "xl" => "1.5", _ => "1" });
+        captionFontFactor = Str(appearance, "subtitleSize") switch { "small" => 0.8, "large" => 1.25, "xl" => 1.5, _ => 1 };
+        ApplyCaptionSize();
         mpv.TrySet("sub-color", Str(appearance, "subtitleColor") == "yellow" ? "#FFFFE14D" : "#FFFFFFFF");
         subtitlePosition = Str(appearance, "subtitlePosition") == "raised" ? 88 : 100;
         ApplyCaptionLift();
@@ -340,11 +341,17 @@ internal sealed class Playback : IDisposable
         if (Get(appearance, "offsetSeconds").ValueKind == JsonValueKind.Number) mpv.TrySet("sub-delay", Format(Num(appearance, "offsetSeconds")));
     }
 
+    double captionFontFactor = 1, captionTextScale = 1;
+
+    void ApplyCaptionSize() => mpv.TrySet("sub-font-size", Format(Math.Clamp(38 * captionFontFactor * captionTextScale, 1, 900)));
+
     void ApplyCaptionLift() => mpv.TrySet("sub-pos", Format(Math.Min(subtitlePosition, 100 - captionLift)));
 
     public void SetCaptionInsets(JsonElement layout)
     {
         captionLift = Math.Clamp(Num(layout, "lift"), 0, 100);
+        captionTextScale = Get(layout, "textScale").ValueKind == JsonValueKind.Number ? Math.Clamp(Num(layout, "textScale"), 0, 1) : 1;
+        ApplyCaptionSize();
         ApplyCaptionLift();
         mpv.TrySet("sub-margin-x", Format(Math.Clamp(Math.Round(Num(layout, "margin")), 19, 4096)));
         mpv.TrySet("sub-align-x", Str(layout, "align") switch { "left" => "left", "right" => "right", _ => "center" });

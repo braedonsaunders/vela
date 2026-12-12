@@ -83,6 +83,7 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
     send({ kind: 'caption-insets', id, insets: insets ?? {}, mpv: {
       align: right > left ? 'left' : left > right ? 'right' : 'center',
       margin: Math.max(19, Math.ceil(margin)),
+      textScale: insets?.textHeight === undefined ? 1 : insets.textHeight / height,
       lift: Math.min(100, (insets?.bottom ?? 0) * 100 / height),
     } });
   };

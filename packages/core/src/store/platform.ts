@@ -30,6 +30,7 @@ export interface VelaPlatform {
   appVersion: string;
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
+  markPlayStart?(actionId: string, event: string): void;
   /** Probe the engine used by in-page video when it differs from the main player. */
   embeddedMedia?: () => Promise<MediaCapabilities>;
   /** What the app's audio engine plays (`VelaPlayer.audioCapabilities()`): music, audiobooks and

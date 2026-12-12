@@ -21,6 +21,15 @@ const client = { device: { id: 'web-1', name: 'Web', platform: 'web', appVersion
   subtitleFormats: [], hls: false, mse: false };
 
 describe('EtherAdapter', () => {
+  test('tags only a correlated playback request with the Play action ID', async () => {
+    const requests = routeFetch({ 'POST /vela/v0/playback': { sessionId: 'watch' } });
+    const adapter = ether();
+    const request = { titleId: 'film', client, idempotencyKey: 'play' };
+    await adapter.startPlayback(request, undefined, 'play-25-1');
+    await adapter.startPlayback(request);
+    expect(requests.map(entry => entry.headers.get('X-Ether-Perf-Tag'))).toEqual(['play-25-1', null]);
+  });
+
   test('parses stereo metadata in catalogue and playback version menus without restricting layouts', async () => {
     const base: VersionItem = { id: 'flat', label: '1080p', recommended: true, availability: 'instant' };
     const versions: VersionItem[] = [

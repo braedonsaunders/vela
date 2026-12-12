@@ -73,3 +73,19 @@ export function watchPictureBounds(
     bottom: Math.max(picture.bottom + y, viewport.insets.bottom),
   };
 }
+
+/** How far the bars' fades reach past the controls' frame, so the dim runs to the screen's edges
+ * instead of stopping at the safe area (`insetTop` is the viewport's top inset). Both fades cover
+ * the side insets (or a book's other pane) on phones (`small`) as before, and on other screens that
+ * have one. The top fade also covers a top inset (a status bar or notch) when the frame starts
+ * there, not a tabletop's lower half; the bottom fade covers the bottom inset (a home indicator)
+ * under the frame, `bottom`, which is 0 when something stands between them. */
+export function barBleeds(chrome: Edges, insetTop: number, small: boolean, bottom: number) {
+  const bleedSides = small || chrome.left > 0 || chrome.right > 0;
+  const sides = bleedSides ? { left: -chrome.left, right: -chrome.right } : {};
+  const top = chrome.top > 0 && chrome.top === insetTop ? chrome.top : 0;
+  return {
+    top: top || bleedSides ? { ...sides, ...(top ? { top: -top } : {}) } : undefined,
+    bottom: bottom > 0 || bleedSides ? { ...sides, ...(bottom > 0 ? { bottom: -bottom } : {}) } : undefined,
+  };
+}

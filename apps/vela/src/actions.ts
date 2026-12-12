@@ -13,7 +13,8 @@ import { switchSection } from './section-route';
 import { libraryOpenParams } from './browse/library-query';
 import type { ViewState } from './view-state';
 
-import { playParams } from './play-action';
+import { playParams, startPosition } from './play-action';
+import { beginPlayAction, markPlayStart } from './play-start';
 import { openMediaTitle } from './media/actions';
 import { closeModal } from './modal-motion';
 import { openingSeasonName, openSeasonFrom, seasonByKey, seasonOpenings } from './detail-season';
@@ -118,6 +119,7 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
         return;
       case 'play':
         if (arg) {
+          const playActionId = beginPlayAction();
           const params = playParams(arg);
           const title = store.getState().titles[params.id]?.value;
           if (title?.playTarget === `${params.id}|app`) {
@@ -133,7 +135,10 @@ export function useDispatcher({ store, view, live, openPicker, openViewerPicker,
                 .then(confirmed => { if (confirmed) open(); });
             } else open();
           } else {
-            router.navigate({ pathname: '/watch/[id]', params });
+            store.playback.stageTitleStart({ kind: 'title', id: params.id, mediaSourceId: params.mediaSourceId,
+              audioTrackId: params.audioTrackId, positionSeconds: startPosition(params.positionSeconds), versionId: params.versionId }, playActionId);
+            markPlayStart(playActionId, 'watch_navigate');
+            router.navigate({ pathname: '/watch/[id]', params: { ...params, playActionId } });
           }
         }
         return;

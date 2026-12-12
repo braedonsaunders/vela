@@ -3,7 +3,7 @@
 // snapshots and failures, and hand the engine's session commands and observations to core, which
 // talks to the server and follows the session. Core owns the server; this owns the order of things.
 import { forcedMute, quietPlayback } from '../../quiet-playback';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
@@ -62,7 +62,7 @@ const PICTURE_CHOICE = (Platform.OS === 'ios' || Platform.OS === 'android') && !
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string): PlaybackSession {
   const pictureChoice = PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
@@ -149,7 +149,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [external, playback.plan, playback.sessionId, ownedId, id]);
 
   const begin = useCallback(
-    (positionSeconds?: number, versionId?: string | null) => {
+    (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -170,7 +170,9 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       const version = kind === 'title' && versionId === null
         ? { versionId: undefined, mediaSourceId: undefined, audioTrackId: undefined }
         : kind === 'title' && versionId ? { versionId, mediaSourceId: undefined, audioTrackId: undefined } : {};
-      void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget);
+      if (target.kind !== 'title' || !actionId || !vela.playback.takeTitleStart(target, actionId)) {
+        void vela.playback.start({ ...target, ...from, ...version } as PlaybackTarget, actionId);
+      }
     },
     [vela, kind, id, hasResumePosition(target) ? target.positionSeconds : undefined, target.kind === 'title' ? target.mediaSourceId : undefined, target.kind === 'title' ? target.audioTrackId : undefined, target.kind === 'title' ? target.versionId : undefined],
   );
@@ -187,11 +189,11 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
   }, [vela, external, kind, id]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!id || external) return;
-    begin();
+    begin(undefined, undefined, playActionId);
     return stop;
-  }, [id, begin, external, playbackRequest, stop]);
+  }, [id, begin, external, playbackRequest, stop, playActionId]);
 
   // Person and title pages can cover a watch without replacing its playback.
   const wasFocused = useRef(focused);
@@ -606,6 +608,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: versionFailure ? undefined : enginePlan,
+    playActionId: playback.playActionId,
     ...watchViewControls(sound, sent, sessionId),
     videoFill: pictureChoice && settings.picture === 'fill',
     onSnapshot: next => {

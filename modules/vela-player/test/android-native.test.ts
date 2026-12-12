@@ -13,8 +13,8 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android');
   try {
-    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart'].map(f => join(source, f + '.kt'));
-    const stubs = ['Uri', 'Common', 'DataSource', 'Probe'].map(f => join(fixtures, f + '.kt'));
+    const sources = ['AudioDecoderSelection', 'AudioSinkRecovery', 'TunneledStartup', 'PlaybackPlan', 'TimeshiftClock', 'PlaybackBuffering', 'PathRecovery', 'MediaScope', 'MediaFailure', 'VideoCapabilities', 'MediaAccess', 'ScopedMediaDataSource', 'AttachmentRange', 'SubtitleWindowClock', 'MediaButtonStart', 'PlayStartLog'].map(f => join(source, f + '.kt'));
+    const stubs = ['Uri', 'Common', 'DataSource', 'Probe', 'Json', 'report/Clock', 'report/Log'].map(f => join(fixtures, f + '.kt'));
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', join(scratch, 'probe.jar')], { stdout: 'pipe', stderr: 'pipe' });
     const output = await new Response(compile.stderr).text();
     expect(await compile.exited, output).toBe(0);
@@ -42,9 +42,9 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
   const fixtures = join(import.meta.dir, 'fixtures/android/report');
   try {
-    const sources = ['PlaybackPlan', 'PlayerState', 'PlayerReport', 'SubtitleLook', 'OutputPreferences', 'TimeshiftClock', 'PlaybackBuffering']
+    const sources = ['PlaybackPlan', 'PlayerState', 'PlayerReport', 'SubtitleLook', 'OutputPreferences', 'TimeshiftClock', 'PlaybackBuffering', 'PlayStartLog']
       .map(file => join(source, file + '.kt'));
-    const stubs = ['Clock', 'Log', 'Format', 'SourceProbe'].map(file => join(fixtures, file + '.kt'));
+    const stubs = ['Clock', 'Log', 'Format', 'SourceProbe', '../Json'].map(file => join(fixtures, file + '.kt'));
     const jar = join(scratch, 'report.jar');
     const compile = Bun.spawn([compiler!, ...sources, ...stubs, '-include-runtime', '-d', jar], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);

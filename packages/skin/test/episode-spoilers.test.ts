@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { card, storedPlayerSettings } from '@vela/core';
-import { episodeSpoilerCard } from '../src/episode-spoilers';
+import { episodeSpoilerCard, playbackSuccessorSpoilerCard } from '../src/episode-spoilers';
 import { accessor, type Env } from '../src/vocabulary';
 
 const choices = { hideEpisodeStills: true, hideEpisodeSummaries: true, hideEpisodeNames: true };
@@ -47,4 +47,15 @@ test('the hero pager announces the same episode name as the hero', () => {
   const ctx = { index: 0, hero: episode, heroAct: { reasonLabel: 'Next episode' } } as never;
   expect(accessor('hero.name')!(ctx, env)).toBe('Episode 3');
   expect(accessor('hero.slideLabel')!(ctx, env)).toBe('Slide 1 of 1: Episode 3 (Next episode)');
+});
+
+test('a film is masked in Up Next until it has its own playback progress', () => {
+  const film = { ...episode, kind: 'movie' };
+  expect(playbackSuccessorSpoilerCard(film, choices)).toEqual({
+    ...film, name: 'Film', summary: '', poster: '', backdrop: '', thumbnail: '', logo: '', accent: '',
+  });
+  for (const item of [{ ...film, played: true }, { ...film, progressSeconds: 12 }]) {
+    expect(playbackSuccessorSpoilerCard(item, choices)).toBe(item);
+  }
+  expect(playbackSuccessorSpoilerCard(episode, choices)).toEqual(episodeSpoilerCard(episode, choices));
 });

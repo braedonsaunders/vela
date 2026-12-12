@@ -303,8 +303,9 @@ export class SubtitleSession {
       const v = this.viewport(),
         rect = this.options.surface.getBoundingClientRect(),
         dpr = Math.min(2, devicePixelRatio || 1);
-      const width = ass ? v.width : rect.width,
-        height = ass ? v.height : rect.height,
+      const picture = v.authored ?? v;
+      const width = ass ? picture.width : rect.width,
+        height = ass ? picture.height : rect.height,
         scale = Math.min(dpr, 4096 / width, 2160 / height),
         key = [width, height, scale].join(':');
       const previous = viewport;
@@ -317,16 +318,17 @@ export class SubtitleSession {
             pictureHeight: v.pictureHeight * scale,
           }
         : {
+            authored: { x: picture.x * scale, y: picture.y * scale, width: picture.width * scale, height: picture.height * scale },
             x: v.x * scale,
             y: v.y * scale,
             width: v.width * scale,
             height: v.height * scale,
             pictureHeight: v.pictureHeight * scale,
           };
-      if (ass && (origin?.x !== v.x || origin?.y !== v.y)) {
-        origin = { x: v.x, y: v.y };
-        canvas.style.left = `${v.x}px`;
-        canvas.style.top = `${v.y}px`;
+      if (ass && (origin?.x !== picture.x || origin?.y !== picture.y)) {
+        origin = { x: picture.x, y: picture.y };
+        canvas.style.left = `${picture.x}px`;
+        canvas.style.top = `${picture.y}px`;
       }
       if (key !== geometry) {
         geometry = key;
@@ -340,7 +342,9 @@ export class SubtitleSession {
       }
       return !previous || previous.x !== viewport.x || previous.y !== viewport.y ||
         previous.width !== viewport.width || previous.height !== viewport.height ||
-        previous.pictureHeight !== viewport.pictureHeight;
+        previous.pictureHeight !== viewport.pictureHeight ||
+        previous.authored?.x !== viewport.authored?.x || previous.authored?.y !== viewport.authored?.y ||
+        previous.authored?.width !== viewport.authored?.width || previous.authored?.height !== viewport.authored?.height;
     };
     resize();
     return { canvas, resize, viewport: () => viewport };

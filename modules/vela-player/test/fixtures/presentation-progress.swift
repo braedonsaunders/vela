@@ -1,9 +1,9 @@
 import Foundation
 
 func reading(_ clock: Double, at now: Double, frame: Double? = nil, playing: Bool = true, seeking: Bool = false,
-             waiting: Bool = false, frames: Bool = true, shift: Double = 0) -> PresentationProgress.Reading {
+             waiting: Bool = false, frames: Bool = true, shift: Double = 0, rendered: Double? = nil) -> PresentationProgress.Reading {
     PresentationProgress.Reading(clock: clock, sourceClock: clock - shift, now: now, playing: playing, seeking: seeking,
-                                 waiting: waiting, framesExpected: frames, newestFrame: frame)
+                                 waiting: waiting, framesExpected: frames, newestFrame: frame, renderedSourceClock: rendered, rendererPlaying: rendered != nil)
 }
 
 @main struct Probe {
@@ -85,6 +85,27 @@ func reading(_ clock: Double, at now: Double, frame: Double? = nil, playing: Boo
         precondition(waiting.position == 50.4)
         let reloaded = waiting.observe(reading(0, at: 1, waiting: true))
         precondition(reloaded.starved && reloaded.position == 50.4, "a reload's clock at 0 does not move it back: \(reloaded)")
+        // The loopback decoder keeps showing pictures while the transport publishes an
+        // optimistic target. A real source timestamp can have a different origin.
+        for target in [721.8, 526.8] {
+            var loopback = PresentationProgress()
+            _ = loopback.observe(reading(530, at: -0.5, rendered: 100))
+            _ = loopback.observe(reading(529.75, at: -0.25, rendered: 629.75))
+            _ = loopback.observe(reading(530, at: 0, rendered: 630))
+            let moving = loopback.observe(reading(target, at: 0.25, seeking: true, waiting: true, rendered: 630.25))
+            precondition(moving.rendering && !moving.starved && moving.position == 530.25)
+            let duplicate = loopback.observe(reading(target, at: 0.3, seeking: true, waiting: true, rendered: 630.25))
+            precondition(duplicate.rendering && duplicate.position == 530.25)
+
+            // A backward re-anchor hundreds of seconds away does not itself prove
+            // playback. One more rendered sample establishes playback on that cursor.
+            let jump = loopback.observe(reading(target, at: 0.5, seeking: true, waiting: true, rendered: 470))
+            precondition(jump.starved && !jump.rendering && jump.position == 530.25)
+            let settled = loopback.observe(reading(target, at: 0.75, waiting: true, rendered: 470.25))
+            precondition(settled.rendering && !settled.starved && settled.position == 370.25)
+            let stuck = loopback.observe(reading(target, at: 1.5, waiting: true, rendered: 470.25))
+            precondition(stuck.starved && !stuck.rendering && stuck.position == 370.25)
+        }
         print("presentation progress passed")
     }
 }

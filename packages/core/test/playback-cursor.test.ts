@@ -105,6 +105,14 @@ test('a buffering sample at a positive position still moves the restart position
   }, 1800);
 });
 
+test.each([535, 555])('an optimistic local seek to %s does not replace the restart cursor', async target => {
+  await watch(async ({ playback, sessionId, restart }) => {
+    playback.snapshot(at(sessionId(), 'playing', 545));
+    playback.snapshot({ ...at(sessionId(), 'buffering', target), seekTarget: target });
+    expect(await restart()).toBe(545);
+  }, 540);
+});
+
 test('a title that starts at zero and fails while still loading restarts at zero', async () => {
   await watch(async ({ playback, sessionId, restart }) => {
     playback.snapshot(at(sessionId(), 'loading', 0));

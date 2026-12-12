@@ -1,13 +1,58 @@
+/** The play toggle in a compact row off phones (a narrow desktop or TV row). */
 export const PHONE_PLAY_WIDTH = 48;
 export const PLAYER_BUTTON_WIDTH = 44;
+/** On a phone the play toggle takes an ordinary touch target with a slightly smaller filled disc. */
+export const PHONE_PLAY_FACE = 40;
+/** The visible face of a compact control, inside its full touch target. */
+export const COMPACT_FACE = 32;
 export const PHONE_CONTROL_GAP = 4;
 const PHONE_GUTTER = 16;
 const BASE_CONTROLS = 4; // Play, mute, captions, more.
 const STEP_CONTROLS = 2;
 const PHONE_BREAKPOINT = 720;
 
-function rowWidth(controls: number): number {
-  return PHONE_PLAY_WIDTH + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
+/** The bottom bar's own margin under its button row: 6 on a short phone, 18 on other phones, 30
+ * design points on larger screens. */
+export function bottomBarBase(look: { small: boolean; short: boolean; size(px: number): number }): number {
+  return look.small ? (look.short ? 6 : 18) : look.size(30);
+}
+
+/** How far the bottom bar rises as it appears. */
+export const BOTTOM_BAR_SLIDE = 18;
+
+/** How far the bottom bar rises as it appears, from `padding` above a bottom inset `inset`: never
+ * from inside the inset (its row takes touches as it rises), so by no more than the padding left
+ * above it; it then only fades in. With no inset, as before. */
+export function bottomBarSlide(padding: number, inset: number): number {
+  return inset > 0 ? Math.min(BOTTOM_BAR_SLIDE, padding) : BOTTOM_BAR_SLIDE;
+}
+
+/** The bar's padding under its row, inside the controls' frame. On a phone (`small`) a bottom
+ * safe-area inset under the frame (a home indicator) already keeps the row off the screen's edge, so
+ * it counts toward the margin rather than adding to it: the row ends the larger of the two above the
+ * edge. Off phones the margin stays on top of the inset, so a tablet's row keeps its place. With no
+ * inset the padding is the margin as before. */
+export function bottomBarPadding(look: { small: boolean; short: boolean; size(px: number): number }, inset: number): number {
+  return insetMargin(look.small, bottomBarBase(look), inset);
+}
+
+/** A bottom margin `margin` above a bottom inset `inset`: on a phone (`small`) the inset counts
+ * toward it; elsewhere it is added to it. */
+export function insetMargin(small: boolean, margin: number, inset: number): number {
+  return small ? Math.max(0, margin - inset) : margin;
+}
+
+/** How far the bottom bar's controls reach above the bar's bottom edge: the measured `controls` (the
+ * timeline and the row, without the fade above them or the padding under them) and the `padding`
+ * for this frame. The fade and the padding are not measured, so a change to either (a rotation
+ * between a short and a tall frame, an inset change) is right in the frame it happens. 0 until the
+ * controls are measured. */
+export function bottomBarReach(controls: number, padding: number): number {
+  return controls > 0 ? controls + padding : 0;
+}
+
+function rowWidth(controls: number, play: number): number {
+  return play + (controls - 1) * (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
 }
 
 /** Fit the full set of controls first, with the volume slider yielding before the other actions. */
@@ -17,13 +62,51 @@ export function fitChromeRow(available: number, controlsWidth: number, sliderWid
 }
 
 /** Use the measured controls row, after safe areas and gutters. */
-export function compactChromeRow(available: number, tenFoot = false) {
+export function compactChromeRow(available: number, tenFoot = false, play = PHONE_PLAY_WIDTH) {
   const base = BASE_CONTROLS + Number(tenFoot);
-  const showSteps = available >= rowWidth(base + STEP_CONTROLS);
+  const showSteps = available >= rowWidth(base + STEP_CONTROLS, play);
   return {
     showSteps,
-    wrap: available < rowWidth(base),
-    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base),
+    wrap: available < rowWidth(base, play),
+    rowWidth: rowWidth(showSteps ? base + STEP_CONTROLS : base, play),
+  };
+}
+
+/** A focused control's outline: its width and its offset from the face. A face as large as its
+ * touch target draws its outline inside itself in a phone's row (`inside`), whose foot may sit on the
+ * safe line, so the outline never crosses it. Elsewhere, and around smaller faces, as before. */
+export function focusOutline(tv: boolean, size: (px: number) => number, face: number, box: number, inside: boolean) {
+  const width = tv ? size(3) : 2;
+  return { width, offset: tv ? size(3) : inside && face >= box ? -width : 0 };
+}
+
+/** How far a phone's bottom bar rises as it appears: never from below the screen's edge or the
+ * safe line, so by no more than the distance its row's targets end above it (`above`: the padding
+ * less the row's sink). Other bars as `bottomBarSlide`. */
+export function phoneBarSlide(phoneRow: boolean, above: number, inset: number): number {
+  return phoneRow ? Math.min(BOTTOM_BAR_SLIDE, Math.max(0, above)) : bottomBarSlide(above, inset);
+}
+
+/** The play toggle's touch target in a phone's row (`phoneRow`: a compact layout on a touch-first
+ * host): an ordinary one. Other compact rows keep theirs. */
+export const compactPlayWidth = (phoneRow: boolean) => phoneRow ? PLAYER_BUTTON_WIDTH : PHONE_PLAY_WIDTH;
+
+/**
+ * How a phone's button row sits against the timeline and the screen's bottom edge, `padding` being
+ * the bar's padding under the row (above the bottom inset). The row sinks into that padding by the
+ * transparent margin under its largest visible face (Play's disc), so the disc ends where the
+ * padding asked, but never further than the padding: nothing reaches into the inset. Its first and
+ * last buttons reach out until their faces meet the timeline's ends: Play's disc at the start, and at
+ * the end More's face, or in the full toolbar (a landscape phone wide enough for it) its last compact
+ * face. Other rows keep their place.
+ */
+export function phoneRowFit(phoneRow: boolean, padding: number) {
+  if (!phoneRow) return { sink: 0, start: 0, end: 0 };
+  const margin = (PLAYER_BUTTON_WIDTH - PHONE_PLAY_FACE) / 2;
+  return {
+    sink: Math.min(margin, Math.max(0, padding)),
+    start: margin,
+    end: (PLAYER_BUTTON_WIDTH - COMPACT_FACE) / 2,
   };
 }
 
@@ -33,10 +116,11 @@ export function watchSideInsets(width: number, height: number, portraitIPhone: b
   return portraitIPhone && height > width ? { left: 0, right: 0 } : { left, right };
 }
 
-export function phoneControlLayout(width: number, height: number, handheld: boolean, tv: boolean, windowWidth = width, windowHeight = height) {
-  const compact = !tv && (width < PHONE_BREAKPOINT || (handheld && Math.min(windowWidth, windowHeight) < PHONE_BREAKPOINT));
+/** `touch`: the host's primary input is touch (`SkinHost.primaryInput`). */
+export function phoneControlLayout(width: number, height: number, touch: boolean, tv: boolean, windowWidth = width, windowHeight = height) {
+  const compact = !tv && (width < PHONE_BREAKPOINT || (touch && Math.min(windowWidth, windowHeight) < PHONE_BREAKPOINT));
   const gutter = compact ? PHONE_GUTTER : 40;
-  const controls = compactChromeRow(width - gutter * 2);
+  const controls = compactChromeRow(width - gutter * 2, false, compactPlayWidth(compact && touch));
   return {
     compact,
     gutter,
