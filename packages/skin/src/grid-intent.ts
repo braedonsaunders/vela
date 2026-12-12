@@ -34,8 +34,22 @@ export function gridIntentIndices({ center, anchor, destination }: GridIntentWin
 
 /** The directional cursor can advance while native focus still waits. Only its latest cell enters
  * the urgent render. Once the focus is confirmed and input is quiet, draw around it normally. */
+export interface GridIntentFocus extends GridFocus {
+  /** One request for this card's focus: asked of native focus now, or once its rows are drawn.
+   * False only when the grid has no such card. Asking again re-issues a request native focus never
+   * answered; once any card takes focus (this one, or another by the viewer) the request is spent
+   * and later asks do nothing until `drop`. */
+  request(index: number): boolean;
+  /** Forget the request: a card that mounts later is not focused. */
+  drop(): void;
+  /** Focus has landed (or the viewer pressed a key) since the request: nothing more to retry. */
+  answered(): boolean;
+}
+
 export function gridIntentFocus(options: {
   axis?: 'horizontal';
+  /** The viewer left a row's last card end-ward (the host's `gridExit`); answers whether focus went. */
+  exit?(): boolean;
   window(value: GridIntentWindow, background: boolean): void;
   page?(): void;
   later(run: () => void): void;
@@ -44,7 +58,7 @@ export function gridIntentFocus(options: {
   now(): number;
   whenQuiet(run: () => void): void;
   trace?: (event: string, value: number) => void;
-}): GridFocus {
+}): GridIntentFocus {
   let shape: GridShape = { columns: 1, shown: 0, total: 0 };
   const cards = new Map<number, GridCard>();
   const tags = new Map<number, number>();
@@ -55,6 +69,15 @@ export function gridIntentFocus(options: {
   let focusEpoch = 0;
   let inputEpoch = 0;
   let requested: number | undefined;
+  // The caller's one-shot request (request/drop): its card, and whether focus has landed since.
+  let ask: { index: number; spent: boolean; answered?: boolean } | undefined;
+  const spendAsk = (answered = true) => {
+    if (!ask || ask.spent) return;
+    ask.spent = true;
+    ask.answered = answered;
+    if (pending && indexFor(pending) === ask.index) pending = null;
+    if (requested === ask.index) requested = undefined;
+  };
   let pageAt: number | undefined;
   let window: GridIntentWindow = { center: 0 };
   let repeatDirection: string | undefined;
@@ -181,6 +204,8 @@ export function gridIntentFocus(options: {
       };
     },
     focused(index) {
+      // Focus landed: the caller's request is answered, or the viewer went elsewhere first.
+      spendAsk();
       focused = index;
       focusEpoch++;
       options.trace?.('focused', index);
@@ -205,12 +230,19 @@ export function gridIntentFocus(options: {
       }
       if (event.eventKeyAction !== 0) return false;
       const from = event.focusTag === undefined ? undefined : tags.get(event.focusTag) ?? recentTags.get(event.focusTag);
+      if (event.gridExit) {
+        if (from === undefined) return false;
+        repeatDirection = undefined;
+        pending = null;
+        return options.exit?.() ?? false;
+      }
       if (!event.gridIntent || from === undefined || !shape.total) {
         repeatDirection = undefined;
         pending = null;
         return false;
       }
       repeatDirection = event.repeatCount ? event.eventType : undefined;
+      spendAsk();
       focused ??= from;
       const base = pending ?? { row: rowOf(focused, shape.columns), column: focused % shape.columns };
       const target = stepGridIntent(base, event.eventType ?? '', shape);
@@ -221,6 +253,29 @@ export function gridIntentFocus(options: {
       schedule();
       return true;
     },
+    request(index) {
+      if (index < 0 || index >= shape.total) return false;
+      if (ask?.spent) return true;
+      if (index === focused) {
+        ask = { index, spent: true, answered: true };
+        return true;
+      }
+      inputEpoch++;
+      repeatDirection = undefined;
+      ask = { index, spent: false };
+      // An earlier request native focus never answered is issued again, not waited on.
+      requested = undefined;
+      pending = { row: rowOf(index, shape.columns), column: index % shape.columns };
+      // An undrawn card draws first and is asked for once it mounts (register).
+      if (!cards.has(index)) schedule();
+      else apply();
+      return true;
+    },
+    drop() {
+      spendAsk(false);
+      ask = undefined;
+    },
+    answered: () => !!ask?.answered,
     get pending() { return pending; },
   };
 }

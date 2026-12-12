@@ -88,6 +88,8 @@ export interface GridKey {
   gridHeld?: boolean;
   /** The native host reserved this direction for the windowed grid. */
   gridIntent?: boolean;
+  /** A fresh end-ward press on a row's last card, which the host kept for the grid's letters. */
+  gridExit?: boolean;
   /** The grid card focused at key-down, including when the host can move immediately. */
   focusTag?: number;
 }

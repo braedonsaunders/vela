@@ -46,10 +46,12 @@ export interface ButtonProps {
   badge?: number;
   expanded?: boolean;
   wrapLabel?: boolean;
+  /** False for a copy that only holds the button's space: no focus, no press. */
+  focusable?: boolean;
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, focusable,
 }, ref) {
   const look = useLook();
   const compact = useCompactControls();
@@ -91,7 +93,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
       {trailing && <Glyph symbol={trailing} size={Math.round(glyphSize * 0.8)} color={look.ui.inkSecondary} />}
     </View>;
   return <FocusPressable ref={ref} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
-    disabled={disabled} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
+    disabled={disabled} focusable={focusable} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
     hasTVPreferredFocus={claim} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') (event.target as unknown as HTMLElement).scrollIntoView?.({ block: 'nearest', inline: 'nearest' }); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
