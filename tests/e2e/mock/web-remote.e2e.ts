@@ -118,7 +118,10 @@ type Place = { card: string; control: string; scrollTop: number; shown: boolean 
  * titles' scroll offset, and whether the card first focused there (`window.velaKept`) is drawn wholly
  * inside the titles' scroll view (below the pinned toolbar). */
 function installPlace() {
-  Object.assign(window, { velaPlace: () => {
+  const velaControl = (active: Element | null) => active?.getAttribute('role') === 'tab'
+    ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}`
+    : active?.getAttribute('aria-label') || active?.textContent || '';
+  Object.assign(window, { velaControl, velaPlace: () => {
     const active = document.activeElement as HTMLElement | null;
     const track = document.querySelector('[data-vela-library-grid]');
     let scroller = track?.parentElement ?? null;
@@ -129,7 +132,7 @@ function installPlace() {
     const body = scroller?.getBoundingClientRect();
     return {
       card: active && row ? `${active.dataset.testid}@${row.dataset.velaGridRow}:${Array.from(row.querySelectorAll('[data-testid^="title-"]')).indexOf(active)}` : '',
-      control: active?.getAttribute('role') === 'tab' ? `tab:${active.getAttribute('aria-label')}:${active.getAttribute('aria-selected')}` : active?.getAttribute('aria-label') || active?.textContent || '',
+      control: velaControl(active),
       scrollTop: Math.round(scroller?.scrollTop ?? 0),
       shown: !!box && !!body && box.top >= Math.max(body.top, 0) && box.bottom <= Math.min(body.bottom, innerHeight),
     };
@@ -227,18 +230,32 @@ test('webOS Back from far down a library grid focuses the active tab, and Down r
   await expect.poll(async () => (await place(page)).card).toBe(start.card);
   for (const seen of await frames(page)) expect(seen).toEqual(start);
 
-  // Along the toolbar and back: the titles stay put and drawn, and Down still returns to the card.
+  // Right along every toolbar control and Left back: each press reaches the next control, and the
+  // titles stay put and drawn. Down from the tab then still returns to the card.
   expect(await remoteBack(page)).toEqual({ fallbacks: 0, exits: 0 });
   await expect(screen.getByRole('tab', 'Library')).toBeFocused();
-  await page.keyboard.press('ArrowRight');
-  await expect.poll(async () => (await place(page)).control).toBe('tab:Collections:false');
-  const aside = await place(page);
-  for (const seen of await frames(page)) expect(seen).toEqual(aside);
-  expect(aside.scrollTop).toBe(start.scrollTop);
-  expect(aside.shown).toBe(true);
-  await page.keyboard.press('ArrowLeft');
-  await expect.poll(async () => (await place(page)).control).toBe(onTab.control);
-  for (const seen of await frames(page)) expect(seen).toEqual(onTab);
+  // The toolbar's remote-focusable controls in order, named as the place names the focused one.
+  const controls = await page.evaluate(() => {
+    const toolbar = document.querySelector('[data-testid="library-toolbar"]')!;
+    const name = (window as typeof window & { velaControl(el: Element | null): string }).velaControl;
+    return Array.from(toolbar.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
+      .filter(el => el.tabIndex >= 0 && el.getClientRects().length && getComputedStyle(el).visibility === 'visible')
+      .map(name);
+  });
+  const at = controls.indexOf(onTab.control);
+  // The last tab, then Search (Android TV's own search went from Collections to a poster here).
+  expect(controls.slice(at + 1, at + 3)).toEqual(['tab:Collections:false', 'Search']);
+  expect(controls).toContain('Filters');
+  expect(controls.some(control => control.startsWith('Sort'))).toBe(true);
+  const along = async (key: 'ArrowRight' | 'ArrowLeft', control: string) => {
+    await page.keyboard.press(key);
+    await expect.poll(async () => (await place(page)).control, { message: `${key} to ${control}` }).toBe(control);
+    for (const seen of await frames(page)) expect(seen).toEqual({ ...onTab, control });
+  };
+  // From the selected tab Right to the last control, Left to the first tab, and Right back.
+  for (const control of controls.slice(at + 1)) await along('ArrowRight', control);
+  for (const control of controls.slice(0, -1).reverse()) await along('ArrowLeft', control);
+  for (const control of controls.slice(1, at + 1)) await along('ArrowRight', control);
   await page.keyboard.press('ArrowDown');
   await expect.poll(async () => (await place(page)).card).toBe(start.card);
   for (const seen of await frames(page)) expect(seen).toEqual(start);
