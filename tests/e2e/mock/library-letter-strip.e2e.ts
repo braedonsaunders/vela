@@ -330,6 +330,9 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
 
     // A finger swept along the strip from B to H: the highlight follows it, nothing is read while it
     // moves, and release jumps once, to H.
+    // The tap above left M focused, which keeps the strip lit; a sweep starts from a strip at rest.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await expect.poll(() => selected(page).count()).toBe(0);
     const reads: string[] = [];
     page.on('request', request => {
       const url = new URL(request.url());
@@ -346,6 +349,7 @@ test('Plex letters stay off phones and sit in the gutter on a touch tablet', asy
     await expect.poll(() => firstCard(page).getAttribute('aria-label')).toMatch(/^Open H 01/);
     expect(new URL(page.url()).searchParams.get('start')).toBe('55');
     expect(reads.filter(start => start !== '55')).toEqual([]);
+    // A sweep focuses nothing: the strip goes back to rest.
     await expect.poll(() => selected(page).count()).toBe(0);
 
     // Landscape: where every letter does not fit, the ends stay and Jump returns.
