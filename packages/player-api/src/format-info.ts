@@ -54,6 +54,9 @@ export interface VideoOutputFormat {
   /** HDR mapped down for a display that cannot show it. */
   toneMapped?: boolean;
   deinterlaced?: boolean;
+  aiUpscalingActive?: boolean;
+  /** Counters included by instrumented native lab builds. */
+  aiUpscalingDiagnostics?: string;
 }
 
 export interface AudioSourceFormat {

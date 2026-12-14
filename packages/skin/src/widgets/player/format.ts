@@ -121,6 +121,8 @@ export function videoOutputLine(out: VideoOutputFormat | null | undefined): stri
     [range, conversion ? `(${conversion})` : ''].filter(Boolean).join(' '),
     out.toneMapped ? msg('player.format.toneMapped') : '',
     out.deinterlaced ? msg('player.format.deinterlaced') : '',
+    out.aiUpscalingActive === undefined ? '' : msg(out.aiUpscalingActive ? 'player.format.aiUpscalingActive' : 'player.format.aiUpscalingInactive'),
+    out.aiUpscalingDiagnostics ?? '',
     out.decoder ? msg(`player.format.decoder.${out.decoder}`) : '',
     mode,
     matchLabel(out.frameRateMatch, out.rangeMatch),

@@ -7,7 +7,7 @@ import { PlayerSettings, initialPlayerSettings } from '../../core/src/store/play
 import { StateBox } from '../../core/src/store/state';
 import type { VelaState } from '../../core/src/store';
 import type { Session } from '../../core/src/store/session';
-import { playbackSettingsGroups, type SettingRow } from '../src/widgets/playback-settings';
+import { playbackSettingsGroups, videoUpscalingRow, type SettingRow } from '../src/widgets/playback-settings';
 
 const store = () => {
   const box = new StateBox({ playerSettings: initialPlayerSettings } as VelaState);
@@ -92,4 +92,19 @@ describe('Settings groups', () => {
     // A chosen chip is filled in ink, so a TV marks focus with an outline outside it, not a shadow.
     expect(readFileSync(join(src, '../blocks/sound/controls.tsx'), 'utf8')).toContain('tvFocusOutline(state.focus && !disabled');
   });
+});
+
+test('AI video upscaling follows the current input capability and writes only a changed choice', () => {
+  const picked: boolean[] = [];
+  const pick = (enabled: boolean) => picked.push(enabled);
+  expect(videoUpscalingRow(null, pick)).toBeUndefined();
+  expect(videoUpscalingRow(undefined, pick)).toBeUndefined();
+  const row = videoUpscalingRow(false, pick)!;
+  expect(row).toMatchObject({ name: 'AI video upscaling', current: 'off', enabled: true });
+  row.pick('720p');
+  row.pick('off');
+  videoUpscalingRow(false, pick, false)!.pick('on');
+  row.pick('on');
+  videoUpscalingRow(true, pick)!.pick('off');
+  expect(picked).toEqual([true, false]);
 });

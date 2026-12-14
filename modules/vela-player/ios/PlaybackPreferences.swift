@@ -26,6 +26,7 @@ struct PlaybackPreferences: Equatable {
     /// The bed object audio is rendered into; it should name the speakers the receiver drives.
     var speakerLayout: SpatialSpeakerLayout = .l714
     var dolbyVision: DolbyVision = .auto
+    var aiUpscaling = false
 
     private static let key = "vela.playbackPreferences"
     private static var store: UserDefaults { .standard }
@@ -60,7 +61,7 @@ struct PlaybackPreferences: Equatable {
 
     var values: [String: String] {
         ["surround": surround.rawValue, "immersive": immersive.rawValue,
-         "speakerLayout": speakerLayout.rawValue, "dolbyVision": dolbyVision.rawValue]
+         "speakerLayout": speakerLayout.rawValue, "dolbyVision": dolbyVision.rawValue, "aiUpscaling": aiUpscaling ? "on" : "off"]
     }
 
     /// Applies one "name=value" choice; false when the name or value is unknown.
@@ -75,6 +76,9 @@ struct PlaybackPreferences: Equatable {
         case "surround": guard let next = Surround(rawValue: value) else { return false }; surround = next
         case "immersive": guard let next = Immersive(rawValue: value) else { return false }; immersive = next
         case "speakerLayout": guard let next = SpatialSpeakerLayout(rawValue: value) else { return false }; speakerLayout = next
+        case "aiUpscaling":
+            guard value == "on" || value == "off" else { return false }
+            aiUpscaling = value == "on"
         case "dolbyVision": guard let next = DolbyVision(rawValue: value) else { return false }; dolbyVision = next
         default: return false
         }

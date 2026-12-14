@@ -48,6 +48,8 @@ interface NativeModule {
   networkMetered?(): boolean;
   deviceProfile?(): Record<string, unknown>;
   addListener?(event: 'onClaimedPlayPause', listener: () => void): { remove(): void };
+  videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
+  addListener?(event: 'onVideoUpscalingChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
   addListener?(event: 'onFocusMove', listener: (move: PlayerFocusMove) => void): { remove(): void };
@@ -158,6 +160,13 @@ export const VelaPlayer: VelaPlayerModule = {
   capabilities: async () => ({ ...withAudioPlayback(await nativeModule.capabilities(), Platform.OS), features: { adaptiveHLS: true } }),
   onCapabilitiesChanged: apple ? listener => {
     const subscription = nativeModule.addListener?.('onCapabilitiesChanged', listener);
+    return () => subscription?.remove();
+  } : undefined,
+  videoUpscalingPreference: nativeModule.videoUpscalingPreference
+    ? enabled => nativeModule.videoUpscalingPreference!(enabled)
+    : undefined,
+  onVideoUpscalingChanged: nativeModule.videoUpscalingPreference ? listener => {
+    const subscription = nativeModule.addListener?.('onVideoUpscalingChanged', listener);
     return () => subscription?.remove();
   } : undefined,
   audioCapabilities: async () => nativeAudioCapabilities(await nativeModule.capabilities(), Platform.OS),

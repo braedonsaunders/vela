@@ -91,6 +91,12 @@ final class PlaybackClient {
     private var liveWindow: LiveWindowReading?
     private var lastCacheDiagnostic = Date.distantPast
     private var lastFormatDiagnostic = Date.distantPast
+    #if os(iOS) || os(tvOS)
+    private let upscaling = VideoUpscaling()
+    private var lastUpscalingDiagnostic = Date.distantPast
+    private var upscalingDiagnostics: String?
+    private static let showUpscalingDiagnostics = Bundle.main.object(forInfoDictionaryKey: "VelaUpscalingDiagnostics") as? Bool == true
+    #endif
     /// Halved each time the volume still ran out under the budget (storageExhausted), at most twice.
     private var cacheShrink = 1.0
     private var formatDescription: NSDictionary?
@@ -423,6 +429,10 @@ final class PlaybackClient {
             self.lastRemoteHLSItem = nil
             self.observeHLSCaptions(nil)
             self.subscriptions.removeAll()
+            #if os(iOS) || os(tvOS)
+            self.upscaling.stop()
+            self.upscalingDiagnostics = nil
+            #endif
             self.rendering.removeSurface()
             self.formatDescription = nil
             self.presentation.restart(at: self.start)
@@ -452,6 +462,15 @@ final class PlaybackClient {
                 // preview or a tile releases its pipeline there, as before the app had a background mode.
                 engine.backgroundPlaybackEnabled = self.fullScreen
                 try self.rendering.bind(engine: engine)
+                #if os(iOS) || os(tvOS)
+                self.upscaling.onChange = { [weak self] in
+                    guard let self, !self.dead else { return }
+                    if (self.properties["ai-upscaling-supported"] as? Bool ?? false) != self.upscaling.eligible {
+                        self.emit("ai-upscaling-supported", self.upscaling.eligible)
+                    }
+                    self.publishFormat()
+                }
+                #endif
                 self.pictureInPicture?.attach(engine)
                 self.layout()
                 engine.volume = self.outputVolume
@@ -553,7 +572,12 @@ final class PlaybackClient {
                     self?.seekEvent(event)
                 }.store(in: &self.subscriptions)
                 engine.$isSeeking.sink { [weak self] seeking in
-                    if seeking { self?.frames.clear() }
+                    if seeking {
+                        self?.frames.clear()
+                        #if os(iOS) || os(tvOS)
+                        self?.upscaling.invalidateFrame()
+                        #endif
+                    }
                 }.store(in: &self.subscriptions)
                 engine.clock.$bufferedPosition.sink { [weak self, weak engine] buffered in
                     // Aether never lets the buffered end trail its clock, so over a starved picture it
@@ -723,7 +747,21 @@ final class PlaybackClient {
         guard !dead, !failed, !preview, let engine else { return }
         guard force || Date().timeIntervalSince(lastFormatDiagnostic) >= 1 else { return }
         lastFormatDiagnostic = Date()
-        let next = PlaybackFormat.describe(engine, preferences: preferences, display: rendering.displayMatch()) as NSDictionary
+        #if os(iOS) || os(tvOS)
+        let activeUpscaling: Bool? = fullScreen ? upscaling.active : nil
+        let upscalingDiagnostics = Self.showUpscalingDiagnostics && fullScreen ? self.upscalingDiagnostics : nil
+        #else
+        let activeUpscaling: Bool? = nil
+        let upscalingDiagnostics: String? = nil
+        #endif
+        var format = PlaybackFormat.describe(engine, preferences: preferences, display: rendering.displayMatch())
+        if let activeUpscaling, format["videoOut"] is [String: Any] || engine.nativePlayerLayer != nil {
+            var output = format["videoOut"] as? [String: Any] ?? [:]
+            output["aiUpscalingActive"] = activeUpscaling
+            output["aiUpscalingDiagnostics"] = upscalingDiagnostics
+            format["videoOut"] = output
+        }
+        let next = format as NSDictionary
         guard next != formatDescription else { return }
         let first = formatDescription == nil
         formatDescription = next
@@ -737,7 +775,11 @@ final class PlaybackClient {
     /// The viewer changed a delivery choice: the playing title takes it at the current position.
     func apply(preferences next: PlaybackPreferences) {
         guard next != preferences else { return }
+        var previous = preferences
         preferences = next
+        previous.aiUpscaling = next.aiUpscaling
+        updateUpscaling()
+        guard previous != next else { return }
         guard fullScreen, let engine, let url, !dead else { return }
         let fullScreen = self.fullScreen
         Task { @MainActor [weak self] in
@@ -1005,6 +1047,9 @@ final class PlaybackClient {
         engine?.stop()
         retire(engine)
         engine = nil
+        #if os(iOS) || os(tvOS)
+        upscaling.stop()
+        #endif
         rendering.removeSurface()
         if let httpStatus, httpStatus == 401 || httpStatus == 403 {
             onEvent?(.refused(status: httpStatus))
@@ -1200,12 +1245,54 @@ final class PlaybackClient {
         emit("video-pts", time)
     }
 
+    private func updateUpscaling() {
+        #if os(iOS) || os(tvOS)
+        guard VideoUpscaling.availableOnDevice, fullScreen, engineLoaded, !dead, !failed, let engine else { return }
+        let player = engine.currentAVPlayer
+        let item = player?.currentItem
+        if Self.showUpscalingDiagnostics, let item, Date().timeIntervalSince(lastUpscalingDiagnostic) >= 10 {
+            lastUpscalingDiagnostic = Date()
+            let counts = item.accessLog()?.events.map(\.numberOfDroppedVideoFrames).filter { $0 >= 0 } ?? []
+            let drops = counts.isEmpty ? "unknown" : String(counts.reduce(0, +))
+            let thermal: String
+            switch ProcessInfo.processInfo.thermalState {
+            case .nominal: thermal = "nominal"
+            case .fair: thermal = "fair"
+            case .serious: thermal = "serious"
+            case .critical: thermal = "critical"
+            @unknown default: thermal = "unknown"
+            }
+            upscalingDiagnostics = "AVPlayer drops \(drops), Metal presented \(upscaling.processedFrames), "
+                + "Metal misses \(upscaling.missedFrames), thermal \(thermal)"
+            print("[vela-upscaling] position=\(item.currentTime().seconds) active=\(upscaling.active) \(upscalingDiagnostics ?? "")")
+        }
+        upscaling.update(player: player, nativeLayer: engine.nativePlayerLayer,
+                         allowsSDR: engine.sourceVideoFormat == .sdr && engine.videoFormat == .sdr
+                             && engine.sourceDVProfile == nil) { [weak self, weak engine, weak player, weak item] in
+            guard let self, let engine, let player, let item, player.currentItem === item,
+                  engine.currentAVPlayer === player, engine.sourceVideoFormat == .sdr,
+                  engine.videoFormat == .sdr, engine.sourceDVProfile == nil,
+                  !engine.isSeeking, self.localSeek == nil, self.pictureInPicture?.active != true,
+                  !player.isExternalPlaybackActive, player.timeControlStatus == .playing,
+                  !AVAudioSession.sharedInstance().currentRoute.outputs.contains(where: { $0.portType == .airPlay }),
+                  UIApplication.shared.applicationState == .active,
+                  self.captionGroup.map({ item.currentMediaSelection.selectedMediaOption(in: $0) == nil }) ?? true,
+                  !item.tracks.contains(where: {
+                      $0.isEnabled && ($0.assetTrack?.mediaType == .closedCaption || $0.assetTrack?.mediaType == .subtitle)
+                  })
+            else { return nil }
+            return engine.nativePlayerLayer
+        }
+        #endif
+    }
+
     /// A clock that stands still publishes nothing, so the picture is also checked four times a second.
     private func startPresentationTimer() {
         presentationTimer?.invalidate()
         let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.readHLSVariant()
+                self?.updateUpscaling()
                 self?.dispatchLocalSeek()
                 self?.reportPresentation()
                 if let self, let time = self.engine?.clock.currentTime {
@@ -1269,6 +1356,9 @@ final class PlaybackClient {
         engine?.stop()
         retire(engine)
         engine = nil
+        #if os(iOS) || os(tvOS)
+        upscaling.stop()
+        #endif
         rendering.removeSurface()
         onProperty = nil
         onEvent = nil

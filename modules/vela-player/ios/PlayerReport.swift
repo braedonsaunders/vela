@@ -252,7 +252,7 @@ final class PlayerReport {
             "subtitleClientOnly": subtitleClientOnly,
             "audioClientOnly": audioClientOnly,
             "outputPreferences": PlaybackPreferences.current.values,
-            "outputPreferencesAvailable": PlaybackPreferences.available,
+            "outputPreferencesAvailable": PlaybackPreferences.available + (state.aiUpscalingSupported ? ["aiUpscaling"] : []),
             "diagnostics": [
                 "implementation": "vela-aether",
                 "metadataDiscrepancies": [String](),

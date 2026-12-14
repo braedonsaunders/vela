@@ -13,17 +13,18 @@ import { Heading, Words } from './common/controls';
 import { useLook } from './common/look';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, launch }: {
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch }: {
   active?: boolean;
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
   displayMatching?: DisplayMatchingSettings;
+  upscaling?: SettingRow;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
 }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
   const { box } = useLook();
-  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching);
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling);
   groups.unshift({
     id: 'startup',
     title: msg('ui.startup'),

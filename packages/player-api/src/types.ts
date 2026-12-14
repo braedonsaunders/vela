@@ -174,6 +174,9 @@ export interface VelaPlayerModule {
   embeddedCapabilities?(): Promise<PlayerCapabilities>;
   /** A host fact that can change while the app is running, such as HDR playback eligibility. */
   onCapabilitiesChanged?(listener: () => void): () => void;
+  /** The current item's Apple scaler preference. Null means the item has no supported input. */
+  videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
+  onVideoUpscalingChanged?(listener: () => void): () => void;
   /** What the app's audio engine plays (music, audiobooks, podcasts), for their playback requests: the
    * page's own engine in browsers and the desktop shells, the native audio player on devices. Never the
    * video player's list. */

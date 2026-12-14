@@ -76,3 +76,11 @@ test("libavcodec's dca reads as DTS", () => {
   expect(audioSourceLine({ codec: 'dca', profile: 'DTS', channels: 6 })).toBe('DTS · 5.1');
   expect(audioSourceLine({ codec: 'dca', profile: 'DTS-HD MA', channels: 8 })).toBe('DTS-HD MA · 7.1');
 });
+
+test('Playback info distinguishes active, inactive and unreported AI upscaling', () => {
+  expect(videoOutputLine({ range: 'sdr', aiUpscalingActive: true })).toBe('SDR · AI upscaling active');
+  expect(videoOutputLine({ range: 'sdr', aiUpscalingActive: false })).toBe('SDR · AI upscaling inactive');
+  expect(videoOutputLine({ range: 'sdr' })).toBe('SDR');
+  expect(videoOutputLine({ range: 'sdr', aiUpscalingActive: true, aiUpscalingDiagnostics: 'Metal presented 120' }))
+    .toBe('SDR · AI upscaling active · Metal presented 120');
+});

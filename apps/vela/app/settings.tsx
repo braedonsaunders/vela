@@ -10,6 +10,7 @@ import { useCallback, useState } from 'react';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { FocusBoundary } from '../src/focus-boundary';
 import { useNativeDismissal } from '../src/native-dismissal';
+import { useVideoUpscalingPreference } from '../src/video-upscaling-preference';
 import { useDisplayMatchingPreferences } from '../src/display-matching-preferences';
 import { backToOrigin } from '../src/router';
 import { setTvKeyboardPreference } from '../src/data/platform';
@@ -39,9 +40,10 @@ function SettingsPage({ active }: { active: boolean }) {
   const { launchSettings } = useVela();
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
+  const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: ui.page }}>
-      <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} displayMatching={displayMatching} keyboard={offersTvKeyboardPreference() ? {
+      <SettingsScreen active={active} onBack={leaveSettings} launch={launchSettings} displayMatching={displayMatching} upscaling={upscaling} keyboard={offersTvKeyboardPreference() ? {
         enabled: velaKeyboard,
         setEnabled: enabled => {
           setTvKeyboardPreference(enabled);

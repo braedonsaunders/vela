@@ -23,6 +23,7 @@ struct PlayerState {
     /// Grows while loading gets somewhere (PlaybackClient.loadProgress).
     var loadProgress: Int64?
     var droppedFrames: Int64?
+    var aiUpscalingSupported = false
     var tracks: [[String: Any]] = []
     var hlsCaptions: [[String: Any]] = []
     var audioId: Int64?
@@ -83,6 +84,7 @@ struct PlayerState {
         case "eof-reached": endReached = value as? Bool ?? false
         case "demuxer-cache-time": cacheAhead = (value as? Double).map { max(0, $0 - position) }
         case "cache-speed": cacheSpeed = value as? Int64
+        case "ai-upscaling-supported": aiUpscalingSupported = value as? Bool == true
         case "frame-drop-count": droppedFrames = value as? Int64
         case "track-list": tracks = value as? [[String: Any]] ?? []
         case "hls-captions": hlsCaptions = value as? [[String: Any]] ?? []
