@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, "ci/webkit-thr-md7i65ykwc-*"]
   pull_request:
     branches: [main]
 
