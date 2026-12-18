@@ -52,12 +52,16 @@ function start(shell) {
   // The body strip comes before page controls in layout order so their no-drag regions cut it out.
   if (platform === 'mac') {
     window.addEventListener('DOMContentLoaded', () => {
+      const visiblePlayerHeader = '[data-vela-player-header="visible"]';
+      const playerDrag = `:root:not(:has(:fullscreen)) body.vela-drag-player-header:not(.vela-fullscreen) ${visiblePlayerHeader}`;
       const style = document.createElement('style');
       style.textContent = `
-        [data-vela-mac-topbar]::before { content: ''; position: absolute; inset: 0;
+        [data-vela-mac-topbar]::before, ${playerDrag}::before { content: ''; position: absolute; inset: 0;
           z-index: -1; -webkit-app-region: drag; }
         body:not(.vela-fullscreen) [data-vela-mac-topbar] { padding-left: 80px !important; }
-        [data-vela-mac-topbar] :is(button, input, select, a, [role], [tabindex]) { -webkit-app-region: no-drag; }
+        :is([data-vela-mac-topbar], ${playerDrag}) :is(button, input, select, a, [role], [tabindex]) {
+          -webkit-app-region: no-drag;
+        }
         body:not(.vela-fullscreen):not(.vela-nodrag)::before { content: ''; position: fixed; top: 0; left: 0;
           width: 80px; height: 32px; z-index: 2147483647; -webkit-app-region: drag; }
         body.vela-drag-strip:not(.vela-fullscreen):not(.vela-nodrag)::before {
@@ -71,21 +75,24 @@ function start(shell) {
       `;
       document.head.appendChild(style);
       let scheduled = false;
-      // macOS takes every mouse event inside a drag region, whatever the page draws over it: no drag
-      // region while the player is open (its controls sit where the bar was) or the window or page is
-      // full screen (where moving the mouse must bring the player's controls up).
+      // macOS takes every mouse event inside a drag region. Keep the player picture free to
+      // receive movement that reveals the controls, including the header area while hidden.
       const update = () => {
         scheduled = false;
-        const off = document.body.classList.contains('vela-fullscreen') || !!document.fullscreenElement
-          || /\/watch(\/|$)/.test(location.pathname);
+        const fullscreen = document.body.classList.contains('vela-fullscreen') || !!document.fullscreenElement;
+        const watch = /\/watch(\/|$)/.test(location.pathname);
+        const off = fullscreen || watch;
         document.body.classList.toggle('vela-nodrag', off);
+        document.body.classList.toggle('vela-drag-player-header', watch && !fullscreen && !!document.querySelector(visiblePlayerHeader));
         const bars = [...document.querySelectorAll('[role="navigation"]')];
         const top = off ? undefined : bars.find(el => { const r = el.getBoundingClientRect(); return r.top < 32 && r.bottom > 0 && r.width > 0; });
         for (const bar of bars) bar.toggleAttribute('data-vela-mac-topbar', bar === top);
         document.body.classList.toggle('vela-drag-strip', !off && !top);
       };
       const schedule = () => { if (!scheduled) { scheduled = true; requestAnimationFrame(update); } };
-      new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+      new MutationObserver(schedule).observe(document.body, {
+        childList: true, subtree: true, attributes: true, attributeFilter: ['data-vela-player-header'],
+      });
       window.addEventListener('resize', schedule);
       document.addEventListener('fullscreenchange', schedule);
       window.addEventListener('vela:fullscreen', schedule);

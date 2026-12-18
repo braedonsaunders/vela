@@ -199,6 +199,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, ble
   const showFacts = !!facts.delivery || facts.output.length > 0;
   const nonTvInfo = isTvFormFactor() ? undefined : openInfo;
   const fade = topFade(look);
+  const web = Platform.OS === 'web';
   const [barWidth, setBarWidth] = useState<number | null>(null);
   const gap = look.size(look.small ? 14 : 20);
   const closeSize = 46;
@@ -226,6 +227,7 @@ export const TopBar = memo(function TopBar({ menuOpen, look, title, visible, ble
       <View
         pointerEvents={menuOpen ? 'box-none' : 'auto'}
         testID="player-top-bar"
+        {...(web ? { dataSet: { velaPlayerHeader: visible ? 'visible' : 'hidden' } } : {})}
         onLayout={event => setBarWidth(event.nativeEvent.layout.width)}
         style={{
           flexDirection: 'row',
