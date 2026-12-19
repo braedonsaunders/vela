@@ -42,6 +42,8 @@ export interface Shortcuts {
   toggleMute(): void;
   toggleInfo(): void;
   enterRowInfo?(move: FocusMove): boolean;
+  /** Ten-foot web: directional navigation into, within and out of the paused rails. */
+  navigatePausedRails?(direction: 'up' | 'down' | 'left' | 'right', activeId: string | null | undefined): boolean;
   fullscreen(): void;
   closeMenu(): void;
   close(): void;
@@ -200,6 +202,13 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       // On a TV the D-pad moves between controls. Left/Right on the timeline still seek.
       if (isTvFormFactor() && isDirection(event.key) && !event.shiftKey) {
         const active = document.activeElement?.getAttribute('data-testid');
+        if (s.visible && !s.menuOpen && s.navigatePausedRails) {
+          const direction = event.key === 'ArrowUp' ? 'up' : event.key === 'ArrowDown' ? 'down' : event.key === 'ArrowLeft' ? 'left' : 'right';
+          if (s.navigatePausedRails(direction, active)) {
+            event.preventDefault();
+            return;
+          }
+        }
         if (event.key === 'ArrowUp' && active === 'player-toggle' && s.visible && !s.menuOpen) {
           event.preventDefault();
           return;

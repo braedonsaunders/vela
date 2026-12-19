@@ -9,6 +9,9 @@ import { choiceIn, leaveSettings, openSettings } from './settings-controls';
 import { signInMockViewer } from './sign-in';
 
 const film = 'title-1-1';
+const castTab = 'player-paused-tab-cast';
+// The paused overlay has one row above the timeline: Info shows first and Cast is one of its tabs.
+const ONE_ROW = 72;
 const setting = 'Show cast when paused';
 type SidecarFixture = { enabled: boolean; selected: boolean; pathId: string; versionSwitch: boolean; windowed: boolean };
 
@@ -70,6 +73,13 @@ for (const layout of [
       await app.open('/vela/watch/' + film + '?positionSeconds=20');
       await waitForVideoPlayback(browser, screen);
       await screen.getByTestId('player-toggle').press('Enter');
+      if (layout.name === 'ten-foot') {
+        // Ten-foot rows carry one tab toggle: Select steps Info → … → Cast.
+        const toggle = page.getByTestId('player-paused-tab-toggle');
+        for (let i = 0; i < 4 && !await page.getByTestId('player-paused-cast').isVisible(); i++) await toggle.click();
+      } else {
+        await page.getByTestId(castTab).click();
+      }
       const strip = page.getByTestId('player-paused-cast');
       const bubble = page.getByTestId('player-scrub-bubble');
       const slider = page.getByTestId('player-scrub');
@@ -88,7 +98,7 @@ for (const layout of [
           // The strip lifts and gains its backing a frame after the bubble appears: probe the settled layout.
           const probe = () => bubble.evaluate((element, { fraction, track }) => {
             const box = element.getBoundingClientRect();
-            const strip = document.querySelector('[data-testid="player-paused-cast"]');
+            const strip = document.querySelector('[data-testid="player-paused-row"]');
             const cast = strip?.getBoundingClientRect();
             const backing = strip && getComputedStyle(strip);
             // The preview lets pointer events pass through. Make it hit-testable only for this probe.
@@ -153,6 +163,10 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     await expect(strip).toBeHidden();
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     await toggle.press('Enter');
+    await expect(screen.getByTestId('player-paused-info')).toBeVisible();
+    await expect(strip).toBeHidden();
+    await screen.getByTestId(castTab).tap();
+    await expect(screen.getByTestId('player-paused-info')).toBeHidden();
     await expect(strip.getByText('Commander', { exact: true })).toBeVisible();
     await expect(strip.getByTestId('player-cast-photo')).toBeVisible();
     await expect(strip.getByTestId('player-cast-initials')).toHaveText('IC');
@@ -166,15 +180,16 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     ];
     for (const viewport of viewports) {
       await browser.setViewport(viewport);
-      await expect.poll(() => page.getByTestId('player-paused-cast').evaluate(element => {
-        const strip = element.getBoundingClientRect();
+      await expect.poll(() => page.getByTestId('player-paused-row').evaluate((element, oneRow) => {
+        const row = element.getBoundingClientRect();
+        const cast = document.querySelector('[data-testid="player-paused-cast"]')?.getBoundingClientRect();
         const scrub = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
         const close = document.querySelector('[data-testid="player-close"]')?.getBoundingClientRect();
-        const hugsShortCast = Math.abs(strip.left - scrub!.left) <= 1 && (innerWidth < 640 || strip.width < scrub!.width * 0.65);
-        return !!scrub && !!close && strip.height > 0 && strip.top >= close.bottom
-          && strip.bottom <= scrub.top && strip.left >= 0 && strip.right <= innerWidth && hugsShortCast;
-      }), { message: `Cast clearance at ${viewport.width}×${viewport.height}` }).toBe(true);
-      await expect.poll(() => page.getByTestId('player-paused-cast').evaluate(element => {
+        return !!scrub && !!close && !!cast && row.height > 0 && row.height <= oneRow && row.top >= close.bottom
+          && row.bottom <= scrub.top && row.left >= 0 && row.right <= innerWidth
+          && cast.top >= row.top - 1 && cast.bottom <= row.bottom + 1;
+      }, ONE_ROW), { message: `One paused row at ${viewport.width}×${viewport.height}` }).toBe(true);
+      await expect.poll(() => page.getByTestId('player-paused-row').evaluate(element => {
         const stage = element.closest('[data-testid="watch-stage"]');
         const canvas = [...stage!.querySelectorAll('*')].map(node =>
           node.shadowRoot?.querySelector<HTMLCanvasElement>('[data-vela-subtitle]')).find(Boolean);
@@ -196,7 +211,7 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     const credit = page.getByRole('button', { name: 'Mara Vale, Commander', exact: true });
     await page.getByTestId('player-toggle').focus();
     // The cast comes after the transport in tab order, and Shift+Tab returns to it.
-    for (let i = 0; i < 20 && !await credit.evaluate(el => el === document.activeElement); i++) {
+    for (let i = 0; i < 30 && !await credit.evaluate(el => el === document.activeElement); i++) {
       await page.keyboard.press('Tab');
     }
     await expect.poll(() => credit.evaluate(el => el === document.activeElement)).toBe(true);
@@ -242,6 +257,8 @@ test('paused film cast lays out above the scrubber, opens a person, and obeys th
     await waitForVideoPlayback(browser, screen);
     await toggle.press('Enter');
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
+    await expect(screen.getByTestId('player-paused-info')).toBeVisible();
+    await expect(screen.getByTestId(castTab)).toHaveCount(0);
     await expect(strip).toBeHidden();
   } finally {
     await app.open('/vela/');
@@ -266,16 +283,23 @@ test('an episode uses its billing, falls back to the show, and an empty film has
       await expect(toggle).toHaveAttribute('aria-label', 'Play');
       await expect(screen.getByTestId('vela-launch')).toHaveCount(0);
       if (index === 0) {
+        await screen.getByTestId(castTab).tap();
         await expect(strip.getByText('Nora Pike', { exact: true })).toBeVisible();
-        expect(await browser.evaluate(() => {
+        expect(await browser.evaluate(oneRow => {
+          const row = document.querySelector('[data-testid="player-paused-row"]')?.getBoundingClientRect();
           const cast = document.querySelector('[data-testid="player-paused-cast"]')?.getBoundingClientRect();
           const scrub = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
-          return !!cast && !!scrub && cast.width > 0 && cast.width < scrub.width * 0.3 && Math.abs(cast.left - scrub.left) <= 1;
-        })).toBe(true);
+          return !!row && !!cast && !!scrub && cast.width > 0 && row.height <= oneRow && row.bottom <= scrub.top
+            && cast.top >= row.top - 1 && cast.bottom <= row.bottom + 1;
+        }, ONE_ROW)).toBe(true);
         await app.screenshot('paused-episode-cast');
+      } else if (index === 1) {
+        await screen.getByTestId(castTab).tap();
+        await expect(strip.getByText('Jules Fox', { exact: true })).toBeVisible();
+      } else {
+        await expect(screen.getByTestId(castTab)).toHaveCount(0);
+        await expect(strip).toBeHidden();
       }
-      else if (index === 1) await expect(strip.getByText('Jules Fox', { exact: true })).toBeVisible();
-      else await expect(strip).toBeHidden();
       await screen.getByTestId('player-close').tap();
     }
   } finally {
@@ -295,6 +319,7 @@ test('Back from a server trailer opened through paused cast restores the film', 
     await app.open('/vela/watch/' + film + '?positionSeconds=20');
     await waitForVideoPlayback(browser, screen);
     await toggle.press('Enter');
+    await screen.getByTestId(castTab).tap();
     await expect(strip.getByText('Mara Vale', { exact: true })).toBeVisible();
     const pausedAt = (await videoState(browser)).position;
 
@@ -316,7 +341,10 @@ test('Back from a server trailer opened through paused cast restores the film', 
     await expect(screen.getByRole('heading', 'Mara Vale', { exact: true })).toBeVisible();
     await closeDetails.tap();
     await expect.poll(route).toBe('/vela/watch/' + film);
-    await expect(strip.getByText('Mara Vale', { exact: true })).toBeVisible({ timeout: 30_000 });
+    // The film returns as a fresh session: its paused row starts on Info and Cast is one tap away.
+    await expect(screen.getByTestId('player-paused-info')).toBeVisible({ timeout: 30_000 });
+    await screen.getByTestId(castTab).tap();
+    await expect(strip.getByText('Mara Vale', { exact: true })).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     await expect(toggle).toBeEnabled();
     expect(Math.abs((await videoState(browser)).position - pausedAt)).toBeLessThan(1);
@@ -325,6 +353,45 @@ test('Back from a server trailer opened through paused cast restores the film', 
     await toggle.press('Enter');
     await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(pausedAt);
     await screen.getByTestId('player-close').tap();
+  } finally {
+    await app.open('/vela/');
+    await restore();
+  }
+});
+
+test('the paused overlay keeps one row above the timeline whichever tab is shown', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const episode = 'episode-1-2';
+  const restore = await restoreWatchState(browser, [episode]);
+  const toggle = screen.getByTestId('player-toggle');
+  const panels = ['player-paused-info', 'player-paused-chapters', 'player-paused-play-queue', 'player-paused-cast'];
+  const tabs = ['info', 'chapters', 'play-queue', 'cast'];
+  try {
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await browser.setViewport(viewport);
+      await app.open(`/vela/watch/${episode}?positionSeconds=20`);
+      await waitForVideoPlayback(browser, screen);
+      await toggle.press('Enter');
+      await expect(toggle).toHaveAttribute('aria-label', 'Play');
+      for (const [index, tab] of tabs.entries()) {
+        await screen.getByTestId(`player-paused-tab-${tab}`).tap();
+        await expect(screen.getByTestId(panels[index])).toBeVisible();
+        const layout = await browser.evaluate(ids => {
+          const row = document.querySelector('[data-testid="player-paused-row"]')?.getBoundingClientRect();
+          const scrub = document.querySelector('[data-testid="player-scrub"]')?.getBoundingClientRect();
+          const visible = ids.filter(id => {
+            const box = document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+            return !!box && box.width > 0 && box.height > 0;
+          });
+          return { visible, height: row?.height ?? 0, aboveScrub: !!row && !!scrub && row.bottom <= scrub.top };
+        }, panels);
+        expect(layout.visible).toEqual([panels[index]]);
+        expect(layout.height).toBeGreaterThan(0);
+        expect(layout.height).toBeLessThanOrEqual(ONE_ROW);
+        expect(layout.aboveScrub).toBe(true);
+      }
+      await screen.getByTestId('player-close').tap();
+    }
   } finally {
     await app.open('/vela/');
     await restore();

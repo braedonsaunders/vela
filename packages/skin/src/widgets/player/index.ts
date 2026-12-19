@@ -3,8 +3,8 @@
 export { PlayerChrome } from './chrome';
 export { WatchSurface } from './surface';
 export { usePlaybackSession, type PlaybackSession } from './session';
-export { nextTitleLabel, useNextTitle } from './next-title';
-export type { CommandInput, NextEpisode, PlayerChromeState, StartFailure } from './context';
+export { nextTitleLabel, playQueueEpisodes, useNextEpisodes, useNextTitle } from './next-title';
+export type { CommandInput, NextEpisode, PlayQueue, PlayerChromeState, StartFailure } from './context';
 // While a player menu is open, Back (Menu on tvOS) closes it: the watch route keeps the native
 // stack from popping meanwhile.
 export { backFromNavigation, ScopedBackProvider, useBackHeld, useScopedBack, useScopedBackHost } from '../../menu-key';

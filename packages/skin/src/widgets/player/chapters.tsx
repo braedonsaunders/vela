@@ -10,21 +10,14 @@ import type { PlayerLook } from './look';
 import { timecode, type ChapterMark, type PlayerView } from './present';
 import { useFocusClaim } from '../common/focus-claim';
 import { ChoiceRow } from './menu';
+import { chapterAt, chapterProgress } from './paused-rails-model';
+export { chapterAt, chapterProgress };
 
 interface Props {
   look: PlayerLook;
   view: PlayerView;
   disabled: boolean;
   onSeek(seconds: number): void;
-}
-
-/** The chapter playing: the last one that starts at or before the position. */
-export function chapterAt(chapters: ChapterMark[], position: number): number {
-  let index = 0;
-  chapters.forEach((c, i) => {
-    if (c.seconds <= position) index = i;
-  });
-  return index;
 }
 
 /** In the menu, use its vertical scroller so even long titles have the full panel width. */
@@ -63,9 +56,7 @@ export function ChapterStrip({ look, view, disabled, onSeek }: Props) {
       testID="player-chapters"
     >
       {view.chapters.map((chapter, i) => {
-        const end = view.chapters[i + 1]?.seconds ?? view.duration;
-        const played =
-          i === current && end > chapter.seconds ? (view.position - chapter.seconds) / (end - chapter.seconds) : 0;
+        const played = i === current ? chapterProgress(view.chapters, i, view.position, view.duration) : 0;
         return (
           <ChapterCard
             key={chapter.id}
@@ -73,7 +64,7 @@ export function ChapterStrip({ look, view, disabled, onSeek }: Props) {
             chapter={chapter}
             width={width}
             playing={i === current}
-            played={Math.max(0, Math.min(1, played))}
+            played={played}
             disabled={disabled}
             onPress={() => onSeek(chapter.seconds)}
           />

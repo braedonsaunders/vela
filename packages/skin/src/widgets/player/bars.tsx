@@ -288,6 +288,10 @@ interface BottomProps {
   remoteTimeline: React.RefObject<RemoteTimeline | null>;
   /** The timeline gained or lost focus. */
   onTimelineFocus?(focused: boolean): void;
+  /** TV: native focus target below the timeline (first paused rail when mounted). */
+  timelineNextFocusUp?: number;
+  onTimelineNode?(tag: number | undefined): void;
+  onToggleNode?(tag: number | undefined): void;
   blocked: boolean;
   opened: Opened;
   presentPanel: boolean;
@@ -481,7 +485,7 @@ export function BottomBar(props: BottomProps) {
 }
 
 /** The timeline and the clock under it. */
-function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus }: BottomProps) {
+function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearance, visible, reveal, stepFrom, remoteTimeline, onTimelineFocus, timelineNextFocusUp, onTimelineNode }: BottomProps) {
   const reach = scrubberReach(look.tv, look.touch);
   return (
     <View style={reach.above ? { marginTop: -reach.above } : undefined}>
@@ -490,6 +494,8 @@ function Timeline({ look, state, view, blocked, seek, onActive, onPreviewClearan
         view={view}
         source={seekPreviewSource(state.plan)}
         preferred={Platform.isTV && visible && !blocked && reveal === 'timeline'}
+        nextFocusUp={timelineNextFocusUp}
+        onScrubberNode={onTimelineNode}
         seekBack={(state.playbackChoices ?? defaultPlaybackChoices).seekBack}
         seekForward={(state.playbackChoices ?? defaultPlaybackChoices).seekForward}
         stepFrom={stepFrom}
@@ -630,6 +636,20 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   // Back to live leaves as it takes the picture to the edge (the LIVE mark is not a control): focus
   // goes to the play toggle, not wherever the engine finds next (the top bar's Close on Android TV).
   const toggleRef = useRef<Focusable | null>(null);
+  const lastToggleNode = useRef<number | undefined>(undefined);
+  useLayoutEffect(() => {
+    const tag = toggleRef.current && look.tv ? (findNodeHandle(toggleRef.current as never) ?? undefined) : undefined;
+    if (lastToggleNode.current !== tag) {
+      lastToggleNode.current = tag;
+      props.onToggleNode?.(tag);
+    }
+  });
+  useLayoutEffect(() => () => {
+    if (lastToggleNode.current !== undefined) {
+      lastToggleNode.current = undefined;
+      props.onToggleNode?.(undefined);
+    }
+  }, [props.onToggleNode]);
   const names: Record<Exclude<Opened, null>, string> = {
     subtitles: msg('ui.subtitles'),
     audio: msg('ui.audio'),

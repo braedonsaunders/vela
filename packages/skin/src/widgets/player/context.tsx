@@ -50,6 +50,13 @@ export interface NextEpisode {
   play(completeEpisode?: boolean): void;
 }
 
+/** Upcoming episodes in the series, which the paused Play Queue rail offers to start. */
+export interface PlayQueue {
+  episodes: readonly import('@vela/core').Card[];
+  /** Leave this episode and start the chosen one. */
+  play(episode: import('@vela/core').Card): void;
+}
+
 export interface PlayerChromeState {
   timeline?: import('./timeline').PlaybackTimeline;
   /** The same watch is waiting for its server-shaped replacement plan. */
@@ -140,6 +147,8 @@ export interface PlayerChromeState {
   /** An episode's next one, once known (null: none, or not an episode). */
   nextEpisode?: NextEpisode | null;
   nextEpisodePending?: boolean;
+  /** Upcoming episodes for the paused Play Queue rail (absent when not an episode or none follow). */
+  playQueue?: PlayQueue | null;
   autoplaySleepEnded?: boolean;
   playbackChoices?: PlaybackChoices;
   setPlaybackChoice?<K extends keyof PlaybackChoices>(key: K, value: PlaybackChoices[K]): void;

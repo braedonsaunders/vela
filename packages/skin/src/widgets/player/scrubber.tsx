@@ -10,8 +10,8 @@
 import type { TrickplayFrame } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
-import { Platform, Text, View, type GestureResponderEvent } from 'react-native';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from 'react';
+import { findNodeHandle, Platform, Text, View, type GestureResponderEvent } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { PlayerChromeState } from './context';
@@ -48,16 +48,36 @@ interface Props {
   thumbnail?: PlayerChromeState['thumbnail'];
   /** TV: take focus as the chrome comes up (after a step from the remote). */
   preferred?: boolean;
+  /** TV: explicit upward focus target (the single paused accessory row when mounted). */
+  nextFocusUp?: number;
+  /** TV: report the scrubber pressable's native view tag for paused rail Up navigation. */
+  onScrubberNode?(tag: number | undefined): void;
   /** The target of a step the chrome took a moment ago, not yet reported by the engine. */
   stepFrom?(): number | null;
   /** A live rewind window: how a point reads (its distance behind live), and the live edge marked at the end. */
   live?: { start: number; label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, source, seekBack, seekForward, disabled, routeFocused, timelineOwner, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, source, seekBack, seekForward, disabled, routeFocused, timelineOwner, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, nextFocusUp, onScrubberNode, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   // Its focus at a reveal: one entry, which decides how the host focuses it (player-focus.ts).
   const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
+  const lastScrubberNode = useRef<number | undefined>(undefined);
+  const attachPress = useCallback((node: ComponentRef<typeof Pressable> | null) => {
+    pressRef.current = node;
+    // Native view tags exist only where the TV focus engine reads them (findNodeHandle throws on web).
+    const tag = node && look.tv ? (findNodeHandle(node as never) ?? undefined) : undefined;
+    if (lastScrubberNode.current !== tag) {
+      lastScrubberNode.current = tag;
+      onScrubberNode?.(tag);
+    }
+  }, [look.tv, onScrubberNode]);
+  useEffect(() => () => {
+    if (lastScrubberNode.current !== undefined) {
+      lastScrubberNode.current = undefined;
+      onScrubberNode?.(undefined);
+    }
+  }, [onScrubberNode]);
   const focus = useTimelineFocus(pressRef as never, !!preferred);
   const box = useRef<ComponentRef<typeof View>>(null);
   const gesture = useRef<ScrubGesture | null>(null);
@@ -307,8 +327,9 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
         disabled={remoteDisabled}
         focusable={(remoteFocus || Platform.OS === 'web') && !remoteDisabled}
         testID={SCRUBBER_TEST_ID}
-        ref={pressRef}
+        ref={attachPress}
         hasTVPreferredFocus={focus.hasTVPreferredFocus}
+        nextFocusUp={look.tv ? nextFocusUp : undefined}
         onLayout={focus.onLayout}
         {...(Platform.OS === 'web' ? { dataSet: { velaFocus: 'timeline' } } : {})}
         onFocus={() => {

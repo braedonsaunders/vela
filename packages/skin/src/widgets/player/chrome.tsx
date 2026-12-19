@@ -34,10 +34,11 @@ import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
 import { bottomBarPadding, bottomBarReach, phoneRowFit, skipPlacement } from './phone-layout';
-import { PausedCast } from './paused-cast';
-import { pausedAccessoryBounds, pausedAccessoryVisibility } from './paused-cast-model';
-import { PausedInfo } from './paused-info';
+import { chapterAt } from './chapters';
+import { pausedAccessoryBounds, pausedAccessoryVisibility, pausedRailsEligible } from './paused-cast-model';
 import { pausedEpisodeLine } from './paused-info-model';
+import { PausedAccessoryRow } from './paused-rail';
+import { hasPausedChapters, hasPausedPlayQueue, nextPausedTab, pausedRowKeyMove, pausedTabOrder, resolvePausedTab, type PausedCardTabKind, type PausedRowDirection, type PausedRowKeyState, type PausedTabKind } from './paused-rails-model';
 import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreviewSource, type PlayerView } from './present';
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
@@ -741,6 +742,26 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown,
   });
 
+  const [timelineNode, setTimelineNode] = useState<number | undefined>();
+  const [pausedRowNode, setPausedRowNode] = useState<number | undefined>();
+  const [selectedPausedTab, setSelectedPausedTab] = useState<PausedTabKind | null>(null);
+  const [rememberedCard, setRememberedCard] = useState<Partial<Record<PausedCardTabKind, number>>>({});
+  useEffect(() => {
+    setSelectedPausedTab(null);
+    setRememberedCard({});
+  }, [sessionId, state.target?.id]);
+  const pausedRowKeyState = useRef<PausedRowKeyState>({
+    activeTab: null,
+    hasTabToggle: false,
+    cardCount: 0,
+    currentChapter: 0,
+  });
+  const navigatePausedRails = (direction: PausedRowDirection, activeId: string | null | undefined) => {
+    const move = pausedRowKeyMove(direction, activeId, pausedRowKeyState.current);
+    if (!move.consumed) return false;
+    if (move.target) focusPlayerButton(move.target);
+    return true;
+  };
   const remoteTimeline = useRef<RemoteTimeline | null>(null);
   useShortcuts({
     active: state.routeFocused !== false,
@@ -759,7 +780,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     stepBlocked: blocked,
     volumeBy: delta => send({ type: 'volume', value: Math.max(0, Math.min(1, view.volume + delta)) }),
     toggleMute: () => send({ type: 'mute', muted: !view.muted }),
-    toggleInfo, enterRowInfo,
+    toggleInfo, enterRowInfo, navigatePausedRails,
     fullscreen: toggleFullscreen,
     closeMenu: card ? dismissUpNext : () => popMenu('route'),
     close: state.close,
@@ -902,15 +923,46 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   // A pinned Playback info card already carries the stream facts and needs the room above the cast.
   const pausedAccessories = pausedAccessoryVisibility(view.state, active, scrubClearance > 0,
     lastTransport.current?.sessionId === sessionId && lastTransport.current.paused, statsEligible);
-  const { cast: castBounds, info: pauseInfoBounds, castHeight } = pausedAccessoryBounds(
-    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, {
-      cast: accessoriesVisible && pausedAccessories.cast && choices.showCastWhenPaused && !!state.cast?.people.length,
-      info: accessoriesVisible && pausedAccessories.info,
-    });
-  const accessoryBounds = pauseInfoBounds ?? castBounds;
+  const railsEligible = pausedRailsEligible(accessoriesVisible, pausedAccessories, live.live);
+  const availablePausedTabs = pausedTabOrder({
+    info: accessoriesVisible && pausedAccessories.info,
+    chapters: railsEligible && hasPausedChapters(view.chapters),
+    playQueue: railsEligible && hasPausedPlayQueue(state.playQueue?.episodes),
+    cast: accessoriesVisible && pausedAccessories.cast && choices.showCastWhenPaused && !!state.cast?.people.length,
+  });
+  // Playing again starts the next pause on Info. A sheet opened from the row (a person, a menu)
+  // only hides it for a moment, so coming back keeps the tab the viewer chose.
+  useEffect(() => {
+    if (view.state === 'playing') setSelectedPausedTab(null);
+  }, [view.state]);
+  const resolvedPausedTab = resolvePausedTab(selectedPausedTab, availablePausedTabs);
+  const {
+    row: pausedRowBounds,
+    rowHeight: pausedRowHeight,
+    activeTab: pausedActiveTab,
+  } = pausedAccessoryBounds(
+    look, controlsTop - scrubClearance, frame.top, headerAnchor, !!skip, resolvedPausedTab,
+  );
+  const activeCardCount = pausedActiveTab === 'chapters'
+    ? view.chapters.length
+    : pausedActiveTab === 'playQueue'
+      ? (state.playQueue?.episodes.length ?? 0)
+      : pausedActiveTab === 'cast'
+        ? (state.cast?.people.length ?? 0)
+        : 0;
+  pausedRowKeyState.current = {
+    activeTab: pausedActiveTab,
+    hasTabToggle: availablePausedTabs.length > 1,
+    cardCount: activeCardCount,
+    rememberedCard: pausedActiveTab && pausedActiveTab !== 'info' ? rememberedCard[pausedActiveTab] : undefined,
+    currentChapter: chapterAt(view.chapters, view.position),
+  };
+  const timelineNextFocusUp = pausedRowBounds ? pausedRowNode : undefined;
+  const accessoryBounds = pausedRowBounds;
   const detailTitle = env.detail?.title[0];
   const watchedTitle = state.target?.kind === 'title' && state.target.id === detailTitle?.id ? detailTitle : undefined;
-  const episodeLine = pauseInfoBounds ? pausedEpisodeLine(watchedTitle) : '';
+  const pausedEpisode = pausedActiveTab ? pausedEpisodeLine(watchedTitle) : '';
+  const episodeLine = pausedActiveTab === 'info' ? pausedEpisode : '';
   // Every actionable surface that can share the pinned card's columns, in the frame's coordinates: the card
   // goes below them, or steps aside while they leave it no room above the controls.
   const toFrame = (rect: CaptionRect | null | undefined) => rect
@@ -926,7 +978,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     toFrame(overlayCorners.topLeft),
     toFrame(overlayCorners.topRight),
     accessoryBounds && toFrame({ left: frame.left, top: accessoryBounds.top, right: width - frame.right,
-      bottom: castBounds?.bottom ?? accessoryBounds.bottom }),
+      bottom: accessoryBounds.bottom }),
   ];
   const statsCard = { left: statsBounds?.left ?? look.gutter, right: statsBounds?.right ?? look.gutter + look.size(200),
     height: statsBounds ? statsBounds.bottom - statsBounds.top : 0 };
@@ -1070,6 +1122,12 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     onNextIntent: idle.stir,
     stepFrom: recentStep, seek, seekBy, toggle, closeMenu, popMenu,
     timelineFocus: (focused: boolean) => { if (focused) setStageKept(false); },
+    onTimelineNode: (tag: number | undefined) => setTimelineNode(previous => (previous === tag ? previous : tag)),
+    onPausedRowNode: (tag: number | undefined) => setPausedRowNode(previous => (previous === tag ? previous : tag)),
+    selectPausedTab: (tab: PausedTabKind) => setSelectedPausedTab(tab),
+    cyclePausedTab: () => setSelectedPausedTab(previous => nextPausedTab(availablePausedTabs, resolvePausedTab(previous, availablePausedTabs))),
+    rememberPausedCard: (tab: PausedCardTabKind, index: number) => setRememberedCard(previous => (previous[tab] === index ? previous : { ...previous, [tab]: index })),
+    onRailFocusActivity: () => { if (tv) idle.stir(); },
     onMenuLayout: (width: number, height: number) => setMenuLayout(previous =>
       previous?.menu === opened && previous.width === width && previous.height === height
         ? previous : { menu: opened, width, height }),
@@ -1192,7 +1250,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       <View style={styles.top} pointerEvents="box-none" onFocus={tv ? idle.stir : undefined}
         onLayout={event => setTopBarHeight(event.nativeEvent.layout.height)}>
         <TopBar menuOpen={!!opened} facts={view.facts} closeButton={closeButton} openInfo={failed ? undefined : steady.openInfo} look={look}
-          title={(episodeLine && watchedTitle?.showName) || state.title} visible={idle.visible || !!failed} onClose={state.close}
+          title={(pausedEpisode && watchedTitle?.showName) || state.title} visible={idle.visible || !!failed} onClose={state.close}
           bleed={bleeds.top} fadeTrim={Math.max(0, topBarHeight - topBoundary)} />
       </View>
       {/* Alert toasts stay under the bars so a menu always covers them. */}
@@ -1212,6 +1270,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           stepFrom={steady.stepFrom}
           remoteTimeline={remoteTimeline}
           onTimelineFocus={steady.timelineFocus}
+          timelineNextFocusUp={timelineNextFocusUp}
+          onTimelineNode={steady.onTimelineNode}
           blocked={blocked}
           opened={opened}
           inlineChapters={inlineChapters}
@@ -1240,13 +1300,34 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {/* Keep each accessory above the transport fade. An elevated full-frame wrapper
-          covers the timeline in the TV focus engine even with box-none pointer events. */}
-      {pauseInfoBounds ? <PausedInfo look={look} episodeLine={episodeLine} view={view} live={live.live}
-        bottom={height - frame.bottom - pauseInfoBounds.bottom} zIndex={transportLayer?.zIndex} /> : null}
-      {castBounds && state.cast ? <PausedCast look={look} people={state.cast.people} openPerson={state.cast.openPerson}
-        bottom={height - frame.bottom - castBounds.bottom} height={castHeight} zIndex={transportLayer?.zIndex}
-        availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)} /> : null}
+      {/* Single paused accessory row directly above the timeline (Info | Chapters | Up next | Cast).
+          Keep it above the transport fade without an elevated full-frame wrapper covering the timeline. */}
+      {pausedRowBounds && pausedActiveTab ? (
+        <PausedAccessoryRow
+          look={look}
+          tabs={availablePausedTabs}
+          activeTab={pausedActiveTab}
+          onSelectTab={steady.selectPausedTab}
+          onCycleTab={steady.cyclePausedTab}
+          bottom={height - frame.bottom - pausedRowBounds.bottom}
+          height={pausedRowHeight}
+          zIndex={transportLayer?.zIndex}
+          availableWidth={Math.max(0, width - frame.left - frame.right - look.gutter * 2)}
+          episodeLine={episodeLine}
+          view={view}
+          live={live.live}
+          thumbnail={state.thumbnail}
+          seekDisabled={blocked}
+          onSeek={steady.seek}
+          playQueue={state.playQueue ?? undefined}
+          cast={state.cast}
+          remembered={rememberedCard}
+          onRememberCard={steady.rememberPausedCard}
+          timelineNode={timelineNode}
+          onEntryNode={steady.onPausedRowNode}
+          onFocusActivity={steady.onRailFocusActivity}
+        />
+      ) : null}
       {skip && !opened ? <SkipButton onLayout={steady.measureSkip} look={look} action={skip} next={manualNext} bottom={skipLayout.offset}
         zIndex={transportLayer?.zIndex} chromeUp={idle.visible} seek={seek} /> : null}
       <View

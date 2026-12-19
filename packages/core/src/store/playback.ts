@@ -37,7 +37,7 @@ import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
 import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
-import { playbackSuccessor, type EpisodeRef } from '../adapter/series';
+import { PLAY_QUEUE_LIMIT, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
 import { matchSeriesTracks, playableLocally } from '../series-tracks';
 import { atLiveEdge, liveRestart, liveRestartSeek, type LiveResume } from '../live/recovery';
 import { msg } from '../i18n';
@@ -3615,6 +3615,17 @@ export class Playback {
     const connection = await this.session.ready();
     const next = await playbackSuccessor(title, connection.adapter);
     return next ? card(next, '', await connection.images()) : null;
+  }
+
+  /**
+   * Upcoming episodes after `title`, for the paused Play Queue rail.
+   */
+  async nextEpisodes(title: EpisodeRef & { kind: 'movie' | 'episode' }, limit = PLAY_QUEUE_LIMIT): Promise<Card[]> {
+    const connection = await this.session.ready();
+    const upcoming = await upcomingEpisodes(title, connection.adapter, limit);
+    if (!upcoming.length) return [];
+    const images = await connection.images();
+    return upcoming.map(item => card(item, '', images));
   }
 
   /**

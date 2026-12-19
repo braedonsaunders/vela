@@ -44,6 +44,8 @@ export interface ChapterMark {
   seconds: number;
   /** Where it starts on the timeline, 0 to 1. */
   at: number;
+  /** Optional chapter thumbnail URL when supplied by the server. */
+  thumbnail?: string;
 }
 
 export interface PlayerStats {

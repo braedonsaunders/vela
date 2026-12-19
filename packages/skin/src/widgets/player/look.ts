@@ -20,6 +20,7 @@ type Colours = {
 
 export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   radiusControl: number;
+  radiusCard: number;
   radiusPanel: number;
   /** Phones: tighter gutters, no volume slider, full-width panels. */
   small: boolean;
@@ -35,6 +36,8 @@ export interface PlayerLook extends Omit<Colours, 'font' | 'fontDisplay'> {
   short: boolean;
   /** Television: larger type and targets, focus instead of hover. */
   tv: boolean;
+  /** Ten-foot remote UI (native TV or ten-foot web browser). */
+  tenFoot: boolean;
   /** Reduced motion: no slides, no spin. */
   still: boolean;
   /** Distance from the screen's edges. */
@@ -99,6 +102,7 @@ export function usePlayerLook(): PlayerLook {
     return {
       ...colours,
       radiusControl: ui.radiusControl,
+      radiusCard: ui.radiusCard,
       radiusPanel: ui.radiusPanel,
       small,
       touch,
@@ -108,6 +112,7 @@ export function usePlayerLook(): PlayerLook {
       stackFacts: stackPlayerFacts,
       frameWidth: width,
       tv,
+      tenFoot,
       still: env.still,
       gutter: size(gutter),
       scale,

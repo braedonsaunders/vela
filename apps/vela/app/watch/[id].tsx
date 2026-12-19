@@ -11,16 +11,16 @@ import { backToOrigin, router } from '../../src/router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, type Person, type PlaybackTarget } from '@vela/core';
+import { msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } from '@vela/player';
 import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
 import type { DetailModel } from '@vela/skin';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLiveView, useLiveWatch } from '@vela/skin/src/widgets/guide';
-import { playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
+import { episodeSpoilerCard, playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { removalIsBack } from '@vela/skin/src/back-holds';
-import { backFromNavigation, nextTitleLabel, ScopedBackProvider, useBackHeld, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode } from '@vela/skin/src/widgets/player';
+import { backFromNavigation, nextTitleLabel, playQueueEpisodes, ScopedBackProvider, useBackHeld, useNextEpisodes, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode, type PlayQueue } from '@vela/skin/src/widgets/player';
 import { mergeCastPeople } from '@vela/skin/src/widgets/player/paused-cast-model';
 import { phoneControlLayout, watchSideInsets } from '@vela/skin/src/widgets/player/phone-layout';
 import { requestPlaybackEndFocus } from '../../src/playback-end-focus';
@@ -208,6 +208,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const lookUpNext = !offline && !local && target.kind === 'title';
   const titleLoad = useVelaState(state => state.titles[id]?.load);
   const next = useNextTitle(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
+  const upcoming = useNextEpisodes(lookUpNext && detailTitle?.id === id ? detailTitle : undefined);
   const nextEpisodePending = lookUpNext && (next === undefined
     || (detailTitle?.id !== id && titleLoad !== 'ready' && titleLoad !== 'failed'));
   const [episodeHandoff, setEpisodeHandoff] = useState<string | null>(null);
@@ -234,18 +235,32 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
       router.push({ pathname: '/person', params: { title, name: person.name, library: libraryId ?? '', ...(personId ? { id: personId } : {}) } });
     },
   } : undefined, [playingDetail, showCast, showDetail, episodeSpoilers, offline, castShowId, id, parentShowId, libraryId]);
+  const startNextTitle = useCallback((targetTitle: Card, completeEpisode?: boolean) => {
+    // Keep the native window's mode request alive while the next plan is fetched.
+    if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(targetTitle.id);
+    if (completeEpisode) void store.playback.stop({ completeEpisode: id });
+    router.setParams({
+      id: targetTitle.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
+      audioTrackId: undefined, versionId: undefined,
+      showId: targetTitle.kind === 'episode' ? targetTitle.showId || undefined : undefined,
+      libraryId: targetTitle.libraryId,
+    });
+  }, [id, store]);
   const nextDisplay = useMemo(() => next && playbackSuccessorSpoilerCard(next, episodeSpoilers), [next, episodeSpoilers]);
   const nextEpisode = useMemo<NextEpisode | null>(() => next && nextDisplay ? {
     episode: nextDisplay,
     label: nextTitleLabel(nextDisplay),
-    play: completeEpisode => {
-      // Keep the native window's mode request alive while the next plan is fetched.
-      if (Platform.OS === 'android' && Platform.isTV) setEpisodeHandoff(next.id);
-      if (completeEpisode) void store.playback.stop({ completeEpisode: id });
-      router.setParams({ id: next.id, kind: undefined, positionSeconds: undefined, mediaSourceId: undefined,
-        audioTrackId: undefined, versionId: undefined, showId: next.kind === 'episode' ? next.showId || undefined : undefined, libraryId: next.libraryId });
-    },
-  } : null, [id, next, nextDisplay, store]);
+    play: completeEpisode => startNextTitle(next, completeEpisode),
+  } : null, [next, nextDisplay, startNextTitle]);
+  const queueRaw = useMemo(() => playQueueEpisodes(upcoming, next), [upcoming, next]);
+  const playQueue = useMemo<PlayQueue | null>(() => {
+    if (!queueRaw.length) return null;
+    const byId = new Map(queueRaw.map(item => [item.id, item]));
+    return {
+      episodes: queueRaw.map(item => episodeSpoilerCard(item, episodeSpoilers)),
+      play: chosen => startNextTitle(byId.get(chosen.id) ?? chosen),
+    };
+  }, [episodeSpoilers, queueRaw, startNextTitle]);
   const plex = useVelaState(state => state.servers.list.some(server => server.selected && server.kind === 'plex'));
   const sleepingEnd = useRef('');
   type ObservationEvent = Parameters<NonNullable<typeof session.view.onObservation>>[0];
@@ -331,7 +346,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   if (!skin) return <View style={styles.stage} />;
   return (
     <ScopedBackProvider value={scopedHost}>
-      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
+      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: target.kind === 'title' && skin.env.detail?.title[0]?.kind === 'episode' }}>
         {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
           <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
             <WatchSessionHandoff {...session.view} ref={playerView} handoffFrom={stageReplacement ? handoffFrom : undefined}
