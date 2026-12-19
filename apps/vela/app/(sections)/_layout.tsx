@@ -13,6 +13,7 @@ import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
+import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
 import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
 import { liteRender } from '@vela/skin/src/device-tier';
@@ -113,20 +114,41 @@ function SectionsContent() {
   }, [popPage, goHome, navigation, state.key]);
 
   const session = useVelaState(state => state.auth.revision);
+  // Each retained scene registers its own guide; only the active scene's guide is the
+  // SectionBodyFocus destination, so Down can never recall a target in a hidden scene.
+  const guides = useRef(new Map<string, TvFocusGuideRef>());
+  const guideBinders = useRef(new Map<string, (guide: TvFocusGuideRef | null) => void>());
+  const sceneFacts = useRef({ focused, key });
+  sceneFacts.current = { focused, key };
   const [bodyFocus, setBodyFocus] = useState<number>();
-  const bindBodyFocus = useCallback((guide: TvFocusGuideRef | null) => {
+  const publishBodyFocus = useCallback(() => {
+    const guide = sectionBodyGuide(guides.current, {
+      focused: sceneFacts.current.focused,
+      activeKey: sceneFacts.current.key,
+    });
     setBodyFocus(guide ? findNodeHandle(guide) ?? undefined : undefined);
   }, []);
+  const bindSceneGuide = useCallback((sceneKey: string) => {
+    let binder = guideBinders.current.get(sceneKey);
+    if (!binder) {
+      binder = (guide: TvFocusGuideRef | null) => {
+        if (guide) guides.current.set(sceneKey, guide);
+        else guides.current.delete(sceneKey);
+        publishBodyFocus();
+      };
+      guideBinders.current.set(sceneKey, binder);
+    }
+    return binder;
+  }, [publishBodyFocus]);
+  useEffect(publishBodyFocus, [focused, key, session, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
-    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} />;
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
-      {isTvFocus()
-        ? <FocusBoundary active={focused} guideRef={bindBodyFocus} style={style}>{scenes}</FocusBoundary>
-        : <View style={style}>{scenes}</View>}
+      <View style={style}>{scenes}</View>
     </SurfaceToastLayer>;
-  }, [session, focused, key, reducedMotion, transition.current, bindBodyFocus, shell]);
+  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, shell]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
@@ -150,12 +172,13 @@ function SectionsContent() {
 }
 
 /** Keep visited sections mounted; only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition }: {
+function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder }: {
   focused: boolean;
   sectionKey: string;
   fullWidth: boolean;
   reducedMotion: boolean;
   transition: SectionTransition;
+  guideBinder: (sceneKey: string) => (guide: TvFocusGuideRef | null) => void;
 }) {
   const { state, descriptors } = Navigator.useContext();
   const route = state.routes[state.index];
@@ -203,10 +226,16 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             axis={transition.axis}
             transitionKey={sectionKey}
           >
-            <SectionFocusContext.Provider value={focused && isCurrent}>
-              {!fullWidth || scene.key === 'home:home' ? scene.content
-                : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
-            </SectionFocusContext.Provider>
+            <FocusBoundary
+              active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}
+              guideRef={guideBinder(scene.key)}
+              style={{ flex: 1 }}
+            >
+              <SectionFocusContext.Provider value={focused && isCurrent}>
+                {!fullWidth || scene.key === 'home:home' ? scene.content
+                  : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
+              </SectionFocusContext.Provider>
+            </FocusBoundary>
           </SectionScene>
         );
       })}
