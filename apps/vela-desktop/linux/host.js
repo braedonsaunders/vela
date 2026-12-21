@@ -7,7 +7,7 @@ const { once } = require('node:events');
 const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
-const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, audioOptions, subtitleProperties, applySubtitle,
+const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
   isLive, isStartOver, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, seekLanded, subtitleDelay } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
@@ -27,7 +27,7 @@ function settings() {
 /** The HDMI sink behind a direct ALSA device ("alsa/hdmi:CARD=NVidia,DEV=0"), from its ELD. */
 function sinkFor(device) {
   const card = /CARD=([^,]+)/.exec(device || '')?.[1];
-  if (!card || !/^hdmi:/.test(device.slice(5)) || !/^\w+$/.test(card)) return null;
+  if (!card || !device.startsWith('alsa/hdmi:') || !/^\w+$/.test(card)) return null;
   try {
     const dir = path.join('/proc/asound', card);
     const sinks = fs.readdirSync(dir).filter(name => name.startsWith('eld#')).map(name => parseEld(fs.readFileSync(path.join(dir, name), 'utf8'))).filter(Boolean);
@@ -47,8 +47,8 @@ function defaultSinkChannels() {
 async function capabilities() {
   const wanted = settings(), sink = sinkFor(wanted.audioDevice), pulse = sink ? null : defaultSinkChannels();
   // X11 has no HDR signalling, so HDR is tone-mapped and not claimed. Bitstreams are claimed only for a
-  // direct ALSA HDMI device whose sink lists them; through PulseAudio/PipeWire mpv still tries them.
-  const mpv = { hdrDisplay: false, passthrough: sink ? wanted.passthrough.filter(codec => sink.passthrough.includes(codec)) : [],
+  // direct ALSA HDMI device whose sink lists them. Unprobed opt-ins are not advertised.
+  const mpv = { hdrDisplay: false, passthrough: sink ? passthroughCodecs(wanted, sink) : [],
     maxChannels: sink?.maxChannels || pulse?.channels || 2, maxSampleRate: sink?.maxSampleRate || undefined };
   return { mpv, containers: ['mp4','mkv','webm','mpegts'], videoCodecs: ['h264','hevc','vp9','av1'],
     audioCodecs: ['aac','ac3','eac3','dts','truehd','flac','opus'], subtitleFormats: ['webvtt','srt','ass','ssa','pgs','tx3g'],
@@ -63,8 +63,19 @@ async function create({ window, emit }) {
   const socket = path.join(temp, 'ipc');
   const handle = window.getNativeWindowHandle();
   const xid = handle.length >= 8 ? handle.readBigUInt64LE() : BigInt(handle.readUInt32LE());
-  const child = spawn(path.join(root(), 'vela-mpv'), [String(xid), socket], {
-    env: { ...process.env, LD_LIBRARY_PATH: path.join(root(), 'lib') }, stdio: ['pipe','pipe','ignore'] });
+  let log;
+  if (process.env.VELA_MPV_LOG) {
+    try { log = fs.openSync(process.env.VELA_MPV_LOG, 'a', 0o600); }
+    catch { console.error('Vela: could not open VELA_MPV_LOG'); }
+  }
+  let child;
+  try {
+    child = spawn(path.join(root(), 'vela-mpv'), [String(xid), socket], {
+      env: { ...process.env, VELA_MPV_LOG: log == null ? '' : process.env.VELA_MPV_LOG, LD_LIBRARY_PATH: path.join(root(), 'lib') },
+      stdio: ['pipe','pipe', log ?? 'ignore'] });
+  } finally {
+    if (log != null) fs.closeSync(log);
+  }
   let ipc, proxy, plan, source = '', seek = '', disposed = false, timer, sequence = 0, lastCommand = -1, pendingSeek, appliedSubtitle, accessGeneration = 0, loadedAt = 0, appliedAudio, activeEntry = null, localSource = false;
   let rect = { x:0, y:0, width:0, height:0, scaleFactor:1 }, chain = Promise.resolve();
   let renderer = '', facts = null, described = 0, subtitleAppearance = '';

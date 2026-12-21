@@ -33,7 +33,7 @@ function parseEld(text) {
 const PASSTHROUGH = ['ac3', 'eac3', 'dts', 'dts-hd', 'truehd'];
 /** playback.json (same fields as Windows): passthrough "auto" | "off" | [...], exclusive, audioDevice. */
 function playbackSettings(value) {
-  const settings = { passthrough: PASSTHROUGH, exclusive: false, audioDevice: '' };
+  const settings = { passthrough: null, exclusive: false, audioDevice: '' };
   if (!value || typeof value !== 'object') return settings;
   if (value.passthrough === 'off') settings.passthrough = [];
   else if (Array.isArray(value.passthrough)) settings.passthrough = PASSTHROUGH.filter(codec => value.passthrough.includes(codec));
@@ -42,10 +42,17 @@ function playbackSettings(value) {
   return settings;
 }
 
+/** Auto bitstreams require a known HDMI sink. An explicit list can opt in on an unprobed output. */
+function passthroughCodecs(settings, sink) {
+  if (sink && settings.audioDevice.startsWith('alsa/'))
+    return (settings.passthrough ?? PASSTHROUGH).filter(codec => sink.passthrough.includes(codec));
+  return settings.passthrough ?? [];
+}
+
 /** mpv's audio options for these settings. A direct ALSA device is exclusive and bit-perfect by nature. */
 function audioOptions(settings, sink) {
   const direct = settings.audioDevice.startsWith('alsa/');
-  const wanted = sink && direct ? settings.passthrough.filter(codec => sink.passthrough.includes(codec)) : settings.passthrough;
+  const wanted = passthroughCodecs(settings, sink);
   return { 'audio-device': settings.audioDevice || 'auto', 'audio-spdif': wanted.join(','),
     'audio-exclusive': settings.exclusive || direct, 'audio-channels': direct ? 'auto' : 'auto-safe' };
 }
@@ -68,6 +75,7 @@ function subtitleProperties(appearance) {
 }
 module.exports.parseEld = parseEld;
 module.exports.playbackSettings = playbackSettings;
+module.exports.passthroughCodecs = passthroughCodecs;
 module.exports.audioOptions = audioOptions;
 module.exports.subtitleProperties = subtitleProperties;
 

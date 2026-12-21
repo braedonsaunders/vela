@@ -97,13 +97,19 @@ test('HDMI ELD lists the sink bitstreams and its widest LPCM', () => {
 });
 test('playback settings and the mpv audio options they make', () => {
   const { playbackSettings, audioOptions } = require('../logic');
-  expect(playbackSettings(null)).toEqual({ passthrough: ['ac3', 'eac3', 'dts', 'dts-hd', 'truehd'], exclusive: false, audioDevice: '' });
+  expect(playbackSettings(null)).toEqual({ passthrough: null, exclusive: false, audioDevice: '' });
   expect(playbackSettings({ passthrough: 'off', audioDevice: '$(rm -rf /)' })).toEqual({ passthrough: [], exclusive: false, audioDevice: '' });
   const direct = playbackSettings({ passthrough: ['truehd', 'eac3', 'mp3'], audioDevice: 'alsa/hdmi:CARD=NVidia,DEV=0' });
   expect(direct.passthrough).toEqual(['eac3', 'truehd']);
   // A direct ALSA device only attempts what the receiver's ELD lists, and is exclusive by nature.
   expect(audioOptions(direct, { passthrough: ['ac3', 'eac3'] })).toEqual({ 'audio-device': 'alsa/hdmi:CARD=NVidia,DEV=0', 'audio-spdif': 'eac3', 'audio-exclusive': true, 'audio-channels': 'auto' });
-  expect(audioOptions(playbackSettings({}), null)).toEqual({ 'audio-device': 'auto', 'audio-spdif': 'ac3,eac3,dts,dts-hd,truehd', 'audio-exclusive': false, 'audio-channels': 'auto-safe' });
+  expect(audioOptions(playbackSettings({}), null)).toEqual({ 'audio-device': 'auto', 'audio-spdif': '', 'audio-exclusive': false, 'audio-channels': 'auto-safe' });
+  const pulse = { audioDevice: 'pulse/default' };
+  expect(audioOptions(playbackSettings(pulse), null)['audio-spdif']).toBe('');
+  expect(audioOptions(playbackSettings({ ...pulse, passthrough: ['eac3'] }), null)['audio-spdif']).toBe('eac3');
+  const auto = playbackSettings({ audioDevice: direct.audioDevice, passthrough: 'auto' });
+  expect(audioOptions(auto, { passthrough: ['ac3', 'eac3'] })['audio-spdif']).toBe('ac3,eac3');
+  expect(audioOptions(auto, null)['audio-spdif']).toBe('');
 });
 test('subtitle preferences become mpv sub properties', () => {
   const { subtitleProperties } = require('../logic');

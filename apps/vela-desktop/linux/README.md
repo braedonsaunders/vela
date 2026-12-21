@@ -26,15 +26,20 @@ colour, background and position reach mpv as `sub-*` properties.
 Audio follows `playback.json` in Electron's user-data folder, with the same fields as
 Windows (`passthrough`, `exclusive`, `audioDevice`):
 
-- Through PulseAudio/PipeWire (the default), mpv tries AC-3/E-AC-3/DTS/DTS-HD/TrueHD
-  passthrough and decodes when the sink refuses. The default sink's channel count is what
-  the server is told.
+- With `passthrough` absent or set to `"auto"`, PulseAudio/PipeWire gets decoded
+  PCM. The default sink's channel count is what the server is told. Set an explicit
+  list such as `"passthrough": ["eac3"]` to opt in on an unprobed output, or use
+  `"passthrough": "off"` to disable bitstreams entirely.
 - For bit-perfect output and HDMI high-bit-rate passthrough (TrueHD Atmos, DTS-HD MA/DTS:X),
   name a direct ALSA device, e.g. `"audioDevice": "alsa/hdmi:CARD=NVidia,DEV=0"`. The
-  receiver's HDMI ELD (`/proc/asound/<card>/eld#*`) then decides which bitstreams are
-  attempted and claimed. A direct device has no mixer, resampler or volume stage.
+  receiver's HDMI ELD (`/proc/asound/<card>/eld#*`) limits which bitstreams are
+  attempted and claimed. Auto decodes to PCM if the sink cannot be identified.
+  A direct device has no mixer, resampler or volume stage.
 - FFmpeg decodes anything not passed through, losslessly for TrueHD and DTS-HD MA, without
   Atmos/DTS:X objects.
+
+Set `VELA_MPV_LOG=/path/to/mpv.log` to append helper stderr and verbose libmpv
+messages to a file for troubleshooting.
 
 Media uses an ephemeral loopback proxy. Only exact-origin, path-boundary URLs
 receive immutable grant headers. Redirects are checked before each request;

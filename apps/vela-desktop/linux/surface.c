@@ -65,13 +65,16 @@ int main(int argc, char **argv) {
         {"vo","libmpv"},{"hwdec","auto-safe"},{"gpu-sw","yes"},
         // X11 carries no HDR signalling: libplacebo tone-maps HDR10/HDR10+/HLG and reshaped Dolby Vision to SDR.
         {"target-trc","srgb"},{"target-prim","bt.709"},{"deinterlace","auto"},
-        {"audio-spdif","ac3,eac3,dts-hd,truehd"},{"network-timeout","20"},
+        {"audio-spdif",""},{"network-timeout","20"},
         {"keep-open","yes"},{"sub-auto","no"},{"audio-file-auto","no"},{"osd-level","0"},
         {"cache","yes"},{"demuxer-max-bytes","400MiB"},{"demuxer-max-back-bytes","100MiB"},
         {"speed","1"},{"idle","yes"},{"input-ipc-server",argv[2]}
     };
     for (size_t i=0;i<sizeof(options)/sizeof(options[0]);i++)
         if (mpv_set_option_string(mpv,options[i][0],options[i][1])<0) { fprintf(stderr,"Unsupported option: %s\n",options[i][0]); return 6; }
+    // Keep terminal output off: stdout carries readiness. Forward libmpv messages to stderr on request.
+    const char *log=getenv("VELA_MPV_LOG");
+    if (log && *log) mpv_request_log_messages(mpv,"v");
     if (mpv_initialize(mpv)<0) return 7;
     mpv_opengl_init_params gl={.get_proc_address=get_proc};
     // gpu-next (libplacebo) applies Dolby Vision RPUs and HDR10+ metadata; the older gpu renderer drops
@@ -110,7 +113,15 @@ int main(int argc, char **argv) {
             XFlush(display);
         }
         char buf[256]; while (read(notify[0],buf,sizeof(buf))>0) {}
-        while (1) { mpv_event *event=mpv_wait_event(mpv,0); if (event->event_id==MPV_EVENT_NONE) break; if (event->event_id==MPV_EVENT_SHUTDOWN) running=0; }
+        while (1) {
+            mpv_event *event=mpv_wait_event(mpv,0);
+            if (event->event_id==MPV_EVENT_NONE) break;
+            if (event->event_id==MPV_EVENT_SHUTDOWN) running=0;
+            if (event->event_id==MPV_EVENT_LOG_MESSAGE) {
+                mpv_event_log_message *message=event->data;
+                fprintf(stderr,"[%s:%s] %s",message->prefix,message->level,message->text);
+            }
+        }
         uint64_t flags=mpv_render_context_update(render);
         if (shown && (flags&MPV_RENDER_UPDATE_FRAME)) {
             mpv_opengl_fbo fbo={.fbo=0,.w=width,.h=height}; int flip=1;
