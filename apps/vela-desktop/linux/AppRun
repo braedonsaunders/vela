@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+set -e
+
+# Match electron-builder's AppImage environment and sandbox handling.
+APPDIR="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+export PATH="${APPDIR}:${APPDIR}/usr/sbin${PATH:+:${PATH}}"
+export XDG_DATA_DIRS="${APPDIR}/usr/share/${XDG_DATA_DIRS:+:${XDG_DATA_DIRS}}:/usr/share/gnome:/usr/local/share/:/usr/share/"
+export LD_LIBRARY_PATH="${APPDIR}/usr/lib${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}"
+export GSETTINGS_SCHEMA_DIR="${APPDIR}/usr/share/glib-2.0/schemas${GSETTINGS_SCHEMA_DIR:+:${GSETTINGS_SCHEMA_DIR}}"
+[[ -z "${APPIMAGE_EXIT_AFTER_INSTALL:-}" ]] || exit 0
+
+args=("$@")
+have_no_sandbox=0
+have_ozone=0
+for arg in "$@"; do
+  case "$arg" in
+    --no-sandbox) have_no_sandbox=1 ;;
+    --ozone-platform|--ozone-platform=*) have_ozone=1 ;;
+  esac
+done
+if [[ "$have_no_sandbox" == 0 ]] && ! unshare -Ur true 2>/dev/null; then
+  args=(--no-sandbox "${args[@]}")
+fi
+# Chromium needs Ozone on its original command line. Relaunching the AppImage can hit binfmt again.
+if [[ "$have_ozone" == 0 && -n "$WAYLAND_DISPLAY" && -n "$DISPLAY" && -x "$APPDIR/resources/native-linux/vela-mpv" ]]; then
+  args=(--ozone-platform=x11 "${args[@]}")
+fi
+exec "$APPDIR/vela" "${args[@]}"

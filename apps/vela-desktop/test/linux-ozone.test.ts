@@ -16,6 +16,7 @@ test('an AppImage starts the image, not the binary inside its mount', () => {
 
 test('a run already on X11 or with a chosen platform is left alone, so it never loops', () => {
   expect(x11Relaunch({ argv: ['vela', '--ozone-platform=x11'], env: wayland, execPath: 'vela' })).toBeNull();
+  expect(x11Relaunch({ argv: ['vela', '--ozone-platform', 'wayland'], env: wayland, execPath: 'vela' })).toBeNull();
   expect(x11Relaunch({ argv: ['vela', '--ozone-platform=wayland'], env: wayland, execPath: 'vela' })).toBeNull();
 });
 

@@ -37,7 +37,6 @@ const x11Relaunch = process.platform === 'linux' && nativeAdapter ? require('./l
 }) : null;
 if (process.platform === 'linux') {
   // Chromium keeps WebGPU behind a switch on Linux; without it the page uses the server's other paths.
-  if (nativeAdapter && !x11Relaunch) app.commandLine.appendSwitch('ozone-platform', 'x11');
   // Sign-in needs real OS credential storage, which Chromium skips on desktops it does not know.
   const store = require('./linux/password-store').passwordStore({ argv: process.argv, env: process.env });
   if (store) app.commandLine.appendSwitch('password-store', store);
@@ -251,6 +250,7 @@ async function checkForUpdates(asked = false) {
 // ---- Lifecycle ----
 
 if (x11Relaunch) {
+  process.stderr.write('Vela: restarting under X11 (--ozone-platform=x11) for the native player\n');
   app.relaunch(x11Relaunch);
   app.exit(0);
 } else if (!app.requestSingleInstanceLock()) {

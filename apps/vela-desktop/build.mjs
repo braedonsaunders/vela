@@ -4,6 +4,7 @@
 // it is copied into ./ui so electron-builder ships it as resources/ui.
 import { cpSync, existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { normalizeStaticTree } from '../../packages/release/archive-modes.mjs';
 
@@ -43,6 +44,9 @@ for (const [input, name] of [[nativeMac, 'native-mac'], [nativeLinux, 'native-li
 // come from the platform build helper and are signed with the containing app.
 const baseConfig = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')).build;
 const configuration = { ...baseConfig, extraMetadata: { ...baseConfig.extraMetadata, version }, extraResources, ...(output ? { directories: { output: resolve(output) } } : {}) };
+// electron-builder stages its generated AppRun before copying linux-unpacked over it.
+if (nativeLinux) configuration.linux = { ...baseConfig.linux,
+  extraFiles: [...(baseConfig.linux.extraFiles || []), { from: fileURLToPath(new URL('./linux/AppRun', import.meta.url)), to: 'AppRun' }] };
 const configPath = join(stage, 'desktop-build.json');
 writeFileSync(configPath, JSON.stringify(configuration));
 const targets = ['--mac', '--linux'].filter(t => process.argv.includes(t));
