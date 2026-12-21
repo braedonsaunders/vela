@@ -10,6 +10,7 @@
  * app.commandLine: Electron fills in --ozone-platform=wayland itself on a Wayland session.
  */
 function x11Relaunch({ argv, env, execPath }) {
+  if (env.VELA_LINUX_NATIVE === 'off') return null;
   // Already X11, or a platform chosen on the command line: never override it, never loop.
   if (argv.slice(1).some(arg => arg === '--ozone-platform' || arg.startsWith('--ozone-platform='))) return null;
   if (!env.WAYLAND_DISPLAY || !env.DISPLAY) return null; // no Wayland session (X11 is the default), or no X server

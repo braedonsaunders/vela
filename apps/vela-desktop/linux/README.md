@@ -8,7 +8,8 @@ Electron content; no compositor means the browser fallback must be used. xwaylan
 uses the browser player by default because it can place the native video surface
 above Vela's controls. Set `VELA_LINUX_NATIVE=force` to override that detection
 while keeping the compositor and payload checks, or `VELA_LINUX_NATIVE=off`
-to always use the browser player.
+to always use the browser player. With an older helper, `VELA_LINUX_NATIVE=off`
+is the workaround on xwayland-satellite.
 
 Rendering uses mpv's **gpu-next** renderer (libplacebo) through the render API. That renderer
 reached the render API after mpv 0.42.0, so the payload pins mpv master at commit
@@ -54,6 +55,11 @@ own. The viewer's pause, rewind and Back to live work inside mpv's bounded cache
 (`../NATIVE_PLAYER.md`, live timeshift).
 
 ## Packaging
+
+`surface.c` implements the xwayland-satellite verdict (`--probe` exit code 12)
+and forwards verbose libmpv messages to stderr when `VELA_MPV_LOG` is set.
+Both changes require a rebuilt `vela-mpv` payload. Reuse an audited payload
+from an earlier release only when `surface.c` is unchanged.
 
 Build audited LGPL FFmpeg with shared libraries, GPL/nonfree disabled, and
 libmpv with `-Dgpl=false -Dlibmpv=true -Dcplayer=false`, plus dav1d (BSD-2-Clause) for software AV1. Enable the OpenGL render

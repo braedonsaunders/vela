@@ -24,3 +24,7 @@ test('an X11 session, or one without an X server, needs no relaunch', () => {
   expect(x11Relaunch({ argv: ['vela'], env: { DISPLAY: ':0' }, execPath: 'vela' })).toBeNull();
   expect(x11Relaunch({ argv: ['vela'], env: { WAYLAND_DISPLAY: 'wayland-0' }, execPath: 'vela' })).toBeNull();
 });
+
+test('disabling native playback leaves the unpacked app on Wayland', () => {
+  expect(x11Relaunch({ argv: ['/opt/Vela/vela'], env: { ...wayland, VELA_LINUX_NATIVE: 'off' }, execPath: '/opt/Vela/vela' })).toBeNull();
+});
