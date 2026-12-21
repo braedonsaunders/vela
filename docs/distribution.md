@@ -166,13 +166,29 @@ Emby or Plex server the viewer adds. They update from Vela's GitHub releases, no
 - **Windows** (`apps/vela-windows`): WebView2 serves the UI at `http://vela.localhost/vela/` and
   libmpv plays under it. `build.ps1 -Version <x.y.z> -Ui <release folder>` publishes the host, adds
   the pinned libmpv and builds `Vela-Setup-<version>-x64.exe` with Inno Setup 6.
-- **macOS and Linux** (`apps/vela-desktop`): Electron serves the UI at `vela-app://app/vela/` and the
-  in-app engine plays. `npm ci && node build.mjs --ui=<release folder> --mac|--linux` makes DMG and
-  zip (ad-hoc signed unless a Developer ID is configured) or AppImage and deb.
+- **macOS** (`apps/vela-desktop`): `npm ci && node build.mjs --ui=<release folder> --mac`
+  makes DMG and zip (ad-hoc signed unless a Developer ID is configured).
+- **Linux** (`apps/vela-desktop`): `npm ci && node build.mjs --ui=<release folder> --linux --native-linux=<payload-dir>`
+  makes AppImage and deb with native mpv. In the Ubuntu 22.04 baseline from
+  [Dockerfile.jammy](../apps/vela-desktop/linux/Dockerfile.jammy), run
+  `linux/build-libraries.sh` then `node linux/build.mjs` with the same
+  `VELA_LGPL_PREFIX`. Check the output with `node linux/audit-glibc.mjs native-linux`.
+  Reuse the audited payload from the last release only if `linux/surface.c`,
+  `linux/build.mjs`, and `linux/build-libraries.sh` are unchanged since that
+  release. See the [Linux packaging instructions](../apps/vela-desktop/linux/README.md#packaging).
 
-`<release folder>` is the extracted `vela-<version>.tar.gz`. Attach the installers to the same
-`v<version>` GitHub release after `publish.ts`, for example
-`gh release upload v<version> Vela-*.dmg Vela-*.zip Vela-*.AppImage Vela-*.deb`.
+`<release folder>` is the extracted `vela-<version>.tar.gz`. Attach the macOS
+and Linux installers to the same `v<version>` GitHub release. Before uploading
+Linux installers to either a draft or a public release, run this check on the
+Linux release host against both final artifacts:
+
+```sh
+sh tools/release/verify-linux-assets.sh /path/to/Vela-VERSION-linux-x86_64.deb /path/to/Vela-VERSION-linux-x86_64.AppImage
+```
+
+Upload the same files with `gh release upload` only after the check confirms
+that both contain an executable `resources/native-linux/vela-mpv`.
+
 Stage each signed Windows installer and its adjacent `.exe.sha256` in the signed
 release directory before running `tools/release/publish.ts`. The publisher
 verifies each pair and attaches both files before making the release public.

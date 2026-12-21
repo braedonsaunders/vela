@@ -58,7 +58,7 @@ The image provides compiler/runtime dependencies; supply a Node 18+ build-tool
 binary that itself runs on Ubuntu 22.04 (official Node 24 was used for verification).
 Use a dedicated named container and remove only that container afterward.
 
-The packager runs `objdump -T` over every native ELF and rejects GLIBC requirements
+The native payload builder runs `objdump -T` over every native ELF and rejects GLIBC requirements
 above 2.35, private GLIBC symbols and additional loader ABIs. Recheck the whole
 unpacked application and launch the AppImage inside the baseline before delivery:
 
@@ -69,7 +69,10 @@ node linux/audit-glibc.mjs --json native-linux > native-abi.json
 ./Vela-<version>-linux-x86_64.AppImage --appimage-extract-and-run --no-sandbox
 ```
 
-`VELA_LGPL_PREFIX=/audited/prefix node linux/build.mjs` builds `native-linux/`.
+From `apps/vela-desktop` inside the container, set `VELA_NATIVE_BUILD_DIR` to a
+scratch directory and `VELA_LGPL_PREFIX` to an empty installation prefix.
+Run `sh linux/build-libraries.sh` to populate the prefix, then
+`node linux/build.mjs` with the same environment to build `native-linux/`.
 The prefix must contain `include/`, `lib/`, `notices/` and `provenance.json`:
 
 ```json
@@ -85,8 +88,17 @@ List the complete non-platform dependency closure, not just those example
 libraries. Include license texts, copyright notices, source archives or a valid
 source offer, and exact build instructions for all bundled dependencies.
 Distro mpv/FFmpeg builds commonly enable GPL; never put them in the payload.
-Pass the resulting directory to the shared packager's `--native-linux=...`.
-Without a native payload the desktop remains a browser-only build.
+Run `node linux/audit-glibc.mjs native-linux` before packaging. Reuse the
+audited payload from the last release only if `linux/surface.c`,
+`linux/build.mjs`, and `linux/build-libraries.sh` are unchanged since that
+release. Otherwise rebuild and audit the payload.
+
+Package Linux releases with
+`node build.mjs --ui=<release-folder> --linux --native-linux=<payload-dir>`.
+The Linux packager requires an executable `vela-mpv`, a `lib/libmpv.so*`
+file, and `notices/mpv-build-options.json`. Use `--browser-only` for
+intentional browser-only development packages. Check both installers before
+upload as described in the [distribution guide](../../../docs/distribution.md#desktop-apps).
 
 ## Verification
 

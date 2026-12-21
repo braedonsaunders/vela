@@ -1,21 +1,22 @@
 // Package Vela for macOS or Linux around a Vela web release:
-//   node build.mjs --ui=<web release folder> [--mac] [--linux]
+//   node build.mjs --ui=<web release folder> [--mac] [--linux --native-linux=<dir>]
 // The release folder is what tools/release/build.ts packs (index.html, _expo, player, skins, ...);
 // it is copied into ./ui so electron-builder ships it as resources/ui.
 import { cpSync, existsSync, rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { resolve, join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { normalizeStaticTree } from '../../packages/release/archive-modes.mjs';
+import { desktopPackageOptions } from './linux-package.mjs';
 
 const arch = process.argv.find(a => a.startsWith('--arch='))?.slice(7);
 if (arch && !['arm64', 'x64'].includes(arch)) throw new Error('Supported desktop architectures: arm64, x64');
 const output = process.argv.find(a => a.startsWith('--output='))?.slice(9);
 const nativeMac = process.argv.find(a => a.startsWith('--native-mac='))?.slice(13);
-const nativeLinux = process.argv.find(a => a.startsWith('--native-linux='))?.slice(15);
 if (nativeMac && !arch) throw new Error('Native macOS builds require --arch=arm64 and a matching payload');
 if ((nativeMac || process.argv.includes('--mac') || (!process.argv.includes('--linux') && process.platform === 'darwin')) && arch && arch !== 'arm64') throw new Error('Vela for macOS supports Apple silicon (arm64) only');
 const ui = process.argv.find(a => a.startsWith('--ui='))?.slice(5);
-if (!ui) throw new Error('Usage: node build.mjs --ui=<web release folder> [--mac] [--linux]');
+if (!ui) throw new Error('Usage: node build.mjs --ui=<web release folder> [--mac] [--linux (--native-linux=<dir> | --browser-only)]');
+const { targets, nativeLinux } = desktopPackageOptions(process.argv, process.platform);
 for (const part of ['index.html', '_expo', 'player', 'skins', 'routes.json'])
   if (!existsSync(resolve(ui, part))) throw new Error(`${ui} is not a Vela web release (missing ${part})`);
 const version = JSON.parse(readFileSync(resolve(ui, 'app.version.json'), 'utf8')).version;
@@ -45,7 +46,6 @@ const baseConfig = JSON.parse(readFileSync(new URL('./package.json', import.meta
 const configuration = { ...baseConfig, extraMetadata: { ...baseConfig.extraMetadata, version }, extraResources, ...(output ? { directories: { output: resolve(output) } } : {}) };
 const configPath = join(stage, 'desktop-build.json');
 writeFileSync(configPath, JSON.stringify(configuration));
-const targets = ['--mac', '--linux'].filter(t => process.argv.includes(t));
 // VELA_MAC_SIGN_IDENTITY is a Developer ID Application identity in the keychain.
 // The vela-notary keychain profile enables notarization; VELA_NOTARY_PROFILE overrides it.
 // electron-builder selects the certificate type and rejects the full Keychain prefix.
@@ -56,6 +56,6 @@ const signArgs = signing ? [
   '--config.mac.entitlementsInherit=build/entitlements.mac.plist',
   '--config.forceCodeSigning=true',
 ] : [];
-const result = spawnSync('npx', ['electron-builder', '--config', configPath, ...(arch ? ['--' + arch] : []), ...(process.argv.includes('--dir') ? ['--dir'] : []), ...(targets.length ? targets : ['--' + (process.platform === 'darwin' ? 'mac' : 'linux')]), '--publish', 'never', '--config.mac.notarize=false', ...signArgs],
+const result = spawnSync('npx', ['electron-builder', '--config', configPath, ...(arch ? ['--' + arch] : []), ...(process.argv.includes('--dir') ? ['--dir'] : []), ...targets, '--publish', 'never', '--config.mac.notarize=false', ...signArgs],
   { stdio: 'inherit', env: { ...process.env, CSC_IDENTITY_AUTO_DISCOVERY: 'false' } });
 process.exit(result.status ?? 1);
