@@ -4,7 +4,11 @@
 API in a host-owned EGL/X11 window beneath Electron. It does **not** use mpv's
 built-in X11 VO: mpv 0.41 gates that backend on GPL. XWayland is supported via
 Electron's X11 platform. A compositing window manager is required for transparent
-Electron content; no compositor means the browser fallback must be used.
+Electron content; no compositor means the browser fallback must be used. xwayland-satellite
+uses the browser player by default because it can place the native video surface
+above Vela's controls. Set `VELA_LINUX_NATIVE=force` to override that detection
+while keeping the compositor and payload checks, or `VELA_LINUX_NATIVE=off`
+to always use the browser player.
 
 Rendering uses mpv's **gpu-next** renderer (libplacebo) through the render API. That renderer
 reached the render API after mpv 0.42.0, so the payload pins mpv master at commit

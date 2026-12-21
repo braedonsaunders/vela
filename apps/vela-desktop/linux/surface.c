@@ -8,6 +8,7 @@
 #include <libswscale/swscale.h>
 #include <mpv/render_gl.h>
 #include <X11/Xlib.h>
+#include <X11/Xatom.h>
 #include <X11/Xutil.h>
 #include <X11/extensions/shape.h>
 #include <EGL/egl.h>
@@ -28,6 +29,22 @@ static Window root_ancestor(Display *display, Window window) {
     }
     return window;
 }
+// Satellite names its compositor selection owner with an XA_STRING _NET_WM_NAME.
+// https://github.com/Supreeeme/xwayland-satellite/blob/v0.8.3/src/xstate/mod.rs#L310-L334
+static int is_satellite(Display *display, Window owner) {
+    const char name[]="xwayland-satellite";
+    Atom type;
+    int format;
+    unsigned long count,remaining;
+    unsigned char *value=NULL;
+    Atom property=XInternAtom(display,"_NET_WM_NAME",True);
+    if (property==None || XGetWindowProperty(display,owner,property,0,(sizeof(name)+3)/4,False,
+            XA_STRING,&type,&format,&count,&remaining,&value)!=Success) return 0;
+    int match=type==XA_STRING && format==8 && count==sizeof(name)-1 && !remaining && value &&
+        !memcmp(value,name,count);
+    if (value) XFree(value);
+    return match;
+}
 static void wake(void *ctx) { int fd=*(int *)ctx; char c=1; (void)write(fd,&c,1); }
 int main(int argc, char **argv) {
     if (!strstr(avformat_license(),"LGPL") || !strstr(avfilter_license(),"LGPL") || !strstr(avutil_license(),"LGPL") || !strstr(swresample_license(),"LGPL") || !strstr(swscale_license(),"LGPL") || !strstr(avcodec_license(),"LGPL") || strstr(avcodec_configuration(),"--enable-gpl") || strstr(avcodec_configuration(),"--enable-nonfree")) return 11;
@@ -36,8 +53,14 @@ int main(int argc, char **argv) {
     if (!probe && argc!=3) return 2;
     Display *display=XOpenDisplay(NULL); if (!display) return 3;
     char selection[64]; snprintf(selection,sizeof(selection),"_NET_WM_CM_S%d",DefaultScreen(display));
-    if (XGetSelectionOwner(display,XInternAtom(display,selection,False))==None) { XCloseDisplay(display); return 10; }
-    if (probe) { XCloseDisplay(display); return 0; }
+    Window compositor=XGetSelectionOwner(display,XInternAtom(display,selection,False));
+    if (compositor==None) { XCloseDisplay(display); return 10; }
+    // Satellite can map the underlay as a Wayland popup above Electron, ignoring X stacking.
+    if (probe) {
+        int satellite=is_satellite(display,compositor);
+        XCloseDisplay(display);
+        return satellite ? 12 : 0;
+    }
     EGLDisplay egl=eglGetDisplay((EGLNativeDisplayType)display);
     if (!eglInitialize(egl,NULL,NULL) || !eglBindAPI(EGL_OPENGL_API)) return 4;
     EGLint config_attrs[]={EGL_SURFACE_TYPE,EGL_WINDOW_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_BIT,EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_NONE};

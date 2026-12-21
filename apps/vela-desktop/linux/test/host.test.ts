@@ -232,3 +232,41 @@ test('the Linux host reports delivery from the loaded file and clears it for a p
     await host.destroy();
   }
 });
+
+test('the Linux host disables native playback on satellite unless forced', () => {
+  const file = new URL('../host.js', import.meta.url);
+  const requireHost = createRequire(file);
+  const module = { exports: {} };
+  const env = { DISPLAY: ':test', VELA_LINUX_NATIVE: '' };
+  let status: number | null = 0, probeCount = 0, payload = true;
+  const overrides = {
+    'node:fs': { existsSync: () => payload },
+    'node:child_process': { spawnSync: (_file: string, args: string[]) => {
+      expect(args).toEqual(['--probe']);
+      probeCount++;
+      return { status };
+    } },
+  };
+  runInNewContext(readFileSync(file, 'utf8'), {
+    module, __dirname: fileURLToPath(new URL('../', file)),
+    require: (name: keyof typeof overrides) => overrides[name] ?? requireHost(name),
+    process: { platform: 'linux', env },
+  });
+  const { available } = module.exports as typeof import('../host.js');
+  expect(available()).toBe(true);
+  status = 12;
+  expect(available()).toBe(false);
+  env.VELA_LINUX_NATIVE = 'force';
+  expect(available()).toBe(true);
+  status = 10;
+  expect(available()).toBe(false);
+  status = null;
+  expect(available()).toBe(false);
+  status = 0;
+  payload = false;
+  expect(available()).toBe(false);
+  payload = true;
+  env.VELA_LINUX_NATIVE = 'off';
+  expect(available()).toBe(false);
+  expect(probeCount).toBe(5);
+});

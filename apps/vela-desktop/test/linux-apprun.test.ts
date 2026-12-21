@@ -29,6 +29,7 @@ test('AppRun chooses X11 before Electron and preserves the sandbox policy and us
     expect(launch([], { UNSHARE_STATUS: '1' })).toEqual(['--ozone-platform=x11', '--no-sandbox']);
     expect(launch(['--ozone-platform=wayland'])).toEqual(['--ozone-platform=wayland']);
     expect(launch(['--ozone-platform', 'wayland'])).toEqual(['--ozone-platform', 'wayland']);
+    expect(launch([], { VELA_LINUX_NATIVE: 'off' })).toEqual([]);
     expect(launch([], { DISPLAY: '' })).toEqual([]);
     expect(launch([], { WAYLAND_DISPLAY: '' })).toEqual([]);
   } finally { rmSync(appDir, { recursive: true, force: true }); }

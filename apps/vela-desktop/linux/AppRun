@@ -22,7 +22,8 @@ if [[ "$have_no_sandbox" == 0 ]] && ! unshare -Ur true 2>/dev/null; then
   args=(--no-sandbox "${args[@]}")
 fi
 # Chromium needs Ozone on its original command line. Relaunching the AppImage can hit binfmt again.
-if [[ "$have_ozone" == 0 && -n "$WAYLAND_DISPLAY" && -n "$DISPLAY" && -x "$APPDIR/resources/native-linux/vela-mpv" ]]; then
+if [[ "$have_ozone" == 0 && -n "$WAYLAND_DISPLAY" && -n "$DISPLAY" && "${VELA_LINUX_NATIVE:-}" != off &&
+      -x "$APPDIR/resources/native-linux/vela-mpv" ]]; then
   args=(--ozone-platform=x11 "${args[@]}")
 fi
 exec "$APPDIR/vela" "${args[@]}"

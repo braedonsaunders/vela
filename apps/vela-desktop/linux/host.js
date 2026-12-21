@@ -14,8 +14,10 @@ const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, pa
 const downloads = () => downloadsRoot(require('electron').app.getPath('userData'));
 const root = () => process.env.VELA_LINUX_NATIVE_DIR || path.join(process.resourcesPath || path.dirname(__dirname), 'native-linux');
 function available() {
-  return process.platform === 'linux' && !!process.env.DISPLAY && fs.existsSync(path.join(root(), 'vela-mpv'))
-    && spawnSync(path.join(root(),'vela-mpv'),['--probe'],{env:{...process.env,LD_LIBRARY_PATH:path.join(root(),'lib')},timeout:2000,stdio:'ignore'}).status === 0;
+  const mode = process.env.VELA_LINUX_NATIVE;
+  if (mode === 'off' || process.platform !== 'linux' || !process.env.DISPLAY || !fs.existsSync(path.join(root(), 'vela-mpv'))) return false;
+  const { status } = spawnSync(path.join(root(),'vela-mpv'),['--probe'],{env:{...process.env,LD_LIBRARY_PATH:path.join(root(),'lib')},timeout:2000,stdio:'ignore'});
+  return status === 0 || (status === 12 && mode === 'force'); // Override only the satellite verdict.
 }
 /** playback.json beside Electron's other app data; the same fields as on Windows. */
 function settings() {
