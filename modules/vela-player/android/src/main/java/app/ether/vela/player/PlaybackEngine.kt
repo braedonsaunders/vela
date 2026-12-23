@@ -585,7 +585,8 @@ internal class Media3Engine(
 
   override fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean, recoveryAtMs: Double?, windowOffset: Boolean, keepAdaptive: Boolean) {
     audioDecoderFallback.selectItem(plan?.sessionId?.takeIf { it.isNotEmpty() } ?: url.toString())
-    livePlan = plan?.live == true || live
+    // A preview has no plan: it stays what it was made for.
+    livePlan = plan?.live ?: livePlan
     windowedSubtitle(null)
     imageWindow.set(null)
     this.plan = plan
