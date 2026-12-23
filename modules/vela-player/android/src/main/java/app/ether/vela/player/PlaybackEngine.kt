@@ -169,6 +169,8 @@ internal class Media3Engine(
   private val bitstreamStall = BitstreamStall()
   private val audioRecovery = AudioSinkRecovery()
   private val audioDecoderFallback = AudioDecoderFallback(FfmpegLibrary::supportsFormat)
+  /** Written on the application thread before an item is prepared; Media3's playback thread reads it. */
+  @Volatile private var livePlan = live
   private val shaping = ShapingControl(initialShaping)
   private var audioFallbackPending = false
   private var released = false
@@ -205,7 +207,8 @@ internal class Media3Engine(
       .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
       .setMediaCodecSelector { mimeType, secure, tunneling ->
         if (audioDecoderFallback.excludes(mimeType, secure) ||
-          usesFfmpegFlac(mimeType, secure, FfmpegLibrary::supportsFormat)) emptyList()
+          usesFfmpegFlac(mimeType, secure, FfmpegLibrary::supportsFormat) ||
+          usesFfmpegLiveAac(livePlan, mimeType, secure, FfmpegLibrary::supportsFormat)) emptyList()
         else MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, secure, tunneling)
       })
     // Foreground streaming needs consistent Wi-Fi latency as well as an awake display.
@@ -582,6 +585,7 @@ internal class Media3Engine(
 
   override fun load(url: Uri, plan: PlaybackPlan?, position: Double?, loop: Boolean, recoveryAtMs: Double?, windowOffset: Boolean, keepAdaptive: Boolean) {
     audioDecoderFallback.selectItem(plan?.sessionId?.takeIf { it.isNotEmpty() } ?: url.toString())
+    livePlan = plan?.live == true || live
     windowedSubtitle(null)
     imageWindow.set(null)
     this.plan = plan

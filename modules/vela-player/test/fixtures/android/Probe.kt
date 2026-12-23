@@ -47,6 +47,12 @@ fun main(args: Array<String>) {
   check(!usesFfmpegFlac("audio/flac", true) { error("Secure decoders stay with MediaCodec") })
   check(!usesFfmpegFlac("audio/mp4a-latm", false) { error("AAC stays with MediaCodec") })
   val aac = "audio/mp4a-latm"
+  // A live channel's AAC stays on FFmpeg from its first sample; a film's stays with MediaCodec.
+  check(usesFfmpegLiveAac(true, aac, false) { it == aac })
+  check(!usesFfmpegLiveAac(false, aac, false) { error("A film keeps MediaCodec") })
+  check(!usesFfmpegLiveAac(true, "audio/ac3", false) { error("Dolby keeps its own route") })
+  check(!usesFfmpegLiveAac(true, aac, true) { error("Secure decoders stay with MediaCodec") })
+  check(!usesFfmpegLiveAac(true, aac, false) { false })
   val ac3 = "audio/ac3"
   val fallback = AudioDecoderFallback { it == aac || it == ac3 }
   fallback.selectItem("live")
