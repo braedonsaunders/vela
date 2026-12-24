@@ -51,6 +51,15 @@ describe('lazily drawn rows and items', () => {
     expect(lazyExtent(4, 0, 0)).toBe(1);
   });
 
+  test('a TV row nobody has moved in holds the cards on screen, and draws ahead once it moves', () => {
+    expect(lazyReach('x', false, true, false, true)).toBe(0);
+    expect(lazyReach('x', true, true, false, true)).toBe(0);
+    expect(lazyReach('x', true, true, false, false)).toBe(1);
+    // A finger can fling any row at once, and the page itself still draws its next rows ahead.
+    expect(lazyReach('x', false, false, false, true)).toBe(1.5);
+    expect(lazyReach('y', false, true, false, true)).toBe(1);
+  });
+
   test('reach: a row draws ahead only while it is itself near the screen', () => {
     const screen = { width: 1920, height: 1080 };
     expect(lazyNear('y', { x: 0, y: 2000, height: 10 }, screen, 1)).toBe(true);
