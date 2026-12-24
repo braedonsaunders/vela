@@ -160,7 +160,7 @@ enum OfflineDownloadsProbe {
             }
             print("corrupt_ok")
 
-        case "resume-regrant", "resume-changed", "resume-invalid":
+        case "resume-regrant", "resume-changed", "resume-invalid", "resume-away":
             let partial = DispatchSemaphore(value: 0)
             let done = DispatchSemaphore(value: 0)
             var final: [String: Any] = [:]
@@ -191,6 +191,22 @@ enum OfflineDownloadsProbe {
             request["url"] = "\(origin)/" + (changed ? "changed-grant" : "new-grant")
             request["headers"] = ["X-Grant": "fresh"]
             if changed { request["etag"] = "\"changed\"" }
+            if mode == "resume-away" {
+                // The source is away twice, then back: what is there must survive both answers.
+                request["url"] = "\(origin)/away-grant"
+                for _ in 0..<2 {
+                    var paused: [String: Any] = [:]
+                    let emit = downloads.emit
+                    downloads.emit = { event in paused = event }
+                    try downloads.resumeTransfer(request)
+                    downloads.emit = emit
+                    guard paused["status"] as? String == "paused", paused["errorCode"] as? String == "interrupted",
+                          (paused["bytesWritten"] as? NSNumber)?.int64Value ?? 0 > 0 else {
+                        fputs("unexpected answer while the source is away: \(paused)\n", stderr)
+                        exit(1)
+                    }
+                }
+            }
             try downloads.resumeTransfer(request)
             guard done.wait(timeout: .now() + 10) == .success, final["status"] as? String == "completed" else {
                 fputs("unexpected transfer result: \(final)\n", stderr)

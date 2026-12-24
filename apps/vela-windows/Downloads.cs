@@ -421,7 +421,7 @@ internal sealed class Downloads : IDisposable
         }
         if (status is 401 or 403) throw new TransferError("forbidden", "Downloads are not allowed for this title or account");
         if (status == 429) throw new TransferError("rate_limited", "Download limit reached; please try again later");
-        if (status is 502 or 503 or 504) throw new TransientError();
+        if (status is 408 or >= 500) throw new TransientError();
         if (status is not (200 or 206)) throw new TransferError("network", $"Server answered with HTTP {status}");
 
         string? etag = response.Headers.ETag?.ToString();

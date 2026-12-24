@@ -111,8 +111,10 @@ async function downloadFetch(url: URL, headers: HeadersInit, signal?: AbortSigna
 function requireSuccess(response: Response) {
   if (response.ok) return;
   void response.body?.cancel().catch(() => {});
+  // 408 and 5xx may be another answer in a moment: the source behind the server broke off.
   const code = response.status === 401 || response.status === 403 ? 'forbidden'
-    : response.status === 429 ? 'rate_limited' : 'network';
+    : response.status === 429 ? 'rate_limited'
+      : response.status === 408 || response.status >= 500 ? 'interrupted' : 'network';
   throw new TransferError(code, `Download request failed (HTTP ${response.status})`);
 }
 
@@ -155,6 +157,7 @@ async function transfer(
     const partial = await readJson<Validator>(dir, metadata, {});
     const validator = resumeValidator(partial, request.etag);
     let offset = !replace && validator ? (await part.getFile()).size : 0;
+    progress = { ...progress, bytesWritten: offset };
     const url = new URL(request.url, location.href);
     const headers = new Headers(request.headers);
     if (offset) {
