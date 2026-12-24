@@ -403,11 +403,8 @@ export function a11yProps(node: RNode, c: Ctx, e: Env) {
   };
 }
 
-/** Use the paint-only path by default on hosts where it was previously enabled. Devices on
- * the lightweight tier also use it, with ordinary Box retained for focus guides. */
-export const plainBoxes = Platform.OS === 'android';
-
-export const lazyRepeats = () => plainBoxes || liteRender();
+/** Rows drawn as the viewer nears them: Android, and any host on the lightweight tier. */
+export const lazyRepeats = () => Platform.OS === 'android' || liteRender();
 
 /** The document's ui block, resolved once per document. */
 const uis = new WeakMap<ResolvedDocument['document'], ReturnType<typeof resolveUi>>();

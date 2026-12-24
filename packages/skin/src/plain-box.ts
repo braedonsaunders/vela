@@ -38,6 +38,9 @@ function layers(node: BoxNode): (CssT | undefined)[] {
   return [...looks(node.base), ...node.states.flatMap(state => looks(state.layer)), node.active, node.disabledStyle];
 }
 
+/** Whether a box has a look of its own under a mouse, which only Box follows. */
+export const hoverBox = (node: BoxNode): boolean => !!node.base.hover || node.states.some(state => !!state.layer.hover);
+
 /** Whether a box only draws. */
 export function plainBox(node: BoxNode, settled = false): boolean {
   if (node.motion && !settled) return false;
