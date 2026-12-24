@@ -326,14 +326,17 @@ internal sealed class Downloads : IDisposable
             {
                 for (int attempt = 0; ; attempt++)
                 {
+                    long had = PartLength(dir, r);
                     try
                     {
                         await TransferOnceAsync(transfer, dir, token).ConfigureAwait(false);
                         break;
                     }
-                    catch (TransientError) when (attempt < 5 && !token.IsCancellationRequested)
+                    catch (TransientError) when ((attempt < 5 || PartLength(dir, r) > had) && !token.IsCancellationRequested)
                     {
-                        // Transient network trouble backs off 2 s to 32 s before Vela gives up for now.
+                        // Transient network trouble backs off 2 s to 32 s before Vela gives up for now. An
+                        // attempt that brought bytes starts the count again.
+                        if (PartLength(dir, r) > had) attempt = 0;
                         await Task.Delay(TimeSpan.FromSeconds(2 << attempt), token).ConfigureAwait(false);
                     }
                 }

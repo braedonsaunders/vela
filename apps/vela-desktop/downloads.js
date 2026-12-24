@@ -405,6 +405,7 @@ class Downloads {
       if (error?.downloadCode === 'restart') {
         // The partial file belongs to another version of the original: start again from the first byte.
         transfer.resume = false;
+        transfer.reached = 0;
         transfer.state = 'queued';
         return;
       }
@@ -413,7 +414,7 @@ class Downloads {
         return this.noSpace(transfer, written);
       }
       if (error?.downloadCode === 'no_space') return this.noSpace(transfer, error.bytesWritten ?? 0);
-      if (error?.downloadCode === 'stale') { transfer.attempts = RETRIES; return this.retry(transfer); }
+      if (error?.downloadCode === 'stale') return this.retry(transfer, { exhausted: true });
       if ((error?.downloadCode === 'network' && !error.final) || (error?.downloadCode === undefined && isNetworkError(error))) return this.retry(transfer);
       const code = error?.downloadCode ?? 'unknown';
       const message = error?.downloadCode ? error.message : 'The download could not be saved';
@@ -441,9 +442,12 @@ class Downloads {
   }
 
   /** A network failure: wait (2 s doubling to 60 s) and resume from the partial file; after that, leave it to the core. */
-  async retry(transfer) {
-    transfer.attempts += 1;
+  async retry(transfer, { exhausted = false } = {}) {
     const bytesWritten = await sizeOf(this.partOf(transfer));
+    // An attempt that brought bytes starts the count again: only a source that stays away ends it.
+    const progressed = bytesWritten > (transfer.reached ?? 0);
+    transfer.reached = bytesWritten;
+    transfer.attempts = exhausted ? RETRIES + 1 : progressed ? 1 : transfer.attempts + 1;
     const byteLength = transfer.total ? { byteLength: transfer.total } : {};
     if (transfer.attempts > RETRIES) {
       this.transfers.delete(transfer.key);

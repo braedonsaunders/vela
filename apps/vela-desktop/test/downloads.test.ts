@@ -164,6 +164,16 @@ test('a dropped connection backs off, reports interrupted, and resumes with Rang
   expect(resumed.headers['x-plex-token']).toBe(TOKEN);
 });
 
+test('a long download outlives many breaks: an attempt that brings bytes starts the retry count again', async () => {
+  reset();
+  Object.assign(behaviour, { cutAt: 20_000, cuts: 12 });
+  const { root, downloads, settled } = engine({ delay: () => 1 });
+  await downloads.startTransfer(request());
+  await settled('completed');
+  expect(readFileSync(join(root, 'srv/viewer/t1/media.mkv')).equals(FILE)).toBe(true);
+  expect(seen.filter(s => s.path === '/file')).toHaveLength(13);
+});
+
 test('a link that vanished while waiting for the network leaves the transfer interrupted for a fresh grant', async () => {
   reset();
   Object.assign(behaviour, { cutAt: 40_000, cuts: 1 });

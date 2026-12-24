@@ -2,11 +2,12 @@ import { cloneJson } from '@vela/protocol/clone-json';
 // Downloads on every client (docs/downloads.md): platform traits, reserve and quota admission,
 // what a title offers, desktop download routes, interrupted-transfer resume with fresh
 // credentials, the browser's persistence gate, Save file, and per-viewer isolation.
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, jest, test } from 'bun:test';
 import type * as V from '../src/wire';
 import {
   allowsOfflineRoute,
   autoResumable,
+  downloadRetryDelay,
   checkDownloadSpace,
   DEFAULT_DOWNLOAD_TRAITS,
   downloadFileName,
@@ -254,6 +255,40 @@ describe('interrupted transfers resume with fresh credentials', () => {
     expect(port.resumed[0]).toMatchObject({ titleId: '101', headers: { 'X-Plex-Token': 'token-1' } });
     expect(h.downloads.item('101')).toMatchObject({ status: 'queued', bytesWritten: 1 * GB, errorCode: undefined });
     expect(h.downloads.item('102')?.status).toBe('paused');
+  });
+
+  test('the core waits longer from try to try, five minutes at most', () => {
+    expect([0, 1, 2, 5, 6, 7, 40].map(downloadRetryDelay)).toEqual([5_000, 10_000, 20_000, 160_000, 300_000, 300_000, 300_000]);
+  });
+
+  test('an interrupted transfer goes on by itself while the app stays open, where the engine does not', async () => {
+    jest.useFakeTimers();
+    try {
+      const cut = { serverId: 'srv', viewerId: 'viewer-1', titleId: '101', status: 'paused' as const, errorCode: 'interrupted' as const, error: 'cut' };
+      const run = async (engine: 'page' | 'shell') => {
+        const port = new Port();
+        port.traits = { ...port.traits, engine } as typeof port.traits;
+        port.snapshot.items = [record({ titleId: '101', status: 'downloading', bytesWritten: 0, etag: '"e"', sourceId: 'part-9' })];
+        const h = harness(port);
+        const flush = async () => { for (let i = 0; i < 40; i++) await Promise.resolve(); };
+        void h.downloads.hydrate();
+        await flush();
+        await h.downloads.applyTransferEvent({ ...cut, bytesWritten: 1 * GB });
+        jest.advanceTimersByTime(4_000);
+        await flush();
+        expect(port.resumed).toHaveLength(0);
+        jest.advanceTimersByTime(2_000);
+        await flush();
+        const once = port.resumed.length;
+        // The next break brought more bytes, so the wait starts over at five seconds.
+        await h.downloads.applyTransferEvent({ ...cut, bytesWritten: 2 * GB });
+        jest.advanceTimersByTime(5_500);
+        await flush();
+        return [once, port.resumed.length];
+      };
+      expect(await run('page')).toEqual([1, 2]);
+      expect(await run('shell')).toEqual([0, 0]);
+    } finally { jest.useRealTimers(); }
   });
 
   test('a transfer interrupted by quitting resumes on relaunch when hydration finishes before sign-in', async () => {
