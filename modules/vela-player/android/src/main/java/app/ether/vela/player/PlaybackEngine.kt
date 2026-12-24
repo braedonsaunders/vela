@@ -223,7 +223,7 @@ internal class Media3Engine(
       isOriginal = { it == originalUri },
       sidecars = sidecars,
     ), extractors)
-      .setSubtitleParserFactory(SidecarSubtitleParsers())
+      .setSubtitleParserFactory(SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } }))
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
           if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
@@ -665,7 +665,11 @@ internal class Media3Engine(
 
   private fun sidecarFailed(file: String) {
     if (released) return
-    val id = plan?.subtitleTracks.orEmpty().firstOrNull { sidecarUri(it)?.toString() == file }?.id ?: return
+    plan?.subtitleTracks.orEmpty().firstOrNull { sidecarUri(it)?.toString() == file }?.let { subtitleUnavailable(it.id) }
+  }
+
+  private fun subtitleUnavailable(id: String) {
+    if (released || id in state.failedSubtitles || plan?.subtitleTrack(id) == null) return
     Log.w("vela-media3", "subtitle file unavailable; playing on without it")
     state.failedSubtitles += id
     update()

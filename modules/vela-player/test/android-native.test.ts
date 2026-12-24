@@ -59,6 +59,20 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
   } finally { await rm(scratch, { recursive: true, force: true }); }
 }, 60_000);
 
+(compiler ? test : test.skip)('Android plays on with a subtitle file its parser refuses', async () => {
+  const scratch = await mkdtemp(join(scratchRoot, 'vela-android-subtitles-'));
+  const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
+  try {
+    const compile = Bun.spawn([compiler!, ...['SidecarSubtitleParsers', 'SubtitleWindowClock'].map(f => join(source, f + '.kt')),
+      ...['Common', 'Consumer', 'Text', 'SubtitleProbe'].map(f => join(import.meta.dir, 'fixtures/android/subtitles', f + '.kt')),
+      '-include-runtime', '-d', join(scratch, 'subtitles.jar')], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const runtime = process.env.VELA_KOTLIN_STDLIB;
+    const run = Bun.spawn(['java', '-cp', [join(scratch, 'subtitles.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.SubtitleProbeKt'], { stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+  } finally { await rm(scratch, { recursive: true, force: true }); }
+}, 60_000);
+
 (compiler ? test : test.skip)('Android offline downloads resume, refuse and stay in their origin on the JVM', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-downloads-'));
   const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/player');
