@@ -28,6 +28,15 @@ export function credentialsReady(username: string, password: string, allowsEmpty
   return username.trim() !== '' && (allowsEmptyPassword || password !== '');
 }
 
+/** Whether what is typed can be a whole address yet. Checking `10.77.0` asks a wrong server, and on an
+ * iPhone or iPad brings up the question about the local network in the middle of typing. */
+export function addressComplete(value: string): boolean {
+  const authority = value.trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0]!;
+  if (!authority || /[.:]$/.test(authority)) return false;
+  const host = authority.replace(/:\d+$/, '');
+  return !/^[\d.]+$/.test(host) || host.split('.').length === 4;
+}
+
 export type ProbeState = '' | 'checking' | 'found' | 'invalid' | 'unreachable' | 'unsupported' | 'insecure';
 
 /** What an address answered before any credential was sent. */

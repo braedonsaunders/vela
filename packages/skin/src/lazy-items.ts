@@ -83,7 +83,10 @@ export function homeShelfScrollDelay(lastScroll: number | undefined, now: number
  * scrolls only what the scroll is about to reach is drawn, and once it is still the page draws
  * further ahead, a little at a time, for the next scroll to find. A TV draws only what it reaches:
  * its section switches would wait on the extra rows. */
-export function lazyReach(axis: 'x' | 'y', moving: boolean, tv: boolean, lite = false): number {
+export function lazyReach(axis: 'x' | 'y', moving: boolean, tv: boolean, lite = false, untouched = false): number {
+  // A remote moves through one row at a time, and most rows are only passed. Until a TV's row moves it holds
+  // the cards on screen and nothing past them: that is half the cards of a page, with all they keep in memory.
+  if (tv && axis === 'x' && untouched) return 0;
   // The lightweight tier only fills exposed space while moving. It preloads the next focus
   // targets when the scroll settles.
   if (lite) return moving ? 0 : axis === 'y' ? 1 : 0.5;
