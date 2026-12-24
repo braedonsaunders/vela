@@ -20,7 +20,8 @@ import java.util.concurrent.atomic.AtomicLong
 internal class ScopedMediaDataSource(private val grant: MediaAccess?, private val received: AtomicLong? = null,
   private val bodyTransfer: ((DataSpec) -> MediaBodyTransfer?)? = null,
   private val isOriginal: (Uri) -> Boolean = { false },
-  private val timeoutMs: Int = 15_000) : BaseDataSource(true) {
+  private val timeoutMs: Int = 15_000,
+  private val sidecars: SidecarFiles? = null) : BaseDataSource(true) {
   private var connection: HttpURLConnection? = null
   private var local: RandomAccessFile? = null
   private var localUri: Uri? = null
@@ -30,10 +31,13 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
   private var original = false
   private var body: MediaBodyTransfer? = null
   private var bodyEnded = false
+  /** The outside subtitle file being read, if this is one. */
+  private var sidecar: String? = null
 
   override fun open(dataSpec: DataSpec): Long {
     transferInitializing(dataSpec)
     original = isOriginal(dataSpec.uri)
+    sidecar = dataSpec.uri.toString().takeIf { sidecars?.owns(it) == true }
     if (dataSpec.uri.scheme.equals("file", true)) return openLocal(dataSpec)
     body = bodyTransfer?.invoke(dataSpec)
     bodyEnded = false
@@ -95,7 +99,14 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
       }
       throw IOException("Too many media redirects")
     } catch (error: Exception) {
+      val subtitle = sidecar
       close()
+      if (subtitle != null && sidecars?.givesUp(subtitle, (error as? MediaHttpFailure)?.status) == true) {
+        remaining = 0
+        opened = true
+        transferStarted(dataSpec)
+        return 0
+      }
       // Never propagate URLConnection messages: they may contain a signed URL.
       throw if (error is MediaHttpFailure) error else IOException("Media request failed")
     }
@@ -140,10 +151,12 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
       val prematureEof = error is EOFException || error.message == "Premature EOF" ||
         (error is ProtocolException && error.message == "unexpected end of stream")
       if (original && remaining > 0 && prematureEof) throw OriginalLostFailure()
+      if (endsSidecar()) return C.RESULT_END_OF_INPUT
       throw IOException("Media read failed")
     }
     if (count < 0) {
       if (remaining > 0 && original) throw OriginalLostFailure()
+      if (remaining > 0 && endsSidecar()) return C.RESULT_END_OF_INPUT
       if (remaining > 0) throw EOFException("Incomplete media response")
       bodyEnded = true
       return C.RESULT_END_OF_INPUT
@@ -156,12 +169,20 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
     return count
   }
 
+  /** A subtitle file that keeps breaking off shows the lines it has. */
+  private fun endsSidecar(): Boolean {
+    if (sidecar?.let { sidecars?.givesUp(it, null) } != true) return false
+    remaining = 0
+    return true
+  }
+
   override fun getUri(): Uri? = localUri ?: connection?.url?.toString()?.let(Uri::parse)
   override fun getResponseHeaders(): Map<String, List<String>> = connection?.headerFields?.filterKeys { it != null }.orEmpty()
   override fun close() {
     if (bodyEnded) body?.complete()
     body = null
     bodyEnded = false
+    sidecar = null
     try { input?.close() } catch (_: IOException) { }
     input = null
     try { local?.close() } catch (_: IOException) { }
@@ -174,8 +195,10 @@ internal class ScopedMediaDataSource(private val grant: MediaAccess?, private va
 
   class Factory(private val grant: MediaAccess?, private val received: AtomicLong? = null,
     private val bodyTransfer: ((DataSpec) -> MediaBodyTransfer?)? = null,
-    private val isOriginal: (Uri) -> Boolean = { false }) : DataSource.Factory {
-    override fun createDataSource(): DataSource = ScopedMediaDataSource(grant, received, bodyTransfer, isOriginal)
+    private val isOriginal: (Uri) -> Boolean = { false },
+    private val sidecars: SidecarFiles? = null) : DataSource.Factory {
+    override fun createDataSource(): DataSource =
+      ScopedMediaDataSource(grant, received, bodyTransfer, isOriginal, sidecars = sidecars)
   }
 }
 

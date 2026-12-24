@@ -21,6 +21,40 @@ internal fun mediaRetryAfter(value: String?, nowMs: Long = System.currentTimeMil
   return runCatching { (date.parse(raw)!!.time - nowMs).coerceAtLeast(0) }.getOrNull()
 }
 
+/**
+ * The outside subtitle files of the playing title. Media3 stops a film whose chosen subtitle track
+ * can't be read, so a file that is refused, or still away after a few tries, reads as an empty one:
+ * the film goes on, and [failed] says that this track shows nothing.
+ */
+internal class SidecarFiles(private val failed: (String) -> Unit = {}) {
+  private val tries = HashMap<String, Int>()
+
+  /** The files of the title now loading; what is known about earlier ones is forgotten. */
+  @Synchronized fun offer(files: Collection<String>) {
+    tries.clear()
+    files.forEach { tries[it] = 0 }
+  }
+
+  @Synchronized fun owns(file: String) = file in tries
+
+  /** Whether this failed read of a file ends the attempts. [status] is null without an answer. */
+  fun givesUp(file: String, status: Int?): Boolean {
+    synchronized(this) {
+      val count = (tries[file] ?: return false) + 1
+      tries[file] = count
+      if (count < TRIES && (status == null || transientMediaHttpStatus(status))) return false
+    }
+    failed(file)
+    return true
+  }
+
+  companion object {
+    /** One, two and four seconds apart; Media3 itself lets three failures pass. */
+    const val TRIES = 4
+    fun retryDelayMs(errorCount: Int): Long = 1000L shl (errorCount - 1).coerceIn(0, 2)
+  }
+}
+
 internal fun mediaFailureMessage(code: Int) = if (transientMediaFailure(code)) {
   "The stream is temporarily unavailable. Please try again."
 } else {

@@ -39,6 +39,8 @@ internal class PlayerState {
   var tracks: List<Map<String, Any?>> = emptyList()
   var audioId: Long? = null
   var subtitleId: Long? = null
+  /** Outside subtitles whose file could not be read: they show nothing. */
+  var failedSubtitles: Set<String> = emptySet()
   var videoParams: Map<String, Any?> = emptyMap()
   var frameRate: Double? = null
   var videoBitrate: Int? = null
