@@ -64,8 +64,9 @@ export interface GridProps {
   zoom: Zoom;
   still: boolean;
   selected: { channel: string; programme: string };
-  /** Where to open: a time of day, and a channel to bring into view (a search hand-off). */
-  landing: { minute: number; channelId: string; explicit: boolean };
+  /** Where to open: a time of day, and a channel to bring into view (a search hand-off). `known` is a
+   * channel the viewer had on: the guide opens there even when its listings have nothing at that time. */
+  landing: { minute: number; channelId: string; explicit: boolean; known: boolean };
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
@@ -87,7 +88,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
   && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
-  && a.landing.explicit === b.landing.explicit && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
+  && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
   && a.onVisible === b.onVisible && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
@@ -644,7 +645,8 @@ function SharedGuideGrid(props: GridProps) {
   };
 
   const revealAiring = (preferred: number, minute: number, takeFocus: boolean, alignTime: boolean) => {
-    const index = airingGuideRow(rows, preferred, minute);
+    const known = !initialFocus.current && landing.known && rows[preferred]?.id === landing.channelId;
+    const index = known ? preferred : airingGuideRow(rows, preferred, minute);
     const channel = rows[index];
     if (!channel) return;
     focusMinute.current = minute;

@@ -298,10 +298,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const previewWidth = Math.min(232, Math.round(viewport.width * 0.25));
   const tileHeight = cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const headerHeight = cinematic ? band.height : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
+  const landingId = handOff?.channelId || view.tunedId || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
-    channelId: handOff?.channelId || view.tunedId || rows[0]?.id || '',
+    channelId: landingId,
     explicit: !!handOff && handOff.minute >= 0,
+    known: !!handOff || !!landingId && landingId === view.rememberedId,
   };
   const zoomOptions = ([0, 1, 2] as Zoom[]).map(z => {
     const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
@@ -506,7 +508,7 @@ interface BodyProps {
   zoom: Zoom;
   still: boolean;
   selected: { channel: string; programme: string };
-  landing: { minute: number; channelId: string; explicit: boolean };
+  landing: { minute: number; channelId: string; explicit: boolean; known: boolean };
   gridKey: string;
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;
