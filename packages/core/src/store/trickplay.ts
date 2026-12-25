@@ -4,7 +4,7 @@
 // server has republished (a new offer revision) or that has aged is read again with its ETag while
 // the copy held stays on screen. A sheet the server lacks or a failed read is asked again only later.
 // Drawing has nothing made: the server is asked for new thumbnails (`ask`) only where the viewer
-// rests and there is none.
+// rests on a place that has none of its own, and no more often than it can help.
 import type * as V from '../wire';
 import type { TrickplaySheet } from '../adapter/capabilities';
 import { cellOfSlot, drawnSlots, realSlots, sameTrickplay, sheetURI, trickplaySlot, type RealSlots, type TrickplayFrame } from '../protocol/trickplay';
@@ -17,6 +17,8 @@ const KEEP_THUMBNAILS = 120;
 const RETRY_MS = 15_000;
 /** Between any two requests to have thumbnails made, whatever sheet. */
 const ASK_MS = 5000;
+/** A place that was asked for this often and still has none gets none. */
+const MAX_ASKS = 3;
 /** A held sheet is revalidated when used after this long: frames can arrive under one revision. */
 const STALE_MS = 60_000;
 
@@ -55,6 +57,8 @@ export class TrickplayCache {
   private sheets = new Map<number, Sheet>();
   /** When a sheet's missing thumbnails were last asked for. */
   private asked = new Map<number, number>();
+  /** How often each slot was asked for. */
+  private asks = new Map<number, number>();
   /** When any were last asked for, of whatever title. */
   private askedAt = Number.NEGATIVE_INFINITY;
   private abort = new AbortController();
@@ -95,18 +99,22 @@ export class TrickplayCache {
     return { sheet, frame: this.held(offer, slot, true), reading: !!this.sheets.get(sheet)?.loading };
   }
 
-  /** The viewer rests at `seconds`: where the offer has no frame, have the server make those of that
-   * sheet. The milliseconds to wait when it is too early for that, else 0. */
+  /** The viewer rests at `seconds`: where the offer has no frame of that very place, have the server
+   * make those of the sheet, also when an earlier one shows meanwhile. The server may have given the
+   * sheet up. The milliseconds to wait when it is too early for that, else 0. */
   ask(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead): number {
     const real = this.enter(sessionId, sourceGeneration, offer);
     const slot = trickplaySlot(offer, seconds);
-    if (!offer.onDemand || !real || slot === null || drawnSlots(offer, real, seconds).length) return 0;
+    if (!offer.onDemand || !real || slot === null || real(slot)) return 0;
+    const asks = this.asks.get(slot) ?? 0;
+    if (asks >= MAX_ASKS) return 0;
     const index = cellOfSlot(offer, slot).sheet;
     const now = this.now();
-    if (now - (this.asked.get(index) ?? Number.NEGATIVE_INFINITY) < RETRY_MS) return 0;
-    if (now - this.askedAt < ASK_MS) return this.askedAt + ASK_MS - now;
+    const from = Math.max(this.askedAt + ASK_MS, (this.asked.get(index) ?? Number.NEGATIVE_INFINITY) + RETRY_MS);
+    if (now < from) return from - now;
     this.askedAt = now;
     this.asked.set(index, now);
+    this.asks.set(slot, asks + 1);
     // The answer has none of them yet. The next offer announces them, and `frame` reads them then.
     void read(index, this.sheets.get(index)?.etag, this.abort.signal, false, slot).catch(() => undefined);
     return 0;
@@ -162,6 +170,7 @@ export class TrickplayCache {
     this.offer = undefined;
     this.sheets.clear();
     this.asked.clear();
+    this.asks.clear();
   }
 
   private load(index: number, sheet: Sheet, offer: V.TrickplayMetadata, read: SheetRead): void {

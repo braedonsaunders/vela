@@ -3719,7 +3719,7 @@ export class Playback {
   }
 
   /** The viewer rests at title time `seconds`: a server that makes thumbnails on demand is asked for
-   * those around it when it has none there. `onTrickplay` hears of them. The milliseconds after
+   * those around it when it has none of that very place. `onTrickplay` hears of them. The milliseconds after
    * which it may be asked, if that is too early now, else 0. */
   askTrickplay(sessionId: string, seconds: number): number {
     const at = this.trickplayAt(sessionId);

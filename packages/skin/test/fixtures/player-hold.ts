@@ -731,6 +731,12 @@ test('a sheet that could not be read leaves its place to one that is nearer', ()
   from.named.add(10);
   cards.tell();
   expect(from.reads).toHaveLength(5);
+  // Another chapter of that sheet, which cannot be read again, frees nothing.
+  from.named.add(9);
+  cards.tell();
+  expect(from.reads).toEqual([6, 7, 8, 9, 4, 4]);
+  from.end(false);
+  expect(from.reads).toHaveLength(6);
 });
 
 test('a new plan every minute reads four sheets for the cards in all', () => {

@@ -377,8 +377,8 @@ describe('TrickplayCache with named slots', () => {
     expect(cache.ask('s1', 1, has, 1000, read)).toBe(0);
     now += 2000;
     expect(cache.ask('s1', 1, has, 3000, read)).toBe(3000);
-    expect(cache.ask('s1', 1, has, 2410, read)).toBe(0); // there is one
-    expect(cache.ask('s1', 1, has, 1050, read)).toBe(0); // asked already
+    expect(cache.ask('s1', 1, has, 2400, read)).toBe(0); // there is one
+    expect(cache.ask('s1', 1, has, 1050, read)).toBe(13_000); // its sheet was asked for
     now += 2999;
     // Another title does not start it over.
     expect(cache.ask('s2', 1, has, 3000, read)).toBe(1);
@@ -393,7 +393,7 @@ describe('TrickplayCache with named slots', () => {
     const cache = new TrickplayCache(() => now);
     const { reads, read, answer } = server();
     const has = sparse([240]);
-    cache.ask('s1', 1, has, 2410, read); // near enough to one
+    cache.ask('s1', 1, has, 2400, read); // there is one
     cache.ask('s1', 1, { ...has, onDemand: undefined }, 1000, read);
     cache.ask('s1', 1, has, 7200, read); // past the end
     expect(reads).toEqual([]);
@@ -420,6 +420,46 @@ describe('TrickplayCache with named slots', () => {
     now += 5000;
     cache.ask('s1', 2, made, 1000, read);
     expect(reads.length).toBe(4);
+  });
+
+  test('a hole beside a frame that is there is asked for, and the frame shows meanwhile', async () => {
+    let now = 0;
+    const cache = new TrickplayCache(() => now);
+    const { reads, read, answer } = server();
+    // Of sheet 10 only its first was made, then the viewer pointed at sheet 30.
+    cache.ask('s1', 1, sparse([]), 1000, read);
+    now += 6000;
+    const left = sparse([100], { revision: 2 });
+    cache.ask('s1', 1, left, 3000, read);
+    cache.frame('s1', 1, left, 1050, read);
+    expect(reads.map(r => [r.index, r.slot])).toEqual([[10, 100], [30, 300], [10, undefined]]);
+    // Back at sheet 10, at another place of it.
+    now += 5000;
+    expect(cache.ask('s1', 1, left, 1050, read)).toBe(4000);
+    now += 4000;
+    expect(cache.ask('s1', 1, left, 1050, read)).toBe(0);
+    expect(reads.slice(3)).toEqual([{ index: 10, made: false, slot: 105 }]);
+    await answer(sheet(1));
+    await answer(sheet(1));
+    await answer(sheet(1));
+    expect(cache.frame('s1', 1, left, 1050, read)).toMatchObject({ sheet: 10, column: 0, row: 0 });
+  });
+
+  test('a place that never gets one is asked for three times, one beside it still can be', () => {
+    let now = 0;
+    const cache = new TrickplayCache(() => now);
+    const { reads, read } = server();
+    for (let round = 0; round < 50; round++) {
+      now += 60_000;
+      expect(cache.ask('s1', 1, sparse([100], { revision: round }), 1050, read)).toBe(0);
+    }
+    expect(reads.map(r => r.slot)).toEqual([105, 105, 105]);
+    expect(cache.ask('s1', 1, sparse([100], { revision: 50 }), 1060, read)).toBe(0);
+    expect(reads.length).toBe(4);
+    // Another release begins anew.
+    now += 60_000;
+    cache.ask('s1', 2, sparse([100]), 1050, read);
+    expect(reads.length).toBe(5);
   });
 
   test('a refusal of the asked sheet is no error', async () => {

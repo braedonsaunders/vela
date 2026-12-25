@@ -569,10 +569,12 @@ title's source, also under `onDemand`; clients read announced slots this way. Wi
 it, an `onDemand` server queues the sheet's missing frames, at most one sheet's worth a
 read, and answers at once; with nothing to draw yet that is 503 `trickplay_pending` with
 `Retry-After`. Later plan events announce the new frames. Both forms share ETags. Clients
-ask this way only for a place the viewer rests on, and not again within 15 seconds.
-They add `slot=<n>`, the slot under the pointer: the server makes that frame before the
-others and announces it in a plan event at once, beside the ten-second throttle. A later
-ask for another sheet may end the rest of this one. Older servers ignore `slot`.
+ask this way only for a place the viewer rests on whose own slot is not announced, not again
+within 15 seconds for one sheet, and not for ever for a slot that never comes. They add
+`slot=<n>`, the slot under the pointer: the server makes that frame before the others and
+announces it in a plan event at once, at most every five seconds, beside the ten-second
+throttle. A later ask with a slot of another sheet may end the rest of this one, so clients
+ask again when the viewer comes back. Older servers ignore `slot`.
 An unknown, ended or unavailable session/offer, unadvertised width or unavailable
 sheet returns 404; ordinary authentication/policy failures retain 401/403 rules.
 

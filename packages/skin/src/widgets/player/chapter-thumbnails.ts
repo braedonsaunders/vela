@@ -28,8 +28,8 @@ function look(thumbnail: Thumbnails, cards: Cards, chapters: readonly ChapterMar
   const found = new Map<string, TrickplayFrame>();
   const last = cards.last === undefined ? null : thumbnail.own(cards.last, false);
   let reading = !!last?.reading;
-  // One that could not be read leaves its place to another.
-  if (last && !reading && !last.frame && !cards.frames.has(cards.last!)) cards.sheets.delete(last.sheet);
+  // One that could not be read leaves its place to another, unless a card shows it.
+  if (last && !reading && !last.frame && ![...cards.frames.values()].some(frame => frame.sheet === last.sheet)) cards.sheets.delete(last.sheet);
   for (const index of order) {
     const { id, seconds, thumbnail: picture } = chapters[index]!;
     if (picture) continue;
