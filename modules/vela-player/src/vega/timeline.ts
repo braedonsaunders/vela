@@ -51,3 +51,15 @@ export function fileHlsFallback(plan: PlaybackPlan, direct: Path) {
 export function fileOpenTimeout(fallback: Path | undefined) {
   return fallback ? 3_000 : 15_000;
 }
+
+/** Vega's video element reports its picture as 0 by 0 while it plays. What it does report truthfully is that it has
+ * data and moves on, so a missing size is no reason to wait for a first picture. */
+export function pictureFacts(video: { readyState: number; currentTime: number; seeking: boolean; videoWidth: number }) {
+  return { readyState: video.readyState, currentTime: video.currentTime, seeking: video.seeking, videoWidth: video.videoWidth || 1 };
+}
+
+/** The size of the picture that plays: the element's own, else what the playlist says of the playing variant. */
+export function pictureSize(video: { videoWidth: number; videoHeight: number }, active: Pick<Variant, 'width' | 'height'> | undefined) {
+  const width = video.videoWidth || active?.width || 0, height = video.videoHeight || active?.height || 0;
+  return width > 0 && height > 0 ? { width, height } : null;
+}

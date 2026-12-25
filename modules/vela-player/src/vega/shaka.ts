@@ -1,5 +1,6 @@
 import type { VideoPlayer } from '@amazon-devices/react-native-w3cmedia';
 import { originalLostResponse } from '../../web/engine/original-lost';
+import { askWithinBitrateLimit, type MediaCapabilitiesHost } from './decoding-query';
 import { mediaRequest } from './media-access';
 import type { Variant } from './timeline';
 
@@ -92,6 +93,8 @@ function shakaRuntime() {
   // Metro resolves this to the Amazon-patched build in the Vega host only.
   const shaka = require('@vela/vega-shaka').default;
   installMediaSchemes(shaka);
+  const { mediaCapabilities } = (globalThis as { navigator?: { mediaCapabilities?: MediaCapabilitiesHost } }).navigator ?? {};
+  if (mediaCapabilities) askWithinBitrateLimit(mediaCapabilities);
   shaka.media.ClosedCaptionParser.unregisterParser('video/mp4');
   shaka.media.ClosedCaptionParser.unregisterParser('video/mp2t');
   runtime = shaka;

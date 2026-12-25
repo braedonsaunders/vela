@@ -9,7 +9,7 @@ import { decodedVideoFrame } from '../../web/engine/first-video-frame';
 import { codecFamily } from '../../web/engine/video-info';
 import { mediaReference, mediaURL } from './media-access';
 import { adaptivePlayer, releaseProbeVideo, type AdaptivePlayer, type ShakaError } from './shaka';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from './timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, titleTime, variantForQuality } from './timeline';
 import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
@@ -74,7 +74,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     const decodedFrame = decodedVideoFrame();
     function noteFrame(event: Parameters<typeof decodedFrame>[0]) {
       if (!hls && !ready) return;
-      if (!disposed && !videoPresented && decodedFrame(event, video, hls ? null : seekTarget)) {
+      if (!disposed && !videoPresented && decodedFrame(event, pictureFacts(video), hls ? null : seekTarget)) {
         videoPresented = true;
         emit();
       }
@@ -128,6 +128,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       const choices = player?.getVariantTracks() ?? [];
       const active = choices.find(track => track.active);
       const quality = active && qualityForVariant(currentPath, active);
+      const picture = ready ? pictureSize(video, active) : null;
       const renditions = currentPath.qualities.filter(rung => variantForQuality(currentPath, choices, rung.id)).map(rung => ({
         id: rung.id, bandwidth: rung.bitrate, bitrateBps: rung.averageBitrate ?? rung.bitrate, requiredBandwidthBps: rung.bitrate,
         width: rung.width, height: rung.height, codec: codecFamily(rung.videoCodec), mime: selectedPath.mimeType,
@@ -159,8 +160,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         renditionId: quality?.id ?? null, qualityIds: renditions.map(rung => rung.id), lockedQuality,
         capabilities: { pip: false, fullscreen: false, audioSwitch: Boolean(latest.current.onSessionCommand), publishedSeek: ready },
         audioTracks: plan.audioTracks.map(titleTrack), subtitleTracks: plan.subtitleTracks.map(titleTrack), renditions,
-        video: ready && video.videoWidth > 0 && video.videoHeight > 0 && active?.videoCodec ? {
-          width: video.videoWidth, height: video.videoHeight, codec: codecFamily(active.videoCodec), dynamicRange: null,
+        video: picture && active?.videoCodec ? {
+          ...picture, codec: codecFamily(active.videoCodec), dynamicRange: null,
         } : null,
         currentBitrateBps: active?.bandwidth ?? null, requiredBandwidthBps: quality?.bitrate ?? null,
         bufferAheadSeconds: bufferedEnd === undefined ? null : bufferedEnd - at,

@@ -1,7 +1,9 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { askWithinBitrateLimit } from '../src/vega/decoding-query';
+import { decodedVideoFrame } from '../web/engine/first-video-frame';
 import { SeekLanding } from '../web/engine/seek-landing';
 import { readCaptionWindow } from '../src/vega/caption-window';
 import { QUIET_SECONDS } from '../../../packages/core/src/store/stall';
@@ -122,4 +124,34 @@ test('cleartext file fallback keeps the same source and timeline unless Ether na
   expect(fileOpenTimeout(undefined)).toBeGreaterThan(fileOpenTimeout(remux));
   expect(fileHlsFallback({ ...plan, paths: [original, other] }, original)).toBeUndefined();
   expect(fileHlsFallback({ ...plan, fallback: { state: 'ready', pathId: other.id } }, original)).toBe(other);
+});
+
+test('a film whose peak is above the decoder query\'s limit is asked about at the limit', async () => {
+  const asked: unknown[] = [];
+  // What the stick answers: any H.264 level up to 20 Mbit/s, nothing above.
+  const host = { decodingInfo: async (query: { video?: { bitrate?: number } }) => {
+    asked.push(query);
+    return { supported: (query.video?.bitrate ?? 0) <= 20_000_000 };
+  } };
+  askWithinBitrateLimit(host);
+  const query = { video: { contentType: 'video/mp4; codecs="avc1.640029"', width: 1920, height: 816, framerate: 23.976, bitrate: 20_748_000 } };
+  expect(await host.decodingInfo(query)).toEqual({ supported: true });
+  expect(asked).toEqual([{ video: { ...query.video, bitrate: 20_000_000 } }]);
+  expect(query.video.bitrate).toBe(20_748_000);
+  const low = { video: { ...query.video, bitrate: 6_000_000 } };
+  await host.decodingInfo(low);
+  const sound = { audio: { contentType: 'audio/mp4; codecs="mp4a.40.2"' } };
+  await host.decodingInfo(sound as never);
+  expect(asked.slice(1)).toEqual([low, sound]);
+});
+
+test('a picture without a reported size counts as shown once the element has data and moves on', () => {
+  const at = (currentTime: number, readyState: number) => pictureFacts({ currentTime, readyState, seeking: false, videoWidth: 0 });
+  const shown = decodedVideoFrame();
+  expect(shown('timeupdate', at(0.02, 1))).toBe(false);
+  expect(shown('timeupdate', at(0.02, 3))).toBe(false);
+  expect(shown('timeupdate', at(0.58, 3))).toBe(true);
+  expect(pictureSize({ videoWidth: 0, videoHeight: 0 }, { width: 1920, height: 800 })).toEqual({ width: 1920, height: 800 });
+  expect(pictureSize({ videoWidth: 1280, videoHeight: 720 }, { width: 1920, height: 800 })).toEqual({ width: 1280, height: 720 });
+  expect(pictureSize({ videoWidth: 0, videoHeight: 0 }, undefined)).toBeNull();
 });
