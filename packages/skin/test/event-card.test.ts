@@ -8,7 +8,7 @@ import { kindLabel, VOCABULARY, type Ctx, type Env } from '../src/vocabulary';
 afterEach(() => setPipeClock(undefined));
 
 const game = (startsAt?: string): Title => ({
-  id: '9000000001', kind: 'movie', name: 'Texans at Eagles', summary: '', genres: [], artwork: [],
+  id: '9000000001', kind: 'movie', name: 'Texans at Eagles', summary: '', genres: [], artwork: [], airDate: '2026-12-25',
   event: { label: 'NFL', league: 'National Football League', ...(startsAt ? { startsAt } : {}) },
 });
 const cardOf = (title: Title) => entry({ id: title.id, kind: 'title', title, receiptToken: '' });
@@ -23,6 +23,8 @@ test('an event names its league instead of Film and starts in the device\'s zone
   const title = game('2026-12-26T00:30:00Z');
   zone('America/New_York', '2026-12-24T15:00:00Z', () => {
     expect(kindLabel(cardOf(title))).toBe('NFL');
+    // The server's own day, for older apps, is never read.
+    expect(cardOf(title).airDate).toBe('');
     expect(card('card.yearLabel', title)).toBe('Tomorrow 7:30 PM');
     expect(card('card.facts', title)).toBe('Tomorrow 7:30 PM');
     expect(card('card.label', title)).toContain('Tomorrow 7:30 PM');

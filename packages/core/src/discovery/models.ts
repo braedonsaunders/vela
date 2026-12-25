@@ -92,7 +92,8 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     kind: mediaCardKind(media, title.kind),
     name: title.name,
     summary: title.summary ?? '',
-    airDate: title.airDate ?? '',
+    // An event's is the day in the server's zone, kept for older apps: only `startsAt` says when it is.
+    airDate: title.event ? '' : title.airDate ?? '',
     year: releaseYear,
     rating,
     durationSeconds: duration ?? 0,
