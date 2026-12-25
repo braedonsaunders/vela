@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { present } from '../src/widgets/player/present';
-import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionRecoveryStage, versionStillLoading, versionSwitchOrigin, versionSwitchOutcome } from '../src/widgets/player/version-switch';
 
 const plan = { sessionId: 'watch', sourceGeneration: 3, seekGeneration: 3, positionSeconds: 240,
   selectedVersionId: 'auto', playingVersionId: '1080p-release' };
@@ -24,6 +24,22 @@ test('an accepted request settles only after the selected release is ready on th
   expect(versionSwitchOutcome(replacement, ready, '4k', false).kind).toBe('waiting');
   expect(versionSwitchOutcome(replacement, { ...ready, videoPresented: true }, '4k', true).kind).toBe('ready');
   expect(versionSwitchOutcome(replacement, { ...ready, state: 'paused' }, '4k', true).kind).toBe('ready');
+});
+
+test('a picked version the server plays keeps loading past the limit; one it refused, lost or failed does not', () => {
+  const picked = { ...plan, selectedVersionId: '4k', playingVersionId: '4k', sourceGeneration: 4, seekGeneration: 4 };
+  const loading = { ...playing, sourceGeneration: 4, seekGeneration: 4, state: 'buffering', waiting: true, videoPresented: false } as const;
+  expect(versionStillLoading(picked, loading, '4k', true)).toBe(true);
+  // The player has not reported on the new source yet.
+  expect(versionStillLoading(picked, playing, '4k', true)).toBe(true);
+  expect(versionStillLoading(picked, null, '4k', true)).toBe(true);
+  // No answer to the request, another release, a missing file, a decoder that gave up, an ended session, or a picture.
+  expect(versionStillLoading(picked, loading, '4k', false)).toBe(false);
+  expect(versionStillLoading(plan, playing, '4k', true)).toBe(false);
+  expect(versionStillLoading({ ...picked, sourceFailure: 'version_unavailable' }, loading, '4k', true)).toBe(false);
+  expect(versionStillLoading(picked, { ...loading, state: 'failed' }, '4k', true)).toBe(false);
+  expect(versionStillLoading({ ...picked, state: 'ended' }, loading, '4k', true)).toBe(false);
+  expect(versionStillLoading(picked, { ...loading, state: 'playing', waiting: false, videoPresented: true }, '4k', true)).toBe(false);
 });
 
 test('an acknowledged switch returning the old release is visible without restarting a healthy player', () => {
