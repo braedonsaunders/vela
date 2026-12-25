@@ -60,5 +60,7 @@ export async function waitForVideoPlayback(browser: Browser, screen: Screen, hei
     const video = await videoState(browser);
     return !video.paused && !video.seeking && video.position > start.position;
   }).toBe(true);
+  // A stream restarted meanwhile plays a moment before its button says so; until then a press means Play.
+  await expect(toggle).toHaveAttribute('aria-label', 'Pause');
   if (height !== undefined) expect((await videoState(browser)).height).toBe(height);
 }
