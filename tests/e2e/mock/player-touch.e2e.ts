@@ -1,7 +1,7 @@
 import { expect } from 'e2e';
 import { describe, test, type Browser } from '@e2e-dev/web';
 import { mutePageMedia, runningBrowserPage } from '../muted-browser';
-import { videoState, waitForVideoPlayback } from './player-ready';
+import { jumped, mark, videoState, waitForVideoPlayback } from './player-ready';
 import { signInMockViewer } from './sign-in';
 
 /** Whether the controls are drawn: a resting chrome keeps its place and fades out. */
@@ -145,13 +145,11 @@ describe('Player touch release gate', () => {
       const tap = (share: number) => touch.tap(stage!.x + stage!.width * share, stage!.y + stage!.height * 0.4);
       const badge = screen.getByTestId('player-tap-skip');
       /** The film settles this many seconds from where it was, give or take what played meanwhile. */
-      const settlesAt = (from: number, seconds: number) => expect.poll(async () => {
-        const video = await videoState(browser);
-        return !video.seeking && video.position - from >= seconds - 1 && video.position - from < seconds + 8;
-      }, { timeout: 45_000 }).toBe(true);
+      const settlesAt = (from: Awaited<ReturnType<typeof mark>>, seconds: number) =>
+        expect.poll(() => jumped(browser, from, seconds)).toBe(true);
 
       // Right half, the controls resting: two taps step forward, a third adds ten more to the same badge.
-      let from = (await videoState(browser)).position;
+      let from = await mark(browser);
       await tap(0.75);
       await tap(0.75);
       await expect(badge).toHaveText('+10 sec');
@@ -162,7 +160,7 @@ describe('Player touch release gate', () => {
       expect(await controlsShown(browser)).toBe(false);
 
       // Left half: back ten.
-      from = (await videoState(browser)).position;
+      from = await mark(browser);
       await tap(0.25);
       await tap(0.25);
       await expect(badge).toHaveText('−10 sec');
@@ -171,7 +169,7 @@ describe('Player touch release gate', () => {
       expect(await controlsShown(browser)).toBe(false);
 
       // One tap on each half is two taps: the controls come up and rest again, and nothing steps.
-      from = (await videoState(browser)).position;
+      from = await mark(browser);
       await tap(0.25);
       await tap(0.75);
       await new Promise(resolve => setTimeout(resolve, 600));
@@ -185,23 +183,23 @@ describe('Player touch release gate', () => {
       await expect.poll(() => controlsShown(browser)).toBe(true);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
-      from = (await videoState(browser)).position;
+      from = await mark(browser);
       await tap(0.75);
       await tap(0.75);
       await expect(badge).toHaveText('+10 sec');
-      await expect.poll(async () => Math.abs((await videoState(browser)).position - from - 10) < 1, { timeout: 45_000 }).toBe(true);
+      await settlesAt(from, 10);
       expect(await controlsShown(browser)).toBe(true);
       await expect(badge).toBeHidden();
 
       // Two quick taps on a control are that control's: play and pause again, no step.
       const toggle = await screen.getByTestId('player-toggle').boundingBox();
       expect(toggle).not.toBeNull();
-      from = (await videoState(browser)).position;
+      from = await mark(browser);
       await touch.tap(toggle!.x + toggle!.width / 2, toggle!.y + toggle!.height / 2);
       await touch.tap(toggle!.x + toggle!.width / 2, toggle!.y + toggle!.height / 2);
       await new Promise(resolve => setTimeout(resolve, 600));
       expect(await badge.isVisible()).toBe(false);
-      expect(Math.abs((await videoState(browser)).position - from)).toBeLessThan(2);
+      expect(await jumped(browser, from, 0, 2)).toBe(true);
       await screen.getByRole('button', 'Close player').tap();
     } finally {
       await touch.restore();
@@ -242,7 +240,7 @@ describe('Player touch release gate', () => {
         observer.observe(document.body, { subtree: true, childList: true, characterData: true });
         return { badges, observer };
       });
-      const from = (await videoState(browser)).position;
+      const from = await mark(browser);
       try {
         await touch.tap(x, y);
         await touch.tap(x, y);
@@ -251,10 +249,7 @@ describe('Player touch release gate', () => {
         await readBadges.evaluate(({ observer }) => observer.disconnect());
         await readBadges.dispose();
       }
-      await expect.poll(async () => {
-        const video = await videoState(browser);
-        return !video.seeking && video.position - from >= 9 && video.position - from < 18;
-      }, { timeout: 45_000 }).toBe(true);
+      await expect.poll(() => jumped(browser, from, 10)).toBe(true);
       await expect(badge).toBeHidden();
 
       // The mouse, right after, on the same spot: one click pauses, the next plays.
@@ -266,12 +261,12 @@ describe('Player touch release gate', () => {
       await new Promise(resolve => setTimeout(resolve, 600));
 
       // A double click goes full screen and leaves the film playing, with no step.
-      const before = (await videoState(browser)).position;
+      const before = await mark(browser);
       await page.mouse.dblclick(x, y);
       await expect.poll(() => page.evaluate(() => !!document.fullscreenElement)).toBe(true);
       await new Promise(resolve => setTimeout(resolve, 600));
       expect(await badge.isVisible()).toBe(false);
-      expect((await videoState(browser)).position - before).toBeLessThan(4);
+      expect(await jumped(browser, before, 0, 2)).toBe(true);
       await expect(toggle).toHaveAttribute('aria-label', 'Pause');
       await page.evaluate(() => document.exitFullscreen());
       await screen.getByRole('button', 'Close player').tap();
@@ -297,24 +292,18 @@ describe('Player touch release gate', () => {
       const badge = screen.getByTestId('player-tap-skip');
       const y = stage!.y + stage!.height * 0.4;
 
-      let from = (await videoState(browser)).position;
+      let from = await mark(browser);
       await touch.webkitTap(stage!.x + stage!.width * 0.75, y);
       await touch.webkitTap(stage!.x + stage!.width * 0.75, y);
       await expect(badge).toHaveText('+10 sec');
-      await expect.poll(async () => {
-        const video = await videoState(browser);
-        return !video.seeking && video.position - from >= 9 && video.position - from < 18;
-      }, { timeout: 45_000 }).toBe(true);
+      await expect.poll(() => jumped(browser, from, 10)).toBe(true);
       await expect(badge).toBeHidden();
 
-      from = (await videoState(browser)).position;
+      from = await mark(browser);
       await touch.webkitTap(stage!.x + stage!.width * 0.25, y);
       await touch.webkitTap(stage!.x + stage!.width * 0.25, y);
       await expect(badge).toHaveText('−10 sec');
-      await expect.poll(async () => {
-        const video = await videoState(browser);
-        return !video.seeking && from - video.position >= 2 && from - video.position <= 11;
-      }, { timeout: 45_000 }).toBe(true);
+      await expect.poll(() => jumped(browser, from, -10)).toBe(true);
       await screen.getByRole('button', 'Close player').tap();
     } finally {
       await touch.restore();

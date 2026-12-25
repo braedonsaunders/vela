@@ -408,13 +408,17 @@ describe('Live TV catch-up release gate', () => {
       if ((await videoState(browser)).position <= 1100) await goLive.tap();
       await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(1100);
     };
+    /** Whether a playing picture is `ahead` of where it was at `since` only by what it can have played. */
+    const near = (ahead: number, since: number, tolerance: number) =>
+      ahead > -tolerance && ahead < tolerance + (Date.now() - since) / 1000;
     const rewindForRecovery = async () => {
       const previousSeeks = seekPositions.length;
+      const at = Date.now();
       await screen.getByTestId('player-scrub').press('PageDown');
       await expect.poll(() => seekPositions.length).toBe(previousSeeks + 1);
       const position = seekPositions.at(-1)!;
-      await expect.poll(() => Math.abs(observedPosition - position)).toBeLessThan(2);
-      return position;
+      await expect.poll(() => near(observedPosition - position, at, 2)).toBe(true);
+      return { position, at };
     };
     const pause = async () => {
       await waitForVideoReady(browser, screen);
@@ -432,6 +436,7 @@ describe('Live TV catch-up release gate', () => {
     const recoverWatch = async (seek: boolean, notice?: string, captureFrame = false) => {
       await expect.poll(() => observedSession).not.toBe('');
       const previous = observedSession;
+      const lostAt = Date.now();
       const startsBefore = recoveryStarts.length;
       const expired = await browser.evaluate(async ({ id, captureFrame }) => {
         if (captureFrame) {
@@ -486,7 +491,7 @@ describe('Live TV catch-up release gate', () => {
         expect(position).toBeDefined();
         await expect.poll(async () => {
           const video = await videoState(browser);
-          return video.hasFrame && !video.seeking && Math.abs(video.position - position!) < 5;
+          return video.hasFrame && !video.seeking && near(video.position - position!, lostAt, 5);
         }).toBe(true);
       } else expect(position).toBeUndefined();
       expect(recoveryStarts.slice(startsBefore)).toHaveLength(1);
@@ -544,16 +549,15 @@ describe('Live TV catch-up release gate', () => {
         const video = await videoState(browser);
         return video.hasFrame && !video.paused && !video.seeking && video.position >= archivePosition + 2;
       }).toBe(true);
+      const playingAt = Date.now();
       const playingArchivePosition = (await videoState(browser)).position;
       const archiveSeek = await recoverWatch(true, undefined, true);
       const firstFrame = () => browser.evaluate(() => Number(document.querySelector<HTMLElement>('[data-testid="watch-stage"]')?.dataset.recoveredFrame ?? 0));
       await expect.poll(firstFrame).toBeGreaterThan(0);
       // The archive kept playing while the session was lost and reopened, so the recovered frame may
       // be a little ahead of the position read at the failure, never behind it.
-      expect(await firstFrame() - playingArchivePosition).toBeGreaterThan(-1);
-      expect(await firstFrame() - playingArchivePosition).toBeLessThan(3);
-      expect(archiveSeek.position! - playingArchivePosition).toBeGreaterThan(-1);
-      expect(archiveSeek.position! - playingArchivePosition).toBeLessThan(3);
+      expect(near(await firstFrame() - playingArchivePosition, playingAt, 1)).toBe(true);
+      expect(near(archiveSeek.position! - playingArchivePosition, playingAt, 1)).toBe(true);
       expect(archiveSeek.start.channelId).toBe('channel-1');
       expect(archiveSeek.start.startAt).toBe(guide.programmes[0]!.start);
       expect(archiveSeek.start.durationSeconds).toBe((Date.parse(guide.programmes[0]!.end) - Date.parse(guide.programmes[0]!.start)) / 1000);
@@ -682,9 +686,9 @@ describe('Live TV catch-up release gate', () => {
       await browser.setViewport({ width: 1440, height: 900 });
 
       await waitForVideoPlayback(browser, screen);
-      const recoveryPosition = await rewindForRecovery();
+      const rewound = await rewindForRecovery();
       const recoveredTimeshift = await recoverWatch(true);
-      expect(Math.abs(recoveredTimeshift.position! - recoveryPosition)).toBeLessThan(3);
+      expect(near(recoveredTimeshift.position! - rewound.position, rewound.at, 3)).toBe(true);
       expect(recoveredTimeshift.start.channelId).toBe('channel-1');
       expect(recoveredTimeshift.start.from).toBeUndefined();
       await closeWatch();

@@ -285,12 +285,16 @@ test('Plex letters overlay the grid, follow scroll and handle the ten-foot remot
 
     // A later row leads with a different letter while staying on the same jumped window.
     const grid = page.locator('[data-vela-library-grid]');
-    await grid.evaluate(track => {
+    // The jump to M may still be settling its own scroll: scroll again until the place holds.
+    await expect.poll(() => grid.evaluate(async track => {
       let scroller = track.parentElement;
       while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
       if (!scroller) throw new Error('Expected the library scroll view');
       scroller.scrollTop = 1950;
-    });
+      const asked = scroller.scrollTop;
+      await new Promise(resolve => setTimeout(resolve, 500));
+      return asked > 1000 && Math.abs(scroller.scrollTop - asked) < 2;
+    })).toBe(true);
     // The strip tracks the row while focus is on the cards; a pointer over it shows that letter.
     await page.waitForFunction(() => document.querySelector('[data-vela-library-grid]') !== null);
     expect(await selected(page).count()).toBe(0);

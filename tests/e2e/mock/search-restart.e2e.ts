@@ -49,10 +49,11 @@ test('Late Night restarts the same episode from Search and Continue Watching', a
     await app.screenshot('search-episode-resume-and-restart');
 
     const start = page.waitForRequest(request => request.method() === 'POST' && new URL(request.url()).pathname === '/vela/v0/playback');
+    const restartedAt = Date.now();
     await restart.click();
     expect((await start).postDataJSON()).toMatchObject({ titleId: episode, positionSeconds: 0 });
     await waitForVideoReady(browser, screen);
-    expect((await videoState(browser)).position).toBeLessThan(5);
+    expect((await videoState(browser)).position).toBeLessThan(5 + (Date.now() - restartedAt) / 1000);
     await app.screenshot('search-restarted-at-beginning');
   } finally {
     await app.open('/vela/');

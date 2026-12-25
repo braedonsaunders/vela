@@ -37,6 +37,19 @@ export function videoState(browser: Browser) {
   });
 }
 
+/** Where a playing film is, and when that was read: the start for `jumped`. */
+export async function mark(browser: Browser) {
+  const at = Date.now();
+  return { position: (await videoState(browser)).position, at };
+}
+
+/** Whether the film is `seconds` away from `from`, give or take what it can have played since. */
+export async function jumped(browser: Browser, from: { position: number; at: number }, seconds: number, tolerance = 1) {
+  const video = await videoState(browser);
+  const moved = video.position - from.position;
+  return !video.seeking && moved >= seconds - tolerance && moved <= seconds + tolerance + (Date.now() - from.at) / 1000;
+}
+
 export async function waitForVideoReady(browser: Browser, screen: Screen) {
   await expect.poll(async () => (await videoState(browser)).hasFrame, { timeout: 45_000 }).toBe(true);
   await expect(screen.getByTestId('player-scrub')).toBeEnabled({ timeout: 45_000 });
