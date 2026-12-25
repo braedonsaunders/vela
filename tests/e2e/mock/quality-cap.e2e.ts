@@ -14,7 +14,7 @@ describe('Quality-cap deterministic release gate', () => {
     });
     // Exercise the WebKit resume path independently of the film suite's saved position.
     await app.open('/vela/watch/title-1-1?positionSeconds=99');
-    await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 45_000 });
     await waitForVideoPlayback(browser, screen);
     await openPlayerPreferences(screen);
     const wifi = screen.getByRole('radiogroup', 'On Wi-Fi');
@@ -32,9 +32,9 @@ describe('Quality-cap deterministic release gate', () => {
 
     expect(await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status)).toBe(204);
     await app.open('/vela/watch/title-4-2?positionSeconds=0');
-    await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 45_000 });
     const body = await browser.evaluate(async () => {
-      const deadline = Date.now() + 15_000;
+      const deadline = Date.now() + 45_000;
       while (Date.now() < deadline) {
         const response = await fetch('/__e2e/last-playback');
         if (response.ok) return response.json() as Promise<{
@@ -44,7 +44,7 @@ describe('Quality-cap deterministic release gate', () => {
         }>;
         await new Promise(resolve => setTimeout(resolve, 50));
       }
-      throw new Error('playback request was not captured within 15 seconds');
+      throw new Error('playback request was not captured within 45 seconds');
     });
     expect(body).toMatchObject({
       titleId: 'title-4-2',

@@ -31,7 +31,7 @@ test('a playing seek survives a delayed renderer without a source reopen', async
       landed: Number(document.documentElement.dataset.mockSeekLanded ?? 0),
       reopened: document.documentElement.dataset.mockSeekReopened ?? null,
     }));
-    await expect.poll(async () => (await markers()).landed, { timeout: 25_000 }).toBeGreaterThan(0);
+    await expect.poll(async () => (await markers()).landed, { timeout: 45_000 }).toBeGreaterThan(0);
     const landed = (await markers()).landed;
     await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(landed + 5);
     expect((await markers()).reopened).toBeNull();

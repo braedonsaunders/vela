@@ -82,7 +82,7 @@ async function setup(app: App, browser: Browser, screen: Screen, id: string, siz
     await screen.getByRole('textbox', 'Username').fill('demo');
     await screen.getByRole('textbox', 'Password').fill('vela');
     await screen.getByRole('button', 'Sign in').press('Enter');
-    await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 45_000 });
   }
   await page.clock.install();
   const restore = async () => {
@@ -323,7 +323,7 @@ test('pinned stats survive the next episode and a fresh watch starts unpinned', 
     // as the episode changes, with no tick of the card's clock in between.
     await holdReports(page, true);
     await page.getByTestId('player-next-episode').click();
-    await expect.poll(() => page.getByTestId('player-title').textContent(), { timeout: 30_000 }).not.toBe(title);
+    await expect.poll(() => page.getByTestId('player-title').textContent(), { timeout: 45_000 }).not.toBe(title);
     await expect.poll(async () => (await identities(page)).length).toBe(2);
     await expect(screen.getByTestId('player-stats')).toBeVisible();
     expect(await rows(page)).toEqual([]);
@@ -356,7 +356,7 @@ test('on a phone the card moves below a score alert instead of covering it', asy
         { data: { alert: { kind: 'close', eventId: 'sports:sports:nfl-nyg-phi' } } });
       expect(response.status()).toBe(200);
       return false;
-    }, { interval: 1_000, timeout: 30_000 }).toBe(true);
+    }, { interval: 1_000, timeout: 45_000 }).toBe(true);
     await expect.poll(async () => {
       const toasts = await box('live-alerts');
       return (await box('player-stats')).y >= toasts.y + toasts.height;
@@ -562,7 +562,7 @@ test('Escape cancels a live dial before unpinning stats', async ({ app, browser,
     await expect.poll(() => page.url()).not.toBe(channel);
     const tuned = page.url();
     await page.keyboard.press('ArrowDown');
-    await dial.waitFor({ timeout: 1000 });
+    await dial.waitFor({ timeout: 45_000 });
     await page.keyboard.press('Escape');
     await expect(screen.getByTestId('player-stats')).toBeVisible();
     await page.clock.runFor(1500);

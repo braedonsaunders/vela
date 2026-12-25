@@ -81,7 +81,7 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   const hero = page.getByTestId('hero-primary');
   const search = page.getByRole('link', { name: 'Search', exact: true });
   const input = screen.getByRole('textbox', 'Search your library', { exact: true });
-  await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 45_000 });
   await expect(input).not.toBeVisible();
   await hero.focus();
   await page.keyboard.press('ArrowUp');
@@ -103,8 +103,8 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   const disc = page.getByTestId('header-search-disc');
   const avatar = page.getByTestId('header-profile-avatar');
   // The previous route can still be on screen while the library slides in: measure once it alone remains.
-  await expect.poll(() => filters.count(), { timeout: 15_000 }).toBe(1);
-  await expect.poll(() => libraryTab.count(), { timeout: 15_000 }).toBe(1);
+  await expect.poll(() => filters.count(), { timeout: 45_000 }).toBe(1);
+  await expect.poll(() => libraryTab.count(), { timeout: 45_000 }).toBe(1);
 
   const expectHeaderGeometry = async (focused: boolean) => {
     await expect.poll(() => search.evaluate(element => element === document.activeElement)).toBe(focused);
@@ -137,7 +137,7 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
 
 test('the TV on-screen keyboard enters a search without typing into the field', async ({ app, browser, screen }) => {
   await openTvApp(app, browser, screen, true);
-  await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
   await app.open('/vela/search');
   await screen.getByTestId('vela-search-keyboard-button').tap();
   await expect(screen.getByTestId('search-0-keyboard')).toBeVisible();

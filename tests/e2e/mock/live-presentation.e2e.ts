@@ -58,12 +58,12 @@ test('live video clears startup even when the engine keeps reporting buffering',
     await expect.poll(async () => {
       const video = await videoState(browser);
       return video.hasFrame && !video.paused && !video.seeking;
-    }, { timeout: 30_000 }).toBe(true);
+    }, { timeout: 45_000 }).toBe(true);
     await expect.poll(() => page.evaluate(() => Number(Reflect.get(window, 'velaSuppressedPlaying')))).toBeGreaterThan(0);
     const start = (await videoState(browser)).position;
     // The fixture marks a discontinuity every 15 seconds. This span
     // necessarily crosses one and also outlasts the slow-start timer.
-    await expect.poll(async () => (await videoState(browser)).position - start, { timeout: 40_000 }).toBeGreaterThan(16);
+    await expect.poll(async () => (await videoState(browser)).position - start, { timeout: 45_000 }).toBeGreaterThan(16);
     await app.screenshot('live-buffering-with-picture');
     await expect(screen.getByTestId('player-status')).toBeHidden({ timeout: 500 });
     await expect(screen.getByText('Playback is taking longer than expected', { exact: false })).toBeHidden();

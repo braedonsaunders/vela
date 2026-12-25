@@ -226,8 +226,7 @@ describe('every built-in skin', () => {
         const none = everything(width, SURFACES[name]![0]!, { canSwitchProfile: false, canPlaylists: false, canDownloads: false, canManageLibraries: false });
         for (const id of ['switchProfile', 'playlists', 'downloads', 'manageLibraries']) expect(visible(doc, none, marks(id)), `${name} ${width} ${id} off`).toBe(0);
       }
-    // Every width, surface and entry resolves the whole skin: about 5 s on a busy machine, past Bun's default.
-    }, 30_000);
+    });
 
     if (name === 'kids') test('Kids offers the entries only past its grown-ups gate', () => {
       for (const width of [390, 1440]) for (const flags of [[], ['gate'], ['gate', 'g2']]) {

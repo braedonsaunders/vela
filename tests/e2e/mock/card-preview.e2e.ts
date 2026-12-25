@@ -89,7 +89,7 @@ test('Home previews can be turned off, dwell, fade inside the poster, expand the
   await page.evaluate(() => { document.documentElement.dataset.holdPreviewFrames = 'true'; });
   const start = await hover();
   await expect.poll(() => target.evaluate(button => (button.parentElement!.querySelector('video')?.readyState ?? 0) >= 2),
-    { timeout: 15_000 }).toBe(true);
+    { timeout: 45_000 }).toBe(true);
   const beforeFrame = await geometry();
   expect(beforeFrame.width).toBe(baseline.width);
   expect(beforeFrame.opacity).toBe(0);
@@ -97,7 +97,7 @@ test('Home previews can be turned off, dwell, fade inside the poster, expand the
   await expect.poll(async () => {
     const { width, opacity, muted } = await geometry();
     return width === baseline.width && opacity > 0.02 && opacity < 0.98 && muted;
-  }, { timeout: 15_000, interval: 40 }).toBe(true);
+  }, { timeout: 45_000, interval: 40 }).toBe(true);
   expect(requests[0]! - start >= 790).toBe(true);
 
   await expect.poll(async () => {
@@ -146,7 +146,7 @@ test('Home previews can be turned off, dwell, fade inside the poster, expand the
   await expect.poll(async () => {
     const current = await edge();
     return current.width > beforeEdge.width * 2 && current.scroll > beforeEdge.scroll && current.right <= current.edge + 1;
-  }, { timeout: 15_000 }).toBe(true);
+  }, { timeout: 45_000 }).toBe(true);
   await expectSeatedInRow(edgeCard, row.getByTestId('title-title-1-7'), row.getByTestId('title-title-1-9'), gap);
   const cropped = await picture(edgeCard);
   expect(cropped.aspect).toBeCloseTo((16 / 9) * (0.9 / 0.75));

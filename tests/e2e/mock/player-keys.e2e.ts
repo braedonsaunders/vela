@@ -242,7 +242,7 @@ infoCase('Info sits at the trailing edge of the top bar', async (page, screen) =
 
 infoCase('Up Next keeps its controls when I is pressed', async (page, screen) => {
   const next = screen.getByTestId('player-up-next-title');
-  await expect(next).toHaveText('A Distant Light', { timeout: 30_000 });
+  await expect(next).toHaveText('A Distant Light', { timeout: 45_000 });
   await page.keyboard.press('i');
   await expect(next).toBeVisible();
   await expect(screen.getByTestId('player-info-close')).toBeHidden();

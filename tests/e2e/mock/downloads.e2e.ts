@@ -30,7 +30,7 @@ async function signIn(app: App, screen: Screen) {
   await screen.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
   await screen.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
   await screen.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-  await expect(screen.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('link', { name: 'Home', exact: true })).toBeVisible({ timeout: 45_000 });
 }
 
 function stubStorage(allow: boolean | 'already-persistent') {
@@ -110,7 +110,7 @@ test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partia
     await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
     await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
     await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-    await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ timeout: 30_000 });
+    await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ timeout: 45_000 });
     // WebKit can share OPFS backing storage for this mock origin across
     // disposable profiles. Each case owns this origin's test downloads.
     await page.evaluate(async () => {
@@ -136,9 +136,9 @@ test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partia
         navigator.serviceWorker.controller?.scriptURL.endsWith('/vela/sw.js') === true)).toBe(true);
       const action = page.getByTestId('detail-download');
       const row = page.getByTestId(`download-${titleId}`);
-      await expect.poll(() => action.getAttribute('aria-label'), { timeout: 30_000 }).toBe('Download');
+      await expect.poll(() => action.getAttribute('aria-label'), { timeout: 45_000 }).toBe('Download');
       // The action is drawn while the launch cover still holds input: an Enter before it lifts is lost.
-      await expect.poll(() => page.getByTestId('vela-launch').count(), { timeout: 30_000 }).toBe(0);
+      await expect.poll(() => page.getByTestId('vela-launch').count(), { timeout: 45_000 }).toBe(0);
       await visible(action);
       await expect.poll(async () => await action.isEnabled() && await action.evaluate(node => !node.closest('[inert]'))).toBe(true);
       await admin(page, downloadReadsPath, 'DELETE');
@@ -157,7 +157,7 @@ test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partia
       } else {
         expect(await page.getByTestId('download-quality-sheet').isVisible()).toBe(false);
       }
-      await expect.poll(() => action.getAttribute('aria-label'), { timeout: 30_000 }).toBe('Downloading');
+      await expect.poll(() => action.getAttribute('aria-label'), { timeout: 45_000 }).toBe('Downloading');
       await action.press('Enter');
       await visible(page.getByTestId('downloads-screen'));
       await visible(row.getByRole('progressbar'));
@@ -211,7 +211,7 @@ test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partia
       await expect.poll(() => video.evaluate((element: HTMLVideoElement) => ({
         hasMetadata: element.readyState >= HTMLMediaElement.HAVE_METADATA,
         error: element.error?.message ?? null,
-      })), { timeout: 30_000 }).toEqual({ hasMetadata: true, error: null });
+      })), { timeout: 45_000 }).toEqual({ hasMetadata: true, error: null });
       if (transcoded) {
         expect(await video.evaluate((element: HTMLVideoElement) => [element.videoWidth, element.videoHeight])).toEqual([640, 360]);
       }
@@ -226,7 +226,7 @@ test(`persists an ${transcoded ? 'encoded' : 'original'} movie, resumes a partia
       await expect.poll(() => video.evaluate((element: HTMLVideoElement, from) => ({
         advanced: element.currentTime > from + 5 && element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA,
         error: element.error?.message ?? null,
-      }), videoStart), { timeout: 30_000 }).toEqual({ advanced: true, error: null });
+      }), videoStart), { timeout: 45_000 }).toEqual({ advanced: true, error: null });
       await expect.poll(async () => Number(await scrubber.getAttribute('aria-valuenow')))
         .toBeGreaterThan(start + 5);
       await evidence(page, transcoded ? 'prepared-offline' : 'offline-playback', release);
@@ -316,7 +316,7 @@ test('denied persistence offers Save file and saves an Ether grant through the b
   await app.open(titleRoute);
   await browser.evaluate(stubStorage, false);
   const action = screen.getByTestId('detail-download');
-  await expect(action).toHaveAttribute('aria-label', 'Download', { timeout: 30_000 });
+  await expect(action).toHaveAttribute('aria-label', 'Download', { timeout: 45_000 });
   await waitForLaunchDismissal(screen);
   await action.press('Enter');
   await expect(screen.getByText('This browser may clear stored videos, so Vela saves the file to your downloads instead.')).toBeVisible();

@@ -27,7 +27,7 @@ for (const tv of [false, true]) test(`${tv ? 'a web TV remote' : 'a keyboard'} k
     await screen.getByRole('textbox', 'Username').fill('demo');
     await screen.getByRole('textbox', 'Password').fill('vela');
     await screen.getByRole('button', 'Sign in').press('Enter');
-    await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('hero-primary')).toBeVisible({ timeout: 45_000 });
   }
   const path = () => new URL(page.url()).pathname;
   const hiddenZones = () => page.locator('[data-player-focus-zone][inert]').count();
@@ -35,11 +35,17 @@ for (const tv of [false, true]) test(`${tv ? 'a web TV remote' : 'a keyboard'} k
   await app.open('/vela/watch/channel-1?kind=channel');
   await waitForVideoPlayback(browser, screen);
   await browser.mouse.move(2, 2);
-  await expect.poll(hiddenZones, { timeout: 15_000 }).toBe(2);
+  await expect.poll(hiddenZones, { timeout: 45_000 }).toBe(2);
 
   // One press tunes at once, without the mini guide, and brings the bar up.
+  await page.evaluate(() => {
+    new MutationObserver(() => {
+      if (document.querySelector('[aria-label="Channels"] [role="button"]')) Reflect.set(window, 'velaMiniGuideSeen', true);
+    }).observe(document.body, { childList: true, subtree: true });
+  });
+  const miniGuideSeen = () => page.evaluate(() => Reflect.get(window, 'velaMiniGuideSeen') === true);
   await page.keyboard.press('ArrowDown');
-  await expect.poll(path, { timeout: 600, interval: 30 }).toBe('/vela/watch/channel-2');
+  await expect.poll(path, { interval: 30 }).toBe('/vela/watch/channel-2');
   await expect.poll(hiddenZones).toBe(0);
   expect(await toggleFocused()).toBe(false);
 
@@ -47,10 +53,11 @@ for (const tv of [false, true]) test(`${tv ? 'a web TV remote' : 'a keyboard'} k
   await page.waitForTimeout(900);
   expect(await hiddenZones()).toBe(0);
   await page.keyboard.press('ArrowDown');
-  await expect.poll(path, { timeout: 600, interval: 30 }).toBe('/vela/watch/channel-3');
+  await expect.poll(path, { interval: 30 }).toBe('/vela/watch/channel-3');
+  expect(await miniGuideSeen()).toBe(false);
   await page.waitForTimeout(900);
   await page.keyboard.press('ArrowUp');
-  await expect.poll(path, { timeout: 600, interval: 30 }).toBe('/vela/watch/channel-2');
+  await expect.poll(path, { interval: 30 }).toBe('/vela/watch/channel-2');
 
   // Another key ends it. On a TV that press enters the bar, and Up/Down moves between its controls again.
   await page.waitForTimeout(700);
@@ -66,10 +73,10 @@ for (const tv of [false, true]) test(`${tv ? 'a web TV remote' : 'a keyboard'} k
   expect(path()).toBe('/vela/watch/channel-2');
 
   // Presses in quick succession pass channels and open only the last one.
-  await expect.poll(hiddenZones, { timeout: 15_000 }).toBe(2);
+  await expect.poll(hiddenZones, { timeout: 45_000 }).toBe(2);
   const opened: string[] = [];
   page.on('framenavigated', () => { opened.push(path()); });
   for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowDown');
-  await expect.poll(path, { timeout: 5_000 }).toBe('/vela/watch/channel-5');
+  await expect.poll(path, { timeout: 45_000 }).toBe('/vela/watch/channel-5');
   expect(opened).not.toContain('/vela/watch/channel-4');
 });

@@ -30,14 +30,14 @@ describe('Music search artist release gate', { session: 'mock-music', serial: tr
     expect((await response.json()).items.map((item: { id: string }) => item.id)).toContain(artistId);
 
     const artist = screen.getByTestId(`music-search-top-${artistId}`).last();
-    await expect(artist).toBeVisible({ timeout: 30_000 });
+    await expect(artist).toBeVisible({ timeout: 45_000 });
     await artist.hover();
     const play = screen.getByRole('button', { name: `Play ${query}`, exact: true });
     await expect(play).toBeVisible();
     await play.tap();
-    await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByTestId('bar-title')).toHaveText('Sweep, part 1');
-    await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
+    await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
     await screen.getByTestId('bar-toggle').tap();
     await expect(screen.getByTestId('bar-toggle')).toHaveAttribute('aria-label', 'Play');
   });

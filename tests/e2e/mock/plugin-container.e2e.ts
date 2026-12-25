@@ -13,7 +13,7 @@ test('a Games platform opens its game cards at phone and tablet sizes in every s
   try {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(origin);
-    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
     await app.open('/vela/title/show-meridian');
     await expect(screen.getByRole('heading', 'Seasons', { exact: true })).toBeVisible();
     await expect(screen.getByTestId('title-surfaces')).toHaveCount(1);

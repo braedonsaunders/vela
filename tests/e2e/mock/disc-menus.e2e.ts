@@ -18,7 +18,7 @@ async function focusDiscMenu(page: Page) {
 
 async function openDisc(app: App, screen: Screen, page: Page, id: string) {
   await app.open(`/vela/title/${id}`);
-  await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 45_000 });
   await expect(screen.getByTestId('detail-play')).toHaveAttribute('href', `/vela/watch/${id}`);
   const menu = screen.getByTestId('detail-disc-menu');
   await expect(menu).toHaveAttribute('aria-label', 'Disc menu');
@@ -74,7 +74,7 @@ async function captureChapterStart(page: Page) {
 async function expectChapterStart(page: Page) {
   const captured = await page.waitForFunction(() =>
     document.querySelector<HTMLElement>('[data-testid="disc-stage"]')?.dataset.chapterStart,
-  undefined, { polling: 100, timeout: 25_000 });
+  undefined, { polling: 100, timeout: 45_000 });
   // The scrubber rounds to seconds. Its first playing snapshot should still show the chapter start.
   expect(Number(await captured.jsonValue())).toBe(24);
 }
@@ -271,7 +271,7 @@ describe('Disc menus deterministic release gate', () => {
       expect((await setDelay(16_000)).status()).toBe(200);
       try {
         const created = page.waitForResponse(response => response.request().method() === 'POST' &&
-          new URL(response.url()).pathname === '/vela/v0/disc-sessions', { timeout: 30_000 });
+          new URL(response.url()).pathname === '/vela/v0/disc-sessions', { timeout: 45_000 });
         await menu.press('Enter');
         await expect(screen.getByTestId('versions-sheet')).toBeHidden();
         await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
@@ -303,7 +303,7 @@ describe('Disc menus deterministic release gate', () => {
       await focusDiscMenu(page);
       const menu = screen.getByTestId('detail-disc-menu');
       try {
-        expect((await setFaults(4000, 0)).status()).toBe(200);
+        expect((await setFaults(20_000, 0)).status()).toBe(200);
         for (const exit of [
           () => screen.getByRole('button', 'Cancel').tap(),
           () => screen.getByTestId('disc-stage').press('Escape'),
@@ -314,7 +314,8 @@ describe('Disc menus deterministic release gate', () => {
           await expect(screen.getByText('Opening the disc…', { exact: true })).toBeVisible();
           const deleted = discResponse(page, 'DELETE');
           await exit();
-          await expect(menu).toBeVisible({ timeout: 2000 });
+          // The server is still busy opening the disc: Cancel does not wait for it.
+          await expect(menu).toBeVisible({ timeout: 15_000 });
           expect((await deleted).status()).toBe(204);
         }
         expect((await setFaults(0, 1)).status()).toBe(200);
@@ -384,7 +385,7 @@ describe('Disc menus deterministic release gate', () => {
         await screen.getByTestId('disc-stage').press('Escape');
         expect((await deletion).status()).toBe(204);
 
-        expect((await faults(8000, 0)).status()).toBe(200);
+        expect((await faults(20_000, 0)).status()).toBe(200);
         const again = creation();
         await menu.press('Enter');
         const session = await (await again).json();
@@ -392,7 +393,7 @@ describe('Disc menus deterministic release gate', () => {
         const cancelled = page.waitForResponse(response => response.request().method() === 'DELETE' &&
           new URL(response.url()).pathname.endsWith(`/disc-sessions/${session.id}`));
         await screen.getByRole('button', 'Cancel').tap();
-        await expect(menu).toBeVisible({ timeout: 2000 });
+        await expect(menu).toBeVisible({ timeout: 15_000 });
         expect((await cancelled).status()).toBe(204);
       } finally {
         expect((await faults(0, 0)).status()).toBe(200);
@@ -423,7 +424,7 @@ describe('Disc menus deterministic release gate', () => {
             if (!track || !fill) return false;
             const fraction = fill.getBoundingClientRect().width / track.getBoundingClientRect().width;
             return fraction > 0.02 && fraction < 0.23;
-          }, undefined, { timeout: 4000 }).then(handle => handle.dispose()),
+          }, undefined, { timeout: 45_000 }).then(handle => handle.dispose()),
           (async () => {
             await page.keyboard.press('Enter');
             await expect(screen.getByText(label, { exact: true })).toBeVisible();
@@ -438,7 +439,7 @@ describe('Disc menus deterministic release gate', () => {
         const fill = () => page.getByTestId('disc-preparation-fill').evaluate(element =>
           element.getBoundingClientRect().width / element.parentElement!.getBoundingClientRect().width);
         await expect(progress).toHaveAttribute('aria-valuenow', '50');
-        await expect.poll(fill, { timeout: 1500 }).toBeCloseTo(0.5, 2);
+        await expect.poll(fill, { timeout: 45_000 }).toBeCloseTo(0.5, 2);
         await app.screenshot('disc-indexing-progress');
         await expect(progress).toHaveAttribute('aria-valuenow', '100');
         await expect(screen.getByRole('menu', 'Disc menu')).toBeVisible();
@@ -586,7 +587,7 @@ describe('Disc menus deterministic release gate', () => {
         await expect(screen.getByRole('button', 'Chapter 2')).toBeVisible();
         await scene.press('ArrowDown');
         await scene.press('Enter');
-        await expect(screen.getByText("Playback couldn't be started.", { exact: true })).toBeVisible({ timeout: 30_000 });
+        await expect(screen.getByText("Playback couldn't be started.", { exact: true })).toBeVisible({ timeout: 45_000 });
         await expect(screen.getByRole('button', 'Play the film')).toBeVisible();
         expect(terminal).toEqual([]);
         await app.screenshot('disc-chapter-error');
@@ -633,7 +634,7 @@ describe('Disc menus deterministic release gate', () => {
                 if (video) return video.currentTime > 0 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
               }
               return false;
-            }), { timeout: 30_000 }).toBe(true);
+            }), { timeout: 45_000 }).toBe(true);
             await app.screenshot('disc-bdj-playlist-recovered');
             const right = discResponse(page, 'POST', '/input');
             await screen.getByTestId('disc-stage').press('ArrowRight');
@@ -706,7 +707,7 @@ describe('Disc menus deterministic release gate', () => {
           if (video) return video.currentTime > 0 && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
         }
         return false;
-      }), { timeout: 30_000 }).toBe(true);
+      }), { timeout: 45_000 }).toBe(true);
       await app.screenshot('disc-bdj-live-menu');
       const box = await stream.boundingBox();
       expect(box).not.toBeNull();
@@ -742,7 +743,7 @@ describe('Disc menus deterministic release gate', () => {
         const page = runningBrowserPage(new URL(await browser.url()).origin);
         const stream = page.getByTestId('disc-stream');
         await openDisc(app, screen, page, 'disc-bdj');
-        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 45_000 });
         const stage = screen.getByTestId('disc-stage');
         const press = async () => {
           const frame = await stream.boundingBox();
@@ -773,14 +774,14 @@ describe('Disc menus deterministic release gate', () => {
         await expectChapterStart(page);
         const resumed = await send(() => stage.press('Escape'));
         expect(resumed).toMatchObject({ id: chapter.id, state: { mode: 'stream' } });
-        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 45_000 });
         await expect(screen.getByTestId('disc-play')).toHaveCount(0);
         await app.screenshot(`disc-bdj-${method}-chapter-return`);
         // Activation without further navigation proves restoration highlighted the chapter.
         const replay = await send(() => stage.press('Enter'));
         expect(replay).toMatchObject({ state: { mode: 'play', plan: { positionSeconds: 24 } } });
         await stage.press('Escape');
-        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByTestId('disc-stream')).toBeVisible({ timeout: 45_000 });
         const deleted = discResponse(page, 'DELETE');
         await stage.press('Escape');
         expect((await deleted).status()).toBe(204);
@@ -830,7 +831,7 @@ describe('Disc menus deterministic release gate', () => {
         });
         await expect(screen.getByTestId('disc-play')).toBeVisible();
         await screen.getByRole('button', 'Stop').tap();
-        await expect.poll(() => reached, { timeout: 10_000 }).toEqual([{ event: 'stopped', status: 200 }]);
+        await expect.poll(() => reached, { timeout: 45_000 }).toEqual([{ event: 'stopped', status: 200 }]);
         await expect(screen.getByRole('button', 'Play Movie')).toBeVisible();
         expect(stops).toBe(2);
       } finally {

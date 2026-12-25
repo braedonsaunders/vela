@@ -51,7 +51,7 @@ test('MSE opens on the sustainable encoder without warming or requesting an unsu
       await app.open('/vela/watch/title-1-2?positionSeconds=0');
       const video = page.getByTestId('watch-stage').locator('video');
       await expect.poll(() => video.evaluate((value: HTMLVideoElement) => value.currentTime > 1),
-        { timeout: 30_000 }).toBe(true);
+        { timeout: 45_000 }).toBe(true);
       if (measured) {
         expect(starts[0]).toMatchObject({ estimateSource: 'history', sustainableBitrateKbps: 845 });
         expect(requests[0]).toBe('360');
@@ -101,7 +101,7 @@ test('MSE starts on the server rendition when a fixed path lists multiple offers
     const video = page.getByTestId('watch-stage').locator('video');
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => ({
       height: value.videoHeight, playing: value.currentTime > 0,
-    })), { timeout: 30_000 }).toEqual({ height: 720, playing: true });
+    })), { timeout: 45_000 }).toEqual({ height: 720, playing: true });
     expect([...new Set(requested)]).toEqual([720]);
   } finally {
     await app.open('/vela/');
@@ -129,7 +129,7 @@ test('cold Auto plays the original file without an opening hint', async ({ app, 
     await app.open('/vela/watch/title-1-2?positionSeconds=0');
     const video = page.getByTestId('watch-stage').locator('video');
     await expect.poll(() => video.evaluate((value: HTMLVideoElement) => value.currentTime > 1),
-      { timeout: 30_000 }).toBe(true);
+      { timeout: 45_000 }).toBe(true);
     // A loaded runner can stall a decoder, and Vela then restarts with what it measured. Only the
     // first start is cold.
     const [request, ...later] = starts;

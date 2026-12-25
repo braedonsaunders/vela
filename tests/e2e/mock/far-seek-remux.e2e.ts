@@ -39,8 +39,8 @@ test('a stalled original far seek retries once and resumes through the remux in 
     await browser.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.5);
     await browser.mouse.down();
     await browser.mouse.up();
-    await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.originalReopens ?? null), { timeout: 20_000 }).toBe('1');
-    await expect.poll(() => switches.length, { timeout: 20_000 }).toBe(1);
+    await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.originalReopens ?? null), { timeout: 45_000 }).toBe('1');
+    await expect.poll(() => switches.length, { timeout: 45_000 }).toBe(1);
     expect(starts).toHaveLength(1);
     expect(switches[0]).toMatchObject({ session: starts[0], pathId: 'remux' });
     expect(switches[0]!.atSeconds).toBeGreaterThan(120);

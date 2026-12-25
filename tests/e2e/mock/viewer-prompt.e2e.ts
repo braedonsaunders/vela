@@ -13,7 +13,7 @@ test("The launch prompt remembers its setting and waits for a viewer", async ({ 
   await leaveSettings(screen);
   await browser.reload();
   const dialog = screen.getByRole('dialog', "Who's watching?");
-  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog).toBeVisible({ timeout: 45_000 });
   await expect(screen.getByTestId('viewer-picker-close')).not.toBeVisible();
   await expect(screen.getByTestId('viewer-add-ether')).toHaveCount(0);
   await screen.getByTestId('viewer-manage').click();

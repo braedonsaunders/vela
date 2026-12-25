@@ -28,11 +28,11 @@ test('sustained playback replenishes an exhausted restart budget', async ({ app,
     await app.open('/vela/watch/extra-observatory-preview?kind=extra');
     await waitForVideoPlayback(browser, screen);
     // The first playing observation follows the report cadence, which a slow WebKit runner stretches.
-    await expect.poll(countPlaying, { timeout: 25_000 }).toBe(1);
+    await expect.poll(countPlaying, { timeout: 45_000 }).toBe(1);
     await expire();
-    await expect.poll(countPlaying, { timeout: 25_000 }).toBe(2);
+    await expect.poll(countPlaying, { timeout: 45_000 }).toBe(2);
     await expire();
-    await expect.poll(countPlaying, { timeout: 25_000 }).toBe(3);
+    await expect.poll(countPlaying, { timeout: 45_000 }).toBe(3);
 
     await waitForVideoPlayback(browser, screen);
     // Exercise real media progress at a supported playback speed, with headroom for slow runners.
@@ -50,7 +50,7 @@ test('sustained playback replenishes an exhausted restart budget', async ({ app,
     expect(countPlaying()).toBe(3);
 
     await expire();
-    await expect.poll(countPlaying, { timeout: 25_000 }).toBe(4);
+    await expect.poll(countPlaying, { timeout: 45_000 }).toBe(4);
     await waitForVideoPlayback(browser, screen);
   } finally {
     try {

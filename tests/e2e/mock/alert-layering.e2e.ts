@@ -24,7 +24,7 @@ describe('Page alert layering', () => {
       const home = screen.getByTestId('section-home:home');
       await expect(home).toBeVisible();
       // The launch cover fades on the page clock; let it finish before the clock is held.
-      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
 
       // Layering and dismissal are independent of the toast's 12-second lifetime.
       // Keep it on the same clock tick through the screenshot and both assertions.
@@ -100,7 +100,7 @@ test('a close-game alert is actionable above an open title', async ({ app, brows
     return url.pathname.endsWith('/live/stream') && url.searchParams.get('alerts') === '1' && response.ok();
   });
   await Promise.all([stream, page.reload()]);
-  await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+  await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
 
   const titleLink = page.locator('a[href*="/title/title-1-1"]').first();
   await titleLink.click();

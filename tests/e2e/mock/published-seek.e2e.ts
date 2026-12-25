@@ -72,7 +72,7 @@ for (const evicted of [false, true]) {
       await page.mouse.move(box.x + box.width * target / duration, box.y + box.height / 2);
       await page.mouse.down();
       await page.mouse.up();
-      await expect.poll(() => seeks.at(-1)?.reply?.seekGeneration, { timeout: 20_000 })
+      await expect.poll(() => seeks.at(-1)?.reply?.seekGeneration, { timeout: 45_000 })
         .toBe(before.seekGeneration + (evicted ? 1 : 0));
       expect(seeks).toHaveLength(evicted ? 2 : 1);
       expect(seeks[0]!.command.reusePublishedOutput).toEqual({ throughObservationSequence: seeks[0]!.watermark });
@@ -89,7 +89,7 @@ for (const evicted of [false, true]) {
       }
       await expect.poll(() => observations.some(o => o.sequence > seeks[0]!.watermark &&
         o.seekGeneration === seeks.at(-1)!.reply!.seekGeneration && o.positionSeconds > target - 2 &&
-        o.positionSeconds < target + 8 && o.state === 'playing'), { timeout: 20_000 }).toBe(true);
+        o.positionSeconds < target + 8 && o.state === 'playing'), { timeout: 45_000 }).toBe(true);
       if (!evicted) {
         expect(observations.find(o => o.sequence > seeks[0]!.watermark &&
           o.positionSeconds === seeks[0]!.reply!.positionSeconds)).toMatchObject({ state: 'buffering' });

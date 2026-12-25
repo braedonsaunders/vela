@@ -64,11 +64,11 @@ test('Up Next conceals the next unplayed episode through the credits and reveals
   })), ids);
   try {
     await app.open('/vela/watch/episode-1-3?positionSeconds=162');
-    await expect(screen.getByTestId('player-up-next-title')).toHaveText('Episode 4', { timeout: 30_000 });
+    await expect(screen.getByTestId('player-up-next-title')).toHaveText('Episode 4', { timeout: 45_000 });
     await expect(screen.getByTestId('player-up-next-summary')).toHaveCount(0);
     await expect(screen.getByTestId('player-up-next-art')).toHaveCount(0);
     await screen.getByTestId('player-up-next-play').tap();
-    await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 45_000 });
   } finally {
     const close = screen.getByRole('button', 'Close player');
     try {

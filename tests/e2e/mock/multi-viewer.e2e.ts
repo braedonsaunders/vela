@@ -22,7 +22,7 @@ test("Who's watching keeps a second Ether account and switches without signing i
   await screen.getByRole('textbox', 'Username').fill('second-viewer');
   await screen.getByRole('textbox', 'Password').fill('vela');
   await screen.getByRole('button', 'Sign in').press('Enter');
-  await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 45_000 });
   await open();
   const second = picker.getByRole('button', 'Second Viewer, Current', { exact: true });
   const demo = picker.getByRole('button', 'Demo Viewer', { exact: true });

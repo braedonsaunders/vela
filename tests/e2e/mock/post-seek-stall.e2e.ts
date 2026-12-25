@@ -36,7 +36,7 @@ test('a direct-play seek that lands and then stalls reopens the same session', a
     await expect.poll(() => marker('mockSeekStalled')).toBe('true');
     const landed = (await videoState(browser)).position;
     expect(landed).toBeLessThan(before - 5);
-    await expect.poll(() => marker('mockSeekReopened'), { timeout: 25_000 }).toBe('true');
+    await expect.poll(() => marker('mockSeekReopened'), { timeout: 45_000 }).toBe('true');
     await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(landed + 1);
     expect(starts).toHaveLength(1);
     expect(reads.size).toBe(1);

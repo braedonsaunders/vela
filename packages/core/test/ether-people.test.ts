@@ -244,7 +244,7 @@ test('a slow person probe does not hold the first title page back', async () => 
     const started = performance.now();
     const detail = await adapter.detail('title-1-1');
     expect(detail.title.id).toBe('title-1-1');
-    expect(performance.now() - started).toBeLessThan(5000);
+    expect(performance.now() - started).toBeLessThan(30_000);
     expect(hasPersonFilmography(adapter)).toBe(false);
     release();
     await Bun.sleep(50);

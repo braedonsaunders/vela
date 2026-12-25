@@ -65,4 +65,4 @@ test.skipIf(process.env.VELA_HANDOFF_E2E !== '1')('Chromium defers the native sw
   } finally {
     await mock.stop();
   }
-}, 45_000);
+});

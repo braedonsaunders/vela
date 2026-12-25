@@ -86,7 +86,7 @@ function fixture(overrides: Partial<DiscMenus> = {}, advertised: DiscMenusFeatur
   return { disc, state: () => box.get().disc, connection, session, poll, closed, events, reset: () => reset() };
 }
 
-async function eventually(predicate: () => boolean, timeout = 1500): Promise<void> {
+async function eventually(predicate: () => boolean, timeout = 60_000): Promise<void> {
   const until = Date.now() + timeout;
   while (!predicate() && Date.now() < until) await Bun.sleep(5);
   expect(predicate()).toBe(true);

@@ -42,7 +42,7 @@ test('Ribbon TV navigation expands for nested links and collapses on return to t
   await screen.getByRole('textbox', 'Username').fill('demo');
   await screen.getByRole('textbox', 'Password').fill('vela');
   await screen.getByRole('button', 'Sign in').press('Enter');
-  await expect(screen.getByTestId('profile-menu')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByTestId('profile-menu')).toBeVisible({ timeout: 45_000 });
   if (!await page.getByTestId('ribbon-rail').count()) {
     await screen.getByTestId('profile-menu').press('Enter');
     await screen.getByTestId('skin-picker').press('Enter');
@@ -84,7 +84,7 @@ test('Ribbon widens a poster for a muted trailer and restores it on exit', async
   const before = await width();
   const gap = await restingGap(row.getByTestId('title-title-1-2'), card);
   await card.hover();
-  await expect.poll(async () => (await width()) > 2 * before, { timeout: 20_000 }).toBe(true);
+  await expect.poll(async () => (await width()) > 2 * before, { timeout: 45_000 }).toBe(true);
   expect(await card.evaluate(el => el.parentElement!.querySelector('video')?.muted)).toBe(true);
   await expectSeatedInRow(card, row.getByTestId('title-title-1-2'), row.getByTestId('title-title-1-4'), gap);
   await browser.mouse.move(5, 5);

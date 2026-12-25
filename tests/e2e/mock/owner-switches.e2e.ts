@@ -21,8 +21,8 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
   // React Native Web turns visibility changes into AppState foreground events.
   const foreground = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   const count = (id: string) => page.getByTestId(id).count();
-  const absent = (id: string) => expect.poll(() => count(id), { timeout: 25_000 }).toBe(0);
-  const shown = (id: string) => expect(screen.getByTestId(id)).toBeVisible({ timeout: 25_000 });
+  const absent = (id: string) => expect.poll(() => count(id), { timeout: 45_000 }).toBe(0);
+  const shown = (id: string) => expect(screen.getByTestId(id)).toBeVisible({ timeout: 45_000 });
   const movie = '/vela/title/title-1-1';
   const track = 'track-paper-boats-1-01';
   const watch = await Promise.all(['title-1-1', track].map(async id => {
@@ -96,7 +96,7 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
 
     await flip(false, true);
     await foreground();
-    await expect.poll(() => playerHeart.count(), { timeout: 25_000 }).toBe(0);
+    await expect.poll(() => playerHeart.count(), { timeout: 45_000 }).toBe(0);
     await absent('like-album-paper-boats');
     await shown('music-new-playlist');
     await expect(playlistTab).toBeVisible();
@@ -105,7 +105,7 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
 
     await flip(true, false);
     await foreground();
-    await expect.poll(() => playerHeart.count(), { timeout: 25_000 }).toBe(1);
+    await expect.poll(() => playerHeart.count(), { timeout: 45_000 }).toBe(1);
     await absent('music-new-playlist');
     await absent('playlist-drawer');
     await absent('music-library-playlist-weekend');

@@ -4,7 +4,7 @@ import { describe, test } from '@e2e-dev/web';
 describe('Read deterministic release gate', { session: 'mock-read', serial: true }, () => {
   test('the library, series and book open a working reader', async ({ app, screen }) => {
     await app.open('/vela/library/books');
-    await expect(screen.getByRole('heading', 'Continue reading')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('heading', 'Continue reading')).toBeVisible({ timeout: 45_000 });
 
     const harbour = 'A Harbour of Bells';
     await screen.getByRole('button', /^Open A Harbour of Bells,/).first().tap();
@@ -29,8 +29,8 @@ describe('Read deterministic release gate', { session: 'mock-read', serial: true
 
     const reader = screen.getByTestId('reader');
     const position = screen.getByTestId('reader-hint');
-    await expect(reader).toBeVisible({ timeout: 30_000 });
-    await expect(position).toHaveText(/\d+%$/, { timeout: 30_000 });
+    await expect(reader).toBeVisible({ timeout: 45_000 });
+    await expect(position).toHaveText(/\d+%$/, { timeout: 45_000 });
     const opened = (await position.textContent())!.trim();
     await reader.press('ArrowRight');
     await expect(position).toHaveText(/\d+%$/);
@@ -62,7 +62,7 @@ describe('Read deterministic release gate', { session: 'mock-read', serial: true
     const pdf = screen.getByRole('dialog', 'A Field Guide to Imaginary Birds');
     await expect(pdf.getByRole('heading', 'A Field Guide to Imaginary Birds')).toBeVisible();
     await pdf.getByTestId('media-read').tap();
-    await expect(position).toHaveText('Page 1 of 6 · 0%', { timeout: 30_000 });
+    await expect(position).toHaveText('Page 1 of 6 · 0%', { timeout: 45_000 });
     await reader.press('Escape');
     await expect(reader).toBeHidden();
   });

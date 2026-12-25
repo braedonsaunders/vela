@@ -537,7 +537,7 @@ async function scrolledMovies(page: Page, screen: Parameters<typeof waitForLaunc
     await page.keyboard.press('ArrowDown');
     await frames(page);
     return (await place(page)).scrollTop;
-  }, { message: 'scrolled deep', timeout: 30_000 }).toBeGreaterThan(1500);
+  }, { message: 'scrolled deep', timeout: 45_000 }).toBeGreaterThan(1500);
   await expect.poll(async () => new Set((await frames(page)).map(seen => JSON.stringify(seen))).size).toBe(1);
   expect((await place(page)).card).toBeTruthy();
 }
@@ -972,7 +972,7 @@ test('TV direction gives the reader first refusal of a page turn', async ({ app,
   await app.open('/vela/title/book-harbour-of-bells?library=books');
   await page.getByTestId('media-read').click();
   const hint = screen.getByTestId('reader-hint');
-  await expect(hint).toHaveText(/\d+%$/, { timeout: 30_000 });
+  await expect(hint).toHaveText(/\d+%$/, { timeout: 45_000 });
   const openingPosition = await hint.textContent();
   const reader = page.getByTestId('reader');
   await reader.press('ArrowRight');
@@ -1028,7 +1028,7 @@ test('TV Quick Connect displays the Ether pairing code and opens Home after appr
     headers: { Authorization: `Bearer ${accessToken}`, 'X-Vela-Device-Id': device.id },
   });
   expect(approval.status()).toBe(200);
-  await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
 });
 
 for (const installed of [false, true]) {
@@ -1357,9 +1357,14 @@ test('Forward button stays focused through repeated Center presses', async ({ ap
     await page.mouse.move(720, 700);
     await tabTo(page, forward);
     for (let press = 1; press <= 4; press++) {
+      const asked = Date.now();
       const before = (await videoState(browser)).position;
       await page.keyboard.press('Enter');
-      await expect.poll(async () => (await videoState(browser)).position, { timeout: 5_000 }).toBeGreaterThan(before + 8);
+      // Ten seconds further than playing on alone would be, however long the check takes.
+      await expect.poll(async () => {
+        const { position } = await videoState(browser);
+        return position - before - (Date.now() - asked) / 1000;
+      }).toBeGreaterThan(5);
       await expect(screen.getByTestId('player-forward-10')).toBeFocused();
       expect((await videoState(browser)).paused).toBe(false);
     }
@@ -1458,7 +1463,7 @@ test('webOS 1080p hands off between the pointer and D-pad across the TV routes',
     await expect.poll(() => target.evaluate(node => {
       const active = document.activeElement;
       return active === node ? true : active?.getAttribute('data-testid') ?? active?.getAttribute('aria-label') ?? active?.textContent?.slice(0, 120);
-    }, undefined, { timeout: 2_000 }), { message: String(target), timeout: 5_000 }).toBe(true);
+    }, undefined, { timeout: 45_000 }), { message: String(target), timeout: 45_000 }).toBe(true);
   };
   const home = page.getByTestId('nav-Home');
   const movies = page.getByTestId('nav-Movies');

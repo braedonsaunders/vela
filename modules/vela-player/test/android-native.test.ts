@@ -40,7 +40,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     expect(await videoProbe.exited, await new Response(videoProbe.stderr).text()).toBe(0);
     videoCases.forEach(([scenario, , refuse], index) => expect(decisions[index], scenario).toBe(String(refuse)));
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 (compiler ? test : test.skip)('Android snapshots only report output from the load bound to the current plan', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-report-'));
@@ -57,7 +57,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     const run = Bun.spawn(['java', '-cp', [jar, runtime].filter(Boolean).join(':'), 'app.ether.vela.player.SourceProbeKt'], { stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 (compiler ? test : test.skip)('Android plays on with a subtitle file its parser refuses', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-subtitles-'));
@@ -71,7 +71,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     const run = Bun.spawn(['java', '-cp', [join(scratch, 'subtitles.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.SubtitleProbeKt'], { stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 (compiler ? test : test.skip)('Android offline downloads resume, refuse and stay in their origin on the JVM', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-downloads-'));
@@ -85,7 +85,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     const run = Bun.spawn(['java', '-cp', [join(scratch, 'downloads.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.DownloadProbeKt'], { stdout: 'pipe', stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 (compiler ? test : test.skip)('Android display matching, format facts, subtitle appearance and output preferences run on the JVM', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-formats-'));
@@ -101,7 +101,7 @@ const scratchRoot = existsSync(join(homedir(), '.scratch/tmp')) ? join(homedir()
     const run = Bun.spawn(['java', '-cp', [join(scratch, 'formats.jar'), runtime].filter(Boolean).join(':'), 'app.ether.vela.player.FormatProbeKt'], { stdout: 'pipe', stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 // The libdovi JNI bridge built for the host (VELA_DOVI_HOST_DIR holds libvela_dovi.so), against dovi_tool's
 // test RPUs (VELA_DOVI_ASSETS is its assets/tests directory). See modules/vela-player/android/dovi/build.sh.
@@ -119,7 +119,7 @@ const doviHost = process.env.VELA_DOVI_HOST_DIR, doviAssets = process.env.VELA_D
       'app.ether.vela.player.DoviProbeKt', doviAssets!], { stdout: 'pipe', stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 const cxx = Bun.which('c++');
 (cxx ? test : test.skip)('Android visualizer short FFT is Blackman-windowed dB from the last 1024 heard samples', async () => {
@@ -132,7 +132,7 @@ const cxx = Bun.which('c++');
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     expect(await Bun.spawn([exe]).exited).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 (cxx ? test : test.skip)('Android visualizer validates command framing, payload sizes and ID bounds', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-commands-'));
@@ -144,7 +144,7 @@ const cxx = Bun.which('c++');
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     expect(await Bun.spawn([exe]).exited).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 (compiler ? test : test.skip)('Android audio shaping accepts empty pipeline polls and preserves PCM processing', async () => {
   const scratch = await mkdtemp(join(scratchRoot, 'vela-android-shaping-'));
@@ -160,4 +160,4 @@ const cxx = Bun.which('c++');
     const run = Bun.spawn(['java', '-cp', [jar, runtime].filter(Boolean).join(':'), 'app.ether.vela.player.AudioShapingProbeKt'], { stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});

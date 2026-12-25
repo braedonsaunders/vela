@@ -69,7 +69,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await store?.audio.stop().catch(() => undefined); await mock?.stop(); });
 
-async function until(check: () => boolean, ms = 8000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) {
     if (Date.now() > deadline) throw new Error('Timed out');
@@ -164,7 +164,7 @@ test('a built-in page reads its vela.* sources through the active server, with l
   expect(store.screens.localSources()!.following('vela.nowPlaying')).toBe(false);
   // Nothing of a built-in page went to Ether's screen routes.
   expect(etherScreenCalls).toEqual([]);
-}, 20000);
+});
 
 test('a built-in page this app does not have fails as not found, without asking Ether', async () => {
   const handle = store.screens.open({ target: { kind: 'screen', id: 'vela.listen', page: 'nope' }, href: 'vela:listen/nope' });

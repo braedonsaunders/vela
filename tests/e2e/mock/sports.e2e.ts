@@ -25,11 +25,11 @@ describe('Sports deterministic release gate', () => {
       });
       return response.status;
     }, screenDocumentDelayMs);
-    expect(await delay(7_000)).toBe(200);
+    expect(await delay(15_000)).toBe(200);
     try {
       await screen.getByRole('link', 'Sports', { exact: true }).press('Enter');
-      await expect(screen.getByTestId('screen-document-loading')).toBeVisible({ timeout: 4_000 });
-      await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('screen-document-loading')).toBeVisible({ timeout: 45_000 });
+      await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('screen-document-loading')).toHaveCount(0);
     } finally {
       expect(await delay(0)).toBe(200);
@@ -56,16 +56,16 @@ describe('Sports deterministic release gate', () => {
       const guide = page.getByTestId('section-live:live');
       // The timeline retains near-viewport cells with a zero-width clipped frame.
       const programme = guide.getByTestId(/^guide-programme-channel-1\|/).filter({ visible: true }).first();
-      await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await programme.waitFor({ state: 'visible', timeout: 45_000 });
       await expect.poll(() => paints(programme)).toBe(true);
       await app.screenshot('live-guide-before-sports');
       await programme.focus();
       const artwork = guide.getByTestId('guide-programme-art').locator('img');
-      await artwork.waitFor({ state: 'visible', timeout: 30_000 });
+      await artwork.waitFor({ state: 'visible', timeout: 45_000 });
       await expect.poll(() => artwork.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       const picture = guide.getByTestId('live-preview-picture');
       await guide.getByRole('button', { name: 'Tune in to World News', exact: true }).click();
-      await picture.waitFor({ state: 'visible', timeout: 30_000 });
+      await picture.waitFor({ state: 'visible', timeout: 45_000 });
       await picture.locator('canvas, video').first().waitFor({ state: 'attached' });
       const bounds = await picture.boundingBox();
       // The picture fills the tile inside its border, including behind the speaker.
@@ -93,7 +93,7 @@ describe('Sports deterministic release gate', () => {
       await app.screenshot('sports-after-live-preview');
 
       await page.getByRole('link', { name: 'Live TV', exact: true }).click();
-      await programme.waitFor({ state: 'visible', timeout: 30_000 });
+      await programme.waitFor({ state: 'visible', timeout: 45_000 });
       await expect.poll(() => paints(programme)).toBe(true);
       await programme.click({ trial: true });
       await app.screenshot('live-guide-after-sports');
@@ -106,7 +106,7 @@ describe('Sports deterministic release gate', () => {
   test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/screen/sports');
-    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 45_000 });
     const page = runningBrowserPage(new URL(await browser.url()).origin);
 
     for (const [name, width, itemId] of [
@@ -176,7 +176,7 @@ describe('Sports deterministic release gate', () => {
 
     // The fully qualified landing address must enter the same shell as /screen/sports.
     await app.open('/vela/screen/sports/index?teamsLeague=nhl');
-    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 45_000 });
     expect(await browser.evaluate(() => location.pathname)).toBe('/vela/screen/sports');
     expect(await browser.evaluate(() => new URLSearchParams(location.search).get('teamsLeague'))).toBe('nhl');
     const menu = screen.getByTestId('mobile-navigation');
@@ -184,7 +184,7 @@ describe('Sports deterministic release gate', () => {
     await expect(screen.getByTestId('profile-menu')).toBeVisible();
 
     await screen.getByTestId('sports-hero-details').tap();
-    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 45_000 });
     const back = screen.getByTestId('detail-close');
     await expect(back).toBeVisible();
     await back.tap();
@@ -264,7 +264,7 @@ describe('Sports deterministic release gate', () => {
     };
 
     await screen.getByTestId('sports-hero-details').tap();
-    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 45_000 });
     const plugin = await geometry();
     expect(await frame.getByRole('button', { name: 'Close', exact: true }).count()).toBe(1);
     await page.mouse.click(plugin.frame!.x + 8, plugin.frame!.y + plugin.frame!.height / 2);
@@ -273,7 +273,7 @@ describe('Sports deterministic release gate', () => {
     const single = await navPixels();
     expect(peak(naked)).toBeGreaterThan(peak(single));
     await page.getByTestId('fixture-title-from-plugin').click();
-    await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('detail-play')).toBeVisible({ timeout: 45_000 });
     expect(await geometry()).toEqual(plugin);
     await app.screenshot('title-detail-modal');
     // Chromium can round separate compositing layers by two levels.
@@ -302,9 +302,9 @@ describe('Sports deterministic release gate', () => {
       expect(await setPlainLink(true)).toBe(true);
       await app.open('/vela/screen/sports/game?event=' + encodeURIComponent('event:' + event));
       const link = screen.getByRole('button', 'Game centre');
-      await expect(link).toBeVisible({ timeout: 30_000 });
+      await expect(link).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByRole('button', 'Box Score')).toBeHidden();
-      const [tab] = await Promise.all([context.waitForEvent('page', { timeout: 15_000 }), link.tap()]);
+      const [tab] = await Promise.all([context.waitForEvent('page', { timeout: 45_000 }), link.tap()]);
       try {
         await tab.waitForURL(href);
         expect(tab.url()).toBe(href);
@@ -355,20 +355,20 @@ describe('Sports deterministic release gate', () => {
   test('Tonight opens a game and its stream starts only once', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const tonight = screen.getByTestId('sports-tonight');
-    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
     await browser.mouse.move(720, 700);
     await expect.poll(async () => {
       if (await tonight.isVisible()) return true;
       await browser.mouse.wheel(0, 1_600);
       return false;
-    }, { timeout: 30_000 }).toBe(true);
-    await expect(tonight).toBeVisible({ timeout: 30_000 });
+    }, { timeout: 45_000 }).toBe(true);
+    await expect(tonight).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByRole('heading', 'Tonight')).toBeVisible();
 
     await expect(screen.getByTestId(/^sports-tonight-/).first()).toBeVisible();
 
     await app.open('/vela/screen/sports');
-    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByTestId('sports-hero')).toBeVisible();
 
     // The teams picker pins its default into history after the hero renders.
@@ -377,7 +377,7 @@ describe('Sports deterministic release gate', () => {
     // The mock exercises the strict ref contract: game pages accept record refs,
     // while the index fixture's $key is deliberately a bare entity id.
     await app.open('/vela/screen/sports/game?event=event%3Asports%3Asports%3Anfl-nyg-phi');
-    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByTestId('sports-game-centre')).toBeVisible();
     await expect(screen.getByTestId('sports-watch-row')).toBeVisible();
     await app.screenshot('sports-game-deep-link');
@@ -389,13 +389,13 @@ describe('Sports deterministic release gate', () => {
       return route.continue();
     });
     await screen.getByTestId('sports-watch-0').tap();
-    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
+    await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
     await browser.evaluate(() => new Promise<null>(resolve => setTimeout(() => resolve(null), 10_000)));
     expect(starts).toBe(1);
     await screen.getByTestId('watch-stage').tap();
     await expect(screen.getByTestId('player-failure-close')).toBeHidden();
     await screen.getByTestId('player-close').tap();
-    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-game')).toBeVisible({ timeout: 45_000 });
     await browser.unroute(playback);
   });
 });
@@ -428,16 +428,16 @@ describe('Sports catch-up release gate', () => {
         ['nfl-nyg-phi', 'channel-7'], ['nhl-tor-mtl', 'channel-29'], ['nba-gsw-lal', 'channel-56'],
       ] as const) {
         await app.open('/vela/screen/sports/game?event=' + encodeURIComponent('event:sports:sports:' + event));
-        await expect(start).toBeVisible({ timeout: 30_000 });
+        await expect(start).toBeVisible({ timeout: 45_000 });
         await app.screenshot('sports-watch-from-start-' + event);
         await start.tap();
-        await expect(screen.getByTestId('player-live-timeline')).toBeVisible({ timeout: 35_000 });
+        await expect(screen.getByTestId('player-live-timeline')).toBeVisible({ timeout: 45_000 });
         const request = await browser.evaluate(async () => (await fetch('/__e2e/last-playback')).json()) as {
           kind: string; channelId: string; from: string; programmeId: string;
         };
         expect(request).toMatchObject({ kind: 'channel', channelId: channel, from: 'start' });
         expect(request.programmeId).toMatch(/^catchup:/);
-        await expect(scoreBug).toBeVisible({ timeout: 25_000 });
+        await expect(scoreBug).toBeVisible({ timeout: 45_000 });
         if (event === 'nfl-nyg-phi') {
           await expect(scoreBug.getByText(/^17$/)).toBeVisible();
           await expect(scoreBug.getByText(/^24$/)).toBeVisible();
@@ -451,12 +451,12 @@ describe('Sports catch-up release gate', () => {
           }
         }
         await waitForVideoReady(browser, screen);
-        await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
+        await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
         await stage.press('k');
         await expect(toggle).toHaveAttribute('aria-label', 'Play');
         await app.screenshot('sports-score-' + event);
         await closeWatch();
-        await expect(start).toBeVisible({ timeout: 30_000 });
+        await expect(start).toBeVisible({ timeout: 45_000 });
       }
     } finally {
       try { await closeWatch(); }

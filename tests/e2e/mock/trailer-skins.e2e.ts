@@ -29,7 +29,7 @@ for (const [id, skin] of Object.entries(SKINS)) {
       await browser.mouse.move(700, 720);
       await browser.mouse.wheel(0, 380);
       return false;
-    }, { timeout: 20_000 }).toBe(true);
+    }, { timeout: 45_000 }).toBe(true);
     await browser.mouse.move(5, 5);
     await card.scrollIntoViewIfNeeded();
     const gap = await restingGap(left, card);
@@ -38,7 +38,7 @@ for (const [id, skin] of Object.entries(SKINS)) {
     const width = async () => { const { left, right } = await paintedPicture(card); return right - left; };
     const resting = await width();
     await card.hover();
-    await expect.poll(() => title.evaluateAll(all => all.length === 1 && getComputedStyle(all[0]!).opacity === '1'), { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => title.evaluateAll(all => all.length === 1 && getComputedStyle(all[0]!).opacity === '1'), { timeout: 45_000 }).toBe(true);
     expect(await row.locator('video').evaluate((video: HTMLVideoElement) => video.muted && !video.paused)).toBe(true);
     expect(await title.innerText()).toBe('Signal from Europa');
     await expect.poll(async () => await width() > resting * 1.7).toBe(true);

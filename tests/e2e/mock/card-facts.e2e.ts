@@ -26,7 +26,7 @@ describe('Phone card facts and ranked numerals release gate', () => {
       }
       return [...rows.values()].map(row => plain(row).trim());
     });
-    await expect.poll(async () => (await lines()).length, { timeout: 30_000 }).toBeGreaterThan(1);
+    await expect.poll(async () => (await lines()).length, { timeout: 45_000 }).toBeGreaterThan(1);
     expect(await lines()).toEqual(['Jan 2, 2025 ·', 'TV-14 · 3 min']);
 
     // Every rank of "Top 10 this week", on a 390 and a 375 px phone: the numeral's drawn glyph
@@ -81,13 +81,13 @@ describe('Phone card facts and ranked numerals release gate', () => {
         if (await heading.isVisible()) return true;
         await browser.mouse.wheel(0, 600);
         return false;
-      }, { timeout: 30_000 }).toBe(true);
+      }, { timeout: 45_000 }).toBe(true);
       await heading.scrollIntoView();
       const seen = new Map<string, Extract<Awaited<ReturnType<typeof ranks>>[number], { pending: false }>>();
       await expect.poll(async () => {
         for (const end of [false, true]) for (const rank of await ranks(end)) if (!rank.pending) seen.set(rank.rank, rank);
         return [...seen.keys()].map(Number).sort((a, b) => a - b);
-      }, { timeout: 30_000 }).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+      }, { timeout: 45_000 }).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
       const measured = [...seen.values()];
       // Every metric is a finite number, the clip box's open sides aside.
       const isFinite = (value: number | null): value is number => typeof value === 'number' && Number.isFinite(value);
