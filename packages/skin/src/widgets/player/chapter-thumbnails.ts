@@ -10,9 +10,10 @@ type Frames = ReadonlyMap<string, TrickplayFrame>;
 const NONE: Frames = new Map();
 
 /**
- * Chapter thumbnails by chapter id, outward from the playing chapter and from at most
- * `MAX_CHAPTER_THUMB_SHEETS` distinct sheets, so that TrickplayCache keeps them. A chapter without
- * one is passed over, and looked at again whenever thumbnails change.
+ * Chapter thumbnails by chapter id, outward from the playing chapter. Sheets are read one after the
+ * other, at most `MAX_CHAPTER_THUMB_SHEETS`, so that TrickplayCache keeps them. A chapter without a
+ * thumbnail is passed over, and so is one whose sheet could not be read; both are looked at again
+ * whenever thumbnails change. A sheet that is held anyway costs nothing.
  */
 export function useChapterThumbnails(
   chapters: readonly ChapterMark[],
@@ -25,17 +26,21 @@ export function useChapterThumbnails(
   useEffect(() => {
     if (!thumbnail || !chapters.length) return;
     const frames = new Map<string, TrickplayFrame>();
+    const read = new Set<number>();
     const look = () => {
       const before = frames.size;
-      const sheets = new Set([...frames.values()].map(frame => frame.sheet));
+      let reading = false;
       for (const index of order) {
-        if (sheets.size >= MAX_CHAPTER_THUMB_SHEETS) break;
         const chapter = chapters[index]!;
         if (chapter.thumbnail || frames.has(chapter.id)) continue;
-        const own = thumbnail.own(chapter.seconds);
-        if (!own) continue;
-        sheets.add(own.sheet);
-        if (own.frame) frames.set(chapter.id, own.frame);
+        let own = thumbnail.own(chapter.seconds, false);
+        if (own && !own.frame && !reading && (read.has(own.sheet) || read.size < MAX_CHAPTER_THUMB_SHEETS)) {
+          own = thumbnail.own(chapter.seconds, true);
+          reading = !!own?.reading;
+          if (own && reading) read.add(own.sheet);
+          else if (own && !own.frame) read.delete(own.sheet);
+        }
+        if (own?.frame) frames.set(chapter.id, own.frame);
       }
       if (frames.size > before) setShown({ source: thumbnail, frames: new Map(frames) });
     };

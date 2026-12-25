@@ -3711,10 +3711,11 @@ export class Playback {
     return at && this.trickplay.frame(sessionId, at.sourceGeneration, at.offer, seconds, at.read);
   }
 
-  /** The thumbnail of the very place of `seconds`, never an earlier one: null where there is none. */
-  ownTrickplay(sessionId: string, seconds: number): OwnThumbnail | null {
+  /** The thumbnail of the very place of `seconds`, never an earlier one: null where there is none.
+   * `read`: have its sheet read if that is needed. */
+  ownTrickplay(sessionId: string, seconds: number, read: boolean): OwnThumbnail | null {
     const at = this.trickplayAt(sessionId);
-    return at && this.trickplay.exact(sessionId, at.sourceGeneration, at.offer, seconds, at.read);
+    return at && this.trickplay.exact(sessionId, at.sourceGeneration, at.offer, seconds, read ? at.read : null);
   }
 
   /** The viewer rests at title time `seconds`: a server that makes thumbnails on demand is asked for
@@ -3890,10 +3891,12 @@ export class Playback {
     const before = this.box.get().playback.plan;
     this.box.update('playback', playback => ({ ...playback, ...change }));
     if (change.plan === undefined) return;
-    // A preview that is open follows the thumbnails as the server makes them, and lets go of another source's.
-    const moved = before?.sessionId !== change.plan?.sessionId || before?.sourceGeneration !== change.plan?.sourceGeneration;
-    if (moved) this.trickplay.clear();
-    if (moved || !sameTrickplay(before?.trickplay, change.plan?.trickplay)) this.trickplayChanged();
+    // A preview that is open follows the thumbnails as the server makes them. Those of another source
+    // go, and so do those that are no longer offered.
+    const over = before?.sessionId !== change.plan?.sessionId || before?.sourceGeneration !== change.plan?.sourceGeneration ||
+      (!!before?.trickplay && !change.plan?.trickplay);
+    if (over) this.trickplay.clear();
+    if (over || !sameTrickplay(before?.trickplay, change.plan?.trickplay)) this.trickplayChanged();
   }
 
   /** A session this client opened, held until its stop is answered (`held`). */

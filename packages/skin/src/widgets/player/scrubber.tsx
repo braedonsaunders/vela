@@ -298,7 +298,8 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
   // that a seek is on its way to, nor a drag that the film follows.
   const looking = look.tv ? timeline.isScrubbing()
     : target !== null ? !(liveScrubSeek && gesture.current) : hovered !== null && !held;
-  useEffect(() => {
+  // The layout effect ends a rest as soon as the pointer is known to have gone.
+  useLayoutEffect(() => {
     if (!looking || preview === null || !thumbnail?.ask) return;
     let timer: ReturnType<typeof setTimeout>;
     const rest = (ms: number) => {

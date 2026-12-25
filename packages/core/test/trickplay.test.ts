@@ -307,12 +307,14 @@ describe('TrickplayCache with named slots', () => {
     const { reads, read, answer } = server();
     const has = sparse([240]);
     expect(cache.exact('s1', 1, has, 2415, read)).toBeNull();
+    expect(cache.exact('s1', 1, has, 2405, null)).toEqual({ sheet: 24, frame: null, reading: false });
     expect(reads).toEqual([]);
-    expect(cache.exact('s1', 1, has, 2405, read)).toEqual({ sheet: 24, frame: null });
+    expect(cache.exact('s1', 1, has, 2405, read)).toEqual({ sheet: 24, frame: null, reading: true });
+    expect(cache.exact('s1', 1, has, 2405, null)).toEqual({ sheet: 24, frame: null, reading: true });
     await answer(sheet(1));
-    expect(cache.exact('s1', 1, has, 2405, read)).toMatchObject({ sheet: 24, frame: { sheet: 24, column: 0, row: 0 } });
+    expect(cache.exact('s1', 1, has, 2405, null)).toMatchObject({ sheet: 24, frame: { sheet: 24, column: 0, row: 0 }, reading: false });
     // Named since, so not in the copy held.
-    expect(cache.exact('s1', 1, sparse([240, 241], { revision: 2 }), 2415, read)).toEqual({ sheet: 24, frame: null });
+    expect(cache.exact('s1', 1, sparse([240, 241], { revision: 2 }), 2415, null)).toEqual({ sheet: 24, frame: null, reading: false });
   });
 
   test('text that is not base64 reads and asks for nothing', () => {
@@ -485,6 +487,12 @@ describe('Playback.trickplayFrame', () => {
     expect(playback.trickplayFrame('s1', 1100)).toMatchObject({ sheet: 1, column: 0, row: 1 });
     expect(playback.trickplayFrame('other', 1100)).toBeNull();
     expect(asked).toEqual([1]);
+    expect(playback.ownTrickplay('s1', 0, false)).toEqual({ sheet: 0, frame: null, reading: false });
+    expect(playback.ownTrickplay('s1', 0, true)).toEqual({ sheet: 0, frame: null, reading: true });
+    await settle();
+    expect(playback.ownTrickplay('s1', 0, false)).toMatchObject({ sheet: 0, frame: { column: 0, row: 0 }, reading: false });
+    expect(playback.ownTrickplay('other', 0, true)).toBeNull();
+    expect(asked).toEqual([1, 0]);
   });
 
   test('asks for missing frames and hears of a plan that names them', async () => {
@@ -527,10 +535,15 @@ describe('Playback.trickplayFrame', () => {
       playback.onTrickplay(() => shown.push(playback.trickplayFrame('s1', 0)));
       playback['patch']({ plan: plan(next) });
       expect(shown).toEqual([null]);
-      if (what === 'no offer any more') return;
       expect(signals[1]!.aborted).toBe(true);
       await settle();
       expect(reads).toBe(what === 'another release' ? 3 : 2);
+      // Offered again, the same thumbnails are read again.
+      if (what !== 'no offer any more') return;
+      playback['patch']({ plan: plan({ trickplay: offer }) });
+      expect(shown).toEqual([null, null]);
+      await settle();
+      expect(reads).toBe(3);
     });
   }
 

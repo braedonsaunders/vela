@@ -24,10 +24,11 @@ const STALE_MS = 60_000;
  * has already, so that it asks the title's source for nothing. */
 export type SheetRead = (index: number, etag: string | undefined, signal: AbortSignal, made: boolean) => Promise<TrickplaySheet | null>;
 
-/** A place's own thumbnail: its sheet, and the frame once that sheet is read. */
+/** A place's own thumbnail: its sheet, the frame if the copy held has it, and whether that sheet is being read. */
 export interface OwnThumbnail {
   sheet: number;
   frame: TrickplayFrame | null;
+  reading: boolean;
 }
 
 interface Sheet {
@@ -83,15 +84,15 @@ export class TrickplayCache {
     return null;
   }
 
-  /** The thumbnail of the very place of `seconds`: its sheet, and the frame once that is read. Null
-   * where the offer has none. */
-  exact(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead): OwnThumbnail | null {
+  /** The thumbnail of the very place of `seconds`, or null where the offer has none. Without `read`
+   * only a look at what is held. */
+  exact(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead | null): OwnThumbnail | null {
     const real = this.enter(sessionId, sourceGeneration, offer);
     const slot = trickplaySlot(offer, seconds);
     if (slot === null || !real?.(slot)) return null;
     const { sheet } = cellOfSlot(offer, slot);
-    this.want(sheet, offer, read);
-    return { sheet, frame: this.held(offer, slot) };
+    if (read) this.want(sheet, offer, read);
+    return { sheet, frame: this.held(offer, slot), reading: !!this.sheets.get(sheet)?.loading };
   }
 
   /** The viewer rests at `seconds`: where the offer has no frame, have the server make those of that

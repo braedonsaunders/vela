@@ -628,53 +628,77 @@ test('the picture of a drag is not shown where the mouse points next', async () 
   expect(p.frame()).toEqual(last);
 });
 
-test('chapter cards show their own pictures, and one without holds up no other', () => {
-  const chapters = Array.from({ length: 12 }, (_, i) => ({ id: 'c' + i, name: '', at: i / 12, seconds: i * 100,
-    ...(i === 5 ? { thumbnail: 'own.jpg' } : {}) }));
+test('chapter cards show their own pictures, one sheet after the other, and one without holds up no other', () => {
+  // Two chapters a sheet: 0 and 1 on sheet 0, 2 and 3 on sheet 1.
+  const chapters = Array.from({ length: 16 }, (_, i) => ({ id: 'c' + i, name: '', at: i / 16, seconds: i * 50,
+    ...(i === 7 ? { thumbnail: 'own.jpg' } : {}) }));
   const wake = new Set<() => void>();
-  const source = () => {
-    const held = new Set<number>();
-    const reads: number[] = [];
-    const named = new Set([3, 5, 6, 7, 8, 9, 10]);
-    return { held, reads, named, frame: () => { throw new Error('not for cards'); },
-      own: (seconds: number) => {
-        const sheet = seconds / 100;
-        if (!named.has(sheet)) return null;
-        if (!held.has(sheet)) reads.push(sheet);
-        return { sheet, frame: held.has(sheet) ? { sheet } : null };
+  const source = (named: number[]) => {
+    const held = new Set<number>(), failed = new Set<number>(), reads: number[] = [];
+    let running: number | undefined;
+    const frame = (sheet: number) => ({ sheet });
+    return { held, failed, reads, named: new Set(named), frame: () => { throw new Error('not for cards'); },
+      own: (seconds: number, read: boolean) => {
+        const sheet = Math.floor(seconds / 100);
+        if (!from.named.has(seconds / 50)) return null;
+        if (read && !held.has(sheet) && !failed.has(sheet) && running !== sheet) {
+          expect(running).toBeUndefined();
+          reads.push(running = sheet);
+        }
+        return { sheet, frame: held.has(sheet) ? frame(sheet) : null, reading: running === sheet };
       },
+      end(works: boolean) {
+        (works ? held : failed).add(running!);
+        running = undefined;
+        for (const listener of [...wake]) listener();
+      },
+      tell() { for (const listener of [...wake]) listener(); },
       subscribe: (listener: () => void) => { wake.add(listener); return () => wake.delete(listener); } };
   };
   slots = [];
   cleanups.clear();
-  let from = source();
+  // The playing chapter 6 has none. Sheets outward from it: 2 (5, 4), 4 (8, 9), 1, 5, 0, 6.
+  let from = source([0, 2, 4, 5, 7, 8, 9, 10, 11, 12]);
   const show = () => {
     cursor = 0;
-    useChapterThumbnails(chapters, 4, from as never);
+    useChapterThumbnails(chapters, 6, from as never);
     cursor = 0;
-    return [...useChapterThumbnails(chapters, 4, from as never).keys()];
+    return [...useChapterThumbnails(chapters, 6, from as never).keys()].sort();
   };
-  const land = (sheet: number) => { from.held.add(sheet); from.reads.length = 0; for (const listener of [...wake]) listener(); };
-  // The playing chapter has none, the nearest others are read, at most four sheets.
   expect(show()).toEqual([]);
-  expect(from.reads).toEqual([3, 6, 7, 8]);
-  land(8);
-  expect(show()).toEqual(['c8']);
-  expect(from.reads).toEqual([3, 6, 7]);
-  // One that is named later comes in while the others are still on their way.
-  from.named.add(4);
-  land(6);
-  expect(from.reads).toEqual([4, 3]);
-  land(4);
+  expect(from.reads).toEqual([2]);
+  from.tell();
+  expect(from.reads).toEqual([2]);
+  from.end(true);
+  expect(show()).toEqual(['c4', 'c5']);
+  expect(from.reads).toEqual([2, 4]);
+  // One that fails is passed over, and does not count.
+  from.end(false);
+  expect(from.reads).toEqual([2, 4, 5]);
+  from.end(true);
+  expect(show()).toEqual(['c10', 'c11', 'c4', 'c5']);
+  expect(from.reads).toEqual([2, 4, 5, 1]);
+  // Named later, and nearer: it is next, as the fourth and last.
+  from.named.add(6);
+  from.end(true);
+  expect(from.reads).toEqual([2, 4, 5, 1, 3]);
+  from.end(true);
+  expect(show()).toEqual(['c10', 'c11', 'c2', 'c4', 'c5', 'c6']);
+  from.failed.clear();
+  from.tell();
+  expect(from.reads).toHaveLength(5);
+  // What is held anyway is shown, and so is a second chapter on a sheet that was read.
+  from.held.add(6);
+  from.named.add(3);
   // One that is shown is not read again when the timeline has pushed its sheet out.
-  from.held.delete(4);
-  land(3);
-  expect(show().sort()).toEqual(['c3', 'c4', 'c6', 'c8']);
-  expect(from.reads).toEqual([]);
+  from.held.delete(2);
+  from.tell();
+  expect(show()).toEqual(['c10', 'c11', 'c12', 'c2', 'c3', 'c4', 'c5', 'c6']);
+  expect(from.reads).toHaveLength(5);
   // Another release has other pictures.
-  from = source();
+  from = source([]);
   cursor = 0;
-  expect(useChapterThumbnails(chapters, 4, from as never).size).toBe(0);
+  expect(useChapterThumbnails(chapters, 6, from as never).size).toBe(0);
   expect(show()).toEqual([]);
   expect(wake.size).toBe(1);
 });
@@ -684,6 +708,22 @@ test('another release of the same session has thumbnails of its own', () => {
   const first = w.renderSession().chrome.thumbnail;
   expect(w.renderSession().chrome.thumbnail).toBe(first);
   expect(w.replace('source').chrome.thumbnail).not.toBe(first);
+});
+
+test('thumbnails that are no longer offered end, those that come late do not start over', () => {
+  const w = watch(100, false);
+  const offer = (trickplay?: object) => {
+    w.state.playback.plan = { ...w.state.playback.plan!, trickplay } as never;
+    return w.renderSession().chrome.thumbnail;
+  };
+  const first = w.renderSession().chrome.thumbnail;
+  expect(offer({ revision: 1 })).toBe(first);
+  expect(offer({ revision: 2 })).toBe(first);
+  const none = offer();
+  expect(none).not.toBe(first);
+  expect(offer()).toBe(none);
+  expect(offer({ revision: 3 })).toBe(none);
+  expect(offer()).not.toBe(none);
 });
 
 test('the timeline hears when the controls are hidden', () => {
