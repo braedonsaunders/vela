@@ -57,6 +57,7 @@ import { VelaError } from '../errors';
 import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
 import { readGuidePages } from '../../live/pages';
+import { viewerActions } from '../../discovery/models';
 import { localeContext, msg } from '../../i18n';
 import { WATCHLIST_ID, watchlistWireQuery } from '../../watchlist';
 import type { ScreenTarget } from '../../screens/keys';
@@ -412,8 +413,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async titleActions(id: string): Promise<TitleActions> {
     const [detail, capabilities] = await Promise.all([this.detail(id, true), this.describe()]);
     const feedback = capabilities.features.notInterested;
-    const actions = detail.title.presentation?.viewerActions;
-    const allows = (action: V.TitleViewerAction) => !Array.isArray(actions) || actions.includes(action);
+    const actions = viewerActions(detail.title);
+    const allows = (action: V.TitleViewerAction) => !actions || actions.includes(action);
     const series = detail.title.kind === 'show' || detail.title.kind === 'season';
     const hasEpisodeProgress = series && [...detail.episodes ?? [], ...detail.seasons ?? [], detail.nextUp]
       .some(item => item?.watch?.played || (item?.watch?.positionSeconds ?? 0) > 0);

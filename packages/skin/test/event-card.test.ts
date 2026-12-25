@@ -29,6 +29,8 @@ test('an event names its league instead of Film and starts in the device\'s zone
     expect(card('card.facts', title)).toBe('Tomorrow 7:30 PM');
     expect(card('card.label', title)).toContain('Tomorrow 7:30 PM');
   });
+  expect(cardOf(title).viewerActions).toEqual([]);
+  expect(cardOf({ ...title, presentation: { viewerActions: ['favorite'] } }).viewerActions).toEqual(['favorite']);
   zone('Europe/Berlin', '2026-12-24T15:00:00Z', () => expect(card('card.yearLabel', title)).toBe('Sat 1:30 AM'));
 });
 

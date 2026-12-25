@@ -62,6 +62,13 @@ function airDateLabel(value?: string): string {
 
 const year = (value: number) => number(value, { useGrouping: false });
 
+/** What a viewer may do with a title: the server's list, nothing for an event that is still to come (no copy to watch,
+ * keep or download), undefined for the usual actions. */
+export function viewerActions(title: Pick<Title, 'presentation' | 'event'>) {
+  const listed = title.presentation?.viewerActions;
+  return Array.isArray(listed) ? listed : title.event ? [] : undefined;
+}
+
 export function card(title: Title, receipt = '', images?: Images, artWidth = 2560, backdropWidth = artWidth): Card {
   const duration = knownPlaybackDuration(title.watch?.durationSeconds) ?? title.durationSeconds;
   const position = title.watch?.positionSeconds ?? 0;
@@ -76,7 +83,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
   const container = media ? undefined : videoParents(title)[0];
   const role = media ? '' : videoRole(title) || (projectedPluginContainer(title) ? title.level?.trim() : '');
   const shape = title.presentation?.cardShape;
-  const actions = title.presentation?.viewerActions;
+  const actions = viewerActions(title);
   const artwork = pictures(title.artwork, images, artWidth, backdropWidth, title.kind === 'episode' && !media);
   return withContainer(withMedia(withDateDisplay({
     ...(role ? { videoRole: role } : {}),
@@ -85,7 +92,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     ...(title.libraryId ? { libraryId: title.libraryId } : {}),
     ...(title.event?.label ? { event: { label: title.event.label, startsAt: title.event.startsAt ?? '' } } : {}),
     ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
-    ...(Array.isArray(actions) ? { viewerActions: actions } : {}),
+    ...(actions ? { viewerActions: actions } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),
     ...(title.kind === 'season' && title.episodeCount !== undefined ? { itemCount: title.episodeCount } : {}),
     id: title.id,

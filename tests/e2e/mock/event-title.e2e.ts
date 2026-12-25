@@ -45,7 +45,10 @@ test('a coming game is named by its league and starts in the viewer\'s own time,
     await expect(screen.getByText('NFL', { exact: true })).toBeVisible();
     await expect(screen.getByText(/Tomorrow 7:30\sPM/).first()).toBeVisible();
     await expect(screen.getByText('Film', { exact: true })).toHaveCount(0);
-    await expect(screen.getByTestId('detail-play')).toHaveCount(0);
+    // Nothing to play, and nothing to do with a game nobody has played yet.
+    for (const action of ['detail-play', 'detail-watch-played', 'detail-watch-favourite', 'detail-watch-watchlist', 'detail-add-playlist', 'detail-download']) {
+      await expect(screen.getByTestId(action)).toHaveCount(0);
+    }
     expect(asked.length).toBeGreaterThan(0);
     const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
     expect(new Set(asked)).toEqual(new Set([zone]));
