@@ -102,6 +102,8 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
   const localTimeline = useMemo(playbackTimeline, [source]);
   const timeline = timelineOwner ?? localTimeline;
   const duration = view.duration;
+  /** TV: the target has moved since the timeline was grabbed. */
+  const moved = useRef(false);
   const { remoteFocus } = focus;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
   // Let go of a released target once the engine is there (or has had its chance).
@@ -235,7 +237,10 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
 
   const step = (direction: -1 | 1, heldMs = 0, explicit = timeline.isScrubbing()) => {
     const multiplier = Math.min(10, 1 + Math.floor(heldMs / 500));
-    showRemotePreview(scrubStep(base(), multiplier * (direction > 0 ? seekForward : -seekBack), duration), explicit, direction);
+    const from = base();
+    const next = scrubStep(from, multiplier * (direction > 0 ? seekForward : -seekBack), duration);
+    moved.current = next !== from || (timeline.isScrubbing() && moved.current);
+    showRemotePreview(next, explicit, direction);
   };
 
   const latest = useRef({ step, commit });
@@ -294,9 +299,10 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     };
   }, [preview, thumbnail]);
   // Making frames costs the server and the title's source, so only a pointer that rests asks for
-  // them, and on a TV only a timeline that was grabbed: a plain step seeks by itself. Not a place
-  // that a seek is on its way to, nor a drag that the film follows.
-  const looking = look.tv ? timeline.isScrubbing()
+  // them, and on a TV only a timeline that was grabbed and then moved: a plain step seeks by
+  // itself, and where it was grabbed plays already. Not a place that a seek is on its way to, nor
+  // a drag that the film follows.
+  const looking = look.tv ? timeline.isScrubbing() && moved.current
     : target !== null ? !(liveScrubSeek && gesture.current) : hovered !== null && !held;
   // The layout effect ends a rest as soon as the pointer is known to have gone.
   useLayoutEffect(() => {
@@ -396,7 +402,10 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
           if (!remoteFocus || remoteDisabled) return;
           timeline.stopHold();
           if (timeline.offset() !== undefined) timeline.consume();
-          else showRemotePreview(scrubStep(base(), 0, duration), true);
+          else {
+            moved.current = false;
+            showRemotePreview(scrubStep(base(), 0, duration), true);
+          }
         }}
         style={{ position: 'absolute', left: 0, right: 0, top: reach.above, bottom: reach.below, justifyContent: 'center' }}
         {...keys}

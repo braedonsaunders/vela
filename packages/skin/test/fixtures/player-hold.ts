@@ -535,6 +535,76 @@ test('on a TV missing frames are asked for only while the timeline is grabbed', 
   expect(asked).toHaveLength(4);
 });
 
+test('a grabbed timeline asks only once its target has moved', () => {
+  const { send, position, render, asked, seeks, props, background } = player();
+  const rest = () => {
+    position();
+    advance(5000);
+    return asked.splice(0);
+  };
+  const select = () => render().onPress();
+
+  select();
+  expect(rest()).toEqual([]);
+  send('right', 1);
+  expect(rest()).toEqual([130]);
+  // Back where it was grabbed, which the film has left meanwhile.
+  props.seekBack = 30;
+  position();
+  send('left', 1);
+  expect(rest()).toEqual([100]);
+
+  // Select again after a jump, and after the grab was dropped.
+  send('right', 1);
+  select();
+  expect(seeks).toEqual([130]);
+  props.view.position = 130;
+  expect(rest()).toEqual([]);
+  select();
+  expect(rest()).toEqual([]);
+  send('right', 1);
+  expect(rest()).toEqual([160]);
+  background();
+  expect(rest()).toEqual([]);
+  select();
+  expect(rest()).toEqual([]);
+  background();
+
+  // A swipe grabs and moves in one step.
+  send('swipeRight', 1);
+  expect(rest()).toEqual([160]);
+  background();
+  expect(seeks).toEqual([130]);
+});
+
+for (const [end, out, back, inside] of [[0, 'left', 'right', 30], [9000, 'right', 'left', 8970]] as const) {
+  test('a grabbed timeline that cannot move asks for nothing at ' + end, () => {
+    for (const grab of ['select', 'swipe']) {
+      const { send, position, render, asked, props } = player();
+      props.seekBack = 30;
+      props.view.position = end;
+      position();
+      if (grab === 'select') render().onPress();
+      else send(out === 'left' ? 'swipeLeft' : 'swipeRight', 1);
+      position();
+      advance(5000);
+      send(out, 1);
+      position();
+      advance(5000);
+      expect(asked).toEqual([]);
+      send(back, 1);
+      position();
+      advance(300);
+      expect(asked).toEqual([inside]);
+      // At the end once more: that is a move now.
+      send(out, 1);
+      position();
+      advance(300);
+      expect(asked).toEqual([inside, end]);
+    }
+  });
+}
+
 // Ten seconds a pixel.
 test('a resting mouse asks once, a moving one and one after a click ask for none', () => {
   const p = player('web');
