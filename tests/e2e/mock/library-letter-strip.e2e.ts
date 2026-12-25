@@ -96,6 +96,24 @@ async function steadyGrip(page: Page) {
 }
 /** A drag has started once the bubble takes its dragging size. */
 const dragging = async (page: Page) => (await bubble(page).boundingBox())?.width === 56;
+/** Shows the handle by scrolling and presses its grip. It hides by itself soon after, so where a slow
+ * machine came too late to press it, this scrolls and presses again. */
+async function takeGrip(page: Page, press: (x: number, y: number) => Promise<unknown>) {
+  let at = { x: 0, y: 0 };
+  await expect.poll(async () => {
+    await scrollBy(page, 40);
+    const box = await steadyGrip(page);
+    at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    if (await handleState(page) !== 'shown' || !(await landsOn(page, at.x, at.y)).handle) return false;
+    await press(at.x, at.y);
+    for (let look = 0; look < 40; look++) {
+      if (await dragging(page)) return true;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    return false;
+  }).toBe(true);
+  return at;
+}
 const scrollBy = (page: Page, top: number) => page.locator('[data-vela-library-grid]').evaluate((track, by) => {
   let scroller = track.parentElement;
   while (scroller && !/^(auto|scroll)$/.test(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
@@ -659,13 +677,12 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     await expect.poll(() => handleState(page)).toBe('hidden');
 
     // A rotation mid-drag gives the drag up: no jump, and the handle hides again.
-    await scrollBy(page, 40);
-    await expect.poll(() => handleState(page)).toBe('shown');
-    const held = await steadyGrip(page);
-    await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
-    await page.mouse.down();
-    await expect.poll(() => dragging(page)).toBe(true);
-    await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2 + 150, { steps: 3 });
+    const held = await takeGrip(page, async (x, y) => {
+      await page.mouse.up();
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+    });
+    await page.mouse.move(held.x, held.y + 150, { steps: 3 });
     // Released at once, before the new track may be drawn: still no jump on the old scale.
     await page.setViewportSize({ width: 844, height: 390 });
     await page.mouse.up();
@@ -676,18 +693,12 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     await expect.poll(() => handleState(page)).toBe('hidden');
 
     // A drag shows the letter under the finger and reads nothing; release jumps once, to that letter.
-    await scrollBy(page, 40);
-    await expect.poll(() => handleState(page)).toBe('shown');
-    const box = await steadyGrip(page);
-    const x = box.x + box.width / 2;
-    const y = box.y + box.height / 2;
-    windowReads.length = 0;
     // A finger, as on a phone: pressed on the grip, then slid down the track in steps.
+    const { x, y } = await takeGrip(page, (x, y) => touchAt(page, 'touchstart', x, y));
+    windowReads.length = 0;
     const slide = async (from: number, to: number) => {
       for (const step of [1, 2, 3, 4]) await touchAt(page, 'touchmove', x, from + (to - from) * step / 4);
     };
-    await touchAt(page, 'touchstart', x, y);
-    await expect.poll(() => dragging(page)).toBe(true);
     // Halfway down the track the bubble has moved past F to a letter from the middle of the alphabet.
     await slide(y, 422);
     await expect.poll(async () => /^[G-T]$/.test(await bubble(page).textContent() ?? '')).toBe(true);
