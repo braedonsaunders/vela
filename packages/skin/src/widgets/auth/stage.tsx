@@ -15,6 +15,7 @@ import { easing } from '../../motion';
 import { isTvFocus } from '../../tv-focus';
 import { APressable, Glyph, NO_RING, overlaid, useInteraction } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
+import { alpha } from '../../blocks/media/parts';
 import { useLook } from '../common/look';
 import { Horizon, type SceneBranding } from './horizon';
 import { HORIZON_EASE, HORIZON_MS, type Move } from './horizon-motion';
@@ -103,6 +104,11 @@ export function Stage({ children, branding }: { children: ReactNode; branding?: 
   const stage = (
     <View style={StyleSheet.absoluteFill} onLayout={event => { setHeight(event.nativeEvent.layout.height); setWidth(event.nativeEvent.layout.width); }}>
       {ready ? <Horizon plan={plan} width={width} height={height} maxSail={maxSail} waiting={waiting} branding={branding} draw={first && !plan.split} move={layout.compact ? { ms: 0, ease: HORIZON_EASE } : move} /> : <View style={[StyleSheet.absoluteFill, { backgroundColor: look.ui.page }]} />}
+      {/* Beside the mark, the step stands over the horizon itself: the page's own colour under it keeps quiet
+          text readable across the glow. */}
+      {ready && plan.split && !immersive ? <View testID="auth-pane-shade" pointerEvents="none" style={[look.box({
+        'background-image': `linear-gradient(90deg, ${alpha(look.ui.page, 0)} 0%, ${alpha(look.ui.page, 0.72)} 18%, ${alpha(look.ui.page, 0.72)} 100%)`,
+      }), { position: 'absolute', top: 0, bottom: 0, right: 0, left: Math.max(0, plan.pane - 48) }]} /> : null}
       <Frame
         {...(immersive ? { trapFocusUp: true, trapFocusDown: true, trapFocusLeft: true, trapFocusRight: true } : {})}
         style={StyleSheet.absoluteFill} pointerEvents="box-none"
