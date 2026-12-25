@@ -285,7 +285,12 @@ export interface Title {
   level?: string;
   presentation?: TitlePresentation;
   clientLaunch?: { version: 1; resume?: ClientLaunchResume };
+  /** A coming live event (a game, a fight): `kind` stays movie, `canPlay` is false and `year` is omitted. */
+  event?: TitleEvent;
 }
+/** `label` names the kind of title ("NFL"), in the viewer's language where it is a word. `startsAt` is UTC, or the day
+ * alone (YYYY-MM-DD) while the time is not fixed; omitted when nothing is known. */
+export interface TitleEvent { label: string; league?: string; startsAt?: Timestamp }
 /** Where an extra comes from, when the server knows: `youtube` (a TMDB trailer). Omitted otherwise. */
 export type ExtraSource = 'youtube';
 /** An extra the client may play itself, in YouTube's privacy-enhanced embed. `embedUrl` is exactly

@@ -908,7 +908,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async detail(id: string, fresh = false) {
-    let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}`, undefined, { ...CACHED, fresh });
+    // The server writes an event's description in the viewer's zone, as it does the calendar.
+    let data = await this.http.request<V.TitleDetail>('GET', `/titles/${segment(id)}${query({ timezone: localeContext().timeZone })}`, undefined, { ...CACHED, fresh });
     // The detail endpoint can include only the first 50 episodes.
     if (data.title?.kind === 'season' && (data.episodes?.length ?? 0) >= 50) {
       const episodes = await this.seasonEpisodes(id).catch(() => undefined);

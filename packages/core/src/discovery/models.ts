@@ -83,6 +83,7 @@ export function card(title: Title, receipt = '', images?: Images, artWidth = 256
     ...(loudness ? { loudness } : {}),
     ...(title.clientLaunch || title.media?.role === 'game' || title.level === 'game' ? { interactive: true } : {}),
     ...(title.libraryId ? { libraryId: title.libraryId } : {}),
+    ...(title.event?.label ? { event: { label: title.event.label, startsAt: title.event.startsAt ?? '' } } : {}),
     ...(shape === 'poster' || shape === 'landscape' || shape === 'square' ? { cardShape: shape } : {}),
     ...(Array.isArray(actions) ? { viewerActions: actions } : {}),
     ...(media?.class === 'photo' && media.role === 'album' && title.media?.childCount !== undefined ? { itemCount: media.childCount } : {}),

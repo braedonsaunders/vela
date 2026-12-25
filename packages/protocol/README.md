@@ -387,6 +387,12 @@ library to show `Title.airDate` as `YYYY-MM-DD`, falling back to the numeric yea
 `Title.dateDisplay: "date"` carries the same rule through rows, detail and search
 answers that are no longer accompanied by their library declaration.
 
+`Title.event` marks a coming live event (a game, a fight): `{ label, league?, startsAt? }`.
+The title keeps `kind: "movie"`, has no `year` and answers `canPlay: false`. Clients show
+`label` where they would name the kind and write `startsAt` (UTC, or a day alone) in the
+device's zone. `GET /titles/:id?timezone=<IANA name>` has the server write an event's
+`summary` in that zone; other titles and older servers ignore it.
+
 A declared `LibraryTab.kind: "live"` is a content-library catalogue, not Live TV.
 It is available only with `features.libraryLive`; older servers and libraries
 without such a tab expose no UI. `GET /libraries/:id/live` accepts the declared

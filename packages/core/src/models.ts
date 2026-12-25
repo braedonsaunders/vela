@@ -48,6 +48,8 @@ export interface Card {
   genres: string[];
   durationLabel: string;
   yearLabel: string;
+  /** A coming live event: what it is called, and its start (UTC, or the day alone) for the device to write out. */
+  event?: { label: string; startsAt: string };
   progressLabel: string;
   seasonNumberLabel: string;
   episodeNumberLabel: string;

@@ -3,6 +3,7 @@
 // or by description as a fallback); `search.descriptive` stays empty, so a document drawing the
 // two lanes it once had draws one list. The semantics are those of the Contract
 // renderer's table (tools/renderer.ts at afc4578), key for key.
+import { eventCard } from '../../event-card';
 import { selectEnv } from '../../host-source';
 import { cardFacts, joinMeta } from '../../meta-line';
 import { msg, resultKey } from '@vela/core';
@@ -92,7 +93,8 @@ export const SEARCH_VOCABULARY: Record<string, Accessor> = {
   'search.cardFacts': (c, e) => {
     if (!c.card) return '';
     const short = e.small && (c.searchSection?.results.length ?? 0) >= 3;
-    const parts = short ? [c.card.yearLabel, c.card.durationLabel] : [c.card.facts];
+    const card = eventCard(c.card);
+    const parts = short ? [card.yearLabel, card.durationLabel] : [card.facts];
     // A phone's narrow cards wrap their facts between facts; wider and TV layouts keep the one line.
     return e.small && !e.tv ? cardFacts(parts, short ? '' : c.card.rating) : joinMeta(parts);
   },

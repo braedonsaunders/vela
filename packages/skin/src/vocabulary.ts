@@ -3,6 +3,7 @@
 // view state). The semantics are those of the Contract renderer's table (tools/renderer.ts),
 // key for key. A template calls only the accessors it names.
 import { episodeSpoilerCard, episodeSpoilersFor } from './episode-spoilers';
+import { eventCard } from './event-card';
 import { cardFacts, joinMeta, mediaFactsLine } from './meta-line';
 import { identityKeys } from './identity-keys';
 import { hexColour, luminance, parseColour } from './screen/colour';
@@ -197,16 +198,17 @@ function cardName(x: Card): string {
     return `${title}, ${x.facts}`;
   }
   const progress = x.played ? t('ui.watched') : x.progressSeconds > 0 && x.durationSeconds > 0 ? t('ui.progressComplete', { progress: x.progressLabel }) : '';
-  return t('ui.openTitleYearProgress', { title: x.name, year: x.year > 0 ? t('ui.year', { year: x.yearLabel }) : '', progress });
+  return t('ui.openTitleYearProgress', { title: x.name, year: x.year > 0 || x.event && x.yearLabel ? t('ui.year', { year: x.yearLabel }) : '', progress });
 }
 const factsLine = (x: Card) => mediaFactsLine([x.facts], x.genres, x.rating);
 const kindId = (x: Card) => `${x.id}|${x.kind}|${x.receipt}`;
 
 /** A title's kind as the page names it. A media class (music, books, audiobooks) names it by its
  * role: a plugin's book still arrives as kind 'movie', the structural projection, and is no film. */
-/** The kind a title page names: a plugin video child by its own role ("Concert"), else kindLabelKey's word. */
-export function kindLabel(x: Pick<Card, 'kind' | 'media' | 'videoRole'>): string {
-  return (x.videoRole && !x.media ? videoRoleLabel(x.videoRole) : '') || t(kindLabelKey(x));
+/** The kind a title page names: an event by its own word ("NFL"), a plugin video child by its role ("Concert"),
+ * else kindLabelKey's word. */
+export function kindLabel(x: Pick<Card, 'kind' | 'media' | 'videoRole' | 'event'>): string {
+  return x.event?.label || (x.videoRole && !x.media ? videoRoleLabel(x.videoRole) : '') || t(kindLabelKey(x));
 }
 export function kindLabelKey(x: Pick<Card, 'kind' | 'media'>): string {
   const media = x.media;
@@ -264,7 +266,7 @@ export function detailPlaybackCard(d: DetailModel): Card | undefined {
 function from(field: 'card' | 'hero', read: (x: Card) => string): Accessor {
   return (c, e) => {
     const x = c[field];
-    return x ? read(episodeSpoilerCard(x, e.episodeSpoilers)) : '';
+    return x ? read(eventCard(episodeSpoilerCard(x, e.episodeSpoilers))) : '';
   };
 }
 
@@ -278,7 +280,7 @@ function cardContextParts(c: Ctx, e: Env): Card['contextParts'] {
 function title(read: (x: Card, d: DetailModel) => string, none = ''): Accessor {
   return (_, e) => {
     const x = e.detail?.title[0];
-    return e.detail && x ? read(episodeSpoilerCard(x, e.episodeSpoilers), e.detail) : none;
+    return e.detail && x ? read(eventCard(episodeSpoilerCard(x, e.episodeSpoilers)), e.detail) : none;
   };
 }
 function detail(read: (d: DetailModel, e: Env) => string, none = ''): Accessor {
@@ -353,7 +355,10 @@ export const VOCABULARY: Record<string, Accessor> = {
     x.yearLabel,
     x.itemCount === undefined ? '' : t(`data.seasonEpisodes.${plural(x.itemCount)}`, { count: number(x.itemCount) }),
   ])),
-  'card.facts': (c, e) => c.card ? e.small && !e.tv ? cardFacts([c.card.facts], c.card.rating) : joinMeta([c.card.facts]) : '',
+  'card.facts': (c, e) => {
+    const facts = c.card ? eventCard(c.card).facts : '';
+    return e.small && !e.tv ? cardFacts([facts], c.card?.rating ?? '') : joinMeta([facts]);
+  },
   'hero.facts': from('hero', x => joinMeta([x.facts])),
   'card.factsLine': from('card', factsLine),
   'hero.factsLine': from('hero', factsLine),

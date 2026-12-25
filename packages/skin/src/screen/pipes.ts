@@ -68,6 +68,16 @@ export function startText(value: unknown): string {
   return `${day} ${clock}`;
 }
 
+/** An event's start as `startText` has it; only the day ("Tomorrow", "Sat", "Nov 30") while its time is not fixed. */
+export function eventStartText(value: unknown): string {
+  const only = dateOnly(value);
+  if (only === undefined) return startText(value);
+  const days = dayOffset(value)!;
+  if (Math.abs(days) <= 1) return relativeDay(days);
+  const { formatLocale } = localeContext();
+  return dateLabel(formatLocale, { ...(Math.abs(days) < 7 ? { weekday: 'short' } : { month: 'short', day: 'numeric' }), timeZone: 'UTC' }, only * 86_400_000);
+}
+
 /** A day chip's label: Today, Tomorrow, Yesterday, else "Thu 26". */
 export function dayText(value: unknown): string {
   const days = dayOffset(value);

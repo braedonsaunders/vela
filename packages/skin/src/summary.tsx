@@ -1,4 +1,5 @@
 import { episodeSpoilerCard } from './episode-spoilers';
+import { eventCard } from './event-card';
 // Every title synopsis (including legacy documents binding detail.summary) uses this part.
 // Measure an unclamped copy at the same width: short copy is ordinary text, never a dead focus stop.
 import { msg } from '@vela/core';
@@ -94,7 +95,7 @@ function DescriptionSheet({ value, close, restore }: { value: string; close(): v
   const [focused, setFocused] = useState(false);
   const [reading, setReading] = useState(false);
   const item = env.detail?.title[0];
-  const title = item && episodeSpoilerCard(item, env.episodeSpoilers);
+  const title = item && eventCard(episodeSpoilerCard(item, env.episodeSpoilers));
   return (
     <Modal visible transparent animationType="none" onRequestClose={close} onDismiss={restore}
       supportedOrientations={['portrait', 'landscape']}>
