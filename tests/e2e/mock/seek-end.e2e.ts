@@ -103,7 +103,7 @@ test('seeking to the end of an episode with a language version returns to the sh
       id: 'ether-slot:v1:eyJrIjoibGFuZ3VhZ2UiLCJsIjoiZW5nbGlzaCJ9',
       label: 'English version', availability: 'fetch', resolution: '4K', recommended: false,
     });
-    await expect(screen.getByText('S1 · E3 · Pressure Drop', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByText('S1 · E3 · Pressure Drop', { exact: true })).toBeVisible({ timeout: 45_000 });
     await waitForVideoPlayback(browser, screen);
     await browser.mouse.move(720, 440);
     await openPlayerPreferences(screen);

@@ -55,13 +55,13 @@ for (const { mode, name } of cases) {
         const cursor = (await videoState(browser)).position;
         await expect.poll(async () => (await videoState(browser)).position).toBeGreaterThan(cursor + 1);
         expect(starts - startsBeforeSwitch).toBe(0);
-        await expect(notice).toBeHidden({ timeout: 10_000 });
+        await expect(notice).toBeHidden({ timeout: 45_000 });
         await expect(screen.getByTestId('player-status')).toBeHidden();
       } else if (mode === 4) {
         await waitForVideoPlayback(browser, screen);
         expect(starts - startsBeforeSwitch).toBe(24);
       } else {
-        await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 25_000 });
+        await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 45_000 });
         await expect(notice).toBeHidden();
         await expect(alternate).toBeEnabled();
         expect(starts - startsBeforeSwitch).toBe(1);
@@ -102,7 +102,7 @@ test('a pinned release lost during playback restarts on Auto at the held positio
   const savedWatch = await (await fetch(watch)).text();
   const nextStart = () => page.waitForResponse(response =>
     response.request().method() === 'POST' && new URL(response.url()).pathname === '/vela/v0/playback' && response.ok(),
-  { timeout: 10_000 });
+  { timeout: 45_000 });
   const loseSource = async (plan: 'pinned' | 'automatic', sessionId: string) => {
     const response = await fetch(origin + '/__admin/version-source-loss', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ sessionId }),

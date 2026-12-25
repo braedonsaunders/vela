@@ -204,9 +204,9 @@ describe('Film deterministic release gate', () => {
     expect(await admin(browser, 'faults', { stallMs: 24_000, bootstrapDelayMs: 24_000 })).toBe(200);
     try {
       await app.open(`/vela/watch/${title}?positionSeconds=0`);
-      await expect(screen.getByTestId('watch-stage')).toBeVisible({ timeout: 10_000 });
-      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 10_000 });
-      await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeVisible({ timeout: 25_000 });
+      await expect(screen.getByTestId('watch-stage')).toBeVisible({ timeout: 45_000 });
+      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
+      await expect(screen.getByRole('heading', 'Playback is taking longer than expected')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByText('Waiting for the first picture from this stream.')).toBeVisible();
       await expect(screen.getByRole('button', 'Try again')).toBeEnabled();
       await app.screenshot('film-slow-first-picture');
@@ -236,7 +236,7 @@ describe('Film deterministic release gate', () => {
       const first = requestFor(firstVersion);
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${firstVersion}`);
       await first;
-      await expect(screen.getByText('Waiting for the server to start playback.')).toBeVisible({ timeout: 20_000 });
+      await expect(screen.getByText('Waiting for the server to start playback.')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByRole('button', 'Try again')).toBeEnabled();
       await app.screenshot('film-waiting-for-server');
       await screen.getByRole('button', 'Play another version').tap();
@@ -263,7 +263,7 @@ describe('Film deterministic release gate', () => {
         ? route.fulfill({ status: 422, json: { error: { class: 'source', code: 'version_unavailable', message: 'This version could not open', retry: { allowed: false } } } })
         : route.continue(), { times: 1 });
       await app.open(`/vela/watch/${title}?positionSeconds=0&versionId=${version}`);
-      await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible({ timeout: 20_000 });
+      await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible({ timeout: 45_000 });
       await screen.getByRole('button', 'Try another version').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
       const replacement = page.waitForResponse(response => {
@@ -368,7 +368,7 @@ describe('Film deterministic release gate', () => {
   test('versions report the release actually playing after failover', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
-    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 45_000 });
     await screen.getByRole('button', 'Versions').tap();
     await expect(screen.getByTestId('versions-sheet')).toBeVisible();
     await expect(screen.getByText('Remembered')).toBeVisible();
@@ -381,7 +381,7 @@ describe('Film deterministic release gate', () => {
     await waitForVideoReady(browser, screen);
     expect(await browser.evaluate(async () => (await fetch('/__admin/failover', { method: 'POST' })).status)).toBe(200);
     await screen.getByTestId('player-quality-button').tap();
-    await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 45_000 });
     await screen.getByTestId('player-quality-button').tap();
     await screen.getByRole('button', 'Close player').tap();
   });
@@ -427,7 +427,7 @@ describe('Film deterministic release gate', () => {
         const response = await fetch('/__e2e/last-playback');
         return response.ok ? await response.json() : null;
       })).toMatchObject({ titleId: title, versionId });
-      await expect.poll(() => position(scrubber), { timeout: 30_000 }).toBeGreaterThan(cursor + 1);
+      await expect.poll(() => position(scrubber), { timeout: 45_000 }).toBeGreaterThan(cursor + 1);
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Pause');
     } finally {
       expect(await admin(browser, 'faults', { failVersionSwitchOnce: false })).toBe(200);
@@ -615,7 +615,7 @@ describe('Film deterministic release gate', () => {
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       const started = performance.now();
       await expect(screen.getByTestId('player-version-notice')).toHaveText(
-        /^Could not switch version\./, { timeout: 16_000 });
+        /^Could not switch version\./, { timeout: 45_000 });
       expect(performance.now() - started).toBeGreaterThan(10_000);
       await expect(screen.getByTestId('player-use-automatic-version')).toHaveCount(0);
       await app.screenshot('film-version-switch-timeout');
@@ -666,7 +666,7 @@ describe('Film deterministic release gate', () => {
     const restore = await preserveWatchState(browser, EPISODES);
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=0');
-      await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText('S1 · E3 · Pressure Drop')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('vela-launch')).toBeHidden();
       const scrubber = screen.getByTestId('player-scrub');
       await waitForVideoPlayback(browser, screen);
@@ -678,7 +678,7 @@ describe('Film deterministic release gate', () => {
         await expect.poll(async () => {
           const video = await videoState(browser);
           return video.hasFrame && !video.seeking && video.position >= seconds - 0.5;
-        }, { timeout: 30_000 }).toBe(true);
+        }, { timeout: 45_000 }).toBe(true);
       };
 
       await seekToMarker(10);
@@ -706,15 +706,15 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 
       await seekToMarker(145);
-      await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('player-skip-credits')).toBeVisible({ timeout: 45_000 });
       await screen.getByTestId('player-skip-credits').tap();
       await waitForSkip(155);
       await expect(screen.getByTestId('player-skip-credits')).toBeHidden();
 
       await seekToMarker(170);
-      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 45_000 });
       await screen.getByRole('button', 'Play now').tap();
-      await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText('S1 · E4 · A Distant Light')).toBeVisible({ timeout: 45_000 });
     } catch (error) {
       await app.screenshot('film-skip-before-cleanup');
       throw error;
@@ -746,7 +746,7 @@ describe('Film deterministic release gate', () => {
       await waitForVideoPlayback(browser, screen);
       await browser.mouse.move(720, 440);
       await seekFraction(screen.getByTestId('player-scrub'), 0.96);
-      await expect(screen.getByTestId('watch-stage')).toBeHidden({ timeout: 30_000 });
+      await expect(screen.getByTestId('watch-stage')).toBeHidden({ timeout: 45_000 });
       await expect.poll(() => new URL(page.url()).pathname).toBe(`/vela/title/${title}`);
       await expect(play).toBeVisible();
       await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('detail-play');
@@ -770,7 +770,7 @@ describe('Film deterministic release gate', () => {
       const page = runningBrowserPage(new URL(await browser.url()).origin);
       await app.open(`/vela/watch/${episode}?positionSeconds=172`);
       await waitForVideoPlayback(browser, screen);
-      await expect(screen.getByRole('heading', 'Meridian Station')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Meridian Station')).toBeVisible({ timeout: 45_000 });
       await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/title/show-meridian');
       await expect(screen.getByTestId('watch-stage')).toBeHidden();
       await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('detail-play');
@@ -909,18 +909,18 @@ describe('Film deterministic release gate', () => {
     const restore = await preserveWatchState(browser, EPISODES);
     try {
       await app.open('/vela/watch/' + PRESSURE_DROP + '?positionSeconds=162');
-      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 45_000 });
       await expect(screen.getByRole('button', 'Play now')).toBeEnabled();
       await expect(screen.getByRole('button', 'Keep watching')).toBeEnabled();
       await expect(screen.getByTestId('player-up-next-seconds')).toHaveText(/^Starts in [1-9] s$/);
       await expect.poll(async () => browser.evaluate(async () => {
         const response = await fetch('/__e2e/last-playback');
         return response.ok ? (await response.json()).titleId : '';
-      }), { timeout: 30_000 }).toBe(A_DISTANT_LIGHT);
+      }), { timeout: 45_000 }).toBe(A_DISTANT_LIGHT);
       await expect(screen.getByTestId('player-up-next')).toBeHidden();
       await expect.poll(() => browser.evaluate(async id =>
         (await (await fetch('/__admin/download-watch/' + id)).json())?.played, PRESSURE_DROP)).toBe(true);
-      await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 45_000 });
       await waitForVideoPlayback(browser, screen);
     } finally {
       const close = screen.getByRole('button', 'Close player');
@@ -947,7 +947,7 @@ describe('Film deterministic release gate', () => {
       await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 60_000 });
       await app.screenshot('up-next-after-credits-countdown');
       await expect.poll(() => starts.includes(A_DISTANT_LIGHT), { timeout: 60_000 }).toBe(true);
-      await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText('S1 · E4 · A Distant Light', { exact: true })).toBeVisible({ timeout: 45_000 });
       const { ended, samples } = await upNextRecord(browser);
       // The episode's own end of file, seen by the video element itself.
       expect(ended.length).toBeGreaterThan(0);
@@ -1053,7 +1053,7 @@ describe('Film deterministic release gate', () => {
       await browser.mouse.move(720, 440);
       await seekFraction(screen.getByTestId('player-scrub'), 0.65);
       expect(new URL((await range).url()).pathname.split('/').includes(sessionId!)).toBe(true);
-      await expect.poll(() => playing.get(sessionId!) ?? 0, { timeout: 25_000 }).toBeGreaterThan(110);
+      await expect.poll(() => playing.get(sessionId!) ?? 0, { timeout: 45_000 }).toBeGreaterThan(110);
       expect(playing.size).toBe(1);
     } finally {
       try {
@@ -1080,12 +1080,12 @@ describe('Film deterministic release gate', () => {
     try {
       // Leave later parts of the original unbuffered so the seek requests a new byte range.
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
-      await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 45_000 });
       await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       await expect(screen.getByTestId('versions-sheet')).toBeHidden();
       await screen.getByTestId('detail-play').tap();
-      await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('button', 'Close player')).toBeVisible({ timeout: 45_000 });
       // Exercise recovery after playback started. The scrubber can be enabled
       // while the native video is still opening or settling its initial position.
       await waitForVideoPlayback(browser, screen);
@@ -1094,7 +1094,7 @@ describe('Film deterministic release gate', () => {
       await expect.poll(async () => {
         const video = await videoState(browser);
         return video.hasFrame && !video.seeking ? video.position : 0;
-      }, { timeout: 10_000 }).toBeGreaterThan(55);
+      }, { timeout: 45_000 }).toBeGreaterThan(55);
 
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostAfterSeek: true, originalLostVersionUnavailable: false })).toBe(200);
       await browser.mouse.move(720, 700);
@@ -1102,12 +1102,12 @@ describe('Film deterministic release gate', () => {
       await expect.poll(() => originalLostRemaining(browser)).toBe(0);
       await browser.mouse.move(720, 700);
       await screen.getByTestId('player-quality-button').tap();
-      await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('radio', /1080p WEB-DL · DD\+ 5\.1.*Playing now/)).toBeVisible({ timeout: 45_000 });
       await expect.poll(async () => {
         const video = await videoState(browser);
         return video.hasFrame && !video.seeking ? video.position : 0;
-      }, { timeout: 10_000 }).toBeGreaterThan(90);
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(90);
+      }, { timeout: 45_000 }).toBeGreaterThan(90);
+      await expect.poll(() => position(scrubber), { timeout: 45_000 }).toBeGreaterThan(90);
       await screen.getByTestId('player-quality-button').tap();
       await screen.getByRole('button', 'Close player').tap();
     } finally {
@@ -1124,7 +1124,7 @@ describe('Film deterministic release gate', () => {
     expect(await admin(browser, 'sidecar', { enabled: true, pathId: 'direct' })).toBe(200);
     try {
       expect(await admin(browser, 'faults', { bandwidthBps: 3_000_000 })).toBe(200);
-      await expect(screen.getByRole('button', 'Versions')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('button', 'Versions')).toBeVisible({ timeout: 45_000 });
       await screen.getByRole('button', 'Versions').tap();
       await screen.getByRole('radio', /4K Dolby Vision Remux/).tap();
       await expect(screen.getByTestId('versions-sheet')).toBeHidden();
@@ -1137,7 +1137,7 @@ describe('Film deterministic release gate', () => {
       await expect.poll(async () => {
         const video = await videoState(browser);
         return video.hasFrame && !video.seeking ? video.position : 0;
-      }, { timeout: 10_000 }).toBeGreaterThan(55);
+      }, { timeout: 45_000 }).toBeGreaterThan(55);
       await browser.mouse.move(720, 700);
       await screen.getByTestId('player-toggle').tap();
       await expect(screen.getByTestId('player-toggle')).toHaveAttribute('aria-label', 'Play');
@@ -1145,9 +1145,9 @@ describe('Film deterministic release gate', () => {
       expect(await admin(browser, 'faults', { originalLost409: 1, originalLostAfterSeek: true, originalLostVersionUnavailable: true })).toBe(200);
       await seekFraction(scrubber, 0.9);
       await expect.poll(() => originalLostRemaining(browser), { timeout: 60_000 }).toBe(0);
-      await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 10_000 });
+      await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('player-version-notice')).toBeHidden();
-      await expect.poll(() => position(scrubber), { timeout: 10_000 }).toBeGreaterThan(155);
+      await expect.poll(() => position(scrubber), { timeout: 45_000 }).toBeGreaterThan(155);
       await screen.getByRole('button', 'Try another version').tap();
       await expect(screen.getByRole('radio', /1080p WEB-DL/)).toBeEnabled();
     } finally {
@@ -1180,14 +1180,14 @@ describe('Film deterministic release gate', () => {
   test('a title Ether is still preparing waits in the server\'s words past five attempts, then plays', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
-    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 45_000 });
     // Seven `preparing` answers a second apart: six download-queue positions, then finding a source.
     expect(await admin(browser, 'faults', { videoStartPreparing: 7 })).toBe(200);
     try {
       await app.open('/vela/watch/title-1-1?positionSeconds=0');
-      await expect(screen.getByTestId('player-preparing')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('player-preparing')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('player-preparing')).toHaveText(/queued at the provider behind \d active downloads/);
-      await expect(screen.getByText('Finding a source…')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText('Finding a source…')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('player-retrying')).toBeHidden();
       await waitForVideoReady(browser, screen);
       await expect(screen.getByTestId('player-preparing')).toBeHidden();
@@ -1205,7 +1205,7 @@ describe('Film deterministic release gate', () => {
     try {
       expect(await admin(browser, 'faults', { videoStartBusyOnce: true })).toBe(200);
       await app.open(`/vela/watch/${title}?positionSeconds=0`);
-      await expect(screen.getByTestId('player-retrying')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('player-retrying')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Retrying…$/);
       await expect(screen.getByText('The server is busy.', { exact: true })).toBeVisible();
       await expect(screen.getByTestId('player-preparing')).toBeHidden();
@@ -1244,7 +1244,7 @@ describe('Film deterministic release gate', () => {
       await archived.tap();
       expect(await (await preparing).json()).toMatchObject({ error: { code: 'version_preparing', retry: { allowed: true } } });
       await expect(notice).toHaveText(/^Preparing…$/);
-      await expect(archived).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
+      await expect(archived).toHaveAttribute('aria-checked', 'true', { timeout: 45_000 });
       await expect(notice).toBeHidden();
 
       // No free stream: a capacity refusal the server allows to be retried after three seconds.
@@ -1255,7 +1255,7 @@ describe('Film deterministic release gate', () => {
       expect(await (await busy).json()).toMatchObject({ error: { code: 'playback_capacity', retry: { allowed: true, afterSeconds: 3 } } });
       await expect(notice).toHaveText(/^Retrying…$/);
       await app.screenshot('film-version-switch-retrying');
-      await expect(web).toHaveAttribute('aria-checked', 'true', { timeout: 30_000 });
+      await expect(web).toHaveAttribute('aria-checked', 'true', { timeout: 45_000 });
       await expect(notice).toBeHidden();
       await waitForVideoPlayback(browser, screen);
     } finally {
@@ -1268,7 +1268,7 @@ describe('Film deterministic release gate', () => {
   test('with a coarse pointer, mouse clicks just inside the top and bottom edges of the taller timeline target seek the film', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/title/title-1-1');
-    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('heading', 'The Last Observatory')).toBeVisible({ timeout: 45_000 });
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     // The browser reports a coarse pointer (a phone or tablet) while the flag is set.
     await page.addInitScript(() => {
@@ -1306,7 +1306,7 @@ describe('Film deterministic release gate', () => {
         await expect.poll(async () => {
           const video = await videoState(browser);
           return !video.seeking && Math.abs(video.position - duration * edge.fraction) < 3;
-        }, { timeout: 10_000 }).toBe(true);
+        }, { timeout: 45_000 }).toBe(true);
       }
       await screen.getByRole('button', 'Close player').tap();
     } finally {

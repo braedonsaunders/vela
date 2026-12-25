@@ -29,7 +29,7 @@ test('a browser without original playback still declares its audio output', asyn
       await page.evaluate(value => sessionStorage.setItem('e2e.channels', String(value)), channels);
       starts.length = 0;
       await app.open('/vela/watch/title-1-2?positionSeconds=0');
-      await expect.poll(() => starts.length, { timeout: 30_000 }).toBeGreaterThan(0);
+      await expect.poll(() => starts.length, { timeout: 45_000 }).toBeGreaterThan(0);
       expect(starts[0]!.originalPlayback).toBeUndefined();
       expect(starts[0]!.audioOutput?.maxChannels).toBe(channels);
       await app.open('/vela/');

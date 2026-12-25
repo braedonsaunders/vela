@@ -176,11 +176,11 @@ describe('Viewer Calendar', () => {
       await expect(period).toHaveText(periodText!);
 
       await set({ calendarDisabled: true });
-      await expect.poll(() => browser.evaluate(() => location.pathname), { timeout: 35_000 }).toBe('/vela/');
+      await expect.poll(() => browser.evaluate(() => location.pathname), { timeout: 45_000 }).toBe('/vela/');
       await expect(screen.getByRole('link', 'Calendar')).not.toBeVisible();
       await set({ calendarDisabled: false });
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-      await expect(screen.getByRole('link', 'Calendar')).toBeVisible({ timeout: 35_000 });
+      await expect(screen.getByRole('link', 'Calendar')).toBeVisible({ timeout: 45_000 });
     } finally {
       await set(previous);
       await app.clearState();

@@ -18,7 +18,7 @@ describe('Home collection card shape', () => {
           const { width, height } = image.getBoundingClientRect();
           return { width, height };
         }).filter(({ width, height }) => width > 0 && height > 0));
-      await expect.poll(async () => (await artwork()).length, { timeout: 15_000 }).toBe(3);
+      await expect.poll(async () => (await artwork()).length, { timeout: 45_000 }).toBe(3);
       expect((await artwork()).map(({ width, height }) => width / height)).toEqual([1, 1, 1]);
     }
   });

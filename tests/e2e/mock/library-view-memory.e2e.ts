@@ -24,7 +24,7 @@ const clearPreference = (browser: Browser) =>
   browser.evaluate(prefix => { try { for (const key of Object.keys(localStorage)) if (key.startsWith(`${prefix}.`)) localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
 const openMovies = async (app: App, screen: Screen, search = '') => {
   await app.open(`/vela/library/movies${search}`);
-  await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 45_000 });
 };
 const chosen = { tab: 'Library', sort: 'Sort: Year, Descending', params: { view: 'library', sort: 'year', dir: 'desc' } };
 const opening = { tab: 'Recommendations', params: {} };
@@ -36,7 +36,7 @@ const path = (browser: Browser) => browser.evaluate(() => location.pathname);
 const reload = async (browser: Browser) => {
   await browser.evaluate(() => { (window as unknown as { beforeReload?: boolean }).beforeReload = true; return null; });
   await browser.reload();
-  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 45_000 }).toBe(false);
 };
 // The first viewer picks the Library tab, Year and Descending in Movies.
 const pickYear = async (browser: Browser, screen: Screen) => {
@@ -54,20 +54,20 @@ const moviesLinks = (browser: Browser) => browser.evaluate(() => [...new Set([..
 // Movies opened from the navigation, by way of Home.
 const fromNavigation = async (browser: Browser, screen: Screen) => {
   await screen.getByRole('link', 'Home').first().tap();
-  await expect.poll(() => path(browser), { timeout: 30_000 }).toBe('/vela/');
+  await expect.poll(() => path(browser), { timeout: 45_000 }).toBe('/vela/');
   await screen.getByRole('link', 'Movies').first().tap();
-  await expect.poll(() => path(browser), { timeout: 30_000 }).toBe('/vela/library/movies');
+  await expect.poll(() => path(browser), { timeout: 45_000 }).toBe('/vela/library/movies');
 };
 // A title opened from the library page on show, then Back, Forward and Back again through it.
 const throughTitle = async (browser: Browser, screen: Screen, expected: object) => {
   await screen.getByRole('link', /^Open .*, \d{4}$/).first().tap();
-  await expect.poll(() => path(browser), { timeout: 30_000 }).toMatch(/^\/vela\/title\//);
+  await expect.poll(() => path(browser), { timeout: 45_000 }).toMatch(/^\/vela\/title\//);
   await browser.back();
-  await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(expected);
+  await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(expected);
   await browser.forward();
-  await expect.poll(() => path(browser), { timeout: 30_000 }).toMatch(/^\/vela\/title\//);
+  await expect.poll(() => path(browser), { timeout: 45_000 }).toMatch(/^\/vela\/title\//);
   await browser.back();
-  await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(expected);
+  await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(expected);
 };
 // The mock's sign-in and refresh answer another viewer id, as a second viewer on this device.
 const auth = /\/vela\/v0\/auth\/(sign-in|refresh)(\?|$)/;
@@ -173,7 +173,7 @@ describe('Library view memory release gate', () => {
       // From the navigation the library opens on that tab and sort, and the address says so; the
       // navigation's link to it carries them too.
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(chosen);
       expect(await moviesLinks(browser)).toEqual(['/vela/library/movies?view=library&sort=year&dir=desc']);
       // A reload keeps them, and launching writes nothing over the stored entries.
       await browser.addInitScript(prefix => {
@@ -187,14 +187,14 @@ describe('Library view memory release gate', () => {
       }, PREFERENCE);
       await reload(browser);
       // The write log exists only in a document loaded after the init script was added.
-      await expect.poll(() => browser.evaluate(() => Array.isArray((window as unknown as { preferenceWrites?: string[] }).preferenceWrites)), { timeout: 30_000 }).toBe(true);
-      await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      await expect.poll(() => browser.evaluate(() => Array.isArray((window as unknown as { preferenceWrites?: string[] }).preferenceWrites)), { timeout: 45_000 }).toBe(true);
+      await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 45_000 });
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(chosen);
       expect(await browser.evaluate(() => (window as unknown as { preferenceWrites?: string[] }).preferenceWrites ?? null)).toEqual([]);
 
       // A link that names its view opens that view, and is not remembered.
       await openMovies(app, screen, '?view=collections');
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
       expect(await saved(browser)).toEqual(entry);
 
       // The second viewer signs in on this device with the first viewer's choice still stored.
@@ -206,12 +206,12 @@ describe('Library view memory release gate', () => {
       await screen.getByRole('textbox', 'Username').fill('demo');
       await screen.getByRole('textbox', 'Password').fill('vela');
       await screen.getByRole('button', 'Sign in').tap();
-      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
       await browser.evaluate(entries => { for (const [key, value] of entries) localStorage.setItem(key!, value!); return null; }, stored);
       await reload(browser);
-      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual(opening);
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual(opening);
       expect(await saved(browser)).toEqual(entry);
       // The second viewer's own pick is stored under that viewer, beside the first viewer's.
       await screen.getByRole('tab', 'Collections').first().tap();
@@ -230,26 +230,26 @@ describe('Library view memory release gate', () => {
       await openMovies(app, screen);
       await pickYear(browser, screen);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(chosen);
       await throughTitle(browser, screen, chosen);
       expect(await saved(browser)).toEqual(entry);
 
       // A link with a view of its own keeps showing it through a title.
       await openMovies(app, screen, '?view=library');
       const linked = { tab: 'Library', sort: 'Sort: Recommended order, Ascending', params: { view: 'library' } };
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(linked);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(linked);
       await throughTitle(browser, screen, linked);
       expect(await saved(browser)).toEqual(entry);
 
       // A collection opened from a link to the Collections tab, left by its heading's Back.
       await openMovies(app, screen, '?view=collections');
       await screen.getByRole('link', 'Open Studio North, 46 titles', { exact: true }).tap();
-      await expect.poll(() => browser.evaluate(() => new URLSearchParams(location.search).get('facetTitle')), { timeout: 30_000 }).toMatch(/^Studio North/);
+      await expect.poll(() => browser.evaluate(() => new URLSearchParams(location.search).get('facetTitle')), { timeout: 45_000 }).toMatch(/^Studio North/);
       await screen.getByRole('button', 'Back to Collections').first().tap();
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
       expect(await saved(browser)).toEqual(entry);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(chosen);
     } finally {
       await clearPreference(browser);
     }
@@ -262,7 +262,7 @@ describe('Library view memory release gate', () => {
       await openMovies(app, screen);
       await expect.poll(() => shown(browser)).toEqual({ ...opening, tab: 'For You' });
       await screen.getByTestId('mobile-navigation').tap();
-      await expect(screen.getByRole('link', 'Movies').first()).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('link', 'Movies').first()).toBeVisible({ timeout: 45_000 });
       // Mark the rendered link to Movies, then pick the Library tab behind the open menu by a
       // click on its element, and read the address of that same element.
       expect(await browser.evaluate(() => {
@@ -296,7 +296,7 @@ describe('Library view memory release gate', () => {
       await screen.getByRole('tab', 'Recommendations').first().tap();
       await expect.poll(() => saved(browser)).toEqual([]);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual(opening);
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual(opening);
       expect(await moviesLinks(browser)).toEqual(['/vela/library/movies']);
     } finally {
       await clearPreference(browser);
@@ -310,14 +310,14 @@ describe('Library view memory release gate', () => {
       await openMovies(app, screen);
       await pickYear(browser, screen);
       await openMovies(app, screen, '?view=library');
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual({ tab: 'Library', sort: 'Sort: Recommended order, Ascending', params: { view: 'library' } });
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual({ tab: 'Library', sort: 'Sort: Recommended order, Ascending', params: { view: 'library' } });
       expect(await saved(browser)).toEqual(entry);
       await screen.getByTestId('library-sort').first().tap();
       await screen.getByRole('radio', 'Recommended order').tap();
       await screen.getByRole('button', 'Done').tap();
       await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual({ tab: 'Library', sort: 'Sort: Recommended order, Ascending', params: { view: 'library' } });
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual({ tab: 'Library', sort: 'Sort: Recommended order, Ascending', params: { view: 'library' } });
     } finally {
       await clearPreference(browser);
     }
@@ -330,12 +330,12 @@ describe('Library view memory release gate', () => {
       await openMovies(app, screen);
       await pickYear(browser, screen);
       await openMovies(app, screen, '?view=recommended');
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Recommendations', params: { view: 'recommended' } });
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual({ tab: 'Recommendations', params: { view: 'recommended' } });
       expect(await saved(browser)).toEqual(entry);
       await screen.getByRole('tab', 'Recommendations').first().tap();
       await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { sort: 'year', direction: 'desc' } }]);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Recommendations', params: { sort: 'year', dir: 'desc' } });
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual({ tab: 'Recommendations', params: { sort: 'year', dir: 'desc' } });
     } finally {
       await clearPreference(browser);
     }
@@ -349,14 +349,14 @@ describe('Library view memory release gate', () => {
       await pickYear(browser, screen);
       await openMovies(app, screen, '?view=library&sort=year&dir=asc');
       const ascending = { tab: 'Library', sort: 'Sort: Year, Ascending', params: { view: 'library', sort: 'year', dir: 'asc' } };
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(ascending);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(ascending);
       expect(await saved(browser)).toEqual(entry);
       await screen.getByTestId('library-sort').first().tap();
       await screen.getByRole('radio', 'Ascending').tap();
       await screen.getByRole('button', 'Done').tap();
       await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', sort: 'year', direction: 'asc' } }]);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(ascending);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(ascending);
     } finally {
       await clearPreference(browser);
     }
@@ -369,12 +369,12 @@ describe('Library view memory release gate', () => {
       await openMovies(app, screen);
       await pickYear(browser, screen);
       await openMovies(app, screen, '?view=collections');
-      await expect.poll(() => shown(browser), { timeout: 30_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
+      await expect.poll(() => shown(browser), { timeout: 45_000 }).toEqual({ tab: 'Collections', params: { view: 'collections' } });
       await screen.getByRole('tab', 'Library').first().tap();
       await expect.poll(() => shown(browser)).toEqual({ tab: 'Library', params: { view: 'library' } });
       await expect.poll(() => saved(browser)).toEqual(entry);
       await fromNavigation(browser, screen);
-      await expect.poll(() => shown(browser, true), { timeout: 30_000 }).toEqual(chosen);
+      await expect.poll(() => shown(browser, true), { timeout: 45_000 }).toEqual(chosen);
     } finally {
       await clearPreference(browser);
     }
@@ -390,7 +390,7 @@ describe('Library view memory release gate', () => {
       // TV Shows open in a second tab; Movies saved in the first; then Library picked in TV Shows.
       second = await browser.newTab();
       await app.open('/vela/library/shows');
-      await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('tablist', 'Library views').first()).toBeVisible({ timeout: 45_000 });
       await first.activate();
       await openMovies(app, screen);
       await pickYear(browser, screen);

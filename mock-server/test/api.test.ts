@@ -625,7 +625,7 @@ describe('mock server: catalogue and live', () => {
   });
 
   test('collections-only delay holds back collections while Home, items and rows answer at once', async () => {
-    const delayed = await launchMock({ VELA_MOCK_COLLECTIONS_DELAY_MS: '400' });
+    const delayed = await launchMock({ VELA_MOCK_COLLECTIONS_DELAY_MS: '3000' });
     try {
       const signed = await fetch(`${delayed.url}/vela/v0/auth/sign-in`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({
         idempotencyKey: 'slow-collections', username: 'demo', password: 'vela', device: { id: 'slow-collections', name: 'Test', platform: 'web', appVersion: '0.1' },
@@ -633,18 +633,22 @@ describe('mock server: catalogue and live', () => {
       const headers = { Authorization: `Bearer ${signed.accessToken}`, 'X-Vela-Device-Id': 'slow-collections' };
       const read = (path: string) => fetch(`${delayed.url}/vela/v0${path}`, { headers });
       const started = performance.now();
-      const collections = read('/libraries/movies/collections?limit=100').then(response => ({ response, ms: performance.now() - started }));
+      let collectionsAnswered = false;
+      const collections = read('/libraries/movies/collections?limit=100').then(response => {
+        collectionsAnswered = true;
+        return { response, ms: performance.now() - started };
+      });
       const others = await Promise.all(['/bootstrap', '/libraries/movies/items?limit=100', '/libraries/movies/rows?limit=100'].map(async path => {
         const response = await read(path);
-        return { path, ok: response.ok, ms: performance.now() - started };
+        return { path, ok: response.ok, beforeCollections: !collectionsAnswered };
       }));
       for (const other of others) {
         expect(other.ok).toBe(true);
-        expect(other.ms).toBeLessThan(400);
+        expect(other.beforeCollections).toBe(true);
       }
       const slow = await collections;
       expect(slow.response.ok).toBe(true);
-      expect(slow.ms).toBeGreaterThanOrEqual(390);
+      expect(slow.ms).toBeGreaterThanOrEqual(2990);
     } finally {
       await delayed.stop();
     }

@@ -39,8 +39,8 @@ export function videoState(browser: Browser) {
 
 export async function waitForVideoReady(browser: Browser, screen: Screen) {
   await expect.poll(async () => (await videoState(browser)).hasFrame, { timeout: 45_000 }).toBe(true);
-  await expect(screen.getByTestId('player-scrub')).toBeEnabled({ timeout: 30_000 });
-  await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 30_000 });
+  await expect(screen.getByTestId('player-scrub')).toBeEnabled({ timeout: 45_000 });
+  await expect(screen.getByRole('progressbar', 'Preparing your screening')).toBeHidden({ timeout: 45_000 });
 }
 
 export async function waitForVideoPlayback(browser: Browser, screen: Screen, height?: number) {
@@ -55,10 +55,12 @@ export async function waitForVideoPlayback(browser: Browser, screen: Screen, hei
     await expect(toggle).toBeEnabled();
     await toggle.press('Enter');
   }
-  await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
+  await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
   await expect.poll(async () => {
     const video = await videoState(browser);
     return !video.paused && !video.seeking && video.position > start.position;
   }).toBe(true);
+  // A stream restarted meanwhile plays a moment before its button says so; until then a press means Play.
+  await expect(toggle).toHaveAttribute('aria-label', 'Pause');
   if (height !== undefined) expect((await videoState(browser)).height).toBe(height);
 }

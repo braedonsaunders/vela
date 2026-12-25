@@ -18,7 +18,7 @@ test('Late Night shows an empty feed below the header and keeps Search reachable
     await screen.getByRole('textbox', 'Username').fill('demo');
     await screen.getByRole('textbox', 'Password').fill('vela');
     await screen.getByRole('button', 'Sign in').press('Enter');
-    await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 45_000 });
     await browser.setViewport({ width: 1280, height: 720 });
     await screen.getByTestId('profile-menu').press('Enter');
     await screen.getByTestId('skin-picker').press('Enter');

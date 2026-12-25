@@ -24,15 +24,15 @@ test('Movies Recommendations picks up progress from another device when the view
   try {
     expect(await seed({ ...(original ?? {}), played: false, positionSeconds: 0 })).toBe(200);
     await app.open('/vela/library/movies');
-    await expect(screen.getByRole('tab', 'Recommendations').first()).toBeVisible({ timeout: 30_000 });
-    await expect.poll(cardName, { timeout: 30_000 }).not.toBe('');
+    await expect(screen.getByRole('tab', 'Recommendations').first()).toBeVisible({ timeout: 45_000 });
+    await expect.poll(cardName, { timeout: 45_000 }).not.toBe('');
     expect(await cardName()).not.toContain('complete');
 
     // Watched on another device while this one was away.
     expect(await seed({ ...(original ?? {}), played: false, positionSeconds: 900 })).toBe(200);
     await page.clock.setFixedTime(new Date(await page.evaluate(() => Date.now()) + 61_000));
     await foreground();
-    await expect.poll(cardName, { timeout: 15_000 }).toContain('complete');
+    await expect.poll(cardName, { timeout: 45_000 }).toContain('complete');
     await app.screenshot('library-return-progress');
   } finally {
     expect(await seed(original)).toBe(200);

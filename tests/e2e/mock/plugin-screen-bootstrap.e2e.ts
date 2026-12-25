@@ -12,11 +12,11 @@ test('a plugin section offers a retry when its bootstrap announcement could not 
   try {
     await page.goto(origin + '/vela/screen/sports');
     const retry = screen.getByTestId('screen-discovery-retry');
-    await expect(retry).toBeVisible({ timeout: 30_000 });
+    await expect(retry).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByText('This page isn’t available right now')).toBeVisible();
     await expect(screen.getByTestId('sports-screen-sports')).toHaveCount(0);
     await retry.tap();
-    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('sports-screen-sports')).toBeVisible({ timeout: 45_000 });
     await expect(retry).toHaveCount(0);
     expect(new URL(page.url()).pathname).toBe('/vela/screen/sports');
   } finally {

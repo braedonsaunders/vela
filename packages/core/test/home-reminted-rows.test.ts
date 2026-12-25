@@ -459,7 +459,7 @@ test('a shelf the server re-mints while it reads on spends what is left of its r
     return request(...args);
   };
   await home.ensure();
-  const deadline = performance.now() + 1000;
+  const deadline = performance.now() + 60_000;
   while (feed.calls.filter(call => call === 'bootstrap').length < 2 || box.get().home.rowsLoading.length) {
     if (performance.now() > deadline) throw new Error(JSON.stringify(feed.calls));
     await new Promise(resolve => setTimeout(resolve, 2));
@@ -600,7 +600,7 @@ test('while a library is hidden, a shelf whose titles cannot be placed reads on 
   box.update('auth', () => ({ serverId: 'srv', viewerId: 'viewer' }) as never);
   box.update('libraryOrders', () => ({ [libraryOrderKey('srv', 'viewer')]: { order: [], hidden: ['kids'] } }));
   await home.ensure();
-  const deadline = performance.now() + 1000;
+  const deadline = performance.now() + 60_000;
   while (feed.calls.length < 6 || box.get().home.rowsLoading.length) {
     if (performance.now() > deadline) throw new Error(JSON.stringify(feed.calls));
     await new Promise(resolve => setTimeout(resolve, 2));

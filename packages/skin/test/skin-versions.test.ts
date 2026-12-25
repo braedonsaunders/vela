@@ -42,5 +42,5 @@ describe('built-in skin versions', () => {
     } finally {
       await rm(out, { recursive: true, force: true });
     }
-  }, 60000);
+  });
 });

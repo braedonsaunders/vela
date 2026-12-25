@@ -91,8 +91,9 @@ export default {
   cache: { mode: 'read-write', dir: '.e2e/cache' },
   workers: 1,
   retries: 0,
-  timeout: 240_000,
-  actionTimeout: 15_000,
-  assertionTimeout: 15_000,
+  // These only stop a hang. A check about speed compares against something else, never against a short wait.
+  timeout: 900_000,
+  actionTimeout: 45_000,
+  assertionTimeout: 45_000,
   trace: 'retain-on-failure',
 } satisfies E2EConfig;

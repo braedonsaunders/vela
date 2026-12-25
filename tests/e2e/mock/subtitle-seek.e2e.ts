@@ -84,7 +84,7 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
     // Both buffered and server-authorized seeks must report the landed pause position.
     observedPosition = Number.NaN;
     await page.mouse.click(box.x + box.width * position / max, box.y + box.height / 2);
-    await expect.poll(() => Math.abs(observedPosition - position), { timeout: 30_000 }).toBeLessThan(2);
+    await expect.poll(() => Math.abs(observedPosition - position), { timeout: 45_000 }).toBeLessThan(2);
     await expect(screen.getByTestId('player-status')).toBeHidden();
     await expect.poll(async () => Math.abs(Number(await scrub.getAttribute('aria-valuenow')) - position)).toBeLessThan(2);
   };
@@ -113,7 +113,7 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
       await write(faults, { subtitleWindowFailures: 100 });
       await seek(position);
       await captions.press('Enter');
-      await expect(unavailable).toBeVisible({ timeout: 20_000 });
+      await expect(unavailable).toBeVisible({ timeout: 45_000 });
       await expect(choice).toHaveAttribute('aria-busy', 'false');
       await expect(choice).toHaveAttribute('aria-checked', 'true');
       await expect(off).toHaveAttribute('aria-checked', 'false');
@@ -143,7 +143,7 @@ test('windowed subtitles follow HLS seeks and can be retried after a failed wind
     await captions.press('Enter');
     await failWindow(91);
     await write(faults, { subtitleWindowFailures: 0 });
-    await expect.poll(captionIsDrawn, { timeout: 40_000 }).toBe(true);
+    await expect.poll(captionIsDrawn, { timeout: 45_000 }).toBe(true);
     await expect(unavailable).toBeHidden();
     await expect(choice).toHaveAttribute('aria-checked', 'true');
     expect(await serverTrack()).toBe('sub-en');

@@ -24,7 +24,7 @@ beforeAll(async () => {
 });
 afterAll(async () => { await mock?.stop(); });
 
-async function until(check: () => boolean, ms = 8000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) {
     if (Date.now() > deadline) throw new Error('Timed out');

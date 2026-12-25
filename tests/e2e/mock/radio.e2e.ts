@@ -70,7 +70,7 @@ test('radio plays in the muted guide preview and reuses its session in Watch liv
   try {
     expect(await admin('faults', { guideMidnightEpochMinute: Math.floor(Date.now() / 60_000) - 30 })).toBe(200);
     await page.getByRole('link', { name: 'Live TV', exact: true }).click();
-    await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 25_000 });
+    await expect(screen.getByTestId('live-preview-playing')).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByRole('button', 'Unmute preview')).toBeVisible();
     await app.screenshot('radio-guide-playing');
     await screen.getByTestId('guide-tile').tap();

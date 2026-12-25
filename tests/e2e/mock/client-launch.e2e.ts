@@ -610,7 +610,7 @@ describe('Interactive plugin apps', () => {
       await page.clock.install();
       await play.tap();
       const menu = screen.getByRole('button', 'App menu');
-      await expect(menu).toBeVisible({ timeout: 30_000 });
+      await expect(menu).toBeVisible({ timeout: 45_000 });
       expect(launches).toBe(1);
       await page.clock.fastForward(25_000);
       await expect(screen.getByTestId('interactive-status')).toHaveCount(0);
@@ -640,7 +640,7 @@ describe('Interactive plugin apps', () => {
       await screen.getByRole('button', 'Companions').tap();
       await screen.getByRole('button', 'Pair companion 2').tap();
       const link = page.getByText(/^http:\/\/.*\/vela\/v0\/companion\//).first();
-      const url = await link.textContent({ timeout: 10_000 });
+      const url = await link.textContent({ timeout: 45_000 });
       expect(url?.startsWith(origin + '/vela/v0/companion/')).toBe(true);
       const companion = await page.context().newPage();
       try {

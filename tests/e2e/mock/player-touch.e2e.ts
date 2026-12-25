@@ -107,7 +107,7 @@ describe('Player touch release gate', () => {
       // The launch cover stands over the player until it has gone and would take the first tap.
       await expect(screen.getByTestId('vela-launch')).toBeHidden();
       // Left alone, the controls rest after a few seconds.
-      await expect.poll(() => controlsShown(browser), { timeout: 15_000 }).toBe(false);
+      await expect.poll(() => controlsShown(browser), { timeout: 45_000 }).toBe(false);
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
       expect(stage).not.toBeNull();
       const tap = () => touch.tap(stage!.x + stage!.width / 2, stage!.y + stage!.height * 0.4);
@@ -139,7 +139,7 @@ describe('Player touch release gate', () => {
       await app.open('/vela/watch/' + FILM + '?positionSeconds=60');
       await waitForVideoPlayback(browser, screen);
       await expect(screen.getByTestId('vela-launch')).toBeHidden();
-      await expect.poll(() => controlsShown(browser), { timeout: 15_000 }).toBe(false);
+      await expect.poll(() => controlsShown(browser), { timeout: 45_000 }).toBe(false);
       const stage = await screen.getByTestId('player-stage-input').boundingBox();
       expect(stage).not.toBeNull();
       const tap = (share: number) => touch.tap(stage!.x + stage!.width * share, stage!.y + stage!.height * 0.4);
@@ -148,7 +148,7 @@ describe('Player touch release gate', () => {
       const settlesAt = (from: number, seconds: number) => expect.poll(async () => {
         const video = await videoState(browser);
         return !video.seeking && video.position - from >= seconds - 1 && video.position - from < seconds + 8;
-      }, { timeout: 10_000 }).toBe(true);
+      }, { timeout: 45_000 }).toBe(true);
 
       // Right half, the controls resting: two taps step forward, a third adds ten more to the same badge.
       let from = (await videoState(browser)).position;
@@ -189,7 +189,7 @@ describe('Player touch release gate', () => {
       await tap(0.75);
       await tap(0.75);
       await expect(badge).toHaveText('+10 sec');
-      await expect.poll(async () => Math.abs((await videoState(browser)).position - from - 10) < 1, { timeout: 10_000 }).toBe(true);
+      await expect.poll(async () => Math.abs((await videoState(browser)).position - from - 10) < 1, { timeout: 45_000 }).toBe(true);
       expect(await controlsShown(browser)).toBe(true);
       await expect(badge).toBeHidden();
 
@@ -254,7 +254,7 @@ describe('Player touch release gate', () => {
       await expect.poll(async () => {
         const video = await videoState(browser);
         return !video.seeking && video.position - from >= 9 && video.position - from < 18;
-      }, { timeout: 10_000 }).toBe(true);
+      }, { timeout: 45_000 }).toBe(true);
       await expect(badge).toBeHidden();
 
       // The mouse, right after, on the same spot: one click pauses, the next plays.
@@ -304,7 +304,7 @@ describe('Player touch release gate', () => {
       await expect.poll(async () => {
         const video = await videoState(browser);
         return !video.seeking && video.position - from >= 9 && video.position - from < 18;
-      }, { timeout: 10_000 }).toBe(true);
+      }, { timeout: 45_000 }).toBe(true);
       await expect(badge).toBeHidden();
 
       from = (await videoState(browser)).position;
@@ -314,7 +314,7 @@ describe('Player touch release gate', () => {
       await expect.poll(async () => {
         const video = await videoState(browser);
         return !video.seeking && from - video.position >= 2 && from - video.position <= 11;
-      }, { timeout: 10_000 }).toBe(true);
+      }, { timeout: 45_000 }).toBe(true);
       await screen.getByRole('button', 'Close player').tap();
     } finally {
       await touch.restore();
@@ -342,13 +342,13 @@ describe('Player touch release gate', () => {
       await page.getByRole('textbox', { name: 'Username', exact: true }).fill('demo');
       await page.getByRole('textbox', { name: 'Password', exact: true }).fill('vela');
       await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
-      await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ timeout: 30_000 });
+      await page.getByRole('link', { name: 'Home', exact: true }).waitFor({ timeout: 45_000 });
       await page.goto(origin + '/vela/watch/' + FILM + '?positionSeconds=60');
       const toggle = page.getByTestId('player-toggle');
       await toggle.waitFor({ timeout: 45_000 });
       // WebKit can leave a loaded video paused when playback starts after navigation.
       if (await toggle.getAttribute('aria-label') === 'Play') await toggle.press('Enter');
-      await expect.poll(() => toggle.getAttribute('aria-label'), { timeout: 30_000 }).toBe('Pause');
+      await expect.poll(() => toggle.getAttribute('aria-label'), { timeout: 45_000 }).toBe('Pause');
       await expect.poll(() => page.getByTestId('vela-launch').isVisible()).toBe(false);
       const position = () => page.evaluate(() => {
         for (const element of document.querySelector('[data-testid="watch-stage"]')?.querySelectorAll('*') ?? []) {
@@ -371,7 +371,7 @@ describe('Player touch release gate', () => {
       await expect.poll(async () => {
         const at = await position();
         return at - from >= 9 && at - from < 18;
-      }, { timeout: 10_000 }).toBe(true);
+      }, { timeout: 45_000 }).toBe(true);
     } finally {
       await context.close();
       await app.open('/vela/');

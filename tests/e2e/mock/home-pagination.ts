@@ -13,5 +13,5 @@ export async function reachHomeCollection(browser: Browser, target: ReturnType<S
       return null;
     });
     return false;
-  }, { timeout: 30_000 }).toBe(true);
+  }, { timeout: 45_000 }).toBe(true);
 }

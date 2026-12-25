@@ -27,7 +27,7 @@ const stored = (browser: Browser, viewer: string) => browser.evaluate(id => {
 const reload = async (browser: Browser) => {
   await browser.evaluate(() => { (window as unknown as { beforeReload?: boolean }).beforeReload = true; return null; });
   await browser.reload();
-  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 30_000 }).toBe(false);
+  await expect.poll(() => browser.evaluate(() => (window as unknown as { beforeReload?: boolean }).beforeReload ?? false), { timeout: 45_000 }).toBe(false);
 };
 const expectChosen = async (screen: Screen, wifi: string, mobile: string) => {
   await expect(chosen(screen, 'On Wi-Fi', wifi)).toHaveAttribute('aria-checked', 'true');
@@ -42,13 +42,13 @@ const switchViewer = async (screen: Screen) => {
 const clearPlayback = async (browser: Browser) =>
   expect(await browser.evaluate(async () => (await fetch('/__e2e/last-playback', { method: 'DELETE' })).status)).toBe(204);
 const lastPlayback = (browser: Browser) => browser.evaluate(async () => {
-  const deadline = Date.now() + 15_000;
+  const deadline = Date.now() + 45_000;
   while (Date.now() < deadline) {
     const response = await fetch('/__e2e/last-playback');
     if (response.ok) return response.json();
     await new Promise(resolve => setTimeout(resolve, 50));
   }
-  throw new Error('playback request was not captured within 15 seconds');
+  throw new Error('playback request was not captured within 45 seconds');
 }) as Promise<Capture>;
 
 const stallMedia = (browser: Browser, stallMs: number) => browser.evaluate(async value =>
@@ -176,7 +176,7 @@ describe('Settings deterministic release gate', () => {
       await expect(chosen(screen, 'Are you still watching?', 'After 3 episodes')).toBeEnabled();
 
       await reload(browser);
-      await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 45_000 });
       await expectChosen(screen, '720p', '480p');
       await leaveSettings(screen);
 
@@ -188,7 +188,7 @@ describe('Settings deterministic release gate', () => {
       await screen.getByRole('textbox', 'Username').fill('second-viewer');
       await screen.getByRole('textbox', 'Password').fill('vela');
       await screen.getByRole('button', 'Sign in').press('Enter');
-      await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 45_000 });
       await openSettings(screen);
       await expectChosen(screen, 'Original', '720p');
       await leaveSettings(screen);
@@ -231,7 +231,7 @@ describe('Settings deterministic release gate', () => {
       await leaveSettings(screen);
       await clearPlayback(browser);
       await app.open(`/vela/watch/${TITLE}?positionSeconds=0`);
-      await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('player-close')).toBeVisible({ timeout: 45_000 });
       expect(await lastPlayback(browser)).toMatchObject({ titleId: TITLE, client: { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 } });
       await screen.getByTestId('player-close').tap();
     } finally {

@@ -107,7 +107,7 @@ describe('Playlists layout release gate', () => {
     try {
       await browser.setViewport({ width: 390, height: 844 });
       await app.open('/vela/playlists');
-      await expect(screen.getByRole('textbox', 'New playlist name')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('textbox', 'New playlist name')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByRole('button', 'Open Weekend watch')).toBeVisible();
       await expect(screen.getByRole('button', 'Open Recently added')).toBeVisible();
       // A third playlist: two cards fit side by side whatever the column count, three do not.
@@ -115,8 +115,8 @@ describe('Playlists layout release gate', () => {
       tapped = true;
       await screen.getByRole('button', 'New').tap();
       // The card shows before the server answers: wait until the mock has the playlist, so a failing check below still leaves an id to delete.
-      await expect.poll(async () => (id = await stored()) !== null, { timeout: 10_000 }).toBe(true);
-      await expect(screen.getByRole('button', `Open ${temporary}`)).toBeVisible({ timeout: 10_000 });
+      await expect.poll(async () => (id = await stored()) !== null, { timeout: 45_000 }).toBe(true);
+      await expect(screen.getByRole('button', `Open ${temporary}`)).toBeVisible({ timeout: 45_000 });
       await expect.poll(async () => (await geometry()).cards.length).toBe(3);
       const phone = await geometry();
       expect(phone.heading!.width).toBeGreaterThan(100);
@@ -137,7 +137,7 @@ describe('Playlists layout release gate', () => {
 
       for (const [width, height] of [[844, 390], [820, 1180]] as const) {
         await browser.setViewport({ width, height });
-        await expect.poll(async () => { const view = await geometry(); return view.input!.top < view.heading!.bottom && view.cards.length === 3 && view.cards[2]!.top === view.cards[0]!.top; }, { timeout: 10_000 }).toBe(true);
+        await expect.poll(async () => { const view = await geometry(); return view.input!.top < view.heading!.bottom && view.cards.length === 3 && view.cards[2]!.top === view.cards[0]!.top; }, { timeout: 45_000 }).toBe(true);
         const wide = await geometry();
         expect(wide.heading!.height).toBeLessThan(50);
         expect(wide.cards.map(card => card.top)).toEqual([wide.cards[0]!.top, wide.cards[0]!.top, wide.cards[0]!.top]);
@@ -152,8 +152,8 @@ describe('Playlists layout release gate', () => {
       await screen.getByTestId('manage-playlist').tap();
       await screen.getByTestId('delete-playlist').tap();
       await screen.getByTestId('confirm-delete-playlist').tap();
-      await expect(screen.getByRole('textbox', 'New playlist name')).toBeVisible({ timeout: 10_000 });
-      await expect.poll(async () => (await geometry()).cards.length, { timeout: 10_000 }).toBe(2);
+      await expect(screen.getByRole('textbox', 'New playlist name')).toBeVisible({ timeout: 45_000 });
+      await expect.poll(async () => (await geometry()).cards.length, { timeout: 45_000 }).toBe(2);
     } finally {
       // Leave the mock's playlists as they were, also when a check above failed: through the mock's API, not the screen.
       await browser.setViewport({ width: 1440, height: 900 }).catch(() => {});

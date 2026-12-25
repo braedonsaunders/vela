@@ -3,7 +3,7 @@ import { expect, type Screen } from 'e2e';
 export const openSettings = async (screen: Screen) => {
   await screen.getByTestId('profile-menu').tap();
   await screen.getByTestId('profile-settings').tap();
-  await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('heading', 'Settings')).toBeVisible({ timeout: 45_000 });
 };
 
 export const leaveSettings = async (screen: Screen) => {

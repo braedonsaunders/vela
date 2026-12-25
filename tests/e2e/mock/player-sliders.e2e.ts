@@ -50,7 +50,7 @@ test('a quick Now Playing tap seeks to the midpoint when native-style measuremen
     await screen.getByTestId('music-play').tap();
     await screen.getByTestId('bar-expand').tap();
     const toggle = screen.getByTestId('now-playing-toggle');
-    await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 30_000 });
+    await expect(toggle).toHaveAttribute('aria-label', 'Pause', { timeout: 45_000 });
     await toggle.tap();
     await expect(toggle).toHaveAttribute('aria-label', 'Play');
     const slider = page.getByTestId('now-playing-scrubber');
@@ -69,7 +69,7 @@ test('a quick Now Playing tap seeks to the midpoint when native-style measuremen
     });
     const box = (await slider.boundingBox())!;
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
-    await expect.poll(async () => Math.round(await fillPercent(slider)), { timeout: 2_000 }).toBe(50);
+    await expect.poll(async () => Math.round(await fillPercent(slider)), { timeout: 45_000 }).toBe(50);
     await app.screenshot('now-playing-midpoint');
     await toggle.tap();
     await expect.poll(() => fillPercent(slider)).toBeGreaterThan(51);

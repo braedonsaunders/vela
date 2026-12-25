@@ -82,7 +82,7 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
   const inRange = (from: number, to: number) => expect.poll(async () => {
     const video = await videoState(browser);
     return video.hasFrame && !video.seeking && video.position >= from && video.position < to;
-  }, { timeout: 30_000 }).toBe(true);
+  }, { timeout: 45_000 }).toBe(true);
 
   const selections = [
     ['Skip intro', 'Automatic'],
@@ -135,7 +135,7 @@ test('viewer playback choices control seeking, skip ranges and the Up Next card'
     await expect(screen.getByTestId('player-skip-intro')).toBeHidden();
 
     await seek(167);
-    await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 30_000 });
+    await expect(screen.getByTestId('player-up-next-title')).toHaveText('A Distant Light', { timeout: 45_000 });
     await expect(screen.getByTestId('player-up-next-seconds')).toHaveText(/^Starts in (?:1[1-9]|20) s$/);
     await screen.getByRole('button', 'Keep watching').tap();
     await expect(screen.getByTestId('player-up-next')).toBeHidden();

@@ -35,13 +35,13 @@ test('a buffered ten-second skip keeps the media and reports the new position on
       const v = media as HTMLVideoElement;
       return Array.from({ length: v.buffered.length }, (_, i) => v.buffered.end(i) - v.currentTime)
         .some((ahead, i) => v.buffered.start(i) <= v.currentTime && ahead > 12);
-    }), { timeout: 35_000 }).toBe(true);
+    }), { timeout: 45_000 }).toBe(true);
     await expect.poll(() => observations.length).toBeGreaterThan(0);
     const before = observations.at(-1)!;
     const startsBeforeSkip = starts;
     const proof = await video.evaluateHandle(media => {
       const v = media as HTMLVideoElement;
-      const sample = { video: v, position: v.currentTime, reopens: 0, spinner: false,
+      const sample = { video: v, position: v.currentTime, asked: performance.now(), reopens: 0, spinner: false,
         targetFrame: null as number | null };
       v.addEventListener('loadstart', () => sample.reopens++);
       const status = '[data-testid="player-status"]';
@@ -49,15 +49,16 @@ test('a buffered ten-second skip keeps the media and reports the new position on
         sample.spinner ||= records.some(record => Array.from(record.addedNodes).some(node =>
           node instanceof Element && (node.matches(status) || !!node.querySelector(status))));
       }).observe(document.body, { childList: true, subtree: true });
-      const frame = (_now: number, metadata: VideoFrameCallbackMetadata) => {
-        if (metadata.mediaTime - sample.position > 9) sample.targetFrame = metadata.mediaTime;
+      const frame = (now: number, metadata: VideoFrameCallbackMetadata) => {
+        // Further than playing on alone would be, however long the check takes.
+        if (metadata.mediaTime - sample.position - (now - sample.asked) / 1000 > 5) sample.targetFrame = metadata.mediaTime;
         else v.requestVideoFrameCallback(frame);
       };
       v.requestVideoFrameCallback(frame);
       return sample;
     });
     await screen.getByTestId('player-stage-input').press('l');
-    await expect.poll(() => proof.evaluate(sample => sample.targetFrame !== null), { timeout: 4_000 }).toBe(true);
+    await expect.poll(() => proof.evaluate(sample => sample.targetFrame !== null), { timeout: 45_000 }).toBe(true);
     await expect.poll(() => observations.at(-1)?.positionSeconds ?? 0).toBeGreaterThan(before.positionSeconds + 9);
     const forward = observations.at(-1)!;
     await page.getByTestId('player-stage-input').hover();

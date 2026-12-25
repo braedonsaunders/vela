@@ -28,7 +28,7 @@ import { join } from 'node:path';
     expect(await scan.exited, diagnostics).toBe(0);
     expect(diagnostics).not.toContain('unable to resolve module dependency');
   } finally { await rm(scratch, { recursive: true, force: true }); }
-}, 60_000);
+});
 
 const cc = Bun.which('cc');
 (cc ? test : test.skip)('libass top dialogue excludes positioned, clipped and drawn typesetting', async () => {

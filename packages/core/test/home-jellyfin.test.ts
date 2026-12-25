@@ -34,11 +34,21 @@ const vela = () => {
   });
 };
 const until = async (done: () => boolean) => {
-  const deadline = performance.now() + 1_000;
+  const deadline = performance.now() + 60_000;
   while (!done()) {
     if (performance.now() > deadline) throw new Error('Timed out waiting for state');
     await new Promise(resolve => setTimeout(resolve, 2));
   }
+};
+
+/** Home opens without sitting out the lookups' own deadline (lookupDeadlineMs in the Jellyfin adapter). */
+const opensAtOnce = async (store: ReturnType<typeof vela>) => {
+  const { setTimeout: original } = globalThis;
+  let waited = false;
+  globalThis.setTimeout = ((fire: () => void, ms?: number) =>
+    original(ms === 1_500 ? () => { waited = true; fire(); } : fire, ms)) as never;
+  try { await store.home.load(); } finally { globalThis.setTimeout = original; }
+  expect(waited).toBe(false);
 };
 
 const server = '00000000-0000-4000-8000-000000000001';
@@ -205,7 +215,7 @@ describe('Home with nothing hidden does not wait for the library lookups', () =>
     });
     const store = await signedIn();
     try {
-      await store.home.load();
+      await opensAtOnce(store);
       expect(store.getState().home.load).toBe('ready');
       expect(libraries(store)).toEqual([undefined, undefined]);
       expect(shown(store)).toEqual(['m1', 'm2']);
@@ -214,7 +224,7 @@ describe('Home with nothing hidden does not wait for the library lookups', () =>
       expect(libraries(store)).toEqual(['movies', 'shows']);
       expect(rejections).toEqual([]);
     } finally { held.resolve(); }
-  }, 1_000);
+  });
 
   test('a library hidden after Home opened, while its lookups still run, shows none of its titles', async () => {
     const held = Promise.withResolvers<void>();
@@ -227,7 +237,7 @@ describe('Home with nothing hidden does not wait for the library lookups', () =>
     });
     const store = await signedIn();
     try {
-      await store.home.load();
+      await opensAtOnce(store);
       expect(shown(store)).toEqual(['m1', 'm2']);
       // The viewer hides Movies at once: titles not yet placed are left out until they are.
       hide(store, 'movies');
@@ -239,7 +249,7 @@ describe('Home with nothing hidden does not wait for the library lookups', () =>
       expect(asked).toBeGreaterThanOrEqual(2);
       expect(rejections).toEqual([]);
     } finally { held.resolve(); }
-  }, 1_000);
+  });
 
   test('with a library hidden at load, Home waits for the lookups as before', async () => {
     const held = Promise.withResolvers<void>();
@@ -397,7 +407,7 @@ describe('the first library hidden after Home opened with none hidden', () => {
       await until(() => store.getState().home.load === 'ready' && store.getState().home.value!.rows[0]!.items[0]!.libraryId === 'library-B');
       expect(shownNow(store)).toEqual([]);
     } finally { held.resolve(); }
-  }, 5_000);
+  });
 
   test('hiding a second library reads nothing again; showing every library again goes back to not waiting', async () => {
     const held = Promise.withResolvers<void>();
@@ -425,10 +435,10 @@ describe('the first library hidden after Home opened with none hidden', () => {
       expect(reads(seen, '/jf/Users/A/Items/Resume')).toBe(2);
       // Nothing hidden again: Home opens before m3's lookup answers.
       heldOn = 'm3';
-      await store.home.load();
+      await opensAtOnce(store);
       expect(shownNow(store)).toEqual(['m1', 'm3']);
     } finally { held.resolve(); }
-  }, 1_000);
+  });
 
   test('a hidden library stored before Home is read makes one plain waiting read', async () => {
     const seen = signedInRoutes({
@@ -506,7 +516,7 @@ describe('with a library already hidden, reads are as they were (PRIOR)', () => 
       await store.home.load();
       expect(labels(store)).toEqual(['m1@library-A']);
     } finally { held.resolve(); }
-  }, 5_000);
+  });
 });
 
 describe('what Home held when the first library is hidden', () => {
@@ -761,7 +771,7 @@ describe('a title the server moved to another library', () => {
       await store.home.load();
       expect(labels(store)).toEqual(['m1@library-B']);
     } finally { old.resolve(); }
-  }, 5_000);
+  });
 });
 
 describe('Home pages held when the first library is hidden', () => {

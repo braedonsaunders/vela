@@ -8,7 +8,7 @@ describe('Library tab strip layout release gate', () => {
     await signInMockViewer(app, screen);
     await browser.setViewport({ width: 1600, height: 900 });
     await app.open('/vela/library/movies');
-    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
     const style = (focus: boolean | null = null) => browser.evaluate(focus => {
       // Retained library renders can share a test ID while the navigator changes scenes.
       const tabs = document.querySelectorAll<HTMLElement>('[role=tab][aria-selected=true][aria-label=Recommendations]');
@@ -63,8 +63,8 @@ describe('Library tab strip layout release gate', () => {
     await browser.setViewport({ width: 390, height: 844 });
     await app.open('/vela/library/movies');
     await screen.getByRole('tab', 'Collections').first().tap();
-    await expect(screen.getByRole('textbox', 'Search Collections')).toBeVisible({ timeout: 30_000 });
-    await expect.poll(async () => { const view = await geometry(); return view.search!.top >= view.strip!.bottom; }, { timeout: 10_000 }).toBe(true);
+    await expect(screen.getByRole('textbox', 'Search Collections')).toBeVisible({ timeout: 45_000 });
+    await expect.poll(async () => { const view = await geometry(); return view.search!.top >= view.strip!.bottom; }, { timeout: 45_000 }).toBe(true);
     // The strip scrolls the selected tab into view, smoothly on WebKit: wait until it has settled
     // wholly inside the strip and clear of the overflow arrows.
     // The overflow arrows can appear a frame after the scroll ends, so the layout must hold across two
@@ -78,7 +78,7 @@ describe('Library tab strip layout release gate', () => {
       await new Promise(resolve => setTimeout(resolve, 500));
       phone = await geometry();
       return clear(phone);
-    }, { timeout: 15_000 }).toBe(true);
+    }, { timeout: 45_000 }).toBe(true);
     // The selected tab is wholly inside the strip and clear of its overflow arrows; the search fills the row below.
     expect(phone.selected!.width).toBeGreaterThan(60);
     expect(phone.selected!.left).toBeGreaterThanOrEqual(phone.strip!.left);
@@ -96,7 +96,7 @@ describe('Library tab strip layout release gate', () => {
     });
     for (const [width, height] of [[844, 390], [820, 1180], [1440, 900]] as const) {
       await browser.setViewport({ width, height });
-      await expect.poll(async () => { const view = await geometry(); return view.search!.top < view.strip!.bottom; }, { timeout: 10_000 }).toBe(true);
+      await expect.poll(async () => { const view = await geometry(); return view.search!.top < view.strip!.bottom; }, { timeout: 45_000 }).toBe(true);
       const wide = await geometry();
       expect(wide.search!.width).toBe(220);
       expect(wide.same).toBe(true);
@@ -113,7 +113,7 @@ describe('Library tab strip layout release gate', () => {
       await browser.setViewport({ width, height });
       await app.open('/vela/library/movies?view=library&sort=title&dir=asc');
       const page = runningBrowserPage(new URL(await browser.url()).origin);
-      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 30_000 });
+      await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
       // The results' own scroll view, found from the grid on show (a retained page can hide another).
       const offset = (to?: number) => page.evaluate(to => {
         const grid = [...document.querySelectorAll<HTMLElement>('[data-vela-library-grid]')]
@@ -124,11 +124,11 @@ describe('Library tab strip layout release gate', () => {
         if (to !== undefined) scroller.scrollTop = to;
         return Math.round(scroller.scrollTop);
       }, to);
-      await expect.poll(() => offset(800), { message: 'the grid scrolled to 800 px', timeout: 15_000 }).toBe(800);
+      await expect.poll(() => offset(800), { message: 'the grid scrolled to 800 px', timeout: 45_000 }).toBe(800);
       const address = page.url();
       // A page left behind can still draw its toolbar for a moment as the route changes.
       const sort = page.getByTestId('library-sort').filter({ visible: true });
-      await expect.poll(() => sort.count(), { timeout: 15_000 }).toBe(1);
+      await expect.poll(() => sort.count(), { timeout: 45_000 }).toBe(1);
       await sort.click();
       // The first pick at a scrolled offset, and a second one: neither changes the request or the address.
       for (const pick of [1, 2]) {

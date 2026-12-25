@@ -9,7 +9,7 @@ test('Ether password refusal clears only the password and focuses it for retry',
   const password = screen.getByRole('textbox', 'Password');
   const signIn = screen.getByRole('button', 'Sign in');
   const passwordOption = screen.getByTestId('connect-use-password');
-  await expect.poll(async () => await username.isVisible() || await passwordOption.isVisible(), { timeout: 30_000 }).toBe(true);
+  await expect.poll(async () => await username.isVisible() || await passwordOption.isVisible(), { timeout: 45_000 }).toBe(true);
   await waitForLaunchDismissal(screen);
   if (!await username.isVisible()) await passwordOption.press('Enter');
   await expect(username).toBeVisible();
@@ -24,5 +24,5 @@ test('Ether password refusal clears only the password and focuses it for retry',
   await expect.poll(() => page.getByTestId('connect-password').evaluate(element => element === document.activeElement)).toBe(true);
   await password.fill('vela');
   await signIn.press('Enter');
-  await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 45_000 });
 });

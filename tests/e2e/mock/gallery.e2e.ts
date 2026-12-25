@@ -17,7 +17,7 @@ describe('Gallery deterministic release gate', { session: 'mock-gallery', serial
     const info = screen.getByTestId('gallery-photo-info-panel');
     const focused = (id: string) => browser.evaluate(testId => document.activeElement?.getAttribute('data-testid') === testId, id);
 
-    await expect(allPhotos).toBeVisible({ timeout: 30_000 });
+    await expect(allPhotos).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByTestId('gallery-timeline').getByText('November 2026', { exact: true })).toBeVisible();
     await expect(harbour).toBeVisible();
     await waitForLaunchDismissal(screen);
@@ -83,7 +83,7 @@ describe('Gallery deterministic release gate', { session: 'mock-gallery', serial
     const harbour = 'Harbour at dawn';
     await app.open('/vela/title/photo-harbour-at-dawn?library=photos');
     const photo = screen.getByRole('dialog', harbour);
-    await expect(photo.getByRole('image', harbour)).toBeVisible({ timeout: 30_000 });
+    await expect(photo.getByRole('image', harbour)).toBeVisible({ timeout: 45_000 });
     await expect(photo.getByRole('heading', harbour)).toBeVisible();
     await expect(photo.getByText('Photo', { exact: true })).toBeVisible();
     const takenDay = photo.getByText('Nov 23, 2026', { exact: true });
@@ -113,7 +113,7 @@ describe('Gallery deterministic release gate', { session: 'mock-gallery', serial
       body: JSON.stringify({ alert: { kind: 'close', eventId: id } }),
     })).status, eventId);
 
-    await expect(controls).toBeVisible({ timeout: 30_000 });
+    await expect(controls).toBeVisible({ timeout: 45_000 });
     expect(await postAlert('sports:sports:nhl-tor-mtl')).toBe(200);
     await expect(alerts).toBeVisible();
     await expect.poll(async () => {
@@ -131,7 +131,7 @@ describe('Gallery deterministic release gate', { session: 'mock-gallery', serial
     await expect(alerts).toBeHidden();
     await stage.press('Escape');
     // The held alert is delivered once full screen has closed; on WebKit that can take a few seconds.
-    await expect(alerts.getByText(/Giants.*Eagles/)).toBeVisible({ timeout: 15_000 });
+    await expect(alerts.getByText(/Giants.*Eagles/)).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByTestId('gallery-photo-info-panel')).toBeHidden();
   });
 });

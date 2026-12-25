@@ -59,7 +59,7 @@ test('signing out of Plex keeps the signed-in Ether server reachable through Bac
     await back.tap();
     await expect(picker).toBeVisible();
     await ether.tap();
-    await expect(screen.getByTestId('section-home:home')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('section-home:home')).toBeVisible({ timeout: 45_000 });
   } finally {
     await page.unroute(plexApi);
     await signInMockViewer(app, screen);

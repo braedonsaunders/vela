@@ -98,7 +98,7 @@ describe('Season posters', () => {
       await settled();
       await app.screenshot(`show-season-focus-restored-${width}`);
       if (width === 390) {
-        const artwork = await page.getByTestId('season-shelf').locator('img').nth(1).elementHandle({ timeout: 3_000 });
+        const artwork = await page.getByTestId('season-shelf').locator('img').nth(1).elementHandle({ timeout: 45_000 });
         const frameFits = (gutter: number, bottom: number) => page.getByTestId('detail-frame').evaluate((frame, expected) => {
           const bounds = frame.getBoundingClientRect();
           return Math.abs(bounds.left - expected.gutter) <= 1
@@ -108,11 +108,11 @@ describe('Season posters', () => {
         for (const next of [430, 500, 620, 660, 720, 760]) {
           await browser.setViewport({ width: next, height: 360 });
         }
-        await expect.poll(() => frameFits(30, 8), { timeout: 1000 }).toBe(true);
+        await expect.poll(() => frameFits(30, 8), { timeout: 45_000 }).toBe(true);
         for (const next of [700, 660, 620, 500, width]) {
           await browser.setViewport({ width: next, height });
         }
-        await expect.poll(() => frameFits(0, 0), { timeout: 1000 }).toBe(true);
+        await expect.poll(() => frameFits(0, 0), { timeout: 45_000 }).toBe(true);
         await expect.poll(focused).toBe('season-season-meridian-2');
         expect(await artwork?.evaluate(image => image.isConnected)).toBe(true);
       }

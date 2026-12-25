@@ -40,7 +40,7 @@ function storeFor(kind: 'jellyfin' | 'plex', origin: string, basePath: string): 
     artWidth: 640 } as VelaPlatform & { rendererVersion: number });
 }
 
-async function until(check: () => boolean, ms = 5000): Promise<void> {
+async function until(check: () => boolean, ms = 60_000): Promise<void> {
   const deadline = Date.now() + ms;
   while (!check()) {
     if (Date.now() > deadline) throw new Error('Timed out');

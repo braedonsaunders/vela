@@ -22,14 +22,14 @@ const scenes = [
 
 async function openGaplessAlbum(app: App, screen: Screen) {
   await app.open('/vela/library/music?m=title%3Aalbum-gapless-sweep-aac');
-  await expect(screen.getByRole('heading', 'Gapless Sweep (AAC)')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('heading', 'Gapless Sweep (AAC)')).toBeVisible({ timeout: 45_000 });
   await expect(screen.getByTestId('music-play')).toBeVisible();
 }
 
 async function waitForVisualizerBackground(browser: Browser) {
   // The canvas is attached after the real renderer draws its first frame.
   await expect.poll(() => browser.evaluate(() => !!document.querySelector('[data-testid="visualizer-background"] canvas')),
-    { timeout: 30_000 }).toBe(true);
+    { timeout: 45_000 }).toBe(true);
 }
 
 async function openVisualizer(browser: Browser, screen: Screen) {
@@ -38,12 +38,12 @@ async function openVisualizer(browser: Browser, screen: Screen) {
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   // Enter swaps out the control and starts WebGL work. Assert the new page separately
   // so the harness's automatic post-action screen capture isn't part of the key press.
-  await page.getByTestId('now-playing-visualizer').focus({ timeout: 15_000 });
+  await page.getByTestId('now-playing-visualizer').focus({ timeout: 45_000 });
   await page.keyboard.press('Enter');
   await expect(screen.getByTestId('visualizer-page')).toHaveAttribute('aria-modal', 'true');
   await expect(screen.getByTestId('visualizer-page')).toBeVisible();
   await expect.poll(() => browser.evaluate(() => !!document.querySelector('[data-testid="visualizer-fullscreen"] canvas')),
-    { timeout: 30_000 }).toBe(true);
+    { timeout: 45_000 }).toBe(true);
 }
 
 test('A pointer open leaves focus outside the music playlist drawer until Tab', async ({ app, browser, screen }) => {
@@ -80,7 +80,7 @@ test('an unavailable queued track is shown briefly and then skipped', async ({ a
     await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 2');
     await expect(screen.getByTestId('now-playing-error')).toHaveText('The server couldn’t reach this title’s source. Try again in a moment.');
     await app.screenshot('music-unavailable-track');
-    await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 3', { timeout: 15_000 });
+    await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 3', { timeout: 45_000 });
     await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Pause');
   } finally {
     try {
@@ -123,10 +123,10 @@ describe('Music deterministic release gate', () => {
       expect(await arm('POST')).toBe(200);
       try {
         await screen.getByTestId('music-play').tap();
-        await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 30_000 });
+        await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 45_000 });
         await expect.poll(async () => (await handoff()).starts
           .filter(start => start.titleId === firstTrack && !start.prepared)
-          .map(start => start.status), { timeout: 30_000 }).toEqual([503, 200]);
+          .map(start => start.status), { timeout: 45_000 }).toEqual([503, 200]);
 
         // Assert the actual handoff to the preloaded session. The mock keeps
         // accepted observations even after their session has stopped.
@@ -162,7 +162,7 @@ describe('Music deterministic release gate', () => {
       } finally {
         expect(await arm('DELETE')).toBe(200);
       }
-      await expect(screen.getByTestId('now-playing')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('now-playing')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('now-playing-title')).toHaveText('Sweep, part 2');
       await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Play');
 
@@ -192,20 +192,20 @@ describe('Music deterministic release gate', () => {
         return true;
       })).toBe(true);
       await page.reload({ waitUntil: 'domcontentloaded' });
-      await expect(screen.getByTestId('nav-Home')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('nav-Home')).toBeVisible({ timeout: 45_000 });
 
       // Reload retains the library URL. Opening the same URL again races WebKit's
       // hydration navigation, so wait for the retained page instead of navigating.
-      await expect(screen.getByRole('heading', 'Gapless Sweep (AAC)')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Gapless Sweep (AAC)')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByTestId('music-play')).toBeVisible();
       await screen.getByTestId('music-play').tap();
-      await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('now-playing-bar')).toBeVisible({ timeout: 45_000 });
       await screen.getByTestId('bar-expand').tap();
       // A drawn background proves the audio output is ready. Pause that track
       // before testing the fallback so playback cannot move during scene startup.
       await waitForVisualizerBackground(browser);
       await page.getByTestId('now-playing-toggle').and(page.getByRole('button', { name: 'Pause', exact: true }))
-        .click({ timeout: 15_000 });
+        .click({ timeout: 45_000 });
       await expect(screen.getByTestId('now-playing-toggle')).toHaveAttribute('aria-label', 'Play');
       await openVisualizer(browser, screen);
       await expect(screen.getByTestId('visualizer-caption')).toHaveText('Synthwire Valley');

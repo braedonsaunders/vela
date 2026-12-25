@@ -192,7 +192,7 @@ test.each(['automatic', 'adaptive MSE', 'explicit quality', 'remembered version'
     }
     expect(notices).toEqual([true]);
     await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => { unsubscribe(); reject(new Error('No capped replacement plan')); }, 3000);
+      const timer = setTimeout(() => { unsubscribe(); reject(new Error('No capped replacement plan')); }, 60_000);
       const unsubscribe = box.subscribe(() => {
         if (box.get().playback.plan?.sessionId !== 'capped') return;
         clearTimeout(timer);

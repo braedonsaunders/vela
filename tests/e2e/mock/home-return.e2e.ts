@@ -52,7 +52,7 @@ test('Home picks up progress from another device on return, even after a failed 
     const away = await page.evaluate(() => Date.now()) + 61_000;
     await page.clock.setSystemTime(new Date(away));
     await foreground();
-    await expect.poll(() => refused, { timeout: 15_000 }).toBeGreaterThan(0);
+    await expect.poll(() => refused, { timeout: 45_000 }).toBeGreaterThan(0);
     await page.unrouteAll({ behavior: 'wait' });
 
     // The server answers again and the viewer foregrounds a few seconds later, well inside the
@@ -61,7 +61,7 @@ test('Home picks up progress from another device on return, even after a failed 
     await expect.poll(async () => {
       await foreground();
       return watched.getAttribute('aria-label');
-    }, { timeout: 15_000 }).toBe('Open Signal from Europa, 2014, 16% complete');
+    }, { timeout: 45_000 }).toBe('Open Signal from Europa, 2014, 16% complete');
     expect(await focusedId()).toBe(focused);
     expect(await page.evaluate(() => window.scrollY)).toBe(scrollY);
     expect(await page.evaluate(() => document.documentElement.dataset.homeReturnTest)).toBe('same-document');

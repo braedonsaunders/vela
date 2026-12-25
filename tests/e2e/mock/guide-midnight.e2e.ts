@@ -65,7 +65,7 @@ for (const minute of [30, 92]) {
 
       await cell(2).press('Enter');
       const closePlayer = screen.getByTestId('player-close');
-      await expect(closePlayer).toBeVisible({ timeout: 30_000 });
+      await expect(closePlayer).toBeVisible({ timeout: 45_000 });
       await closePlayer.tap();
       await expect(closePlayer).not.toBeVisible();
       await expect.poll(anchorError).toBeLessThanOrEqual(1);

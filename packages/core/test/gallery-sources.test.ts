@@ -41,7 +41,7 @@ async function withGallery(enabled: boolean, run: (probe: {
     const state = () => store.getState().screens.pages[handle.key]!;
     const list = (name: string) => state().sources[name] as ListValue;
     try {
-      const deadline = Date.now() + 7000;
+      const deadline = Date.now() + 60_000;
       while (state()?.load !== 'ready' || Object.keys(state().pending).length || !Object.keys(doc.sources).every(name => name in state().sources || name in state().errors)) {
         if (Date.now() > deadline) throw new Error('Gallery sources did not settle');
         await Bun.sleep(20);
@@ -66,7 +66,7 @@ test('the baseline serves the original timeline and declares no album or people 
     expect(error('albums')).toBe('unsupported');
     expect(error('people')).toBe('unsupported');
   });
-}, 10_000);
+});
 
 test('the Gallery fixture pages the timeline and resolves album and person sequences', async () => {
   await withGallery(true, async ({ list, cards, more }) => {
@@ -92,4 +92,4 @@ test('the Gallery fixture pages the timeline and resolves album and person seque
     await more('album');
     expect(list('album').items).toEqual([first[0]!, first[2]!]);
   });
-}, 10_000);
+});

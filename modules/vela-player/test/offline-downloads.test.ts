@@ -122,7 +122,7 @@ beforeAll(async () => {
     },
   });
   origin = `http://127.0.0.1:${server.port}`;
-}, 60_000);
+});
 
 afterAll(async () => {
   server?.stop(true);

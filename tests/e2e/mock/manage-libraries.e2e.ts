@@ -11,7 +11,7 @@ const managerRows = (browser: Browser) => browser.evaluate(() => [...document.qu
 const openManager = async (screen: Screen) => {
   await screen.getByTestId('profile-menu').tap();
   await screen.getByTestId('manage-libraries').tap();
-  await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
+  await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 45_000 });
 };
 const clearPreference = (browser: Browser) =>
   browser.evaluate(key => { try { localStorage.removeItem(key); } catch { /* No page to clear. */ } return null; }, PREFERENCE).catch(() => {});
@@ -72,7 +72,7 @@ describe('Manage libraries release gate', () => {
 
       // Kept on this device: the same order after a reload, and in the manager.
       await app.open('/vela/');
-      await expect(screen.getByTestId('mobile-navigation')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('mobile-navigation')).toBeVisible({ timeout: 45_000 });
       await menu(arranged);
       await manage();
       await expect.poll(rows).toEqual(['shows', 'movies', 'documentaries (hidden)', ...later]);
@@ -109,8 +109,8 @@ describe('Manage libraries release gate', () => {
     const failed = screen.getByText('Couldn’t load the libraries from this server.');
     try {
       await app.open('/vela/libraries');
-      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
-      await expect(failed).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 45_000 });
+      await expect(failed).toBeVisible({ timeout: 45_000 });
       expect(await managerRows(browser)).toEqual([]);
       refuse = false;
       await screen.getByRole('button', 'Try again').tap();
@@ -136,7 +136,7 @@ describe('Manage libraries release gate', () => {
       await expect.poll(() => managerRows(browser)).toEqual(['shows', 'movies', 'documentaries (hidden)', ...later]);
       expect(await delayBootstrap(20_000)).toBe(true);
       await app.open('/vela/');
-      await expect(screen.getByTestId('home-still-loading')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByTestId('home-still-loading')).toBeVisible({ timeout: 45_000 });
       // Live TV waits for the server's capability and channel check.
       await expect.poll(offered).toEqual(['shows', 'movies', ...later.slice(1)]);
     } finally {
@@ -160,7 +160,7 @@ describe('Manage libraries release gate', () => {
     const detail = (id: string) => browser.evaluate(row => document.querySelector(`[data-testid="library-row-${row}"]`)?.textContent ?? '', id);
     try {
       await app.open('/vela/libraries');
-      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 45_000 });
       await expect.poll(() => managerRows(browser)).toEqual(['movies', 'shows', 'documentaries', ...later]);
       expect(await detail('movies')).toContain('movies · 1');
       expect(await detail('documentaries')).toContain('movies · 2');
@@ -304,12 +304,12 @@ describe('Manage libraries release gate', () => {
       await screen.getByTestId('profile-menu').tap();
       await screen.getByTestId('skin-picker').tap();
       await pickSkin(screen, 'Broadcast');
-      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
       await expect.poll(fullGuide).toBe(0);
       await expect(screen.getByRole('link', 'Live TV')).toBeHidden();
       await screen.getByTestId('profile-menu').tap();
       await screen.getByTestId('manage-libraries').tap();
-      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByRole('button', 'Show Live TV')).toBeVisible();
       await screen.getByRole('button', 'Back').tap();
       await expect(screen.getByRole('heading', 'Manage libraries')).toBeHidden();
@@ -317,13 +317,13 @@ describe('Manage libraries release gate', () => {
       await screen.getByTestId('profile-menu').tap();
       await screen.getByRole('button', 'Appearance').tap();
       await pickSkin(screen, 'Index');
-      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
       await expect(screen.getByRole('link', 'Movies')).toBeVisible();
       await expect(screen.getByRole('link', 'Live TV')).toBeHidden();
       // Index's reader menu opens from the viewer's plate in its rail.
       await screen.getByTestId('profile-menu').tap();
       await screen.getByTestId('manage-libraries').tap();
-      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('heading', 'Manage libraries')).toBeVisible({ timeout: 45_000 });
       await screen.getByRole('button', 'Show Live TV').tap();
       await expect(screen.getByRole('button', 'Hide Live TV')).toBeVisible();
       await screen.getByRole('button', 'Back').tap();
@@ -367,14 +367,14 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
       });
       try {
         await app.open('/vela/');
-        await expect.poll(() => received?.status, { timeout: 30_000 }).toBe(200);
+        await expect.poll(() => received?.status, { timeout: 45_000 }).toBe(200);
         return received?.items;
       } finally {
         await page.unroute(probe);
       }
     };
     expect(await reloadAndProbe()).toEqual([]);
-    await expect(home).toBeVisible({ timeout: 30_000 });
+    await expect(home).toBeVisible({ timeout: 45_000 });
     await expect(live).toBeHidden();
     await openManager(screen);
     await expect.poll(() => managerRows(browser)).toEqual(['movies', 'shows', 'documentaries', ...later.slice(1)]);
@@ -384,7 +384,7 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
     expect(await faults(false, true)).toBe(true);
     expect(await reloadAndProbe()).toHaveLength(1);
     await browser.setViewport({ width: 1920, height: 1080 });
-    await expect(home).toBeVisible({ timeout: 30_000 });
+    await expect(home).toBeVisible({ timeout: 45_000 });
     await openManager(screen);
     await expect(hide).toBeVisible();
     const ordinary = ['movies', 'shows', 'documentaries', ...later.slice(1)];
@@ -416,7 +416,7 @@ test('guide-only Live TV checks channels and follows the viewer’s order and vi
     await browser.setViewport({ width: 1440, height: 900 });
     await app.open('/vela/live');
     // Both the programme hero and the channel hero in a listings gap offer live Watch.
-    await expect(screen.getByRole('button', { name: 'Watch live', exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('button', { name: 'Watch live', exact: true })).toBeVisible({ timeout: 45_000 });
     await expect(live).toBeHidden();
   } finally {
     await clearPreference(browser);

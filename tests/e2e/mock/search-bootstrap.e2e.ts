@@ -31,7 +31,7 @@ test('a direct search displays results while the Home feed is still loading', as
       const rect = card.getBoundingClientRect();
       return rect.top >= 0 && rect.top < innerHeight;
     })).toBe(true);
-    await expect.poll(() => homeSettled, { timeout: 20_000 }).toBe(true);
+    await expect.poll(() => homeSettled, { timeout: 45_000 }).toBe(true);
     await expect(screen.getByTestId('vela-content-loader')).toBeHidden();
   } finally {
     page.off('response', observeHome);

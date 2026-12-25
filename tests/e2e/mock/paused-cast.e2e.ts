@@ -129,10 +129,10 @@ for (const layout of [
             }
           }, { fraction, track });
           const settled = { atTarget: true, inViewport: true, onTop: true, belowCast: true, hasBacking: true };
-          await expect.poll(probe, { timeout: 3_000 }).toEqual(settled);
+          await expect.poll(probe, { timeout: 45_000 }).toEqual(settled);
           await app.screenshot(`scrub-${layout.name}-${fraction}`);
           // WebKit can re-run the layout pass while the screenshot is taken: read the settled state again.
-          await expect.poll(probe, { timeout: 3_000 }).toEqual(settled);
+          await expect.poll(probe, { timeout: 45_000 }).toEqual(settled);
           results.push(await probe());
         }
       } finally {
@@ -354,7 +354,7 @@ test('Back from a server trailer opened through paused cast restores the film', 
     await expect(screen.getByRole('heading', 'The Last Observatory', { exact: true })).toBeVisible();
     await screen.getByTestId('detail-trailer').tap();
     await expect.poll(route).toBe('/vela/watch/extra-observatory-preview');
-    await expect.poll(async () => (await videoState(browser)).hasFrame, { timeout: 30_000 }).toBe(true);
+    await expect.poll(async () => (await videoState(browser)).hasFrame, { timeout: 45_000 }).toBe(true);
     const trailer = screen.getByTestId('watch-stage').last();
     await app.screenshot('paused-cast-server-trailer');
 
@@ -367,7 +367,7 @@ test('Back from a server trailer opened through paused cast restores the film', 
     await closeDetails.tap();
     await expect.poll(route).toBe('/vela/watch/' + film);
     // The film returns as a fresh session: its paused row starts on Info and Cast is one tap away.
-    await expect(screen.getByTestId('player-paused-info')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByTestId('player-paused-info')).toBeVisible({ timeout: 45_000 });
     await screen.getByTestId(castTab).tap();
     await expect(strip.getByText('Mara Vale', { exact: true })).toBeVisible();
     await expect(toggle).toHaveAttribute('aria-label', 'Play');

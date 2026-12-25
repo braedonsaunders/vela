@@ -25,7 +25,7 @@ for (const scenario of [
       await screen.getByRole('textbox', 'Username').fill(scenario.username);
       await screen.getByRole('textbox', 'Password').fill('vela');
       await screen.getByRole('button', 'Sign in').press('Enter');
-      await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByRole('navigation')).toBeVisible({ timeout: 45_000 });
 
       if (!scenario.offered.length) {
         await expect(picker).toBeHidden();

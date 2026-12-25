@@ -47,7 +47,7 @@ for (const marked of [false, true]) {
           croppedFrame: frame.height > box.height + 1,
         };
       }, marked);
-      await expect.poll(geometry, { timeout: 20_000 }).toEqual({
+      await expect.poll(geometry, { timeout: 45_000 }).toEqual({
         muted: true, fit: 'cover', covers: true, centered: true, fillsViewport: true, croppedFrame: marked,
       });
       await app.screenshot(marked ? 'portrait-marked-hero-trailer' : 'portrait-unmarked-hero-trailer');

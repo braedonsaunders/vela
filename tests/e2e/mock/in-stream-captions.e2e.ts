@@ -45,7 +45,7 @@ async function checkCaptions(app: App, browser: Browser, screen: Screen, route: 
       expect(await video.evaluate((element: HTMLVideoElement) => element.videoWidth)).toBe(416);
     } else {
       await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.velaCaptionWebCodecs ?? null),
-        { timeout: 20_000 }).toBe('decoded');
+        { timeout: 45_000 }).toBe('decoded');
       await expect(screen.getByTestId('player-scrub')).toBeEnabled();
       expect(await video.evaluate((element: HTMLVideoElement) => element.currentSrc)).toBe('');
     }

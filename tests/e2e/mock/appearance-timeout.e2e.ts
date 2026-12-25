@@ -15,7 +15,7 @@ test('a stalled appearance catalog releases the launch cover', async ({ app, bro
     expect((await stalled).status()).toBe(200);
     // The 2.5 s deadline may already have released the cover by the time the stalled response
     // is seen on a slow runner, so only its release and Home are asserted.
-    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 10_000 });
+    await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
     await expect(screen.getByRole('link', 'Home')).toBeVisible();
   } finally {
     await page.unroute(catalog);

@@ -97,7 +97,7 @@ test('exhausted preparation_pending start shows Vela copy and clears the top bar
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
     await expect(screen.getByTestId('player-status-heading')).toHaveText(/^Preparing…$/);
 
-    await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible({ timeout: 20_000 });
+    await expect(screen.getByRole('heading', "Playback couldn't be started.")).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByText('Your server is still preparing playback. Try again in a moment.', { exact: true })).toBeVisible();
     await expect(screen.getByText('Playback is being prepared', { exact: true })).toBeHidden();
     await expect(screen.getByTestId('player-retry')).toBeVisible();
@@ -133,7 +133,7 @@ test('mid-title server close card fits between top bar and bottom edge across vi
     await waitForVideoPlayback(browser, screen);
 
     expect(await admin(browser, 'end-playback', { sessionId })).toBe(200);
-    await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 15_000 });
+    await expect(screen.getByRole('heading', 'Playback interrupted')).toBeVisible({ timeout: 45_000 });
     await expect(screen.getByTestId('player-retry')).toBeVisible();
     await expect(screen.getByTestId('player-start-choose-version')).toBeVisible();
     await expect(screen.getByTestId('player-failure-close')).toBeVisible();

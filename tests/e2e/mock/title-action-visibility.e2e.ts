@@ -51,7 +51,7 @@ test('title actions stay inside the modal when its viewport gets shorter', async
             || action.right > Math.min(bounds.right, innerWidth) + 1;
         });
       }, { ids: actionIds, viewport });
-      await expect.poll(hiddenActions, { timeout: 6_000, message: `Action clipping at ${viewport.width}×${viewport.height}` }).toEqual([]);
+      await expect.poll(hiddenActions, { timeout: 45_000, message: `Action clipping at ${viewport.width}×${viewport.height}` }).toEqual([]);
       if (viewport.width === 810 || viewport.height === 360) await app.screenshot(`title-actions-${viewport.width}x${viewport.height}`);
     }
   } finally {

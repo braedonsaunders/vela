@@ -32,7 +32,7 @@ test('recap and preview use their own skip choices and leave Up Next at final cr
   const inRange = (from: number, to: number) => expect.poll(async () => {
     const video = await videoState(browser);
     return video.hasFrame && !video.seeking && video.position >= from && video.position < to;
-  }, { timeout: 30_000 }).toBe(true);
+  }, { timeout: 45_000 }).toBe(true);
 
   try {
     await openSettings(screen);

@@ -7,17 +7,17 @@ async function revealRowLink(browser: Browser, link: Locator) {
     if (await link.isVisible()) return true;
     await browser.mouse.wheel(0, 1_600);
     return false;
-  }, { timeout: 30_000 }).toBe(true);
+  }, { timeout: 45_000 }).toBe(true);
 }
 
 describe('See all deterministic release gate', { session: 'mock-see-all' }, () => {
   test('a 409 row id recovers after one stale cached bootstrap', async ({ app, browser, screen }) => {
     await app.restart();
 
-    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
     const oldLink = screen.getByRole('link', /^See all /).first();
     await revealRowLink(browser, oldLink);
-    await expect(oldLink).toBeVisible({ timeout: 30_000 });
+    await expect(oldLink).toBeVisible({ timeout: 45_000 });
     const oldHref = await oldLink.getAttribute('href');
     const label = await oldLink.getAttribute('aria-label');
     expect(oldHref).toBeTruthy();
@@ -42,7 +42,7 @@ describe('See all deterministic release gate', { session: 'mock-see-all' }, () =
         const observation = await browser.evaluate(async () => (await fetch('/__admin/remint-home')).json());
         if (observation.conflicts === 0) await browser.mouse.wheel(0, 1_600);
         return observation;
-      }, { timeout: 30_000 }).toEqual({ oldRowId, conflicts: 1, staleReads: 1, recovered: true });
+      }, { timeout: 45_000 }).toEqual({ oldRowId, conflicts: 1, staleReads: 1, recovered: true });
     } finally {
       expect(await browser.evaluate(async () => (await fetch('/__admin/remint-home', { method: 'DELETE' })).status))
         .toBe(200);

@@ -61,4 +61,4 @@ const mediaGenerated = existsSync(join(mediaRoot, 'master.m3u8'));
     expect((await ready.json() as PlaybackPlan).subtitleTracks.map(track => track.id)).toContain('found-ai-de');
     await post(`/sessions/${plan.sessionId}/commands`, { kind: 'stop', sourceGeneration: added.sourceGeneration, seekGeneration: added.seekGeneration, idempotencyKey: 'stop' }, tokens.accessToken);
   } finally { await mock.stop(); }
-}, 20_000);
+});

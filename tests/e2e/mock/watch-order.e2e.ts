@@ -39,7 +39,7 @@ for (const advance of ['Play now', 'countdown'] as const) {
       }, { timeout: 60_000 });
       void filmStart.catch(() => {});
       await app.open('/vela/watch/' + episode + '?positionSeconds=162');
-      await expect(screen.getByTestId('player-up-next-title')).toHaveText(filmName, { timeout: 35_000 });
+      await expect(screen.getByTestId('player-up-next-title')).toHaveText(filmName, { timeout: 45_000 });
       await expect.poll(() => page.evaluate(() => {
         const stage = document.querySelector('[data-testid="watch-stage"]')!.getBoundingClientRect();
         const picture = document.querySelector('[data-testid="watch-picture"]')!.getBoundingClientRect();
@@ -64,7 +64,7 @@ for (const advance of ['Play now', 'countdown'] as const) {
         await screen.getByTestId('player-up-next-play').tap();
       }
       expect(await (await filmStart).json()).toMatchObject({ titleId: filmId, positionSeconds: 23 });
-      await expect(screen.getByText(filmName, { exact: true })).toBeVisible({ timeout: 30_000 });
+      await expect(screen.getByText(filmName, { exact: true })).toBeVisible({ timeout: 45_000 });
       await waitForVideoPlayback(browser, screen);
     } finally {
       try {
@@ -94,7 +94,7 @@ test('an explicit null ends the watch order with autoplay enabled', async ({ app
     await expect(screen.getByTestId('player-up-next')).toHaveCount(0);
     await expect(screen.getByTestId('player-next-episode')).toHaveCount(0);
     await screen.getByTestId('player-scrub').press('End');
-    await expect(screen.getByRole('heading', 'Meridian Station', { exact: true })).toBeVisible({ timeout: 30_000 });
+    await expect(screen.getByRole('heading', 'Meridian Station', { exact: true })).toBeVisible({ timeout: 45_000 });
     await expect.poll(() => browser.evaluate(() => location.pathname)).toBe('/vela/title/show-meridian');
     await expect(screen.getByTestId('watch-stage')).toHaveCount(0);
     expect(await browser.evaluate(async () => {

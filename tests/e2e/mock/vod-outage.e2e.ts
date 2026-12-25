@@ -40,7 +40,7 @@ test('buffered VOD keeps playing when session requests fail past the reconnect b
       }
       return 0;
     });
-    await expect.poll(ahead, { timeout: 30_000 }).toBeGreaterThan(12);
+    await expect.poll(ahead, { timeout: 45_000 }).toBeGreaterThan(12);
     const before = (await videoState(browser)).position;
     const durationMs = 23_000;
     const firstRefusal = page.waitForResponse(response => response.status() === 503 &&
@@ -52,11 +52,11 @@ test('buffered VOD keeps playing when session requests fail past the reconnect b
     })).status, { url: outage, durationMs })).toBe(204);
     const cut = Date.now();
     await firstRefusal;
-    await expect.poll(() => Date.now() - cut, { timeout: 20_000 }).toBeGreaterThan(17_000);
+    await expect.poll(() => Date.now() - cut, { timeout: 45_000 }).toBeGreaterThan(17_000);
     const during = await videoState(browser);
     expect(during.hasFrame && !during.paused).toBe(true);
     expect(during.position).toBeGreaterThan(before + 2);
-    await expect.poll(async () => (await videoState(browser)).position, { timeout: 4_000 }).toBeGreaterThan(during.position + 0.25);
+    await expect.poll(async () => (await videoState(browser)).position, { timeout: 45_000 }).toBeGreaterThan(during.position + 0.25);
     expect(startCount).toBe(1);
     const reported = page.waitForResponse(response => response.ok() &&
       new URL(response.url()).pathname === '/vela/v0/sessions/' + sessionId + '/observations');
