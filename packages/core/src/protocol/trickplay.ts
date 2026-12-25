@@ -22,7 +22,7 @@ export interface TrickplayFrame extends TrickplayCell {
   height: number;
 }
 
-/** A thumbnail stands for the time after it until the next one, but for less than this long. */
+/** A thumbnail stands for the time after it until the next one, but for less than this long, unless the server says how long. */
 const REACH_MS = 60_000;
 
 /** The slot of title time `seconds`, or null outside the offer's grid. */
@@ -53,7 +53,7 @@ export function drawnSlots(offer: TrickplayMetadata, real: RealSlots, seconds: n
   const wanted = trickplaySlot(offer, seconds);
   const found: number[] = [];
   if (wanted === null) return found;
-  const reach = offer.slots === undefined ? 1 : REACH_MS;
+  const reach = offer.slots === undefined ? 1 : offer.reachMs ?? REACH_MS;
   for (let slot = wanted; slot >= 0 && (wanted - slot) * offer.intervalMs < reach; slot--) if (real(slot)) found.push(slot);
   return found;
 }
@@ -69,7 +69,7 @@ export function trickplayCell(offer: TrickplayMetadata, seconds: number): Trickp
 export function sameTrickplay(a: TrickplayMetadata | undefined, b: TrickplayMetadata | undefined): boolean {
   return a === b || (!!a && !!b && a.revision === b.revision && a.width === b.width && a.height === b.height &&
     a.intervalMs === b.intervalMs && a.cols === b.cols && a.rows === b.rows && a.count === b.count &&
-    a.coverageUntilMs === b.coverageUntilMs && a.slots === b.slots && a.onDemand === b.onDemand);
+    a.coverageUntilMs === b.coverageUntilMs && a.slots === b.slots && a.reachMs === b.reachMs && a.onDemand === b.onDemand);
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

@@ -71,6 +71,18 @@ describe('an offer that names its slots', () => {
     expect(at(sparse([0, 6]), 119)).toBe(6);
   });
 
+  test('shows one from as long before as the server says', () => {
+    const film = sparse([0, 60], { reachMs: 600_000 }); // 0:00 and 10:00
+    expect(at(film, 299)).toBe(0);
+    expect(at(film, 599)).toBe(0);
+    expect(at(film, 600)).toBe(60);
+    expect(at(film, 1199)).toBe(60);
+    expect(at(film, 1200)).toBeNull();
+    expect(at(sparse([0, 60, 90], { reachMs: 600_000 }), 1000)).toBe(90);
+    // It says nothing about an offer that does not name its slots.
+    expect(trickplayCell({ ...offer, coverageUntilMs: 60_000, reachMs: 600_000 }, 70)).toBeNull();
+  });
+
   test('has no frame past the last slot or without a name for it', () => {
     expect(at(sparse([719], { count: 719 }), 7190)).toBeNull();
     expect(at(sparse([], { coverageUntilMs: 0 }), 0)).toBeNull();
@@ -90,6 +102,7 @@ describe('an offer that names its slots', () => {
     expect(sameTrickplay(sparse([1]), sparse([1]))).toBe(true);
     expect(sameTrickplay(sparse([1]), sparse([1, 2]))).toBe(false);
     expect(sameTrickplay(sparse([]), sparse([], { onDemand: undefined }))).toBe(false);
+    expect(sameTrickplay(sparse([1]), sparse([1], { reachMs: 600_000 }))).toBe(false);
     expect(sameTrickplay(offer, { ...offer, coverageUntilMs: 10_000 })).toBe(false);
     expect(sameTrickplay(offer, undefined)).toBe(false);
     expect(sameTrickplay(undefined, undefined)).toBe(true);
@@ -443,6 +456,23 @@ describe('TrickplayCache with named slots', () => {
     await answer(sheet(1));
     await answer(sheet(1));
     expect(cache.frame('s1', 1, left, 1050, read)).toMatchObject({ sheet: 10, column: 0, row: 0 });
+  });
+
+  test('a frame from minutes before stands in only until the place has its own', async () => {
+    const cache = new TrickplayCache(() => 0);
+    const { reads, read, answer } = server();
+    const film = sparse([0, 60], { reachMs: 600_000 }); // 0:00 and 10:00
+    cache.frame('s1', 1, film, 900, read);
+    await answer(sheet(1));
+    expect(cache.frame('s1', 1, film, 900, read)).toMatchObject({ sheet: 6, column: 0, row: 0 });
+    expect(cache.exact('s1', 1, film, 900, read)).toBeNull(); // a chapter card shows no other place
+    expect(cache.ask('s1', 1, film, 900, read)).toBe(0);
+    expect(reads.map(r => [r.index, r.made, r.slot])).toEqual([[6, true, undefined], [9, false, 90]]);
+    await answer(sheet(1));
+    const made = sparse([0, 60, 90], { revision: 2, reachMs: 600_000 });
+    expect(cache.frame('s1', 1, made, 900, read)).toMatchObject({ sheet: 6 }); // while its own is read
+    await answer(sheet(2));
+    expect(cache.frame('s1', 1, made, 900, read)).toMatchObject({ sheet: 9, column: 0, row: 0 });
   });
 
   test('a place that never gets one is asked for three times, one beside it still can be', () => {

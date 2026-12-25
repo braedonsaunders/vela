@@ -515,7 +515,7 @@ the final credits independently of recap and preview ranges.
 ### Scrub thumbnails (trickplay)
 
 `PlaybackPlan.trickplay?: {width, height, intervalMs, count, cols, rows,
-coverageUntilMs, slots?, onDemand?, revision}` advertises only an available offer for
+coverageUntilMs, slots?, reachMs?, onDemand?, revision}` advertises only an available offer for
 the release currently streamed by that session. Omit it when unavailable. The session snapshot
 carries the same metadata in `snapshot.plan.trickplay`; there is no independent
 snapshot copy. Existing full `plan` session events publish changes, using normal
@@ -534,9 +534,12 @@ sheets but do not advance contiguous coverage across missing/fallback slots.
 `slots`, when present, names every slot with a real frame, islands included: standard
 base64 of a bit set in which slot `n` is bit `n % 8` (lowest first) of byte
 `floor(n / 8)`, with zero bytes at the end left out. A server that supports the field
-omits it while no slot has a frame. A client may show the nearest set slot less than a
-minute before the wanted time, and draws a slot only from a sheet read after that slot
-was announced. Without `slots`, only slots within contiguous coverage are known to be
+omits it while no slot has a frame. A client may show the nearest set slot before the
+wanted time as a stand-in, if that is less than `reachMs` milliseconds earlier (a positive
+integer; less than a minute when absent), and draws a slot only from a sheet read after that
+slot was announced. A server sends `reachMs` while it fills the whole title, far-apart frames
+first. A stand-in changes nothing about when a client asks for the place's own frame.
+Without `slots`, only slots within contiguous coverage are known to be
 real. `onDemand: true` says that the server makes the missing frames of a sheet when
 that sheet is read. `coverageUntilMs`, `slots` and `revision` change together.
 `revision` is a nonnegative safe integer,

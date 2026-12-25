@@ -602,6 +602,9 @@ export interface TrickplayMetadata {
   /** Every slot with a frame of its own, islands too: base64 of one bit a slot, lowest bit first, zero
    * bytes at the end left out. Absent when there is none, and from a server that does not tell. */
   slots?: string;
+  /** With `slots`: how long after a slot its frame may stand in for places without one, in
+   * milliseconds. Absent: less than a minute. */
+  reachMs?: number;
   /** Reading a sheet without `?made=1` has its missing thumbnails made. */
   onDemand?: boolean;
   /** Monotonic within the plan's sourceGeneration; changes when published sheets change. */
