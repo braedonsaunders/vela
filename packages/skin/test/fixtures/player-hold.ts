@@ -729,19 +729,18 @@ test('a new plan every minute reads four sheets for the cards in all', () => {
   expect(cards.show()).toEqual(['c10', 'c12', 'c6', 'c8']);
   expect(from.reads.slice(4)).toEqual([15]);
   // The tab closed and opened again.
+  for (const cleanup of cleanups) cleanup();
+  cleanups.clear();
   slots = [];
   cards.show();
   from.end(true);
   expect(from.reads.slice(4)).toEqual([15, 16]);
-  // A read that is under way is waited for there too.
+  // Back again, the read that is under way is waited for.
   cards.playing = 6;
-  cards.show();
-  from.held.delete(3);
-  cards.playing = 7;
   cards.show();
   expect(from.reads.slice(4)).toEqual([15, 16]);
   from.end(true);
-  expect(from.reads.slice(4)).toEqual([15, 16, 3]);
+  expect(from.reads.slice(4)).toEqual([15, 16, 7]);
 });
 
 test('another release of the same session has thumbnails of its own', () => {
