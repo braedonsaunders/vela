@@ -74,7 +74,16 @@ describe('an offer that names its slots', () => {
   test('has no frame past the last slot or without a name for it', () => {
     expect(at(sparse([719], { count: 719 }), 7190)).toBeNull();
     expect(at(sparse([], { coverageUntilMs: 0 }), 0)).toBeNull();
-    for (const slots of ['', '=', '!!!!', '\u00e4', 7 as never, null as never]) expect(at(sparse([], { slots, coverageUntilMs: 100_000 }), 0)).toBeNull();
+  });
+
+  test('text that is not base64 as a whole names none', () => {
+    const every = Array.from({ length: 40 }, (_, slot) => slot);
+    for (const slots of ['', '=', '!!!!', 'not base64!', 'B!', 'Bw', 'Bw=', 'Bw==Bw==', 'Bw=\n', '\u00e4\u00e4\u00e4\u00e4', 7 as never, null as never]) {
+      expect(every.filter(slot => trickplayCell(sparse([], { slots, coverageUntilMs: 400_000 }), slot * 10))).toEqual([]);
+    }
+    // Bits after the last byte belong to no slot.
+    expect(every.filter(slot => trickplayCell(sparse([], { slots: 'Bz==' }), slot * 10 + 9) && slot < 3)).toEqual([0, 1, 2]);
+    expect(trickplayCell(sparse([], { slots: 'AR==' }), 120)).toBeNull();
   });
 
   test('a change of its slots is another offer', () => {
@@ -82,6 +91,8 @@ describe('an offer that names its slots', () => {
     expect(sameTrickplay(sparse([1]), sparse([1, 2]))).toBe(false);
     expect(sameTrickplay(sparse([]), sparse([], { onDemand: undefined }))).toBe(false);
     expect(sameTrickplay(offer, { ...offer, coverageUntilMs: 10_000 })).toBe(false);
+    expect(sameTrickplay(offer, undefined)).toBe(false);
+    expect(sameTrickplay(undefined, undefined)).toBe(true);
   });
 });
 
@@ -268,6 +279,97 @@ describe('TrickplayCache with named slots', () => {
     expect(reads.length).toBe(3);
   });
 
+  // At 16:50 (slot 101, the second of sheet 10). The minute before it reaches back to slot 96 of sheet 9.
+  const copies = { held: [96, 101], old: [95, 105], missing: [] };
+  for (const [own, before, shown] of [
+    ['held', 'held', 101], ['held', 'old', 101], ['held', 'missing', 101],
+    ['old', 'held', 96], ['old', 'old', null], ['old', 'missing', null],
+    ['missing', 'held', 96], ['missing', 'old', null], ['missing', 'missing', null],
+  ] as const) {
+    test(`own sheet ${own}, the one before ${before}: shows ${shown}`, async () => {
+      const cache = new TrickplayCache();
+      const { reads, read, answer } = server();
+      const cell = (slot: number) => ({ sheet: Math.floor(slot / 10), column: slot % 5, row: Math.floor(slot / 5) % 2 });
+      const has = [...copies[own].filter(slot => slot >= 100), ...copies[before].filter(slot => slot < 100)];
+      for (const slot of has) { cache.frame('s1', 1, sparse(has), slot * 10, read); await answer(sheet(slot)); }
+      reads.length = 0;
+      const now = sparse([...new Set([95, 96, 101, 105, ...has])], { revision: own === 'held' && before === 'held' ? 1 : 2 });
+      const frame = cache.frame('s1', 1, now, 1015, read);
+      if (shown === null) expect(frame).toBeNull();
+      else expect(frame).toMatchObject({ ...cell(shown), uri: sheetURI(jpeg(shown), 'image/jpeg')! });
+      // Only the sheet of the nearest is read for it.
+      expect(reads.map(r => r.index)).toEqual(own === 'held' && before === 'held' ? [] : [10]);
+    });
+  }
+
+  test('the own place alone: which sheet, its picture once read, never an earlier one', async () => {
+    const cache = new TrickplayCache();
+    const { reads, read, answer } = server();
+    const has = sparse([240]);
+    expect(cache.exact('s1', 1, has, 2415, read)).toBeNull();
+    expect(reads).toEqual([]);
+    expect(cache.exact('s1', 1, has, 2405, read)).toEqual({ sheet: 24, frame: null });
+    await answer(sheet(1));
+    expect(cache.exact('s1', 1, has, 2405, read)).toMatchObject({ sheet: 24, frame: { sheet: 24, column: 0, row: 0 } });
+    // Named since, so not in the copy held.
+    expect(cache.exact('s1', 1, sparse([240, 241], { revision: 2 }), 2415, read)).toEqual({ sheet: 24, frame: null });
+  });
+
+  test('text that is not base64 reads and asks for nothing', () => {
+    const cache = new TrickplayCache();
+    const { reads, read } = server();
+    for (const slots of ['not base64!', 'Bw=']) {
+      for (let slot = 0; slot < 40; slot++) {
+        expect(cache.frame('s1', 1, sparse([], { slots }), slot * 10, read)).toBeNull();
+        expect(cache.exact('s1', 1, sparse([], { slots }), slot * 10, read)).toBeNull();
+        expect(cache.ask('s1', 1, sparse([], { slots }), slot * 10, read)).toBe(0);
+      }
+    }
+    expect(reads).toEqual([]);
+  });
+
+  test('a copy that could not be read again is tried after 15 seconds, not a minute', async () => {
+    let now = 0;
+    const cache = new TrickplayCache(() => now);
+    const { reads, read, answer } = server();
+    cache.frame('s1', 1, sparse([240]), 2400, read);
+    await answer(sheet(1));
+    const named = sparse([240, 248], { revision: 2 });
+    cache.frame('s1', 1, named, 2480, read);
+    await answer(null);
+    now += 14_999;
+    expect(cache.frame('s1', 1, named, 2480, read)).toBeNull();
+    expect(reads.length).toBe(2);
+    now++;
+    cache.frame('s1', 1, named, 2480, read);
+    expect(reads.length).toBe(3);
+    await answer(sheet(2));
+    expect(cache.frame('s1', 1, named, 2480, read)).toMatchObject({ column: 3, row: 1 });
+    // Read, it has the minute again.
+    now += 15_000;
+    cache.frame('s1', 1, named, 2480, read);
+    expect(reads.length).toBe(3);
+  });
+
+  test('five seconds lie between any two asks, and a rest that is too early hears how long it has to wait', () => {
+    let now = 1000;
+    const cache = new TrickplayCache(() => now);
+    const { reads, read } = server();
+    const has = sparse([240]);
+    expect(cache.ask('s1', 1, has, 1000, read)).toBe(0);
+    now += 2000;
+    expect(cache.ask('s1', 1, has, 3000, read)).toBe(3000);
+    expect(cache.ask('s1', 1, has, 2410, read)).toBe(0); // there is one
+    expect(cache.ask('s1', 1, has, 1050, read)).toBe(0); // asked already
+    now += 2999;
+    // Another title does not start it over.
+    expect(cache.ask('s2', 1, has, 3000, read)).toBe(1);
+    expect(reads.map(r => r.index)).toEqual([10]);
+    now++;
+    expect(cache.ask('s2', 1, has, 3000, read)).toBe(0);
+    expect(reads.map(r => r.index)).toEqual([10, 30]);
+  });
+
   test('a rest where there is none asks once for the sheet, and again only later', async () => {
     let now = 0;
     const cache = new TrickplayCache(() => now);
@@ -296,7 +398,8 @@ describe('TrickplayCache with named slots', () => {
     now++;
     cache.ask('s1', 1, made, 1000, read);
     expect(reads.slice(2)).toEqual([{ index: 10, etag: '"2"', made: false }]);
-    // Reading what is there does not count as having asked.
+    // Another release has not been asked.
+    now += 5000;
     cache.ask('s1', 2, made, 1000, read);
     expect(reads.length).toBe(4);
   });
@@ -395,7 +498,7 @@ describe('Playback.trickplayFrame', () => {
     expect(asked).toEqual([[0, false]]);
     expect(heard).toBe(0);
     playback['patch']({ plan: plan({ trickplay: sparse([]) }) });
-    playback['patch']({ plan: plan() });
+    playback['patch']({ paused: true } as never);
     expect(heard).toBe(0);
     playback['patch']({ plan: plan({ trickplay: sparse([0], { revision: 2 }) }) });
     expect(heard).toBe(1);
@@ -404,6 +507,32 @@ describe('Playback.trickplayFrame', () => {
     expect(playback.trickplayFrame('s1', 0)).toMatchObject({ sheet: 0, column: 0, row: 0 });
     expect(asked).toEqual([[0, false], [0, true]]);
   });
+
+  for (const [what, next] of [
+    ['another release', { sourceGeneration: 2, trickplay: offer }], ['another session', { sessionId: 's2', trickplay: offer }], ['no offer any more', {}],
+  ] as const) {
+    test(`${what}: an open preview hears of it and the old pictures are gone`, async () => {
+      const signals: AbortSignal[] = [];
+      let reads = 0;
+      const playback = harness(plan({ trickplay: offer }), { trickplaySheet: (_s: string, _o: unknown, index: number, _e: unknown, signal: AbortSignal) => {
+        reads++;
+        signals.push(signal);
+        return index ? new Promise(() => {}) : Promise.resolve({ bytes: jpeg(), mimeType: 'image/jpeg' });
+      } });
+      playback.trickplayFrame('s1', 0);
+      await settle();
+      playback.trickplayFrame('s1', 1000);
+      await settle();
+      const shown: unknown[] = [];
+      playback.onTrickplay(() => shown.push(playback.trickplayFrame('s1', 0)));
+      playback['patch']({ plan: plan(next) });
+      expect(shown).toEqual([null]);
+      if (what === 'no offer any more') return;
+      expect(signals[1]!.aborted).toBe(true);
+      await settle();
+      expect(reads).toBe(what === 'another release' ? 3 : 2);
+    });
+  }
 
   test('live plans and servers without sheets show none; a late offer is read now and then', async () => {
     expect(harness(plan({ trickplay: offer, channelId: 'c' }), { trickplaySheet: async () => null }).trickplayFrame('s1', 0)).toBeNull();

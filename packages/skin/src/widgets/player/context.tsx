@@ -132,11 +132,15 @@ export interface PlayerChromeState {
   useAutomatic?(): void;
   /** Counts a live channel's returns to the foreground that should play at the edge again (0 until one). */
   returnedLive?: number;
-  /** The timeline reads and follows trickplay sheets while a preview is visible. */
+  /** The timeline reads and follows trickplay sheets while a preview is visible. A new value for
+   * another source: what came from the old one is no longer shown. */
   thumbnail?: {
     frame(seconds: number): TrickplayFrame | null;
-    /** The viewer rests here: have the frames made if there are none. */
-    ask?(seconds: number): void;
+    /** The frame of this very place, never an earlier one, and its sheet. Null where there is none. */
+    own(seconds: number): { sheet: number; frame: TrickplayFrame | null } | null;
+    /** The viewer rests here: have the frames made if there are none. The milliseconds after which
+     * that may be asked, if it is too early now, else 0. */
+    ask?(seconds: number): number;
     subscribe(listener: () => void): () => void;
   };
   /** This device's streaming cap on each network and whether the network is metered now; a change

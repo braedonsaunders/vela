@@ -1,13 +1,13 @@
 // The playing session's scrub thumbnails: its sprite sheets read on demand, as the viewer scrubs,
-// and held as image URIs for the renderer. A few sheets are kept (each covers a hundred
-// thumbnails; of single-image sheets, about as many thumbnails); a new session or source
-// generation drops them all, and a sheet the server has republished (a new offer revision) or that has aged is read again with its ETag while the copy
-// held stays on screen. A sheet the server lacks or a failed read is asked again only later.
+// and held as image URIs for the renderer. A few sheets are kept (of small ones, as many as hold
+// about a hundred thumbnails); a new session or source generation drops them all, and a sheet the
+// server has republished (a new offer revision) or that has aged is read again with its ETag while
+// the copy held stays on screen. A sheet the server lacks or a failed read is asked again only later.
 // Drawing has nothing made: the server is asked for new thumbnails (`ask`) only where the viewer
 // rests and there is none.
 import type * as V from '../wire';
 import type { TrickplaySheet } from '../adapter/capabilities';
-import { cellOfSlot, drawnSlot, sheetURI, trickplaySlot, type TrickplayFrame } from '../protocol/trickplay';
+import { cellOfSlot, drawnSlots, realSlots, sameTrickplay, sheetURI, trickplaySlot, type RealSlots, type TrickplayFrame } from '../protocol/trickplay';
 
 /** Sheets held at once (one of a hundred thumbnails is about 3200 by 1800 pixels). */
 const KEEP = 4;
@@ -15,6 +15,8 @@ const KEEP = 4;
 const KEEP_THUMBNAILS = 120;
 /** A missing sheet or failed read is asked again after this long, and so are a sheet's missing thumbnails. */
 const RETRY_MS = 15_000;
+/** Between any two requests to have thumbnails made, whatever sheet. */
+const ASK_MS = 5000;
 /** A held sheet is revalidated when used after this long: frames can arrive under one revision. */
 const STALE_MS = 60_000;
 
@@ -22,14 +24,22 @@ const STALE_MS = 60_000;
  * has already, so that it asks the title's source for nothing. */
 export type SheetRead = (index: number, etag: string | undefined, signal: AbortSignal, made: boolean) => Promise<TrickplaySheet | null>;
 
+/** A place's own thumbnail: its sheet, and the frame once that sheet is read. */
+export interface OwnThumbnail {
+  sheet: number;
+  frame: TrickplayFrame | null;
+}
+
 interface Sheet {
   /** The offer revision this sheet was (or is being) read for. */
   revision: number;
-  /** The offer the copy held was read for: the slots it announced are real in it. */
-  offer?: V.TrickplayMetadata;
+  /** The slots that are real in the copy held: those of the offer it was read for. */
+  real: RealSlots | null;
   uri: string | null;
   etag?: string;
   loading: boolean;
+  /** The last read brought nothing. */
+  failed: boolean;
   /** When the last read finished, successfully or not; null before the first. */
   readAt: number | null;
   usedAt: number;
@@ -37,10 +47,15 @@ interface Sheet {
 
 export class TrickplayCache {
   private owner = '';
+  /** The newest offer, and the slots it has a real frame for. */
+  private offer: V.TrickplayMetadata | undefined;
+  private real: RealSlots | null = null;
   private keep = KEEP;
   private sheets = new Map<number, Sheet>();
   /** When a sheet's missing thumbnails were last asked for. */
   private asked = new Map<number, number>();
+  /** When any were last asked for, of whatever title. */
+  private askedAt = Number.NEGATIVE_INFINITY;
   private abort = new AbortController();
   private listeners = new Set<() => void>();
 
@@ -53,52 +68,84 @@ export class TrickplayCache {
   }
 
   /**
-   * The thumbnail for title time `seconds` of a session's offer, or null until its sheet is held
-   * (the read starts here; subscribers hear when it lands) or where the offer has no frame.
+   * The thumbnail for title time `seconds` of a session's offer: its own, else the nearest one shortly
+   * before it, of those that a copy held is sure to have. The nearest one's sheet is read when it is
+   * missing or old (subscribers hear when it lands), so an earlier one may show meanwhile.
    */
   frame(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead): TrickplayFrame | null {
-    this.own(sessionId, sourceGeneration, offer);
-    const slot = drawnSlot(offer, seconds);
-    if (slot === null) return null;
-    const index = cellOfSlot(offer, slot).sheet;
-    const now = this.now();
-    let sheet = this.sheets.get(index);
-    if (!sheet) {
-      sheet = { revision: offer.revision, uri: null, loading: false, readAt: null, usedAt: now };
-      this.sheets.set(index, sheet);
+    const real = this.enter(sessionId, sourceGeneration, offer);
+    const slots = real ? drawnSlots(offer, real, seconds) : [];
+    if (slots.length) this.want(cellOfSlot(offer, slots[0]!).sheet, offer, read);
+    for (const slot of slots) {
+      const frame = this.held(offer, slot);
+      if (frame) return frame;
     }
-    sheet.usedAt = now;
-    const age = sheet.readAt === null ? Number.POSITIVE_INFINITY : now - sheet.readAt;
-    const due = sheet.revision !== offer.revision || age >= (sheet.uri ? STALE_MS : RETRY_MS);
-    if (due && !sheet.loading) this.load(index, sheet, offer, read);
-    if (!sheet.uri) return null;
-    // A slot announced since the copy was read is a stand-in in it: until the new copy is here, an
-    // earlier frame shows if one is near enough.
-    const held = offer.slots === undefined || !sheet.offer ? slot : drawnSlot(sheet.offer, seconds);
-    const cell = held === null ? null : cellOfSlot(offer, held);
-    if (cell?.sheet !== index) return null;
-    return { ...cell, uri: sheet.uri, columns: offer.cols, rows: offer.rows, width: offer.width, height: offer.height };
+    return null;
   }
 
-  /** The viewer rests at `seconds`: where the offer has no frame, have the server make those of that sheet. */
-  ask(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead): void {
-    this.own(sessionId, sourceGeneration, offer);
+  /** The thumbnail of the very place of `seconds`: its sheet, and the frame once that is read. Null
+   * where the offer has none. */
+  exact(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead): OwnThumbnail | null {
+    const real = this.enter(sessionId, sourceGeneration, offer);
     const slot = trickplaySlot(offer, seconds);
-    if (!offer.onDemand || slot === null || drawnSlot(offer, seconds) !== null) return;
+    if (slot === null || !real?.(slot)) return null;
+    const { sheet } = cellOfSlot(offer, slot);
+    this.want(sheet, offer, read);
+    return { sheet, frame: this.held(offer, slot) };
+  }
+
+  /** The viewer rests at `seconds`: where the offer has no frame, have the server make those of that
+   * sheet. The milliseconds to wait when it is too early for that, else 0. */
+  ask(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata, seconds: number, read: SheetRead): number {
+    const real = this.enter(sessionId, sourceGeneration, offer);
+    const slot = trickplaySlot(offer, seconds);
+    if (!offer.onDemand || !real || slot === null || drawnSlots(offer, real, seconds).length) return 0;
     const index = cellOfSlot(offer, slot).sheet;
     const now = this.now();
-    if (now - (this.asked.get(index) ?? Number.NEGATIVE_INFINITY) < RETRY_MS) return;
+    if (now - (this.asked.get(index) ?? Number.NEGATIVE_INFINITY) < RETRY_MS) return 0;
+    if (now - this.askedAt < ASK_MS) return this.askedAt + ASK_MS - now;
+    this.askedAt = now;
     this.asked.set(index, now);
     // The answer has none of them yet. The next offer announces them, and `frame` reads them then.
     void read(index, this.sheets.get(index)?.etag, this.abort.signal, false).catch(() => undefined);
+    return 0;
   }
 
-  private own(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata): void {
+  /** Takes the offer in, and forgets the sheets of another source. The slots it has a real frame for. */
+  private enter(sessionId: string, sourceGeneration: number, offer: V.TrickplayMetadata): RealSlots | null {
     const owner = `${sessionId}\n${sourceGeneration}\n${offer.width}x${offer.height}/${offer.cols}x${offer.rows}/${offer.intervalMs}`;
     if (owner !== this.owner) {
       this.reset(owner);
       this.keep = Math.max(KEEP, Math.floor(KEEP_THUMBNAILS / Math.max(1, offer.cols * offer.rows)));
     }
+    if (offer !== this.offer) {
+      if (!sameTrickplay(offer, this.offer)) this.real = realSlots(offer);
+      this.offer = offer;
+    }
+    return this.real;
+  }
+
+  /** Reads a sheet that is missing, old, or of an earlier offer. */
+  private want(index: number, offer: V.TrickplayMetadata, read: SheetRead): void {
+    const now = this.now();
+    let sheet = this.sheets.get(index);
+    if (!sheet) {
+      sheet = { revision: offer.revision, real: null, uri: null, loading: false, failed: false, readAt: null, usedAt: now };
+      this.sheets.set(index, sheet);
+    }
+    sheet.usedAt = now;
+    const age = sheet.readAt === null ? Number.POSITIVE_INFINITY : now - sheet.readAt;
+    const due = sheet.revision !== offer.revision || age >= (sheet.failed ? RETRY_MS : STALE_MS);
+    if (due && !sheet.loading) this.load(index, sheet, offer, read);
+  }
+
+  /** The frame of `slot` from the copy held. A slot named since that was read is a stand-in in it. */
+  private held(offer: V.TrickplayMetadata, slot: number): TrickplayFrame | null {
+    const cell = cellOfSlot(offer, slot);
+    const sheet = this.sheets.get(cell.sheet);
+    if (!sheet?.uri || (offer.slots !== undefined && !sheet.real?.(slot))) return null;
+    sheet.usedAt = this.now();
+    return { ...cell, uri: sheet.uri, columns: offer.cols, rows: offer.rows, width: offer.width, height: offer.height };
   }
 
   /** Forget every sheet and stop reads in flight (the session ended or changed). */
@@ -110,6 +157,7 @@ export class TrickplayCache {
     this.abort.abort();
     this.abort = new AbortController();
     this.owner = owner;
+    this.offer = undefined;
     this.sheets.clear();
     this.asked.clear();
   }
@@ -117,24 +165,26 @@ export class TrickplayCache {
   private load(index: number, sheet: Sheet, offer: V.TrickplayMetadata, read: SheetRead): void {
     const owner = this.owner;
     const { signal } = this.abort;
+    const { real } = this;
     sheet.loading = true;
     sheet.revision = offer.revision;
     const settle = (change: () => void) => {
       if (this.owner !== owner || signal.aborted || this.sheets.get(index) !== sheet) return;
       sheet.loading = false;
       sheet.readAt = this.now();
+      sheet.failed = true;
       change();
       this.trim();
       for (const listener of [...this.listeners]) listener();
     };
     read(index, sheet.uri ? sheet.etag : undefined, signal, offer.slots !== undefined).then(
       result => settle(() => {
-        if (result === 'unchanged') sheet.offer = offer;
-        if (result === 'unchanged' || result === null) return;
-        const uri = sheetURI(result.bytes, result.mimeType);
+        const uri = result === 'unchanged' ? sheet.uri : result && sheetURI(result.bytes, result.mimeType);
         if (!uri) return;
         sheet.uri = uri;
-        sheet.offer = offer;
+        sheet.real = real;
+        sheet.failed = false;
+        if (result === 'unchanged' || !result) return;
         if (result.etag) sheet.etag = result.etag;
         else delete sheet.etag;
       }),

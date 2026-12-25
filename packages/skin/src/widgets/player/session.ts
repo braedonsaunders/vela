@@ -717,11 +717,13 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const refreshVersions = useCallback(() => {
     if (sessionId) void vela.playback.refreshVersions(sessionId);
   }, [vela, sessionId]);
+  // Another source has other thumbnails, so whoever holds a picture sees that by this value.
   const thumbnail = useMemo<PlayerChromeState['thumbnail']>(() => sessionId ? {
     frame: seconds => vela.playback.trickplayFrame(sessionId, seconds),
+    own: seconds => vela.playback.ownTrickplay(sessionId, seconds),
     ask: seconds => vela.playback.askTrickplay(sessionId, seconds),
     subscribe: listener => vela.playback.onTrickplay(listener),
-  } : undefined, [vela, sessionId]);
+  } : undefined, [vela, sessionId, sourceGeneration]);
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {

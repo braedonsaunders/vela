@@ -36,40 +36,40 @@ export function cellOfSlot({ cols, rows }: TrickplayMetadata, slot: number): Tri
   return { sheet: Math.floor(slot / (cols * rows)), column: slot % cols, row: Math.floor(slot / cols) % rows };
 }
 
-/** Whether `slots` (base64, lowest bit of each byte first) has the bit of `slot`. */
-function announced(slots: unknown, slot: number): boolean {
-  if (typeof slots !== 'string') return false;
-  const bit = slot - (slot % 8) + 7 - (slot % 8);
-  const six = ALPHABET.indexOf(slots[Math.floor(bit / 6)] ?? '=');
-  return six >= 0 && ((six >> (5 - (bit % 6))) & 1) === 1;
+/** Whether a slot has a real frame. */
+export type RealSlots = (slot: number) => boolean;
+
+/** The slots with a real frame: those the server names, else those within contiguous coverage.
+ * Null when the names cannot be read. */
+export function realSlots({ slots, intervalMs, coverageUntilMs }: TrickplayMetadata): RealSlots | null {
+  if (slots === undefined) return slot => slot * intervalMs < coverageUntilMs;
+  const bits = bytesOf(slots);
+  return bits && (slot => (((bits[slot >> 3] ?? 0) >> (slot & 7)) & 1) === 1);
 }
 
-/**
- * The slot whose real frame shows title time `seconds`: of a server that names the slots it has,
- * the nearest at or shortly before it, of another its own slot within contiguous coverage. Null
- * where there is none.
- */
-export function drawnSlot(offer: TrickplayMetadata, seconds: number): number | null {
+/** The slots whose real frame may show title time `seconds`, the nearest first: its own, and where
+ * the server names its slots also those shortly before. */
+export function drawnSlots(offer: TrickplayMetadata, real: RealSlots, seconds: number): number[] {
   const wanted = trickplaySlot(offer, seconds);
-  if (wanted === null) return null;
-  if (offer.slots === undefined) return wanted * offer.intervalMs < offer.coverageUntilMs ? wanted : null;
-  for (let slot = wanted; slot >= 0 && (wanted - slot) * offer.intervalMs < REACH_MS; slot--) {
-    if (announced(offer.slots, slot)) return slot;
-  }
-  return null;
+  const found: number[] = [];
+  if (wanted === null) return found;
+  const reach = offer.slots === undefined ? 1 : REACH_MS;
+  for (let slot = wanted; slot >= 0 && (wanted - slot) * offer.intervalMs < reach; slot--) if (real(slot)) found.push(slot);
+  return found;
 }
 
 /** The cell showing title time `seconds`, or null where the offer has no real frame for it. */
 export function trickplayCell(offer: TrickplayMetadata, seconds: number): TrickplayCell | null {
-  const slot = drawnSlot(offer, seconds);
-  return slot === null ? null : cellOfSlot(offer, slot);
+  const real = realSlots(offer);
+  const slot = real ? drawnSlots(offer, real, seconds)[0] : undefined;
+  return slot === undefined ? null : cellOfSlot(offer, slot);
 }
 
 /** Whether two offers describe the same published sheets (the same bytes behind each index). */
 export function sameTrickplay(a: TrickplayMetadata | undefined, b: TrickplayMetadata | undefined): boolean {
-  return !!a && !!b && a.revision === b.revision && a.width === b.width && a.height === b.height &&
+  return a === b || (!!a && !!b && a.revision === b.revision && a.width === b.width && a.height === b.height &&
     a.intervalMs === b.intervalMs && a.cols === b.cols && a.rows === b.rows && a.count === b.count &&
-    a.coverageUntilMs === b.coverageUntilMs && a.slots === b.slots && a.onDemand === b.onDemand;
+    a.coverageUntilMs === b.coverageUntilMs && a.slots === b.slots && a.onDemand === b.onDemand);
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
@@ -88,6 +88,19 @@ export function base64(bytes: Uint8Array): string {
     out += ALPHABET[n >> 18]! + ALPHABET[(n >> 12) & 63]! + (rest > 1 ? ALPHABET[(n >> 6) & 63]! : '=') + '=';
   }
   return out;
+}
+
+/** The bytes of standard base64, or null for anything else. */
+function bytesOf(text: unknown): Uint8Array | null {
+  if (typeof text !== 'string' || text.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(text)) return null;
+  const digits = text.replace(/=+$/, '');
+  const bytes = new Uint8Array(Math.floor((digits.length * 3) / 4));
+  let held = 0;
+  for (let i = 0, at = 0; i < digits.length; i++) {
+    held = ((held << 6) | ALPHABET.indexOf(digits[i]!)) & 0xffff;
+    if (i % 4) bytes[at++] = held >> (6 - 2 * (i % 4));
+  }
+  return bytes;
 }
 
 /** A sheet as an image URI. Only JPEG and PNG are drawn, by their bytes when the type is not given. */
