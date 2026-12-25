@@ -786,14 +786,14 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       look={look}
       primary
       preferred={Platform.isTV && visible && !blocked && !props.informational && (reveal === 'toggle' || (!timeline && !rewind))}
-      icon={view.playing ? 'pause' : 'play'}
-      label={view.ended ? msg('ui.finished') : view.playing ? msg('ui.pause') : msg('ui.play')}
+      icon={view.running ? 'pause' : 'play'}
+      label={view.ended ? msg('ui.finished') : view.running ? msg('ui.pause') : msg('ui.play')}
       disabled={blocked}
       size={phoneRow ? PLAYER_BUTTON_WIDTH : overflow ? PHONE_PLAY_WIDTH : 52}
       face={phoneRow ? PHONE_PLAY_FACE : undefined}
       testID="player-toggle"
       buttonRef={toggleRef}
-      onPress={() => { if (view.playing) live.leftLive(); send({ type: view.playing ? 'pause' : 'play' }); }}
+      onPress={() => { if (view.running) live.leftLive(); send({ type: view.running ? 'pause' : 'play' }); }}
     />
   );
   const { seekBack, seekForward } = state.playbackChoices ?? defaultPlaybackChoices;

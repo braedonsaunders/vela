@@ -74,6 +74,8 @@ export interface PlayerView {
   audioShaping?: import('./context').PlayerChromeState['audioShaping'];
   state: Snapshot['state'];
   playing: boolean;
+  /** Playing, or about to: it loads or buffers and nobody paused it. What the play button shows and turns off. */
+  running: boolean;
   ended: boolean;
   /** The engine is preparing, buffering, seeking or recovering. */
   waiting: boolean;
@@ -842,7 +844,7 @@ const serverStreamOf = lastFor((choice: string, selected: boolean) => ({ choice,
 const NO_TRACKS: AnyTrack[] = [];
 
 export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?: PlaybackSound,
-  restoringVersionCursor?: { position: number; duration?: number }, automaticPath = false): PlayerView {
+  restoringVersionCursor?: { position: number; duration?: number }, automaticPath = false, heldPaused = false): PlayerView {
   const snapshot = belongs(own, plan) ? own : null;
   const position = restoringVersionCursor?.position ?? snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
   const duration = snapshot?.duration ?? plan?.durationSeconds ?? restoringVersionCursor?.duration ?? 0;
@@ -896,6 +898,7 @@ export function present(plan: PlaybackPlan | null, own: Snapshot | null, sound?:
   return {
     state,
     playing: state === 'playing',
+    running: state === 'playing' || !heldPaused && !!plan && ['loading', 'buffering', 'recovering'].includes(state),
     ended: state === 'ended',
     waiting:
       state !== 'failed' && state !== 'paused' &&

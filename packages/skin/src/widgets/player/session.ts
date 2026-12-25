@@ -183,6 +183,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   /** The viewer's latest play or pause intent: an explicit Play or Pause, or the player's own report of playing or
    * paused (system remote controls reach the player without passing here). Other states say nothing about it. */
   const pauseIntent = useRef<boolean | null>(null);
+  /** The same intent for the controls, which offer Pause while a title that is meant to play still loads. */
+  const [heldPaused, setHeldPaused] = useState(false);
+  const intend = useCallback((pause: boolean | null) => {
+    pauseIntent.current = pause;
+    setHeldPaused(pause === true);
+  }, []);
   const reported = useRef<Snapshot | null>(null);
   const { kind, id } = target;
   const ownerRef = useRef(owner);
@@ -231,7 +237,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       timelineRef.current.discard();
       seeks.cancel();
       committedSeek.current = null;
-      pauseIntent.current = null;
+      intend(null);
       automated.current = null;
       delivery.current = deliveryWatch();
       paced.current = null;
@@ -416,7 +422,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     setRefused('');
     if (input.type === 'pause') viewerPaused.current = true;
     else if (input.type === 'play' || input.type === 'catchUp') viewerPaused.current = false;
-    if (input.type === 'pause' || input.type === 'play') pauseIntent.current = input.type === 'pause';
+    if (input.type === 'pause' || input.type === 'play') intend(input.type === 'pause');
     // A seek leaves the presented place; the player's next presenting report says where it is.
     if (input.type === 'seek' || input.type === 'seekBy') {
       const kept = committedSeek.current;
@@ -945,7 +951,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         reported.current = next;
         if (plan?.sourceFailure !== 'version_unavailable') position.current = next.position;
         paused.current = next.state === 'paused';
-        if (next.state === 'playing' || next.state === 'paused') pauseIntent.current = paused.current;
+        if (next.state === 'playing' || next.state === 'paused') intend(paused.current);
         for (const [track, pending] of [['audio', pendingAudio], ['subtitle', pendingSubtitle]] as const) {
           const chosen = pending.current;
           const settled = chosen ? settlePick(chosen, track, next, plan) : 'wait';
@@ -1107,6 +1113,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingQualityId,
       pendingVersionId,
       versionMessage: showVersionRecovery ? '' : rollbackMessage || versionMessage,
+      heldPaused,
       automaticPath: !external && vela.playback.usesWebAuto && !vela.playback.hasFixedQuality,
       restoringVersionCursor: restoringVersion,
       startVersion: recoveryVersion,

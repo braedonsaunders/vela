@@ -153,7 +153,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const leaveStats = useRef(() => {});
   const fullscreen = usePlayerFullscreen(state.routeFocused !== false && !info, escapeFirst);
   const view = useMemo(() => {
-    const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor, state.automaticPath);
+    const playback = present(state.plan, snapshot, state.sound, state.restoringVersionCursor, state.automaticPath, state.heldPaused);
     return {
       ...playback,
       audioShaping: state.audioShaping,
@@ -161,7 +161,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       fullscreen: fullscreen.available || playback.fullscreen,
       fullscreenActive: fullscreen.active,
     };
-  }, [state.plan, snapshot, state.sound, state.audioShaping, state.restoringVersionCursor, state.automaticPath, state.pipSupported, fullscreen.available, fullscreen.active]);
+  }, [state.plan, snapshot, state.sound, state.audioShaping, state.restoringVersionCursor, state.automaticPath, state.heldPaused, state.pipSupported, fullscreen.available, fullscreen.active]);
   const toggleFullscreen = () => {
     if (fullscreen.available) togglePlayerFullscreen();
     else if (view.fullscreen) state.send({ type: 'fullscreen' });
@@ -650,19 +650,19 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const togglePlay = () => {
     if (card?.prompt) { card.play(); return; }
     const undo = takeUndo();
-    const playing = undo ? undo === 'play' : view.playing;
+    const playing = undo ? undo === 'play' : view.running;
     if (playing) live.leftLive();
     if (!view.ended && state.plan) send({ type: playing ? 'pause' : 'play' });
   };
   const play = () => {
     if (card?.prompt) { card.play(); return; }
     const undone = takeUndo() !== null;
-    if (!view.ended && state.plan && (undone || !view.playing)) send({ type: 'play' });
+    if (!view.ended && state.plan && (undone || !view.running)) send({ type: 'play' });
   };
   const pause = () => {
     const undone = takeUndo() !== null;
     live.leftLive();
-    if (state.plan && (undone || view.playing)) send({ type: 'pause' });
+    if (state.plan && (undone || view.running)) send({ type: 'pause' });
   };
 
   const timelineFacts = { blocked, live: live.live, liveSeekable: !!live.window?.seekable, duration: view.duration };
@@ -876,7 +876,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       const undo = takeUndo();
       const click = pictureClick(lastClick.current, {
         now: Date.now(),
-        playing: undo ? undo === 'play' : view.playing,
+        playing: undo ? undo === 'play' : view.running,
         canToggle: !view.ended && !!state.plan,
         fullscreen: view.fullscreen,
       });
