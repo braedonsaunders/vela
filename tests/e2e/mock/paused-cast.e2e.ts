@@ -58,7 +58,7 @@ for (const layout of [
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     await page.setViewportSize({ width: layout.width, height: layout.height });
     // Overflowing cards exercise the full-width, scrolling rail.
-    await page.route('**/vela/v0/titles/' + film, async route => {
+    await page.route(url => url.pathname === '/vela/v0/titles/' + film, async route => {
       const response = await route.fetch();
       const title: TitleDetail = await response.json();
       await route.fulfill({ response, json: {
