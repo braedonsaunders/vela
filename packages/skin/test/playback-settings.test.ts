@@ -21,8 +21,8 @@ describe('Settings groups', () => {
     const groups = store().groups();
     expect(groups.map(group => group.title)).toEqual(['Streaming quality', 'Episodes', 'Playback', 'Spoilers']);
     expect(shown(groups[0]!.rows)).toEqual([
-      'On Wi-Fi: [Original] 1080p 720p 480p',
-      'On mobile data: Original 1080p [720p] 480p',
+      'On Wi-Fi: [Original] 4K 1440p 1080p 720p 480p 360p 240p 144p',
+      'On mobile data: Original 4K 1440p 1080p [720p] 480p 360p 240p 144p',
     ]);
     expect(shown(groups[1]!.rows)).toEqual([
       'Autoplay next episode: [On] Off',

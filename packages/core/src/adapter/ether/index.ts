@@ -1,3 +1,4 @@
+import { isYoutubeVideoId } from '../../trailer-embed';
 import { adaptiveVod } from '../../adaptive-vod';
 import { timeoutSignal } from '../../protocol/timeout';
 import { wait, withReadRetry } from '../../store/read-retry';
@@ -1076,6 +1077,14 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     // Playback recovery is authority-sensitive (including original_lost): never let a platform
     // HTTP cache hand the player the generation whose grant just failed.
     return this.http.request<V.SessionSnapshot>('GET', `/sessions/${segment(sessionId)}`, undefined, { ...FRESH, signal });
+  }
+
+  /** The viewer's side clip from the server's clip cache; JSON (202) while it downloads. */
+  async sideClip(videoId: string, height: number, signal?: AbortSignal) {
+    if (!isYoutubeVideoId(videoId) || !Number.isInteger(height) || height < 0) return null;
+    const result = await this.http.bytes(`/side-clip/${segment(videoId)}${height > 0 ? `?height=${height}` : ''}`, undefined, signal);
+    if (!result || result === 'unchanged') return null;
+    return result.mimeType.startsWith('video/') ? { bytes: result.bytes, mimeType: result.mimeType } : 'preparing' as const;
   }
 
   /** A session's trickplay sheet (bearer and device, revalidated by ETag); the route width is the offer's. */
