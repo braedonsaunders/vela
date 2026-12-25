@@ -27,6 +27,8 @@ const PAGE_SECONDS = 60;
 /** A released target is held until the engine reports a position this close, or this long passes. */
 const CAUGHT_UP_SECONDS = 1.5;
 const HOLD_MS = 5000;
+/** A preview that stays in one place this long is looked at. */
+const REST_MS = 300;
 
 interface Props {
   look: PlayerLook;
@@ -35,6 +37,8 @@ interface Props {
   seekBack: number;
   seekForward: number;
   disabled: boolean;
+  /** The controls are not on screen, though still mounted. */
+  hidden?: boolean;
   routeFocused?: boolean;
   timelineOwner?: PlaybackTimeline;
   remoteTimeline: RefObject<RemoteTimeline | null>;
@@ -58,7 +62,7 @@ interface Props {
   live?: { start: number; label(seconds: number): string; color: string; atEdge: boolean };
 }
 
-export function Scrubber({ look, view, source, seekBack, seekForward, disabled, routeFocused, timelineOwner, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, nextFocusUp, onScrubberNode, stepFrom, live, liveScrubSeek }: Props) {
+export function Scrubber({ look, view, source, seekBack, seekForward, disabled, hidden, routeFocused, timelineOwner, remoteTimeline, onFocusChange, onSeek, onActive, onPreviewClearance, thumbnail, preferred, nextFocusUp, onScrubberNode, stepFrom, live, liveScrubSeek }: Props) {
   const say = (seconds: number) => (live ? live.label(seconds) : timecode(seconds));
   // Its focus at a reveal: one entry, which decides how the host focuses it (player-focus.ts).
   const pressRef = useRef<ComponentRef<typeof Pressable>>(null);
@@ -98,6 +102,8 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
   const localTimeline = useMemo(playbackTimeline, [source]);
   const timeline = timelineOwner ?? localTimeline;
   const duration = view.duration;
+  /** TV: the target has moved since the timeline was grabbed. */
+  const moved = useRef(false);
   const { remoteFocus } = focus;
   const remoteDisabled = disabled || duration <= 0 || routeFocused === false;
   // Let go of a released target once the engine is there (or has had its chance).
@@ -187,7 +193,7 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
           if (pointerType !== 'mouse' || !track || gesture.current) return;
           measureScrubTrack(track, bounds => setHovered(scrubPosition(pageX, bounds, duration)));
         },
-        onPointerLeave: () => { setHovered(null); setPreviewFrame(null); },
+        onPointerLeave: () => setHovered(null),
       }
     : {};
 
@@ -231,7 +237,10 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
 
   const step = (direction: -1 | 1, heldMs = 0, explicit = timeline.isScrubbing()) => {
     const multiplier = Math.min(10, 1 + Math.floor(heldMs / 500));
-    showRemotePreview(scrubStep(base(), multiplier * (direction > 0 ? seekForward : -seekBack), duration), explicit, direction);
+    const from = base();
+    const next = scrubStep(from, multiplier * (direction > 0 ? seekForward : -seekBack), duration);
+    moved.current = next !== from || (timeline.isScrubbing() && moved.current);
+    showRemotePreview(next, explicit, direction);
   };
 
   const latest = useRef({ step, commit });
@@ -266,11 +275,18 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     transform: [{ translateX: thumbX.value }, { scale: thumbScale }],
   }));
   // The bubble: the drag or step target, and on TV where a step landed until the engine is there.
-  const preview = disabled ? null : boundedTarget ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : hovered);
+  const off = disabled || !!hidden;
+  const preview = off ? null : boundedTarget ?? (look.tv && focused ? held?.seconds ?? stepFrom?.() ?? null : hovered);
+  // A mouse that rests points at nothing any more once the timeline is gone or shows another film
+  // or release. It points again when it moves.
+  useLayoutEffect(() => { setHovered(null); }, [off, source, thumbnail]);
   // Keep the time label immediate. Wait for the preview to settle before asking
   // for a large sprite sheet, so a click or a held step can keep moving the clock.
   useEffect(() => {
-    if (preview === null || !thumbnail) return;
+    if (preview === null || !thumbnail) {
+      setPreviewFrame(null);
+      return;
+    }
     let unsubscribe: (() => void) | undefined;
     const refresh = () => setPreviewFrame({ source: thumbnail, seconds: preview, frame: thumbnail.frame(preview) });
     const timer = setTimeout(() => {
@@ -282,6 +298,25 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
       unsubscribe?.();
     };
   }, [preview, thumbnail]);
+  // Making frames costs the server and the title's source, so only a pointer that rests asks for
+  // them, and on a TV only a timeline that was grabbed and then moved: a plain step seeks by
+  // itself, and where it was grabbed plays already. Not a place that a seek is on its way to, nor
+  // a drag that the film follows.
+  const looking = look.tv ? timeline.isScrubbing() && moved.current
+    : target !== null ? !(liveScrubSeek && gesture.current) : hovered !== null && !held;
+  // The layout effect ends a rest as soon as the pointer is known to have gone.
+  useLayoutEffect(() => {
+    if (!looking || preview === null || !thumbnail?.ask) return;
+    let timer: ReturnType<typeof setTimeout>;
+    const rest = (ms: number) => {
+      timer = setTimeout(() => {
+        const wait = thumbnail.ask!(preview);
+        if (wait > 0) rest(wait);
+      }, ms);
+    };
+    rest(REST_MS);
+    return () => clearTimeout(timer);
+  }, [looking, preview, thumbnail]);
   const previewFraction = preview !== null && duration > 0 ? Math.max(0, Math.min(1, preview / duration)) : fraction;
   const bar = look.size(active || focused ? 6 : 4);
   const thumb = look.size(14);
@@ -295,9 +330,10 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
     ? previewFrame!.frame : null;
   // The last frame drawn stays mounted (unseen) between previews, so its sheet, a large image, is
   // decoded once rather than each time the bubble comes up.
-  const lastStill = useRef<TrickplayFrame | null>(null);
-  if (still) lastStill.current = still;
-  const kept = still ?? lastStill.current;
+  const lastStill = useRef<{ source: Props['thumbnail']; frame: TrickplayFrame } | null>(null);
+  if (still) lastStill.current = { source: thumbnail, frame: still };
+  else if (lastStill.current?.source !== thumbnail) lastStill.current = null;
+  const kept = still ?? lastStill.current?.frame;
   const frameWidth = look.size(look.tv ? 240 : 176);
   const bubbleWidth = Math.min(trackWidth || Infinity, still ? frameWidth : look.size(72));
   const labelLineHeight = look.size(17);
@@ -366,7 +402,10 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
           if (!remoteFocus || remoteDisabled) return;
           timeline.stopHold();
           if (timeline.offset() !== undefined) timeline.consume();
-          else showRemotePreview(scrubStep(base(), 0, duration), true);
+          else {
+            moved.current = false;
+            showRemotePreview(scrubStep(base(), 0, duration), true);
+          }
         }}
         style={{ position: 'absolute', left: 0, right: 0, top: reach.above, bottom: reach.below, justifyContent: 'center' }}
         {...keys}

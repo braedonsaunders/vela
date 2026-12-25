@@ -717,10 +717,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const refreshVersions = useCallback(() => {
     if (sessionId) void vela.playback.refreshVersions(sessionId);
   }, [vela, sessionId]);
+  // Another source has other thumbnails, and an offer can go away. Whoever holds a picture sees that
+  // by this value. An offer that comes later changes nothing.
+  const offered = useRef({ now: false, ended: 0 });
+  if (offered.current.now && !plan?.trickplay) offered.current.ended++;
+  offered.current.now = !!plan?.trickplay;
+  const offersEnded = offered.current.ended;
   const thumbnail = useMemo<PlayerChromeState['thumbnail']>(() => sessionId ? {
     frame: seconds => vela.playback.trickplayFrame(sessionId, seconds),
+    own: (seconds, read) => vela.playback.ownTrickplay(sessionId, seconds, read),
+    ask: seconds => vela.playback.askTrickplay(sessionId, seconds),
     subscribe: listener => vela.playback.onTrickplay(listener),
-  } : undefined, [vela, sessionId]);
+  } : undefined, [vela, sessionId, sourceGeneration, offersEnded]);
   const versions = playback.versions;
   const chromePlan = useMemo(() => (plan ? withSessionVersions(plan, versions) : null), [plan, versions]);
   const recoveryVersion = showVersionRecovery && kind === 'title' && !external ? {
