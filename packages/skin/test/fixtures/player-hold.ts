@@ -628,16 +628,16 @@ test('the picture of a drag is not shown where the mouse points next', async () 
   expect(p.frame()).toEqual(last);
 });
 
-test('chapter cards show their own pictures, one sheet after the other, and one without holds up no other', () => {
-  // Two chapters a sheet: 0 and 1 on sheet 0, 2 and 3 on sheet 1.
-  const chapters = Array.from({ length: 16 }, (_, i) => ({ id: 'c' + i, name: '', at: i / 16, seconds: i * 50,
+// Two chapters a sheet, 50 seconds each: 0 and 1 on sheet 0, 2 and 3 on sheet 1.
+function chapterCards(playing: number, count = 16) {
+  const list = () => Array.from({ length: count }, (_, i) => ({ id: 'c' + i, name: '', at: i / count, seconds: i * 50,
     ...(i === 7 ? { thumbnail: 'own.jpg' } : {}) }));
   const wake = new Set<() => void>();
-  const source = (named: number[]) => {
+  const tell = () => { for (const listener of [...wake]) listener(); };
+  function source(named: number[]) {
     const held = new Set<number>(), failed = new Set<number>(), reads: number[] = [];
     let running: number | undefined;
-    const frame = (sheet: number) => ({ sheet });
-    return { held, failed, reads, named: new Set(named), frame: () => { throw new Error('not for cards'); },
+    const from = { held, failed, reads, named: new Set(named), frame: () => { throw new Error('not for cards'); },
       own: (seconds: number, read: boolean) => {
         const sheet = Math.floor(seconds / 100);
         if (!from.named.has(seconds / 50)) return null;
@@ -645,29 +645,33 @@ test('chapter cards show their own pictures, one sheet after the other, and one 
           expect(running).toBeUndefined();
           reads.push(running = sheet);
         }
-        return { sheet, frame: held.has(sheet) ? frame(sheet) : null, reading: running === sheet };
+        return { sheet, frame: held.has(sheet) ? { sheet } : null, reading: running === sheet };
       },
       end(works: boolean) {
         (works ? held : failed).add(running!);
         running = undefined;
-        for (const listener of [...wake]) listener();
+        tell();
       },
-      tell() { for (const listener of [...wake]) listener(); },
       subscribe: (listener: () => void) => { wake.add(listener); return () => wake.delete(listener); } };
-  };
+    return from;
+  }
   slots = [];
   cleanups.clear();
+  const cards = { from: source([]), playing, chapters: list(), wake, tell, source,
+    /** Another plan with the same chapters. */
+    plan() { cards.chapters = list(); return cards.show(); },
+    once() { cursor = 0; return useChapterThumbnails(cards.chapters, cards.playing, cards.from as never); },
+    show() { cards.once(); return [...cards.once().keys()].sort(); } };
+  return cards;
+}
+
+test('chapter cards show their own pictures, one sheet after the other, and one without holds up no other', () => {
   // The playing chapter 6 has none. Sheets outward from it: 2 (5, 4), 4 (8, 9), 1, 5, 0, 6.
-  let from = source([0, 2, 4, 5, 7, 8, 9, 10, 11, 12]);
-  const show = () => {
-    cursor = 0;
-    useChapterThumbnails(chapters, 6, from as never);
-    cursor = 0;
-    return [...useChapterThumbnails(chapters, 6, from as never).keys()].sort();
-  };
+  const cards = chapterCards(6), { show, tell } = cards;
+  const from = cards.from = cards.source([0, 2, 4, 5, 7, 8, 9, 10, 11, 12]);
   expect(show()).toEqual([]);
   expect(from.reads).toEqual([2]);
-  from.tell();
+  tell();
   expect(from.reads).toEqual([2]);
   from.end(true);
   expect(show()).toEqual(['c4', 'c5']);
@@ -678,29 +682,66 @@ test('chapter cards show their own pictures, one sheet after the other, and one 
   from.end(true);
   expect(show()).toEqual(['c10', 'c11', 'c4', 'c5']);
   expect(from.reads).toEqual([2, 4, 5, 1]);
-  // Named later, and nearer: it is next, as the fourth and last.
+  // One that is named meanwhile, though nearer, waits for the read under way. Then it is next, as
+  // the fourth and last.
   from.named.add(6);
+  tell();
+  cards.plan();
+  expect(from.reads).toEqual([2, 4, 5, 1]);
   from.end(true);
   expect(from.reads).toEqual([2, 4, 5, 1, 3]);
   from.end(true);
   expect(show()).toEqual(['c10', 'c11', 'c2', 'c4', 'c5', 'c6']);
   from.failed.clear();
-  from.tell();
+  tell();
   expect(from.reads).toHaveLength(5);
   // What is held anyway is shown, and so is a second chapter on a sheet that was read.
   from.held.add(6);
   from.named.add(3);
   // One that is shown is not read again when the timeline has pushed its sheet out.
   from.held.delete(2);
-  from.tell();
-  expect(show()).toEqual(['c10', 'c11', 'c12', 'c2', 'c3', 'c4', 'c5', 'c6']);
+  tell();
+  const all = ['c10', 'c11', 'c12', 'c2', 'c3', 'c4', 'c5', 'c6'];
+  expect(show()).toEqual(all);
+  expect(cards.plan()).toEqual(all);
   expect(from.reads).toHaveLength(5);
   // Another release has other pictures.
-  from = source([]);
-  cursor = 0;
-  expect(useChapterThumbnails(chapters, 6, from as never).size).toBe(0);
+  cards.from = cards.source([]);
+  expect(cards.once().size).toBe(0);
   expect(show()).toEqual([]);
-  expect(wake.size).toBe(1);
+  expect(cards.wake.size).toBe(1);
+});
+
+test('a new plan every minute reads four sheets for the cards in all', () => {
+  const cards = chapterCards(6, 40);
+  const from = cards.from = cards.source([6, 8, 10, 12, 14]);
+  cards.show();
+  for (let minute = 0; minute < 10; minute++) {
+    from.named.add(16 + 2 * minute);
+    cards.plan();
+    if (minute < 4) from.end(true);
+    cards.tell();
+  }
+  expect(from.reads).toEqual([3, 4, 5, 6]);
+  expect(cards.show()).toEqual(['c10', 'c12', 'c6', 'c8']);
+  // Elsewhere in the film other chapters are the nearest.
+  cards.playing = 30;
+  expect(cards.show()).toEqual(['c10', 'c12', 'c6', 'c8']);
+  expect(from.reads.slice(4)).toEqual([15]);
+  // The tab closed and opened again.
+  slots = [];
+  cards.show();
+  from.end(true);
+  expect(from.reads.slice(4)).toEqual([15, 16]);
+  // A read that is under way is waited for there too.
+  cards.playing = 6;
+  cards.show();
+  from.held.delete(3);
+  cards.playing = 7;
+  cards.show();
+  expect(from.reads.slice(4)).toEqual([15, 16]);
+  from.end(true);
+  expect(from.reads.slice(4)).toEqual([15, 16, 3]);
 });
 
 test('another release of the same session has thumbnails of its own', () => {
