@@ -22,23 +22,54 @@ export interface TrickplayFrame extends TrickplayCell {
   height: number;
 }
 
-/**
- * The cell showing title time `seconds`, or null where the offer has no real frame: before zero,
- * past its last slot, or beyond the contiguous coverage the server has generated so far.
- */
-export function trickplayCell(offer: TrickplayMetadata, seconds: number): TrickplayCell | null {
-  const { intervalMs, count, cols, rows, coverageUntilMs } = offer;
+/** A thumbnail stands for the time after it until the next one, but for less than this long. */
+const REACH_MS = 60_000;
+
+/** The slot of title time `seconds`, or null outside the offer's grid. */
+export function trickplaySlot({ intervalMs, count, cols, rows }: TrickplayMetadata, seconds: number): number | null {
   if (!Number.isFinite(seconds) || seconds < 0 || !(intervalMs > 0) || !(cols > 0) || !(rows > 0)) return null;
   const slot = Math.floor((seconds * 1000) / intervalMs);
-  if (slot >= count || slot * intervalMs >= coverageUntilMs) return null;
-  const perSheet = cols * rows;
-  return { sheet: Math.floor(slot / perSheet), column: slot % cols, row: Math.floor(slot / cols) % rows };
+  return slot < count ? slot : null;
+}
+
+export function cellOfSlot({ cols, rows }: TrickplayMetadata, slot: number): TrickplayCell {
+  return { sheet: Math.floor(slot / (cols * rows)), column: slot % cols, row: Math.floor(slot / cols) % rows };
+}
+
+/** Whether `slots` (base64, lowest bit of each byte first) has the bit of `slot`. */
+function announced(slots: unknown, slot: number): boolean {
+  if (typeof slots !== 'string') return false;
+  const bit = slot - (slot % 8) + 7 - (slot % 8);
+  const six = ALPHABET.indexOf(slots[Math.floor(bit / 6)] ?? '=');
+  return six >= 0 && ((six >> (5 - (bit % 6))) & 1) === 1;
+}
+
+/**
+ * The slot whose real frame shows title time `seconds`: of a server that names the slots it has,
+ * the nearest at or shortly before it, of another its own slot within contiguous coverage. Null
+ * where there is none.
+ */
+export function drawnSlot(offer: TrickplayMetadata, seconds: number): number | null {
+  const wanted = trickplaySlot(offer, seconds);
+  if (wanted === null) return null;
+  if (offer.slots === undefined) return wanted * offer.intervalMs < offer.coverageUntilMs ? wanted : null;
+  for (let slot = wanted; slot >= 0 && (wanted - slot) * offer.intervalMs < REACH_MS; slot--) {
+    if (announced(offer.slots, slot)) return slot;
+  }
+  return null;
+}
+
+/** The cell showing title time `seconds`, or null where the offer has no real frame for it. */
+export function trickplayCell(offer: TrickplayMetadata, seconds: number): TrickplayCell | null {
+  const slot = drawnSlot(offer, seconds);
+  return slot === null ? null : cellOfSlot(offer, slot);
 }
 
 /** Whether two offers describe the same published sheets (the same bytes behind each index). */
 export function sameTrickplay(a: TrickplayMetadata | undefined, b: TrickplayMetadata | undefined): boolean {
   return !!a && !!b && a.revision === b.revision && a.width === b.width && a.height === b.height &&
-    a.intervalMs === b.intervalMs && a.cols === b.cols && a.rows === b.rows && a.count === b.count;
+    a.intervalMs === b.intervalMs && a.cols === b.cols && a.rows === b.rows && a.count === b.count &&
+    a.coverageUntilMs === b.coverageUntilMs && a.slots === b.slots && a.onDemand === b.onDemand;
 }
 
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

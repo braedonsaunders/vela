@@ -719,6 +719,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [vela, sessionId]);
   const thumbnail = useMemo<PlayerChromeState['thumbnail']>(() => sessionId ? {
     frame: seconds => vela.playback.trickplayFrame(sessionId, seconds),
+    ask: seconds => vela.playback.askTrickplay(sessionId, seconds),
     subscribe: listener => vela.playback.onTrickplay(listener),
   } : undefined, [vela, sessionId]);
   const versions = playback.versions;

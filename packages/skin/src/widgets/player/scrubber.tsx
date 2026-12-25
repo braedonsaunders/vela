@@ -27,6 +27,8 @@ const PAGE_SECONDS = 60;
 /** A released target is held until the engine reports a position this close, or this long passes. */
 const CAUGHT_UP_SECONDS = 1.5;
 const HOLD_MS = 5000;
+/** A preview that stays in one place this long is looked at. */
+const REST_MS = 300;
 
 interface Props {
   look: PlayerLook;
@@ -282,6 +284,14 @@ export function Scrubber({ look, view, source, seekBack, seekForward, disabled, 
       unsubscribe?.();
     };
   }, [preview, thumbnail]);
+  // Making a frame costs the server and the title's source, so only a pointer or step that rests
+  // asks for one, not a seek already on its way.
+  const pointing = target !== null || hovered !== null;
+  useEffect(() => {
+    if (!pointing || preview === null || !thumbnail?.ask) return;
+    const timer = setTimeout(() => thumbnail.ask!(preview), REST_MS);
+    return () => clearTimeout(timer);
+  }, [pointing, preview, thumbnail]);
   const previewFraction = preview !== null && duration > 0 ? Math.max(0, Math.min(1, preview / duration)) : fraction;
   const bar = look.size(active || focused ? 6 : 4);
   const thumb = look.size(14);

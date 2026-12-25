@@ -110,7 +110,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
   Platform.OS = web ? 'web' : capturedRemote ? 'android' : 'ios';
   setTvHostFacts({ tvFocus: web ? 'none' : host === 'tvOS' ? 'system' : 'guided', tvKeyboard: false,
     pressFocus: host === 'tvOS', capturedRemote });
-  const immediate: number[] = [], seeks: number[] = [], sheets: number[] = [];
+  const immediate: number[] = [], seeks: number[] = [], sheets: number[] = [], asked: number[] = [];
   const cache = new TrickplayCache(() => performance.now());
   const offer = { width: 320, height: 180, intervalMs: 10000, count: 900, cols: 1, rows: 1,
     coverageUntilMs: 9000000, revision: 1 };
@@ -139,6 +139,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
         sheets.push(index);
         return { bytes: new Uint8Array([0xff, 0xd8, index]), mimeType: 'image/jpeg' };
       }),
+      ask: (seconds: number) => { asked.push(seconds); },
       subscribe: (listener: () => void) => cache.subscribe(listener),
     },
   };
@@ -215,7 +216,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     for (const cleanup of cleanups) cleanup();
     cleanups.clear();
   }
-  return { actions, step: () => timeline.current!.step(1), background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+  return { actions, step: () => timeline.current!.step(1), background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, asked, props, hide, offer, frame };
 }
 
 // The host recognizes a hold. Repeated downs keep it alive without adding steps.
@@ -458,6 +459,37 @@ test('cached previews follow the target and five seconds at the cap read ten new
   advance(50);
   send('longRight', 1);
   expect(sheets).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+});
+
+test('missing frames are asked for where a step rests, once, and not while it moves', () => {
+  const { send, position, asked } = player();
+  send('longRight', 0);
+  for (let tick = 0; tick < 20; tick++) {
+    advance(50);
+    position();
+  }
+  expect(asked).toEqual([]);
+  send('longRight', 1);
+  const rests = position();
+  advance(100); // the last step was up to 150 ms before
+  expect(asked).toEqual([]);
+  advance(200);
+  expect(asked).toEqual([rests]);
+  position();
+  advance(5000);
+  expect(asked).toEqual([rests]);
+});
+
+test('a seek that is on its way asks for none', () => {
+  const { send, position, render, seeks, asked } = player();
+  send('right', 1);
+  position();
+  advance(100);
+  render().onPress();
+  position();
+  advance(5000);
+  position();
+  expect([seeks, asked]).toEqual([[130], []]);
 });
 
 test('an opposite tap ends a hold and steps once', () => {

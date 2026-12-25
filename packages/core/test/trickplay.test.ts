@@ -1,7 +1,7 @@
 // Scrub thumbnails: where a moment's frame sits in the sheets, the sheets as image URIs, the sheet
 // cache's reads, and each adapter's offer and sheet read.
 import { afterEach, describe, expect, test } from 'bun:test';
-import { base64, jellyfinTrickplay, sheetURI, trickplayCell } from '../src/protocol/trickplay';
+import { base64, jellyfinTrickplay, sameTrickplay, sheetURI, trickplayCell } from '../src/protocol/trickplay';
 import { TrickplayCache, type SheetRead } from '../src/store/trickplay';
 import { JellyfinAdapter } from '../src/adapter/jellyfin';
 import { EtherAdapter } from '../src/adapter/ether';
@@ -17,6 +17,12 @@ afterEach(restoreFetch);
 
 const offer: V.TrickplayMetadata = { width: 320, height: 180, intervalMs: 10_000, count: 250, cols: 10, rows: 10, coverageUntilMs: 2_500_000, revision: 1 };
 const jpeg = (marker = 1) => new Uint8Array([0xff, 0xd8, 0xff, marker]);
+/** An Ether offer of 5 by 2 sheets that names the slots it has. */
+const sparse = (slots: number[], extra: Partial<V.TrickplayMetadata> = {}): V.TrickplayMetadata => {
+  const bits = Buffer.alloc(Math.floor(Math.max(-1, ...slots) / 8) + 1);
+  for (const slot of slots) bits[Math.floor(slot / 8)]! |= 1 << (slot % 8);
+  return { ...offer, count: 720, cols: 5, rows: 2, coverageUntilMs: 0, ...(slots.length ? { slots: bits.toString('base64') } : {}), onDemand: true, ...extra };
+};
 const settle = async () => { for (let i = 0; i < 20; i++) await Promise.resolve(); };
 
 describe('trickplayCell', () => {
@@ -37,6 +43,45 @@ describe('trickplayCell', () => {
     expect(trickplayCell(growing, 60)).toEqual({ sheet: 0, column: 6, row: 0 });
     expect(trickplayCell(growing, 70)).toBeNull();
     expect(trickplayCell({ ...offer, coverageUntilMs: 0 }, 0)).toBeNull();
+  });
+});
+
+describe('an offer that names its slots', () => {
+  const at = (from: V.TrickplayMetadata, seconds: number) => {
+    const cell = trickplayCell(from, seconds);
+    return cell && cell.sheet * 10 + cell.row * 5 + cell.column;
+  };
+
+  test('finds every slot, at each place in the bytes', () => {
+    for (let slot = 0; slot < 40; slot++) expect(at(sparse([slot]), slot * 10)).toBe(slot);
+    // The same bits as the server writes for three slots.
+    expect(sparse([0, 1, 2]).slots).toBe('Bw==');
+  });
+
+  test('shows the nearest frame before the moment, for less than a minute', () => {
+    const resumed = sparse([240, 243]); // 40:00 and 40:30
+    expect(at(resumed, 2399)).toBeNull();
+    expect(at(resumed, 2400)).toBe(240);
+    expect(at(resumed, 2429)).toBe(240);
+    expect(at(resumed, 2430)).toBe(243);
+    expect(at(resumed, 2489)).toBe(243);
+    expect(at(resumed, 2490)).toBeNull();
+    // The sheet is that of the frame, not of the moment.
+    expect(trickplayCell(sparse([9]), 115)).toEqual({ sheet: 0, column: 4, row: 1 });
+    expect(at(sparse([0, 6]), 119)).toBe(6);
+  });
+
+  test('has no frame past the last slot or without a name for it', () => {
+    expect(at(sparse([719], { count: 719 }), 7190)).toBeNull();
+    expect(at(sparse([], { coverageUntilMs: 0 }), 0)).toBeNull();
+    for (const slots of ['', '=', '!!!!', '\u00e4', 7 as never, null as never]) expect(at(sparse([], { slots, coverageUntilMs: 100_000 }), 0)).toBeNull();
+  });
+
+  test('a change of its slots is another offer', () => {
+    expect(sameTrickplay(sparse([1]), sparse([1]))).toBe(true);
+    expect(sameTrickplay(sparse([1]), sparse([1, 2]))).toBe(false);
+    expect(sameTrickplay(sparse([]), sparse([], { onDemand: undefined }))).toBe(false);
+    expect(sameTrickplay(offer, { ...offer, coverageUntilMs: 10_000 })).toBe(false);
   });
 });
 
@@ -84,9 +129,9 @@ describe('jellyfinTrickplay', () => {
 
 describe('TrickplayCache', () => {
   function reader(answers: (index: number, etag?: string) => TrickplaySheet | null | Promise<TrickplaySheet | null>) {
-    const reads: { index: number; etag?: string }[] = [];
-    const read: SheetRead = async (index, etag) => {
-      reads.push({ index, ...(etag ? { etag } : {}) });
+    const reads: { index: number; etag?: string; made?: boolean }[] = [];
+    const read: SheetRead = async (index, etag, _signal, made) => {
+      reads.push({ index, ...(etag ? { etag } : {}), ...(made ? { made } : {}) });
       return answers(index, etag);
     };
     return { reads, read };
@@ -176,6 +221,93 @@ describe('TrickplayCache', () => {
   });
 });
 
+describe('TrickplayCache with named slots', () => {
+  function server() {
+    const reads: { index: number; etag?: string; made: boolean }[] = [];
+    let release: ((value: TrickplaySheet | null) => void)[] = [];
+    const read: SheetRead = (index, etag, _signal, made) => {
+      reads.push({ index, ...(etag ? { etag } : {}), made });
+      return new Promise(resolve => release.push(resolve));
+    };
+    return { reads, read, async answer(value: TrickplaySheet | null) { release.shift()!(value); await settle(); } };
+  }
+  const sheet = (marker: number): TrickplaySheet => ({ bytes: jpeg(marker), mimeType: 'image/jpeg', etag: `"${marker}"` });
+
+  test('drawing asks the server only for what it has', async () => {
+    const cache = new TrickplayCache();
+    const { reads, read, answer } = server();
+    expect(cache.frame('s1', 1, sparse([240]), 2405, read)).toBeNull();
+    await answer(sheet(1));
+    expect(cache.frame('s1', 1, sparse([240]), 2455, read)).toMatchObject({ sheet: 24, column: 0, row: 0 });
+    expect(cache.frame('s1', 1, sparse([240]), 100, read)).toBeNull();
+    expect(reads).toEqual([{ index: 24, made: true }]);
+    // An older server has no such word, and makes what is missing.
+    cache.frame('s2', 1, offer, 0, read);
+    expect(reads[1]).toEqual({ index: 0, made: false });
+  });
+
+  test('a slot named since the sheet was read is not drawn from the old copy', async () => {
+    const cache = new TrickplayCache();
+    const { reads, read, answer } = server();
+    const first = sparse([242], { revision: 1 });
+    cache.frame('s1', 1, first, 2420, read);
+    await answer(sheet(1));
+    const second = sparse([240, 242, 243], { revision: 2 });
+    // No frame of the old copy is before 40:00. After 40:30 the one of 40:20 stays until then.
+    expect(cache.frame('s1', 1, second, 2400, read)).toBeNull();
+    expect(cache.frame('s1', 1, second, 2430, read)).toMatchObject({ column: 2, uri: sheetURI(jpeg(1), 'image/jpeg')! });
+    expect(reads).toEqual([{ index: 24, made: true }, { index: 24, etag: '"1"', made: true }]);
+    // A third offer comes while that read runs: its new slot is not in the answer.
+    const third = sparse([240, 242, 243, 244], { revision: 3 });
+    expect(cache.frame('s1', 1, third, 2440, read)).toMatchObject({ column: 2 });
+    await answer(sheet(2));
+    expect(cache.frame('s1', 1, third, 2440, read)).toMatchObject({ column: 3, uri: sheetURI(jpeg(2), 'image/jpeg')! });
+    // The server had it painted already.
+    await answer('unchanged');
+    expect(cache.frame('s1', 1, third, 2440, read)).toMatchObject({ column: 4 });
+    expect(reads.length).toBe(3);
+  });
+
+  test('a rest where there is none asks once for the sheet, and again only later', async () => {
+    let now = 0;
+    const cache = new TrickplayCache(() => now);
+    const { reads, read, answer } = server();
+    const has = sparse([240]);
+    cache.ask('s1', 1, has, 2410, read); // near enough to one
+    cache.ask('s1', 1, { ...has, onDemand: undefined }, 1000, read);
+    cache.ask('s1', 1, has, 7200, read); // past the end
+    expect(reads).toEqual([]);
+    cache.ask('s1', 1, has, 1000, read);
+    cache.ask('s1', 1, has, 1090, read);
+    expect(reads).toEqual([{ index: 10, made: false }]);
+    // What comes back is not drawn. The next offer names what was made.
+    await answer(sheet(1));
+    expect(cache.frame('s1', 1, has, 1000, read)).toBeNull();
+    expect(reads.length).toBe(1);
+    const made = sparse([102, 240], { revision: 2 });
+    expect(cache.frame('s1', 1, made, 1020, read)).toBeNull();
+    await answer(sheet(2));
+    expect(cache.frame('s1', 1, made, 1020, read)).toMatchObject({ sheet: 10, column: 2, row: 0 });
+    expect(reads.slice(1)).toEqual([{ index: 10, made: true }]);
+    // The first place is still empty.
+    now += 14_999;
+    cache.ask('s1', 1, made, 1000, read);
+    expect(reads.length).toBe(2);
+    now++;
+    cache.ask('s1', 1, made, 1000, read);
+    expect(reads.slice(2)).toEqual([{ index: 10, etag: '"2"', made: false }]);
+    // Reading what is there does not count as having asked.
+    cache.ask('s1', 2, made, 1000, read);
+    expect(reads.length).toBe(4);
+  });
+
+  test('a refusal of the asked sheet is no error', async () => {
+    const cache = new TrickplayCache();
+    cache.ask('s1', 1, sparse([]), 0, async () => { throw new Error('trickplay_pending'); });
+    await settle();
+  });
+});
+
 describe('adapters', () => {
   const BASE = 'https://media.example/jf';
   const client: V.ClientCapabilities = { device, protocolVersions: [0], containers: ['mp4'], videoCodecs: ['h264'], audioCodecs: ['aac'], subtitleFormats: ['vtt'], hls: true, mse: false };
@@ -222,9 +354,12 @@ describe('adapters', () => {
     expect(seen[0]!.url.pathname).toBe('/vela/v0/sessions/s%201/trickplay/320/2.jpg');
     expect(seen[0]!.headers.get('Authorization')).toBe('Bearer token-1');
     expect(seen[0]!.headers.get('X-Vela-Device-Id')).toBe(device.id);
+    expect(seen[0]!.url.search).toBe('');
+    await ether.trickplaySheet('s 1', offer, 2, undefined, undefined, true);
+    expect(seen.at(-1)!.url.search).toBe('?made=1');
     expect(await ether.trickplaySheet('s 1', offer, 3)).toBeNull();
     expect(await ether.trickplaySheet('s 1', offer, -1)).toBeNull();
-    expect(calls).toBe(2);
+    expect(calls).toBe(3);
   });
 });
 
@@ -247,6 +382,27 @@ describe('Playback.trickplayFrame', () => {
     expect(playback.trickplayFrame('s1', 1100)).toMatchObject({ sheet: 1, column: 0, row: 1 });
     expect(playback.trickplayFrame('other', 1100)).toBeNull();
     expect(asked).toEqual([1]);
+  });
+
+  test('asks for missing frames and hears of a plan that names them', async () => {
+    const asked: [number, boolean][] = [];
+    const playback = harness(plan({ trickplay: sparse([]) }), { trickplaySheet: async (_s: string, _o: unknown, index: number, _e: unknown, _a: unknown, made: boolean) => { asked.push([index, made]); return { bytes: jpeg(), mimeType: 'image/jpeg' }; } });
+    let heard = 0;
+    playback.onTrickplay(() => heard++);
+    playback.askTrickplay('other', 0);
+    playback.askTrickplay('s1', 0);
+    await settle();
+    expect(asked).toEqual([[0, false]]);
+    expect(heard).toBe(0);
+    playback['patch']({ plan: plan({ trickplay: sparse([]) }) });
+    playback['patch']({ plan: plan() });
+    expect(heard).toBe(0);
+    playback['patch']({ plan: plan({ trickplay: sparse([0], { revision: 2 }) }) });
+    expect(heard).toBe(1);
+    expect(playback.trickplayFrame('s1', 0)).toBeNull();
+    await settle();
+    expect(playback.trickplayFrame('s1', 0)).toMatchObject({ sheet: 0, column: 0, row: 0 });
+    expect(asked).toEqual([[0, false], [0, true]]);
   });
 
   test('live plans and servers without sheets show none; a late offer is read now and then', async () => {

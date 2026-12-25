@@ -135,6 +135,8 @@ export interface PlayerChromeState {
   /** The timeline reads and follows trickplay sheets while a preview is visible. */
   thumbnail?: {
     frame(seconds: number): TrickplayFrame | null;
+    /** The viewer rests here: have the frames made if there are none. */
+    ask?(seconds: number): void;
     subscribe(listener: () => void): () => void;
   };
   /** This device's streaming cap on each network and whether the network is metered now; a change

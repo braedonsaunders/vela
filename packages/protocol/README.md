@@ -515,25 +515,32 @@ the final credits independently of recap and preview ranges.
 ### Scrub thumbnails (trickplay)
 
 `PlaybackPlan.trickplay?: {width, height, intervalMs, count, cols, rows,
-coverageUntilMs, revision}` advertises only an available offer for the release
-currently streamed by that session. Omit it when unavailable. The session snapshot
+coverageUntilMs, slots?, onDemand?, revision}` advertises only an available offer for
+the release currently streamed by that session. Omit it when unavailable. The session snapshot
 carries the same metadata in `snapshot.plan.trickplay`; there is no independent
 snapshot copy. Existing full `plan` session events publish changes, using normal
 session revision/cursor replay and snapshot rules. Clients may ignore this optional
 metadata; it does not affect playback readiness or authorize another media path.
 
 `width` and `height` are positive integer dimensions of **one thumbnail** in pixels;
-`cols` and `rows` are positive integer sheet dimensions, currently 10 × 10 like
-Jellyfin. `intervalMs` is a positive integer title-time interval. `count` is the
-positive integer `ceil(durationMs / intervalMs)` from the probed duration,
-including fallback slots, not a claim that every frame has been generated. Omit
+`cols` and `rows` are positive integer sheet dimensions, currently 5 × 2.
+`intervalMs` is a positive integer title-time interval. `count` is the positive
+integer `ceil(durationMs / intervalMs)` from the probed duration, including fallback slots, not a claim that every frame has been generated. Omit
 the entire offer when the duration is unknown; `count` does not grow with playback.
 `coverageUntilMs` is the nonnegative integer highest **contiguous real-frame end
 from title time zero**, clamped to duration (zero when only a fallback exists).
 Seeks can create real-frame islands beyond this edge; those frames appear in
 sheets but do not advance contiguous coverage across missing/fallback slots.
+`slots`, when present, names every slot with a real frame, islands included: standard
+base64 of a bit set in which slot `n` is bit `n % 8` (lowest first) of byte
+`floor(n / 8)`, with zero bytes at the end left out. A server that supports the field
+omits it while no slot has a frame. A client may show the nearest set slot less than a
+minute before the wanted time, and draws a slot only from a sheet read after that slot
+was announced. Without `slots`, only slots within contiguous coverage are known to be
+real. `onDemand: true` says that the server makes the missing frames of a sheet when
+that sheet is read. `coverageUntilMs`, `slots` and `revision` change together.
 `revision` is a nonnegative safe integer,
-monotonic within a source generation; advance it whenever coverage or published
+monotonic within a source generation; advance it whenever coverage, slots or published
 sheet contents change, including replacement of a fallback with real frames.
 Throttle trickplay-driven full-plan SSE republishing to at most once per ten
 seconds per session, plus one final publish when generation stops. Publish only
@@ -557,6 +564,12 @@ session's active media grant, selected release and current viewer/media policy o
 every request, **including conditional requests before returning 304**. Do not
 look up the newest session for a title or expose upstream URLs/credentials. Client
 renderers need authenticated fetch; the bare endpoint is not a public image grant.
+With `?made=1` the sheet has only the frames that exist and nothing is asked of the
+title's source, also under `onDemand`; clients read announced slots this way. Without
+it, an `onDemand` server queues the sheet's missing frames, at most one sheet's worth a
+read, and answers at once; with nothing to draw yet that is 503 `trickplay_pending` with
+`Retry-After`. Later plan events announce the new frames. Both forms share ETags. Clients
+ask this way only for a place the viewer rests on, and not again within 15 seconds.
 An unknown, ended or unavailable session/offer, unadvertised width or unavailable
 sheet returns 404; ordinary authentication/policy failures retain 401/403 rules.
 
@@ -572,11 +585,11 @@ JPEGs with `X-Ether-Trickplay-Fallback: true`. Service workers and shared/static
 caches must bypass these sheets.
 
 Generation is owned by Ether's existing streaming `TrickplayProvider`/`Leaser`,
-only while that exact session streams the release. Metadata and JPEG reads never
-start generation, resolve a release, acquire a new playback stream, or generate
-ahead of playback. Progress is published through session events as the active
-stream makes frames available. Stopping/revoking the session invalidates access
-and releases its generation lease; pre-existing private cached bytes do not grant
+only while that exact session streams the release. Metadata reads, sheet reads with
+`?made=1` and all sheet reads of an offer without `onDemand` never start generation. No
+read resolves a release or acquires a new playback stream. Progress is published
+through session events as frames become available. Stopping/revoking the session
+invalidates access and releases its generation lease; pre-existing private cached bytes do not grant
 continued access. This contract adds no thumbnail generation during browsing or
 before playback, and no player/scrubber implementation is implied by the spec.
 

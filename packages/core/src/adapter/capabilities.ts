@@ -410,8 +410,9 @@ export type TrickplaySheet = { bytes: Uint8Array; mimeType: string; etag?: strin
  */
 export interface TrickplaySheets {
   /** Sheet `index` of the session's offer, or null when the server has none (yet). `etag`
-   * revalidates a sheet already held. Sheets are private: read with the session's credentials. */
-  trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal): Promise<TrickplaySheet | null>;
+   * revalidates a sheet already held. Sheets are private: read with the session's credentials.
+   * `made`: only the thumbnails there are; a server that makes missing ones then does not. */
+  trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal, made?: boolean): Promise<TrickplaySheet | null>;
   /** The session's current offer, read again; null when it has none. */
   trickplayOffer?(sessionId: string): Promise<V.TrickplayMetadata | null>;
 }

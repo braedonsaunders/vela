@@ -17,8 +17,8 @@ import type { Connection } from '../adapter/connection';
 import { sendCommand } from '../adapter/commands';
 import { hasEventStream, hasLibraryLive, hasTitleManagement, hasTrickplaySheets, hasUnloadStop, hasVersions, type UnloadRequest } from '../adapter/capabilities';
 import type { ServerAdapter } from '../adapter';
-import type { TrickplayFrame } from '../protocol/trickplay';
-import { TrickplayCache } from './trickplay';
+import { sameTrickplay, type TrickplayFrame } from '../protocol/trickplay';
+import { TrickplayCache, type SheetRead } from './trickplay';
 import { publicationOf, publishedSeekCovers, PublishedSeekFence, retainedMediaUnchanged, sameSeekMedia, sendPublishedSeek, type SeekPublication } from './published-seek';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
@@ -3707,17 +3707,29 @@ export class Playback {
    * is a `data:` URI; the sheet was read with the session's credentials, which never leave core.
    */
   trickplayFrame(sessionId: string, seconds: number): TrickplayFrame | null {
+    const at = this.trickplayAt(sessionId);
+    return at && this.trickplay.frame(sessionId, at.sourceGeneration, at.offer, seconds, at.read);
+  }
+
+  /** The viewer rests at title time `seconds`: a server that makes thumbnails on demand is asked for
+   * those around it when it has none there. `onTrickplay` hears of them. */
+  askTrickplay(sessionId: string, seconds: number): void {
+    const at = this.trickplayAt(sessionId);
+    if (at) this.trickplay.ask(sessionId, at.sourceGeneration, at.offer, seconds, at.read);
+  }
+
+  private trickplayAt(sessionId: string): { sourceGeneration: number; offer: V.TrickplayMetadata; read: SheetRead } | null {
     const { plan } = this.box.get().playback;
     if (!plan || sessionId.startsWith('local-') || plan.sessionId !== sessionId || plan.live || plan.channelId) return null;
     const offer = plan.trickplay ?? this.readTrickplayOffer(sessionId, plan.sourceGeneration);
     if (!offer) return null;
-    return this.trickplay.frame(sessionId, plan.sourceGeneration, offer, seconds, async (index, etag, signal) => {
+    return { sourceGeneration: plan.sourceGeneration, offer, read: async (index, etag, signal, made) => {
       const connection = await this.session.ready();
-      return hasTrickplaySheets(connection.adapter) ? connection.adapter.trickplaySheet(sessionId, offer, index, etag, signal) : null;
-    });
+      return hasTrickplaySheets(connection.adapter) ? connection.adapter.trickplaySheet(sessionId, offer, index, etag, signal, made) : null;
+    } };
   }
 
-  /** Hear when a scrub thumbnail sheet (or a late offer) arrives. */
+  /** Hear when a scrub thumbnail sheet arrives, or an offer with other thumbnails. */
   onTrickplay(listener: () => void): () => void {
     this.trickplayListeners.add(listener);
     return () => this.trickplayListeners.delete(listener);
@@ -3868,7 +3880,10 @@ export class Playback {
       } });
       this.diagnostics.log('error', 'playback', code ? `Playback failed (${code})` : 'Playback failed');
     }
+    const shown = this.box.get().playback.plan?.trickplay;
     this.box.update('playback', playback => ({ ...playback, ...change }));
+    // A preview that is open follows the thumbnails as the server makes them.
+    if (change.plan?.trickplay && !sameTrickplay(shown, change.plan.trickplay)) this.trickplayChanged();
   }
 
   /** A session this client opened, held until its stop is answered (`held`). */

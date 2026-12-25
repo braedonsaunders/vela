@@ -595,10 +595,15 @@ export interface TrickplayMetadata {
   intervalMs: number;
   /** ceil(probed durationMs / intervalMs), including fallback slots; omit offer if duration unknown. */
   count: number;
-  /** Sheet grid dimensions (currently 10 by 10). */
+  /** Sheet grid dimensions (currently 5 by 2). */
   cols: number; rows: number;
   /** Highest contiguous real-frame end from title time zero, in milliseconds; islands do not advance it. */
   coverageUntilMs: number;
+  /** Every slot with a frame of its own, islands too: base64 of one bit a slot, lowest bit first, zero
+   * bytes at the end left out. Absent when there is none, and from a server that does not tell. */
+  slots?: string;
+  /** Reading a sheet without `?made=1` has its missing thumbnails made. */
+  onDemand?: boolean;
   /** Monotonic within the plan's sourceGeneration; changes when published sheets change. */
   revision: number;
 }
