@@ -21,8 +21,8 @@ const ASK_MS = 5000;
 const STALE_MS = 60_000;
 
 /** Reads sheet `index` of the offer; `etag` revalidates the copy held. `made`: only what the server
- * has already, so that it asks the title's source for nothing. */
-export type SheetRead = (index: number, etag: string | undefined, signal: AbortSignal, made: boolean) => Promise<TrickplaySheet | null>;
+ * has already, so that it asks the title's source for nothing. Else `slot` is the one to make first. */
+export type SheetRead = (index: number, etag: string | undefined, signal: AbortSignal, made: boolean, slot?: number) => Promise<TrickplaySheet | null>;
 
 /** A place's own thumbnail: its sheet, the frame if the copy held has it, and whether that sheet is being read. */
 export interface OwnThumbnail {
@@ -78,7 +78,7 @@ export class TrickplayCache {
     const slots = real ? drawnSlots(offer, real, seconds) : [];
     if (slots.length) this.want(cellOfSlot(offer, slots[0]!).sheet, offer, read);
     for (const slot of slots) {
-      const frame = this.held(offer, slot);
+      const frame = this.held(offer, slot, offer.slots !== undefined);
       if (frame) return frame;
     }
     return null;
@@ -92,7 +92,7 @@ export class TrickplayCache {
     if (slot === null || !real?.(slot)) return null;
     const { sheet } = cellOfSlot(offer, slot);
     if (read) this.want(sheet, offer, read);
-    return { sheet, frame: this.held(offer, slot), reading: !!this.sheets.get(sheet)?.loading };
+    return { sheet, frame: this.held(offer, slot, true), reading: !!this.sheets.get(sheet)?.loading };
   }
 
   /** The viewer rests at `seconds`: where the offer has no frame, have the server make those of that
@@ -108,7 +108,7 @@ export class TrickplayCache {
     this.askedAt = now;
     this.asked.set(index, now);
     // The answer has none of them yet. The next offer announces them, and `frame` reads them then.
-    void read(index, this.sheets.get(index)?.etag, this.abort.signal, false).catch(() => undefined);
+    void read(index, this.sheets.get(index)?.etag, this.abort.signal, false, slot).catch(() => undefined);
     return 0;
   }
 
@@ -140,11 +140,12 @@ export class TrickplayCache {
     if (due && !sheet.loading) this.load(index, sheet, offer, read);
   }
 
-  /** The frame of `slot` from the copy held. A slot named since that was read is a stand-in in it. */
-  private held(offer: V.TrickplayMetadata, slot: number): TrickplayFrame | null {
+  /** The frame of `slot` from the copy held. One made since that was read is a stand-in in it: with
+   * `certain` it does not count. */
+  private held(offer: V.TrickplayMetadata, slot: number, certain: boolean): TrickplayFrame | null {
     const cell = cellOfSlot(offer, slot);
     const sheet = this.sheets.get(cell.sheet);
-    if (!sheet?.uri || (offer.slots !== undefined && !sheet.real?.(slot))) return null;
+    if (!sheet?.uri || (certain && !sheet.real?.(slot))) return null;
     sheet.usedAt = this.now();
     return { ...cell, uri: sheet.uri, columns: offer.cols, rows: offer.rows, width: offer.width, height: offer.height };
   }

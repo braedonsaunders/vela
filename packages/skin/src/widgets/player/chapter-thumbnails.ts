@@ -26,7 +26,10 @@ const cardsOf = new WeakMap<Thumbnails, Cards>();
 /** Takes the pictures that are held, and has at most one sheet read. */
 function look(thumbnail: Thumbnails, cards: Cards, chapters: readonly ChapterMark[], order: readonly number[]): Frames {
   const found = new Map<string, TrickplayFrame>();
-  let reading = cards.last !== undefined && !!thumbnail.own(cards.last, false)?.reading;
+  const last = cards.last === undefined ? null : thumbnail.own(cards.last, false);
+  let reading = !!last?.reading;
+  // One that could not be read leaves its place to another.
+  if (last && !reading && !last.frame && !cards.frames.has(cards.last!)) cards.sheets.delete(last.sheet);
   for (const index of order) {
     const { id, seconds, thumbnail: picture } = chapters[index]!;
     if (picture) continue;
@@ -39,7 +42,7 @@ function look(thumbnail: Thumbnails, cards: Cards, chapters: readonly ChapterMar
         if (own && reading) {
           cards.sheets.add(own.sheet);
           cards.last = seconds;
-        } else if (own && !own.frame) cards.sheets.delete(own.sheet);
+        }
       }
       if (!own?.frame) continue;
       frame = own.frame;

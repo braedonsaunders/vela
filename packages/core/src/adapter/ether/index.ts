@@ -1079,9 +1079,10 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** A session's trickplay sheet (bearer and device, revalidated by ETag); the route width is the offer's. */
-  trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal, made?: boolean) {
+  trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal, made?: boolean, slot?: number) {
     if (!Number.isInteger(index) || index < 0 || !Number.isInteger(offer.width) || offer.width <= 0) return Promise.resolve(null);
-    return this.http.bytes(`/sessions/${segment(sessionId)}/trickplay/${offer.width}/${index}.jpg${made ? '?made=1' : ''}`, etag, signal);
+    const query = made ? '?made=1' : slot === undefined ? '' : `?slot=${slot}`;
+    return this.http.bytes(`/sessions/${segment(sessionId)}/trickplay/${offer.width}/${index}.jpg${query}`, etag, signal);
   }
 
   streamSession(sessionId: string, cursor: string, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void> {

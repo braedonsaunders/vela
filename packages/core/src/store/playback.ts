@@ -3731,9 +3731,9 @@ export class Playback {
     if (!plan || sessionId.startsWith('local-') || plan.sessionId !== sessionId || plan.live || plan.channelId) return null;
     const offer = plan.trickplay ?? this.readTrickplayOffer(sessionId, plan.sourceGeneration);
     if (!offer) return null;
-    return { sourceGeneration: plan.sourceGeneration, offer, read: async (index, etag, signal, made) => {
+    return { sourceGeneration: plan.sourceGeneration, offer, read: async (index, etag, signal, made, slot) => {
       const connection = await this.session.ready();
-      return hasTrickplaySheets(connection.adapter) ? connection.adapter.trickplaySheet(sessionId, offer, index, etag, signal, made) : null;
+      return hasTrickplaySheets(connection.adapter) ? connection.adapter.trickplaySheet(sessionId, offer, index, etag, signal, made, slot) : null;
     } };
   }
 

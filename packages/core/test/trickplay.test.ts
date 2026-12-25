@@ -234,10 +234,10 @@ describe('TrickplayCache', () => {
 
 describe('TrickplayCache with named slots', () => {
   function server() {
-    const reads: { index: number; etag?: string; made: boolean }[] = [];
+    const reads: { index: number; etag?: string; made: boolean; slot?: number }[] = [];
     let release: ((value: TrickplaySheet | null) => void)[] = [];
-    const read: SheetRead = (index, etag, _signal, made) => {
-      reads.push({ index, ...(etag ? { etag } : {}), made });
+    const read: SheetRead = (index, etag, _signal, made, slot) => {
+      reads.push({ index, ...(etag ? { etag } : {}), made, ...(slot === undefined ? {} : { slot }) });
       return new Promise(resolve => release.push(resolve));
     };
     return { reads, read, async answer(value: TrickplaySheet | null) { release.shift()!(value); await settle(); } };
@@ -317,6 +317,22 @@ describe('TrickplayCache with named slots', () => {
     expect(cache.exact('s1', 1, sparse([240, 241], { revision: 2 }), 2415, null)).toEqual({ sheet: 24, frame: null, reading: false });
   });
 
+  test('the own place of a server that names none: not from a copy that was read before it was made', async () => {
+    const cache = new TrickplayCache();
+    const { reads, read, answer } = server();
+    const early = { ...offer, coverageUntilMs: 10_000 }, late = { ...offer, coverageUntilMs: 100_000, revision: 2 };
+    expect(cache.exact('s1', 1, early, 0, read)).toEqual({ sheet: 0, frame: null, reading: true });
+    await answer(sheet(1));
+    expect(cache.exact('s1', 1, early, 0, read)).toMatchObject({ frame: { column: 0 } });
+    expect(cache.exact('s1', 1, late, 50, read)).toEqual({ sheet: 0, frame: null, reading: true });
+    expect(reads).toHaveLength(2);
+    // The timeline shows it meanwhile, as before.
+    expect(cache.frame('s1', 1, late, 50, read)).toMatchObject({ column: 5 });
+    await answer(sheet(2));
+    expect(cache.exact('s1', 1, late, 50, read)).toMatchObject({ frame: { column: 5, uri: sheetURI(jpeg(2), 'image/jpeg')! } });
+    expect(reads).toHaveLength(2);
+  });
+
   test('text that is not base64 reads and asks for nothing', () => {
     const cache = new TrickplayCache();
     const { reads, read } = server();
@@ -383,7 +399,7 @@ describe('TrickplayCache with named slots', () => {
     expect(reads).toEqual([]);
     cache.ask('s1', 1, has, 1000, read);
     cache.ask('s1', 1, has, 1090, read);
-    expect(reads).toEqual([{ index: 10, made: false }]);
+    expect(reads).toEqual([{ index: 10, made: false, slot: 100 }]);
     // What comes back is not drawn. The next offer names what was made.
     await answer(sheet(1));
     expect(cache.frame('s1', 1, has, 1000, read)).toBeNull();
@@ -399,7 +415,7 @@ describe('TrickplayCache with named slots', () => {
     expect(reads.length).toBe(2);
     now++;
     cache.ask('s1', 1, made, 1000, read);
-    expect(reads.slice(2)).toEqual([{ index: 10, etag: '"2"', made: false }]);
+    expect(reads.slice(2)).toEqual([{ index: 10, etag: '"2"', made: false, slot: 100 }]);
     // Another release has not been asked.
     now += 5000;
     cache.ask('s1', 2, made, 1000, read);
@@ -462,9 +478,11 @@ describe('adapters', () => {
     expect(seen[0]!.url.search).toBe('');
     await ether.trickplaySheet('s 1', offer, 2, undefined, undefined, true);
     expect(seen.at(-1)!.url.search).toBe('?made=1');
+    await ether.trickplaySheet('s 1', offer, 2, undefined, undefined, false, 0);
+    expect(seen.at(-1)!.url.search).toBe('?slot=0');
     expect(await ether.trickplaySheet('s 1', offer, 3)).toBeNull();
     expect(await ether.trickplaySheet('s 1', offer, -1)).toBeNull();
-    expect(calls).toBe(3);
+    expect(calls).toBe(4);
   });
 });
 
@@ -496,14 +514,14 @@ describe('Playback.trickplayFrame', () => {
   });
 
   test('asks for missing frames and hears of a plan that names them', async () => {
-    const asked: [number, boolean][] = [];
-    const playback = harness(plan({ trickplay: sparse([]) }), { trickplaySheet: async (_s: string, _o: unknown, index: number, _e: unknown, _a: unknown, made: boolean) => { asked.push([index, made]); return { bytes: jpeg(), mimeType: 'image/jpeg' }; } });
+    const asked: [number, boolean, number?][] = [];
+    const playback = harness(plan({ trickplay: sparse([]) }), { trickplaySheet: async (_s: string, _o: unknown, index: number, _e: unknown, _a: unknown, made: boolean, slot?: number) => { asked.push(slot === undefined ? [index, made] : [index, made, slot]); return { bytes: jpeg(), mimeType: 'image/jpeg' }; } });
     let heard = 0;
     playback.onTrickplay(() => heard++);
     playback.askTrickplay('other', 0);
-    playback.askTrickplay('s1', 0);
+    playback.askTrickplay('s1', 35);
     await settle();
-    expect(asked).toEqual([[0, false]]);
+    expect(asked).toEqual([[0, false, 3]]);
     expect(heard).toBe(0);
     playback['patch']({ plan: plan({ trickplay: sparse([]) }) });
     playback['patch']({ paused: true } as never);
@@ -513,7 +531,7 @@ describe('Playback.trickplayFrame', () => {
     expect(playback.trickplayFrame('s1', 0)).toBeNull();
     await settle();
     expect(playback.trickplayFrame('s1', 0)).toMatchObject({ sheet: 0, column: 0, row: 0 });
-    expect(asked).toEqual([[0, false], [0, true]]);
+    expect(asked).toEqual([[0, false, 3], [0, true]]);
   });
 
   for (const [what, next] of [

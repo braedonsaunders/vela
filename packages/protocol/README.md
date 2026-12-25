@@ -570,6 +570,9 @@ it, an `onDemand` server queues the sheet's missing frames, at most one sheet's 
 read, and answers at once; with nothing to draw yet that is 503 `trickplay_pending` with
 `Retry-After`. Later plan events announce the new frames. Both forms share ETags. Clients
 ask this way only for a place the viewer rests on, and not again within 15 seconds.
+They add `slot=<n>`, the slot under the pointer: the server makes that frame before the
+others and announces it in a plan event at once, beside the ten-second throttle. A later
+ask for another sheet may end the rest of this one. Older servers ignore `slot`.
 An unknown, ended or unavailable session/offer, unadvertised width or unavailable
 sheet returns 404; ordinary authentication/policy failures retain 401/403 rules.
 
@@ -585,8 +588,9 @@ JPEGs with `X-Ether-Trickplay-Fallback: true`. Service workers and shared/static
 caches must bypass these sheets.
 
 Generation is owned by Ether's existing streaming `TrickplayProvider`/`Leaser`,
-only while that exact session streams the release. Metadata reads, sheet reads with
-`?made=1` and all sheet reads of an offer without `onDemand` never start generation. No
+only while that exact session streams the release. Metadata reads never start
+generation. On a server that knows `onDemand`, neither do sheet reads with `?made=1` or of
+an offer without it; an older server may make missing frames at any sheet read. No
 read resolves a release or acquires a new playback stream. Progress is published
 through session events as frames become available. Stopping/revoking the session
 invalidates access and releases its generation lease; pre-existing private cached bytes do not grant

@@ -712,6 +712,27 @@ test('chapter cards show their own pictures, one sheet after the other, and one 
   expect(cards.wake.size).toBe(1);
 });
 
+test('a sheet that could not be read leaves its place to one that is nearer', () => {
+  const cards = chapterCards(6, 40);
+  const from = cards.from = cards.source([12, 14, 16, 18, 20]);
+  cards.show();
+  from.end(true);
+  from.end(true);
+  from.end(true);
+  // The fourth fails, and meanwhile one before it was named.
+  from.named.add(8);
+  from.end(false);
+  expect(from.reads).toEqual([6, 7, 8, 9, 4]);
+  from.end(true);
+  expect(cards.show()).toEqual(['c12', 'c14', 'c16', 'c8']);
+  expect(from.reads).toHaveLength(5);
+  // One that is shown keeps its place, also when the timeline has pushed it out.
+  from.held.delete(4);
+  from.named.add(10);
+  cards.tell();
+  expect(from.reads).toHaveLength(5);
+});
+
 test('a new plan every minute reads four sheets for the cards in all', () => {
   const cards = chapterCards(6, 40);
   const from = cards.from = cards.source([6, 8, 10, 12, 14]);
