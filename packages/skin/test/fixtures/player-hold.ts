@@ -93,6 +93,7 @@ const { useShortcuts } = await import('../../src/widgets/player/keys');
 const { BottomBar } = await import('../../src/widgets/player/bars');
 const { playbackTimeline } = await import('../../src/widgets/player/timeline');
 const { Scrubber } = await import('../../src/widgets/player/scrubber');
+const { useChapterThumbnails } = await import('../../src/widgets/player/chapter-thumbnails');
 const { PICTURE_TEST_ID, SCRUBBER_TEST_ID } = await import('../../src/widgets/player/remote-actions');
 const advance = (ms: number) => jest.advanceTimersByTime(ms);
 beforeEach(() => jest.useFakeTimers());
@@ -110,8 +111,9 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
   Platform.OS = web ? 'web' : capturedRemote ? 'android' : 'ios';
   setTvHostFacts({ tvFocus: web ? 'none' : host === 'tvOS' ? 'system' : 'guided', tvKeyboard: false,
     pressFocus: host === 'tvOS', capturedRemote });
-  const immediate: number[] = [], seeks: number[] = [], sheets: number[] = [];
+  const immediate: number[] = [], seeks: number[] = [], sheets: number[] = [], asked: number[] = [], waits: number[] = [];
   const cache = new TrickplayCache(() => performance.now());
+  const hears = new Set<() => void>();
   const offer = { width: 320, height: 180, intervalMs: 10000, count: 900, cols: 1, rows: 1,
     coverageUntilMs: 9000000, revision: 1 };
   const timeline = { current: null as RemoteTimeline | null };
@@ -129,7 +131,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
   const actions = { ...intervals, remote, visible: !picture, backAction: 'exit', wake() {}, wakeOnKey() {},
     seekBy: (delta: number) => { immediate.push(delta); } } as unknown as Shortcuts;
   const props = {
-    ...intervals, timelineOwner: playbackTimeline(), remoteTimeline: timeline, disabled: false, routeFocused: true,
+    ...intervals, timelineOwner: playbackTimeline(), remoteTimeline: timeline, disabled: false, hidden: false, routeFocused: true, source: 'film', liveScrubSeek: false,
     onActive: mock((_active: boolean) => {}), onPreviewClearance() {},
     look: { scrim: '#000000', tv: Platform.isTV && !web, size: Number, text: () => ({}) },
     view: { duration, position: 100, buffered: [], chapters: [] },
@@ -139,7 +141,9 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
         sheets.push(index);
         return { bytes: new Uint8Array([0xff, 0xd8, index]), mimeType: 'image/jpeg' };
       }),
-      subscribe: (listener: () => void) => cache.subscribe(listener),
+      own: () => null,
+      ask: (seconds: number) => { asked.push(seconds); return waits.shift() ?? 0; },
+      subscribe: (listener: () => void) => { hears.add(listener); const off = cache.subscribe(listener); return () => { hears.delete(listener); off(); }; },
     },
   };
   function timelineProps() {
@@ -155,7 +159,7 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
       .find((child: JSX.Element | null) => child?.props.live?.window);
     return children(live.type(live.props)).find(child => child.type === Scrubber)!.props;
   }
-  let bubble: JSX.Element | undefined;
+  let bubble: JSX.Element | undefined, root: JSX.Element;
   let controlsMounted = true;
   const viewCleanups = new Set<() => void>();
   function teardown() {
@@ -169,9 +173,10 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     useShortcuts(actions, timeline);
     const shortcutCleanups = cleanups;
     cleanups = viewCleanups;
-    const controls = children(Scrubber(timelineProps()));
+    root = Scrubber(timelineProps());
+    const controls = children(root);
     cleanups = shortcutCleanups;
-    bubble = controls.find(child => child.props.testID === 'player-scrub-bubble');
+    bubble = controls.find(child => child.props.testID === 'player-scrub-bubble' || child.props.style?.opacity === 0);
     return controls.find(child => child.props.testID === SCRUBBER_TEST_ID)!.props;
   }
   if (!picture) render().onFocus();
@@ -215,7 +220,22 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
     for (const cleanup of cleanups) cleanup();
     cleanups.clear();
   }
-  return { actions, step: () => timeline.current!.step(1), background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, props, hide, offer, frame };
+  // The pointer on the web's track of 900 pixels.
+  function track() {
+    root.props.ref.current = { ownerDocument: { defaultView: { scrollX: 0 } }, getBoundingClientRect: () => ({ left: 0, width: 900 }) };
+    return root.props;
+  }
+  const pointer = (pageX: number) => ({ nativeEvent: { pageX, pointerType: 'mouse' } });
+  function touch(event: string, pageX: number) {
+    render();
+    track()[event](pointer(pageX));
+    render();
+    render();
+  }
+  return { waits, track, bubble: () => bubble, wake: () => { cache.clear(); for (const listener of [...hears]) listener(); },
+    point: (x: number) => touch('onPointerMove', x), press: (x: number) => touch('onResponderGrant', x),
+    drag: (x: number) => touch('onResponderMove', x), release: (x: number) => touch('onResponderRelease', x),
+    actions, step: () => timeline.current!.step(1), background: () => background(), unmount, teardown, send, right, holdFor, position, render, immediate, seeks, sheets, asked, props, hide, offer, frame };
 }
 
 // The host recognizes a hold. Repeated downs keep it alive without adding steps.
@@ -458,6 +478,334 @@ test('cached previews follow the target and five seconds at the cap read ten new
   advance(50);
   send('longRight', 1);
   expect(sheets).toEqual([5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+});
+
+test('on a TV missing frames are asked for only while the timeline is grabbed', () => {
+  const { send, position, render, asked, waits } = player();
+  send('longRight', 0);
+  for (let tick = 0; tick < 20; tick++) {
+    advance(50);
+    position();
+  }
+  send('longRight', 1);
+  position();
+  advance(5000);
+  position();
+  send('right', 1);
+  advance(5000);
+  position();
+  expect(asked).toEqual([]);
+
+  render().onPress();
+  send('longRight', 0);
+  for (let tick = 0; tick < 20; tick++) {
+    advance(50);
+    position();
+  }
+  expect(asked).toEqual([]);
+  send('longRight', 1);
+  const rests = position();
+  advance(100); // the last step was up to 150 ms before
+  expect(asked).toEqual([]);
+  advance(200);
+  expect(asked).toEqual([rests]);
+  position();
+  advance(5000);
+  expect(asked).toEqual([rests]);
+
+  // A rest that comes too early asks when it may, if it is still there.
+  waits.push(4000, 0);
+  const next = send('right', 1);
+  advance(300);
+  expect(asked).toEqual([rests, next]);
+  advance(3999);
+  position();
+  expect(asked).toHaveLength(2);
+  advance(1);
+  expect(asked).toEqual([rests, next, next]);
+  advance(20_000);
+  expect(asked).toHaveLength(3);
+  waits.push(4000);
+  send('right', 1);
+  advance(300);
+  expect(asked).toHaveLength(4);
+  render().onPress();
+  position();
+  advance(20_000);
+  expect(asked).toHaveLength(4);
+});
+
+// Ten seconds a pixel.
+test('a resting mouse asks once, a moving one and one after a click ask for none', () => {
+  const p = player('web');
+  for (let x = 200; x < 220; x++) {
+    p.point(x);
+    advance(100);
+  }
+  expect(p.asked).toEqual([]);
+  p.point(300);
+  advance(300);
+  expect(p.asked).toEqual([3000]);
+  p.point(300);
+  advance(5000);
+  expect(p.asked).toEqual([3000]);
+  p.track().onPointerLeave();
+  p.render();
+  p.asked.length = 0;
+
+  p.press(400);
+  p.release(400);
+  p.point(401);
+  advance(4000); // the engine is not there yet
+  p.render();
+  expect([p.seeks, p.asked]).toEqual([[4000], []]);
+});
+
+test('a drag that rests asks, unless the film follows it', () => {
+  for (const follows of [false, true]) {
+    const p = player('web');
+    p.props.liveScrubSeek = follows;
+    p.press(100);
+    for (let x = 200; x < 210; x++) {
+      p.drag(x);
+      advance(100);
+    }
+    expect(p.asked).toEqual([]);
+    advance(5000);
+    expect(p.asked).toEqual(follows ? [] : [2090]);
+    p.release(209);
+  }
+});
+
+for (const change of ['hidden', 'disabled', 'source', 'thumbnail'] as const) {
+  test('a mouse that rests points at nothing any more once changed: ' + change, async () => {
+    const p = player('web');
+    p.point(300);
+    advance(200);
+    await Promise.resolve();
+    p.offer.revision++; // read again at the next look
+    expect(p.frame()).not.toBeNull();
+    const before = p.sheets.length;
+    if (change === 'hidden') p.props.hidden = true;
+    else if (change === 'disabled') p.props.disabled = true;
+    else if (change === 'source') p.props.source = 'another';
+    else p.props.thumbnail = { ...p.props.thumbnail };
+    p.render();
+    p.render();
+    expect([p.bubble()?.props.testID, p.frame()]).toEqual([undefined, null]);
+    // The last picture stays mounted, unseen, only for what it is of.
+    expect(!!p.bubble()).toBe(change !== 'thumbnail');
+    p.wake();
+    advance(20_000);
+    p.props.hidden = p.props.disabled = false;
+    p.render();
+    p.render();
+    advance(20_000);
+    expect([p.asked, p.sheets.length, p.bubble()?.props.testID]).toEqual([[], before, undefined]);
+    p.point(310);
+    advance(300);
+    expect(p.asked).toEqual([3100]);
+  });
+}
+
+test('the picture of a drag is not shown where the mouse points next', async () => {
+  const p = player('web');
+  p.press(100);
+  p.drag(200);
+  advance(150);
+  await Promise.resolve();
+  expect(p.frame()).not.toBeNull();
+  p.release(200);
+  p.render();
+  p.point(500);
+  expect(p.frame()).toBeNull();
+  // Under a moving mouse the last one stays.
+  advance(150);
+  await Promise.resolve();
+  const last = p.frame();
+  expect(last).not.toBeNull();
+  p.point(501);
+  expect(p.frame()).toEqual(last);
+});
+
+// Two chapters a sheet, 50 seconds each: 0 and 1 on sheet 0, 2 and 3 on sheet 1.
+function chapterCards(playing: number, count = 16) {
+  const list = () => Array.from({ length: count }, (_, i) => ({ id: 'c' + i, name: '', at: i / count, seconds: i * 50,
+    ...(i === 7 ? { thumbnail: 'own.jpg' } : {}) }));
+  const wake = new Set<() => void>();
+  const tell = () => { for (const listener of [...wake]) listener(); };
+  function source(named: number[]) {
+    const held = new Set<number>(), failed = new Set<number>(), reads: number[] = [];
+    let running: number | undefined;
+    const from = { held, failed, reads, named: new Set(named), frame: () => { throw new Error('not for cards'); },
+      own: (seconds: number, read: boolean) => {
+        const sheet = Math.floor(seconds / 100);
+        if (!from.named.has(seconds / 50)) return null;
+        if (read && !held.has(sheet) && !failed.has(sheet) && running !== sheet) {
+          expect(running).toBeUndefined();
+          reads.push(running = sheet);
+        }
+        return { sheet, frame: held.has(sheet) ? { sheet } : null, reading: running === sheet };
+      },
+      end(works: boolean) {
+        (works ? held : failed).add(running!);
+        running = undefined;
+        tell();
+      },
+      subscribe: (listener: () => void) => { wake.add(listener); return () => wake.delete(listener); } };
+    return from;
+  }
+  slots = [];
+  cleanups.clear();
+  const cards = { from: source([]), playing, chapters: list(), wake, tell, source,
+    /** Another plan with the same chapters. */
+    plan() { cards.chapters = list(); return cards.show(); },
+    once() { cursor = 0; return useChapterThumbnails(cards.chapters, cards.playing, cards.from as never); },
+    show() { cards.once(); return [...cards.once().keys()].sort(); } };
+  return cards;
+}
+
+test('chapter cards show their own pictures, one sheet after the other, and one without holds up no other', () => {
+  // The playing chapter 6 has none. Sheets outward from it: 2 (5, 4), 4 (8, 9), 1, 5, 0, 6.
+  const cards = chapterCards(6), { show, tell } = cards;
+  const from = cards.from = cards.source([0, 2, 4, 5, 7, 8, 9, 10, 11, 12]);
+  expect(show()).toEqual([]);
+  expect(from.reads).toEqual([2]);
+  tell();
+  expect(from.reads).toEqual([2]);
+  from.end(true);
+  expect(show()).toEqual(['c4', 'c5']);
+  expect(from.reads).toEqual([2, 4]);
+  // One that fails is passed over, and does not count.
+  from.end(false);
+  expect(from.reads).toEqual([2, 4, 5]);
+  from.end(true);
+  expect(show()).toEqual(['c10', 'c11', 'c4', 'c5']);
+  expect(from.reads).toEqual([2, 4, 5, 1]);
+  // One that is named meanwhile, though nearer, waits for the read under way. Then it is next, as
+  // the fourth and last.
+  from.named.add(6);
+  tell();
+  cards.plan();
+  expect(from.reads).toEqual([2, 4, 5, 1]);
+  from.end(true);
+  expect(from.reads).toEqual([2, 4, 5, 1, 3]);
+  from.end(true);
+  expect(show()).toEqual(['c10', 'c11', 'c2', 'c4', 'c5', 'c6']);
+  from.failed.clear();
+  tell();
+  expect(from.reads).toHaveLength(5);
+  // What is held anyway is shown, and so is a second chapter on a sheet that was read.
+  from.held.add(6);
+  from.named.add(3);
+  // One that is shown is not read again when the timeline has pushed its sheet out.
+  from.held.delete(2);
+  tell();
+  const all = ['c10', 'c11', 'c12', 'c2', 'c3', 'c4', 'c5', 'c6'];
+  expect(show()).toEqual(all);
+  expect(cards.plan()).toEqual(all);
+  expect(from.reads).toHaveLength(5);
+  // Another release has other pictures.
+  cards.from = cards.source([]);
+  expect(cards.once().size).toBe(0);
+  expect(show()).toEqual([]);
+  expect(cards.wake.size).toBe(1);
+});
+
+test('a sheet that could not be read leaves its place to one that is nearer', () => {
+  const cards = chapterCards(6, 40);
+  const from = cards.from = cards.source([12, 14, 16, 18, 20]);
+  cards.show();
+  from.end(true);
+  from.end(true);
+  from.end(true);
+  // The fourth fails, and meanwhile one before it was named.
+  from.named.add(8);
+  from.end(false);
+  expect(from.reads).toEqual([6, 7, 8, 9, 4]);
+  from.end(true);
+  expect(cards.show()).toEqual(['c12', 'c14', 'c16', 'c8']);
+  expect(from.reads).toHaveLength(5);
+  // One that is shown keeps its place, also when the timeline has pushed it out.
+  from.held.delete(4);
+  from.named.add(10);
+  cards.tell();
+  expect(from.reads).toHaveLength(5);
+  // Another chapter of that sheet, which cannot be read again, frees nothing.
+  from.named.add(9);
+  cards.tell();
+  expect(from.reads).toEqual([6, 7, 8, 9, 4, 4]);
+  from.end(false);
+  expect(from.reads).toHaveLength(6);
+});
+
+test('a new plan every minute reads four sheets for the cards in all', () => {
+  const cards = chapterCards(6, 40);
+  const from = cards.from = cards.source([6, 8, 10, 12, 14]);
+  cards.show();
+  for (let minute = 0; minute < 10; minute++) {
+    from.named.add(16 + 2 * minute);
+    cards.plan();
+    if (minute < 4) from.end(true);
+    cards.tell();
+  }
+  expect(from.reads).toEqual([3, 4, 5, 6]);
+  expect(cards.show()).toEqual(['c10', 'c12', 'c6', 'c8']);
+  // Elsewhere in the film other chapters are the nearest.
+  cards.playing = 30;
+  expect(cards.show()).toEqual(['c10', 'c12', 'c6', 'c8']);
+  expect(from.reads.slice(4)).toEqual([15]);
+  // The tab closed and opened again.
+  for (const cleanup of cleanups) cleanup();
+  cleanups.clear();
+  slots = [];
+  cards.show();
+  from.end(true);
+  expect(from.reads.slice(4)).toEqual([15, 16]);
+  // Back again, the read that is under way is waited for.
+  cards.playing = 6;
+  cards.show();
+  expect(from.reads.slice(4)).toEqual([15, 16]);
+  from.end(true);
+  expect(from.reads.slice(4)).toEqual([15, 16, 7]);
+});
+
+test('another release of the same session has thumbnails of its own', () => {
+  const w = watch(100, false);
+  const first = w.renderSession().chrome.thumbnail;
+  expect(w.renderSession().chrome.thumbnail).toBe(first);
+  expect(w.replace('source').chrome.thumbnail).not.toBe(first);
+});
+
+test('thumbnails that are no longer offered end, those that come late do not start over', () => {
+  const w = watch(100, false);
+  const offer = (trickplay?: object) => {
+    w.state.playback.plan = { ...w.state.playback.plan!, trickplay } as never;
+    return w.renderSession().chrome.thumbnail;
+  };
+  const first = w.renderSession().chrome.thumbnail;
+  expect(offer({ revision: 1 })).toBe(first);
+  expect(offer({ revision: 2 })).toBe(first);
+  const none = offer();
+  expect(none).not.toBe(first);
+  expect(offer()).toBe(none);
+  expect(offer({ revision: 3 })).toBe(none);
+  expect(offer()).not.toBe(none);
+});
+
+test('the timeline hears when the controls are hidden', () => {
+  for (const visible of [true, false]) for (const window of [undefined, { start: 100, position: 200, edge: 900 }]) {
+    slots = [];
+    cursor = 0;
+    const bar = BottomBar({
+      visible, state: {}, live: window ? { live: true, window: { ...window, seekable: true }, windowStartAt: 0, windowEdgeAt: 0 } : { live: false },
+      remoteTimeline: { current: null }, look: { tv: false, size: Number, text: () => ({}) },
+      view: { duration: 1000, position: 100, buffered: [], chapters: [] },
+    } as unknown as Parameters<typeof BottomBar>[0]);
+    const all: JSX.Element[] = children(bar.props.children).flatMap(child => [child, ...children(child)]).flatMap(child => [child, ...children(child)]);
+    const timeline = all.find(child => typeof child.type === 'function' && child.props.remoteTimeline && !child.props.source && /Timeline/.test(child.type.name))!;
+    expect(children(timeline.type(timeline.props)).find(child => child.type === Scrubber)!.props.hidden).toBe(!visible);
+  }
 });
 
 test('an opposite tap ends a hold and steps once', () => {

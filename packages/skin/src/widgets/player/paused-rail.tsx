@@ -29,6 +29,7 @@ import { isFocusVisible } from '../../focus-visible';
 import { roundedFill } from '../../rounded-fill';
 import { initials } from '../../screen/pipes';
 import { chapterAt, chapterProgress } from './chapters';
+import { useChapterThumbnails } from './chapter-thumbnails';
 import type { PlayQueue, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
 import {
@@ -39,8 +40,6 @@ import {
 import { PausedInfoContent } from './paused-info';
 import { pausedInfoLayout } from './paused-info-model';
 import {
-  chapterThumbnailOrder,
-  MAX_CHAPTER_THUMB_SHEETS,
   PAUSED_CAST_TEST_ID,
   PAUSED_CHAPTERS_TEST_ID,
   PAUSED_INFO_TEST_ID,
@@ -1015,70 +1014,4 @@ function TrickplayThumb({
       />
     </View>
   );
-}
-
-/**
- * Fetch chapter trickplay stills sequentially outward from the playing chapter, capped at
- * `MAX_CHAPTER_THUMB_SHEETS` distinct sheets so TrickplayCache's 4-sheet LRU never thrashes.
- */
-function useChapterThumbnails(
-  chapters: readonly ChapterMark[],
-  current: number,
-  thumbnail: PlayerChromeState['thumbnail'] | undefined,
-): ReadonlyMap<string, TrickplayFrame> {
-  const [frames, setFrames] = useState<Map<string, TrickplayFrame>>(() => new Map());
-  const order = useMemo(() => chapterThumbnailOrder(chapters.length, current), [chapters.length, current]);
-
-  useEffect(() => {
-    if (!thumbnail || !chapters.length) {
-      setFrames(previous => (previous.size ? new Map() : previous));
-      return;
-    }
-    let cancelled = false;
-    const loaded = new Map<string, TrickplayFrame>();
-    const sheets = new Set<string>();
-    let cursor = 0;
-    let attempts = 0;
-
-    const step = () => {
-      let changed = false;
-      while (cursor < order.length && sheets.size < MAX_CHAPTER_THUMB_SHEETS) {
-        const chapter = chapters[order[cursor]!]!;
-        if (chapter.thumbnail) {
-          cursor++;
-          attempts = 0;
-          continue;
-        }
-        const frame = thumbnail.frame(chapter.seconds);
-        if (frame) {
-          loaded.set(chapter.id, frame);
-          sheets.add(frame.uri);
-          changed = true;
-          cursor++;
-          attempts = 0;
-          continue;
-        }
-        attempts++;
-        if (attempts > 2) {
-          cursor++;
-          attempts = 0;
-          continue;
-        }
-        break;
-      }
-      if (changed && !cancelled) setFrames(new Map(loaded));
-    };
-
-    const unsubscribe = thumbnail.subscribe(() => {
-      if (!cancelled) step();
-    });
-    step();
-
-    return () => {
-      cancelled = true;
-      unsubscribe();
-    };
-  }, [chapters, order, thumbnail]);
-
-  return frames;
 }
