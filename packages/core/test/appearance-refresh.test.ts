@@ -151,3 +151,15 @@ test('launch settles with bundled appearance when the catalog body stalls, and c
     expect(box.get().appearance.value?.docs.map(doc => doc.id)).toEqual(['available']);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test("the owner's announcement reaches the model, trimmed, and a change to it alone replaces the model", () => {
+  const base = { revision: 3, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [] };
+  const plain = appearanceModel(base, 'https://server.test');
+  expect(plain.announcement).toBeUndefined();
+  const noted = appearanceModel({ ...base, announcement: '  Movie night is Friday  ' }, 'https://server.test');
+  expect(noted.announcement).toBe('Movie night is Friday');
+  // Same revision: the server sends a changed note without a new revision.
+  expect(settled(plain, noted)).toBe(noted);
+  expect(appearanceModel({ ...base, announcement: '   ' }, 'https://server.test').announcement).toBeUndefined();
+  expect(appearanceModel({ ...base, announcement: 42 as never }, 'https://server.test').announcement).toBeUndefined();
+});

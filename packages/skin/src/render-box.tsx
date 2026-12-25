@@ -1060,7 +1060,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const guided = scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
-    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i > pinIndex && pinIndex >= 0 ? i - 1 : i] : []));
+    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [(i > pinIndex && pinIndex >= 0 ? i - 1 : i) + (route && lead ? 1 : 0)] : []));
+    // The lead (search field, Home's note) is the scroll's first child, so the document's sticky
+    // children sit one place later.
     const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
     const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;

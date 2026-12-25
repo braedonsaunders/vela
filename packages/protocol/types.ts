@@ -960,6 +960,8 @@ export interface SkinPack {
 export interface Branding { name?: string; wordmark?: { url: string; width: number; height: number; dark?: string } }
 export interface Appearance {
   branding?: Branding;
+  /** The owner's one-line note for the top of the home screen; absent when there is none. */
+  announcement?: string;
   /** Monotonic; a client applies only a newer revision. */
   revision: number;
   /** An engine id or an installed pack id. */

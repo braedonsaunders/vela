@@ -41,9 +41,11 @@ interface Props {
   seriesTitle?: boolean;
   /** A tree drawn in place of the document's own for the route. */
   node?: RNode;
+  /** Drawn first in the route's own scroll, before the document's nodes. */
+  lead?: ReactNode;
 }
 
-export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, seriesTitle, openingTitleReadPending }: Props) {
+export function DocumentScreen({ route, entry, library, page, sharedShell = false, node, wrap, libraryScene, libraryOpeningFocus, initialTVFocus, seriesTitle, openingTitleReadPending, lead }: Props) {
   const vela = useVela();
   const modal = route === 'title' || route === 'person';
   const app = vela.host(route, entry, library);
@@ -119,7 +121,7 @@ export function DocumentScreen({ route, entry, library, page, sharedShell = fals
   }
   if (!host || !contentHost || !tree) return <View style={{ flex: 1 }} />;
   const content = route === 'library' ? <LibraryScenes host={contentHost} node={tree} openingFocus={libraryOpeningFocus}
-    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} prepareTitle={prepareTitle}
+    draw={libraryScene} active={isCurrent} /> : <SkinRoute host={contentHost} node={tree} searchEntry={route === 'search'} lead={lead} prepareTitle={prepareTitle}
       openingTitleReadPending={openingTitleReadPending} />;
   const shell = route === 'title' || route === 'person' || sharedShell ? undefined : doc?.shell;
   const mainId = `vela-main-${route}-${library ?? 'all'}`.replace(/[^a-z0-9_-]/gi, '-');

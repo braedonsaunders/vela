@@ -14,7 +14,7 @@ const MAX_PACK_BYTES = 65536;
 
 export interface PackEntryModel { id: string; name: string; tagline: string; engine: string; preview: string; backdrop: string; wordmark: string; swatches: string[]; packJson: string }
 export interface DocEntryModel { id: string; name: string; tagline: string; url: string; preview: string; swatches: string[] }
-export interface AppearanceModel { branding?: Appearance['branding']; revision: number; defaultSkinId: string; defaultEngineId: string; force: boolean; packs: PackEntryModel[]; docs: DocEntryModel[] }
+export interface AppearanceModel { branding?: Appearance['branding']; announcement?: string; revision: number; defaultSkinId: string; defaultEngineId: string; force: boolean; packs: PackEntryModel[]; docs: DocEntryModel[] }
 
 const text = (v: unknown, max: number): string => typeof v === 'string' && v.length <= max ? v : '';
 const colour = (v: unknown): string | undefined => typeof v === 'string' && COLOUR.test(v) ? v : undefined;
@@ -109,7 +109,9 @@ export function appearanceModel(a: Appearance, origin: string, builtInDocs: Skin
     return d && typeof d.id === 'string' && NAME.test(d.id) && url ? [{ id: d.id, name: text(d.name, 40), tagline: text(d.tagline, 120), url,
       preview: asset(d.preview, origin, /\.(svg|png|jpe?g|webp|avif)$/) || builtInAsset(d.preview, builtInOrigin, /\.(svg|png|jpe?g|webp|avif)$/), swatches: (Array.isArray(d.swatches) ? d.swatches : []).slice(0, 5).flatMap(c => colour(c) ?? []) }] : [];
   });
-  return { branding: brandingModel(a.branding, origin), revision: a.revision, defaultSkinId: text(a.defaultSkinId, 64), defaultEngineId: text(a.defaultEngineId, 64), force: a.force === true, packs, docs };
+  // The server caps it at 280 characters; 1024 UTF-16 units leaves room for any script.
+  const announcement = text(a.announcement, 1024).trim();
+  return { branding: brandingModel(a.branding, origin), ...(announcement ? { announcement } : {}), revision: a.revision, defaultSkinId: text(a.defaultSkinId, 64), defaultEngineId: text(a.defaultEngineId, 64), force: a.force === true, packs, docs };
 }
 
 /** One connection to the viewer's events: each `appearance` event's model goes to `onAppearance`;
