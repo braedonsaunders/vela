@@ -3,7 +3,7 @@
 // takes the active document's look.
 import { msg, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { useEffect, useRef, type ComponentRef } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { ScrollView, View } from 'react-native';
 import { Chip, FocusGroup } from '../blocks/sound/controls';
 import { RoundButton } from '../blocks/media/parts';
@@ -13,9 +13,19 @@ import { tvCanvasScale } from '../tv-scale';
 import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
 import { Heading, Pill, Words } from './common/controls';
 import { useLook } from './common/look';
+import { TextField } from './common/text-field';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, liveTv, startupRows, problemReport }: {
+/** A group of choices with one text field under them (Brain rot mode: the clip's link). */
+export interface SettingsTextGroup {
+  id: string;
+  title: string;
+  note?: string;
+  rows: SettingRow[];
+  field: { label: string; value: string; placeholder: string; hint: string; problem?: string; onChange(value: string): void };
+}
+
+export function SettingsScreen({ active = true, onBack, keyboard, displayMatching, upscaling, launch, liveTv, startupRows, problemReport, textGroups }: {
   active?: boolean;
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
@@ -26,6 +36,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
   displayMatching?: DisplayMatchingSettings;
   upscaling?: SettingRow;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
+  textGroups?: readonly SettingsTextGroup[];
 }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
@@ -116,6 +127,16 @@ export function SettingsScreen({ active = true, onBack, keyboard, displayMatchin
             {group.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{group.note}</Words> : null}
           </View>
         ))}
+        {textGroups?.map(group => (
+          <View key={group.id} testID={`settings-${group.id}`} style={{ gap: size(10) }}>
+            <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{group.title}</Words>
+            <View style={[{ borderRadius: size(16), borderWidth: size(1), padding: size(16), gap: size(18) }, box({ 'border-color': '$ui.glassEdge', 'background-color': '$ui.control' })]}>
+              {group.rows.map(row => <Choices key={row.id} row={row} scale={scale} preferFocus={false} />)}
+              <SettingText field={group.field} scale={scale} testID={`settings-${group.id}-field`} />
+            </View>
+            {group.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{group.note}</Words> : null}
+          </View>
+        ))}
         {problemReport && <View style={{ gap: size(10) }}>
           <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{msg('ui.about')}</Words>
           <Words rows={{ color: '$ui.inkSecondary' }}>{msg('diagnostics.version', { version: problemReport.version })}</Words>
@@ -141,6 +162,25 @@ function Choices({ row, scale, preferFocus }: { row: SettingRow; scale: number; 
         </FocusGroup>
       </View>
       {row.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{row.note}</Words> : null}
+    </View>
+  );
+}
+
+/** One text setting: its name over a field, a hint under it, and what is wrong with the value. The
+ * value is kept as typed and saved when editing ends (or on every change on the web). */
+function SettingText({ field, scale, testID }: { field: SettingsTextGroup['field']; scale: number; testID: string }) {
+  const { box, text } = useLook();
+  const [draft, setDraft] = useState(field.value);
+  useEffect(() => setDraft(field.value), [field.value]);
+  return (
+    <View style={{ gap: 8 * scale }}>
+      <Words rows={{ 'font-size': '15px', 'font-weight': '600' }}>{field.label}</Words>
+      <TextField testID={testID} value={draft} placeholder={field.placeholder} accessibilityLabel={field.label}
+        autoCapitalize="none" autoCorrect={false} keyboardType="url" inputMode="url"
+        onChangeText={value => { setDraft(value); field.onChange(value); }}
+        style={[{ minHeight: 44 * scale, borderRadius: 10 * scale, borderWidth: 1, paddingHorizontal: 12 * scale },
+          box({ 'border-color': '$ui.glassEdge', 'background-color': '$ui.raised' }), text({ color: '$ui.ink', 'font-size': '15px' })]} />
+      <Words rows={{ 'font-size': '13px', color: field.problem ? '$ui.alert' : '$ui.inkSecondary' }}>{field.problem ?? field.hint}</Words>
     </View>
   );
 }

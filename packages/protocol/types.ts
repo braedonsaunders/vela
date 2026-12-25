@@ -112,6 +112,8 @@ export interface ServerCapabilities {
     /** GET /libraries/:id/jump and `from` on a title-ascending /libraries/:id/items (A–Z jump).
      * Older servers omit it and answer /jump with 404. */
     libraryJump?: Feature;
+    /** GET and PUT /app-settings: the viewer's Settings choices kept on the server. */
+    appSettings?: Feature;
     /** A client that sets ClientCapabilities.features.adaptiveHLS gets a multi-variant master (the remux as the top
      * rung when it can, transcode rungs started on demand) on an HLS path marked `adaptive` (Ether 0.3.25). */
     adaptiveHLS?: Feature & { serverHandoff?: boolean };

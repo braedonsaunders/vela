@@ -756,3 +756,13 @@ export interface AdaptiveRungWarming {
 export function hasAdaptiveRungWarming(adapter: ServerAdapter): adapter is ServerAdapter & AdaptiveRungWarming {
   return 'warmAdaptiveRung' in adapter && typeof adapter.warmAdaptiveRung === 'function';
 }
+
+/** A viewer's side clip (a YouTube video id) from the server's clip cache: the MP4 bytes, `preparing`
+ * while the server downloads it, or null when the server cannot fetch clips. */
+export interface SideClips {
+  sideClip(videoId: string, height: number, signal?: AbortSignal): Promise<{ bytes: Uint8Array; mimeType: string } | 'preparing' | null>;
+}
+export function hasSideClips(adapter: ServerAdapter): adapter is ServerAdapter & SideClips {
+  return 'sideClip' in adapter && typeof (adapter as unknown as SideClips).sideClip === 'function';
+}
+

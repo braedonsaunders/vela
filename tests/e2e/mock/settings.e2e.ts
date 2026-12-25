@@ -116,11 +116,11 @@ describe('Settings deterministic release gate', () => {
     const original = chosen(screen, 'On Wi-Fi', 'Original');
     await expect(original).toBeFocused();
     await original.press('ArrowRight');
-    const next = chosen(screen, 'On Wi-Fi', '1080p');
+    const next = chosen(screen, 'On Wi-Fi', '4K');
     await expect(next).toBeFocused();
     await expect(original).toHaveAttribute('aria-checked', 'true');
     await next.press('ArrowDown');
-    const mobile = chosen(screen, 'On mobile data', '1080p');
+    const mobile = chosen(screen, 'On mobile data', '4K');
     await expect(mobile).toBeFocused();
     await mobile.press('Escape');
     await expect(screen.getByTestId('settings-screen')).toBeHidden();

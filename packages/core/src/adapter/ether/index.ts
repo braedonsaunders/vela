@@ -1,3 +1,4 @@
+import { isYoutubeVideoId } from '../../trailer-embed';
 import { adaptiveVod } from '../../adaptive-vod';
 import { timeoutSignal } from '../../protocol/timeout';
 import { wait, withReadRetry } from '../../store/read-retry';
@@ -1076,6 +1077,36 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     // Playback recovery is authority-sensitive (including original_lost): never let a platform
     // HTTP cache hand the player the generation whose grant just failed.
     return this.http.request<V.SessionSnapshot>('GET', `/sessions/${segment(sessionId)}`, undefined, { ...FRESH, signal });
+  }
+
+  /** The viewer's app settings, the same on every device; null when this server keeps none (an older Ether). */
+  async appSettings(): Promise<unknown> {
+    if (!(await this.describe()).features?.appSettings?.available) return null;
+    try {
+      return await this.http.request<unknown>('GET', '/app-settings', undefined, FRESH);
+    } catch (error) {
+      if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** Saves a change to the viewer's app settings (only the fields it names); the server answers what it kept (a Kids account never gets brain rot mode). */
+  async saveAppSettings(settings: object): Promise<unknown> {
+    if (!(await this.describe()).features?.appSettings?.available) return null;
+    try {
+      return await this.http.request<unknown>('PUT', '/app-settings', { settings, idempotencyKey: randomId() });
+    } catch (error) {
+      if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** The viewer's side clip from the server's clip cache; JSON (202) while it downloads. */
+  async sideClip(videoId: string, height: number, signal?: AbortSignal) {
+    if (!isYoutubeVideoId(videoId) || !Number.isInteger(height) || height < 0) return null;
+    const result = await this.http.bytes(`/side-clip/${segment(videoId)}${height > 0 ? `?height=${height}` : ''}`, undefined, signal);
+    if (!result || result === 'unchanged') return null;
+    return result.mimeType.startsWith('video/') ? { bytes: result.bytes, mimeType: result.mimeType } : 'preparing' as const;
   }
 
   /** A session's trickplay sheet (bearer and device, revalidated by ETag); the route width is the offer's. */

@@ -1,9 +1,22 @@
 // The player's settings follow the active viewer. The network in use is reported by the host,
 // and the cap for that network is declared with every playback start.
 import { DEFAULT_STREAMING, streamingLimit, streamingSettings, type StreamingSettings } from '../streaming';
+import type { ServerAdapter } from '../adapter/index';
+import { serverAppSettings, type AppSettingsPatch, type ServerAppSettings } from '../app-settings';
 import type { Session } from './session';
 import type { StateBox } from './state';
 import type { VelaState } from './index';
+
+/** The viewer's app settings kept by the server (Ether's /app-settings); null when this server keeps none. */
+export interface AppSettingsStore {
+  /** The server's raw reply; null when it keeps no app settings. */
+  appSettings(): Promise<unknown>;
+  /** Saves a change: only the fields it names. */
+  saveAppSettings(change: AppSettingsPatch): Promise<unknown>;
+}
+export function hasAppSettings(adapter: ServerAdapter): adapter is ServerAdapter & AppSettingsStore {
+  return 'appSettings' in adapter && typeof (adapter as unknown as AppSettingsStore).appSettings === 'function';
+}
 
 /** Fit shows the whole picture (bars where the shapes differ); fill covers the screen, cropping. */
 export type PictureFit = 'fit' | 'fill';
@@ -136,6 +149,22 @@ export class PlayerSettings {
     this.box.update('playerSettings', settings => ({
       ...settings, episodeSpoilers: { ...settings.episodeSpoilers, [key]: value },
     }));
+  }
+
+  /** The viewer's app settings on the server; null when it keeps none (an older Ether, Plex, Jellyfin). */
+  async serverAppSettings(): Promise<ServerAppSettings | null> {
+    const connection = await this.session.ready();
+    if (!hasAppSettings(connection.adapter)) return null;
+    const reply = await connection.adapter.appSettings();
+    return reply === null ? null : serverAppSettings(reply);
+  }
+
+  /** Saves a change to the viewer's app settings on the server; null when it keeps none. */
+  async saveServerAppSettings(change: AppSettingsPatch): Promise<ServerAppSettings | null> {
+    const connection = await this.session.ready();
+    if (!hasAppSettings(connection.adapter)) return null;
+    const reply = await connection.adapter.saveAppSettings(change);
+    return reply === null ? null : serverAppSettings(reply);
   }
 
   private patch(change: Partial<PlayerSettingsState>): void {
