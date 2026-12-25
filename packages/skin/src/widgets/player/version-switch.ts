@@ -72,6 +72,11 @@ export function versionSwitchOutcome(plan: Plan, sample: Sample | null, requeste
   return { kind: 'waiting' } as const;
 }
 
+/** Whether the server has taken the pick and the player is still on its way to the first picture. */
+export function versionStillLoading(plan: Plan, sample: Sample | null, requestedId: string, acknowledged: boolean): boolean {
+  return acknowledged && plan.state !== 'ended' && versionSwitchOutcome(plan, sample, requestedId, acknowledged).kind === 'waiting';
+}
+
 /** Reopen the release we were watching if its stream stopped advancing during the switch. */
 export function failedVersionSwitch(origin: Origin, plan: Plan | null, sample: Sample | null, viewerPaused = origin.paused, refusalCode?: string,
   requestedId?: string, outgoingSample?: Sample | null) {

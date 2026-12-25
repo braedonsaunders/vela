@@ -374,7 +374,7 @@ export class Playback {
    * eligible for cleanup. An attached session is its owner's, never held.
    */
   private readonly held = new Map<string, { adapter: ServerAdapter; plan: V.PlaybackPlan; epoch: number; declaredHDR: boolean;
-    webAuto?: boolean; displayLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
+    webAuto?: boolean; displayLimited?: boolean; stallLimited?: boolean; deferredWatch?: boolean; runtime?: { sourceGeneration: number; seconds: number }; owner?: { connection: Connection; viewer: string } }>();
   /** Progress of the current session (stall.ts): when it is stalled, and how many restarts it has had. */
   private stall: StallWatch | undefined;
   private retrySource?: { sessionId: string; run: () => void };
@@ -697,6 +697,7 @@ export class Playback {
     let reply: V.PlaybackPlan | V.PlaybackPreparing;
     let display: Awaited<ReturnType<Session['playbackDisplay']>>;
     let sdrViewport: V.PlaybackRequest['sdrViewport'];
+    let recoveryCap: number | undefined;
     try {
       mark?.('session_wait');
       connection = await this.session.ready(mark);
@@ -792,7 +793,7 @@ export class Playback {
           intent.openingHint = hint;
         }
         // Keep higher rungs available when MSE can use the opening hint as a startup ceiling.
-        const recoveryCap = intent.directRecoveryRate != null
+        recoveryCap = intent.directRecoveryRate != null
           ? Math.max(1, Math.floor(intent.directRecoveryRate * adaptiveVod.bandwidthFraction))
           : recoveryBitrateBps !== undefined && client?.mse && intent.openingHint ? undefined : recoveryBitrateBps;
         mark?.('start_request');
@@ -857,7 +858,8 @@ export class Playback {
       this.startedDead(intent, plan, attempt, preparation);
       return;
     }
-    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined, !!(intent.displayLimit || sdrViewport));
+    this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined,
+      !!(intent.displayLimit || sdrViewport), recoveryCap !== undefined);
     const limit = display && !plan.live && displayLimit(display, plan, false);
     if (limit) {
       // The selected plan is the first reliable description of the source Auto chose. Replace
@@ -1810,6 +1812,12 @@ export class Playback {
   get usesWebAuto(): boolean { return this.held.get(this.box.get().playback.sessionId)?.webAuto === true; }
 
   hasAutomaticDisplayLimit(sessionId: string): boolean { return this.held.get(sessionId)?.displayLimited === true; }
+
+  /** The session was opened with a limit Vela worked out for the release then playing (what this display shows, or
+   * what still came through after a stall). It says nothing about another release, which starts afresh without it. */
+  hasAutomaticLimit(sessionId: string): boolean {
+    return this.hasAutomaticDisplayLimit(sessionId) || this.held.get(sessionId)?.stallLimited === true;
+  }
 
   /** Called when the quality control is used, before the host can acknowledge the choice. */
   markQualityChoice(sessionId: string): void {
@@ -3900,8 +3908,8 @@ export class Playback {
   }
 
   /** A session this client opened, held until its stop is answered (`held`). */
-  private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }, displayLimited?: boolean): void {
-    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner, displayLimited });
+  private hold(adapter: ServerAdapter, plan: V.PlaybackPlan, client: V.ClientCapabilities, owner?: { connection: Connection; viewer: string }, displayLimited?: boolean, stallLimited?: boolean): void {
+    this.held.set(plan.sessionId, { adapter, plan, epoch: this.session.epoch, declaredHDR: declaresHDR(client), owner, displayLimited, stallLimited });
   }
 
   private releaseDuration(plan: V.PlaybackPlan): number | undefined {

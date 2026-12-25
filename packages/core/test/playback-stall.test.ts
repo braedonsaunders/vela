@@ -454,12 +454,17 @@ test.each(['measured Auto', 'unmeasured Auto', 'fixed quality', 'explicit versio
       expect(starts).toHaveLength(2);
       if (mode === 'measured Auto') {
         expect(starts[1]?.client.maxBitrate).toBe(5_200_000);
+        // What still came through of this release says nothing about another one the viewer picks.
+        expect(playback.hasAutomaticLimit('s1')).toBe(false);
+        expect(playback.hasAutomaticLimit('s2')).toBe(true);
         expect(starts[1]?.abr).toMatchObject({ estimateSource: 'history', sustainableBitrateKbps: 5200 });
         await playback.start({ kind: 'title', id: 'different-movie' });
         expect(starts[2]?.abr).toMatchObject({ estimateSource: 'history', sustainableBitrateKbps: 5200 });
         expect(starts[2]?.client.maxBitrate).toBeUndefined();
+        expect(playback.hasAutomaticLimit('s3')).toBe(false);
       } else {
         expect(starts[1]?.client.maxBitrate).toBeUndefined();
+        expect(playback.hasAutomaticLimit('s2')).toBe(false);
         expect(starts[1]?.abr).toBeUndefined();
       }
       await playback.stop();

@@ -21,7 +21,7 @@ import { ownedStartFailure, startFailure, startRetrying } from './start-failure'
 import { initialPlaybackSound, playbackSound, reportedPlaybackSound, watchViewControls } from './sound';
 import { preparingRetry, versionRetryNotice, versionSwitchRequestBudget, VERSION_SWITCH_LIMIT_MS } from '../versions';
 import { matchesWatch, watchNeedsRestart } from './watch-focus';
-import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
+import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, versionPictureReady, versionRecoveryStage, versionStillLoading, versionSwitchOrigin, versionSwitchOutcome } from './version-switch';
 import { canSeekLocally } from './local-seek';
 import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
@@ -605,7 +605,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [begin, vela, restoringVersion]);
   const switchVersion = useCallback((versionId: string) => {
     if (!sessionId || versionRequest.current || restoringVersion) return;
-    if (!external && vela.playback.hasAutomaticDisplayLimit(sessionId)) {
+    // The server plans a switch within the session's own limits. One set for the release playing would shrink the picked one.
+    if (!external && vela.playback.hasAutomaticLimit(sessionId)) {
       restartVersion(versionId);
       return;
     }
@@ -660,7 +661,18 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         void vela.playback.refreshVersions(sessionId);
       }
     };
-    const timedOut = () => fail(undefined, undefined, msg('player.version.timeout'));
+    const timedOut = () => {
+      const current = vela.getState().playback.plan;
+      if (external || !current || !versionStillLoading(current, latest.current, versionId, acknowledged)) {
+        fail(undefined, undefined, msg('player.version.timeout'));
+        return;
+      }
+      // The server plays the picked version and the player is still loading it. A slow source needs longer than this, and
+      // the release the viewer left is often the one that could not keep up: the pick stays, and the viewer is offered others.
+      const cursor = latest.current?.seekTarget ?? (versionPictureReady(starting, outgoing) && outgoing ? outgoing.position : origin.position);
+      finish();
+      setRestoringVersion({ position: cursor, versionId, duration: current.durationSeconds ?? starting.durationSeconds });
+    };
     versionDeadline.current = setTimeout(timedOut, VERSION_SWITCH_LIMIT_MS);
     observeVersionSwitch.current = sample => {
       const current = vela.getState().playback.plan;
