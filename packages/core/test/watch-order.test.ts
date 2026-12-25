@@ -3,6 +3,7 @@ import type { ServerAdapter } from '../src/adapter';
 import { advertise } from '../src/adapter/advertise';
 import { EtherAdapter } from '../src/adapter/ether';
 import { playbackSuccessor } from '../src/adapter/series';
+import { localeContext } from '../src/i18n';
 import type { Title } from '../src/wire';
 import { FakeCredentials, restoreFetch, routeFetch } from './helpers';
 
@@ -40,7 +41,7 @@ test('Ether opts in, resolves a minimal film out of series order and reads its o
   const { adapter, seen } = ether(supported, { nextUp: { id: film.id, kind: film.kind, name: film.name } });
   expect(await playbackSuccessor(current, adapter)).toEqual(film);
   expect(seen.map(({ url }) => url.pathname + url.search)).toEqual([
-    '/vela/v0/capabilities', '/vela/v0/titles/one?watchOrderNextUp=1', '/vela/v0/titles/film',
+    '/vela/v0/capabilities', '/vela/v0/titles/one?watchOrderNextUp=1', `/vela/v0/titles/film?timezone=${encodeURIComponent(localeContext().timeZone)}`,
   ]);
 });
 
