@@ -126,7 +126,13 @@ test('choosing Live TV opens the last channel full screen, with the guide one Ba
     Object.keys(localStorage).filter(key => key === settings || key === entry || key === prompt || key.startsWith(prefix))
       .map(key => [key, localStorage.getItem(key)])), { settings: SETTINGS, entry: ENTRY, prompt: PROMPT, prefix: CHANNEL_PREFIX });
 
+  // The fixture's first channel has 45 minutes without a programme in every 385: put one on air.
+  const listings = async (guideMidnightEpochMinute: number, guideFirstChannelGap = false) => expect(await browser.evaluate(async fixture => (await fetch('/__admin/faults', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(fixture),
+  })).ok, { guideMidnightEpochMinute, guideFirstChannelGap })).toBe(true);
+
   try {
+    await listings(Math.floor(Date.now() / 60_000) - 30);
     // Watch a channel first, so this device remembers it, then return Home.
     await app.open('/vela/watch/channel-1?kind=channel');
     await waitForVideoPlayback(browser, screen);
@@ -163,6 +169,19 @@ test('choosing Live TV opens the last channel full screen, with the guide one Ba
     expect((await landed()).left).toBeGreaterThan(0);
     await app.screenshot('live-tv-entry-guide');
 
+    // The same for a channel without listings right now: the guide stays on what the viewer watched.
+    await page.goto(new URL('/vela/', origin).href);
+    await listings(Math.floor(Date.now() / 60_000) - 30, true);
+    await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+    await expect.poll(path).toBe('/vela/watch/channel-1');
+    await waitForVideoPlayback(browser, screen);
+    await browser.mouse.move(120, 120);
+    await screen.getByTestId('player-close').tap();
+    await expect.poll(path).toBe('/vela/live');
+    await expect.poll(() => page.evaluate(() => document.activeElement?.id ?? '')).toBe('guide-empty-channel-1');
+    await app.screenshot('live-tv-entry-guide-without-listings');
+    await listings(Math.floor(Date.now() / 60_000) - 30);
+
     // Re-choosing Live TV while the guide shows does not reopen the channel.
     await page.getByRole('link', { name: 'Live TV', exact: true }).click();
     await expect.poll(path).toBe('/vela/live');
@@ -184,6 +203,7 @@ test('choosing Live TV opens the last channel full screen, with the guide one Ba
     await expect.poll(path).toBe('/vela/live');
     await expect(guide).toBeVisible();
   } finally {
+    await listings(0);
     await browser.evaluate(({ settings, entry, prompt, prefix, saved }) => {
       for (const key of Object.keys(localStorage)) {
         if (key === settings || key === entry || key === prompt || key.startsWith(prefix)) localStorage.removeItem(key);

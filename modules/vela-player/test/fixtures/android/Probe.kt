@@ -378,6 +378,10 @@ fun main(args: Array<String>) {
     }
     if (request.requestURI.path == "/media/refused") {
       request.sendResponseHeaders(403, -1)
+    } else if (request.requestURI.path in listOf("/media/subtitle-gone", "/media/subtitle-other")) {
+      request.sendResponseHeaders(404, -1)
+    } else if (request.requestURI.path == "/media/subtitle-away") {
+      request.sendResponseHeaders(503, -1)
     } else if (request.requestURI.path == "/media/original-lost") {
       request.responseHeaders.add("X-Ether-Playback-Error", "original_lost")
       request.sendResponseHeaders(409, -1)
@@ -469,6 +473,29 @@ fun main(args: Array<String>) {
         while (measured.read(buffer, 0, buffer.size) != C.RESULT_END_OF_INPUT) {}
       } finally { measured.close() }
       check(observed.last() == Triple(pacedSegment, 10L, true))
+    }
+    run {
+      // An outside subtitle file must never stop the film: a refusal reads as an empty file at once,
+      // a source that is away only after four tries, and the film's own files still fail.
+      val gone = origin + "/media/subtitle-gone"
+      val away = origin + "/media/subtitle-away"
+      val failed = mutableListOf<String>()
+      val files = SidecarFiles { failed += it }.apply { offer(listOf(gone, away)) }
+      fun open(url: String): Long {
+        val source = ScopedMediaDataSource(grant, sidecars = files)
+        try {
+          val length = source.open(DataSpec(Uri.parse(url)))
+          check(length != 0L || source.read(buffer, 0, buffer.size) == C.RESULT_END_OF_INPUT)
+          return length
+        } finally { source.close() }
+      }
+      check(open(gone) == 0L && failed == listOf(gone))
+      repeat(3) { check(runCatching { open(away) }.exceptionOrNull() is MediaHttpFailure) }
+      check(open(away) == 0L && failed == listOf(gone, away))
+      check(runCatching { open(origin + "/media/subtitle-other") }.exceptionOrNull() is MediaHttpFailure)
+      check((1..4).map(SidecarFiles::retryDelayMs) == listOf(1000L, 2000L, 4000L, 4000L))
+      files.offer(listOf(away))
+      check(runCatching { open(away) }.exceptionOrNull() is MediaHttpFailure) { "A new title starts afresh" }
     }
     for (path in listOf("/media/attachment", "/media/file")) {
       val source = ScopedMediaDataSource(grant, isOriginal = { true })

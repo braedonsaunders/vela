@@ -31,14 +31,14 @@ import { itemKey, items } from './screen/items';
 import { BlockView } from './screen/block-view';
 import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
-import { plainBox } from './plain-box';
+import { hoverBox, plainBox } from './plain-box';
 import { liteRender } from './device-tier';
 import { hasNavFit, initialNavOverflow, listenForOverflowFocus, sameOverflow } from './nav-fit';
 import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
-import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, plainBoxes, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf } from './render-shared';
+import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf, web } from './render-shared';
 import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions, ShellBacking } from './render-shared';
 import { LetterOverlay, useLetterFacts } from './widgets/library/letter-overlay';
 import { entersLetterStrip } from './widgets/library/jump-model';
@@ -518,7 +518,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     case 'box': {
       const box = node.press?.action !== 'openLink' && env.route === 'home' && ctx.card && ctx.row?.previewOnFocus && !liteRender() && trailerCard(node)
         ? <PreviewCardBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />
-        : node.press?.action !== 'openLink' && (plainBoxes || liteRender()) && !route && !hero && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
+        : node.press?.action !== 'openLink' && !route && !hero && !(web && hoverBox(node)) && plainBox(node, liteRender() && env.route === 'home' && !!ctx.row && !!ctx.card)
           ? <PlainBox renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />
           : <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
       const drawn = withBoxArtwork(node, ctx, artwork, box);

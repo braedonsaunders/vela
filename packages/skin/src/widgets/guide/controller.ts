@@ -27,6 +27,8 @@ export interface LiveView {
   tile: TileView;
   /** The channel on the monitor, or the one being dialled while flicking. */
   tunedId: string;
+  /** The channel this viewer last had on, here or on an earlier visit; empty before the first. */
+  rememberedId: string;
   /** The number being dialled on a live home's monitor. */
   zapping: string;
   /** The channel being dialled in live watch, before it retunes. */
@@ -788,6 +790,7 @@ export class LiveController {
       clock: this.now ? time(this.now) : '',
       tile,
       tunedId: dialled || tile.channelId,
+      rememberedId: this.options.memory.get(this.rememberKey) ?? '',
       zapping: zapped?.number ?? '',
       watchZap: this.watchZap.target,
     };

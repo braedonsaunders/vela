@@ -259,7 +259,8 @@ internal class PlayerReport(
       "loadProgress" to state.receivedBytes,
       "receivedMediaBytes" to state.receivedBytes.takeIf { current },
       "pendingSubtitleTrackId" to null,
-      "subtitleError" to null,
+      // The film plays on without a subtitle whose file can't be read; the menu says why none shows.
+      "subtitleError" to if (current && subtitleFailed(state)) "Subtitle could not be loaded" else null,
       "subtitleStyle" to if (previewing) null else subtitleLook.snapshot,
       "live" to if (plan?.live == true) live(state, seekTarget) else null,
       "seekTarget" to seekTarget,
@@ -272,10 +273,12 @@ internal class PlayerReport(
         state.audioId != null && state.carriedTrackId("audio", track.id) == state.audioId
       }?.id) else null,
       "pendingAudioTrackId" to null,
-      "subtitleTrackId" to subtitleTrackId,
+      "subtitleTrackId" to subtitleTrackId.takeUnless { current && subtitleFailed(state) },
       "failure" to failure?.let { mapOf("kind" to state.failureKind, "message" to it, "recoverable" to false) },
     )
   }
+
+  private fun subtitleFailed(state: PlayerState) = subtitleTrackId != null && subtitleTrackId in state.failedSubtitles
 
   private var loggedFormat: Map<String, Any?>? = null
 
@@ -375,7 +378,7 @@ internal class PlayerReport(
     if (!audioClientOnly) {
       audioTrackId?.let { observation["audioTrackId"] = it }
     }
-    if (!subtitleClientOnly) {
+    if (!subtitleClientOnly && !subtitleFailed(state)) {
       observation["subtitleTrackId"] = subtitleTrackId
     }
     state.failure?.let { observation["error"] = mapOf("class" to errorClass(state.failureKind), "message" to it) }

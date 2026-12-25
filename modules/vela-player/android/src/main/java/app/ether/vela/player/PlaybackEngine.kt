@@ -173,6 +173,7 @@ internal class Media3Engine(
   private var audioFallbackPending = false
   private var released = false
   @Volatile private var videoEnded = false
+  private val sidecars = SidecarFiles { file -> main.post { sidecarFailed(file) } }
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
       preferDolbyVision = !preview && !output.baseLayer,
@@ -220,10 +221,12 @@ internal class Media3Engine(
         }
       },
       isOriginal = { it == originalUri },
+      sidecars = sidecars,
     ), extractors)
-      .setSubtitleParserFactory(SidecarSubtitleParsers())
+      .setSubtitleParserFactory(SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } }))
       .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
         override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+          if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
           val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
           // The controller owns bounded retries for HTTP refusals, including Retry-After.
           return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
@@ -631,9 +634,10 @@ internal class Media3Engine(
       if (plan.selectedSubtitleTrackId == null) select("sub", null)
     }
     if (plan?.selectedPath?.transport == "dash") builder.setMimeType(MimeTypes.APPLICATION_MPD)
+    state.failedSubtitles = emptySet()
+    sidecars.offer(plan?.subtitleTracks.orEmpty().mapNotNull { sidecarUri(it)?.toString() })
     builder.setSubtitleConfigurations(plan?.subtitleTracks.orEmpty().mapNotNull { track ->
-      if (!track.canRenderExternal || track.isWindowedSubtitle) return@mapNotNull null
-      val uri = track.externalUrl?.let(MediaAccessStore::resolve) ?: return@mapNotNull null
+      val uri = sidecarUri(track) ?: return@mapNotNull null
       val mime = when (track.externalFormat?.lowercase()) {
         "srt", "subrip" -> MimeTypes.APPLICATION_SUBRIP
         "ass", "ssa" -> MimeTypes.TEXT_SSA
@@ -654,6 +658,21 @@ internal class Media3Engine(
     val startMs = start?.let { (timeline.mediaTime(it) * 1000).toLong() }
     beginSubtitleSeek(startMs)
     prepareLoad(builder.build(), startMs ?: C.TIME_UNSET, plan)
+  }
+
+  private fun sidecarUri(track: PlanTrack): Uri? =
+    if (!track.canRenderExternal || track.isWindowedSubtitle) null else track.externalUrl?.let(MediaAccessStore::resolve)
+
+  private fun sidecarFailed(file: String) {
+    if (released) return
+    plan?.subtitleTracks.orEmpty().firstOrNull { sidecarUri(it)?.toString() == file }?.let { subtitleUnavailable(it.id) }
+  }
+
+  private fun subtitleUnavailable(id: String) {
+    if (released || id in state.failedSubtitles || plan?.subtitleTrack(id) == null) return
+    Log.w("vela-media3", "subtitle file unavailable; playing on without it")
+    state.failedSubtitles += id
+    update()
   }
 
   private fun prepareLoad(item: MediaItem, startMs: Long, plan: PlaybackPlan?) {

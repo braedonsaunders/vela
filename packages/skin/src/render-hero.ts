@@ -83,10 +83,15 @@ export function bindAndroidHeroButton(target: Focusable, group: TVHeroGroup) {
 /** The artwork fits the card's width while its height stays tied to the original poster. */
 
 export function useBoxHero(host: SkinHost, hero: boolean | undefined) {
-  // Only the hero reads the hero's count and index: every other box redraws without them.
+  // Only the hero reads the hero's count and index: every other box redraws without them. A box is the
+  // hero or not for its whole life, so the others set nothing up here (a page has hundreds of them).
   const { env } = host;
-  const swipe = useHeroSwipe(!!hero, hero ? env.home?.hero.length ?? 0 : 0, hero ? env.heroIndex : 0, host.dispatch);
   const heroParent = useContext(HeroInteraction);
+  if (!hero) {
+    const tvHero = typeof heroParent === 'object' ? heroParent : null;
+    return { swipe: undefined, inHero: !!heroParent, ownTVHero: null, tvHero, buttonCarry: tvHero?.focus };
+  }
+  const swipe = useHeroSwipe(true, env.home?.hero.length ?? 0, env.heroIndex, host.dispatch);
   const ownTVHero = useMemo<TVHeroGroup | null>(() =>
     Platform.isTV && hero ? { focus: heroFocusCarry<Focusable>(), requests: new WeakMap() } : null, [hero]);
   const tvHero = ownTVHero ?? (typeof heroParent === 'object' ? heroParent : null);

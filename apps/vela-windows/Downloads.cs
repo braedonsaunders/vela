@@ -326,14 +326,17 @@ internal sealed class Downloads : IDisposable
             {
                 for (int attempt = 0; ; attempt++)
                 {
+                    long had = PartLength(dir, r);
                     try
                     {
                         await TransferOnceAsync(transfer, dir, token).ConfigureAwait(false);
                         break;
                     }
-                    catch (TransientError) when (attempt < 5 && !token.IsCancellationRequested)
+                    catch (TransientError) when ((attempt < 5 || PartLength(dir, r) > had) && !token.IsCancellationRequested)
                     {
-                        // Transient network trouble backs off 2 s to 32 s before Vela gives up for now.
+                        // Transient network trouble backs off 2 s to 32 s before Vela gives up for now. An
+                        // attempt that brought bytes starts the count again.
+                        if (PartLength(dir, r) > had) attempt = 0;
                         await Task.Delay(TimeSpan.FromSeconds(2 << attempt), token).ConfigureAwait(false);
                     }
                 }
@@ -418,7 +421,7 @@ internal sealed class Downloads : IDisposable
         }
         if (status is 401 or 403) throw new TransferError("forbidden", "Downloads are not allowed for this title or account");
         if (status == 429) throw new TransferError("rate_limited", "Download limit reached; please try again later");
-        if (status is 502 or 503 or 504) throw new TransientError();
+        if (status is 408 or >= 500) throw new TransientError();
         if (status is not (200 or 206)) throw new TransferError("network", $"Server answered with HTTP {status}");
 
         string? etag = response.Headers.ETag?.ToString();

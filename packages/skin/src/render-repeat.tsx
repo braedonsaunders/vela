@@ -157,6 +157,8 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   const prefix = useMemo<ReactElement[]>(() => [], [items, draw]);
   const later = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const measuring = useRef(false);
+  /** The viewer has moved along this row. */
+  const rowMoved = useRef(false);
   const idle = useRef<number | undefined>(undefined);
   const heldAt = useRef<{ count: number; epoch: number } | undefined>(undefined);
   const aheadRef = useRef<(held?: boolean) => void>(() => {});
@@ -210,7 +212,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
       const rect = { x, y, height: h };
       const screen = Dimensions.get('window');
       const lite = liteRender();
-      const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite);
+      const reach = viewportOnly ? 0 : lazyReach(axis, moving, Platform.isTV, lite, !rowMoved.current);
       const visible = lazyNear(axis, rect, screen, reach);
       const nextShelf = () => cursor?.needs(slot, at, x, screen.width);
       const near = visible || nextShelf();
@@ -287,7 +289,7 @@ export function LazyRepeat<T>({ axis, first, batch, items, draw, children, wante
   useLayoutEffect(() => complete ? undefined : cursor?.watch(slot, () => retry(LAZY_STILL_MS)),
     [complete, cursor, slot, retry]);
   useEffect(() => (complete || !route ? undefined : route.onScroll(() => scrolled(!viewportOnly && (axis === 'y' || !liteRender())))), [complete, route, scrolled, axis, viewportOnly]);
-  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => scrolled(!viewportOnly))), [complete, row, scrolled, axis, viewportOnly]);
+  useEffect(() => (complete || !row || axis !== 'x' ? undefined : row.onScroll(() => { rowMoved.current = true; scrolled(!viewportOnly); })), [complete, row, scrolled, axis, viewportOnly]);
   useEffect(() => (complete || !guidedTV ? undefined : onLazyHeld(demand => {
     if (matchesLazyDemand(axis, findNodeHandle(spacer.current), counted.current, demand)) aheadRef.current(true);
   })), [complete, axis, guidedTV]);

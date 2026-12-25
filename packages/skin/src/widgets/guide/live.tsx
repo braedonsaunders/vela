@@ -90,6 +90,7 @@ const IDLE: LiveView = {
   clock: '',
   zapping: '',
   tunedId: '',
+  rememberedId: '',
   watchZap: '',
   tile: { state: 'off', channelId: '', muted: true, fullscreen: false, plan: null, command: null, failure: null, retrying: null },
 };

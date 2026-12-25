@@ -9,6 +9,7 @@ const binary = join(scratch, 'probe');
 let server: ReturnType<typeof Bun.serve> | undefined;
 let origin = '';
 const seen: { path: string; headers: Headers }[] = [];
+let away = 0;
 
 beforeAll(async () => {
   if (process.platform !== 'darwin') return;
@@ -46,7 +47,8 @@ beforeAll(async () => {
     fetch(req) {
       const url = new URL(req.url);
       seen.push({ path: url.pathname, headers: new Headers(req.headers) });
-      if (['/old-grant', '/new-grant', '/changed-grant'].includes(url.pathname)) {
+      if (url.pathname === '/away-grant' && away-- > 0) return new Response(null, { status: 503 });
+      if (['/old-grant', '/new-grant', '/changed-grant', '/away-grant'].includes(url.pathname)) {
         const length = 262144;
         const changed = url.pathname === '/changed-grant';
         const etag = changed ? '"changed"' : '"original"';
@@ -188,6 +190,14 @@ appleTest('OfflineDownloads resumes URLSession bytes with a fresh grant and rest
       expect(hits[0]?.headers.get('range')).toBeNull();
     }
   }
+});
+
+appleTest('OfflineDownloads keeps its bytes while the source is away and goes on from them', async () => {
+  away = 2;
+  expect(await runMode('resume-away')).toBe('regrant_ok');
+  const hits = seen.filter(h => h.path === '/away-grant' && h.headers.get('range') !== 'bytes=0-0');
+  expect(hits).toHaveLength(1);
+  expect(hits[0]?.headers.get('range')).toMatch(/^bytes=[1-9]\d*-$/);
 });
 
 appleTest('OfflineDownloads keeps credential headers off disk while a transfer is in flight', async () => {

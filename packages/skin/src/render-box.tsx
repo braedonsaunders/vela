@@ -74,7 +74,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, plainBoxes, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
@@ -426,7 +426,7 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
   const reflowTitle = useContext(ReflowTitleActions);
   // A reading stop draws a stop button, and the measuring copy its layout-only rows: Box's (both
   // fixed by where the box sits, so the box never moves between the two).
-  if (measuring || (readingStop && !unfocusable) || (!plainBoxes && tvGuide(node, env, band, ctx))) {
+  if (measuring || (readingStop && !unfocusable) || tvGuide(node, env, band, ctx)) {
     return <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />;
   }
   const disabled = node.disabled ? holds(node.disabled, ctx, env) : false;
@@ -520,6 +520,9 @@ export function PreviewCardBox({ node, ctx, parentArtwork, renderNode }: { node:
 
 const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefined>(undefined);
 
+/** What a box that is neither the page nor the hero has to report: nothing. */
+const skip = () => {};
+
 export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtwork: artwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
   const measuring = useContext(Measuring);
@@ -581,21 +584,25 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
   const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
   const mainHeader = header?.headers.includes(node) === true;
+  // The page's own box and the hero set up its scroll, reveal and header work. A box is one of the two or
+  // not for its whole life, so the hundreds of others skip these hooks and what they would hold.
+  const pageBox = !!route || !!hero;
   const homeHeader = header && (route || hero) && env.route === 'home' ? header : null;
   const homeLayout = homeHeader ? use(RouteLayout) : null;
   const libraryLayout = route && env.route === 'library' ? use(RouteLayout) : null;
   // Subscribed here, in the route's own Box, so a grip showing or fading re-renders only this Box.
-  const handleOn = useSyncExternalStore(libraryLayout?.handleMounted.listen ?? noListen, libraryLayout?.handleMounted.get ?? isOff);
-  useLayoutEffect(() => {
+  const handleOn = route
+    ? useSyncExternalStore(libraryLayout?.handleMounted.listen ?? noListen, libraryLayout?.handleMounted.get ?? isOff) : false;
+  if (route) useLayoutEffect(() => {
     if (!libraryLayout) return;
     libraryLayout.scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
     return () => { libraryLayout.scrollToTop = undefined; };
   }, [libraryLayout]);
   const homeActive = homeLayout ? use(ScreenActive) : false;
-  const heroLayoutKey = useRef({});
-  const lastHeroEnd = useRef<number>(undefined);
+  const heroLayoutKey = hero ? useRef({}) : null;
+  const lastHeroEnd = hero ? useRef<number>(undefined) : null;
   const homeNativeFocusRoute = !!homeLayout && !!route && host.nativeFocusPaint;
-  useEffect(() => {
+  if (route) useEffect(() => {
     if (!homeNativeFocusRoute || !homeActive) return;
     return () => {
       homeHeader?.paint.railChanged(false);
@@ -604,18 +611,18 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   }, [homeNativeFocusRoute, homeActive, host.setFlag, homeHeader?.paint]);
   const setHeroBehind = homeHeader?.paint.setHeroBehind;
   const headerBottom = homeHeader?.bottom ?? 0;
-  const updateHeroBehind = useCallback(() => {
+  const updateHeroBehind = !pageBox ? skip : useCallback(() => {
     if (!homeActive || !homeLayout || !route) return;
     const heroEnd = Math.max(0, ...homeLayout.heroEnds.values());
     setHeroBehind?.(heroBehindHeader(heroEnd, offsetY.current, headerBottom));
   }, [homeActive, homeLayout, route, setHeroBehind, headerBottom]);
-  useLayoutEffect(() => {
-    if (!route || !homeLayout) return;
+  if (route) useLayoutEffect(() => {
+    if (!homeLayout) return;
     updateHeroBehind();
     return homeLayout.onScroll(updateHeroBehind);
-  }, [route, homeLayout, updateHeroBehind]);
-  useLayoutEffect(() => {
-    if (!hero || !homeLayout) return;
+  }, [homeLayout, updateHeroBehind]);
+  if (heroLayoutKey && lastHeroEnd) useLayoutEffect(() => {
+    if (!homeLayout) return;
     const key = heroLayoutKey.current;
     if (lastHeroEnd.current !== undefined) {
       homeLayout.heroEnds.set(key, lastHeroEnd.current);
@@ -625,11 +632,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       homeLayout.heroEnds.delete(key);
       homeLayout.scrolled();
     };
-  }, [hero, homeLayout]);
+  }, [homeLayout]);
   // A route scrolled off its top sets flag keep-page-scrolled (kept through flag resets), so a
   // shell can back its bar once the page moves under it (cleared as the route leaves).
-  const routeActive = useContext(ScreenActive);
-  const noteScrolled = useObservedFlag(host.setFlag, 'keep-page-scrolled', !!route && routeActive);
+  const routeActive = route ? use(ScreenActive) : false;
+  const noteScrolled = route ? useObservedFlag(host.setFlag, 'keep-page-scrolled', routeActive) : skip;
   const opened = useRef(-Infinity);
   const openingMoved = useRef(false);
   const guidedTV = guidedTvFocus();
@@ -639,18 +646,18 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const homeRoute = !!route && env.route === 'home';
   const parentPosterOutline = useContext(HomePosterOutline);
   const usePosterOutline = homeRoute && liteRender() && env.tv;
-  const posterOutline = useMemo(() => usePosterOutline
+  const posterOutline = !route ? null : useMemo(() => usePosterOutline
     ? homePosterOutline(() => (scrollRef.current?.getInnerViewRef?.() as HostInstance | null) ?? null)
     : null, [usePosterOutline]);
-  useLayoutEffect(() => () => posterOutline?.dispose(), [posterOutline]);
-  const routeReveal = useMemo(() => revealHeight === undefined ? null
+  if (route) useLayoutEffect(() => () => posterOutline?.dispose(), [posterOutline]);
+  const routeReveal = !route ? null : useMemo(() => revealHeight === undefined ? null
     : revealer(scrollRef, offsetY, revealHeight, homeRoute ? () => noteHomeShelfScroll(scrollRef) : undefined), [revealHeight, homeRoute]);
   const parentHomeFocus = useContext(HomeScrollFocus);
   const shelf = useContext(HomeShelf);
   const homePage = guidedTV && homeRoute;
   const homeRows = homePage ? env.home?.rows : undefined;
-  const routeHomeFocus = useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
-  useLayoutEffect(() => {
+  const routeHomeFocus = !route ? null : useMemo(() => homePage ? homeFocus(scrollRef, offsetY) : null, [homePage]);
+  if (route) useLayoutEffect(() => {
     if (!routeHomeFocus || !homeRows) return;
     return routeHomeFocus.restore(homeRows.map(row => ({ key: drawnAs(row), cards: row.items.map(card => card.id) })));
   }, [routeHomeFocus, homeRows]);
@@ -859,8 +866,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // top too. Focus moves, Back to the tab, further pages, a letter jump and a refresh
   // of the same query keep the offset (opening-scroll.ts libraryTop).
   const librarySettledNow = routeScroll && env.route === 'library' ? librarySettled(env) : NO_LIBRARY;
-  const libraryWas = useRef(librarySettledNow);
-  useLayoutEffect(() => {
+  const libraryWas = route ? useRef(librarySettledNow) : null;
+  if (libraryWas) useLayoutEffect(() => {
     const { next, top } = libraryTop(libraryWas.current, librarySettledNow);
     libraryWas.current = next;
     if (!top) return;
@@ -1429,8 +1436,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         // group belongs to its column and keeps the route below it.
         if (mainHeader) header.setLayout(y, height, sharesHero && style.position === 'relative', style.position === 'absolute');
         if (hero && homeLayout) {
-          lastHeroEnd.current = y + height;
-          homeLayout.heroEnds.set(heroLayoutKey.current, lastHeroEnd.current);
+          lastHeroEnd!.current = y + height;
+          homeLayout.heroEnds.set(heroLayoutKey!.current, y + height);
           homeLayout.scrolled();
         }
         if (revealing && node.role === 'navigation') noteTopBar(height, style.position === 'absolute');

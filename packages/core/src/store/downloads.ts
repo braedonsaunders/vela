@@ -188,6 +188,11 @@ export function autoResumable(item: DownloadRecord): boolean {
   return item.status === 'paused' && item.errorCode === 'interrupted';
 }
 
+/** 5 s, 10 s, 20 s … up to five minutes between tries. */
+export function downloadRetryDelay(attempt: number): number {
+  return Math.min(300_000, 5_000 * 2 ** Math.min(attempt, 6));
+}
+
 /** A previously verified download kept playable while a replacement copy is downloading. */
 export interface VerifiedDownloadCopy {
   mediaPath: string;
@@ -699,6 +704,10 @@ export class Downloads {
   private readonly preparations = new Map<string, AbortController>();
   private hydrating: Promise<void> | undefined;
   private resuming: Promise<void> | undefined;
+  /** The next try of a transfer whose engine does not try again itself (iOS, the browser page). */
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+  private retryAttempt = 0;
+  private retryReached = new Map<string, number>();
   /** Whether this session asked the browser to keep its storage (see refreshStorage). */
   private askedPersist = false;
   private unsubscribePort: (() => void) | undefined;
@@ -1159,7 +1168,7 @@ export class Downloads {
   }
 
   /** Resume a paused or failed download after re-checking space and minting fresh headers/grant. */
-  async resume(titleId: string): Promise<boolean> {
+  async resume(titleId: string, { quiet = false } = {}): Promise<boolean> {
     if (!this.port) return false;
     const record = this.item(titleId);
     if (!record || (record.status !== 'paused' && record.status !== 'failed')) return false;
@@ -1252,7 +1261,7 @@ export class Downloads {
       const current = this.item(titleId);
       if (current && current === (pending ?? record) && (pending || refused)) {
         await this.upsertRecord({ ...current, status: 'failed', errorCode: refused ? 'forbidden' : 'unknown', error: text }, undefined, text).catch(() => {});
-      } else this.box.update('downloads', state => ({ ...state, error: text }));
+      } else if (!quiet) this.box.update('downloads', state => ({ ...state, error: text }));
       return false;
     }
   }
@@ -1262,7 +1271,7 @@ export class Downloads {
    * network (`paused` + `interrupted`). Each resume re-resolves the download, so fresh headers or a
    * fresh grant are minted and no port keeps credentials. A refusal leaves the record failed.
    */
-  resumeInterrupted(): Promise<void> {
+  resumeInterrupted(options?: { quiet?: boolean }): Promise<void> {
     if (!this.port || this.box.get().auth.phase !== 'signed-in') return Promise.resolve();
     return this.resuming ??= (async () => {
       const tried = new Set<string>();
@@ -1273,7 +1282,7 @@ export class Downloads {
           .find(item => autoResumable(item) && !tried.has(item.titleId));
         if (!next) return;
         tried.add(next.titleId);
-        await this.resume(next.titleId).catch(() => false);
+        await this.resume(next.titleId, options).catch(() => false);
       }
     })().finally(() => { this.resuming = undefined; });
   }
@@ -1431,6 +1440,26 @@ export class Downloads {
     }
     const bannerError = event.errorCode === 'no_space' && event.error ? event.error : this.state.error;
     await this.commitSnapshot(allItems, this.state.outbox, undefined, bannerError);
+    if (autoResumable(next)) this.retryLater(next);
+  }
+
+  /** Go on with an interrupted transfer while the app stays open. Android's service and the desktop
+   * apps try again themselves. Bytes since the last interruption start the waits over. */
+  private retryLater(item: DownloadRecord): void {
+    const { engine } = this.state.traits;
+    if (engine !== 'background' && engine !== 'page') return;
+    const key = `${item.serverId}/${item.viewerId}/${item.titleId}`;
+    if (item.bytesWritten > (this.retryReached.get(key) ?? 0)) this.retryAttempt = 0;
+    this.retryReached.set(key, item.bytesWritten);
+    if (this.retryTimer !== undefined) return;
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = undefined;
+      void this.resumeInterrupted({ quiet: true }).then(() => {
+        // The server did not answer, or answered no: the transfer is still where it was.
+        const waiting = visibleDownloads(this.state.allItems, this.box.get().auth.serverId, this.box.get().auth.viewerId).find(autoResumable);
+        if (waiting && this.box.get().auth.phase === 'signed-in') this.retryLater(waiting);
+      });
+    }, downloadRetryDelay(this.retryAttempt++));
   }
 
   /** Record local/offline watch progress into the download record and the progress outbox (one entry per server, viewer and title). */

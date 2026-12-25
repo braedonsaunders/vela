@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { plainBox } from '../src/plain-box';
+import { hoverBox, plainBox } from '../src/plain-box';
 import type { RNode } from '../src/resolve';
 
 type BoxNode = Extract<RNode, { kind: 'box' }>;
@@ -52,4 +52,10 @@ test('a settled Home tile wrapper skips Box without bypassing press or focus han
   expect(plainBox(wrapper)).toBe(false);
   expect(plainBox(box({ motion, group: true }), true)).toBe(false);
   expect(plainBox(box({ motion, press: { action: 'select', arg: 'x' } }), true)).toBe(false);
+});
+
+test('a box with a look of its own under a mouse is told from one that follows its group', () => {
+  expect(hoverBox(box({ base: { style: {}, hover: { opacity: '1' } } }))).toBe(true);
+  expect(hoverBox(box({ base: { style: {}, groupHover: { opacity: '1' } } }))).toBe(false);
+  expect(hoverBox(box({}))).toBe(false);
 });

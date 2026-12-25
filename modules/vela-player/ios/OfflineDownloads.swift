@@ -455,8 +455,15 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
               let url = URL(string: meta.url) else {
             throw NSError(domain: "VelaDownloads", code: 2, userInfo: [NSLocalizedDescriptionKey: "Invalid download directory or URL"])
         }
-        if let refusal = preflightRedirect(url: url, headers: meta.headers) {
+        switch preflight(url: url, headers: meta.headers) {
+        case .refused(let refusal):
             throw NSError(domain: "VelaDownloads", code: 3, userInfo: [NSLocalizedDescriptionKey: refusal])
+        case .away where preferResumeData:
+            // The system throws its partial file away when a resumed request is answered with an
+            // error. While the source is away, leave that file alone: core asks again.
+            interruptTransfer(meta, bytesWritten: keptBytes(meta))
+            return
+        case .away, .ready: break
         }
         lock.lock()
         let previous = transfers[meta.key]
@@ -612,6 +619,10 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
 
         let http = downloadTask.response as? HTTPURLResponse
         let status = http?.statusCode ?? 200
+        if Self.sourceAway(status) {
+            interruptTransfer(meta, bytesWritten: keptBytes(meta))
+            return
+        }
         if status != 200 && status != 206 {
             let (code, message) = Self.classifyHTTPError(status: status, response: http)
             failTransfer(meta, code: code, message: message, bytesWritten: 0)
@@ -830,25 +841,50 @@ final class OfflineDownloads: NSObject, URLSessionDownloadDelegate, @unchecked S
 
     /// Ask for the first byte without following redirects: a download that redirects to another
     /// origin is refused before the background session (which follows redirects itself) takes it.
-    /// Network failures here are not refusals; the transfer itself reports them.
-    private func preflightRedirect(url: URL, headers: [String: String]) -> String? {
-        guard mediaHTTPOrigin(url) != nil else { return "Invalid download URL" }
+    /// Network failures here are neither: the background session waits for the network itself.
+    private func preflight(url: URL, headers: [String: String]) -> Preflight {
+        guard mediaHTTPOrigin(url) != nil else { return .refused("Invalid download URL") }
         var req = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         for (name, value) in headers { req.setValue(value, forHTTPHeaderField: name) }
         req.setValue("bytes=0-0", forHTTPHeaderField: "Range")
         let sem = DispatchSemaphore(value: 0)
-        var refused: String?
+        var answer = Preflight.ready
         let task = auxiliarySession.dataTask(with: req) { _, response, _ in
-            if let http = response as? HTTPURLResponse, (300..<400).contains(http.statusCode),
+            if let http = response as? HTTPURLResponse, Self.sourceAway(http.statusCode) {
+                answer = .away
+            } else if let http = response as? HTTPURLResponse, (300..<400).contains(http.statusCode),
                let location = http.value(forHTTPHeaderField: "Location"),
                mediaHTTPOrigin(URL(string: location, relativeTo: url)?.absoluteURL) != mediaHTTPOrigin(url) {
-                refused = "The server sends this download to another address, which Vela doesn't follow."
+                answer = .refused("The server sends this download to another address, which Vela doesn't follow.")
             }
             sem.signal()
         }
         task.resume()
-        if sem.wait(timeout: .now() + 16) == .timedOut { task.cancel() }
-        return refused
+        if sem.wait(timeout: .now() + 16) == .timedOut {
+            task.cancel()
+            return .ready
+        }
+        return answer
+    }
+
+    private enum Preflight { case ready, away, refused(String) }
+
+    /// An answer that may be another one in a moment: the source behind the server broke off.
+    private static func sourceAway(_ status: Int) -> Bool { status == 408 || (500...599).contains(status) }
+
+    /// The bytes a resume starts from: Vela's own partial file, or the system's behind its resume data.
+    private func keptBytes(_ meta: TransferMeta) -> Int64 {
+        if let size = (try? FileManager.default.attributesOfItem(atPath: partialMediaURL(for: meta).path)[.size]) as? NSNumber {
+            return size.int64Value
+        }
+        let file = resumeDataURL(serverId: meta.serverId, viewerId: meta.viewerId, titleId: meta.titleId)
+        guard let data = try? Data(contentsOf: file), let decoder = try? NSKeyedUnarchiver(forReadingFrom: data) else { return 0 }
+        decoder.requiresSecureCoding = true
+        decoder.decodingFailurePolicy = .setErrorAndReturn
+        let info = decoder.decodeObject(
+            of: [NSDictionary.self, NSString.self, NSNumber.self, NSData.self, NSDate.self], forKey: "NSKeyedArchiveRootObjectKey"
+        ) as? [String: Any]
+        return (info?["NSURLSessionResumeBytesReceived"] as? NSNumber)?.int64Value ?? 0
     }
 
     private func failTransfer(_ meta: TransferMeta, code: String, message: String, bytesWritten: Int64) {
