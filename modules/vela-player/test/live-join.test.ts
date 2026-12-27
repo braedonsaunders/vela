@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { liveJoinPosition } from '../web/engine/host/live-join';
+import { joinsLiveEdge, liveJoinPosition } from '../web/engine/host/live-join';
 
 const target = 12;
 const opening = { live: true, liveWindowStart: 0, liveEdge: 8 };
@@ -28,4 +28,12 @@ test('start over, titles and plans without an edge keep their position', () => {
   expect(liveJoinPosition({ ...opening, startOver: true }, 8, target, false)).toBe(8);
   expect(liveJoinPosition({ live: true }, 8, target, false)).toBe(8);
   expect(liveJoinPosition({}, 95, target, false)).toBe(95);
+});
+
+test('only a live plan at or past its edge joins the live edge', () => {
+  expect(joinsLiveEdge(opening, 8)).toBe(true);
+  expect(joinsLiveEdge(opening, 9)).toBe(true);
+  expect(joinsLiveEdge(opening, 5)).toBe(false);
+  expect(joinsLiveEdge({ ...opening, startOver: true }, 8)).toBe(false);
+  expect(joinsLiveEdge({ live: true }, 8)).toBe(false);
 });

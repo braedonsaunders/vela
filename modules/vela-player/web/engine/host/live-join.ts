@@ -5,6 +5,11 @@ interface LiveJoin {
   liveWindowStart?: number;
 }
 
+/** Whether a plan's position is the live edge itself: nobody has watched yet, or the viewer went live. */
+export function joinsLiveEdge(session: LiveJoin, at: number): boolean {
+  return !!session.live && !session.startOver && session.liveEdge !== undefined && at >= session.liveEdge;
+}
+
 /**
  * Where a session's media opens. A plan names the live edge for a viewer who has not watched yet, and
  * so does Go live. Nothing is published past it: opened there, the player would drop the newest segment
@@ -16,7 +21,7 @@ interface LiveJoin {
 export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: number, sought: boolean): number {
   const { liveEdge, liveWindowStart } = session;
   if (liveEdge === undefined) return at;
-  const atEdge = at >= liveEdge && (sought || (!!session.live && !session.startOver));
+  const atEdge = joinsLiveEdge(session, at) || (sought && at >= liveEdge);
   const belowWindow = sought && !session.startOver && liveWindowStart !== undefined && at < liveWindowStart;
   return atEdge || belowWindow ? Math.max(liveWindowStart ?? 0, liveEdge - targetSeconds) : at;
 }

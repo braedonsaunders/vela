@@ -67,6 +67,7 @@ export async function activateSource(
   recovery = false,
   initial = false,
   retry?: DecoderRetry,
+  joinsLive = false,
 ) {
   if (initial && originalRefreshPending(context, context.session.controller.token())) {
     context.session.controller.suspend();
@@ -270,7 +271,10 @@ export async function activateSource(
       context.media.pipeline.startupPositionPending = false;
     }
     context.surface.video.playbackRate = context.playback.speed;
-    if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver)) {
+    // Safari picks its own place in a live playlist. A seek to the edge aims past the published pieces and can
+    // stay unfinished while the picture plays, which holds back every report of it.
+    const ownLiveStart = joinsLive && context.media.backend === 'native-hls' && context.playback.wantsPlay;
+    if (context.media.backend !== 'mse' && !ownLiveStart && (position > 0 || context.session.current?.startOver)) {
       const video = context.surface.video;
       const target = nativeSeekTime(position, context.media.nativeOrigin);
       video.currentTime = context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)

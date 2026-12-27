@@ -42,8 +42,10 @@ export function useLiveController(store: Store, session: number | null, offered?
     root.__velaGuideUIFrames = sampleUIFrames;
     return () => { delete root.__velaGuideUIFrames; void sampleUIFrames(false); };
   }, []);
+  // Learning that live TV is offered must not replace a controller that is already tuning.
+  const withheld = offered === false;
   useEffect(() => {
-    if (session === null || offered === false) return;
+    if (session === null || withheld) return;
     let made: LiveController | null = null;
     let current = true;
     store.live.access().then(
@@ -71,6 +73,6 @@ export function useLiveController(store: Store, session: number | null, offered?
       made?.dispose();
       setEntry(null);
     };
-  }, [store, session, offered]);
-  return entry && entry.session === session && offered !== false ? entry.controller : null;
+  }, [store, session, withheld]);
+  return entry && entry.session === session && !withheld ? entry.controller : null;
 }
