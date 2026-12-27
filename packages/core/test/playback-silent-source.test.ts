@@ -235,9 +235,11 @@ test('a refusal can name the next wait, and a transport failure or malformed wai
     await h.advance(12_000);
     h.answer(() => { throw new TypeError('Network request failed'); });
     await h.advance(30_000);
+    h.answer(() => { throw new VelaError({ class: 'transient', code: 'http_502', message: 'Bad gateway', retry: { allowed: true } }, 502); });
+    await h.advance(30_000);
     h.answer(() => { throw refusal('source_silent', 7200); });
     await h.advance(hour * 2);
-    expect(h.asks.map(ask => ask.time)).toEqual([1000, 3000, 5000, 35_000, 47_000, 77_000, 107_000]);
+    expect(h.asks.map(ask => ask.time)).toEqual([1000, 3000, 5000, 35_000, 47_000, 77_000, 107_000, 137_000]);
   });
 });
 

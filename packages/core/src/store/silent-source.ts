@@ -1,4 +1,5 @@
 import { VelaError } from '../adapter/errors';
+import { serverRefused } from './start-retry';
 
 const HOUR = 60 * 60_000;
 const RETRY_INTERVAL = 30_000;
@@ -84,7 +85,8 @@ export class SilentSource {
       } catch (error) {
         if (!active()) return;
         if (error instanceof VelaError) {
-          if (!sourceSilent(error.detail.cause)) {
+          // A transient class is no answer from the server itself (a gateway while it restarts).
+          if (serverRefused(error) && !sourceSilent(error.detail.cause)) {
             finish();
             return;
           }
