@@ -25,3 +25,15 @@ export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: n
   const belowWindow = sought && !session.startOver && liveWindowStart !== undefined && at < liveWindowStart;
   return atEdge || belowWindow ? Math.max(liveWindowStart ?? 0, liveEdge - targetSeconds) : at;
 }
+
+/**
+ * Where Safari's own HLS player is sent when it joins live. A seek past what it can reach may never finish:
+ * its clock then stands still while pictures are decoded. Right after a tune nothing is seekable yet, and
+ * the few published pieces simply play from the first one (null). With a rewind window it needs the seek,
+ * or it can start at the far end of the window.
+ */
+export function nativeLiveStart(target: number, seekable: Pick<TimeRanges, 'length' | 'start' | 'end'>): number | null {
+  const last = seekable.length - 1;
+  if (last < 0 || seekable.end(last) <= seekable.start(0)) return null;
+  return Math.max(seekable.start(0), Math.min(target, seekable.end(last)));
+}

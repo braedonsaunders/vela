@@ -13,6 +13,7 @@ import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
 import { bindMedia, detachMedia } from './native-events';
+import { nativeLiveStart } from './live-join';
 import { nativeOriginSeconds, nativeSeekTime, readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
@@ -251,6 +252,11 @@ export async function activateSource(
             throw new PlaybackFault('Live seekable range deadline exceeded', 'network', true);
           await delay(50, token.signal);
         }
+        // Its range can still be a point then. Starting a long window at its far end is worse than a short wait.
+        const patience = performance.now() + 3000;
+        while (joinsLive && position - liveWindowStart > context.live.targetSeconds && !video.error
+            && nativeLiveStart(0, video.seekable) === null && performance.now() < patience)
+          await delay(50, token.signal);
         if (video.error) return; // The native error listener owns recovery.
       }
       const seekable = video.seekable;
@@ -271,15 +277,16 @@ export async function activateSource(
       context.media.pipeline.startupPositionPending = false;
     }
     context.surface.video.playbackRate = context.playback.speed;
-    // Safari picks its own place in a live playlist. A seek to the edge aims past the published pieces and can
-    // stay unfinished while the picture plays, which holds back every report of it.
-    const ownLiveStart = joinsLive && context.media.backend === 'native-hls' && context.playback.wantsPlay;
-    if (context.media.backend !== 'mse' && !ownLiveStart && (position > 0 || context.session.current?.startOver)) {
+    if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver)) {
       const video = context.surface.video;
       const target = nativeSeekTime(position, context.media.nativeOrigin);
-      video.currentTime = context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)
-        ? finiteTailTarget(target, 0, video.duration)
-        : target;
+      const at = joinsLive && context.media.backend === 'native-hls'
+        ? nativeLiveStart(target, video.seekable)
+        : context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)
+          ? finiteTailTarget(target, 0, video.duration)
+          : target;
+      if (at !== null) video.currentTime = at;
+      else if (!context.playback.wantsPlay) context.session.pendingSeek = undefined;
     }
     // MSE can expose metadata before placing the video at the authorized position.
     applySubtitle(context, position);

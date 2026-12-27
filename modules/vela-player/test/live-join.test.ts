@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { joinsLiveEdge, liveJoinPosition } from '../web/engine/host/live-join';
+import { joinsLiveEdge, liveJoinPosition, nativeLiveStart } from '../web/engine/host/live-join';
 
 const target = 12;
 const opening = { live: true, liveWindowStart: 0, liveEdge: 8 };
@@ -36,4 +36,13 @@ test('only a live plan at or past its edge joins the live edge', () => {
   expect(joinsLiveEdge(opening, 5)).toBe(false);
   expect(joinsLiveEdge({ ...opening, startOver: true }, 8)).toBe(false);
   expect(joinsLiveEdge({ live: true }, 8)).toBe(false);
+});
+
+test('Safari is sent to live only as far as it can seek', () => {
+  const range = (...ends: [number, number][]) => ({ length: ends.length, start: (i: number) => ends[i]![0], end: (i: number) => ends[i]![1] });
+  expect(nativeLiveStart(3.84, range())).toBeNull();
+  expect(nativeLiveStart(3.84, range([0, 0]))).toBeNull();
+  expect(nativeLiveStart(3588, range([4, 3592]))).toBe(3588);
+  expect(nativeLiveStart(3598, range([4, 3592]))).toBe(3592);
+  expect(nativeLiveStart(2, range([4, 40]))).toBe(4);
 });
