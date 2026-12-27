@@ -44,6 +44,8 @@ export interface StallSample {
   currentBitrateBps?: number | null;
   /** Grows while the engine gets somewhere loading: bytes received, packets demuxed, startup steps. */
   loadProgress?: number | null;
+  receivedMediaBytes?: number | null;
+  video?: { width: number; height: number } | null;
   preparation?: string | null;
   sourceGeneration?: number;
   seekGeneration?: number;
@@ -71,7 +73,11 @@ interface Marks {
   preparation: string | null;
   generations: string;
   sourceGeneration?: number;
+  seekGeneration?: number;
   bitrate: number | null;
+  video?: StallSample['video'];
+  audioOnlyOutput?: boolean;
+  mediaArrived?: boolean;
 }
 
 export interface StallWatch {
@@ -198,6 +204,9 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     && ahead.mark > 0;
   const load = measure(last?.load ?? Number.NEGATIVE_INFINITY, sample.loadProgress ?? Number.NEGATIVE_INFINITY);
   const rate = sample.currentBitrateBps;
+  const bytes = sample.receivedMediaBytes ?? 0;
+  const loadProgress = sample.loadProgress ?? 0;
+  const throughput = sample.throughputBps ?? 0;
   const marks: Marks = {
     state,
     position: sample.position ?? (generations === last?.generations && last.seekTarget === null ? last.position : undefined),
@@ -209,7 +218,14 @@ export function heardEngine(watch: StallWatch, sample: StallSample, now: number)
     preparation: sample.preparation ?? null,
     generations,
     sourceGeneration: sample.sourceGeneration ?? last?.sourceGeneration,
+    seekGeneration: sample.seekGeneration,
     bitrate: typeof rate === 'number' && Number.isSafeInteger(rate) && rate > 0 ? rate : null,
+    video: sample.video ?? baseline?.video,
+    audioOnlyOutput: sample.audioOnlyOutput ?? baseline?.audioOnlyOutput,
+    // Some hosts report their byte counter as loadProgress. Require a substantial
+    // count there so a handful of startup steps alone cannot prove media delivery.
+    mediaArrived: baseline?.mediaArrived || (Number.isFinite(bytes) && bytes > 0) ||
+      (Number.isFinite(loadProgress) && loadProgress >= 64 * 1024) || (Number.isFinite(throughput) && throughput > 0),
   };
   const newSeek = marks.seekTarget !== null && marks.seekTarget !== last?.seekTarget;
   const engineSwitch = !!last && marks.generations !== last.generations && marks.generations === watch.engineGenerations;

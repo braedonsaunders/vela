@@ -45,9 +45,9 @@ import { msg } from '../i18n';
 import type { ArchiveRange } from '../live/timeshift';
 import type { SeriesTracks } from './series-tracks';
 import type { Session } from './session';
-import { displayLimit, isSDRDisplay } from '../display-limit';
+import { displayLimit, hdResolutionLimit, isSDRDisplay } from '../display-limit';
 import { FrameDropFallback } from '../frame-drop-fallback';
-import { cappedClient, type StreamingLimit } from '../streaming';
+import { cappedClient, STREAMING_LIMITS, type StreamingLimit } from '../streaming';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
 
@@ -200,6 +200,12 @@ function fixedPath(plan: V.PlaybackPlan, choice: FixedQuality | undefined): V.Pl
     path.quality?.width === quality.width && path.quality?.height === quality.height));
 }
 
+function plannedVideoSize(plan: V.PlaybackPlan) {
+  const path = plan.paths.find(path => path.id === plan.selectedPathId);
+  return path?.qualities?.find(quality => quality.id === path.initialRenditionId) ?? path?.quality ??
+    (path?.kind !== 'transcode' ? path?.originalVideo : undefined);
+}
+
 interface Intent {
   openingHint?: V.PlaybackRequest['abr'];
   run: object;
@@ -215,6 +221,8 @@ interface Intent {
   /** Null records a direct stall for which this playback has no usable measurement. */
   directRecoveryRate?: number | null;
   displayLimit?: StreamingLimit;
+  /** This restart specifically requested the decoder fallback's 1080p box. */
+  checkHDLimit?: boolean;
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
   stageHandoff?: boolean;
@@ -388,7 +396,8 @@ export class Playback {
    * started. A live channel's owner hands each restarted session back (detach, then attach), so the
    * count outlives `end()`; only the viewer (a start, Stop, Try again after giving up) begins afresh.
    */
-  private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean; presentedSource?: number } | undefined;
+  private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean; presentedSource?: number;
+    bufferedStallSeen?: boolean; restartedBufferedStall?: boolean } | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private watchdogAt = 0;
   /** Apple TV: the title (`watch.target`) whose HDR server stream did not start, so its restarts declare
@@ -429,7 +438,7 @@ export class Playback {
   private localTracks = false;
   private fixedQuality?: FixedQuality;
   private frameDrops = new FrameDropFallback();
-  private frameDropLimit?: StreamingLimit;
+  private resolutionRecoveryLimit?: StreamingLimit;
   private explicitQuality = false;
   private qualitySwitch = 0;
   private latestPathCommand?: V.SessionCommand;
@@ -862,6 +871,12 @@ export class Playback {
     }
     this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined,
       !!(intent.displayLimit || sdrViewport), recoveryCap !== undefined);
+    if (intent.checkHDLimit && hdResolutionLimit(plannedVideoSize(plan))) {
+      this.release(plan);
+      this.abandoned = null;
+      this.giveUp();
+      return;
+    }
     const limit = display && !plan.live && displayLimit(display, plan, false);
     if (limit) {
       // The selected plan is the first reliable description of the source Auto chose. Replace
@@ -1539,7 +1554,13 @@ export class Playback {
     const connectionLost = !current.plan?.live && this.stall?.eventsDown &&
       this.stall.marks && Number.isFinite(this.stall.marks.ahead) && this.stall.marks.ahead <= 0;
     const attempt = bufferedHandoff ? 0 : this.stall?.attempt ?? this.watch?.restarts ?? 0;
-    const verdict = stallVerdict({ attempt });
+    const watch = this.watch;
+    const playerStall = stalled && this.bufferedStall(current);
+    const stallLimit = playerStall && watch?.bufferedStallSeen && !this.resolutionRecoveryLimit && current.plan
+      ? hdResolutionLimit(this.stall?.marks?.video ?? plannedVideoSize(current.plan)) : undefined;
+    const limit = stallLimit ?? dropLimit;
+    const exhaustedResolutionFallback = playerStall && watch?.bufferedStallSeen && this.resolutionRecoveryLimit;
+    const verdict = exhaustedResolutionFallback ? 'give-up' : stallLimit ? 'restart' : stallVerdict({ attempt });
     const stallReport = stalled && current.plan && current.plan.selectedPathId
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
@@ -1549,8 +1570,9 @@ export class Playback {
       return false;
     }
     this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
-    this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
-    const recoveryBitrateBps = stalled && current.target.kind === 'title' && !this.fixedQuality &&
+    const restartNumber = Math.min(attempt + 1, QUIET_SECONDS.length - 1);
+    this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; ${limit ? 'restarting at a smaller resolution' : `restart ${restartNumber} of ${QUIET_SECONDS.length - 1}`}`);
+    const recoveryBitrateBps = stalled && !stallLimit && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
     const direct = this.opening;
     const rate = direct?.direct?.measured;
@@ -1561,9 +1583,10 @@ export class Playback {
     const currentDirectRate = automaticDirect && this.watch?.sessionPresented && this.stall?.marks?.seekTarget === null &&
       this.seeking.size === 0 && direct?.sessionId === sessionId && direct.sourceGeneration === current.plan?.sourceGeneration &&
       direct.seekGeneration === current.plan?.seekGeneration && rate && Date.now() - rate.at <= 60_000 ? rate.bps : null;
-    const directRecoveryRate = recoveringDirect ? currentDirectRate : undefined;
-    this.frameDropLimit = dropLimit ?? this.frameDropLimit;
-    this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
+    const directRecoveryRate = recoveringDirect && !stallLimit ? currentDirectRate : undefined;
+    this.resolutionRecoveryLimit = limit ?? this.resolutionRecoveryLimit;
+    this.watch = { target: watchOf(current.target), session: '', restarts: restartNumber, presented: watch?.presented,
+      bufferedStallSeen: watch?.bufferedStallSeen || playerStall, restartedBufferedStall: playerStall };
     this.bufferedRecovery = bufferedHandoff;
     if (!bufferedHandoff) this.stall = undefined;
     this.recovering = true;
@@ -1608,10 +1631,11 @@ export class Playback {
       this.subtitleOff = false;
       this.fixedQuality = undefined;
     }
-    const stop = (sdr || dropLimit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
+    const stop = (sdr || limit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      recoveryBitrateBps, directRecoveryRate, displayLimit: this.frameDropLimit,
-      resumeAutomatic: !this.frameDropLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
+      recoveryBitrateBps, directRecoveryRate, displayLimit: this.resolutionRecoveryLimit,
+      checkHDLimit: limit === STREAMING_LIMITS['1080p'],
+      resumeAutomatic: !this.resolutionRecoveryLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
       atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport, stop, sampleOutput);
     return true;
   }
@@ -3006,9 +3030,7 @@ export class Playback {
   snapshot(snapshot: LiveObservation & StallSample & {
     duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null;
     backend?: string | null; droppedFrames?: number | null; totalFrames?: number | null; speed?: number; waiting?: boolean;
-    video?: { width: number; height: number } | null;
     directBody?: { bytes: number; bps: number; at: number };
-    receivedMediaBytes?: number | null;
     format?: { audioOut?: { route?: string } | null } | null;
     diagnostics?: { connection?: string | null };
   }, display?: { width?: number; height?: number }): boolean | undefined {
@@ -3194,18 +3216,11 @@ export class Playback {
     if (JSON.stringify(live) !== JSON.stringify(current.live)) this.patch({ live });
 
     if (stale || !plan || at.sourceGeneration !== plan.sourceGeneration || at.seekGeneration !== plan.seekGeneration) return;
-    const target = current.target;
-    const remembered = plan.rememberedChoice?.active || (current.versions?.sessionId === plan.sessionId &&
-      current.versions.sourceGeneration >= plan.sourceGeneration && current.versions.rememberedChoice?.active);
     // MSE can present an older queued rendition while adaptive VOD is already
     // loading another. Frame counts alone must not restart it on a capped plan.
-    const eligible = !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
-      snapshot.droppedFrames != null && snapshot.totalFrames != null && current.phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId &&
-      !plan.live && !plan.catchUp && !plan.sourceFailure && plan.purpose !== 'preview' && !audioOutput &&
-      target?.kind === 'title' && !target.versionId && !target.mediaSourceId &&
-      !this.explicitQuality && !this.fixedQuality && !remembered &&
-      !this.session.client.maxBitrate && !this.viewerSwitchPending(plan.sessionId) && !this.versionSwitchPending(plan.sessionId) &&
-      this.seeking.size === 0 && !this.replacementPending && !snapshot.waiting &&
+    const eligible = !this.resolutionRecoveryLimit && !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
+      snapshot.droppedFrames != null && snapshot.totalFrames != null && !audioOutput &&
+      this.canReduceResolution(current, plan) && !this.replacementPending && !snapshot.waiting &&
       snapshot.state === 'playing' && snapshot.seekTarget == null && snapshot.videoPresented !== false &&
       (snapshot.speed === undefined || snapshot.speed === 1);
     if (eligible && (!display?.width || !display.height)) display = this.session.playbackScreenSize?.();
@@ -3213,6 +3228,32 @@ export class Playback {
       `${plan.sessionId}/${at.sourceGeneration}/${at.seekGeneration}/${display?.width}x${display?.height}/${snapshot.video?.width}x${snapshot.video?.height}`,
       display, snapshot.video ?? undefined, eligible, snapshot.position ?? NaN, snapshot.droppedFrames, snapshot.totalFrames, Date.now());
     return limit ? this.recover(plan.sessionId, 'sustained dropped frames', undefined, false, undefined, undefined, false, limit) : undefined;
+  }
+
+  private canReduceResolution({ target, phase, versions }: PlaybackState, plan: V.PlaybackPlan): boolean {
+    const remembered = plan.rememberedChoice?.active || (versions?.sessionId === plan.sessionId &&
+      versions.sourceGeneration >= plan.sourceGeneration && versions.rememberedChoice?.active);
+    return phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId && !this.discOwned &&
+      !plan.sessionId.startsWith('local-') && !plan.live && !plan.catchUp && !plan.sourceFailure &&
+      plan.purpose !== 'preview' && plan.media !== 'audio' &&
+      target?.kind === 'title' && !target.audio && !target.versionId && !target.mediaSourceId &&
+      !this.explicitQuality && !this.fixedQuality && !remembered && !this.session.client.maxBitrate &&
+      !this.viewerSwitchPending(plan.sessionId) && !this.versionSwitchPending(plan.sessionId) && this.seeking.size === 0;
+  }
+
+  private bufferedStall(current: PlaybackState): boolean {
+    const { plan } = current;
+    const stall = this.stall;
+    const marks = stall?.marks;
+    if (!plan || !stall || !marks || stall.eventsDown || marks.seekTarget !== null || marks.audioOnlyOutput ||
+        (marks.sourceGeneration ?? plan.sourceGeneration) !== plan.sourceGeneration ||
+        (marks.seekGeneration ?? plan.seekGeneration) !== plan.seekGeneration ||
+        !this.canReduceResolution(current, plan)) return false;
+    // Require a few seconds at the playhead, beyond a transient underflow. A restart of a
+    // buffered stall can fail before demuxing enough to report any playable time.
+    return (Number.isFinite(marks.ahead) && marks.ahead >= 3) ||
+      (this.watch?.restartedBufferedStall === true && stall.unpresentedSince !== null &&
+        !this.watch.sessionPresented && marks.mediaArrived === true);
   }
 
   /**
@@ -3691,7 +3732,7 @@ export class Playback {
     this.localTracks = false;
     this.fixedQuality = undefined;
     this.frameDrops = new FrameDropFallback();
-    this.frameDropLimit = undefined;
+    this.resolutionRecoveryLimit = undefined;
     this.explicitQuality = false;
     this.pathSwitches.clear();
     this.deferredRefusals.clear();

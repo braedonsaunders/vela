@@ -21,6 +21,12 @@ function pixels(value: number | undefined): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 }
 
+/** A decoder fallback for pictures that exceed the 1080p resolution box. */
+export function hdResolutionLimit(video: { width?: number; height?: number } | null | undefined): StreamingLimit | undefined {
+  const hd = STREAMING_LIMITS['1080p'];
+  if (pixels(video?.width) && pixels(video?.height) && (video.width > hd.maxWidth || video.height > hd.maxHeight)) return hd;
+}
+
 export function isSDRDisplay(display: PlaybackDisplay | null | undefined): display is PlaybackDisplay {
   return !!display && pixels(display.width) && pixels(display.height) &&
     !display.hdrActive && !(display.hdrSupported && display.matchDynamicRange);
