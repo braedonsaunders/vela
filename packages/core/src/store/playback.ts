@@ -45,9 +45,9 @@ import { msg } from '../i18n';
 import type { ArchiveRange } from '../live/timeshift';
 import type { SeriesTracks } from './series-tracks';
 import type { Session } from './session';
-import { displayLimit, hdResolutionLimit, isSDRDisplay } from '../display-limit';
+import { displayLimit, hdResolutionLimit, isSDRDisplay, resolutionLimit } from '../display-limit';
 import { FrameDropFallback } from '../frame-drop-fallback';
-import { cappedClient, STREAMING_LIMITS, type StreamingLimit } from '../streaming';
+import { cappedClient, type StreamingLimit } from '../streaming';
 import { message, type StateBox } from './state';
 import type { VelaState } from './index';
 
@@ -221,8 +221,8 @@ interface Intent {
   /** Null records a direct stall for which this playback has no usable measurement. */
   directRecoveryRate?: number | null;
   displayLimit?: StreamingLimit;
-  /** This restart specifically requested the decoder fallback's 1080p box. */
-  checkHDLimit?: boolean;
+  /** The first attempt to reduce resolution. A later restart keeps the accepted box. */
+  resolutionFallback?: 'stall' | 'drops';
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
   stageHandoff?: boolean;
@@ -438,7 +438,7 @@ export class Playback {
   private localTracks = false;
   private fixedQuality?: FixedQuality;
   private frameDrops = new FrameDropFallback();
-  private resolutionRecoveryLimit?: StreamingLimit;
+  private resolutionFallback?: StreamingLimit | 'declined';
   private explicitQuality = false;
   private qualitySwitch = 0;
   private latestPathCommand?: V.SessionCommand;
@@ -778,7 +778,8 @@ export class Playback {
           client = { ...client, features };
         }
         const explicit = target.kind !== 'title' || target.audio || target.versionId || target.mediaSourceId || client.maxBitrate || this.fixedQuality;
-        let displaySample = explicit || intent.displayLimit ? undefined : this.session.playbackDisplay?.();
+        let displaySample = explicit || intent.displayLimit || this.resolutionFallback === 'declined'
+          ? undefined : this.session.playbackDisplay?.();
         if (displaySample && this.session.features?.sdrViewport?.available === true) {
           // Ether decides from the source it selects, so it needs the display facts before opening the session.
           const output = await displaySample;
@@ -866,16 +867,26 @@ export class Playback {
       return;
     }
     if (this.deadSession(plan)) {
-      this.startedDead(intent, plan, attempt, preparation);
+      if (intent.resolutionFallback === 'drops') this.resumeAfterDeclinedDropLimit(intent);
+      else this.startedDead(intent, plan, attempt, preparation);
       return;
     }
     this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined,
       !!(intent.displayLimit || sdrViewport), recoveryCap !== undefined);
-    if (intent.checkHDLimit && hdResolutionLimit(plannedVideoSize(plan))) {
-      this.release(plan);
-      this.abandoned = null;
-      this.giveUp();
-      return;
+    if (intent.displayLimit && this.resolutionFallback === intent.displayLimit) {
+      const { maxWidth: width, maxHeight: height } = intent.displayLimit;
+      const oversized = resolutionLimit({ width, height }, plannedVideoSize(plan));
+      const selected = plan.paths.find(path => path.id === plan.selectedPathId);
+      if (intent.resolutionFallback === 'drops' && (oversized || plan.sourceFailure || !selected || selected.readiness === 'unavailable')) {
+        this.resumeAfterDeclinedDropLimit(intent, plan);
+        return;
+      }
+      if (oversized) {
+        this.release(plan);
+        this.abandoned = null;
+        this.giveUp();
+        return;
+      }
     }
     const limit = display && !plan.live && displayLimit(display, plan, false);
     if (limit) {
@@ -1143,7 +1154,10 @@ export class Playback {
    * recovery too, and the session is no longer recovered, so a late engine report cannot ask again.
    */
   private failed(intent: Intent, error: unknown, attempt: number, preparation: number): void {
-    if (this.recovering && this.established && !finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
+    if (this.recovering && this.established) {
+      if (!finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
+      if (intent.resolutionFallback === 'drops') { this.resumeAfterDeclinedDropLimit(intent); return; }
+    }
     if (this.bufferedRecovery) this.bufferedRecovery = false;
     if (this.recovering) this.established = false;
     this.recovering = false;
@@ -1556,11 +1570,10 @@ export class Playback {
     const attempt = bufferedHandoff ? 0 : this.stall?.attempt ?? this.watch?.restarts ?? 0;
     const watch = this.watch;
     const playerStall = stalled && this.bufferedStall(current);
-    const stallLimit = playerStall && watch?.bufferedStallSeen && !this.resolutionRecoveryLimit && current.plan
+    const stallLimit = playerStall && watch?.bufferedStallSeen && !this.resolutionFallback && current.plan
       ? hdResolutionLimit(this.stall?.marks?.video ?? plannedVideoSize(current.plan)) : undefined;
     const limit = stallLimit ?? dropLimit;
-    const exhaustedResolutionFallback = playerStall && watch?.bufferedStallSeen && this.resolutionRecoveryLimit;
-    const verdict = exhaustedResolutionFallback ? 'give-up' : stallLimit ? 'restart' : stallVerdict({ attempt });
+    const verdict = stallLimit ? 'restart' : stallVerdict({ attempt });
     const stallReport = stalled && current.plan && current.plan.selectedPathId
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
@@ -1584,7 +1597,8 @@ export class Playback {
       this.seeking.size === 0 && direct?.sessionId === sessionId && direct.sourceGeneration === current.plan?.sourceGeneration &&
       direct.seekGeneration === current.plan?.seekGeneration && rate && Date.now() - rate.at <= 60_000 ? rate.bps : null;
     const directRecoveryRate = recoveringDirect && !stallLimit ? currentDirectRate : undefined;
-    this.resolutionRecoveryLimit = limit ?? this.resolutionRecoveryLimit;
+    this.resolutionFallback ??= limit;
+    const recoveryLimit = this.resolutionFallback === 'declined' ? undefined : this.resolutionFallback;
     this.watch = { target: watchOf(current.target), session: '', restarts: restartNumber, presented: watch?.presented,
       bufferedStallSeen: watch?.bufferedStallSeen || playerStall, restartedBufferedStall: playerStall };
     this.bufferedRecovery = bufferedHandoff;
@@ -1633,11 +1647,20 @@ export class Playback {
     }
     const stop = (sdr || limit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      recoveryBitrateBps, directRecoveryRate, displayLimit: this.resolutionRecoveryLimit,
-      checkHDLimit: limit === STREAMING_LIMITS['1080p'],
-      resumeAutomatic: !this.resolutionRecoveryLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
+      recoveryBitrateBps, directRecoveryRate, displayLimit: recoveryLimit,
+      resolutionFallback: stallLimit ? 'stall' : dropLimit ? 'drops' : undefined,
+      resumeAutomatic: !recoveryLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
       atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport, stop, sampleOutput);
     return true;
+  }
+
+  /** Restore the delivery of a film that was already playing before we tried to reduce drops. */
+  private resumeAfterDeclinedDropLimit(intent: Intent, rejected: V.PlaybackPlan | null = null): void {
+    const resumeAutomatic = this.sdrTitle === undefined && playerAdapts(this.abandoned);
+    this.resolutionFallback = 'declined';
+    this.abandoned = rejected;
+    this.recoveryAttempt = 0;
+    this.scheduleRecovery({ run: intent.run, target: intent.target, key: `recover-${randomId()}`, resumeAutomatic });
   }
 
   private async stopRecoveryPlan(run: object, old: V.PlaybackPlan, stallReport?: Promise<V.Ack | undefined>): Promise<boolean> {
@@ -3218,7 +3241,7 @@ export class Playback {
     if (stale || !plan || at.sourceGeneration !== plan.sourceGeneration || at.seekGeneration !== plan.seekGeneration) return;
     // MSE can present an older queued rendition while adaptive VOD is already
     // loading another. Frame counts alone must not restart it on a capped plan.
-    const eligible = !this.resolutionRecoveryLimit && !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
+    const eligible = !this.resolutionFallback && !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
       snapshot.droppedFrames != null && snapshot.totalFrames != null && !audioOutput &&
       this.canReduceResolution(current, plan) && !this.replacementPending && !snapshot.waiting &&
       snapshot.state === 'playing' && snapshot.seekTarget == null && snapshot.videoPresented !== false &&
@@ -3732,7 +3755,7 @@ export class Playback {
     this.localTracks = false;
     this.fixedQuality = undefined;
     this.frameDrops = new FrameDropFallback();
-    this.resolutionRecoveryLimit = undefined;
+    this.resolutionFallback = undefined;
     this.explicitQuality = false;
     this.pathSwitches.clear();
     this.deferredRefusals.clear();
