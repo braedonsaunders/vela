@@ -95,6 +95,8 @@ export function serverLiveEdge(plan: PlaybackPlan, nowMs = Date.now()): number |
  */
 export function shakaStartTime(plan: PlaybackPlan, startingPosition: number, origin: number): number | null {
   if (!plan.live) return Math.max(0, startingPosition - origin);
+  // The edge is no explicit offset: a plan names it for a viewer who has not watched yet, and after Go live.
+  if (plan.live.mode !== 'startOver' && plan.live.liveEdgeSeconds !== undefined && startingPosition >= plan.live.liveEdgeSeconds) return null;
   if (plan.live.mode === 'startOver' || plan.seekGeneration > 0) {
     return Math.max(0, startingPosition - origin);
   }

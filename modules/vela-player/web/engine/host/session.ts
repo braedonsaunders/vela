@@ -15,6 +15,7 @@ import { mediaAttachmentKey } from '@vela/player-api';
 import { readPosition, readDuration, readFrameMetrics } from './position';
 import { failPlayback } from './recovery';
 import { requestSwitch, sendQueuedSeek } from './authorizations';
+import { liveJoinPosition } from './live-join';
 import { applySubtitle, describeAddedSubtitles } from './subtitles';
 import { applyNativeAudio } from './platform';
 import { playMedia, pauseMedia, retirePlayIntent } from './transport';
@@ -124,16 +125,8 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   const newSession = session.id !== context.session.current?.id;
   const initialLiveSeek = newSession && session.timeshift && (session.seekGeneration ?? 0) > 0;
   const at = handoff ? Math.max(pending.position, readPosition(context)) : (session.position ?? 0);
-  // Go live can name the published edge even when it opens a new source on the same session.
-  // Start with the live latency target buffered instead of waiting at the unplayable boundary.
-  const joinAtEdge = initialLiveSeek || (intentionalLiveSeek && !session.startOver);
-  // A fresh tune can carry a position below the window (a server that starts viewers
-  // at zero): that segment has already slid out of the playlist, so joining there
-  // parks at the window's start. Join at the edge instead, as an at-edge position does.
-  const belowWindow = session.liveWindowStart !== undefined && at < session.liveWindowStart && !session.startOver;
-  const position = joinAtEdge && session.liveEdge !== undefined && (at >= session.liveEdge || belowWindow)
-    ? Math.max(session.liveWindowStart ?? 0, session.liveEdge - context.live.targetSeconds)
-    : at;
+  const position = liveJoinPosition(session, at, context.live.targetSeconds,
+    initialLiveSeek || (intentionalLiveSeek && !session.startOver));
   const recovery = !!handoff && pending.recovery;
   context.session.pendingSwitch = undefined;
   context.session.droppedSwitch = undefined;

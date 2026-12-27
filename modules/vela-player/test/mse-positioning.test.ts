@@ -76,6 +76,66 @@ test('an unbuffered published seek aborts the old media read and opens at the ta
   }
 });
 
+test('a live start plays the published pieces and crosses a small hole while it waits for the next one', async () => {
+  const terminal = new AbortController();
+  const held: { start: number; end: number }[] = [];
+  const buffered = { get length() { return held.length; }, start: (i: number) => held[i]!.start, end: (i: number) => held[i]!.end };
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 0, paused: false, readyState: 4, playbackRate: 1, seeking: false, buffered,
+  });
+  class Media extends EventTarget {
+    static isTypeSupported() { return true; }
+    constructor() {
+      super();
+      queueMicrotask(() => this.dispatchEvent(new Event('sourceopen')));
+    }
+    addSourceBuffer() { return { buffered }; }
+  }
+  const mediaSource = Object.getOwnPropertyDescriptor(globalThis, 'MediaSource');
+  const createObjectURL = URL.createObjectURL;
+  try {
+    Object.defineProperty(globalThis, 'MediaSource', { value: Media, configurable: true });
+    URL.createObjectURL = () => 'blob:test';
+    const pipeline = new SegmentPipeline(video, () => {}, () => {});
+    pipeline.liveWindowStart = 0;
+    const rendition = { id: 'live', bandwidth: 8e6, mime: 'video/mp4; codecs="avc1.640028"', url: origin + '/live.m3u8' };
+    // Two pieces of four seconds, with 50 ms missing between them.
+    const text = '#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\nfirst.m4s\n#EXTINF:4,\nsecond.m4s\n';
+    let lists = 0;
+    pipeline.playlist = async () => {
+      if (++lists > 1) terminal.abort();
+      return parsePlaylist(text, rendition.url);
+    };
+    const fetched: string[] = [];
+    pipeline.bytes = async (url: string) => {
+      const file = new URL(url).pathname;
+      if (file !== '/init.mp4') fetched.push(file);
+      if (file === '/first.m4s') held.push({ start: 0, end: 4 });
+      if (file === '/second.m4s') {
+        held.push({ start: 4.05, end: 8 });
+        // The picture reaches the end of the first piece only after both are in.
+        setTimeout(() => { video.currentTime = 3.95; video.readyState = 2; }, 150);
+      }
+      return bytes;
+    };
+    pipeline.append = async () => {};
+    const run = pipeline.run([rendition], 0, true, terminal.signal).catch(() => {});
+    const waited = performance.now();
+    while (video.currentTime < 4 && performance.now() - waited < 3000) await new Promise(resolve => setTimeout(resolve, 20));
+    expect(fetched).toEqual(['/first.m4s', '/second.m4s']);
+    expect(video.currentTime).toBeCloseTo(4.06);
+    // Crossed during the wait: the next list has not been asked for yet.
+    expect(lists).toBe(1);
+    terminal.abort();
+    await run;
+  } finally {
+    terminal.abort();
+    URL.createObjectURL = createObjectURL;
+    if (mediaSource) Object.defineProperty(globalThis, 'MediaSource', mediaSource);
+    else Reflect.deleteProperty(globalThis, 'MediaSource');
+  }
+});
+
 test('a low-delay parts startup reports its seek landing while the playlist stays live', async () => {
   const terminal = new AbortController();
   const video = { currentTime: 0, buffered: ranges(0, 0), paused: true, readyState: 3 };

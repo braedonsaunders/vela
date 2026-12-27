@@ -21,6 +21,7 @@ export async function feedEtherAudio(descriptor: AudioFallbackResponse, position
   let lastProgress = performance.now();
   let previousList: Playlist | null = null;
   while (!signal.aborted) {
+    const askedAt = performance.now();
     const bytes = await read(descriptor.url, 4 * 1024 * 1024, signal, fetchResource);
     const list = parsePlaylist(new TextDecoder().decode(bytes), descriptor.url);
     if (nextSequence === null) {
@@ -59,7 +60,7 @@ export async function feedEtherAudio(descriptor: AudioFallbackResponse, position
     const changed = previousList === null || playlistChanged(previousList, list);
     previousList = list;
     await delay(
-      livePlaylistReloadDelayMs(list.targetDuration, list.segments.at(-1)?.duration ?? null, changed),
+      livePlaylistReloadDelayMs(list.targetDuration, list.segments.at(-1)?.duration ?? null, changed, performance.now() - askedAt),
       signal,
     );
   }

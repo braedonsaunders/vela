@@ -1,0 +1,31 @@
+import { expect, test } from 'bun:test';
+import { liveJoinPosition } from '../web/engine/host/live-join';
+
+const target = 12;
+const opening = { live: true, liveWindowStart: 0, liveEdge: 8 };
+
+test('a fresh tune at the live edge opens on the published pieces, not past them', () => {
+  // Two pieces of four seconds, no rewind: start with both in hand.
+  expect(liveJoinPosition(opening, 8, target, false)).toBe(0);
+  expect(liveJoinPosition({ live: true, liveWindowStart: 100, liveEdge: 148 }, 148, target, false)).toBe(136);
+  // The plan's edge can already be older than the viewer's own position.
+  expect(liveJoinPosition({ live: true, liveWindowStart: 100, liveEdge: 148 }, 150, target, false)).toBe(136);
+});
+
+test('a position behind the edge is kept, with or without a seek', () => {
+  const rewound = { live: true, liveWindowStart: 100, liveEdge: 400 };
+  expect(liveJoinPosition(rewound, 250, target, false)).toBe(250);
+  expect(liveJoinPosition(rewound, 250, target, true)).toBe(250);
+});
+
+test('a sought position that slid out of the window joins the edge', () => {
+  const window = { live: true, liveWindowStart: 100, liveEdge: 400 };
+  expect(liveJoinPosition(window, 20, target, true)).toBe(388);
+  expect(liveJoinPosition(window, 0, target, false)).toBe(0);
+});
+
+test('start over, titles and plans without an edge keep their position', () => {
+  expect(liveJoinPosition({ ...opening, startOver: true }, 8, target, false)).toBe(8);
+  expect(liveJoinPosition({ live: true }, 8, target, false)).toBe(8);
+  expect(liveJoinPosition({}, 95, target, false)).toBe(95);
+});

@@ -113,6 +113,9 @@ describe('Vega Live TV playlist refresh & DVR state', () => {
   test('chooses null Shaka startTime for live-edge join and explicit offset for timeshift/VOD', () => {
     const live = makePlan();
     expect(shakaStartTime(live, 0, 100)).toBeNull();
+    // Ether's fresh plan is generation 1 at the live edge (124): join, never wait past the last piece.
+    expect(shakaStartTime(makePlan({ seekGeneration: 1, positionSeconds: 124 }), 124, 100)).toBeNull();
+    expect(shakaStartTime(makePlan({ seekGeneration: 2, positionSeconds: 124 }), 124, 100)).toBeNull();
     expect(shakaStartTime(makePlan({ seekGeneration: 2, positionSeconds: 112 }), 112, 100)).toBe(12);
     expect(shakaStartTime(makePlan({ live: { mode: 'startOver', windowStartSeconds: 100, liveEdgeSeconds: 300 } }), 100, 100)).toBe(0);
     expect(shakaStartTime(makePlan({ live: undefined, positionSeconds: 45 }), 45, 0)).toBe(45);

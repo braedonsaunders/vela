@@ -12,6 +12,12 @@ test('unchanged live playlists retry after half the target duration', () => {
   expect(livePlaylistReloadDelayMs(6, 2, false)).toBe(3000);
 });
 
+test('the wait runs from the start of the last load, so downloads do not make each round later', () => {
+  expect(livePlaylistReloadDelayMs(4, 4, true, 300)).toBe(3700);
+  expect(livePlaylistReloadDelayMs(4, 4, false, 300)).toBe(1700);
+  expect(livePlaylistReloadDelayMs(4, 4, true, 5000)).toBe(0);
+});
+
 test('live playlist reload delays retain a storm floor and stale ceiling', () => {
   expect(livePlaylistReloadDelayMs(0.2, 0.1, true)).toBe(500);
   expect(livePlaylistReloadDelayMs(60, null, true)).toBe(60000);

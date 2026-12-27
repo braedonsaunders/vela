@@ -451,6 +451,7 @@ export class SegmentPipeline {
     let startupBuffered = false;
     let list: Playlist;
     let playlistHeaders: Headers | undefined;
+    let listAskedAt = performance.now();
     const onHeaders = live ? (headers: Headers) => { playlistHeaders = headers; } : undefined;
     if (rendition === this.stream) {
       const base = new URL(rendition.url, this.video.ownerDocument?.baseURI).href;
@@ -592,7 +593,7 @@ export class SegmentPipeline {
         : playableBufferAhead(this.video.currentTime, timeRanges(this.video.buffered));
       const target = live ? this.liveTargetSeconds + this.nominalSegmentSeconds * 2 : 30;
       if (seekingTo === null && ((!vod && ahead >= target) || !this.streamingAllowed)) {
-        if (!live && !first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
+        if (!first) this.jumpPlaybackGap(false, browserStartsAtZero && !played);
         await delay(250, signal);
         continue;
       }
@@ -784,14 +785,20 @@ export class SegmentPipeline {
           continue;
         }
         this.publicationPending = true;
-        await delay(
-          livePlaylistReloadDelayMs(
-            list.targetDuration,
-            list.segments.at(-1)?.duration ?? null,
-            playlistAdvanced,
-          ),
-          signal,
+        const reloadAt = performance.now() + livePlaylistReloadDelayMs(
+          list.targetDuration,
+          list.segments.at(-1)?.duration ?? null,
+          playlistAdvanced,
+          performance.now() - listAskedAt,
         );
+        // A hole between two pieces is met while waiting here: cross it then, not once the next piece is in.
+        for (let left = reloadAt - performance.now(); left > 0; left = reloadAt - performance.now()) {
+          await delay(Math.min(100, left), signal);
+          if (this.pendingSeek !== null) break;
+          if (!first) this.jumpPlaybackGap(false);
+        }
+        if (this.pendingSeek !== null) continue;
+        listAskedAt = performance.now();
         const fresh = await this.playlist(rendition, signal);
         playlistAdvanced = playlistChanged(list, fresh);
         const overlap = fresh.segments.find((s) => list.segments.some((old) => old.sequence === s.sequence));
