@@ -138,14 +138,22 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
 });
 
 test('the TV on-screen keyboard enters a search without typing into the field', async ({ app, browser, screen }) => {
-  await openTvApp(app, browser, screen, true);
+  const page = await openTvApp(app, browser, screen, true);
   await expect(screen.getByRole('link', 'Home')).toBeVisible({ timeout: 45_000 });
   await app.open('/vela/search');
   await screen.getByTestId('vela-search-keyboard-button').tap();
   await expect(screen.getByTestId('search-0-keyboard')).toBeVisible();
-  await screen.getByTestId('search-0-keyboard-char-97').tap();
+  for (const letter of 'observ') {
+    await screen.getByTestId(`search-0-keyboard-char-${letter.charCodeAt(0)}`).tap();
+  }
+  const heading = page.getByText('Results for “observ”', { exact: true }).filter({ visible: true });
+  await expect.poll(() => heading.count()).toBe(1);
+  const result = page.getByTestId('title-title-1-1').filter({ visible: true });
+  await expect.poll(() => result.count()).toBe(1);
+  await expect(screen.getByTestId('search-0-keyboard')).toBeVisible();
+  await expect(screen.getByTestId('search-0-keyboard-line')).toHaveValue('observ');
   await screen.getByTestId('search-0-keyboard-done').tap();
   await expect(screen.getByTestId('search-0-keyboard')).toBeHidden();
-  await expect(screen.getByRole('heading', 'Results for “a”', { exact: true })).toBeVisible();
+  await expect(screen.getByRole('heading', 'Results for “observ”', { exact: true })).toBeVisible();
   await app.screenshot('tv-search-from-on-screen-keyboard');
 });
