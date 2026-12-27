@@ -20,6 +20,7 @@ export function previewFailureMessage(state: TileState) {
 export interface TileView {
   state: TileState;
   presented?: boolean;
+  picturePresented?: boolean;
   channelId: string;
   muted: boolean;
   /** The viewer's mute choice, if they used the preview's mute control. */
@@ -90,6 +91,7 @@ export class Tile {
   private held: PlaybackPlan | null = null;
   private playing = false;
   private presentedSession: string | null = null;
+  private pictureSession: string | null = null;
   private audioClock?: AudioClock;
   private viewerMuted?: boolean;
   private commandId = 0;
@@ -131,6 +133,7 @@ export class Tile {
     return {
       state: this.state(),
       presented: !!this.held && this.presentedSession === this.held.sessionId,
+      picturePresented: !!this.held && this.pictureSession === this.held.sessionId,
       channelId: this.target,
       muted: this.viewerMuted ?? true,
       viewerMuted: this.viewerMuted,
@@ -267,11 +270,13 @@ export class Tile {
     this.audioClock = clock;
     const presented = (snapshot.videoPresented === true || advanced) && snapshot.sessionId !== this.presentedSession;
     if (presented) this.presentedSession = snapshot.sessionId;
+    const picture = !audio && snapshot.videoPresented === true && snapshot.sessionId !== this.pictureSession;
+    if (picture) this.pictureSession = snapshot.sessionId;
     // A host can present video before (or without) updating its frame statistics.
     const videoReady = snapshot.videoPresented ?? (snapshot.totalFrames !== 0);
     const playing = running && (audio ? this.presentedSession === snapshot.sessionId : videoReady);
     if (playing === this.playing) {
-      if (presented) this.changed();
+      if (presented || picture) this.changed();
       return false;
     }
     this.playing = playing;
@@ -437,6 +442,7 @@ export class Tile {
     this.held = null;
     this.audioClock = undefined;
     this.presentedSession = null;
+    this.pictureSession = null;
     this.playing = false;
     this.generation += 1;
     this.pendingTune?.abort();

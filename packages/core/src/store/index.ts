@@ -244,6 +244,7 @@ export function createVela(options: VelaOptions): Vela {
     if (connection.record.id === session.servers.read().selectedId) await receipts.flush();
   };
   session.beforeViewerChange = async () => {
+    playback.cancelSilentSource();
     if (session.hasServer()) await session.beforeEndSession?.(session.selected());
     await audio.stop();
     await playback.stop();

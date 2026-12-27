@@ -119,6 +119,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const owned = target.kind === 'channel' && (live || livePending) ? {
     plan: tile?.plan ?? null,
     presented: tile?.presented,
+    picturePresented: tile?.picturePresented,
     initialSound: { muted: initialWatchMute(tile) },
     defaultMuted: tile?.fullscreen ? false : undefined,
     failure: tile?.failure ?? null,

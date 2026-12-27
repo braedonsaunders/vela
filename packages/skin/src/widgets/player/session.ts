@@ -53,6 +53,7 @@ export interface LiveSessionOwner {
   kind?: 'disc';
   plan: PlaybackPlan | null;
   presented?: boolean;
+  picturePresented?: boolean;
   /** Sound of the guide preview when it passes its session to the fullscreen view. */
   initialSound?: PlaybackSound;
   defaultMuted?: boolean;
@@ -225,13 +226,22 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useEffect(() => {
     if (!external || !ownedPlan) return;
-    void vela.playback.attach(target, ownedPlan, owner?.kind, ownerRef.current?.presented).catch(error => console.warn('Playback attach failed', error));
+    void vela.playback.attach(target, ownedPlan, owner?.kind, ownerRef.current?.presented,
+      target.kind === 'channel' ? {
+        picturePresented: ownerRef.current?.picturePresented,
+        takeReplacement: plan => ownerRef.current?.updatePlan(plan),
+      } : undefined).catch(error => console.warn('Playback attach failed', error));
     return () => vela.playback.detach(ownedPlan.sessionId);
   }, [vela, external, ownedId, kind, id, owner?.kind]);
 
   useEffect(() => {
     if (external && playback.plan && playback.target?.id === id) ownerRef.current?.updatePlan(playback.plan);
   }, [external, playback.plan, playback.sessionId, ownedId, id]);
+
+  useLayoutEffect(() => {
+    if (!focused || kind !== 'channel') return;
+    return vela.playback.watchChannel(id);
+  }, [vela, focused, kind, id]);
 
   const begin = useCallback(
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
@@ -284,6 +294,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     timelineRef.current.discard();
     seeks.cancel();
     committedSeek.current = null;
+    if (kind === 'channel') vela.playback.cancelSilentSource(id);
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
   }, [vela, external, kind, id, seeks]);
 
@@ -334,6 +345,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     const subscription = AppState.addEventListener('change', state => {
       const current = vela.getState().playback;
       if (state === 'background' && !away.current && matchesWatch(target, current.target) &&
+          !vela.playback.waitingForSilentSource &&
           !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current, current.phase)) {
         suspend();
       } else if (state === 'active' && away.current) {

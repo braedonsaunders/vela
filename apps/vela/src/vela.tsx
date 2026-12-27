@@ -71,6 +71,7 @@ import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents'
 import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
+import { watchViewerVisibility } from './data/viewer-visibility';
 
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
 export const DOWNLOAD_SETTINGS = 'downloads.settings';
@@ -281,6 +282,7 @@ async function start(store: Store): Promise<void> {
 }
 
 function AppProvider({ store, children, consoleUrl }: { store: Store; children: ReactNode; consoleUrl?: string }) {
+  useLayoutEffect(() => watchViewerVisibility(away => store.playback.setViewerVisible(!away)), [store]);
   // Pages and the player subscribe to their own values; player ticks must not
   // redraw the shell and every retained catalogue section behind the video.
   const selectHostState = useMemo(createHostStateSelector, []);
