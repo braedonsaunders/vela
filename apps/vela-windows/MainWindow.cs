@@ -26,19 +26,44 @@ internal sealed class MainWindow : Form
     private sealed class PlaybackWorker
     {
         internal Playback? Player;
+        internal volatile PlaybackRecovery.Attachment? Attempted;
+        internal volatile string? MountId;
+        private volatile Playback.Continuation? closedControls;
         // Guarded by the display lock, including publication of a newly constructed player.
         internal bool Retired;
         internal readonly PlaybackLane Lane;
         internal PlaybackWorker() => Lane = new(Close);
-        internal void Close() => Interlocked.Exchange(ref Player, null)?.Dispose();
         internal Playback? Current => Volatile.Read(ref Player);
+        internal Playback.Continuation? Controls => Current?.Controls ?? closedControls;
+        internal void BeginOpen(string id, JsonElement props, Playback.Continuation? resume)
+        {
+            closedControls = resume;
+            MountId = id;
+            Attempted = PlaybackRecovery.Attachment.Read(props);
+        }
+        internal void Update(Playback player, JsonElement props)
+        {
+            // A stop or grant change can also block, so keep the last attachment until a new one starts.
+            if (PlaybackRecovery.Attachment.Read(props) is { } next) Attempted = next;
+            player.Update(props);
+        }
+        internal void Close()
+        {
+            if (Player is not { } player) return;
+            try { player.Dispose(); }
+            finally
+            {
+                closedControls = player.Controls;
+                Volatile.Write(ref Player, null);
+            }
+        }
         internal void Post(Action<Playback> work) => Lane.Post(() => { if (Player is { } player) work(player); });
     }
     private PlaybackWorker playbackWorker = new();
     private readonly DisplayMatch displayMatch = new();
-    private string? decoderFallback;
+    private readonly PlaybackRecovery playbackRecovery = new();
+    private (string? MountId, Playback.Continuation? Controls) playbackContinuation;
     private JsonElement playbackProps, captionInsets;
-    private bool playbackUnavailable;
     private Downloads? downloads;
     private CompanionControllers? companionControllers;
     private PlaybackSettings playbackSettings = new();
@@ -84,36 +109,48 @@ internal sealed class MainWindow : Form
     private void TickPlayback()
     {
         var worker = playbackWorker;
-        if (!playbackUnavailable && decoderFallback == null && playerId.Length != 0 &&
-            worker.Current is { } active && active.FirstFrame is { } opening &&
-            SameOpening(playbackProps, opening) && opening.Watchdog.TryFallback())
+        var opening = worker.MountId == playerId ? worker.Current?.FirstFrame : null;
+        var recovery = playbackRecovery.Check(worker.Lane.Unresponsive(PlaybackRecovery.LaneTimeout),
+            worker.Attempted, opening, playbackProps);
+        switch (recovery)
         {
-            // libmpv can be blocked inside a hardware driver call. Retire its worker and use
-            // a fresh surface: the old renderer may still own its child window indefinitely.
-            RetirePlaybackWorker(worker);
-            decoderFallback = FirstFrameWatchdog.Reason;
-            AvReport.RecordDecoderFallback(dataPath);
-            var previous = video;
-            previous.Visible = false;
-            video = new Panel { Dock = previous.Dock, Bounds = previous.Bounds, BackColor = Color.Black, Visible = true };
-            Controls.Add(video);
-            Controls.SetChildIndex(video, Controls.GetChildIndex(previous));
-            browser.BringToFront();
-            playbackWorker = new();
-            OpenNativePlayer(active.Controls);
+            case PlaybackRecovery.Recovery.UseSoftwareDecoder:
+                AvReport.RecordDecoderFallback(dataPath);
+                ReplacePlaybackWorker(worker);
+                OpenNativePlayer();
+                break;
+            case PlaybackRecovery.Recovery.ReplaceLane:
+                AvReport.RecordPlaybackLaneFailure(dataPath);
+                ReplacePlaybackWorker(worker);
+                ApplyPlaybackProps();
+                break;
+            case PlaybackRecovery.Recovery.Unavailable:
+                AvReport.RecordPlaybackLaneFailure(dataPath);
+                RetirePlaybackWorker(worker);
+                ReportPlaybackUnavailable();
+                break;
         }
-        else if (!playbackUnavailable && worker.Lane.Unresponsive(TimeSpan.FromSeconds(10)))
-        {
-            playbackUnavailable = true;
-            RetirePlaybackWorker(worker);
-            if (playerId.Length != 0) ReportPlaybackUnavailable();
-        }
-        if (!playbackUnavailable && playerId.Length != 0)
+        if (!playbackRecovery.Unavailable && playerId.Length != 0)
         {
             var current = playbackWorker;
             current.Lane.Tick(() => current.Player?.Tick());
         }
         if (status.Dock == DockStyle.Top && DateTimeOffset.Now >= noticeUntil) status.Visible = false;
+    }
+
+    private void ReplacePlaybackWorker(PlaybackWorker worker)
+    {
+        if (worker.MountId is { } id) playbackContinuation = (id, worker.Controls);
+        RetirePlaybackWorker(worker);
+        // The old renderer may still own its child window indefinitely.
+        var previous = video;
+        var wasVisible = previous.Visible;
+        previous.Visible = false;
+        video = new Panel { Dock = previous.Dock, Bounds = previous.Bounds, BackColor = Color.Black, Visible = wasVisible };
+        Controls.Add(video);
+        Controls.SetChildIndex(video, Controls.GetChildIndex(previous));
+        browser.BringToFront();
+        playbackWorker = new();
     }
 
     private void RetirePlaybackWorker(PlaybackWorker worker)
@@ -125,17 +162,6 @@ internal sealed class MainWindow : Form
             displayMatch.Restore();
         }
         worker.Lane.Dispose();
-    }
-
-    private static bool SameOpening(JsonElement props, Playback.Opening opening)
-    {
-        if (props.ValueKind != JsonValueKind.Object ||
-            props.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.False ||
-            props.TryGetProperty("serverError", out var error) && error.ValueKind is JsonValueKind.Object or JsonValueKind.String ||
-            !props.TryGetProperty("plan", out var plan) || plan.ValueKind != JsonValueKind.Object) return false;
-        return TextOf(plan, "sessionId") == opening.Session && TextOf(plan, "selectedPathId") == opening.Path
-            && TextOf(props, "attachmentKey") == opening.Attachment
-            && (plan.TryGetProperty("sourceGeneration", out var generation) ? generation.TryGetDoubleSafe() : 0) == opening.SourceGeneration;
     }
 
     private async void PrepareWindowClose(object? sender, FormClosingEventArgs e)
@@ -249,12 +275,7 @@ internal sealed class MainWindow : Form
                 if (!e.IsSuccess) ShowError("Vela could not load. Close and reopen it.");
                 else if (recoveringWebView)
                 {
-                    status.Text = "The web player stopped. Vela returned to the previous page.";
-                    status.Height = 36;
-                    status.Dock = DockStyle.Top;
-                    status.Visible = true;
-                    status.BringToFront();
-                    noticeUntil = DateTimeOffset.Now.AddSeconds(8);
+                    ShowNotice("The web player stopped. Vela returned to the previous page.");
                 }
                 else status.Visible = false;
                 recoveringWebView = false;
@@ -511,7 +532,7 @@ internal sealed class MainWindow : Form
                 DisposePlayback();
                 return;
             }
-            if (kind == "caption-insets" && id == playerId && playerId.Length != 0 && !playbackUnavailable)
+            if (kind == "caption-insets" && id == playerId && playerId.Length != 0 && !playbackRecovery.Unavailable)
             {
                 if (message.TryGetProperty("mpv", out var layout))
                 {
@@ -520,7 +541,7 @@ internal sealed class MainWindow : Form
                 }
                 return;
             }
-            if (kind == "bounds" && id == playerId && playerId.Length != 0 && !playbackUnavailable)
+            if (kind == "bounds" && id == playerId && playerId.Length != 0 && !playbackRecovery.Unavailable)
             {
                 if (message.TryGetProperty("bounds", out var rect)) PlaceVideo(rect);
                 return;
@@ -531,7 +552,7 @@ internal sealed class MainWindow : Form
             {
                 DisposePlayback();
                 playerId = id;
-                if (playbackUnavailable)
+                if (playbackRecovery.Unavailable)
                 {
                     ReportPlaybackUnavailable();
                     return;
@@ -544,12 +565,12 @@ internal sealed class MainWindow : Form
                 // Re-read so an edited playback.json applies from the next title on.
                 playbackSettings = PlaybackSettings.Load(dataPath);
                 playbackProps = props;
-                OpenNativePlayer();
+                ApplyPlaybackProps(mount: true);
                 return;
             }
-            if (id != playerId || playbackUnavailable) return;
+            if (id != playerId || playbackRecovery.Unavailable) return;
             playbackProps = props;
-            playbackWorker.Post(player => player.Update(props));
+            ApplyPlaybackProps();
         }
         catch (Exception error)
         {
@@ -558,10 +579,29 @@ internal sealed class MainWindow : Form
         }
     }
 
-    private void OpenNativePlayer(Playback.Continuation? resume = null)
+    private void ApplyPlaybackProps(bool mount = false)
+    {
+        var props = playbackProps;
+        var worker = playbackWorker;
+        switch (playbackRecovery.Apply(props, mount))
+        {
+            case PlaybackRecovery.PropsAction.Open:
+                OpenNativePlayer();
+                break;
+            case PlaybackRecovery.PropsAction.Update:
+                worker.Post(player => worker.Update(player, props));
+                break;
+        }
+    }
+
+    private void OpenNativePlayer()
     {
         var worker = playbackWorker;
         var id = playerId;
+        var (previousMountId, resume) = playbackContinuation;
+        playbackContinuation = default;
+        // The web bridge numbers commands independently for each mount.
+        if (resume != null && previousMountId != id) resume = resume with { Command = -1 };
         var handle = video.Handle;
         var settings = playbackSettings;
         var localDownloads = downloads;
@@ -571,11 +611,12 @@ internal sealed class MainWindow : Form
         var headers = mediaHeaders;
         var props = playbackProps;
         var insets = captionInsets;
-        var fallback = decoderFallback;
+        var fallback = playbackRecovery.DecoderFallback;
         worker.Lane.Post(() =>
         {
             try
             {
+                worker.BeginOpen(id, props, resume);
                 var player = new Playback(handle, (kind, value) => PostPlaybackEvent(worker, id, kind, value), settings,
                     localDownloads, displayMatch, fallback, resume) { Fullscreen = isFullscreen };
                 lock (displayMatch)
@@ -586,7 +627,7 @@ internal sealed class MainWindow : Form
                 }
                 player.SetAccess(origin, prefix, headers);
                 if (insets.ValueKind == JsonValueKind.Object) player.SetCaptionInsets(insets);
-                player.Update(props);
+                worker.Update(player, props);
             }
             catch (Exception error)
             {
@@ -730,7 +771,7 @@ internal sealed class MainWindow : Form
         {
             BeginInvoke(() =>
             {
-                if (!IsDisposed && !Disposing && !playbackUnavailable && playbackWorker == worker && playerId == id) Emit(kind, value);
+                if (!IsDisposed && !Disposing && !playbackRecovery.Unavailable && playbackWorker == worker && playerId == id) Emit(kind, value);
             });
         }
         catch (InvalidOperationException) { }
@@ -738,9 +779,12 @@ internal sealed class MainWindow : Form
 
     private void ReportPlaybackUnavailable()
     {
+        const string message = "The native player stopped responding. Close and reopen Vela to play again.";
         video.Visible = false;
         SetNativeVideoLayer(false);
-        Emit("error", new { kind = "action", message = "The native player stopped responding. Close and reopen Vela to play again.", recoverable = false });
+        // The page can replace the session before receiving its scoped error.
+        ShowNotice(message);
+        if (playerId.Length != 0) Emit("error", new { kind = "action", message, recoverable = false });
     }
 
     private void Post(object value)
@@ -913,6 +957,16 @@ internal sealed class MainWindow : Form
         status.Dock = DockStyle.Fill;
         status.Visible = true;
         status.BringToFront();
+    }
+
+    private void ShowNotice(string message)
+    {
+        status.Text = message;
+        status.Height = 36;
+        status.Dock = DockStyle.Top;
+        status.Visible = true;
+        status.BringToFront();
+        noticeUntil = DateTimeOffset.Now.AddSeconds(8);
     }
 
     private static string? TextOf(JsonElement element, string name) =>

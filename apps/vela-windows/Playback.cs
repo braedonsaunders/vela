@@ -16,10 +16,8 @@ internal sealed class Playback : IDisposable
         double Volume = 1, double Speed = 1, bool Paused = false);
     volatile Continuation controls = new();
     internal Continuation Controls => controls;
-    internal sealed record Opening(string Session, double SourceGeneration,
-        string Path, string? Attachment, FirstFrameWatchdog Watchdog);
-    internal Opening? FirstFrame => Volatile.Read(ref firstFrame);
-    Opening? firstFrame;
+    internal PlaybackRecovery.Opening? FirstFrame => Volatile.Read(ref firstFrame);
+    PlaybackRecovery.Opening? firstFrame;
     bool waitingForFrame, seekFailed, playbackRestarted, videoPresented;
     volatile bool abandoned;
     AudioEndpointInfo endpoint;
@@ -246,8 +244,9 @@ internal sealed class Playback : IDisposable
                 while (mpv.NextEvent(out _, out _) != 0) { }
                 if (watchdog != null)
                 {
-                    Volatile.Write(ref firstFrame, new Opening(Str(plan, "sessionId") ?? "", Num(plan, "sourceGeneration"),
-                        Str(path, "id") ?? "", nextAttachment, watchdog));
+                    Volatile.Write(ref firstFrame, new PlaybackRecovery.Opening(
+                        new(Str(plan, "sessionId") ?? "", nextAttachment), Num(plan, "sourceGeneration"),
+                        Str(path, "id") ?? "", watchdog));
                 }
                 var url = Url(pathUrl, liveStartup, watchdog);
                 load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
@@ -749,8 +748,9 @@ internal sealed class Playback : IDisposable
     void Fail(string message = "Native playback failed", bool recoverable = false, double? position = null) {
         FirstFrame?.Watchdog.Finished();
         double at = position ?? (Maybe("time-pos") is double clock ? clock + offset : lastPosition);
+        controls = controls with { Sequence = ++sequence };
         emit("observation", new { sessionId = Str(plan, "sessionId"), observation = new {
-            idempotencyKey = Guid.NewGuid().ToString(), sequence = ++sequence,
+            idempotencyKey = Guid.NewGuid().ToString(), sequence,
             sourceGeneration = Num(plan, "sourceGeneration"), seekGeneration = Num(plan, "seekGeneration"),
             observedAt = DateTime.UtcNow.ToString("O"), positionSeconds = at,
             state = "buffering", selectedPathId = Str(plan, "selectedPathId"), playableRanges = Array.Empty<object>(),
