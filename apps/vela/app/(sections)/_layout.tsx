@@ -13,7 +13,7 @@ import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
-import type { Focusable } from '@vela/skin/src/escape';
+import { SectionPressScope, type Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
 import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
@@ -122,6 +122,7 @@ function SectionsContent() {
   const guides = useRef(new Map<string, TvFocusGuideRef>());
   const sceneFacts = useRef({ focused, key });
   sceneFacts.current = { focused, key };
+  const sectionPressScope = useCallback(() => sceneFacts.current.focused, []);
   const [bodyFocus, setBodyFocus] = useState<number>();
   const [liveEntry, setLiveEntry] = useState<Focusable | null>(null);
   const publishBodyFocus = useCallback(() => {
@@ -155,7 +156,9 @@ function SectionsContent() {
           <SkipToContent />
           <SectionBodyFocus.Provider value={bodyFocus}>
             <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
-              <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+              <SectionPressScope.Provider value={sectionPressScope}>
+                <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+              </SectionPressScope.Provider>
             </SectionBodyEntry.Provider>
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>

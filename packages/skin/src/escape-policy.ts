@@ -11,6 +11,14 @@ export function pressTakesFocus(active: unknown, body: unknown): boolean {
   return !active || active === body;
 }
 
+/** Match the requested actions in order, within a shell that can receive focus. */
+export function pressFocusTarget<T>(actions: readonly string[], buttons: ReadonlyMap<T, string>,
+  canFocus: (target: T) => boolean): T | undefined {
+  for (const action of actions) {
+    for (const [target, does] of buttons) if (does === action && canFocus(target)) return target;
+  }
+}
+
 /** The drawn button to take focus from one that has left the page (`left`, and what it does):
  * one that does the same, when focus has fallen to the page's body. None when the button is drawn
  * again (a redraw binds it anew) or focus has gone somewhere else. */
