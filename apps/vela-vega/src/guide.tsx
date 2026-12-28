@@ -71,8 +71,11 @@ function useLineup(ref: RefObject<View | null>, channels: NativeGuideProps['chan
   }, [ref, channels, rail, lineup, active]);
 }
 
-const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data, subscribeData, command, onWindow, ...props }: NativeGuideProps) => {
+const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data, subscribeData, subscribeVisibility, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
+  useLayoutEffect(() => subscribeVisibility?.(visible => {
+    sendSurfaceCommand(ref, 'visibility', [visible ? '1' : '0']);
+  }), [subscribeVisibility]);
   const onArtwork = useSurfaceArtwork(ref, active);
   const tracedListings = useRef(false);
   useLineup(ref, channels, railRows, active);
@@ -153,7 +156,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data
     onWindow={readWindow}
     onProgramme={props.onProgramme}
     onExit={props.onExit}
-    guideActive={active}
+    guideActive={!subscribeVisibility && active}
     guideDiagnostics={config.guideDiagnostics || props.diagnostics}
     focusRequest={command.focus ? command.serial : -1}
     commandJSON={commandJSON}

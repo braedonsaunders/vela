@@ -355,6 +355,13 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         if (active_) requestFrame();
     }
 
+    void dispatchVisibility(View<IJsArray> args) {
+        if (args->getElementCount() != 1) return;
+        setActive(asStd(args->getString(0)) == "1");
+        requestFocus();
+        invalidate();
+    }
+
     void dispatchData(View<IJsArray> args) {
         if (!active_ || args->getElementCount() != 1) return;
         const auto json = args->getString(0);
@@ -534,6 +541,7 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
         else if (name == "data") guide->dispatchData(args);
         else if (name == "lineup") guide->dispatchLineup(args);
         else if (name == "clock") guide->dispatchClock();
+        else if (name == "visibility") guide->dispatchVisibility(args);
     }
 
     void updateLayout(View<IView> view, View<ILayout> layout) {

@@ -75,6 +75,8 @@ export interface NativeGuideProps {
     minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number;
     loadedRanges?: GridProps['model']['loadedRanges'] };
   subscribeData?: (deliver: (data: NativeGuideProps['data']) => void | Promise<void>) => () => void;
+  /** Coverage can toggle the retained layer before the React preview commits. */
+  subscribeVisibility?: (show: (visible: boolean) => void) => () => void;
   foldProgress?: SharedValue<number>;
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
@@ -133,6 +135,18 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const androidTouch = android && touch && !web;
   const interactive = useContext(LaunchInteractive);
   const controller = useLiveContext()?.controller;
+  const shown = props.active;
+  const subscribeVisibility = useCallback<NonNullable<NativeGuideProps['subscribeVisibility']>>(show => {
+    const read = () => shown && !controller?.guideIsCovered;
+    let visible = read();
+    show(visible);
+    return controller?.subscribe(() => {
+      const next = read();
+      if (next === visible) return;
+      visible = next;
+      show(visible);
+    }) ?? subscribeIdle();
+  }, [controller, shown]);
   const directListings = !touch || !web && !nowList;
   const readListings = useCallback(() => directListings && active ? props.liveView().guide : null,
     [directListings, active, props.liveView]);
@@ -568,7 +582,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined} groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={active}
+    <Surface channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
+      subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
+      groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={active}
       onLayout={android && !touch && !web ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;
 }
