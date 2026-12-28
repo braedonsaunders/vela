@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -243,6 +243,14 @@ test('native touch time commands keep the viewport row while channel commands st
   expect(nativeGuideCommandChannel('visible', true, true, false, '', 'selected', index)).toBe('visible');
   expect(nativeGuideCommandChannel(undefined, false, true, true, 'visible', 'selected', index)).toBe('visible');
   expect(nativeGuideCommandChannel(undefined, false, true, true, 'filtered-out', 'selected', index)).toBe('selected');
+});
+
+test('a retained guide returns focus without moving its cursor when the watch route reports another channel', () => {
+  const cursor = { channel: 'channel-948', minute: 822.5 };
+  expect(nativeGuidePlaybackTarget(true, 'channel-2', cursor)).toEqual({ ...cursor, retainPosition: true });
+  expect(nativeGuidePlaybackTarget(false, 'channel-2', cursor)).toEqual({
+    channel: 'channel-2', minute: 822.5, retainPosition: false,
+  });
 });
 
 test('the touch guide count uses the singular label and formats large lineups', () => {

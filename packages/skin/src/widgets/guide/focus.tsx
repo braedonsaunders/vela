@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform } from 'react-native';
-import { useLiveContext } from './live';
+import { useGuideCovered, useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
 import { capturesTvRemote, guidedTvFocus, remoteEventSource } from '../../tv-focus';
@@ -52,10 +52,12 @@ export function useGuideLightweight() {
 
 
 /** Native and DOM targets share one pending destination. Mounting it fulfils the request. */
-export function GuideFocusScope({ children, enter, leave, moveFromSelection, escape, top, rewind, active = true }: {
+export function GuideFocusScope({ children, enter, leave, moveFromSelection, escape, top, rewind, active: shown = true }: {
   children: ReactNode; enter(): void; leave(): void; moveFromSelection?(key: string): void;
   escape(): void; top(): void; rewind(): void; active?: boolean;
 }) {
+  const covered = useGuideCovered();
+  const active = shown && !covered;
   const held = useMemo(heldGuideDirection, []);
   useEffect(() => held.clear, [held]);
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;

@@ -278,6 +278,11 @@ export function nativeGuideCommandChannel(channel: string | undefined, touch: bo
   return channel ?? (touch && !focus ? '' : selected);
 }
 
+export function nativeGuidePlaybackTarget(retain: boolean, watchedChannel: string, cursor: { channel: string; minute: number }) {
+  if (retain) return { ...cursor, retainPosition: true };
+  return { channel: watchedChannel, minute: cursor.minute, retainPosition: false };
+}
+
 export function nativeTouchChannelCount(count: number): string {
   return core.msg(`data.audioChannels.${core.plural(count)}`, { count: core.number(count) });
 }

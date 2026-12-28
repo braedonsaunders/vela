@@ -40,7 +40,7 @@ export default function Live() {
   // The page's own heading: the guide's programme titles are the headings below it.
   return <View style={{ flex: 1 }}>
     {Platform.OS === 'web' && <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={VISUALLY_HIDDEN}>{msg('ui.live')}</Text>}
-    <Guide focus={focus} active={active} onGridBack={launch === '1' ? backToHome : undefined} />
+    <Guide focus={focus} active={active || retainListings} onGridBack={launch === '1' ? backToHome : undefined} />
   </View>;
 }
 
