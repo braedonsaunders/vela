@@ -21,6 +21,8 @@ function VegaStack({ children, initialRouteName, screenLayout }: {
           return (
             <View
               key={route.key}
+              // Keep Fabric's parent for the retained guide when its opacity changes.
+              collapsable={route.name !== '/live'}
               pointerEvents={visibility === 'active' ? 'auto' : 'none'}
               importantForAccessibility={visibility === 'active' ? 'auto' : 'no-hide-descendants'}
               style={visibility !== 'hidden' ? styles.screen : route.name === '/live' ? styles.retainedGuide : styles.hidden}
