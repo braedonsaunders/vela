@@ -1,5 +1,5 @@
 import { guideTailPending } from './timeline';
-import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
+import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowsBasis, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
@@ -63,6 +63,8 @@ export interface NativeGuideGroups {
 
 export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
+  /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
+  railRows?: Readonly<GridProps['rows']>;
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean };
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: ReturnType<typeof nativeGuideChannels>;
     drawings: RowDrawing[];
@@ -90,6 +92,7 @@ export interface NativeGuideProps {
 
 type GuideWindow = Parameters<NativeGuideProps['onWindow']>[0]['nativeEvent'];
 const surfaceStyle = { flex: 1, minHeight: 0 };
+const emptyNativeLineup: NativeGuideProps['channels'] = [];
 const subscribeIdle = () => () => {};
 const readIdle = () => null;
 
@@ -154,10 +157,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     [touch, props.selected.channel, props.selected.programme, props.phone?.times]);
   const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
   const windowLogos = Surface.windowLogos === true;
+  const rowBasis = windowLogos ? guideRowsBasis(rows) : undefined;
+  const railRows = windowLogos ? rowBasis?.base ?? rows : undefined;
   const previousLineup = useRef<{ rows: typeof rows; channels: ReturnType<typeof nativeGuideLineup> } | undefined>(undefined);
   const channels = useMemo(() => {
+    if (windowLogos) return emptyNativeLineup;
     const previous = previousLineup.current;
-    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows, undefined, windowLogos);
+    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows);
     previousLineup.current = { rows, channels: next };
     return next;
   }, [rows, android, web, windowLogos]);
@@ -167,7 +173,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     setFocusTarget?.(typeof target === 'number' ? target : findNodeHandle(target) ?? undefined);
   }, [setFocusTarget]);
   useEffect(() => android && !touch ? () => setFocusTarget?.(undefined) : undefined, [setFocusTarget, android, touch]);
-  const index = nativeGuideIndex(channels);
+  const index = rowBasis?.index ?? nativeGuideIndex(railRows ?? channels);
   const rowIndex = useRef(index); rowIndex.current = index;
   // The touch host knows the exact measured timeline width for the phone's third.
   const liveLeft = (minute: number) => phone || compact ? undefined : liveGuideLeft(minute);
@@ -558,7 +564,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && props.active ? subscribeData : undefined} groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={props.active}
+    <Surface channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && props.active ? subscribeData : undefined} groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={props.active}
       onLayout={android && !touch && !web ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;
 }

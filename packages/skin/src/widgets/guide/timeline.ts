@@ -1,5 +1,5 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
+import { copyGuideRows, guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
   const start = guide.dayStarts?.[0];
@@ -103,7 +103,7 @@ function joinDays(baseRows: GuideChannel[], days: { offset: number; block: Guide
         if (position !== undefined) changed.add(position);
       }
     }
-    const joined = basis.base.slice();
+    const joined = copyGuideRows(basis.base);
     for (const at of changed) {
       const channel = baseRows[at]!;
       const parts = lists.map((list, i) => {
