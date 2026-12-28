@@ -170,7 +170,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         wasBehindLive,
         state === 'recovering',
       );
-      if (live) wasBehindLive = (live.driftSeconds ?? 0) > 3;
+      wasBehindLive = live?.canCatchUp === true && plan.live?.mode !== 'startOver';
 
       const snapshot: Snapshot = {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,

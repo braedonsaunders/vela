@@ -127,11 +127,9 @@ export function buildLiveSnapshotFromSeekRange(
     plan.livePolicy?.targetLatencySeconds ??
     (plan.live.mode === 'low-delay' ? 4 : 10);
   const driftSeconds = liveLag(edgeSeconds, windowStartSeconds, targetLatency, positionSeconds);
-  const canCatchUp = Boolean(
-    plan.live.timeshift ||
-    plan.live.mode === 'startOver' ||
-    behindLive(driftSeconds, wasBehind, 4),
-  );
+  // Timeshift describes the available rewind range. Catch-up describes the
+  // viewer's position relative to the live edge.
+  const canCatchUp = plan.live.mode === 'startOver' || behindLive(driftSeconds, wasBehind, 4);
 
   return {
     edgeSeconds,
@@ -315,11 +313,7 @@ export function buildLiveSnapshot(
     delivery = 'segment-delayed';
   }
 
-  const canCatchUp = Boolean(
-    plan.live.timeshift ||
-    plan.live.mode === 'startOver' ||
-    behindLive(driftSeconds, wasBehind, targetDuration),
-  );
+  const canCatchUp = plan.live.mode === 'startOver' || behindLive(driftSeconds, wasBehind, targetDuration);
 
   return {
     edgeSeconds,
