@@ -168,7 +168,7 @@ export class RangeReader implements ByteReader {
       for (const run of runs) this.cancelForward(run);
       abort.abort();
     };
-    const bytes = this.read(start, end - start, lifetime, true);
+    const bytes = this.read(start, end - start, lifetime, 'speculative');
     void bytes.catch(() => {});
     return {
       start,
@@ -542,7 +542,8 @@ export class RangeReader implements ByteReader {
 
   constructor(
     url: string,
-    private readonly fetcher: typeof fetch = (...args) => fetch(...args),
+    private readonly fetcher: (url: string, init: RequestInit) => Promise<Response> = (url, init) =>
+      fetch(url, init),
     allowed?: (url: URL) => boolean,
   ) {
     const parsed = new URL(url, document.baseURI);
@@ -568,8 +569,8 @@ export class RangeReader implements ByteReader {
     offset: number,
     length: number,
     signal: AbortSignal,
-    speculativeRead = false,
-  ): Promise<Uint8Array> {
+    mode?: 'media' | 'speculative',
+  ): Promise<Uint8Array<ArrayBuffer>> {
     signal.throwIfAborted();
     this.lifetime.signal.throwIfAborted();
     if (
@@ -582,17 +583,22 @@ export class RangeReader implements ByteReader {
     )
       throw new RangeFailure('Invalid or oversized original read');
     const total = await this.size(signal);
+    signal.throwIfAborted();
     if (offset + length > total) throw new RangeFailure('Original read exceeds pinned source length');
+    // A packet parser can cross the current run before it yields a packet
+    // with which to advance the playback cursor. Extend the edge for that
+    // demand, even when the cursor is too far back to recognize it by offset.
+    const forwardPacket = mode === 'media' && !!this.forwardSignal && offset >= this.forwardAnchor;
     const release = this.retain(offset, length),
-      read = { start: offset, end: offset + length, media: this.isMedia(offset) };
+      read = { start: offset, end: offset + length, media: forwardPacket || this.isMedia(offset) };
     this.reads.add(read);
     try {
       this.demands.push({ offset, length });
       if (this.demands.length > 12) this.demands.shift();
-      this.maintainForward(offset, offset + length);
+      this.maintainForward(offset, offset + length, forwardPacket);
       const firstPage = Math.floor(offset / PAGE);
       // Warming must not preempt itself; every real parser demand still can.
-      if (length && !speculativeRead && !this.pages.has(firstPage)) this.prioritize(firstPage);
+      if (length && mode !== 'speculative' && !this.pages.has(firstPage)) this.prioritize(firstPage);
       const output = new Uint8Array(length);
       // Limit fanout as well as network concurrency. A seek never queues a remux.
       for (let cursor = offset; cursor < offset + length; ) {
@@ -759,7 +765,7 @@ export class RangeReader implements ByteReader {
         // inactivity timer. A seek/epoch still cancels the fetch immediately.
         while (run.next < run.end && run.next >= this.edge(run)) await this.changed(signal);
         arm();
-        let chunk: ReadableStreamReadResult<Uint8Array>;
+        let chunk;
         try {
           chunk = await body.read();
         } finally {
