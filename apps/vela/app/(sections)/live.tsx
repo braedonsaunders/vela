@@ -7,6 +7,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
+import { HostContext } from '@vela/skin/src/host';
 import { Guide, useLiveContext, useLiveSurface, useLiveView, type GuideFocus } from '@vela/skin/src/widgets/guide';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
@@ -38,9 +39,10 @@ export default function Live() {
   const focus = useHandOff(ch, prog, at);
   if (!host || held) return <View style={{ flex: 1 }} />;
   // The page's own heading: the guide's programme titles are the headings below it.
+  const guide = <Guide focus={focus} active={active || retainListings} onGridBack={launch === '1' ? backToHome : undefined} />;
   return <View style={{ flex: 1 }}>
     {Platform.OS === 'web' && <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={VISUALLY_HIDDEN}>{msg('ui.live')}</Text>}
-    <Guide focus={focus} active={active || retainListings} onGridBack={launch === '1' ? backToHome : undefined} />
+    {retain ? <HostContext.Provider value={host}>{guide}</HostContext.Provider> : guide}
   </View>;
 }
 

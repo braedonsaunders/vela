@@ -62,9 +62,9 @@ export const Guide = memo(function Guide({ active = true, ...props }: GuideProps
   const { width, height, tvInterfaceSize } = host.viewport;
   const scale = tvInterfaceSize === undefined ? 1
     : isTvFocus() ? tenFootUnit(width, height, tvInterfaceSize) : tvInterfaceMultiplier(tvInterfaceSize);
-  const scaledHost = useMemo(() => ({
+  const scaledHost = useMemo(() => tvInterfaceSize === undefined ? host : ({
     ...host, viewport: { ...host.viewport, width: area.width / scale, height: area.height / scale, pxScale: documentScale(host.viewport) / scale },
-  }), [host, area, scale]);
+  }), [host, area, scale, tvInterfaceSize]);
   if (tvInterfaceSize === undefined) return <GuideContent {...props} active={active} />;
   const { viewport } = scaledHost;
   return (
