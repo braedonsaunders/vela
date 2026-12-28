@@ -9,7 +9,7 @@ import { useIsFocused, useLocalSearchParams, useNavigation, usePreventRemove } f
 import { launchLiveGuide } from '../../src/open-on-launch';
 import { liveLaunchOutcome } from '../../src/live-launch-outcome';
 import { backToOrigin, router } from '../../src/router';
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { guideClockRows, guideRowById, msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
@@ -17,7 +17,7 @@ import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } 
 import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
-import { initialWatchMute, useLiveContext, useLivePending, useLiveView, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
+import { initialWatchMute, useLiveContext, useLivePending, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard, playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { removalIsBack } from '@vela/skin/src/back-holds';
 import { backFromNavigation, nextTitleLabel, playQueueEpisodes, ScopedBackProvider, useBackHeld, useNextEpisodes, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode, type PlayQueue } from '@vela/skin/src/widgets/player';
@@ -100,6 +100,36 @@ function ExtraWatch({ id }: { id: string }) {
   return Platform.OS === 'web' ? surface : <SafeAreaProvider>{surface}</SafeAreaProvider>;
 }
 
+const noLiveSubscription = () => () => {};
+
+function useWatchTile(controller: LiveController | undefined, id: string) {
+  const read = useMemo(() => {
+    let previous: ReturnType<LiveController['view']>['tile'] | null = null;
+    return () => {
+      const next = controller?.view().tile;
+      if (!next || next.channelId !== id) return previous = null;
+      if (!previous || previous.plan !== next.plan || previous.presented !== next.presented ||
+          previous.viewerMuted !== next.viewerMuted || previous.fullscreen !== next.fullscreen ||
+          previous.state !== next.state || previous.failure !== next.failure ||
+          previous.retrying?.seconds !== next.retrying?.seconds || previous.retrying?.message !== next.retrying?.message) {
+        previous = next;
+      }
+      return previous;
+    };
+  }, [controller, id]);
+  return useSyncExternalStore(controller?.subscribe ?? noLiveSubscription, read, read);
+}
+
+function useWatchChannelLabel(controller: LiveController | undefined, id: string, includeNumber: boolean) {
+  const read = useCallback(() => {
+    const guide = id && controller?.view().guide;
+    const channel = guide ? guideRowById(guideClockRows(guide), id) : undefined;
+    if (!channel) return '';
+    return includeNumber ? `${channel.number} · ${channel.name}` : channel.name;
+  }, [controller, id, includeNumber]);
+  return useSyncExternalStore(id ? controller?.subscribe ?? noLiveSubscription : noLiveSubscription, read, read);
+}
+
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const interactive = useContext(LaunchInteractive);
   const { playActionId, launch } = useLocalSearchParams<{ playActionId?: string; launch?: string }>();
@@ -112,11 +142,10 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
   const live = useLiveContext();
   const livePending = useLivePending();
-  const liveView = useLiveView(target.kind === 'channel' || target.kind === 'programme');
   // A channel's session is the live controller's: its plan, its refusal (or a retry on the
   // server's terms) and Try again all come from the tile tuned to this channel. While the controller
   // is still being made the page waits for it: starting the channel itself would ask for it twice.
-  const tile = liveView.tile.channelId === id ? liveView.tile : null;
+  const tile = useWatchTile(target.kind === 'channel' ? live?.controller : undefined, id);
   const owned = target.kind === 'channel' && (live || livePending) ? {
     plan: tile?.plan ?? null,
     presented: tile?.presented,
@@ -343,15 +372,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     ? { title: detailTitle, nextKnown: next !== undefined, open: openAfterEnd } : undefined;
 
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');
-  // The heading only needs the indexed channel metadata. Reading the clock
-  // snapshot's public channels array prepares every row on the watch route.
-  const channels = liveView.guide ? guideClockRows(liveView.guide) : undefined;
-  const channel = channels && liveChannelId ? guideRowById(channels, liveChannelId) : undefined;
-  const programmeChannel = channels && target.kind === 'programme' ? guideRowById(channels, target.channelId) : undefined;
-  const title = channel
-    ? `${channel.number} · ${channel.name}`
+  const channelLabel = useWatchChannelLabel(live?.controller, liveChannelId || (target.kind === 'programme' ? target.channelId : ''), !!liveChannelId);
+  const title = liveChannelId && channelLabel
+    ? channelLabel
     : target.kind === 'programme'
-      ? [session.view.plan?.title, !liveChannelId ? programmeChannel?.name : undefined].filter(Boolean).join(' · ') || msg('catchUp.fromArchive')
+      ? [session.view.plan?.title, !liveChannelId ? channelLabel : undefined].filter(Boolean).join(' · ') || msg('catchUp.fromArchive')
     : target.kind === 'library-live'
       ? session.view.plan?.title ?? 'Live'
     : target.kind === 'extra'

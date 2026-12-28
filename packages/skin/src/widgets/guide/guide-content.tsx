@@ -88,11 +88,12 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const live = useLiveContext();
   const controller = live?.controller;
   useLayoutEffect(() => { if (active) controller?.setGuideWidth(viewport.width); }, [active, controller, viewport.width]);
-  const current = useLiveView(active, live?.GuideSurface?.rowBudgetMs !== undefined && !props.focus);
-  const retained = useDeferredValue(current);
+  const nativeChrome = live?.GuideSurface?.rowBudgetMs !== undefined && !props.focus;
+  const current = useLiveView(active, nativeChrome);
+  const retained = useDeferredValue(nativeChrome ? null : current);
   // The mounted grid can continue to navigate its existing listings while
   // the next response renders. Opening and the full-screen handoff are urgent.
-  const view = !current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen
+  const view = !current.guide || !retained?.guide || current.tile.fullscreen !== retained.tile.fullscreen
     ? current : retained;
   if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   if (!view.guide) {
@@ -417,7 +418,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
-  const previewContent = picked && previewAvailable && (!Surface?.retainWhileCovered || visible && !tile.fullscreen) ? (
+  const drawPreview = !Surface?.retainWhileCovered || visible && !tile.fullscreen;
+  const previewContent = picked && previewAvailable && drawPreview ? (
     <>
       <GuideHero
         look={look}
@@ -464,7 +466,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   ) : null;
   // Portrait split screen can switch between the tablet and phone layout
   // without changing the channel. Keep the playback surface mounted.
-  const preview = previewContent && (
+  // A covered native grid also keeps the header's space, so hiding its
+  // preview leaves the viewport and the delivered row window intact.
+  const preview = (previewContent || Surface?.retainWhileCovered && previewAvailable) ? (
     <Animated.View collapsable={false} style={[
       { flexShrink: 0, overflow: 'hidden' },
       landscape && { width: previewWidth },
@@ -476,7 +480,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         {previewContent}
       </View>
     </Animated.View>
-  );
+  ) : null;
 
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}

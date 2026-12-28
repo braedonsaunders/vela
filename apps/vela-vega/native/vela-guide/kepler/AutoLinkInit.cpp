@@ -458,7 +458,8 @@ private:
         if (active_ == active) return;
         active_ = active;
         focus_->getFocusState()->setFocusable(view_, active_);
-        if (diagnostics_) APMF_LOG(VelaGuideLogger, INFO) << "visible=" << active_;
+        if (diagnostics_) APMF_LOG(VelaGuideLogger, INFO) << "visible=" << active_
+            << " channel=" << asApmf(drawing_->engine.channelId()) << " minute=" << drawing_->engine.selectedMinute();
         if (active_ && mounted_) attachLayer();
         else if (!active_) {
             onFocusChanged(view_, false);

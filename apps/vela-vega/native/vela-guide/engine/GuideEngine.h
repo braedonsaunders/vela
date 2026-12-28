@@ -57,6 +57,8 @@ struct GuideEngine {
     void draw(DrawSink& sink) noexcept;
     std::vector<Event> takeEvents() noexcept;
     // Borrowed until the next prop update or engine destruction.
+    std::string_view channelId() const noexcept;
+    double selectedMinute() const noexcept;
     std::string_view accessibilityLabel() const noexcept;
     std::string accessibilityDescription() const;
 

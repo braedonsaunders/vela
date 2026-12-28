@@ -1398,6 +1398,15 @@ std::vector<Event> GuideEngine::takeEvents() noexcept {
     return std::exchange(s.events, {});
 }
 
+std::string_view GuideEngine::channelId() const noexcept {
+    if (!state || state->selected >= state->channels.size()) return {};
+    return state->channels[state->selected].id;
+}
+
+double GuideEngine::selectedMinute() const noexcept {
+    return state ? state->minute : 0;
+}
+
 std::string_view GuideEngine::accessibilityLabel() const noexcept {
     return state ? state->label() : std::string_view{};
 }

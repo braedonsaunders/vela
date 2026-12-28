@@ -359,6 +359,7 @@ void refocusingRetainsTheLiveCursorAndWindow() {
     engine.focus(false);
     engine.takeEvents();
     engine.setCommand(R"({"serial":2,"retainPosition":true,"channel":"0","minute":1})");
+    CHECK(engine.channelId() == "25" && engine.selectedMinute() == 82);
     CHECK(engine.takeEvents().empty());
     engine.focus(true);
     engine.advance(second + frameNs);
