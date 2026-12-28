@@ -368,6 +368,14 @@ void refocusingRetainsTheLiveCursorAndWindow() {
     CHECK(selected && selected->channel == "25" && selected->minute == 82);
     CHECK(!eventOf(events, Event::Type::Window));
     CHECK(draw(engine).selectedOutlines == 1);
+
+    // Vega can return physical focus before React asks to restore the grid.
+    // The fresh request must still re-establish the screen's logical focus.
+    engine.setCommand(R"({"serial":3,"retainPosition":true,"focus":true,"channel":"0","minute":1})");
+    events = engine.takeEvents();
+    const auto retained = eventOf(events, Event::Type::Programme);
+    CHECK(retained && retained->focused && retained->channel == "25" && retained->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
 }
 
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {

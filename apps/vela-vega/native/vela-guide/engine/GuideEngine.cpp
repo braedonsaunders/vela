@@ -1284,7 +1284,12 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         const auto serial = raw.get("serial").numeric(-std::numeric_limits<double>::infinity());
         if (serial <= state->serial) return;
         state->serial = serial;
-        if (raw.get("retainPosition").flag() && state->positioned) return;
+        if (raw.get("retainPosition").flag() && state->positioned) {
+            // The host can restore physical focus before the retained route
+            // asks for it. Publish the existing cursor so JS can own Back again.
+            if (raw.get("focus").flag() && state->focused) state->programme(false);
+            return;
+        }
         const auto& left = raw.get("left");
         state->command = Command{raw.get("channel").string, raw.get("minute").numeric(),
             raw.get("startsAt").numeric(std::numeric_limits<double>::quiet_NaN()),
