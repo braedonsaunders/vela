@@ -41,6 +41,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   compactListings?: true;
   /** Keep the guide mounted while the route is covered; the host releases its drawing resources. */
   retainWhileCovered?: boolean;
+  /** Resume the controller after the retained surface acknowledges its first frame. */
+  acknowledgesReveal?: boolean;
 };
 
 export interface NativeGuideGroupStripProps {
@@ -77,6 +79,7 @@ export interface NativeGuideProps {
   subscribeData?: (deliver: (data: NativeGuideProps['data']) => void | Promise<void>) => () => void;
   /** Coverage can toggle the retained layer before the React preview commits. */
   subscribeVisibility?: (show: (visible: boolean) => void) => () => void;
+  onRevealed?(): void;
   foldProgress?: SharedValue<number>;
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
@@ -137,15 +140,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const controller = useLiveContext()?.controller;
   const shown = props.active;
   const subscribeVisibility = useCallback<NonNullable<NativeGuideProps['subscribeVisibility']>>(show => {
-    const read = () => shown && !controller?.guideIsCovered;
-    let visible = read();
-    show(visible);
-    return controller?.subscribe(() => {
-      const next = read();
-      if (next === visible) return;
-      visible = next;
-      show(visible);
-    }) ?? subscribeIdle();
+    if (controller) return controller.subscribeGuideVisibility(visible => show(shown && visible));
+    show(shown);
+    return subscribeIdle();
   }, [controller, shown]);
   const directListings = !touch || !web && !nowList;
   const readListings = useCallback(() => directListings && active ? props.liveView().guide : null,
@@ -584,6 +581,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
     <Surface channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
       subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
+      onRevealed={Surface.acknowledgesReveal ? controller?.guideRevealed : undefined}
       groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={active}
       onLayout={android && !touch && !web ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;

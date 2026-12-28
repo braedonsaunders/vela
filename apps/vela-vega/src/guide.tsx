@@ -13,6 +13,7 @@ import { hasVegaSurface } from './surface-availability';
 type NativeProps = Pick<NativeGuideProps, 'style' | 'onLayout' | 'onWindow' | 'onProgramme' | 'onExit'> & {
   onVelaArtwork: (event: NativeSyntheticEvent<ArtworkRequest>) => void;
   onDataApplied: (event: NativeSyntheticEvent<{ delivery: number; needsFull?: boolean }>) => void;
+  onVisibilityApplied: (event: NativeSyntheticEvent<{ serial: string }>) => void;
   guideActive: boolean;
   guideDiagnostics: boolean;
   focusRequest: number;
@@ -25,6 +26,7 @@ const events = Object.fromEntries([
   ['guideProgramme', 'onProgramme'],
   ['guideExit', 'onExit'],
   ['guideDataApplied', 'onDataApplied'],
+  ['guideVisibilityApplied', 'onVisibilityApplied'],
   ['velaArtwork', 'onVelaArtwork'],
 ].flatMap(([event, prop]) => {
   const registration = { phasedRegistrationNames: { bubbled: prop, captured: prop + 'Capture' } };
@@ -71,12 +73,19 @@ function useLineup(ref: RefObject<View | null>, channels: NativeGuideProps['chan
   }, [ref, channels, rail, lineup, active]);
 }
 
-const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data, subscribeData, subscribeVisibility, command, onWindow, ...props }: NativeGuideProps) => {
+const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data, subscribeData, subscribeVisibility, onRevealed, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
+  const visibility = useRef(0);
   useLayoutEffect(() => subscribeVisibility?.(visible => {
-    sendSurfaceCommand(ref, 'visibility', [visible ? '1' : '0']);
+    sendSurfaceCommand(ref, 'visibility', [visible ? '1' : '0', String(++visibility.current)]);
   }), [subscribeVisibility]);
+  const onVisibilityApplied: NativeProps['onVisibilityApplied'] = useCallback(({ nativeEvent }) => {
+    if (nativeEvent.serial === String(visibility.current)) onRevealed?.();
+  }, [onRevealed]);
   const onArtwork = useSurfaceArtwork(ref, active);
+  useLayoutEffect(() => {
+    if (active) sendSurfaceCommand(ref, 'artworkReady');
+  }, [active]);
   const tracedListings = useRef(false);
   useLineup(ref, channels, railRows, active);
   useEffect(() => {
@@ -151,6 +160,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data
     ref={ref}
     onVelaArtwork={onArtwork}
     onDataApplied={onDataApplied}
+    onVisibilityApplied={onVisibilityApplied}
     style={props.style}
     onLayout={props.onLayout}
     onWindow={readWindow}
@@ -170,6 +180,7 @@ VegaGuideSurface.directRowDelivery = true;
 VegaGuideSurface.compactListings = true;
 VegaGuideSurface.rowBudgetMs = 8;
 VegaGuideSurface.retainWhileCovered = true;
+VegaGuideSurface.acknowledgesReveal = true;
 export const GuideSurface = available ? VegaGuideSurface : undefined;
 
 export const GuideRowDrawing = undefined;

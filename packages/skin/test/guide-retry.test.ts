@@ -604,6 +604,47 @@ test('a covered guide keeps the published lineup and skips minute projection and
   }
 });
 
+test('the retained guide stays paused until the native reveal acknowledges', async () => {
+  const s = listingsHarness('2026-12-28T10:26:25Z', 100, () => 0, Infinity, 100);
+  const { controller, time } = s;
+  const close = controller.open('guide', false);
+  const visibility: boolean[] = [];
+  const unsubscribe = controller.subscribeGuideVisibility(visible => visibility.push(visible));
+  const coverageDuringWatch: boolean[] = [];
+  const stopReading = controller.subscribe(() => coverageDuringWatch.push(controller.guideIsCovered));
+  try {
+    await waitForGuidePublication(time, () => controller.view().load === 'ready');
+    const before = controller.view().guide!;
+    const reads = s.calls.length;
+    const lineup = s.lineupReads();
+    coverageDuringWatch.length = 0;
+    controller.watch('1', true);
+    expect(coverageDuringWatch.length).toBeGreaterThan(0);
+    expect(coverageDuringWatch.every(Boolean)).toBe(true);
+    controller.revealGuide();
+    controller.revealGuide();
+    await time.advance(2 * MINUTE);
+    expect(controller.guideIsCovered).toBe(true);
+    expect(controller.view().guide).toBe(before);
+    expect(s.calls).toHaveLength(reads);
+    expect(visibility).toEqual([true, false, true]);
+    controller.setGuideCovered(true);
+    controller.guideRevealed();
+    expect(controller.guideIsCovered).toBe(true);
+    controller.revealGuide();
+    controller.guideRevealed();
+    expect(controller.guideIsCovered).toBe(false);
+    expect(guideClockRows(controller.view().guide!)).toBe(guideClockRows(before));
+    expect(s.lineupReads()).toBe(lineup);
+    expect(visibility).toEqual([true, false, true, false, true]);
+  } finally {
+    stopReading();
+    unsubscribe();
+    close();
+    controller.dispose();
+  }
+});
+
 test('returning to the guide from Home does not restart pagination before the native landing viewport arrives', async () => {
   const s = listingsHarness('2026-12-28T10:26:25Z', 15000, () => 0, Infinity, 100);
   const { controller, time } = s;

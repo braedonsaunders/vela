@@ -295,8 +295,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       (current?.channel.id === channelId ? current.programme?.id : undefined) ?? '' };
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
-    controller.watch(channelId);
-    if (Surface?.retainWhileCovered) controller.setGuideCovered(true);
+    controller.watch(channelId, Surface?.retainWhileCovered);
   }, [controller, Surface]);
   const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
     returnFromPlayback.current = { channel: channelId, programme: programmeId };

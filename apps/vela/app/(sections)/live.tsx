@@ -22,6 +22,7 @@ export default function Live() {
   const interactive = useContext(LaunchInteractive);
   const live = useLiveContext();
   const retain = live?.GuideSurface?.retainWhileCovered === true;
+  const acknowledgesReveal = live?.GuideSurface?.acknowledgesReveal === true;
   const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
@@ -30,8 +31,10 @@ export default function Live() {
   if (active && !held && vela.viewerReady) opened.current = true;
   const retainListings = retain && opened.current && vela.viewerReady && !held;
   useLayoutEffect(() => {
-    if (retainListings) live?.controller.setGuideCovered(!active);
-  }, [active, live?.controller, retainListings]);
+    if (!retainListings) return;
+    if (active && acknowledgesReveal) live?.controller.revealGuide();
+    else live?.controller.setGuideCovered(!active);
+  }, [active, acknowledgesReveal, live?.controller, retainListings]);
   // Fetch listings while the page resolves its skin. Only the ready page owns the preview.
   const listingsActive = active && vela.viewerReady && !held;
   useLiveSurface('guide', listingsActive || retainListings, false);

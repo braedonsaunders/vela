@@ -135,6 +135,7 @@ export class LiveController {
   private readonly clockWork: ReturnType<typeof guideClockWork>;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly listeners = new Set<() => void>();
+  private readonly guideVisibilityListeners = new Set<(visible: boolean) => void>();
   private readonly surfaces = new Map<Surface, { count: number; previews: number }>();
   private readonly tile: Tile;
   private readonly homeZap: Zap;
@@ -154,6 +155,7 @@ export class LiveController {
   private readEpoch = 0;
   private guideVisit = 0;
   private guideCovered = false;
+  private guideRevealing = false;
   private visibleRows?: string[];
   private calendar = 0;
   private calendarZone: string | undefined;
@@ -275,6 +277,7 @@ export class LiveController {
       if (entry.count === 0) this.surfaces.delete(surface);
       if (surface === 'guide' && entry.count === 0) {
         this.guideCovered = false;
+        this.guideRevealing = false;
         this.guideVisit++;
         this.visibleRows = undefined;
         this.guideOpenedAt = undefined;
@@ -292,21 +295,53 @@ export class LiveController {
 
   get guideIsCovered(): boolean { return this.guideCovered; }
 
+  subscribeGuideVisibility = (show: (visible: boolean) => void): (() => void) => {
+    this.guideVisibilityListeners.add(show);
+    show(!this.guideCovered || this.guideRevealing);
+    return () => this.guideVisibilityListeners.delete(show);
+  };
+
+  /** Reveal the native picture while JS still holds the guide's queries and preview. */
+  revealGuide(): void {
+    if (!this.guideCovered || this.guideRevealing) return;
+    this.guideRevealing = true;
+    this.publishGuideVisibility(true);
+  }
+
+  guideRevealed = (): void => {
+    if (this.guideRevealing) this.setGuideCovered(false);
+  };
+
+  private publishGuideVisibility(visible: boolean): void {
+    for (const show of this.guideVisibilityListeners) show(visible);
+  }
+
+  private coverGuide(): boolean {
+    if (this.guideCovered && !this.guideRevealing) return false;
+    this.guideCovered = true;
+    this.guideRevealing = false;
+    this.fetchQueued ||= this.dayReads.size > 0 || this.viewportTimer !== undefined;
+    this.readEpoch++;
+    this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
+    this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
+    this.clockWork.clear();
+    this.clearRowMotion();
+    this.cancelRunway();
+    this.publishGuideVisibility(false);
+    return true;
+  }
+
   /** The guide remains mounted under a detail or player. Keep its viewport and cached listings. */
   setGuideCovered(covered: boolean): void {
-    if (covered === this.guideCovered) return;
-    this.guideCovered = covered;
     if (covered) {
-      this.fetchQueued ||= this.dayReads.size > 0 || this.viewportTimer !== undefined;
-      this.readEpoch++;
-      this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
-      this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
-      this.clockWork.clear();
-      this.clearRowMotion();
-      this.cancelRunway();
-      this.sync();
+      if (this.coverGuide()) this.sync();
       return;
     }
+    if (!this.guideCovered) return;
+    this.guideCovered = false;
+    const revealed = this.guideRevealing;
+    this.guideRevealing = false;
+    if (!revealed) this.publishGuideVisibility(true);
     if (!this.active) return;
     if (Math.floor(this.now / MINUTE) !== Math.floor(this.timing.now() / MINUTE)) this.projectClock();
     if (this.fetchQueued) this.scheduleFetch(0);
@@ -700,9 +735,11 @@ export class LiveController {
   }
 
   /** Show the owned live session full screen. */
-  watch(channelId: string): void {
+  watch(channelId: string, retainGuide = false): void {
     if (!channelId) return;
+    const covered = retainGuide && this.coverGuide();
     this.tile.watch(channelId);
+    if (covered) this.sync();
   }
 
   /** What the server offers for catch-up and timeshift; the archive only where the host can open it. */
@@ -818,6 +855,7 @@ export class LiveController {
     this.tile.dispose();
     this.recordings?.dispose();
     this.listeners.clear();
+    this.guideVisibilityListeners.clear();
   }
 
   // ---- Inside ----

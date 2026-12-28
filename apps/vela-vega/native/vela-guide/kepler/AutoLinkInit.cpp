@@ -143,6 +143,18 @@ private:
     GuideEngine::Delivery delivery_;
 };
 
+struct GuideVisibilityPayload : ApmfBase<GuideVisibilityPayload, IPayloadDelegate> {
+    explicit GuideVisibilityPayload(std::string serial) : serial_(std::move(serial)) {}
+
+    Ptr<IJsObject> getPayload(View<IJsObjectBuilder> out) {
+        out->setString("serial", asApmf(serial_));
+        return out->build();
+    }
+
+private:
+    std::string serial_;
+};
+
 // Keep a single pending input per surface. The sender only omits acknowledged
 // rows, so a superseded packet can be skipped without breaking later deltas.
 class GuideDecoder {
@@ -251,6 +263,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         frameRequested_ = false;
         focused_ = false;
         held_.reset();
+        visibilityAck_.clear();
         drawing_->engine.focus(false);
         detachLayer();
     }
@@ -335,7 +348,12 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                                            << " dirty=" << changed << " held=" << held_.has_value();
         }
         if (changed && layer_) layer_->invalidate();
-        drawing_->canvas.artwork.emitRequests(view_, react_);
+        if (!visibilityAck_.empty() && layer_ && emitter_) {
+            emitter_->emitWithPayload(view_, "guideVisibilityApplied",
+                Ptr<GuideVisibilityPayload>::Make(std::move(visibilityAck_)));
+            visibilityAck_.clear();
+        }
+        if (artworkReady_) drawing_->canvas.artwork.emitRequests(view_, react_);
         drawing_->canvas.artwork.takeEvictions();
         for (auto& event : drawing_->engine.takeEvents()) {
             if (!emitter_) break;
@@ -356,8 +374,11 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     }
 
     void dispatchVisibility(View<IJsArray> args) {
-        if (args->getElementCount() != 1) return;
-        setActive(asStd(args->getString(0)) == "1");
+        if (args->getElementCount() != 2) return;
+        const bool show = asStd(args->getString(0)) == "1";
+        const auto serial = args->getString(1);
+        visibilityAck_ = show ? std::string(asStd(serial)) : std::string{};
+        setActive(show);
         requestFocus();
         invalidate();
     }
@@ -388,6 +409,11 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         const auto bytes = args->getString(1);
         if (drawing_->canvas.artwork.receive(asStd(key), asStd(bytes))) invalidate();
         else requestFrame();
+    }
+
+    void artworkReady() {
+        artworkReady_ = true;
+        requestFrame();
     }
 
     void build(View<IAccessibilityContext> context, View<IAccessibilityDelegate> fallback) {
@@ -469,6 +495,7 @@ private:
             << " channel=" << asApmf(drawing_->engine.channelId()) << " minute=" << drawing_->engine.selectedMinute();
         if (active_ && mounted_) attachLayer();
         else if (!active_) {
+            artworkReady_ = false;
             onFocusChanged(view_, false);
             drawing_->engine.takeEvents();
             detachLayer();
@@ -501,8 +528,10 @@ private:
     Size size_{};
     std::shared_ptr<GuideDecoder::Mailbox> decode_ = std::make_shared<GuideDecoder::Mailbox>();
     std::string command_;
+    std::string visibilityAck_;
     std::optional<Key> held_;
     bool active_ = false;
+    bool artworkReady_ = false;
     bool mounted_ = false;
     bool focused_ = false;
     bool wantsFocus_ = false;
@@ -538,6 +567,7 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
     void dispatchCommand(View<IView> view, StringView name, View<IJsArray> args) {
         const auto guide = view->getViewDelegate().ImplCast<GuideView>();
         if (name == "artwork") guide->dispatchArtwork(args);
+        else if (name == "artworkReady") guide->artworkReady();
         else if (name == "data") guide->dispatchData(args);
         else if (name == "lineup") guide->dispatchLineup(args);
         else if (name == "clock") guide->dispatchClock();
