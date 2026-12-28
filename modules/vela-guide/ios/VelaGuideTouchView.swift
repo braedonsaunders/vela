@@ -53,7 +53,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var rowOffsets = GuideRowOffsets()
     private var lineupAnchor: (String, CGFloat)?
     private var lineupChanged = false
-    private var clockWidth: CGFloat = 0, timesWidth: CGFloat = 0
+    private var clockSize: CGSize = .zero
+    private var timesWidth: CGFloat = 0
+    private var rulerHeight: CGFloat { max(style.ruler, clockSize.height + 14) }
     private var groupPan: UIPanGestureRecognizer!
     private var pendingCommand: [String: Any]?, serial = -1
     private var enabled = true, ready = false, applying = false, folded = false, timesRested = true
@@ -292,9 +294,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         ruler.backgroundColor = style.colour("ruler")
         rulerEdge.backgroundColor = style.colour("edge")
         clock.backgroundColor = style.colour("now"); clock.textColor = style.colour("liveInk"); clock.font = style.font(12, 700)
-        clock.layer.cornerRadius = style.ruler / 2
         times.textColor = style.colour("ink"); times.font = style.font(12, 650)
-        clockWidth = clock.intrinsicContentSize.width + 16
+        clockSize = CGSize(width: ceil(clock.intrinsicContentSize.width) + 16, height: ceil(clock.font.lineHeight) + 6)
+        clock.layer.cornerRadius = clockSize.height / 2
         timesWidth = times.intrinsicContentSize.width + 12
         line.backgroundColor = style.colour("now")
         let popover = style.colour("popover")
@@ -324,7 +326,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     private func updateGeometry() {
         rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
-        let header = style.nowList ? 0 : style.ruler
+        let header = style.nowList ? 0 : rulerHeight
         let width = max(0, bounds.width - rail), height = max(0, bounds.height - header)
         let x = rtl ? 0 : rail
         timeline.frame = CGRect(x: x, y: header, width: width, height: height)
@@ -727,16 +729,12 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             ticks.append(tick); gridLines.append(grid)
         }
         let nowX = now * scale - left
-        let clockWidth = min(width, self.clockWidth)
-        let pin = max(4, min(max(4, width - clockWidth - 4), nowX - clockWidth / 2))
-        let clockHeight = clock.font.lineHeight + 6
-        clock.frame = CGRect(x: guideX(pin, clockWidth, width, rtl), y: style.ruler - clockHeight - 7,
-                             width: clockWidth, height: clockHeight)
+        let clockWidth = min(width, clockSize.width)
+        let margin = min(4, (width - clockWidth) / 2)
+        let pin = max(margin, min(width - clockWidth - margin, nowX - clockWidth / 2))
+        clock.frame = CGRect(x: guideX(pin, clockWidth, width, rtl), y: rulerHeight - clockSize.height - 7,
+                             width: clockWidth, height: clockSize.height)
         clock.isHidden = now < 0 || nowX < 0 || nowX > width
-        let after = pin + clockWidth
-        let timesX = after + timesWidth <= width ? after : max(0, pin >= timesWidth ? pin - timesWidth : width - timesWidth)
-        times.isHidden = clock.isHidden || !timesRested || times.text?.isEmpty != false
-        times.frame = CGRect(x: guideX(timesX, timesWidth, width, rtl), y: 0, width: timesWidth, height: style.ruler)
         for index in ticks.indices {
             let tick = ticks[index], grid = gridLines[index], minute = start + index * 30
             let logicalX = CGFloat(minute) * scale - left
@@ -746,17 +744,27 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             let hide = index >= count || CGFloat(minute) >= minutes
             tick.isHidden = hide; grid.isHidden = hide
             guard !hide else { continue }
-            tick.frame = CGRect(x: guideX(logicalX, slot, width, rtl), y: 0, width: slot, height: style.ruler)
+            tick.frame = CGRect(x: guideX(logicalX, slot, width, rtl), y: 0, width: slot, height: rulerHeight)
             tick.update(entry?.0, hour: hour, style: style, version: styleVersion, rtl: rtl)
             tick.label.isHidden = labelLeft < 0 || labelLeft + 82 > width ||
-                (now >= 0 && labelLeft < pin + clockWidth + 4 && labelLeft + 86 > pin) ||
-                (!times.isHidden && labelLeft < timesX + timesWidth && labelLeft + 86 > timesX)
+                (!clock.isHidden && labelLeft < pin + clockWidth + 4 && labelLeft + 86 > pin)
             grid.backgroundColor = style.colour(hour ? "hour" : "half")
             grid.frame = CGRect(x: guideX(logicalX, 1, width, rtl), y: 0, width: 1, height: timeline.bounds.height)
         }
+        times.isHidden = true
+        if !clock.isHidden, timesRested, times.text?.isEmpty == false {
+            for logicalX in [pin + clockWidth + 4, pin - timesWidth - 4] where logicalX >= 0 && logicalX + timesWidth <= width {
+                let frame = CGRect(x: guideX(logicalX, timesWidth, width, rtl), y: 0, width: timesWidth, height: rulerHeight)
+                let hitsTick = ticks.contains { tick in
+                    !tick.isHidden && !tick.label.isHidden && tick.label.text?.isEmpty == false &&
+                    frame.intersects(tick.convert(tick.label.frame, to: ruler))
+                }
+                if !hitsTick { times.frame = frame; times.isHidden = false; break }
+            }
+        }
         line.frame = CGRect(x: guideX(nowX, 1, width, rtl), y: 0, width: 1, height: timeline.bounds.height)
         line.isHidden = now < 0 || nowX < 0 || nowX > width
-        rulerEdge.frame = CGRect(x: 0, y: style.ruler - 1, width: width, height: 1)
+        rulerEdge.frame = CGRect(x: 0, y: rulerHeight - 1, width: width, height: 1)
     }
 
     private func hit(at point: CGPoint) -> GuideHit? {

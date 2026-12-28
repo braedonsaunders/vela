@@ -40,6 +40,7 @@ import type { PlayerIconName } from './icons';
 import { useMultiview } from '../multiview/context';
 import { focusZoneProps } from './key-target';
 import { PLAYER_CHROME_TRANSITION_MS } from './idle-visibility';
+import { PlayerControlsLayer } from './controls-layer';
 
 /** TV: focus to a control once the one it replaces has left the tree. */
 function focusLater(target: { current: Focusable | null }): void {
@@ -84,10 +85,10 @@ function FocusZone({ visible, style, backdrop, children, Layer, armed, still, on
   backdrop: ReactNode;
   children: ReactNode;
 }) {
-  if (Layer) return <Layer shown={visible} armed={!!armed} still={!!still} onControlMove={onControlMove}
+  if (Layer) return <PlayerControlsLayer Layer={Layer} shown={visible} armed={!!armed} still={!!still} onControlMove={onControlMove} backdrop={backdrop}
     diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}>
-    {backdrop}{children}
-  </Layer>;
+    {children}
+  </PlayerControlsLayer>;
   return (
     <Animated.View pointerEvents={visible ? 'box-none' : 'none'} style={style} {...focusZoneProps(Platform.OS, visible)}>
       {backdrop}

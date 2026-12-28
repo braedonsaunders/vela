@@ -188,14 +188,12 @@ final class VelaGuideRowView: ExpoView {
                 ring.isHidden = true; lifted.isHidden = true; focusShadow.isHidden = true; CATransaction.commit(); return
             }
             let scale: CGFloat = UIAccessibility.isReduceMotionEnabled ? 1 : 1.045
-            let sx = min(scale, safe.width / rect.width), sy = min(scale, safe.height / rect.height)
-            let centre = CGPoint(x: max(safe.minX + rect.width * sx / 2, min(safe.maxX - rect.width * sx / 2, rect.midX)),
-                                 y: max(safe.minY + rect.height * sy / 2, min(safe.maxY - rect.height * sy / 2, rect.midY)))
-            // Encode the bounded centre as an anchor so edge tiles grow inward
-            // throughout the spring, without jumping sideways at focus entry.
-            let anchor = CGPoint(
-                x: sx > 1 ? max(0, min(1, 0.5 - (centre.x - rect.midX) / (rect.width * (sx - 1)))) : 0.5,
-                y: sy > 1 ? max(0, min(1, 0.5 - (centre.y - rect.midY) / (rect.height * (sy - 1)))) : 0.5)
+            let sy = min(scale, safe.height / rect.height)
+            let halfHeight = rect.height * sy / 2
+            let centreY = max(safe.minY + halfHeight, min(safe.maxY - halfHeight, rect.midY))
+            // Grow into free vertical space and keep both time boundaries fixed.
+            let anchorY = sy > 1 ? max(0, min(1, 0.5 - (centreY - rect.midY) / (rect.height * (sy - 1)))) : 0.5
+            let anchor = CGPoint(x: 0.5, y: anchorY)
             let position = CGPoint(x: rect.minX + anchor.x * rect.width, y: rect.minY + anchor.y * rect.height)
             ring.anchorPoint = anchor; lifted.anchorPoint = anchor
             ring.bounds = CGRect(origin: .zero, size: rect.size); ring.position = position; ring.cornerRadius = radius; ring.isHidden = false
@@ -216,7 +214,7 @@ final class VelaGuideRowView: ExpoView {
                 liftedText.contentsScale = entry.text.contentsScale
             } else { liftedText.contents = nil }
             for surface in [ring, lifted, focusShadow] {
-                let transform = CATransform3DMakeScale(sx, sy, 1)
+                let transform = CATransform3DMakeScale(1, sy, 1)
                 if !changed && !CATransform3DEqualToTransform(surface.transform, transform) {
                     surface.removeAnimation(forKey: "focusLift")
                 }
