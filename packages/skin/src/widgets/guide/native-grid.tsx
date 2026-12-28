@@ -39,8 +39,8 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   rowBudgetMs?: number;
   /** A native worker formats raw listings and prepares their cell labels. */
   compactListings?: true;
-  /** This host frees the covered guide views while the full-screen live decoder is active. */
-  releaseDuringPlayback?: boolean;
+  /** Keep the guide mounted while the route is covered; the host releases its drawing resources. */
+  retainWhileCovered?: boolean;
 };
 
 export interface NativeGuideGroupStripProps {
@@ -237,7 +237,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     enter(channel, target.minute, false, live ? liveLeft(target.minute) : target.left);
     return true;
   };
-  useEffect(() => { applyTime(); }, [model.day, model.dayStarts, model.minutes, now]);
+  useEffect(() => { if (props.active) applyTime(); }, [props.active, model.day, model.dayStarts, model.minutes, now]);
   const toTop = () => {
     const channel = rows[0];
     if (!channel) return;
@@ -260,6 +260,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   useImperativeHandle(props.handle, () => ({
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
+      if (Surface.retainWhileCovered && nativeChannel.current === place.channel) {
+        setCommand(old => ({ ...old, serial: old.serial + 1, focus: true, retainPosition: true }));
+        return true;
+      }
       const programme = rows[index.get(place.channel) ?? -1]?.programmes.find(candidate => candidate.id === place.programme);
       enter(place.channel, programme ? programmeMinute(programme, time.current) : undefined,
         !touch, web ? liveLeft(model.nowMinute) : undefined, web, web);
@@ -369,6 +373,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     [prepareData, deliverDirect, compatibleListings, listingModel, model]);
   const data = useMemo(() => prepareData(renderedListings, rowBudget !== undefined),
     [prepareData, renderedListings, rowBudget]);
+  const deliveredWindow = useRef<{ model: typeof model; prepare: typeof prepareData }>(undefined);
   const subscribeData = useCallback<NonNullable<NativeGuideProps['subscribeData']>>(deliver => {
     if (rowBudget !== undefined && prepared) {
       let generation = 0;
@@ -408,11 +413,18 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           }
           // The first delivery must fill the visible window before extending the runway.
           if (next >= visible) await deliver({ ...frame, rows: rows.slice(), drawings: drawings.slice() });
-          if (serial === generation && next < payload.length && latest.current.active) timer = setTimeout(slice, 0);
+          if (serial !== generation || !latest.current.active) return;
+          if (next < payload.length) timer = setTimeout(slice, 0);
+          else deliveredWindow.current = { model: current, prepare: prepareData };
         };
         timer = setTimeout(slice, 0);
       };
-      receive(compatibleListings() ?? model);
+      const initial = compatibleListings() ?? model;
+      const delivered = deliveredWindow.current;
+      if (delivered?.prepare === prepareData && guideClockRows(initial) === guideClockRows(delivered.model)
+          && initial.loadedRanges === delivered.model.loadedRanges
+          && (initial.nowMinute < 0) === (delivered.model.nowMinute < 0)) previous = initial;
+      else receive(initial);
       const unsubscribe = controller?.subscribe(() => {
         const current = compatibleListings();
         if (current) receive(current);
@@ -539,6 +551,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (e.press) { if (programme) p.onPress(channel, programme); else if (!touch && !web) p.onWatch(channel.id); }
   }, [navigation, flushSelection, directListings, touch, web]);
   const onExit = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onExit']>[0]) => {
+    if (!latest.current.active) return;
     flushSelection();
     if (e.escape) { navigation?.escape(); return; }
     if (e.navigation) { navigation?.top(); return; }

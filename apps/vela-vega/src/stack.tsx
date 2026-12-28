@@ -23,7 +23,7 @@ function VegaStack({ children, initialRouteName, screenLayout }: {
               key={route.key}
               pointerEvents={visibility === 'active' ? 'auto' : 'none'}
               importantForAccessibility={visibility === 'active' ? 'auto' : 'no-hide-descendants'}
-              style={visibility === 'hidden' ? styles.hidden : styles.screen}
+              style={visibility !== 'hidden' ? styles.screen : route.name === '/live' ? styles.retainedGuide : styles.hidden}
             >
               {descriptors[route.key].render()}
             </View>
@@ -38,6 +38,7 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#090b0e' },
   screen: StyleSheet.absoluteFillObject,
   hidden: { display: 'none' },
+  retainedGuide: { ...StyleSheet.absoluteFillObject, opacity: 0 },
 });
 
 export const createVegaStack = createNavigatorFactory(VegaStack);

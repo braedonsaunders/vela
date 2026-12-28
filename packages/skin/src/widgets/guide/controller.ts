@@ -147,6 +147,7 @@ export class LiveController {
   private lastDay = 0;
   private readEpoch = 0;
   private guideVisit = 0;
+  private guideCovered = false;
   private visibleRows?: string[];
   private calendar = 0;
   private calendarZone: string | undefined;
@@ -267,6 +268,7 @@ export class LiveController {
       if (preview) entry.previews--;
       if (entry.count === 0) this.surfaces.delete(surface);
       if (surface === 'guide' && entry.count === 0) {
+        this.guideCovered = false;
         this.guideVisit++;
         this.visibleRows = undefined;
         this.guideOpenedAt = undefined;
@@ -280,6 +282,28 @@ export class LiveController {
       if (surface === 'watch') this.watchZap.cancel();
       this.sync();
     };
+  }
+
+  /** The guide remains mounted under a detail or player. Keep its viewport and cached listings. */
+  setGuideCovered(covered: boolean): void {
+    if (covered === this.guideCovered) return;
+    this.guideCovered = covered;
+    if (covered) {
+      this.fetchQueued ||= this.dayReads.size > 0 || this.viewportTimer !== undefined;
+      this.readEpoch++;
+      this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
+      this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
+      this.clockWork.clear();
+      this.clearRowMotion();
+      this.cancelRunway();
+      this.sync();
+      return;
+    }
+    if (!this.active) return;
+    if (Math.floor(this.now / MINUTE) !== Math.floor(this.timing.now() / MINUTE)) this.projectClock();
+    if (this.fetchQueued) this.scheduleFetch(0);
+    this.armUnavailableRows();
+    this.sync();
   }
 
   /** The app is in the foreground (the tab is visible). */
@@ -587,7 +611,7 @@ export class LiveController {
   }
 
   private scheduleFetch(delay = 100): void {
-    if (this.disposed) return;
+    if (this.disposed || this.guideCovered) return;
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     // Coalesce to the first deadline, rather than waiting for scrolling to stop.
     if (this.viewportTimer !== undefined) return;
@@ -879,7 +903,7 @@ export class LiveController {
       this.timing.clear(this.retryTimer); this.retryTimer = undefined;
       this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
     }
-    const recordingGuideOpen = this.active && this.surfaces.has('guide');
+    const recordingGuideOpen = this.active && !this.guideCovered && this.surfaces.has('guide');
     this.recordings?.setActive(recordingGuideOpen);
     if (recordingGuideOpen) this.syncRecordingsWindow();
     else {
@@ -898,7 +922,7 @@ export class LiveController {
 
   /** Wait for the grid's buffered range, and coalesce viewport updates before reading DVR state. */
   private syncRecordingsWindow(): void {
-    if (!this.recordings || !this.active || !this.surfaces.has('guide')) return;
+    if (!this.recordings || !this.active || this.guideCovered || !this.surfaces.has('guide')) return;
     this.timing.clear(this.recordingsTimer);
     this.recordingsTimer = undefined;
     const origin = this.guide?.startsAt;
@@ -917,13 +941,14 @@ export class LiveController {
   private tick = (opening = false): void => {
     const now = this.timing.now();
     this.timer = this.timing.set(this.tick, MINUTE - (now % MINUTE) + 50);
+    if (this.guideCovered) return;
     const selected = this.blocks.get(this.day);
     if (!opening && selected && this.calendarZone === localeContext().timeZone && !sameGuideClockDay(selected, now)) this.clockWork.request();
     else this.projectClock();
   };
 
   private projectClock(): void {
-    if (!this.active || this.disposed) return;
+    if (!this.active || this.disposed || this.guideCovered) return;
     const measure = navigationTiming('guide clock projection');
     this.now = this.timing.now();
     this.updateCalendar(this.now);
@@ -1068,7 +1093,7 @@ export class LiveController {
 
   /** Read the newest viewport when a slot frees up. One read per day can land independently. */
   private fetch(): void {
-    if (this.disposed || !this.now || !this.active) return;
+    if (this.disposed || !this.now || !this.active || this.guideCovered) return;
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     this.fetchQueued = false;
     const epoch = this.readEpoch;
@@ -1314,7 +1339,7 @@ export class LiveController {
   }
 
   private updateTile(): void {
-    const inGuide = (this.surfaces.get('guide')?.previews ?? 0) > 0;
+    const inGuide = !this.guideCovered && (this.surfaces.get('guide')?.previews ?? 0) > 0;
     const ambient = inGuide || (this.surfaces.get('home')?.previews ?? 0) > 0;
     if (!inGuide) this.openingTuneOrder = undefined;
     const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;

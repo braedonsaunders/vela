@@ -3,7 +3,7 @@
 // full watch over it or leaving releases the tile. A search hand-off (`?ch=&prog=&at=`) opens
 // the guide on that programme's day, channel and time.
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
@@ -23,9 +23,17 @@ export default function Live() {
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
   const held = useGuideHeld();
+  const live = useLiveContext();
+  const retain = live?.GuideSurface?.retainWhileCovered === true;
+  const opened = useRef(false);
+  if (active && !held && vela.viewerReady) opened.current = true;
+  const retainListings = retain && opened.current && vela.viewerReady && !held;
+  useLayoutEffect(() => {
+    if (retainListings) live?.controller.setGuideCovered(!active);
+  }, [active, live?.controller, retainListings]);
   // Fetch listings while the page resolves its skin. Only the ready page owns the preview.
   const listingsActive = active && vela.viewerReady && !held;
-  useLiveSurface('guide', listingsActive, false);
+  useLiveSurface('guide', listingsActive || retainListings, false);
   useLiveSurface('guide', listingsActive && interactive && !!host && host.env.landscapePhone !== true);
   const focus = useHandOff(ch, prog, at);
   if (!host || held) return <View style={{ flex: 1 }} />;

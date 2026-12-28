@@ -4,7 +4,7 @@ import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
-import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin';
+import { ScreenActive, SkinRoot, SkipToContent, useLiveContext, type SkinHost } from '@vela/skin';
 import { useSideInsets, useVela } from '../../src/vela';
 import { retainedHost } from '../../src/retained-host';
 import Home from './index';
@@ -42,6 +42,7 @@ export default function SectionsLayout() {
 }
 
 function SectionsContent() {
+  const retainGuide = useLiveContext()?.GuideSurface?.retainWhileCovered === true;
   const { state, navigation } = Navigator.useContext();
   const activeRoute = state.routes[state.index];
   const pathname = usePathname();
@@ -161,7 +162,7 @@ function SectionsContent() {
       </SectionShellHostContext.Provider>
     : content;
   // Keep the navigator registered while the covered scene's effects are disconnected.
-  return <PlaybackActivity route="(sections)">
+  return <PlaybackActivity route="(sections)" retain={retainGuide && section.current.route === 'live'}>
     {guidedTvFocus()
       ? <FocusBoundary active={focused} routeKey={key} routeTransitionMs={transition.current.animated ? SECTION_SLIDE_MS : 0}
           style={{ flex: 1 }}>{drawn}</FocusBoundary>

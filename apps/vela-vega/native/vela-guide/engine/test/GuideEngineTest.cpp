@@ -347,6 +347,28 @@ void compactRemainingMinutesUseTheViewerDigits() {
     CHECK(draw(engine).minutesLeft == "20 min left");
 }
 
+void refocusingRetainsTheLiveCursorAndWindow() {
+    GuideEngine engine;
+    engine.setChannels(lineup(40));
+    engine.setSize(690, 304, 1);
+    engine.setData(payload(23, 9, 0, 180));
+    engine.setCommand(R"({"serial":1,"channel":"25","minute":82,"left":50})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.takeEvents();
+    engine.focus(false);
+    engine.takeEvents();
+    engine.setCommand(R"({"serial":2,"retainPosition":true,"channel":"0","minute":1})");
+    CHECK(engine.takeEvents().empty());
+    engine.focus(true);
+    engine.advance(second + frameNs);
+    auto events = engine.takeEvents();
+    const auto selected = eventOf(events, Event::Type::Programme);
+    CHECK(selected && selected->channel == "25" && selected->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+    CHECK(draw(engine).selectedOutlines == 1);
+}
+
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {
     GuideEngine engine;
     engine.setChannels(R"([{"id":"0","name":"Old lineup"}])");
@@ -596,6 +618,7 @@ int main(int argc, char** argv) {
     rowDeltasKeepConfirmedRowsAndTickNatively();
     compactListingsUseViewerTimeAndNativeEpisodeText();
     compactRemainingMinutesUseTheViewerDigits();
+    refocusingRetainsTheLiveCursorAndWindow();
     stagedLineupPublishesOnlyWhenItsLastChunkArrives();
     cacheAndNavigation();
     sustainedGlides();

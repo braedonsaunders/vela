@@ -65,7 +65,7 @@ function useLineup(ref: RefObject<View | null>, channels: NativeGuideProps['chan
 
 const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscribeData, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
-  const onArtwork = useSurfaceArtwork(ref);
+  const onArtwork = useSurfaceArtwork(ref, active);
   const tracedListings = useRef(false);
   useLineup(ref, channels, active);
   useEffect(() => {
@@ -76,7 +76,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
       sendSurfaceCommand(ref, 'clock', []);
       timer = setTimeout(wake, 60_000 - Date.now() % 60_000 + 50);
     };
-    wake();
+    timer = setTimeout(wake, 60_000 - Date.now() % 60_000 + 50);
     return () => clearTimeout(timer);
   }, [active]);
   const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
@@ -85,7 +85,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
   const encode = useCallback((data: NativeGuideProps['data'], format?: VegaGuideFormat) => {
     const started = props.diagnostics ? performance.now() : undefined;
     const { rows, drawings, ...frame } = data;
-    const identity = [channels, active, data.startsAt, data.scale, data.row, recovery];
+    const identity = [channels, data.startsAt, data.scale, data.row, recovery];
     const full = identity.some((value, i) => value !== previous.current[i]);
     previous.current = identity;
     const packet = sender.send(rows, full);
@@ -100,7 +100,7 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, data, subscrib
       console.info('VelaVega phase guideListingsReady');
     }
     return { json, delivery: packet.delivery };
-  }, [active, channels, props.diagnostics, recovery, sender]);
+  }, [channels, props.diagnostics, recovery, sender]);
   const inFlight = useRef<{ delivery: number; settle(): void } | undefined>(undefined);
   const onDataApplied: NativeProps['onDataApplied'] = useCallback(({ nativeEvent }) => {
     if (sender.acknowledge(nativeEvent.delivery, Boolean(nativeEvent.needsFull))) recover();
@@ -158,7 +158,7 @@ VegaGuideSurface.rowDeltas = true;
 VegaGuideSurface.directRowDelivery = true;
 VegaGuideSurface.compactListings = true;
 VegaGuideSurface.rowBudgetMs = 8;
-VegaGuideSurface.releaseDuringPlayback = true;
+VegaGuideSurface.retainWhileCovered = true;
 export const GuideSurface = available ? VegaGuideSurface : undefined;
 
 export const GuideRowDrawing = undefined;

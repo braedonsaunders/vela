@@ -575,6 +575,29 @@ async function waitForGuidePublication(time: ReturnType<typeof clock>, ready: ()
   expect(ready()).toBe(true);
 }
 
+test('a covered guide keeps the published lineup and skips minute projection and listing reads', async () => {
+  const s = listingsHarness('2026-12-28T10:26:25Z', 100, () => 0, Infinity, 100);
+  const { controller, time } = s;
+  const close = controller.open('guide', false);
+  try {
+    await waitForGuidePublication(time, () => controller.view().load === 'ready');
+    await time.advance(1000);
+    const before = controller.view().guide!;
+    const reads = s.calls.length;
+    const lineup = s.lineupReads();
+    controller.setGuideCovered(true);
+    await time.advance(2 * MINUTE);
+    expect(controller.view().guide).toBe(before);
+    expect(s.calls).toHaveLength(reads);
+    controller.setGuideCovered(false);
+    expect(guideClockRows(controller.view().guide!)).toBe(guideClockRows(before));
+    expect(s.lineupReads()).toBe(lineup);
+  } finally {
+    close();
+    controller.dispose();
+  }
+});
+
 test('returning to the guide from Home does not restart pagination before the native landing viewport arrives', async () => {
   const s = listingsHarness('2026-12-28T10:26:25Z', 15000, () => 0, Infinity, 100);
   const { controller, time } = s;

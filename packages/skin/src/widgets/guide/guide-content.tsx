@@ -299,11 +299,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       ? old : { channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
   }, [controller, followsPreview]);
   useEffect(() => {
-    if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
+    if (!visible || !view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
     if (grid.current?.selectChannel(view.tunedId)) return;
     const channel = guideRowById(listingRows, view.tunedId);
     if (channel) select(channel, programmeAt(channel, Math.max(0, model.nowMinute)) ?? null);
-  }, [view.zapping, view.tunedId, selected.channel, listingRows, model.nowMinute, select]);
+  }, [visible, view.zapping, view.tunedId, selected.channel, listingRows, model.nowMinute, select]);
   const watch = useCallback((channelId: string, programmeId?: string) => {
     // Preview changes should not recreate the watch and press handlers on every grid cell.
     const current = pickedRef.current;
@@ -412,13 +412,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     ? { channel: picked.channel.id, programme: picked.programme?.id ?? '' }
     : { channel: '', programme: '' };
 
-  // Keep the selection and return place in GuidePage, while freeing the native
-  // lineup, artwork and drawable layers for the full-screen decoder.
-  if (Surface?.releaseDuringPlayback && tile.fullscreen) return null;
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
-  const previewContent = picked && previewAvailable ? (
+  const previewContent = picked && previewAvailable && (!Surface?.retainWhileCovered || visible) ? (
     <>
       <GuideHero
         look={look}

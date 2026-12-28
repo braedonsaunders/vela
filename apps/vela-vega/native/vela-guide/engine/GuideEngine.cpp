@@ -1283,6 +1283,8 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         const Json raw = JsonReader(json).parse();
         const auto serial = raw.get("serial").numeric(-std::numeric_limits<double>::infinity());
         if (serial <= state->serial) return;
+        state->serial = serial;
+        if (raw.get("retainPosition").flag() && state->positioned) return;
         const auto& left = raw.get("left");
         state->command = Command{raw.get("channel").string, raw.get("minute").numeric(),
             raw.get("startsAt").numeric(std::numeric_limits<double>::quiet_NaN()),
@@ -1290,7 +1292,6 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
             raw.get("retainPosition").flag()};
         state->stopMotion();
         state->requestedMinute.reset();
-        state->serial = serial;
         state->windowAtRest = true;
         state->layout();
         state->programme(false);
