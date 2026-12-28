@@ -10,7 +10,9 @@ export interface ArtworkRequest {
 
 export function sendSurfaceCommand(ref: RefObject<View | null>, command: string, args: string[] = []) {
   const view = findNodeHandle(ref.current);
-  if (view != null) UIManager.dispatchViewManagerCommand(view, command, args);
+  if (view == null) return false;
+  UIManager.dispatchViewManagerCommand(view, command, args);
+  return true;
 }
 
 /** Native owns request priority and decoded textures. JS supplies the same authenticated

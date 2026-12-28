@@ -1287,7 +1287,7 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         if (raw.get("retainPosition").flag() && state->positioned) {
             // The host can restore physical focus before the retained route
             // asks for it. Publish the existing cursor so JS can own Back again.
-            if (raw.get("focus").flag() && state->focused) state->programme(false);
+            if (raw.get("focus").flag()) reportFocusedProgramme();
             return;
         }
         const auto& left = raw.get("left");
@@ -1370,6 +1370,11 @@ void GuideEngine::focus(bool focused) noexcept {
             s.exit(false);
         }
     } catch (...) {}
+}
+
+void GuideEngine::reportFocusedProgramme() noexcept {
+    if (!state || !state->focused || !state->positioned) return;
+    try { state->programme(false); } catch (...) {}
 }
 
 bool GuideEngine::advance(int64_t ns) noexcept {

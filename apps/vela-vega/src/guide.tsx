@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, type ComponentType, type RefAttributes, type RefObject } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, type ComponentType, type RefAttributes, type RefObject } from 'react';
 import { guideModelTrace, guideRailAt, localeContext } from '@vela/core';
 import type { NativeSyntheticEvent, View } from 'react-native';
 import { guideRowDelivery } from '@vela/skin/src/widgets/guide/native-data';
@@ -73,8 +73,9 @@ function useLineup(ref: RefObject<View | null>, channels: NativeGuideProps['chan
   }, [ref, channels, rail, lineup, active]);
 }
 
-const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data, subscribeData, subscribeVisibility, onRevealed, command, onWindow, ...props }: NativeGuideProps) => {
+const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data, subscribeData, subscribeVisibility, onRevealed, restoreFocusRef, command, onWindow, ...props }: NativeGuideProps) => {
   const ref = useRef<View>(null);
+  useImperativeHandle(restoreFocusRef, () => () => sendSurfaceCommand(ref, 'restoreFocus'), []);
   const visibility = useRef(0);
   useLayoutEffect(() => subscribeVisibility?.(visible => {
     sendSurfaceCommand(ref, 'visibility', [visible ? '1' : '0', String(++visibility.current)]);

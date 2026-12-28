@@ -376,6 +376,16 @@ void refocusingRetainsTheLiveCursorAndWindow() {
     const auto retained = eventOf(events, Event::Type::Programme);
     CHECK(retained && retained->focused && retained->channel == "25" && retained->minute == 82);
     CHECK(!eventOf(events, Event::Type::Window));
+
+    engine.reportFocusedProgramme();
+    events = engine.takeEvents();
+    const auto direct = eventOf(events, Event::Type::Programme);
+    CHECK(direct && direct->focused && direct->channel == "25" && direct->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+    engine.focus(false);
+    engine.takeEvents();
+    engine.reportFocusedProgramme();
+    CHECK(engine.takeEvents().empty());
 }
 
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {

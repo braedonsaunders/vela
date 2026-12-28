@@ -52,6 +52,7 @@ struct GuideEngine {
     void setSize(float w, float h, float density) noexcept;
     bool key(Key key, bool down, int64_t ns) noexcept;
     void focus(bool focused) noexcept;
+    void reportFocusedProgramme() noexcept;
     void setWallTime(int64_t epochMilliseconds) noexcept;
     bool advance(int64_t ns) noexcept;
     void draw(DrawSink& sink) noexcept;

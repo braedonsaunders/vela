@@ -373,6 +373,16 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         if (active_) requestFrame();
     }
 
+    void restoreFocus() {
+        if (!mounted_ || !active_) return;
+        if (focused_) drawing_->engine.reportFocusedProgramme();
+        else {
+            wantsFocus_ = true;
+            requestFocus();
+        }
+        invalidate();
+    }
+
     void dispatchVisibility(View<IJsArray> args) {
         if (args->getElementCount() != 2) return;
         const bool show = asStd(args->getString(0)) == "1";
@@ -571,6 +581,7 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
         else if (name == "data") guide->dispatchData(args);
         else if (name == "lineup") guide->dispatchLineup(args);
         else if (name == "clock") guide->dispatchClock();
+        else if (name == "restoreFocus") guide->restoreFocus();
         else if (name == "visibility") guide->dispatchVisibility(args);
     }
 

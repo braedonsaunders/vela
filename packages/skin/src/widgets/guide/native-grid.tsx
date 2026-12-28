@@ -80,6 +80,8 @@ export interface NativeGuideProps {
   /** Coverage can toggle the retained layer before the React preview commits. */
   subscribeVisibility?: (show: (visible: boolean) => void) => () => void;
   onRevealed?(): void;
+  /** Ask a revealed surface to restore focus on its retained cursor. */
+  restoreFocusRef?: Ref<() => boolean>;
   foldProgress?: SharedValue<number>;
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
@@ -276,13 +278,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     waiting.current = null; time.current = now;
     enter(channel.id, now, false, liveLeft(now));
   };
+  const restoreNativeFocus = useRef<(() => boolean) | null>(null);
   useImperativeHandle(props.handle, () => ({
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
       const target = nativeGuidePlaybackTarget(Surface.retainWhileCovered === true, place.channel,
         { channel: nativeChannel.current, minute: time.current });
       if (target.retainPosition) {
-        setCommand(old => ({ ...old, ...target, serial: old.serial + 1, focus: true }));
+        if (!restoreNativeFocus.current?.()) {
+          setCommand(old => ({ ...old, ...target, serial: old.serial + 1, focus: true }));
+        }
         return true;
       }
       const programme = rows[index.get(target.channel) ?? -1]?.programmes.find(candidate => candidate.id === place.programme);
@@ -593,6 +598,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     <Surface channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
       subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
       onRevealed={Surface.acknowledgesReveal ? controller?.guideRevealed : undefined}
+      restoreFocusRef={Surface.acknowledgesReveal ? restoreNativeFocus : undefined}
       groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={active}
       onLayout={android && !touch && !web ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;
