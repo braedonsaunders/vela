@@ -44,7 +44,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const lostOriginal = useRef<{ sessionId: string; sourceGeneration: number } | null>(null);
   const subtitleError = useRef<string | null>(null);
   const [reload, setReload] = useState(0);
-  const loadedSession = useRef<string>();
+  const loadedSession = useRef<string | undefined>(undefined);
   const held = useRef<{ session: string; generation: number; position: number } | null>(null);
 
   // Amazon Vega media lifecycle requirement: release the W3C VideoPlayer and Shaka instance
