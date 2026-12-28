@@ -159,20 +159,20 @@ fun main(args: Array<String>) {
   )
   check(PlaybackPlan.from(lowDelayPlan)?.lowLatencySeconds == 0.5)
   check(PlaybackPlan.from(lowDelayPlan - "livePolicy")?.lowLatencySeconds == null)
-  val defaultStart = lowDelayPlan + ("usesDefaultLiveStart" to true)
+  val defaultStart = lowDelayPlan + mapOf("usesDefaultLiveStart" to true, "positionSeconds" to 1100.0)
   val initial = PlaybackPlan.from(defaultStart)!!
   check(initial.usesDefaultLiveStart)
   check(!PlaybackPlan.from(lowDelayPlan)!!.usesDefaultLiveStart)
   check(!PlaybackPlan.from(lowDelayPlan + ("usesDefaultLiveStart" to "true"))!!.usesDefaultLiveStart)
-  check(initial.positionForLoad(firstLiveLoad = true) == null)
-  check(initial.positionForLoad(firstLiveLoad = false) == 1200.0)
+  check(initial.positionForLoad() == null)
+  check(PlaybackPlan.from(lowDelayPlan + mapOf("seekGeneration" to 2, "positionSeconds" to 1100.0))!!.positionForLoad() == 1100.0)
   val startOver = PlaybackPlan.from(lowDelayPlan + ("live" to mapOf("mode" to "startOver")) +
     ("positionSeconds" to 0.0))!!
-  check(startOver.positionForLoad(firstLiveLoad = true) == 0.0)
+  check(startOver.positionForLoad() == 0.0)
   val goLive = PlaybackPlan.from(defaultStart + ("joinsLiveEdge" to true) +
-    ("sourceGeneration" to 2) + ("seekGeneration" to 2))!!
+    ("sourceGeneration" to 2) + ("seekGeneration" to 2) + ("positionSeconds" to 1210.0))!!
   check(goLive.sessionId == startOver.sessionId)
-  check(goLive.positionForLoad(firstLiveLoad = false) == null)
+  check(goLive.positionForLoad() == null)
 
   for (preview in listOf(false, true)) for (live in listOf(false, true)) {
     val policy = playbackBuffering(preview, live)

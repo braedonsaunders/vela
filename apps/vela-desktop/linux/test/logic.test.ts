@@ -230,3 +230,16 @@ test('switches between embedded, off, and external subtitles through one applied
     ['set_property', 'sid', 'no'], ['sub-add', 'local:/captions.vtt', 'select'],
   ]);
 });
+
+test('a new live plan starts at the playlist edge unless it names a viewer seek or Start over', () => {
+  const { requestedLiveStart, timeshiftLanding } = require('../logic');
+  const plan = { seekGeneration: 1, positionSeconds: 26, live: { mode: 'adaptive', liveEdgeSeconds: 120 } };
+  const playlist = '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n' +
+    Array.from({ length: 12 }, (_, i) => `#EXTINF:10,\nseg-${i}.ts\n`).join('');
+  const headers = new Headers({ 'X-Ether-Live-Media-Sequence': '0', 'X-Ether-Live-Window-Start': '0' });
+  expect(timeshiftLanding(playlist, headers, plan.live, requestedLiveStart(plan)).position).toBe(90);
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2 })).toBe(26);
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 120 })).toBeNull();
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 124 })).toBeNull();
+  expect(requestedLiveStart({ ...plan, positionSeconds: 0, live: { mode: 'startOver' } })).toBe(0);
+});

@@ -40,16 +40,12 @@ struct VelaPlan: Decodable {
         return seconds
     }
 
-    /// A plan names the live edge as its position for a viewer who has not watched yet, and after Go live.
-    /// That edge is already old by the time the manifest is opened, and nothing is published past it:
-    /// let the live player pick its start from the current manifest.
-    private var joinsLiveEdge: Bool {
-        guard live?.mode != "startOver", let edge = live?.liveEdgeSeconds else { return false }
-        return positionSeconds >= edge
-    }
-
+    /// Ether's first live plan can carry a cursor from an earlier view of the playlist.
     var explicitLiveStart: Double? {
-        guard isLive, !joinsLiveEdge, live?.mode == "startOver" || seekGeneration > 0 else { return nil }
+        guard isLive else { return nil }
+        if live?.mode == "startOver" { return positionSeconds }
+        guard seekGeneration > 1, let edge = live?.liveEdgeSeconds, edge.isFinite,
+              positionSeconds < edge else { return nil }
         return positionSeconds
     }
 

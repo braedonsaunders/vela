@@ -86,6 +86,13 @@ module.exports.subtitleProperties = subtitleProperties;
 /** A live channel, or a Start over plan (`live.mode: 'startOver'`, a growing EVENT playlist from 0). */
 function isLive(plan) { return !!plan && (plan.channelId != null || plan.live != null); }
 function isStartOver(plan) { return plan?.live?.mode === 'startOver'; }
+function requestedLiveStart(plan) {
+  const position = plan?.positionSeconds;
+  if (!Number.isFinite(position)) return null;
+  if (isStartOver(plan)) return position;
+  const edge = plan?.live?.liveEdgeSeconds;
+  return plan?.seekGeneration > 1 && Number.isFinite(edge) && position < edge ? position : null;
+}
 
 /**
  * mpv's demuxer cache for a plan, set before its loadfile. On-demand keeps 400 MiB ahead and 100 MiB
@@ -207,7 +214,7 @@ function liveSnapshot(window, position, wasBehind, reconnecting) {
   return { behind, live: { edgeSeconds: window?.edge ?? null, windowStartSeconds: window?.start ?? null, driftSeconds: behind ? lag : 0,
     edgeSource: window?.source ?? null, reconnecting, delivery: window?.edge != null && !reconnecting ? 'available' : 'unknown', canCatchUp: behind } };
 }
-Object.assign(module.exports, { isLive, isStartOver, demuxerOptions, timeshiftLanding, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, liveSnapshot });
+Object.assign(module.exports, { isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, liveSnapshot });
 
 /** Apply a subtitle selection once per change, and only cache a successful mpv command. */
 async function applySubtitle(applied, track, nativeTracks, command, mediaSource) {

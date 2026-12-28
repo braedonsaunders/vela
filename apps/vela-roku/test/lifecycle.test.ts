@@ -277,3 +277,21 @@ test('Roku settles 100 to 96 after continuous readiness and drops the target sub
     end function
   `)).toBe('true\ntrue\ntrue\ntrue');
 });
+
+test('live starts only use the plan cursor for a viewer seek or Start over', () => {
+  expect(run(`
+    sub Main()
+      plan = { seekGeneration: 1, positionSeconds: 26, live: { mode: "adaptive", liveEdgeSeconds: 120 } }
+      print playerStartPosition(plan) = invalid
+      plan.seekGeneration = 2
+      print playerStartPosition(plan) = 26
+      plan.positionSeconds = 120
+      print playerStartPosition(plan) = invalid
+      plan.positionSeconds = 124
+      print playerStartPosition(plan) = invalid
+      plan.positionSeconds = 0
+      plan.live.mode = "startOver"
+      print playerStartPosition(plan) = 0
+    end sub
+  `)).toBe('true\ntrue\ntrue\ntrue\ntrue');
+});

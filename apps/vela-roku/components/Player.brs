@@ -49,6 +49,16 @@ function schedulePlayerStartRetry(result as object) as boolean
     return true
 end function
 
+function playerStartPosition(plan as object) as dynamic
+    position = numberOr(plan.positionSeconds, 0)
+    if plan.live = invalid and plan.channelId = invalid then return position
+    if plan.live = invalid then return invalid
+    if plan.live.mode = "startOver" then return position
+    edge = numberOr(plan.live.liveEdgeSeconds, position)
+    if numberOr(plan.seekGeneration, 0) > 1 and position < edge then return position
+    return invalid
+end function
+
 sub applyPlan(plan as object)
     player = m.playing
     path = selectedHls(plan)
@@ -64,7 +74,7 @@ sub applyPlan(plan as object)
     end if
     player.origin = numberOr(path.timelineOriginSeconds, 0)
     player.position = numberOr(plan.positionSeconds, 0)
-    player.seekTarget = player.position
+    player.seekTarget = playerStartPosition(plan)
     player.seekReadySince = invalid
     player.seekClock = CreateObject("roTimespan")
     player.started = false
@@ -73,8 +83,10 @@ sub applyPlan(plan as object)
     content.title = player.detail.title.name
     content.url = url
     content.streamFormat = "hls"
-    content.PlayStart = player.position - player.origin
-    if content.PlayStart < 0 then content.PlayStart = 0
+    if player.seekTarget <> invalid
+        content.PlayStart = player.seekTarget - player.origin
+        if content.PlayStart < 0 then content.PlayStart = 0
+    end if
     configureCaptions(plan)
     m.video.control = "stop"
     m.video.setCertificatesFile("common:/certs/ca-bundle.crt")

@@ -237,7 +237,7 @@ internal sealed class Playback : IDisposable
                 // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
                 var live = Get(plan, "live");
                 liveStartup = Str(path, "transport") == "hls" && Get(live, "timeshift").ValueKind == JsonValueKind.Object && !LiveTimeline.IsStartOver(plan)
-                    ? new(live, Num(plan, "seekGeneration") > 0 ? Num(plan, "positionSeconds") : null) : null;
+                    ? new(live, LiveTimeline.RequestedLiveStart(plan)) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
                 var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"

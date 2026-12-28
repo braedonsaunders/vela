@@ -287,10 +287,11 @@ internal class PlayerController(
       return
     }
     val firstJoin = next.live && startedLiveSession != next.sessionId
-    val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
+    val position = next.positionForLoad()
+    val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin && position != null }
     if (next.live) startedLiveSession = next.sessionId
     val continuation = trackContinuation?.takeIf { it.first == source }?.second
-    start(next, path, url, source, next.positionForLoad(firstJoin),
+    start(next, path, url, source, position,
       recoveryAtMs = recoveryAtMs, continuation = continuation)
     if (firstJoin && next.startOver) pendingLiveStart = next.positionSeconds
   }

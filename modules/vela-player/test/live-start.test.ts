@@ -28,6 +28,7 @@ test('a low-delay plan at the live edge joins the playlist default after a seek'
 test('an adaptive Go Live plan still joins the playlist after rewind, recovery or remount', () => {
   expect(liveStart({ ...warmTune, seekGeneration: 2 })).toBe('edge');
   expect(liveStart({ ...warmTune, seekGeneration: 3 })).toBe('edge');
+  expect(liveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 140 })).toBe('edge');
 });
 
 test('Start over then Go Live can rejoin the playlist even in a session that already started', () => {
@@ -40,14 +41,11 @@ test('Start over then Go Live can rejoin the playlist even in a session that alr
 });
 
 
-test('an explicit seek to zero and an invalid live edge keep their requested position', () => {
+test('an explicit seek to zero needs a known edge', () => {
   expect(liveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 0 })).toBeUndefined();
   expect(liveStart({
     ...warmTune, seekGeneration: 2, positionSeconds: Infinity,
     live: { ...warmTune.live, liveEdgeSeconds: Infinity },
-  })).toBeUndefined();
-});
-
-test('a remounted rewound recovery keeps its wall-clock target even at generation one', () => {
-  expect(liveStart({ ...warmTune, positionSeconds: 123, timeshiftRecoveryAtMs: 1000 })).toBeUndefined();
+  })).toBe('edge');
+  expect(liveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 123, live: { mode: 'adaptive' } })).toBe('edge');
 });

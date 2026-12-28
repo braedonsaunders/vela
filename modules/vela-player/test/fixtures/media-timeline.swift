@@ -2,7 +2,7 @@ import Foundation
 
 func plan(seek: Int = 3, origin: Double? = 90, transport: String = "hls", original: Bool = false,
           live: Bool = false, position: Double = 95, lowDelayEdge: Double? = nil, edge: Double? = nil,
-          url: String = "/v1/media/one/index.m3u8", ranges: [String] = [], rate: Double? = nil) -> VelaPlan {
+          url: String = "/v1/media/one/index.m3u8", ranges: [String] = [], rate: Double? = nil, liveMode: String = "adaptive") -> VelaPlan {
     var path: [String: Any] = ["id": "converted", "kind": original ? "direct" : "transcode", "transport": transport,
                                "readiness": "ready", "url": url, "original": original]
     if let origin { path["timelineOriginSeconds"] = origin }
@@ -13,7 +13,7 @@ func plan(seek: Int = 3, origin: Double? = 90, transport: String = "hls", origin
         "positionSeconds": position, "selectedPathId": "converted", "paths": [path],
         "audioTracks": [], "subtitleTracks": [],
     ]
-    if live { plan["live"] = edge.map { ["mode": "adaptive", "liveEdgeSeconds": $0] } ?? ["mode": "adaptive"] }
+    if live { plan["live"] = edge.map { ["mode": liveMode, "liveEdgeSeconds": $0] } ?? ["mode": liveMode] }
     if let lowDelayEdge {
         plan["live"] = ["mode": "low-delay", "liveEdgeSeconds": lowDelayEdge]
         plan["livePolicy"] = ["latencyProfile": "low", "targetLatencySeconds": 0.5]
@@ -89,9 +89,12 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
         precondition(edge.explicitLiveStart == nil)
         let explicitSeek = plan(position: 100, lowDelayEdge: 120)
         precondition(explicitSeek.explicitLiveStart == 100)
-        precondition(live.explicitLiveStart == 95)
+        precondition(live.explicitLiveStart == nil)
+        precondition(plan(seek: 1, live: true, position: 0, edge: 120, liveMode: "startOver").explicitLiveStart == 0)
         // A fresh tune is generation 1 at the edge: the live player picks its own start.
         precondition(plan(seek: 1, live: true, position: 120, edge: 120).explicitLiveStart == nil)
+        precondition(plan(seek: 1, live: true, position: 100, edge: 120).explicitLiveStart == nil)
+        precondition(plan(seek: 2, live: true, position: 121, edge: 120).explicitLiveStart == nil)
         precondition(plan(seek: 4, live: true, position: 100, edge: 120).explicitLiveStart == 100)
         precondition(before.explicitLiveStart == nil)
         print("media timeline passed")

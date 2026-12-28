@@ -22,6 +22,16 @@ internal static class LiveTimeline
     internal static bool IsStartOver(JsonElement plan) =>
         Get(Get(plan, "live"), "mode") is { ValueKind: JsonValueKind.String } mode && mode.GetString() == "startOver";
 
+    internal static double? RequestedLiveStart(JsonElement plan)
+    {
+        var live = Get(plan, "live");
+        var position = Number(plan, "positionSeconds");
+        if (IsStartOver(plan)) return position;
+        // Ether's first plan is generation 1, even when its cursor is already behind the edge.
+        return Number(plan, "seekGeneration") > 1 && position < Number(live, "liveEdgeSeconds")
+            ? position : null;
+    }
+
     internal static string[] LoadCommand(string url, JsonElement plan, double position, double origin)
     {
         // loadfile returns while the outgoing file can still expose time-pos. Attach

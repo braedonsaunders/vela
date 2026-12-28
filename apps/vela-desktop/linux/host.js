@@ -8,7 +8,7 @@ const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
 const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
-  isLive, isStartOver, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, seekLanded, subtitleDelay } = require('./logic');
+  isLive, isStartOver, requestedLiveStart, demuxerOptions, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, seekLanded, subtitleDelay } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
 const downloads = () => downloadsRoot(require('electron').app.getPath('userData'));
@@ -381,7 +381,7 @@ async function create({ window, emit }) {
       if (loading) {
         // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
         liveStartup = selected.transport === 'hls' && plan.live?.timeshift && !isStartOver(plan)
-          ? { key: ++liveStartupId, live: plan.live, requested: plan.seekGeneration > 0 ? plan.positionSeconds : null } : undefined;
+          ? { key: ++liveStartupId, live: plan.live, requested: requestedLiveStart(plan) } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
         clearLoad();
         const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');

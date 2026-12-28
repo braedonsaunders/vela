@@ -302,3 +302,36 @@ Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null && load.Confir
     "Stopped load has no presented size or output facts");
 
 Console.WriteLine("Windows security and playback checks passed.");
+
+{
+    var liveOpeningPlaylist = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n" +
+        string.Concat(Enumerable.Range(0, 12).Select(i => $"#EXTINF:10,\nseg-{i}.ts\n"));
+    foreach (var (generation, cursor, mode, expectedPosition, expectedSegment) in new (int, int, string, double?, int)[]
+    {
+        (1, 26, "adaptive", null, 90),
+        (2, 26, "adaptive", 26, 20),
+        (2, 120, "adaptive", null, 90),
+        (2, 124, "adaptive", null, 90),
+        (1, 0, "startOver", 0, 0),
+    })
+    {
+        using var json = JsonSerializer.SerializeToDocument(new
+        {
+            seekGeneration = generation,
+            positionSeconds = cursor,
+            live = new { mode, liveEdgeSeconds = 120 },
+        });
+        var requested = LiveTimeline.RequestedLiveStart(json.RootElement);
+        Expect(requested == expectedPosition, $"Live cursor for {mode} generation {generation} at {cursor}");
+        if (mode == "startOver")
+        {
+            Expect(LiveTimeline.DemuxerOptions(json.RootElement).Last().Value == "live_start_index=0",
+                "Start over opens from the EVENT playlist start");
+            continue;
+        }
+        var startup = new LiveTimeline.Startup(json.RootElement.GetProperty("live"), requested);
+        startup.Apply(liveOpeningPlaylist, "0", "0");
+        Expect(startup.Selected?.SegmentStart == expectedSegment,
+            $"Playlist segment for generation {generation} at {cursor}");
+    }
+}

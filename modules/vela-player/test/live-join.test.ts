@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
-import { joinsLiveEdge, liveJoinPosition, nativeLiveStart } from '../web/engine/host/live-join';
+import { liveJoinPosition, nativeLiveEdgeStart, nativeLiveStart, usesLivePlaylistStart } from '../web/engine/host/live-join';
 
 const target = 12;
-const opening = { live: true, liveWindowStart: 0, liveEdge: 8 };
+const opening = { live: true, liveWindowStart: 0, liveEdge: 8, seekGeneration: 1 };
 
 test('a fresh tune at the live edge opens on the published pieces, not past them', () => {
   // Two pieces of four seconds, no rewind: start with both in hand.
@@ -13,29 +13,31 @@ test('a fresh tune at the live edge opens on the published pieces, not past them
 });
 
 test('a position behind the edge is kept, with or without a seek', () => {
-  const rewound = { live: true, liveWindowStart: 100, liveEdge: 400 };
+  const rewound = { live: true, liveWindowStart: 100, liveEdge: 400, seekGeneration: 2 };
+  expect(liveJoinPosition({ ...rewound, seekGeneration: 1 }, 250, target, false)).toBe(388);
   expect(liveJoinPosition(rewound, 250, target, false)).toBe(250);
   expect(liveJoinPosition(rewound, 250, target, true)).toBe(250);
 });
 
 test('a sought position that slid out of the window joins the edge', () => {
-  const window = { live: true, liveWindowStart: 100, liveEdge: 400 };
+  const window = { live: true, liveWindowStart: 100, liveEdge: 400, seekGeneration: 2 };
   expect(liveJoinPosition(window, 20, target, true)).toBe(388);
   expect(liveJoinPosition(window, 0, target, false)).toBe(0);
 });
 
-test('start over, titles and plans without an edge keep their position', () => {
+test('Start over and titles keep their position while a live plan without an edge uses its playlist', () => {
   expect(liveJoinPosition({ ...opening, startOver: true }, 8, target, false)).toBe(8);
-  expect(liveJoinPosition({ live: true }, 8, target, false)).toBe(8);
+  expect(liveJoinPosition({ live: true }, 8, target, false)).toBe(0);
   expect(liveJoinPosition({}, 95, target, false)).toBe(95);
 });
 
-test('only a live plan at or past its edge joins the live edge', () => {
-  expect(joinsLiveEdge(opening, 8)).toBe(true);
-  expect(joinsLiveEdge(opening, 9)).toBe(true);
-  expect(joinsLiveEdge(opening, 5)).toBe(false);
-  expect(joinsLiveEdge({ ...opening, startOver: true }, 8)).toBe(false);
-  expect(joinsLiveEdge({ live: true }, 8)).toBe(false);
+test('live starts use the current playlist except for Start over and a confirmed rewind', () => {
+  expect(usesLivePlaylistStart(opening, 5)).toBe(true);
+  expect(usesLivePlaylistStart({ ...opening, seekGeneration: 2 }, 5)).toBe(false);
+  expect(usesLivePlaylistStart({ ...opening, seekGeneration: 2 }, 8)).toBe(true);
+  expect(usesLivePlaylistStart({ ...opening, seekGeneration: 2 }, 9)).toBe(true);
+  expect(usesLivePlaylistStart({ ...opening, startOver: true }, 0)).toBe(false);
+  expect(usesLivePlaylistStart({ live: true }, 8)).toBe(true);
 });
 
 test('Safari is sent to live only as far as it can seek', () => {
@@ -45,6 +47,9 @@ test('Safari is sent to live only as far as it can seek', () => {
   expect(nativeLiveStart(3588, range([4, 3592]))).toBe(3588);
   expect(nativeLiveStart(3598, range([4, 3592]))).toBe(3592);
   expect(nativeLiveStart(2, range([4, 40]))).toBe(4);
+  expect(nativeLiveEdgeStart(range([0, 0]), 12)).toBeNull();
+  expect(nativeLiveEdgeStart(range([4, 40], [40, 40]), 12)).toBe(28);
+  expect(nativeLiveEdgeStart(range([4, 8]), 12)).toBe(4);
 });
 
 test('Safari joins the next playable range when the live target lies in a gap', () => {
