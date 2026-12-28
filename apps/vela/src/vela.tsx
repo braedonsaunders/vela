@@ -124,7 +124,7 @@ export interface Vela {
   /** The core store, for its actions (`vela.store.auth.signIn`, …). */
   store: Store;
   /** The host a route draws with once a document and the initial fonts are ready. */
-  host(route: RouteName, entry: string, library?: string, options?: { modal?: boolean; ownLiveView?: boolean }): SkinHost | null;
+  host(route: RouteName, entry: string, library?: string, options?: { modal?: boolean }): SkinHost | null;
   doc: ResolvedDocument | null;
   docError: string | null;
   safeArea: typeof NO_INSETS;
@@ -842,17 +842,17 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   }, [store]);
   const hosts = useMemo(() => new Map<string, { inputs: unknown[]; host: SkinHost; links: unknown[] }>(),
     [readEnvironment]);
-  const host = useCallback<Vela['host']>((route, entry, library, options) => {
+  const host = useCallback((route: RouteName, entry: string, library?: string, options?: { modal?: boolean }): SkinHost | null => {
     if (!resolved.doc || !fontsReady) return null;
     const modalViewport = options?.modal ? contentViewport : undefined;
-    const key = `${route}:${entry}:${library ?? ''}${options?.modal ? ':modal' : ''}${options?.ownLiveView ? ':own-live' : ''}`;
+    const key = `${route}:${entry}:${library ?? ''}${options?.modal ? ':modal' : ''}`;
     const previous = hosts.get(key);
     const routeViewport = route === 'auth' ? authViewport : route === 'watch' ? viewport : (route === 'home' || route === 'library' || route === 'live' || route === 'calendar' || route === 'screen') ? sectionViewport : contentViewport;
     const documentViewport = modalViewport ?? routeViewport;
     const env = readEnvironment({
       state,
       view,
-      live: options?.ownLiveView ? undefined : liveView,
+      live: liveView,
       route,
       entry,
       library,

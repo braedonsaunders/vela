@@ -7,7 +7,7 @@ import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, u
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
-import { HostContext } from '@vela/skin/src/host';
+import { TrackedHost } from '@vela/skin/src/host';
 import { Guide, useLiveContext, useLiveSurface, useLiveView, type GuideFocus } from '@vela/skin/src/widgets/guide';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
@@ -22,7 +22,7 @@ export default function Live() {
   const interactive = useContext(LaunchInteractive);
   const live = useLiveContext();
   const retain = live?.GuideSurface?.retainWhileCovered === true;
-  const host = vela.host('live', 'live', undefined, retain ? { ownLiveView: true } : undefined);
+  const host = vela.host('live', 'live');
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
   const held = useGuideHeld();
@@ -42,7 +42,7 @@ export default function Live() {
   const guide = <Guide focus={focus} active={active || retainListings} onGridBack={launch === '1' ? backToHome : undefined} />;
   return <View style={{ flex: 1 }}>
     {Platform.OS === 'web' && <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={VISUALLY_HIDDEN}>{msg('ui.live')}</Text>}
-    {retain ? <HostContext.Provider value={host}>{guide}</HostContext.Provider> : guide}
+    {retain ? <TrackedHost host={host}>{guide}</TrackedHost> : guide}
   </View>;
 }
 
