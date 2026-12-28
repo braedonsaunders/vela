@@ -39,11 +39,14 @@ export interface LiveView {
 
 /** A native grid subscribes to listing deliveries directly. Its surrounding React UI
  * needs the clock, lineup, route and preview changes, even if a delivery happens to carry them. */
-export function sameGuideChrome(before: LiveView, after: LiveView, nativeClock = false, preview = true): boolean {
+export function sameGuideChrome(before: LiveView, after: LiveView, nativeClock = false, followPreview = true): boolean {
   const old = before.guide, next = after.guide;
+  // A retained native grid owns its cursor. Watch and preview may tune to a
+  // different channel while the grid is covered. Only an active dial moves it.
   return before.load === after.load && before.day === after.day && (nativeClock || before.clock === after.clock)
-    && before.tunedId === after.tunedId && before.rememberedId === after.rememberedId && before.zapping === after.zapping
-    && (!preview || sameGuidePreview(before.tile, after.tile))
+    && before.zapping === after.zapping
+    && (!(followPreview || after.zapping) || before.tunedId === after.tunedId && before.rememberedId === after.rememberedId)
+    && (!followPreview || sameGuidePreview(before.tile, after.tile))
     && (old === next || !!old && !!next && old.tuneOrder === next.tuneOrder && old.startsAt === next.startsAt
       && old.minutes === next.minutes && old.day === next.day && old.partialLineup === next.partialLineup
       && old.dayStarts?.[after.day] === next.dayStarts?.[after.day]

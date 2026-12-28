@@ -383,6 +383,11 @@ test('native guide chrome can retain its view across listing-only deliveries', a
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, minutes: guide.minutes + 30 } })).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } })).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } }, true, false)).toBe(true);
+    const playbackReturn = { ...ready, tunedId: 'watched', rememberedId: 'watched' };
+    expect(sameGuideChrome(ready, playbackReturn, true, false)).toBe(true);
+    expect(sameGuideChrome(ready, { ...playbackReturn, zapping: '42' }, true, false)).toBe(false);
+    expect(sameGuideChrome({ ...ready, zapping: '42' }, { ...playbackReturn, zapping: '42' }, true, false)).toBe(false);
+    expect(sameGuideChrome(ready, playbackReturn, true)).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, tuneOrder: [...guide.tuneOrder] } })).toBe(false);
   } finally { close(); s.controller.dispose(); }
 });

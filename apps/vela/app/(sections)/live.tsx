@@ -20,12 +20,12 @@ export default function Live() {
   const { ch = '', prog = '', at = '', launch } = useLocalSearchParams<{ ch?: string; prog?: string; at?: string; launch?: string }>();
   const vela = useVela();
   const interactive = useContext(LaunchInteractive);
-  const host = vela.host('live', 'live');
+  const live = useLiveContext();
+  const retain = live?.GuideSurface?.retainWhileCovered === true;
+  const host = vela.host('live', 'live', undefined, retain ? { ownLiveView: true } : undefined);
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
   const held = useGuideHeld();
-  const live = useLiveContext();
-  const retain = live?.GuideSurface?.retainWhileCovered === true;
   const opened = useRef(false);
   if (active && !held && vela.viewerReady) opened.current = true;
   const retainListings = retain && opened.current && vela.viewerReady && !held;
