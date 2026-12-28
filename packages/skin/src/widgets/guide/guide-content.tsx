@@ -176,7 +176,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   /** Counts the times the grid opens afresh in a guide that stays mounted. */
   const [opening, setOpening] = useState(0);
   const nowList = useRef<{ toTop(): void }>(null);
-  const visible = active && !tile.fullscreen;
+  const visible = active && (Surface?.retainWhileCovered || !tile.fullscreen);
   // Always leave a strip of guide to tap for closing.
   const groupWidth = Math.min(420, viewport.width - 56);
   const [groupSerial, setGroupSerial] = useState(0);
@@ -263,7 +263,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, selected, handOff);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
-  const followsPreview = visible && !landscape && !expanded && (showGrid || cinematic);
+  const followsPreview = visible && !tile.fullscreen && !landscape && !expanded && (showGrid || cinematic);
   const previewAvailable = !!picked && (showGrid || cinematic) && !expanded;
   const phoneFolded = phone && folded;
   const previewReserve = useDerivedValue(() => phone && previewAvailable ? previewHeight * fold.value : 0);
@@ -312,7 +312,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
     controller.watch(channelId);
-  }, [controller]);
+    if (Surface?.retainWhileCovered) controller.setGuideCovered(true);
+  }, [controller, Surface]);
   const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
     returnFromPlayback.current = { channel: channelId, programme: programmeId };
     if (grid.current) notePress(null, '');
@@ -330,8 +331,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [controller, select, watch, replay]);
   const archive = controller.catchUpOffer.archive;
   useEffect(() => {
+    if (Surface?.retainWhileCovered && !visible) return;
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
-  }, [controller, selected.channel, handOff?.channelId, view.tunedId]);
+  }, [controller, selected.channel, handOff?.channelId, view.tunedId, visible, Surface]);
   useEffect(() => () => controller.setRetainedChannels([]), [controller]);
   const onRange = useCallback<BodyProps['onRange']>((from, to, near) => controller.setGuideRange(from, to, near), [controller]);
   const onVisible = useCallback((ids: string[]) => controller.setGuideChannels(ids), [controller]);
@@ -415,7 +417,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
-  const previewContent = picked && previewAvailable && (!Surface?.retainWhileCovered || visible) ? (
+  const previewContent = picked && previewAvailable && (!Surface?.retainWhileCovered || visible && !tile.fullscreen) ? (
     <>
       <GuideHero
         look={look}

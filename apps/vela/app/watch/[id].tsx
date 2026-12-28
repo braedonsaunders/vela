@@ -12,7 +12,7 @@ import { backToOrigin, router } from '../../src/router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
+import { guideClockRows, guideRowById, msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } from '@vela/player';
 import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
@@ -162,7 +162,6 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     return () => reportWatchPlayback(owner, undefined, true);
   }, [focused, playerState]);
   const sessionId = session.view.plan?.sessionId ?? '';
-  const channels = liveView.guide?.channels;
   // A programme from the archive flicks channels too: up and down tune the neighbours live.
   useLiveWatch(focused && (target.kind === 'channel' || target.kind === 'programme'));
   const liveController = live?.controller;
@@ -344,8 +343,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     ? { title: detailTitle, nextKnown: next !== undefined, open: openAfterEnd } : undefined;
 
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');
-  const channel = liveChannelId ? channels?.find(c => c.id === liveChannelId) : undefined;
-  const programmeChannel = target.kind === 'programme' ? channels?.find(c => c.id === target.channelId) : undefined;
+  // The heading only needs the indexed channel metadata. Reading the clock
+  // snapshot's public channels array prepares every row on the watch route.
+  const channels = liveView.guide ? guideClockRows(liveView.guide) : undefined;
+  const channel = channels && liveChannelId ? guideRowById(channels, liveChannelId) : undefined;
+  const programmeChannel = channels && target.kind === 'programme' ? guideRowById(channels, target.channelId) : undefined;
   const title = channel
     ? `${channel.number} · ${channel.name}`
     : target.kind === 'programme'

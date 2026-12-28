@@ -1360,6 +1360,7 @@ void GuideEngine::focus(bool focused) noexcept {
         s.dirty = true;
         if (focused) s.programme(false);
         else {
+            s.selectDown = false;
             s.stopMotion();
             s.exit(false);
         }

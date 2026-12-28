@@ -256,7 +256,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     }
 
     void resize(Size size) {
-        if (size.width <= 0 || size.height <= 0) return;
+        if (size.width <= 0 || size.height <= 0 || (size.width == size_.width && size.height == size_.height)) return;
         size_ = size;
         if (layer_) layer_->setSize(size_);
         // A Vega drawable layer uses the same coordinates as its Yoga content frame.
