@@ -304,14 +304,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [controller]);
   // Select opens airing programmes in full screen; focus changes only update details.
   const press = useCallback((channel: GuideChannel, programme: GuideProgramme) => {
-    select(channel, programme);
+    if (!Surface?.retainWhileCovered) select(channel, programme);
     const guide = controller.view().guide;
     const listed = guide && guideRowById(guideClockRows(guide), channel.id)?.programmes.find(p => p.id === programme.id);
     const current = listed && guideClockProgramme(listed, guideClockEpoch(guide));
     const action = programmeSelection(current?.airing ?? false, current?.replay ?? programme.replay);
     if (action === 'watch') watch(channel.id, programme.id);
     else if (action === 'replay') replay(channel.id, programme.id, 'catchUp');
-  }, [controller, select, watch, replay]);
+    else if (Surface?.retainWhileCovered) select(channel, programme);
+  }, [controller, select, watch, replay, Surface?.retainWhileCovered]);
   const archive = controller.catchUpOffer.archive;
   useEffect(() => {
     if (Surface?.retainWhileCovered && (!visible || controller.guideIsCovered)) return;

@@ -561,16 +561,27 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     time.current = e.minute + delta;
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
-    p.onPreviewFocus(channel.id);
+    const retainedPress = e.press && Surface.retainWhileCovered;
+    if (!retainedPress) p.onPreviewFocus(channel.id);
     const programme = (webActivation ? exactProgramme
       : e.id ? channel.programmes.find(p => p.id === e.id) : programmeOverlapping(channel, time.current)) ?? null;
     if (e.id && !programme) return;
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
+    if (retainedPress) {
+      // The native cursor is already set. Let the action cover the guide
+      // before its pending selection can mount a different preview.
+      clearTimeout(selectionTimer.current);
+      selectionTimer.current = undefined;
+      pendingSelection.current = null;
+      if (programme) p.onPress(channel, programme);
+      else if (!touch && !web) p.onWatch(channel.id);
+      return;
+    }
     pendingSelection.current = { channel, programme };
     if (e.press || e.action === 'details') flushSelection();
     else { clearTimeout(selectionTimer.current); selectionTimer.current = setTimeout(flushSelection, 250); }
     if (e.press) { if (programme) p.onPress(channel, programme); else if (!touch && !web) p.onWatch(channel.id); }
-  }, [navigation, flushSelection, directListings, touch, web]);
+  }, [navigation, flushSelection, directListings, Surface.retainWhileCovered, touch, web]);
   const onExit = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onExit']>[0]) => {
     if (!latest.current.active) return;
     flushSelection();
