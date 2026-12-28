@@ -44,6 +44,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const lostOriginal = useRef<{ sessionId: string; sourceGeneration: number } | null>(null);
   const subtitleError = useRef<string | null>(null);
   const [reload, setReload] = useState(0);
+  const loadedSession = useRef<string>();
   const held = useRef<{ session: string; generation: number; position: number } | null>(null);
 
   // Amazon Vega media lifecycle requirement: release the W3C VideoPlayer and Shaka instance
@@ -113,7 +114,9 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     let lastReport = 0;
     let reportedState: Snapshot['state'] | undefined;
     let lockedQuality: string | null = null;
-    const loadStart = shakaStartTime(initial, startingPosition, origin);
+    const firstLoad = loadedSession.current !== initial.sessionId;
+    const loadStart = shakaStartTime(initial, startingPosition, origin, firstLoad);
+    loadedSession.current = initial.sessionId;
     let seekTarget: number | null = hls && loadStart !== null ? startingPosition : null;
     let publishedSeekId: number | undefined;
     let clampedSeekId: number | undefined;

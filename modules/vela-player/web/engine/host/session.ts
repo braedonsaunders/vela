@@ -124,10 +124,11 @@ export async function loadSession(context: HostContext, session: PlaybackSession
   const previousRung = pipeline?.adaptiveVod && !context.quality.manual && !pending ? pipeline.current : undefined;
   const newSession = session.id !== context.session.current?.id;
   const at = handoff ? Math.max(pending.position, readPosition(context)) : (session.position ?? 0);
-  const joinsLive = usesLivePlaylistStart(session, at);
+  const firstLiveLoad = context.session.presentedLiveSession !== session.id && !handoff;
+  const joinsLive = usesLivePlaylistStart(session, at, firstLiveLoad);
   const initialLiveSeek = newSession && session.live && !session.startOver && !joinsLive;
   const position = liveJoinPosition(session, at, context.live.targetSeconds,
-    initialLiveSeek || (intentionalLiveSeek && !session.startOver));
+    initialLiveSeek || (intentionalLiveSeek && !session.startOver), firstLiveLoad);
   const recovery = !!handoff && pending.recovery;
   context.session.pendingSwitch = undefined;
   context.session.droppedSwitch = undefined;

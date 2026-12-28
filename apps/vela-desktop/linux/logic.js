@@ -86,12 +86,16 @@ module.exports.subtitleProperties = subtitleProperties;
 /** A live channel, or a Start over plan (`live.mode: 'startOver'`, a growing EVENT playlist from 0). */
 function isLive(plan) { return !!plan && (plan.channelId != null || plan.live != null); }
 function isStartOver(plan) { return plan?.live?.mode === 'startOver'; }
-function requestedLiveStart(plan) {
+function requestedLiveStart(plan, firstLoad) {
   const position = plan?.positionSeconds;
   if (!Number.isFinite(position)) return null;
   if (isStartOver(plan)) return position;
   const edge = plan?.live?.liveEdgeSeconds;
-  return plan?.seekGeneration > 1 && Number.isFinite(edge) && position < edge ? position : null;
+  const knownEdge = Number.isFinite(edge);
+  if (knownEdge && position >= edge) return null;
+  const recovering = Number.isFinite(plan?.timeshiftRecoveryAtMs);
+  if (firstLoad && (plan?.seekGeneration ?? 1) <= 1 && (plan?.sourceGeneration ?? 1) <= 1 && !recovering) return null;
+  return knownEdge || recovering ? position : null;
 }
 
 /**
@@ -140,6 +144,12 @@ function timeshiftLanding(playlist, headers, live, requested) {
   const segment = starts.findLastIndex(start => origin + start <= position);
   const segmentStart = origin + starts[segment];
   return { offset: starts[segment], segmentStart, position };
+}
+
+// libavformat can keep the playlist-relative clock or reset it at the opening segment.
+function liveClockOrigin(landing, firstClock) {
+  const { offset, segmentStart } = landing;
+  return offset > 0 && Math.abs(firstClock - offset) < Math.abs(firstClock) ? segmentStart - offset : segmentStart;
 }
 
 /** How far behind the edge live normally plays: the plan's target (else 6 s), and never closer than the
@@ -214,7 +224,7 @@ function liveSnapshot(window, position, wasBehind, reconnecting) {
   return { behind, live: { edgeSeconds: window?.edge ?? null, windowStartSeconds: window?.start ?? null, driftSeconds: behind ? lag : 0,
     edgeSource: window?.source ?? null, reconnecting, delivery: window?.edge != null && !reconnecting ? 'available' : 'unknown', canCatchUp: behind } };
 }
-Object.assign(module.exports, { isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, liveSnapshot });
+Object.assign(module.exports, { isLive, isStartOver, requestedLiveStart, demuxerOptions, timeshiftLanding, liveClockOrigin, liveLatency, liveWindow, liveLag, behindLive, catchUpTarget, clampLiveSeek, resumeTarget, liveSnapshot });
 
 /** Apply a subtitle selection once per change, and only cache a successful mpv command. */
 async function applySubtitle(applied, track, nativeTracks, command, mediaSource) {

@@ -174,6 +174,12 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         prepared[index]?.picture?.artworkSettled == true
     }
 
+    #if os(tvOS)
+    func prepareHomeCards(_ indices: ClosedRange<Int>) {
+        for index in indices { _ = preparation(index, priority: .normal) }
+    }
+    #endif
+
     func prepareNearby(first: Int, last: Int, direction: Int) {
         guard let lane, first >= 0, last < lane.total else { return }
         let oldWarm = warming

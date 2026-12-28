@@ -44,6 +44,7 @@ final class PlaybackSession {
     private var recoveryLimit: Timer?
     private var plan: VelaPlan?
     private var activeSource = ""
+    private var loadedLiveSession: String?
     /// The loaded item's clock against the title's (a server's VOD HLS may start partway into the title):
     /// the engine is given and reports item seconds; everything else here is in title seconds.
     private var timeline = MediaTimeline()
@@ -475,7 +476,8 @@ final class PlaybackSession {
         let startPosition = position ?? plan.positionSeconds
         if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
-        pendingLiveStart = plan.explicitLiveStart
+        pendingLiveStart = plan.explicitLiveStart(firstLoad: loadedLiveSession != plan.sessionId, recoveryPosition: position)
+        if plan.isLive { loadedLiveSession = plan.sessionId }
         report.bindSource(plan, path: path)
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
         if !ambient, !preroll {
@@ -1069,7 +1071,7 @@ final class PlaybackSession {
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
-                let position = !plan.isLive && path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
+                let position = (plan.isLive && state.loaded) || path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
                 start(plan, path: path, url: url, source: plan.sourceKey(path), position: position)
             }
         default:

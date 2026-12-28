@@ -36,12 +36,16 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+// GuideScope already retains assembled listings. Keep only recent duplicate bodies for HTTP revalidation.
+const GUIDE_ETAG_LIMIT = 32;
+
 /**
  * HTTP to one Ether server's `/vela/v0/` tree: bearer credentials, token rotation, ETag answers
  * keyed by viewer, policy and declared client, and redirects refused.
  */
 export class EtherTransport {
-  private cache = new Map<string, { etag: string; body: unknown }>();
+  private readonly cache = new Map<string, CacheEntry>();
+  private readonly guideCache = new Map<string, CacheEntry>();
   private refreshing: Promise<V.Tokens> | undefined;
   /**
    * A refresh the server just failed: requests that find their token rejected meanwhile do not
@@ -71,6 +75,7 @@ export class EtherTransport {
     if (this.capabilityContext !== context) {
       this.capabilityContext = context;
       this.cache.clear();
+      this.guideCache.clear();
     }
   }
 
@@ -113,8 +118,13 @@ export class EtherTransport {
     const renderer = options.headers?.['X-Vela-Screen-Renderer'];
     const identity = cacheable ? (method === 'GET' && !renderer ? path : JSON.stringify([method, path, body, renderer])) : '';
     const key = cacheable ? this.cacheKey(tokens, identity) : '';
-    const cached = cacheable && !fresh ? this.cache.get(key) ?? (persistent ? persistentRead(key) : undefined) : undefined;
-    if (cached && !this.cache.has(key)) this.cache.set(key, cached);
+    const guideListings = path === '/live/guide' || path.startsWith('/live/guide?') || path === '/live/guide/window';
+    const cache = guideListings ? this.guideCache : this.cache;
+    const cached = cacheable && !fresh ? cache.get(key) ?? (persistent ? persistentRead(key) : undefined) : undefined;
+    if (cached) {
+      if (guideListings) cache.delete(key);
+      cache.set(key, cached);
+    }
     const send = async (token: Token, useCache = true) => {
       signal?.throwIfAborted();
       const headers: Record<string, string> = fresh ? uncached(options.headers) : { ...options.headers };
@@ -162,10 +172,12 @@ export class EtherTransport {
     const storable = !/(^|,)\s*no-store\s*(,|$)/i.test(headers.get('cache-control') ?? '');
     if (etag && sameIdentity && storable) {
       const entry = { etag, body: value };
-      this.cache.set(key, entry);
+      if (guideListings) cache.delete(key);
+      cache.set(key, entry);
+      if (guideListings && cache.size > GUIDE_ETAG_LIMIT) cache.delete(cache.keys().next().value!);
       if (persistent) persistentWrite(key, entry);
     } else if (!storable) {
-      this.cache.delete(key);
+      cache.delete(key);
       if (persistent) persistentDelete(key);
     }
     return value;
@@ -296,6 +308,7 @@ export class EtherTransport {
     await this.credentials.set(null);
     this.lastTokens = undefined;
     this.cache.clear();
+    this.guideCache.clear();
     this.onSessionRejected?.();
   }
 

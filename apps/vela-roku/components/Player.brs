@@ -49,13 +49,18 @@ function schedulePlayerStartRetry(result as object) as boolean
     return true
 end function
 
-function playerStartPosition(plan as object) as dynamic
+function playerStartPosition(plan as object, firstLoad as boolean) as dynamic
     position = numberOr(plan.positionSeconds, 0)
     if plan.live = invalid and plan.channelId = invalid then return position
     if plan.live = invalid then return invalid
     if plan.live.mode = "startOver" then return position
-    edge = numberOr(plan.live.liveEdgeSeconds, position)
-    if numberOr(plan.seekGeneration, 0) > 1 and position < edge then return position
+    edge = plan.live.liveEdgeSeconds
+    if edge <> invalid
+        if position >= edge then return invalid
+    end if
+    recovering = plan.timeshiftRecoveryAtMs <> invalid
+    if firstLoad and numberOr(plan.seekGeneration, 1) <= 1 and numberOr(plan.sourceGeneration, 1) <= 1 and not recovering then return invalid
+    if edge <> invalid or recovering then return position
     return invalid
 end function
 
@@ -74,7 +79,8 @@ sub applyPlan(plan as object)
     end if
     player.origin = numberOr(path.timelineOriginSeconds, 0)
     player.position = numberOr(plan.positionSeconds, 0)
-    player.seekTarget = playerStartPosition(plan)
+    player.seekTarget = playerStartPosition(plan, player.loadedSession <> plan.sessionId)
+    player.loadedSession = plan.sessionId
     player.seekReadySince = invalid
     player.seekClock = CreateObject("roTimespan")
     player.started = false

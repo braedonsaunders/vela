@@ -12,6 +12,7 @@ struct VelaPlan: Decodable {
     let sourceGeneration: Int
     let seekGeneration: Int
     let positionSeconds: Double
+    let timeshiftRecoveryAtMs: Double?
     let durationSeconds: Double?
     let paths: [VelaPlanPath]
     let selectedVersionId: String?
@@ -41,12 +42,15 @@ struct VelaPlan: Decodable {
     }
 
     /// Ether's first live plan can carry a cursor from an earlier view of the playlist.
-    var explicitLiveStart: Double? {
+    func explicitLiveStart(firstLoad: Bool, recoveryPosition: Double? = nil) -> Double? {
         guard isLive else { return nil }
-        if live?.mode == "startOver" { return positionSeconds }
-        guard seekGeneration > 1, let edge = live?.liveEdgeSeconds, edge.isFinite,
-              positionSeconds < edge else { return nil }
-        return positionSeconds
+        let position = recoveryPosition ?? positionSeconds
+        if live?.mode == "startOver" { return position }
+        let edge = live?.liveEdgeSeconds.flatMap { $0.isFinite ? $0 : nil }
+        if let edge, position >= edge { return nil }
+        let recovering = timeshiftRecoveryAtMs?.isFinite == true || recoveryPosition?.isFinite == true
+        if firstLoad && seekGeneration <= 1 && sourceGeneration <= 1 && !recovering { return nil }
+        return position.isFinite && (edge != nil || recovering) ? position : nil
     }
 
     var mediaIdentity: String { "\(sessionId):\(sourceGeneration):\(seekGeneration):\(revision):\(selectedPathId)" }

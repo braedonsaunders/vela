@@ -95,6 +95,7 @@ export function recordPlaybackProgress(context: HostContext, now = performance.n
   if (!started && !advanced) return false;
   readRetries.get(context)?.progress(now);
   context.watchdog.everPlayed = true;
+  if (context.session.current?.live) context.session.presentedLiveSession = context.session.current.id;
   context.watchdog.lastAdvance = now;
   context.watchdog.lastPosition = position;
   if (context.watchdog.startTimer) clearTimeout(context.watchdog.startTimer);

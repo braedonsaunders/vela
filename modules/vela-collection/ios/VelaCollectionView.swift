@@ -603,6 +603,27 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     #endif
 
     #if os(tvOS)
+    @discardableResult
+    func prepareHomeViewport() -> Bool {
+        guard model?.horizontal == true, let lane = single.lane, lane.total > 0, bounds.width > 0 else { return false }
+        let first = firstCard(in: lane)
+        let last = min(lane.total - 1, first + shelfCardCount(lane, width: bounds.width) - 1)
+        guard first <= last else { return false }
+        single.prepareHomeCards(first...last)
+        requestCards(lane, first: first, last: last)
+        return true
+    }
+
+    var homeViewportHasArtwork: Bool {
+        guard let model else { return false }
+        guard model.horizontal == true, let lane = single.lane, lane.total > 0 else { return true }
+        let first = firstCard(in: lane)
+        let end = min(lane.total, first + shelfCardCount(lane, width: bounds.width))
+        let visible = first..<end
+        return visible.isEmpty || (visible.allSatisfy { cards[lane.id]?[$0] != nil } &&
+            visible.contains(where: { single.hasFinishedPicture(at: $0) }))
+    }
+
     @objc private func remoteGlide(_ note: Notification) {
         guard let event = note.object as? [String: Any], let type = event["eventType"] as? String,
               let action = event["eventKeyAction"] as? Int else { return }

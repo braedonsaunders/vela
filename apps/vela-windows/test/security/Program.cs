@@ -304,25 +304,34 @@ Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null && load.Confir
 Console.WriteLine("Windows security and playback checks passed.");
 
 {
+    var clockLanding = new LiveTimeline.Landing(348, 724, 725);
+    Expect(clockLanding.ClockOrigin(348.125) == 376, "The fMP4 clock can retain the offset within the playlist");
+    Expect(clockLanding.ClockOrigin(0.125) == 724, "The opening segment can also start a fresh clock");
     var liveOpeningPlaylist = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n" +
-        string.Concat(Enumerable.Range(0, 12).Select(i => $"#EXTINF:10,\nseg-{i}.ts\n"));
-    foreach (var (generation, cursor, mode, expectedPosition, expectedSegment) in new (int, int, string, double?, int)[]
+        string.Concat(Enumerable.Range(0, 24).Select(i => $"#EXTINF:10,\nseg-{i}.ts\n"));
+    foreach (var (generation, source, first, cursor, recovery, mode, expectedPosition, expectedSegment)
+        in new (int, int, bool, int, double?, string, double?, int)[]
     {
-        (1, 26, "adaptive", null, 90),
-        (2, 26, "adaptive", 26, 20),
-        (2, 120, "adaptive", null, 90),
-        (2, 124, "adaptive", null, 90),
-        (1, 0, "startOver", 0, 0),
+        (1, 1, true, 120, null, "adaptive", null, 210),
+        (1, 2, true, 120, null, "adaptive", 120, 120),
+        (1, 1, false, 120, null, "adaptive", 120, 120),
+        (1, 1, true, 120, 1000, "adaptive", 120, 120),
+        (2, 1, true, 126, null, "adaptive", 126, 120),
+        (2, 1, true, 240, null, "adaptive", null, 210),
+        (2, 1, true, 244, null, "adaptive", null, 210),
+        (1, 1, true, 0, null, "startOver", 0, 0),
     })
     {
         using var json = JsonSerializer.SerializeToDocument(new
         {
             seekGeneration = generation,
+            sourceGeneration = source,
             positionSeconds = cursor,
-            live = new { mode, liveEdgeSeconds = 120 },
+            timeshiftRecoveryAtMs = recovery,
+            live = new { mode, liveEdgeSeconds = 240 },
         });
-        var requested = LiveTimeline.RequestedLiveStart(json.RootElement);
-        Expect(requested == expectedPosition, $"Live cursor for {mode} generation {generation} at {cursor}");
+        var requested = LiveTimeline.RequestedLiveStart(json.RootElement, first);
+        Expect(requested == expectedPosition, $"Live cursor for {mode} source {source}, seek {generation} at {cursor}");
         if (mode == "startOver")
         {
             Expect(LiveTimeline.DemuxerOptions(json.RootElement).Last().Value == "live_start_index=0",

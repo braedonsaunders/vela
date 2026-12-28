@@ -5,12 +5,24 @@ import { join } from 'node:path';
 
 const compiler = process.platform === 'darwin' ? Bun.which('swiftc') : null;
 
-(compiler ? test : test.skip)('Apple catalogue looks ahead and slows before the painted edge', async () => {
+async function runTravelProbe(code: string) {
   const scratch = await mkdtemp(join(tmpdir(), 'vela-apple-collection-'));
   try {
     const source = join(import.meta.dir, '../ios/CollectionTravel.swift');
     const probe = join(scratch, 'main.swift');
-    await Bun.write(probe, `
+    await Bun.write(probe, code);
+    const executable = join(scratch, 'range');
+    const compile = Bun.spawn([compiler!, source, probe, '-o', executable], { stderr: 'pipe' });
+    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
+    const run = Bun.spawn([executable], { stderr: 'pipe' });
+    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
+  } finally {
+    await rm(scratch, { recursive: true, force: true });
+  }
+}
+
+(compiler ? test : test.skip)('Apple catalogue looks ahead and slows before the painted edge', async () => {
+  await runTravelProbe(`
 precondition(collectionRangeLead(distance: 20, pitch: 100, cardsPerStep: 6, elapsed: 0.02) == 19)
 precondition(collectionRangeLead(distance: -20, pitch: 100, cardsPerStep: 6, elapsed: 0.02) == -19)
 precondition(collectionRangeLead(distance: 10, pitch: 100, cardsPerStep: 6, elapsed: 0.01) == 19)
@@ -21,12 +33,37 @@ precondition(collectionGlideOffset(from: 100, through: 275, at: 1000, elapsed: 0
 precondition(collectionGlideOffset(from: 100, through: 100, at: 1000, elapsed: 0.02) == 100)
 precondition(collectionGlideOffset(from: 100, through: 100.5, at: 1000, elapsed: 0.02) == 100.5)
 `);
-    const executable = join(scratch, 'range');
-    const compile = Bun.spawn([compiler!, source, probe, '-o', executable], { stderr: 'pipe' });
-    expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
-    const run = Bun.spawn([executable], { stderr: 'pipe' });
-    expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
-  } finally {
-    await rm(scratch, { recursive: true, force: true });
-  }
+}, 30000);
+
+(compiler ? test : test.skip)('Apple Home restores the outlined card at a stalled shelf and handles a clipped viewport', async () => {
+  await runTravelProbe(`
+import CoreGraphics
+
+let viewport = CGRect(x: 0, y: 100, width: 500, height: 260)
+let outlined = CGRect(x: 25, y: 105, width: 100, height: 125)
+let center = CGRect(x: 25, y: 175, width: 100, height: 125)
+let clipped = CGRect(x: 25, y: 75, width: 100, height: 310)
+
+var parked = HomeGlideFocusChoice<String>()
+parked.consider("outlined", frame: outlined, in: viewport, distance: 65)
+parked.consider("center", frame: center, in: viewport, distance: 10)
+parked.consider("clipped", frame: clipped, in: viewport, distance: 0)
+precondition(parked.target == "center")
+// Arrow release, Menu and Select all use the handoff for the outline currently on screen.
+precondition(parked.handoff(outlined: "outlined", frame: outlined, in: viewport) == "outlined")
+precondition(parked.handoff(outlined: "outlined", frame: nil, in: viewport) == "center")
+
+var short = HomeGlideFocusChoice<String>()
+short.consider("tall", frame: clipped, in: viewport, distance: 0)
+precondition(short.handoff(outlined: nil, frame: nil, in: viewport) == "tall")
+precondition(short.handoff(outlined: "tall", frame: clipped, in: viewport) == "tall")
+precondition(HomeGlideFocusChoice<String>().handoff(outlined: "old",
+    frame: CGRect(x: 25, y: -50, width: 100, height: 100), in: viewport) == nil)
+
+let underHeader = homeGlideVisibleBounds(viewport, coveredFromTop: 74)
+let hidden = CGRect(x: 25, y: 105, width: 100, height: 65)
+precondition(HomeGlideVisibility(frame: outlined, in: underHeader) == .partial)
+precondition(parked.handoff(outlined: "obscured", frame: hidden, in: underHeader) == "center")
+precondition(homeGlideVisibleBounds(viewport, coveredFromTop: 300).isNull)
+`);
 }, 30000);

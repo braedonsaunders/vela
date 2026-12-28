@@ -112,6 +112,8 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
   [shell, layout, reportHeader, hero, paint]);
   const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
+  const HomeFocusScope = fullWidthSection ? host.nativeCollections?.HomeFocusScope : undefined;
+  const content = <SkinNode node={node} ctx={ctx} />;
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
@@ -123,7 +125,7 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
                   <HomeEntryControl.Provider value={registerHomeEntry}>
                     <HomeEntryDestination.Provider value={homeEntry}>
                       <ShellBacking.Provider value={backingColor}>
-                        <SkinNode node={node} ctx={ctx} />
+                        {HomeFocusScope ? <HomeFocusScope style={{ flex: 1 }}>{content}</HomeFocusScope> : content}
                       </ShellBacking.Provider>
                     </HomeEntryDestination.Provider>
                   </HomeEntryControl.Provider>
@@ -260,6 +262,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     </View>
   ) : null;
   const PressScope = host.env.route === 'library' ? libraryPressScope() : undefined;
+  const warmHomePages = liteRender() || !!host.nativeCollections?.HomeFocusScope;
   const letters = (!systemTvFocus() || PressScope) && host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
     && host.env.library?.letterStrip && letterMode && host.doc.libraryLetters;
   const content = (
@@ -286,8 +289,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
-        ? <HomeWarmup host={host} /> : null}
+      {warmHomePages && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+        ? <HomeWarmup host={host} warmArtwork={liteRender()} /> : null}
       {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>

@@ -1,17 +1,32 @@
 import type { PlaybackPlan } from '@vela/player-api';
 
-/** Ether numbers its initial plan 1, before the viewer has issued any seek. */
-export function isExplicitLiveStart(seekGeneration: number | undefined, position: number, edge: number | undefined): boolean {
-  return (seekGeneration ?? 0) > 1 && Number.isFinite(position) &&
-    edge !== undefined && Number.isFinite(edge) && position < edge;
+interface LiveStart {
+  firstLoad: boolean;
+  seekGeneration?: number;
+  sourceGeneration?: number;
+  recoveryAtMs?: number;
+  position: number;
+  edge?: number;
 }
 
-/** Default starts let the engine join the current playlist. An edge join can also arrive after Start over. */
+/** Only an untouched session's first source can carry a stale opening cursor. */
+export function liveStartDecision({ firstLoad, seekGeneration, sourceGeneration, recoveryAtMs, position, edge }: LiveStart):
+  'initial' | 'edge' | undefined {
+  const knownEdge = edge !== undefined && Number.isFinite(edge);
+  if (knownEdge && position >= edge) return 'edge';
+  const recovering = Number.isFinite(recoveryAtMs);
+  if (firstLoad && (seekGeneration ?? 1) <= 1 && (sourceGeneration ?? 1) <= 1 && !recovering) return 'initial';
+  if (Number.isFinite(position) && (knownEdge || recovering)) return undefined;
+  return 'edge';
+}
+
 export function liveStart(plan: Pick<PlaybackPlan,
-  'channelId' | 'live' | 'positionSeconds' | 'seekGeneration'>): 'initial' | 'edge' | undefined {
+  'channelId' | 'live' | 'positionSeconds' | 'seekGeneration'> &
+  Partial<Pick<PlaybackPlan, 'sourceGeneration'>> & { timeshiftRecoveryAtMs?: number },
+  firstLoad = true, position = plan.positionSeconds): 'initial' | 'edge' | undefined {
   if ((!plan.live && !plan.channelId) || plan.live?.mode === 'startOver') return undefined;
-  const edge = plan.live?.liveEdgeSeconds;
-  if (isExplicitLiveStart(plan.seekGeneration, plan.positionSeconds, edge)) return undefined;
-  if (plan.seekGeneration > 1 || (edge !== undefined && Number.isFinite(edge) && plan.positionSeconds >= edge)) return 'edge';
-  return 'initial';
+  return liveStartDecision({
+    firstLoad, position, seekGeneration: plan.seekGeneration, sourceGeneration: plan.sourceGeneration,
+    recoveryAtMs: plan.timeshiftRecoveryAtMs, edge: plan.live?.liveEdgeSeconds,
+  });
 }

@@ -49,3 +49,16 @@ test('an explicit seek to zero needs a known edge', () => {
   })).toBe('edge');
   expect(liveStart({ ...warmTune, seekGeneration: 2, positionSeconds: 123, live: { mode: 'adaptive' } })).toBe('edge');
 });
+
+test('a remounted rewound recovery keeps its wall-clock target even at generation one', () => {
+  expect(liveStart({ ...warmTune, positionSeconds: 123, timeshiftRecoveryAtMs: 1000 })).toBeUndefined();
+});
+
+test('an observed two-minute delay survives a quality change and a same-source reload', () => {
+  const paused = { ...warmTune, sourceGeneration: 1, positionSeconds: 120,
+    live: { ...warmTune.live, liveEdgeSeconds: 240 } };
+  expect(liveStart(paused)).toBe('initial');
+  expect(liveStart({ ...paused, sourceGeneration: 2 })).toBeUndefined();
+  expect(liveStart(paused, false)).toBeUndefined();
+  expect(liveStart({ ...paused, positionSeconds: 240 }, false)).toBe('edge');
+});

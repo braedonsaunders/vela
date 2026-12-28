@@ -232,14 +232,20 @@ test('switches between embedded, off, and external subtitles through one applied
 });
 
 test('a new live plan starts at the playlist edge unless it names a viewer seek or Start over', () => {
-  const { requestedLiveStart, timeshiftLanding } = require('../logic');
-  const plan = { seekGeneration: 1, positionSeconds: 26, live: { mode: 'adaptive', liveEdgeSeconds: 120 } };
+  const { requestedLiveStart, timeshiftLanding, liveClockOrigin } = require('../logic');
+  const plan = { seekGeneration: 1, sourceGeneration: 1, positionSeconds: 120, live: { mode: 'adaptive', liveEdgeSeconds: 240 } };
   const playlist = '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n' +
-    Array.from({ length: 12 }, (_, i) => `#EXTINF:10,\nseg-${i}.ts\n`).join('');
+    Array.from({ length: 24 }, (_, i) => `#EXTINF:10,\nseg-${i}.ts\n`).join('');
   const headers = new Headers({ 'X-Ether-Live-Media-Sequence': '0', 'X-Ether-Live-Window-Start': '0' });
-  expect(timeshiftLanding(playlist, headers, plan.live, requestedLiveStart(plan)).position).toBe(90);
-  expect(requestedLiveStart({ ...plan, seekGeneration: 2 })).toBe(26);
-  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 120 })).toBeNull();
-  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 124 })).toBeNull();
-  expect(requestedLiveStart({ ...plan, positionSeconds: 0, live: { mode: 'startOver' } })).toBe(0);
+  expect(timeshiftLanding(playlist, headers, plan.live, requestedLiveStart(plan, true)).position).toBe(210);
+  expect(timeshiftLanding(playlist, headers, plan.live, requestedLiveStart({ ...plan, sourceGeneration: 2 }, true)).position).toBe(120);
+  expect(requestedLiveStart(plan, false)).toBe(120);
+  const landing = { offset: 348, segmentStart: 724, position: 725 };
+  expect(liveClockOrigin(landing, 348.125)).toBe(376);
+  expect(liveClockOrigin(landing, 0.125)).toBe(724);
+  expect(requestedLiveStart({ ...plan, timeshiftRecoveryAtMs: 1000 }, true)).toBe(120);
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2 }, true)).toBe(120);
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 240 }, false)).toBeNull();
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 244 }, false)).toBeNull();
+  expect(requestedLiveStart({ ...plan, positionSeconds: 0, live: { mode: 'startOver' } }, true)).toBe(0);
 });

@@ -287,7 +287,7 @@ internal class PlayerController(
       return
     }
     val firstJoin = next.live && startedLiveSession != next.sessionId
-    val position = next.positionForLoad()
+    val position = next.positionForLoad(firstJoin)
     val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin && position != null }
     if (next.live) startedLiveSession = next.sessionId
     val continuation = trackContinuation?.takeIf { it.first == source }?.second

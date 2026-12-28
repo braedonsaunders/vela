@@ -22,14 +22,17 @@ internal static class LiveTimeline
     internal static bool IsStartOver(JsonElement plan) =>
         Get(Get(plan, "live"), "mode") is { ValueKind: JsonValueKind.String } mode && mode.GetString() == "startOver";
 
-    internal static double? RequestedLiveStart(JsonElement plan)
+    internal static double? RequestedLiveStart(JsonElement plan, bool firstLoad)
     {
         var live = Get(plan, "live");
         var position = Number(plan, "positionSeconds");
         if (IsStartOver(plan)) return position;
-        // Ether's first plan is generation 1, even when its cursor is already behind the edge.
-        return Number(plan, "seekGeneration") > 1 && position < Number(live, "liveEdgeSeconds")
-            ? position : null;
+        var edge = Number(live, "liveEdgeSeconds");
+        if (position >= edge) return null;
+        bool recovering = Number(plan, "timeshiftRecoveryAtMs") != null;
+        if (firstLoad && (Number(plan, "seekGeneration") ?? 1) <= 1 &&
+            (Number(plan, "sourceGeneration") ?? 1) <= 1 && !recovering) return null;
+        return edge != null || recovering ? position : null;
     }
 
     internal static string[] LoadCommand(string url, JsonElement plan, double position, double origin)
@@ -68,7 +71,13 @@ internal static class LiveTimeline
         yield return new("demuxer-lavf-o", timeshiftStart ? "prefer_x_start=1" : IsStartOver(plan) ? "live_start_index=0" : "");
     }
 
-    internal sealed record Landing(double Offset, double SegmentStart, double Position);
+    internal sealed record Landing(double Offset, double SegmentStart, double Position)
+    {
+        // libavformat may retain the playlist-relative start (notably fMP4),
+        // or reset time-pos at the opening segment (common with transport streams).
+        internal double ClockOrigin(double firstClock) =>
+            Offset > 0 && Math.Abs(firstClock - Offset) < Math.Abs(firstClock) ? SegmentStart - Offset : SegmentStart;
+    }
 
     // The playlist header is authoritative. A plan anchor can also date a segment still in the list.
     internal sealed class Startup(JsonElement live, double? requested)
@@ -77,6 +86,7 @@ internal static class LiveTimeline
         internal Landing? Selected => Volatile.Read(ref landing);
         internal DateTime OpenedAt { get; } = DateTime.UtcNow;
         internal bool Placed { get; set; }
+        internal double? ClockOrigin { get; set; }
         static double? Parse(string? value) =>
             double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var n) && double.IsFinite(n) ? n : null;
 

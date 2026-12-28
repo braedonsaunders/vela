@@ -13,7 +13,7 @@ import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
 import { bindMedia, detachMedia } from './native-events';
-import { nativeLiveEdgeStart } from './live-join';
+import { nativeLiveEdgeStart, usesLivePlaylistStart } from './live-join';
 import { nativeOriginSeconds, nativeSeekTime, readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
@@ -70,6 +70,9 @@ export async function activateSource(
   retry?: DecoderRetry,
   joinsLive?: boolean,
 ) {
+  if (joinsLive === undefined && context.session.current?.live)
+    joinsLive = usesLivePlaylistStart(context.session.current, position,
+      context.session.presentedLiveSession !== context.session.current.id);
   if (initial && originalRefreshPending(context, context.session.controller.token())) {
     context.session.controller.suspend();
     return;
@@ -254,7 +257,7 @@ export async function activateSource(
         }
         // Its range can still be a point then. Starting a long window at its far end is worse than a short wait.
         const patience = performance.now() + 3000;
-        while (joinsLive && position - liveWindowStart > context.live.targetSeconds && !video.error
+        while (joinsLive && !video.error
             && nativeLiveEdgeStart(video.seekable, context.live.targetSeconds) === null && performance.now() < patience)
           await delay(50, token.signal);
         if (video.error) return; // The native error listener owns recovery.

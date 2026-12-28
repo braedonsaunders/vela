@@ -1,4 +1,4 @@
-import { isExplicitLiveStart } from '../../../src/live-start';
+import { liveStartDecision } from '../../../src/live-start';
 
 interface LiveJoin {
   live?: boolean;
@@ -6,18 +6,22 @@ interface LiveJoin {
   liveEdge?: number;
   liveWindowStart?: number;
   seekGeneration?: number;
+  sourceGeneration?: number;
+  timeshiftRecoveryAtMs?: number;
 }
 
 /** Whether an opening should use the current playlist rather than the server plan cursor. */
-export function usesLivePlaylistStart(session: LiveJoin, at: number): boolean {
-  return !!session.live && !session.startOver &&
-    !isExplicitLiveStart(session.seekGeneration, at, session.liveEdge);
+export function usesLivePlaylistStart(session: LiveJoin, at: number, firstLoad = true): boolean {
+  return !!session.live && !session.startOver && liveStartDecision({
+    firstLoad, position: at, edge: session.liveEdge,
+    seekGeneration: session.seekGeneration, sourceGeneration: session.sourceGeneration, recoveryAtMs: session.timeshiftRecoveryAtMs,
+  }) !== undefined;
 }
 
 /** Estimate the opening for state and telemetry. The media backend joins the actual playlist. */
-export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: number, sought: boolean): number {
+export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: number, sought: boolean, firstLoad = true): number {
   const { liveEdge, liveWindowStart } = session;
-  const atEdge = usesLivePlaylistStart(session, at);
+  const atEdge = usesLivePlaylistStart(session, at, firstLoad);
   if (liveEdge === undefined || !Number.isFinite(liveEdge)) return atEdge ? 0 : at;
   const belowWindow = sought && !session.startOver && liveWindowStart !== undefined && at < liveWindowStart;
   return atEdge || belowWindow ? Math.max(liveWindowStart ?? 0, liveEdge - targetSeconds) : at;

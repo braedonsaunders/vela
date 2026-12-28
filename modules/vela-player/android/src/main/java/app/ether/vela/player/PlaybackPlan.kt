@@ -185,8 +185,9 @@ internal class PlaybackPlan(
   val startOver: Boolean
     get() = live && liveMode == "startOver"
 
-  /** A replacement media path follows the same rule as the first load. */
-  fun positionForLoad(): Double? = positionSeconds.takeUnless { usesDefaultLiveStart || joinsLiveEdge }
+  /** Only the first load ignores the opening cursor of an untouched session. */
+  fun positionForLoad(firstLiveLoad: Boolean): Double? =
+    positionSeconds.takeUnless { joinsLiveEdge || (firstLiveLoad && usesDefaultLiveStart) }
 
   /** Whether another file than [previous] plays: the viewer's selection or the release behind it changed. */
   fun changesVersion(previous: PlaybackPlan?): Boolean =

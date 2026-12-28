@@ -123,6 +123,15 @@ describe('Vega Live TV playlist refresh & DVR state', () => {
     expect(shakaStartTime(makePlan({ live: undefined, channelId: undefined, positionSeconds: 45 }), 45, 0)).toBe(45);
   });
 
+  test('a generation-one quality change or reload keeps the watched position', () => {
+    const paused = makePlan({ seekGeneration: 1, sourceGeneration: 1, positionSeconds: 120,
+      live: { mode: 'adaptive', liveEdgeSeconds: 240 } });
+    expect(shakaStartTime(paused, 120, 0)).toBeNull();
+    expect(shakaStartTime({ ...paused, sourceGeneration: 2 }, 120, 0)).toBe(120);
+    expect(shakaStartTime(paused, 120, 0, false)).toBe(120);
+    expect(shakaStartTime(paused, 240, 0, false)).toBeNull();
+  });
+
   test('builds LiveSnapshot from Shaka seekRange and falls back to server edge before metadata', () => {
     const plan = makePlan();
     const fromRange = buildLiveSnapshotFromSeekRange(plan, { start: 0, end: 60 }, 100, 130, 10_000, false, false);

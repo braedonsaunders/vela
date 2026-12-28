@@ -278,20 +278,27 @@ test('Roku settles 100 to 96 after continuous readiness and drops the target sub
   `)).toBe('true\ntrue\ntrue\ntrue');
 });
 
-test('live starts only use the plan cursor for a viewer seek or Start over', () => {
+test('live starts preserve the observed cursor after a quality change or recovery', () => {
   expect(run(`
     sub Main()
-      plan = { seekGeneration: 1, positionSeconds: 26, live: { mode: "adaptive", liveEdgeSeconds: 120 } }
-      print playerStartPosition(plan) = invalid
+      plan = { seekGeneration: 1, sourceGeneration: 1, positionSeconds: 120, live: { mode: "adaptive", liveEdgeSeconds: 240 } }
+      print playerStartPosition(plan, true) = invalid
+      print playerStartPosition(plan, false) = 120
+      plan.sourceGeneration = 2
+      print playerStartPosition(plan, true) = 120
+      plan.sourceGeneration = 1
+      plan.timeshiftRecoveryAtMs = 1000
+      print playerStartPosition(plan, true) = 120
+      plan.delete("timeshiftRecoveryAtMs")
       plan.seekGeneration = 2
-      print playerStartPosition(plan) = 26
-      plan.positionSeconds = 120
-      print playerStartPosition(plan) = invalid
-      plan.positionSeconds = 124
-      print playerStartPosition(plan) = invalid
+      print playerStartPosition(plan, true) = 120
+      plan.positionSeconds = 240
+      print playerStartPosition(plan, false) = invalid
+      plan.positionSeconds = 244
+      print playerStartPosition(plan, false) = invalid
       plan.positionSeconds = 0
       plan.live.mode = "startOver"
-      print playerStartPosition(plan) = 0
+      print playerStartPosition(plan, true) = 0
     end sub
-  `)).toBe('true\ntrue\ntrue\ntrue\ntrue');
+  `)).toBe('true\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue\ntrue');
 });

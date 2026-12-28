@@ -146,7 +146,8 @@ export interface NativeCollectionProps extends ViewProps {
 export interface NativeCollections {
   NativeRows: ComponentType<NativeCollectionProps>;
   NativeGrid: ComponentType<NativeCollectionProps>;
-  HomeScroll?: ComponentType<ViewProps>;
+  HomeScroll?: ComponentType<ViewProps & { reduceMotion?: boolean; headerBottom?: number }>;
+  HomeFocusScope?: ComponentType<ViewProps>;
   clampHomeScroll?: true;
   /** Draw Home shelf frames only near the vertical viewport. */
   windowHomeShelves?: true;

@@ -59,3 +59,12 @@ test('Safari joins the next playable range when the live target lies in a gap', 
   expect(nativeLiveStart(38, seekable)).toBe(40);
   expect(nativeLiveStart(55, seekable)).toBe(50);
 });
+
+test('a handed-off cursor remains two minutes behind at generation one', () => {
+  const paused = { live: true, liveWindowStart: 100, liveEdge: 240, seekGeneration: 1, sourceGeneration: 1 };
+  expect(liveJoinPosition(paused, 120, target, false)).toBe(228);
+  expect(liveJoinPosition({ ...paused, sourceGeneration: 2 }, 120, target, false)).toBe(120);
+  expect(liveJoinPosition(paused, 120, target, false, false)).toBe(120);
+  expect(liveJoinPosition({ ...paused, timeshiftRecoveryAtMs: 1000 }, 120, target, false)).toBe(120);
+  expect(liveJoinPosition(paused, 240, target, false, false)).toBe(228);
+});
