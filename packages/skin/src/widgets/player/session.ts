@@ -26,6 +26,7 @@ import { failedVersionSwitch, selectedRecoveryVersion, versionCanRecoverInSDR, v
 import { canSeekLocally } from './local-seek';
 import { seekBurst } from './seek-burst';
 import { watchUpNextSeek } from './up-next-model';
+import { watchPlaybackSnapshot } from './watch-playback-state';
 
 const SEEK_BURST_MS = 90;
 const LOCAL_SEEK_COMMAND_MS = 5_000;
@@ -86,7 +87,8 @@ const HANDHELD_PICTURE_CHOICE = Platform.OS === 'ios' || Platform.OS === 'androi
 export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false): PlaybackSession {
   const pictureChoice = isTvFormFactor() || HANDHELD_PICTURE_CHOICE || webPicture;
   const vela = useVela();
-  const playback = useVelaState(state => state.playback);
+  const selectPlayback = useMemo(watchPlaybackSnapshot, []);
+  const playback = useVelaState(selectPlayback);
   const titleLoudness = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.loudness : undefined);
   const airDate = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.airDate : undefined);
   const settings = useVelaState(state => state.playerSettings);
