@@ -118,11 +118,19 @@ fun main() {
   check(layout.rowAt(layout.rowTop(19_998) + 1) == 19_998)
   val nearEnd = layout.window(layout.maxX, layout.maxY)
   check(nearEnd == GuideWindow(19_992, 20_000, 1350, 1440))
+  val destination = layout.rowTop(103) + 3
+  check(layout.landingRows(0.0, destination, 0f, 0f) == GuideTouchLanding(103, 112))
+  check(layout.landingRows(0.0, destination, 174f, 0f) == GuideTouchLanding(103, 115))
+  check(layout.landingRows(0.0, destination, 174f, 1f) == GuideTouchLanding(103, 112))
+  check(layout.landingRows(destination, layout.rowTop(14), 174f, 0f) == GuideTouchLanding(14, 23))
+  check(layout.landingRows(0.0, layout.maxY, 174f, 0f) == GuideTouchLanding(19_989, 20_000))
+  check(layout.landingRows(destination, destination, 0f, 0f) == null)
   val minute = layout.minute(124f, 120.0)
   layout.rtl = true
   check(layout.minute(236f, 120.0) == minute)
 
   layout.list = true
+  check(layout.landingRows(0.0, destination, 174f, 0f) == null)
   layout.rail = 0f
   layout.header = 0f
   check(layout.maxX == 0.0)
