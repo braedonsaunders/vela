@@ -407,6 +407,31 @@ test('TV advances through each confirmed slice without waiting for a farther sli
   }
 });
 
+test('a device that paints slowly takes the slices that arrived meanwhile in one update', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 26 * hour;
+  const ends: number[] = [];
+  let busy = 0;
+  const model = await loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      await Bun.sleep((Date.parse(query.from) - from) / hour * 4);
+      return source.guideWindow(query);
+    },
+  }, 'tv-slow-paint-runway', NOW, 0, { channels: rows, from, until }, {
+    clock: () => NOW, onVisible: partial => {
+      ends.push(partial.startsAt! + partial.loadedRanges![0]!.to * 60000);
+      const started = performance.now();
+      while (performance.now() - started < 60) busy++;
+    },
+  });
+  expect(ends[0]).toBe(from + 3 * hour);
+  expect(ends.length).toBeLessThanOrEqual(2);
+  expect(model.loadedRanges!.map(range => model.startsAt! + range.to * 60000)).toEqual([until]);
+});
+
 test('TV retains per-channel ready ranges when another slice is unavailable', async () => {
   const rows = makeChannels(2);
   const source = api(rows);

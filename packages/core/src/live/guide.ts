@@ -876,6 +876,9 @@ interface GuideRunwayFacts {
 }
 export type GuideRunwayModel = GuideModel & GuideRunwayFacts & { travelStartAt: number; travelEndAt: number };
 
+/** A publication cheaper than this needs no rest before the next. */
+const PREFIX_REST_FROM = 50;
+
 /** Project a small group of known rows across midnight without waiting for the lineup or day reads. */
 export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean; opening?: boolean },
   options: Pick<GuideReadOptions, 'archive' | 'archiveDays' | 'clock' | 'cancelled'> & { onVisible?(model: GuideRunwayModel): void },
@@ -915,21 +918,34 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
       projectGuide(guarded, day, now, retained, images, undefined, ids, undefined, options, window);
     let complete = false;
     const ready = new Set<number>();
-    let frontier = 0, delivered = 0;
-    // Publish the confirmed prefix in travel order while distant requests are still pending.
+    let frontier = 0, delivered = 0, publishing = false;
+    // Publish the confirmed prefix in travel order while distant requests are still pending. Each
+    // prefix projects and paints its earlier parts again, so a slow device that answered every part
+    // would spend seconds on listings nobody sees yet. Rest for twice what a publication cost; the
+    // next one takes whatever arrived meanwhile.
+    const publishPrefixes = async () => {
+      if (publishing) return;
+      publishing = true;
+      try {
+        while (!complete && frontier > delivered && frontier < parts.length && !options.cancelled?.()) {
+          const started = performance.now();
+          const count = frontier;
+          const first = parts[0]!, last = parts[count - 1]!;
+          const model = await projectWindow({ channels: read.channels, from: Math.min(first.from, last.from),
+            until: Math.max(first.until, last.until), parts: parts.slice(0, count) });
+          if (complete || count <= delivered || options.cancelled?.()) return;
+          delivered = count;
+          options.onVisible?.(atBounds(model));
+          await yieldGuideRows();
+          const cost = performance.now() - started;
+          if (cost > PREFIX_REST_FROM) await new Promise<void>(resolve => setTimeout(resolve, cost * 2));
+        }
+      } catch { /* The whole read reports the failure. */ } finally { publishing = false; }
+    };
     const partReady = options.onVisible && parts.length > 1 ? (index: number) => {
       ready.add(index);
-      const previous = frontier;
       while (ready.has(frontier)) frontier++;
-      if (frontier === previous || frontier === parts.length) return;
-      const count = frontier;
-      const first = parts[0]!, last = parts[count - 1]!;
-      void projectWindow({ channels: read.channels, from: Math.min(first.from, last.from),
-        until: Math.max(first.until, last.until), parts: parts.slice(0, count) }).then(model => {
-        if (complete || count <= delivered || options.cancelled?.()) return;
-        delivered = count;
-        options.onVisible?.(atBounds(model));
-      }, () => {});
+      void publishPrefixes();
     } : undefined;
     if (openingEnd > from && openingEnd < until && options.onVisible) {
       const first = projectWindow({ channels: read.channels, from, until: openingEnd, parts: parts.slice(0, 1) });
