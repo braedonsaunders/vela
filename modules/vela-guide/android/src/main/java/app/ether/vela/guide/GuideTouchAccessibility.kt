@@ -11,6 +11,7 @@ internal class GuideTouchAccessibility(
   view: View,
   private val visible: () -> List<Target>,
   private val scroll: (Int) -> Boolean,
+  private val timeLabels: () -> Pair<String, String>,
 ) : ExploreByTouchHelper(view) {
   class Target(
     val channel: String,
@@ -97,12 +98,17 @@ internal class GuideTouchAccessibility(
     node.className = "android.widget.ScrollView"
     node.isScrollable = true
     for (action in scrollActions) node.addAction(action)
+    val (earlier, later) = timeLabels()
+    if (earlier.isNotEmpty()) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(EARLIER, earlier))
+    if (later.isNotEmpty()) node.addAction(AccessibilityNodeInfoCompat.AccessibilityActionCompat(LATER, later))
   }
 
   override fun performAccessibilityAction(host: View, action: Int, args: Bundle?): Boolean =
     scroll(action) || super.performAccessibilityAction(host, action, args)
 
   companion object {
+    const val EARLIER = 0x0102ff01
+    const val LATER = 0x0102ff02
     private val scrollActions = listOf(
       AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_FORWARD,
       AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_SCROLL_BACKWARD,

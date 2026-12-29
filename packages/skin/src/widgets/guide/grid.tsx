@@ -100,6 +100,8 @@ export interface GridProps {
   onVisible(ids: string[]): void;
   onViewport(rows: readonly GuideChannel[], first: number, visible: number, drive?: GuideDrive): void;
   onTop?(): void;
+  onNow?(): void;
+  onTimeShift?(hours: number): void;
   onGroups?(): void;
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
   onRange(from: number, to: number, near?: { from: number; to: number; blockMinutes?: number }): void;
@@ -122,7 +124,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.cornerCount === b.cornerCount && a.touchGuide === b.touchGuide && a.topInToolbar === b.topInToolbar
   && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch && a.onWatchFull === b.onWatchFull
-  && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
+  && a.onNow === b.onNow && a.onTimeShift === b.onTimeShift && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
 function GuideGridContent(props: GridProps) {
@@ -1139,8 +1141,16 @@ function SharedGuideGrid(props: GridProps) {
       ref={nameRoot}
       onLayout={onBody}
       accessibilityLabel={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
+      accessibilityActions={props.touchGuide ? [
+        { name: 'earlier', label: msg('ui.earlierProgrammes') },
+        { name: 'later', label: msg('ui.laterProgrammes') },
+      ] : undefined}
+      onAccessibilityAction={props.touchGuide ? ({ nativeEvent }) => {
+        if (nativeEvent.actionName === 'earlier') props.onTimeShift?.(-2);
+        if (nativeEvent.actionName === 'later') props.onTimeShift?.(2);
+      } : undefined}
     >
-      <Ruler height={rulerHeight} viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} separateLabels={props.touchGuide} channelCount={props.cornerCount ? rows.length : undefined} />
+      <Ruler height={rulerHeight} viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} onNow={props.touchGuide ? props.onNow : undefined} separateLabels={props.touchGuide} channelCount={props.cornerCount ? rows.length : undefined} />
       {body.width > 0 ? (
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {phone ? (

@@ -133,7 +133,7 @@ export class GuideEngine {
 
   get origin() { return (this.data?.startsAt ?? 0) / MINUTE; }
   get rail() { return this.data?.rail ?? 0; }
-  get ruler() { return Math.round((this.data?.android?.ruler ?? 44) * Math.max(1, this.textScale)); }
+  get ruler() { return Math.round((this.data?.web?.ruler ?? this.data?.android?.ruler ?? 44) * Math.max(1, this.textScale)); }
   get rowHeight() { return Math.round((this.data?.row ?? 1) * Math.max(1, this.textScale)); }
   get scale() { return this.data?.scale ?? 1; }
   get timeline() { return Math.max(0, this.width - this.rail); }

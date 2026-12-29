@@ -2,12 +2,12 @@ import { guideRulerLabelStride, guideRulerShowsLabel } from './channel-layout';
 // The time ruler over the grid: half-hour ticks with labels, hours stronger, and the now pill.
 // It follows the timeline's horizontal scroll; the corner above the rail names the day.
 import { useEffect, useMemo, useState } from 'react';
-import { View, useWindowDimensions } from 'react-native';
+import { StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
-import { guideCalendarDays, localeContext, type GuideModel } from '@vela/core';
+import { guideCalendarDays, localeContext, msg, type GuideModel } from '@vela/core';
 import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, rulerTimesOffset, type GuidePaintWindow } from './geometry';
 import type { GuideLook } from './look';
-import { Line } from './parts';
+import { Line, Press } from './parts';
 import { useGuideMinute } from './clock';
 import { nativeTouchChannelCount } from './native-data';
 import { useLiveContext } from './live';
@@ -21,6 +21,7 @@ interface RulerProps {
   viewportWidth: number;
   small: boolean;
   separateLabels?: boolean;
+  onNow?(): void;
   viewportDay?: number;
   channelCount?: number;
   scrollX: SharedValue<number>;
@@ -32,7 +33,7 @@ interface RulerProps {
 const PILL_WIDTH = 88;
 const REST_MS = 450;
 
-export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, channelCount, separateLabels, times = '', height = RULER }: RulerProps) {
+export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, channelCount, separateLabels, onNow, times = '', height = RULER }: RulerProps) {
   const width = model.minutes * scale;
   const { fontScale } = useWindowDimensions();
   const labelStride = separateLabels ? guideRulerLabelStride(scale, fontScale) : 1;
@@ -129,6 +130,8 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
         {times ? <ChosenTimes look={look} times={times} now={minute} scale={scale} viewportWidth={viewportWidth}
           scrollX={scrollX} rested={rested} width={timesWidth} /> : null}
       </View>
+      {onNow ? <Press label={msg('live.jumpToNow')} onPress={onNow}
+        style={() => ({ ...StyleSheet.absoluteFillObject, left: rail, zIndex: 4 })}>{null}</Press> : null}
     </View>
   );
 }

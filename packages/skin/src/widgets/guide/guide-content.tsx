@@ -652,9 +652,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       ) : touchToolbar && showGrid ? (
         <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay}
           side={side} covered={groupPanel.open}>
-          <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} phone />
           <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
-          <IconButton look={look} label={msg('ui.laterProgrammes')} glyph="forward-chevron" onPress={() => shift(2)} phone />
           <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
             glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />
           <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
@@ -725,14 +723,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             <DayChips look={look} model={model} viewportDay={viewportDay} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges />
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
-            <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} />
+            {!touchGuide && !tvHeader ? <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} /> : null}
             <NowChip sectionEntry={visible} look={look} still={still} onPress={jumpNow} />
-            <IconButton
-              look={look}
-              label={msg('ui.laterProgrammes')}
-              glyph="forward-chevron"
-              onPress={() => shift(2)}
-            />
+            {!touchGuide && !tvHeader ? <IconButton look={look} label={msg('ui.laterProgrammes')}
+              glyph="forward-chevron" onPress={() => shift(2)} /> : null}
           </View>
           <View style={{ flex: 1, minWidth: 0 }} />
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 0 }}>
@@ -799,6 +793,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onWatch={tapChannel}
           onWatchFull={watch}
           onTop={rewind}
+          onNow={jumpNow}
+          onTimeShift={shift}
           onGroups={phone && !nativeGroups ? openGroups : undefined}
           nativeGroups={nativeGroups}
           onRange={onRange}
@@ -855,6 +851,8 @@ interface BodyProps {
   onVisible(ids: string[]): void;
   onViewport: GridProps['onViewport'];
   onTop(): void;
+  onNow(): void;
+  onTimeShift(hours: number): void;
   onGroups?(): void;
   nativeGroups?: GridProps['nativeGroups'];
   onAll(): void;
@@ -918,6 +916,8 @@ function GuideBody(props: BodyProps) {
         onWatch={props.onWatch}
         onWatchFull={props.onWatchFull}
         onTop={props.onTop}
+        onNow={props.onNow}
+        onTimeShift={props.onTimeShift}
         onGroups={props.onGroups}
         nativeGroups={props.nativeGroups}
         onRange={props.onRange}

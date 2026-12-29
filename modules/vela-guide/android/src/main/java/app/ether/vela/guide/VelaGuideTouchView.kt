@@ -35,7 +35,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var directionKey = KeyEvent.KEYCODE_UNKNOWN
   private val chrome = GuideTouchChrome(context)
   private val g = GuideTouchGeometry()
-  private val accessibility = GuideTouchAccessibility(this, ::accessibilityTargets, ::accessibilityScroll)
+  private val accessibility = GuideTouchAccessibility(this, ::accessibilityTargets, ::accessibilityScroll) {
+    data?.takeUnless { it.list }?.let { it.earlier to it.later } ?: ("" to "")
+  }
   private var announceAccessibility = true
   private val scroller = OverScroller(context, DecelerateInterpolator())
   private val config = ViewConfiguration.get(context)
@@ -767,7 +769,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun tap(px: Float, py: Float) {
-    if (chrome.top.contains(px, py - countHeight)) goToTop() else hit(px, py)?.let(::activate)
+    when {
+      chrome.top.contains(px, py - countHeight) -> goToTop()
+      !g.list && py >= countHeight && py < countHeight + g.header && g.logicalX(px) >= g.rail -> action("now")
+      else -> hit(px, py)?.let(::activate)
+    }
   }
 
   private fun goToTop() {
@@ -863,6 +869,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun accessibilityScroll(action: Int): Boolean {
     if (!ready) return false
+    if (!g.list && (action == GuideTouchAccessibility.EARLIER || action == GuideTouchAccessibility.LATER)) {
+      this.action(if (action == GuideTouchAccessibility.EARLIER) "earlier" else "later")
+      return true
+    }
     var nextX = x
     var nextY = y
     when (action) {

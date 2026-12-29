@@ -722,6 +722,17 @@ function CanvasGuide(props: NativeGuideProps) {
       <canvas ref={canvas} aria-hidden="true"
         style={{ ...layer, width: '100%', height: '100%', pointerEvents: 'none', zIndex: 1, transform: 'translateZ(0)' }} />
     </div>
+    {props.data.web?.touch ? (['earlier', 'later'] as const).map(action => (
+      <button key={action} type="button" className="vela-guide-time-action"
+        onClick={() => props.onProgramme({ nativeEvent: { channel: '', minute: 0, press: false, action } })}>
+        {msg(action === 'earlier' ? 'ui.earlierProgrammes' : 'ui.laterProgrammes')}
+      </button>
+    )) : null}
+    <style>{'.vela-guide-time-action:not(:focus){position:absolute;width:1px;height:1px;clip-path:inset(50%);overflow:hidden}.vela-guide-time-action:focus{position:relative;z-index:3}'}</style>
+    {props.data.web?.touch ? <button type="button" aria-label={msg('live.jumpToNow')}
+      onClick={() => props.onProgramme({ nativeEvent: { channel: '', minute: 0, press: false, action: 'now' } })}
+      style={{ position: 'absolute', top: 0, insetInlineStart: props.data.rail, insetInlineEnd: 0,
+        height: props.data.web.ruler, zIndex: 2, border: 0, background: 'transparent' }} /> : null}
     <button ref={top} type="button" hidden data-testid="guide-back-to-top" aria-label={msg('live.backToTop')}
       style={{ position: 'absolute', bottom: 16, insetInlineEnd: 16, zIndex: 3, borderRadius: look?.radiusControl ?? 20,
         padding: '9px 14px', fontSize: '0.875rem', cursor: 'pointer', color: look?.ink, background: look?.ui.popover,

@@ -314,6 +314,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func applyStyle() {
+        accessibilityCustomActions = style.nowList ? nil : [
+            UIAccessibilityCustomAction(name: style.label("earlier"), target: self, selector: #selector(earlierListings)),
+            UIAccessibilityCustomAction(name: style.label("later"), target: self, selector: #selector(laterListings)),
+        ]
+
         backgroundColor = style.colour("background")
         railHost.backgroundColor = style.colour("rail")
         cornerBackground.backgroundColor = style.colour("rail"); corner.textColor = style.colour("secondary")
@@ -873,8 +878,23 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         }
     }
 
+    @objc private func earlierListings() -> Bool { shiftAccessibility("earlier") }
+    @objc private func laterListings() -> Bool { shiftAccessibility("later") }
+
+    private func shiftAccessibility(_ direction: String) -> Bool {
+        guard enabled, !style.nowList else { return false }
+        onProgramme(["channel": "", "minute": 0, "press": false, "action": direction])
+        return true
+    }
+
     @objc private func tapped(_ gesture: UITapGestureRecognizer) {
-        guard gesture.state == .ended, let hit = hit(at: gesture.location(in: self)) else { return }
+        guard gesture.state == .ended else { return }
+        let point = gesture.location(in: self)
+        if !style.nowList, ruler.frame.contains(point) {
+            onProgramme(["channel": "", "minute": 0, "press": false, "action": "now"])
+            return
+        }
+        guard let hit = hit(at: point) else { return }
         becomeFirstResponder()
         activate(hit)
     }

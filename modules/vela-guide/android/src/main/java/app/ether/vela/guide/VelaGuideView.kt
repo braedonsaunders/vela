@@ -494,7 +494,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
           if (event.repeatCount > 0) {
             beginTimeTravel(keyCode, current)
             val repeatMs = event.eventTime - timeKeyAt
-            if (repeatMs < 200L) travelSpeed = timeDirection(keyCode) * guideTravelSpeed(repeatMs)
+            if (repeatMs < 200L) travelSpeed = timeDirection(keyCode) * guideTravelSpeed(repeatMs, SystemClock.uptimeMillis() - heldAt)
           } else {
             step(keyCode, current)
             reportWindow(current, trailing = true)

@@ -75,7 +75,7 @@ export interface NativeGuideProps {
   topInToolbar?: boolean;
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
-  data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity };
+  data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity; touch?: boolean; ruler: number };
     days?: readonly GuideCalendarDay[]; nameMotion?: boolean;
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; naturalCorner?: boolean; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: (ReturnType<typeof nativeGuideChannels>[number] & { coverage?: GridProps['model']['loadedRanges'] })[];
     drawings: RowDrawing[];
@@ -99,7 +99,7 @@ export interface NativeGuideProps {
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean } }): void;
-  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
+  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'now' | 'earlier' | 'later' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
@@ -458,7 +458,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         fontScale, still, groups, insets, androidTouch),
       identity, fixedPreview, compactRows: compactPhone, activation, ruler, topInToolbar, compactHeader: touchGuide,
     } : undefined;
-    const result = { ...(web && { web: { look, still, small: small || compact, identity } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
+    const result = { ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
       count: compactPhone || touchGuide ? undefined : channelCount } : touchStyle), ticks, dayLabel, naturalCorner: !!cornerCount, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
@@ -682,6 +682,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     }
     if (e.action === 'groups') { p.onGroups?.(); return; }
     if (e.action === 'top') { topRef.current(); return; }
+    if (e.action === 'now') { p.onNow?.(); return; }
+    if (e.action === 'earlier' || e.action === 'later') { p.onTimeShift?.(e.action === 'earlier' ? -2 : 2); return; }
     const webActivation = web && (e.press || e.action === 'watch' || e.action === 'details');
     const guide = directListings || webActivation ? p.liveView().guide : null;
     const gridChannel = webActivation ? undefined : p.rows[rowIndex.current.get(e.channel) ?? -1];
