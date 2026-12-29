@@ -1,7 +1,7 @@
 // The import form names, suggests and offers only what the server's import reads.
 import { describe, expect, test } from 'bun:test';
 import type { PlaylistImportSources } from '@vela/core';
-import { importFileModeLabel, importFileTextLabel, importRefusalMessage, importSampleLinks, importSubtitle, importUrlPlaceholder } from '../src/blocks/import-copy';
+import { importExportInstructions, importFileModeLabel, importFileTextLabel, importRefusalMessage, importSampleLinks, importSubtitle, importUrlPlaceholder } from '../src/blocks/import-copy';
 
 const deezer: PlaylistImportSources = { links: ['deezer'], files: ['m3u', 'csv'], maxTracks: 500 };
 const both: PlaylistImportSources = { links: ['deezer', 'spotify'], files: ['m3u', 'csv'], maxTracks: 0 };
@@ -34,6 +34,13 @@ describe('source-driven copy', () => {
     expect(importFileModeLabel(csv)).toBe('CSV file');
     expect(importFileTextLabel(csv)).toBe('Tracklist contents (CSV)');
     expect(importSampleLinks(csv)).toEqual([]);
+  });
+
+  test('automatic imports explain unpacking and name only advertised export formats', () => {
+    const exports: PlaylistImportSources = { ...both, files: ['m3u', 'csv', 'json'], maxTracks: 500 };
+    expect(importExportInstructions(exports)).toBe('Unpack your download and choose JSON or CSV files. Matched music is added automatically.');
+    expect(importExportInstructions({ ...exports, files: ['json'] })).toContain('choose JSON files');
+    expect(importSubtitle(exports)).toContain('Playlist review is limited to 500 tracks.');
   });
 
   test('nothing to import', () => {

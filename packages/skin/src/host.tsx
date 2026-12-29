@@ -33,6 +33,8 @@ export interface SkinHost {
   env: Env;
   viewport: Viewport;
   playerPointer?: boolean;
+  /** Select files when this host has a document picker. */
+  pickMusicImportFiles?(formats: readonly import('@vela/core').PlaylistImportFormat[]): Promise<import('@vela/core').PickedPlaylistImportFile[]>;
   /** The host's primary input: `touch` (a finger on the screen), `pointer` (a mouse or trackpad) or
    * `remote` (a television's). The player's phone geometry keys on it; absent, a pointer. */
   primaryInput?: PrimaryInput;

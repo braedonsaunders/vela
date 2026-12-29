@@ -75,6 +75,7 @@ import { readInterfaceSize, saveInterfaceSize } from './interface-size';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
+import { pickMusicImportFiles } from './data/music-import-picker';
 import { preferences } from './data/preferences';
 import { watchViewerVisibility } from './data/viewer-visibility';
 import { foregroundViewerStream, viewerEventsPlaybackBusy } from './viewer-event-playback';
@@ -935,6 +936,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       env,
       viewport: documentViewport,
       playerPointer,
+      pickMusicImportFiles,
       primaryInput: input,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',
