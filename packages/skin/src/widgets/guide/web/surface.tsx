@@ -1,3 +1,4 @@
+import { guideChannelStarLabel } from '../channel-star';
 import { viewportGuideDay } from '../viewport-day';
 import { restingGuideName } from '../name-motion';
 import { WebGuideNameMotion } from './name-motion';
@@ -211,7 +212,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function railTarget(index: number): Target | undefined {
     const channel = engine.channels[index];
     if (!channel) return;
-    return { id: railId(channel.id), label: msg('ui.watchChannel', { channel: channel.name }),
+    return { id: railId(channel.id), label: guideChannelStarLabel(msg('ui.watchChannel', { channel: channel.name }),
+      engine.favourite(channel)),
       channel: channel.id, index, minute: engine.minute, rail: true,
       left: scroll.scrollLeft * scrollDirection(), top: index * engine.rowHeight, width: engine.rail, height: engine.rowHeight };
   }

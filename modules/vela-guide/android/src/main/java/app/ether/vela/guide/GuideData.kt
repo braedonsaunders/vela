@@ -128,6 +128,8 @@ internal data class GuideStyle(
   val emptyLabel: String = "",
   val watch: String = "",
   val identity: GuideChannelIdentity? = null,
+  val logoStar: GuideLogoStar? = null,
+  val favouriteLabel: String = "",
 )
 
 internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String, val shortLabel: String)
@@ -204,7 +206,8 @@ internal fun decodeData(raw: JSONObject): GuideData {
   val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),
     sample.text("font"), options.text("font"), sample.dp("titleSize", 18.2f), sample.dp("detailSize", 15.6f),
-    raw.text("emptyLabel"), options.text("watch"), identity)
+    raw.text("emptyLabel"), options.text("watch"), identity,
+    raw.optJSONObject("logoStar")?.let(::guideLogoStar), raw.text("favouriteLabel"))
   val rows = raw.optJSONArray("rows").objects().map { row ->
     val id = row.getString("id")
     val rail = row.child("android")

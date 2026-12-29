@@ -400,3 +400,14 @@ test('iPad prepares one extra rightward guide bucket before the first fling', ()
   expect(appleTabletGuideRead(viewport, 960).to).toBe(960);
   expect(appleTabletGuideDrawingWindow(viewport, 840).to).toBe(840);
 });
+
+test('the native lineup delivers favourite changes without requiring a logo or programme window', () => {
+  const ordinary = { id: 'one', name: 'News', number: '1', logo: '', favorite: false } as GuideChannel;
+  const initial = nativeGuideLineup([ordinary]);
+  expect(initial[0]?.favourite).toBe(false);
+  const starred = { ...ordinary, favorite: true };
+  const next = nativeGuideLineup([starred], initial, false, [ordinary], () => new Set([0]));
+  expect(next).not.toBe(initial);
+  expect(next[0]).toMatchObject({ favourite: true, logo: '', logoKey: initial[0]!.logoKey });
+  expect(nativeGuideLineup([{ ...starred }], next)).toBe(next);
+});

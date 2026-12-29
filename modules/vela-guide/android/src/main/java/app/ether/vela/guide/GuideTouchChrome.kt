@@ -80,10 +80,9 @@ internal class GuideTouchChrome(private val context: Context) {
         val layout = identity
         val textWidth = width - (layout?.let { it.inset * 2f + it.logoWidth + it.gap } ?: 122f)
         item.number = if (layout == null) label(channel.number, 12f, colours.secondary, minOf(60f, textWidth / 3)) else null
-        val favourite = info?.favourite ?: channel.favourite
         val name = if (layout != null && channel.number.isNotEmpty()) "${
           channel.number} · ${channel.name}" else channel.name
-        val nameWidth = textWidth - (if (layout == null) item.number?.width ?: 0f else 0f) - if (favourite) 24f else 6f
+        val nameWidth = textWidth - (if (layout == null) item.number?.width ?: 0f else 0f) - 6f
         item.name = label(name, if (data.compactRows && layout != null) 11f else 12f, colours.secondary, nameWidth, true, if (layout != null && data.compactRows) 2 else 1)
         item.title = label(info?.now.orEmpty(), if (data.compactRows && layout != null) 13f else 16f, colours.ink, textWidth, info?.airing == true)
         item.remaining = label(if (data.compactRows) "" else info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
@@ -91,7 +90,7 @@ internal class GuideTouchChrome(private val context: Context) {
         item.progress = (info?.progress ?: 0f).coerceIn(0f, 100f) / 100f
         item.bitmap = logos.bitmap(channel)
         item.monogram = label(channel.monogram, 12f, colours.secondary, 40f, true)
-        item.favourite = label(if (favourite) "★" else "", 12f, colours.accent, 18f)
+        item.favourite = info?.favourite ?: channel.favourite
       }
     }
     for (i in visible until listRows.size) listRows[i].bitmap = null
@@ -124,11 +123,12 @@ internal class GuideTouchChrome(private val context: Context) {
         paint.color = -1
         canvas.drawBitmap(bitmap, null, image, paint)
       } else item.monogram?.let { draw(canvas, it, logoCentre - it.width / 2, centreY) }
+      if (item.favourite) guideStyle?.logoStar?.draw(canvas,
+        if (rtl) width - logoX - logoWidth else logoX, centreY - logoHalfHeight, logoWidth, colours.accent)
       val nameX = textX + (if (layout == null) item.number?.let { it.width + 6f } ?: 0f else 0f)
       val nameY = y + rowHeight * headerY
       if (layout == null) draw(canvas, item.number, textX, nameY)
       draw(canvas, item.name, nameX, nameY)
-      draw(canvas, item.favourite, nameX + (item.name?.width ?: 0f) + 6f, nameY)
       draw(canvas, item.title, textX, y + rowHeight * titleY)
       val remaining = item.remaining
       if (remaining != null) {
@@ -219,6 +219,6 @@ internal class GuideTouchChrome(private val context: Context) {
     var remaining: Label? = null
     var next: Label? = null
     var monogram: Label? = null
-    var favourite: Label? = null
+    var favourite = false
   }
 }

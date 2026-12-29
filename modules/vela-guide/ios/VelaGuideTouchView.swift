@@ -213,7 +213,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let oldMode = style.nowList
         let oldStyle = style
         let oldVersion = styleVersion
-        let next = GuideTouchStyle(touch, chrome: data["chrome"] as? [String: Any] ?? [:])
+        let next = GuideTouchStyle(touch, chrome: data["chrome"] as? [String: Any] ?? [:],
+            star: data["logoStar"], favouriteLabel: data["favouriteLabel"] as? String ?? "")
         revision += 1
         if style.appearance != next.appearance || row != guideNumber(data["row"], 58) { styleVersion += 1 }
         if styleVersion != oldVersion || style.tapLabels != next.tapLabels { slotVersion += 1 }

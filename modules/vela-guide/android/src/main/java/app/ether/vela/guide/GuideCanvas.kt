@@ -17,11 +17,8 @@ import android.util.LruCache
 import com.facebook.react.common.assets.ReactFontManager
 import java.text.NumberFormat
 import java.util.Locale
-import kotlin.math.PI
 import kotlin.math.ceil
-import kotlin.math.cos
 import kotlin.math.floor
-import kotlin.math.sin
 
 /** A reusable draw list. Text shaping, allocations and cache lookups happen before traversal. */
 internal class GuideCanvas(private val context: Context) {
@@ -29,16 +26,6 @@ internal class GuideCanvas(private val context: Context) {
   /** Straight fills without smoothed edges: those are blended pixel by pixel over everything beneath them. */
   private val flat = Paint()
   private val dashed = DashPathEffect(floatArrayOf(5f, 4f), 0f)
-  private val star = Path().apply {
-    for (point in 0 until 10) {
-      val angle = point * PI / 5 - PI / 2
-      val radius = if (point % 2 == 0) 5 else 2
-      val x = (cos(angle) * radius).toFloat()
-      val y = (sin(angle) * radius).toFloat()
-      if (point == 0) moveTo(x, y) else lineTo(x, y)
-    }
-    close()
-  }
   private val arrow = Path()
   private val imageRect = RectF()
   private val rows = ArrayList<RowFrame>()
@@ -180,7 +167,7 @@ internal class GuideCanvas(private val context: Context) {
       frame.favourite = row?.favourite ?: channel.favourite
       val identity = style.identity
       val nameStart = identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
-      val nameWidth = rail - nameStart - (identity?.inset ?: 14f) - if (frame.favourite) 15f else 0f
+      val nameWidth = rail - nameStart - (identity?.inset ?: 14f)
       frame.fitLogo(bitmap, railTileWidth(), railTileHeight())
       val splitTile = !touch && style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
       val numberWidth = if (splitTile) (railTileWidth(split = true) - 8f) / 2f else 42f
@@ -568,6 +555,7 @@ internal class GuideCanvas(private val context: Context) {
       val centre = tileLeft + tileWidth * (if (splitTile) 0.25f else 0.5f)
       monogram.draw(canvas, centre - monogram.width / 2f, tileCentre)
     }
+    if (row.favourite) style.logoStar?.draw(canvas, tileLeft, top, tileWidth, colours.accent, mirrored = rtl)
     if (number != null) {
       when {
         splitTile -> number.draw(canvas, tileLeft + tileWidth * 0.75f - number.width / 2f, tileCentre)
@@ -578,13 +566,6 @@ internal class GuideCanvas(private val context: Context) {
     val name = row.name ?: return
     if (compactTouch) {
       name.draw(canvas, (rail - name.width) / 2f, top + tileHeight + 2f + name.height / 2f)
-      if (row.favourite) {
-        val marker = canvas.save()
-        canvas.translate(rail - 8f, y + 9f)
-        paint.color = colours.accent
-        canvas.drawPath(star, paint)
-        canvas.restoreToCount(marker)
-      }
       return
     }
     val nameLeft = identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
@@ -592,13 +573,6 @@ internal class GuideCanvas(private val context: Context) {
     val supportingHeight = if (row.progress >= 0f) 9f else 24f
     val nameY = middle - supportingHeight / 2f
     name.draw(canvas, nameLeft, nameY)
-    if (row.favourite) {
-      val starCanvas = canvas.save()
-      canvas.translate(nameLeft + name.width + 10f, nameY)
-      paint.color = colours.accent
-      canvas.drawPath(star, paint)
-      canvas.restoreToCount(starCanvas)
-    }
     val under = nameY + name.height / 2f
     if (row.progress >= 0f) {
       val barWidth = maxOf(0f, rail - nameLeft - endPadding)

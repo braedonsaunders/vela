@@ -16,7 +16,7 @@ export type Row = {
   unavailable: Range[];
   listed: boolean;
   progress: number | null;
-  favourite: boolean;
+  favourite?: boolean;
 };
 const MINUTE = 60_000;
 const HOLD = 125;
@@ -102,7 +102,7 @@ export function mergeRow(previous: Row | undefined, row: Data['rows'][number], d
   }
   const listed = confirm ? Boolean(source.listed) : previous?.listed ?? Boolean(incoming.length);
   const progress = source.android?.progress == null ? null : source.android.progress / 100;
-  const favourite = source.android?.favourite ?? false;
+  const favourite = source.android?.favourite;
   if (previous && previous.listed === listed && previous.progress === progress && previous.favourite === favourite &&
       sameRanges(previous.coverage, coverage) && sameRanges(previous.unavailable, unavailable) &&
       previous.cells.length === cells.length && previous.cells.every((cell, i) => sameCell(cell, cells[i]!))) return previous;
@@ -274,6 +274,10 @@ export class GuideEngine {
       }
     }
     this.openingAiring = false;
+  }
+
+  favourite(channel: Channel, row = this.rows.get(channel.id)): boolean {
+    return row?.favourite ?? channel.favourite;
   }
 
   private boundMinute(minute: number) { return clamp(minute, Math.max(0, (this.data?.minutes ?? 0) - 0.01)); }

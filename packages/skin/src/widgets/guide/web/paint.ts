@@ -1,3 +1,4 @@
+import { guideChannelStar, guideChannelStarCanvasX, guideChannelStarEdge, guideChannelStarPath } from '../channel-star';
 import { shortGuideClock } from '../channel-layout';
 import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from '../geometry';
 import { guideRulerLabelOffset } from '../channel-layout';
@@ -57,6 +58,7 @@ export class GuidePainter {
   private look: GuideLook | undefined;
   private key = '';
   private rtl = false;
+  private star?: Path2D;
   private railFocused = false;
   private textScale = 1;
   private fontsReady = false;
@@ -249,6 +251,20 @@ export class GuidePainter {
       ctx.font = this.font(750, 13);
       this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, logoY + logoHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
     }
+    if (engine.favourite(channel, row)) {
+      const { inset, stroke } = guideChannelStar;
+      const star = this.star ??= new Path2D(guideChannelStarPath);
+      ctx.save();
+      ctx.translate(guideChannelStarCanvasX(logoX, logoWidth, this.rtl), logoY + inset);
+      if (this.rtl) ctx.scale(-1, 1);
+      ctx.strokeStyle = guideChannelStarEdge;
+      ctx.lineWidth = stroke;
+      ctx.lineJoin = 'round';
+      ctx.stroke(star);
+      ctx.fillStyle = look.accent;
+      ctx.fill(star);
+      ctx.restore();
+    }
     if (slimName) {
       const width = rail - 10;
       ctx.font = this.font(620, 11);
@@ -267,14 +283,11 @@ export class GuidePainter {
     }
     const nameX = identity ? identity.inset + logoWidth + identity.gap : 140;
     const room = rail - nameX - (identity?.inset ?? 14);
-    const nameWidth = room - (row?.favourite ? 16 : 0);
-    const block = this.nameBlock(ctx, channel.name, nameWidth);
+    const block = this.nameBlock(ctx, channel.name, room);
     const centre = rowHeight / 2 - 4 * this.textScale;
     const halfLine = block.second ? 8 * this.textScale : 0;
-    this.text(ctx, block.first, nameX, centre - halfLine, nameWidth, look.ink, 14, 620);
-    if (block.second) this.text(ctx, block.second, nameX, centre + halfLine, nameWidth, look.ink, 14, 620);
-    if (row?.favourite) this.text(ctx, '★', nameX + Math.min(nameWidth, this.measure(ctx, block.first)) + 5,
-      centre - halfLine, 11, look.accent, 10, 600);
+    this.text(ctx, block.first, nameX, centre - halfLine, room, look.ink, 14, 620);
+    if (block.second) this.text(ctx, block.second, nameX, centre + halfLine, room, look.ink, 14, 620);
     if (row?.progress != null) {
       rect(ctx, look.track, nameX, rowHeight / 2 + 9 * this.textScale + halfLine, room, 2);
       rect(ctx, look.accent, nameX, rowHeight / 2 + 9 * this.textScale + halfLine, room * row.progress, 2);
@@ -306,7 +319,7 @@ export class GuidePainter {
     const identity = engine.data?.web?.identity;
     const inset = slim ? 5 : identity ? identity.inset + identity.logoWidth + identity.gap : 140;
     const width = slim ? engine.rail - 10
-      : engine.rail - inset - (identity?.inset ?? 14) - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
+      : engine.rail - inset - (identity?.inset ?? 14);
     const name = channel.name;
     const block = this.nameBlock(this.ctx, name, width, slim ? 11 : 14);
     if (!block.overflow) return;

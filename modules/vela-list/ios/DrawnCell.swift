@@ -7,15 +7,18 @@ import UIKit
 struct ListPalette {
     let raw: [String: Any]
     private let colours: [String: CGColor]
+    let logoStar: ListLogoStar?
     init(_ raw: [String: Any]) {
         self.raw = raw
-        colours = ["ink", "secondary", "accent", "warning", "focus", "focusInk", "focusEdge", "selected",
+        let resolved: [String: CGColor] = ["ink", "secondary", "accent", "warning", "focus", "focusInk", "focusEdge", "selected",
                    "background", "separator", "imageBackground"].reduce(into: [:]) { result, key in
             guard let number = raw[key] as? NSNumber else { return }
             let n = UInt32(truncatingIfNeeded: number.int64Value)
             result[key] = UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
                                   blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255).cgColor
         }
+        colours = resolved
+        logoStar = ListLogoStar(raw["logoStar"] as? [String: Any], accent: resolved["accent"])
     }
     func size(_ key: String, _ fallback: CGFloat = 0) -> CGFloat { CGFloat((raw[key] as? NSNumber)?.doubleValue ?? Double(fallback)) }
     func colour(_ key: String) -> CGColor? { colours[key] }
@@ -24,11 +27,46 @@ struct ListPalette {
     var checkLeading: Bool { raw["check"] as? String == "leading" }
 }
 
+struct ListLogoStar {
+    let side: CGFloat, inset: CGFloat
+    let image: CGImage?
+
+    init?(_ spec: [String: Any]?, accent: CGColor?) {
+        guard let spec, let accent, let size = spec["size"] as? NSNumber,
+              let inset = spec["inset"] as? NSNumber, let stroke = spec["stroke"] as? NSNumber,
+              let edge = spec["edge"] as? NSNumber, let points = spec["points"] as? [NSNumber],
+              size.doubleValue > 0, points.count >= 6, points.count.isMultiple(of: 2) else { return nil }
+        let side = CGFloat(size.doubleValue)
+        self.side = side
+        self.inset = CGFloat(inset.doubleValue)
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: points[0].doubleValue, y: points[1].doubleValue))
+        for i in stride(from: 2, to: points.count, by: 2) {
+            path.addLine(to: CGPoint(x: points[i].doubleValue, y: points[i + 1].doubleValue))
+        }
+        path.closeSubpath()
+        let colour = UInt32(truncatingIfNeeded: edge.int64Value)
+        let outline = UIColor(red: CGFloat((colour >> 16) & 255) / 255, green: CGFloat((colour >> 8) & 255) / 255,
+                              blue: CGFloat(colour & 255) / 255, alpha: CGFloat(colour >> 24) / 255)
+        image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { renderer in
+            let context = renderer.cgContext
+            context.setStrokeColor(outline.cgColor)
+            context.setLineWidth(CGFloat(stroke.doubleValue))
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+            context.setFillColor(accent)
+            context.addPath(path)
+            context.fillPath()
+        }.cgImage
+    }
+}
+
 // The cell composes Core Animation layers. Text/layout and image requests are set on binding
 // or geometry changes. The focus update paints the existing layers in place.
 final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let fill = CALayer(), imageSurface = CALayer(), picture = CALayer()
-    private let iconSurface = CALayer(), iconMask = CALayer()
+    private let iconSurface = CALayer(), iconMask = CALayer(), star = CALayer()
     private let progress = CALayer(), elapsed = CALayer(), separator = CALayer()
     private let labels = (0..<11).map { _ in CATextLayer() }
     private var inks: [CGColor?] = Array(repeating: nil, count: 11)
@@ -88,6 +126,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             layer.truncationMode = .end
             contentView.layer.addSublayer(layer)
         }
+        contentView.layer.addSublayer(star)
         isAccessibilityElement = true
         #if os(iOS)
         accessoryTap.delegate = self
@@ -218,9 +257,10 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             if chosen || row.pending == true { text(row.pending == true ? "◌" : "✓", start, w, height / 2, titleFont, "accent") }
             start += w + gap
         }
+        let logoMarked = row.kind == "channel" && palette.logoStar != nil
         let tail: String? = !palette.checkLeading && row.pending == true ? "◌"
-            : chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true ? "★" : nil)
-        if row.marked == true, row.trailing != nil, row.favoriteAction == nil {
+            : chosen && !palette.checkLeading && row.kind != "track" ? "✓" : row.trailing ?? (row.marked == true && !logoMarked ? "★" : nil)
+        if row.marked == true, !logoMarked, row.trailing != nil, row.favoriteAction == nil {
             end -= 14
             text(row.kind == "track" ? "♥" : "★", end, 14, height / 2, detailFont, "accent")
             end -= gap
@@ -273,6 +313,15 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             start += imageWidth + gap
         } else {
             imageSurface.isHidden = true
+        }
+
+        if logoMarked, row.marked == true, !imageSurface.isHidden, let artwork = palette.logoStar {
+            let tile = imageSurface.frame
+            star.contents = artwork.image
+            star.frame = CGRect(x: tile.maxX - artwork.inset - artwork.side, y: tile.minY + artwork.inset,
+                                width: artwork.side, height: artwork.side)
+        } else {
+            star.contents = nil
         }
 
         let name = row.kind == "channel" ? row.leading.map { "\($0) · \(row.title)" } ?? row.title : row.title

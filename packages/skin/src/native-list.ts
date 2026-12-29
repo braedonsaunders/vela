@@ -1,3 +1,4 @@
+import type { GuideChannelStar } from './widgets/guide/channel-star';
 import { createContext, useContext, type ComponentType } from 'react';
 import type { ViewProps } from 'react-native';
 
@@ -50,6 +51,7 @@ export interface ListLook {
   imageWidth?: number;
   imageHeight?: number;
   imageRadius?: number;
+  logoStar?: GuideChannelStar;
   centred?: boolean;
   check?: 'leading' | 'trailing';
 }

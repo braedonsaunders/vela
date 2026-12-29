@@ -2,7 +2,7 @@
 export function guideChannelRail(ordinary: number, viewport: number, wideTouch: boolean, slimTouch = false): number {
   if (slimTouch && viewport > 0) return Math.min(96, Math.round(viewport / 4));
   if (!wideTouch || viewport <= 0) return ordinary;
-  // 12 average-width characters per line, with room for a favourite marker.
+  // 12 average-width characters per line, with room for wider letters.
   const identity = guideChannelIdentity(false, false);
   const readable = identity.inset * 2 + identity.logoWidth + identity.gap + 12 * 7.5 + 16;
   return Math.min(ordinary, readable, Math.floor(viewport * 0.30));

@@ -8,7 +8,7 @@ import { focusTarget, type Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
 import Animated, { useAnimatedStyle, useSharedValue, useReducedMotion, withSpring, ReduceMotion, type SharedValue } from 'react-native-reanimated';
-import { useCallback, useState, useEffect, useRef, useId, useContext, type ReactNode } from 'react';
+import { memo, useCallback, useState, useEffect, useRef, useId, useContext, type ReactNode } from 'react';
 import { findNodeHandle, Platform, Text, View, type LayoutChangeEvent, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 import { msg } from '@vela/core';
@@ -18,6 +18,7 @@ import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
 import { guideEscapeKey } from './navigation';
 import { remoteEventSource } from '../../tv-focus';
+import { guideChannelStar, guideChannelStarEdge, guideChannelStarPath } from './channel-star';
 import type { GuideLook } from './look';
 
 export function Glyph({ name, size, color }: { name: string; size: number; color: string }) {
@@ -297,7 +298,7 @@ export function Progress({
 }
 
 /** A channel's logo contained on a neutral tile, or its monogram. */
-export function LogoTile({
+export const LogoTile = memo(function LogoTile({
   look,
   logo,
   name,
@@ -307,6 +308,7 @@ export function LogoTile({
   radius = 8,
   size = 13,
   padding = 6,
+  favourite = false,
 }: {
   look: GuideLook;
   logo: string;
@@ -317,6 +319,7 @@ export function LogoTile({
   radius?: number;
   size?: number;
   padding?: number;
+  favourite?: boolean;
 }) {
   return (
     <View
@@ -326,6 +329,7 @@ export function LogoTile({
         flexShrink: 0,
         borderRadius: radius,
         overflow: 'hidden',
+        direction: 'ltr',
         padding,
         alignItems: 'center',
         justifyContent: 'center',
@@ -349,6 +353,14 @@ export function LogoTile({
           {monogram(name)}
         </Line>
       )}
+      {favourite ? (
+        <Svg width={guideChannelStar.size} height={guideChannelStar.size} pointerEvents="none"
+          style={{ position: 'absolute', top: guideChannelStar.inset - 1,
+            end: guideChannelStar.inset - 1 }}>
+          <Path d={guideChannelStarPath} fill="none" stroke={guideChannelStarEdge} strokeWidth={guideChannelStar.stroke} strokeLinejoin="round" />
+          <Path d={guideChannelStarPath} fill={look.accent} />
+        </Svg>
+      ) : null}
     </View>
   );
-}
+});

@@ -9,7 +9,8 @@ import { useGuideClockEpoch } from './clock';
 import { msg, type GuideChannel } from '@vela/core';
 import { railId } from './geometry';
 import type { GuideLook } from './look';
-import { Glyph, Line, LogoTile, Press, Progress } from './parts';
+import { guideChannelStarLabel } from './channel-star';
+import { Line, LogoTile, Press, Progress } from './parts';
 import { useGuideChannelFocus, type GuideRowFocus } from './row-focus';
 
 interface RailProps {
@@ -32,10 +33,15 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
   const logicalFocus = useGuideChannelFocus(focus, channel.id);
   const slim = !!touch && small && !identity;
   const logoHeight = identity?.logoHeight ?? (slim ? Math.min(24, Math.floor(row * 0.42)) : phone ? 32 : small ? 40 : 36);
+  const logoWidth = identity?.logoWidth ?? (small ? 64 : 58);
+  const tile = lightweight ? null : <LogoTile
+    look={look} channelId={channel.id} logo={channel.logo} name={channel.name} favourite={channel.favorite}
+    width={logoWidth} height={logoHeight} padding={slim ? 3 : undefined} size={slim ? 11 : undefined}
+  />;
   return (
     <Press
       nativeID={railId(channel.id)}
-      label={guideTapLabel(activation, channel.id, touch ? numberedChannelName(channel.name, channel.number) : channel.name)}
+      label={guideChannelStarLabel(guideTapLabel(activation, channel.id, touch ? numberedChannelName(channel.name, channel.number) : channel.name), channel.favorite)}
       onPress={() => onWatch(channel.id)}
       // On TV the focus engine walks the programmes; the rail stays a pointer and touch target.
       focusable={!Platform.isTV}
@@ -66,29 +72,19 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
           {channel.number}
         </Line>
       ) : null}
-      <View style={{ width: identity?.logoWidth ?? (small ? 64 : 58), height: logoHeight, justifyContent: 'center' }}>
-        {lightweight ? (small && !slim ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null) : <LogoTile
-          look={look}
-          channelId={channel.id}
-          logo={channel.logo}
-          name={channel.name}
-          width={identity?.logoWidth ?? (small ? 64 : 58)}
-          height={logoHeight}
-          padding={slim ? 3 : undefined}
-          size={slim ? 11 : undefined}
-        />}
-        {small && !touch && !phone && !lightweight ? (
-          <Line
-            look={look}
-            size={12}
-            weight={700}
-            tabular
-            style={{ position: 'absolute', right: 3, bottom: 2, textShadowColor: look.shadow, textShadowRadius: 3 }}
-          >
+      {lightweight ? (
+        <View style={{ width: logoWidth, height: logoHeight, justifyContent: 'center' }}>
+          {small && !slim ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null}
+        </View>
+      ) : small && !touch && !phone ? (
+        <View style={{ width: logoWidth, height: logoHeight }}>
+          {tile}
+          <Line look={look} size={12} weight={700} tabular
+            style={{ position: 'absolute', right: 3, bottom: 2, textShadowColor: look.shadow, textShadowRadius: 3 }}>
             {channel.number}
           </Line>
-        ) : null}
-      </View>
+        </View>
+      ) : tile}
       {phone && !touch && !lightweight ? (
         <Line look={look} size={11} color={look.inkSecondary} weight={650} tabular style={{ maxWidth: width - 16 }}>
           {channel.number}
@@ -105,16 +101,9 @@ function RailText({ look, channel: original, lightweight }: { look: GuideLook; c
   const channel = guideClockChannel(original, useGuideClockEpoch(!lightweight));
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-      <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
-        <Line nativeID={`guide-name-${channel.id}`} look={look} size={14} weight={620} lines={2} style={{ flexShrink: 1 }}>
-          {channel.name}
-        </Line>
-        {!lightweight && channel.favorite ? (
-          <View accessibilityLabel={msg('live.favourite')} accessible>
-            <Glyph name="star-fill" size={10} color={look.accent} />
-          </View>
-        ) : null}
-      </View>
+      <Line nativeID={`guide-name-${channel.id}`} look={look} size={14} weight={620} lines={2}>
+        {channel.name}
+      </Line>
       {/* The airing programme's own cell says how long is left; the rail keeps the channel's
           name whole and shows only how far along it is. */}
       {channel.nowId ? (

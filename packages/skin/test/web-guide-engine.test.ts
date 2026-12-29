@@ -1,12 +1,13 @@
 import { expect, test } from 'bun:test';
 import { firstEndingAfter, GuideEngine, mergeRow } from '../src/widgets/guide/web/engine';
 import type { NativeGuideProps } from '../src/widgets/guide/native-grid';
+import { guideChannelStar } from '../src/widgets/guide/channel-star';
 import type { RowDrawing } from '../src/widgets/guide/drawing';
 
 type Data = NativeGuideProps['data'];
 const epoch = 30000 * 60_000;
 const channels = Array.from({ length: 30 }, (_, i) => ({
-  id: `c${i}`, name: `Channel ${i}`, number: String(i), logo: '', logoKey: '',
+  id: `c${i}`, name: `Channel ${i}`, number: String(i), logo: '', logoKey: '', favourite: false,
 }));
 const slot = (id: string, at: number, span = 30) => ({ id, at, span });
 const raw = (id: string, cells: Data['rows'][number]['cells'], loaded = true, listed = true) => ({
@@ -24,6 +25,7 @@ function drawing(channelId: string, cells: Data['rows'][number]['cells'], from =
 }
 function payload(rows: Data['rows'], startsAt = epoch, minutes = 1440, from = 0, to = 240): Data {
   return { startsAt, minutes, now: 60, scale: 4, row: 72, rail: 288, emptyLabel: 'No listings',
+    logoStar: guideChannelStar, favouriteLabel: 'favourite',
     ticks: [], dayLabel: 'Today', nowLabel: '1:00 AM', chrome: {
       background: '#000', surface: '#000', rail: '#000', railOn: '#000', separator: '#000',
       logo: '#000', ink: '#fff', secondary: '#fff', accent: '#fff', now: '#fff',
@@ -118,7 +120,7 @@ test('native wheel offsets do not jump back to the last selected channel on a li
 test('a five-second glide at 20,000 channels leaves listings in every visible row', () => {
   const guide = engine();
   guide.setChannels(Array.from({ length: 20_000 }, (_, i) => ({
-    id: `c${i}`, name: `Channel ${i}`, number: String(i + 1), logo: '', logoKey: '',
+    id: `c${i}`, name: `Channel ${i}`, number: String(i + 1), logo: '', logoKey: '', favourite: false,
   })));
   guide.setData(payload(guide.channels.slice(0, 60).map(channel => ({
     ...channel, loaded: true, listed: true, unavailable: false,
@@ -241,4 +243,16 @@ test('lineup stream web selection keeps its screen height and time across insert
   expect(guide.channel?.id).toBe('c9');
   expect(guide.index * guide.rowHeight - guide.y).toBe(screenY);
   expect([guide.x, guide.minute]).toEqual([x, 110]);
+});
+
+test('the web rail can mark a favourite before listings arrive and accepts a cleared mark', () => {
+  const engine = new GuideEngine();
+  const channel = { ...channels[0]!, favourite: true };
+  engine.setChannels([channel]);
+  expect(engine.favourite(channel)).toBe(true);
+  const unloaded = raw(channel.id, [], false);
+  engine.setData(payload([unloaded]));
+  expect(engine.favourite(channel)).toBe(true);
+  engine.setData(payload([{ ...unloaded, android: { favourite: false, group: '', listed: false, unavailable: false, progress: null } }]));
+  expect(engine.favourite(channel)).toBe(false);
 });

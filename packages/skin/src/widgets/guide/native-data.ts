@@ -302,7 +302,7 @@ export function androidTouchDrawingWindow(viewport: { from: number; to: number }
   };
 }
 
-type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite?: boolean };
+type NativeChannel = { id: string; name: string; number: string; logo: string; logoKey: string; group?: string; favourite: boolean };
 type CompareGuideRows = (previous: readonly GuideChannel[], next: readonly GuideChannel[]) => Iterable<number> | undefined;
 
 // Older hosts don't expose the projected lineup's shared basis. Use the exact
@@ -316,7 +316,7 @@ export function nativeGuideLineup(rows: readonly GuideChannel[], previous: Nativ
   const matches = (row: GuideChannel, i: number) => {
     const old = previous[i]!;
     return row.id === old.id && row.name === old.name && row.number === old.number && (windowLogos || row.logo === old.logo)
-      && (!android || row.group === old.group && row.favorite === old.favourite);
+      && row.favorite === old.favourite && (!android || row.group === old.group);
   };
   if (rows.length === previous.length) {
     const changed = previousRows && compare?.(previousRows, rows);
@@ -331,7 +331,7 @@ export function nativeGuideLineup(rows: readonly GuideChannel[], previous: Nativ
   return rows.map(c => {
     const logo = windowLogos ? '' : c.logo;
     return { id: c.id, name: c.name, number: c.number, logo, logoKey: windowLogos ? '' : logoIdentity(c.id, logo),
-      ...(android && { group: c.group, favourite: c.favorite }) };
+      favourite: c.favorite, ...(android && { group: c.group }) };
   });
 }
 

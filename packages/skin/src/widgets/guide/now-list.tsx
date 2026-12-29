@@ -14,7 +14,8 @@ import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
 import { deepInGuide } from './navigation';
 import { msg, type GuideChannel } from '@vela/core';
 import type { GuideLook } from './look';
-import { Glyph, Line, LogoTile, Press, Progress } from './parts';
+import { guideChannelStar, guideChannelStarLabel } from './channel-star';
+import { Line, LogoTile, Press, Progress } from './parts';
 
 interface NowListProps {
   look: GuideLook;
@@ -43,7 +44,7 @@ function channelRow(c: GuideChannel, activation?: PhoneGuideActivation, compactP
     id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.logo || undefined,
     detail: now, extra: compactPhone ? undefined : c.nextLabel || undefined, marked: c.favorite,
     trailing: c.nowId && !compactPhone ? c.nowRemaining : undefined, progress: c.nowId && !compactPhone ? c.nowProgress / 100 : undefined,
-    label: guideTapLabel(activation, c.id, c.name),
+    label: guideChannelStarLabel(guideTapLabel(activation, c.id, c.name), c.favorite),
   };
 }
 
@@ -86,7 +87,7 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
       look={{ height: compactPhone ? COMPACT_PHONE_GUIDE_ROW : 100, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, focus: look.cell,
         focusEdge: look.accent, separator: look.hairline, font: look.font(600).fontFamily, titleSize: 12,
         titleWeight: '600', detailSize: 14, padding: compactPhone ? 8 : 16, gap: 14, imageWidth: compactPhone ? 48 : 76, imageHeight: compactPhone ? 28 : 48,
-        imageBackground: look.logoTile, imageRadius: 10 }} />
+        imageBackground: look.logoTile, imageRadius: 10, logoStar: guideChannelStar }} />
     {(phone && !phone.fixedPreview ? folded : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
   </View>;
 }
@@ -174,7 +175,7 @@ function NowRow({
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
-      label={guideTapLabel(activation, c.id, identity ? numberedChannelName(c.name, c.number) : c.name)}
+      label={guideChannelStarLabel(guideTapLabel(activation, c.id, identity ? numberedChannelName(c.name, c.number) : c.name), c.favorite)}
       onPress={() => onWatch(c.id)}
       style={({ pressed, focused }) => ({
         flexDirection: 'row',
@@ -189,17 +190,14 @@ function NowRow({
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      <View>
-        <LogoTile look={look} logo={c.logo} name={c.name} width={identity?.logoWidth ?? (compactPhone ? 48 : 76)}
-          height={identity?.logoHeight ?? (compactPhone ? 28 : 48)} radius={10} size={15} />
-      </View>
+      <LogoTile look={look} logo={c.logo} name={c.name} favourite={c.favorite} width={identity?.logoWidth ?? (compactPhone ? 48 : 76)}
+        height={identity?.logoHeight ?? (compactPhone ? 28 : 48)} radius={10} size={15} />
       <View style={{ flex: 1, minWidth: 0, gap: identity && compactPhone ? 0 : 4 }}>
         {(!compactPhone || identity) && <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
           {!identity ? <Line look={look} size={12} color={look.inkQuiet} tabular>{c.number}</Line> : null}
           <Line look={look} size={identity && compactPhone ? 11 : 12} weight={600} color={look.inkSecondary} lines={identity ? 2 : 1} style={{ flexShrink: 1 }}>
             {identity ? numberedChannelName(c.name, c.number) : c.name}
           </Line>
-          {c.favorite ? <Glyph name="star-fill" size={9} color={look.accent} /> : null}
         </View>}
         <Line look={look} lines={compactPhone ? 1 : undefined} size={identity && compactPhone ? 13 : 16} weight={c.now ? 640 : 500} color={c.now ? look.ink : look.inkQuiet}>
           {now}

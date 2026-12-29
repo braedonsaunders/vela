@@ -30,10 +30,15 @@ struct GuideTouchStyle {
     let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool, topInToolbar: Bool, compactHeader: Bool
     let tapLabels: [String: String]
     let identity: GuideChannelIdentity?
+    let logoStar: GuideLogoStar?
+    let favouriteLabel: String
 
-    init(_ raw: [String: Any] = [:], chrome: [String: Any] = [:]) {
+    init(_ raw: [String: Any] = [:], chrome: [String: Any] = [:], star: Any? = nil, favouriteLabel: String = "") {
         let palette = chrome.merging(raw["colours"] as? [String: Any] ?? [:], uniquingKeysWith: { _, touch in touch })
-        colours = palette.mapValues(guideColour)
+        let skinColours = palette.mapValues(guideColour)
+        colours = skinColours
+        logoStar = GuideLogoStar.artwork(star, accent: skinColours["accent"] ?? .clear)
+        self.favouriteLabel = favouriteLabel
         fonts = raw["fonts"] as? [String: String] ?? [:]
         labels = raw["labels"] as? [String: String] ?? [:]
         fontScale = guideNumber(raw["fontScale"], 1)
@@ -52,7 +57,7 @@ struct GuideTouchStyle {
         identity = identityData.map(GuideChannelIdentity.init)
         tapLabels = raw["activation"] as? [String: String] ?? [:]
         controlRadius = guideNumber(raw["controlRadius"], 12)
-        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "identity": identityData ?? [:]]
+        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "identity": identityData ?? [:], "logoStar": star ?? NSNull(), "favouriteLabel": favouriteLabel]
     }
 
     func tapAction(_ channel: String) -> String? {
@@ -101,6 +106,7 @@ final class GuideTouchTick: UIView {
 
 private final class GuideTouchLogo: UIView {
     let image = UIImageView(), initials = UILabel()
+    private let star = GuideLogoStarLayer()
     private lazy var request = GuideLogoRequest(image)
     private var name = ""
 
@@ -111,11 +117,14 @@ private final class GuideTouchLogo: UIView {
         image.contentMode = .scaleAspectFit
         initials.textAlignment = .center
         addSubview(image); addSubview(initials)
+        star.zPosition = 1
+        layer.addSublayer(star)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
     func cancel() { request.cancel() }
 
-    func show(_ channel: [String: Any], style: GuideTouchStyle, now: Bool) {
+    func show(_ channel: [String: Any], style: GuideTouchStyle, now: Bool, starred: Bool) {
+        star.show(starred ? style.logoStar : nil, in: bounds)
         let uri = channel["logo"] as? String ?? ""
         backgroundColor = style.colour("logo"); layer.borderColor = style.colour("separator").cgColor
         layer.cornerRadius = now ? 10 : 8
@@ -137,7 +146,8 @@ private class GuideTouchButton: UIView {
 }
 
 private final class GuideTouchChannel: GuideTouchButton {
-    private let logo = GuideTouchLogo(), number = UILabel(), favourite = UIImageView()
+    private let logo = GuideTouchLogo(), number = UILabel()
+    private var starred = false
     let name = UILabel()
     private let subtitle = UILabel(), remaining = UILabel(), upcoming = UILabel()
     private let track = UIView(), fill = UIView(), separator = UIView()
@@ -148,9 +158,8 @@ private final class GuideTouchChannel: GuideTouchButton {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        [logo, number, name, favourite, subtitle, remaining, upcoming, track, separator].forEach(addSubview)
+        [logo, number, name, subtitle, remaining, upcoming, track, separator].forEach(addSubview)
         track.addSubview(fill); track.clipsToBounds = true; track.layer.cornerRadius = 1
-        favourite.image = UIImage(systemName: "star.fill"); favourite.contentMode = .scaleAspectFit
         clipsToBounds = true; isAccessibilityElement = true; accessibilityTraits = .button
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
@@ -164,8 +173,9 @@ private final class GuideTouchChannel: GuideTouchButton {
         let channelNumber = channel["number"] as? String ?? ""
         let spokenChannel = channelNumber.isEmpty ? channelName : [channelNumber, channelName ?? ""].joined(separator: ", ")
         let action = (channel["id"] as? String).flatMap(style.tapAction)
-        accessibilityLabel = action.map { [spokenChannel, $0].compactMap { $0 }.joined(separator: ", ") }
-            ?? spokenChannel
+        starred = (facts?["favourite"] as? Bool ?? channel["favourite"] as? Bool) == true
+        accessibilityLabel = [spokenChannel, action, starred ? style.favouriteLabel : nil]
+            .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         accessibilityIdentifier = channel["id"].map { "guide-rail-\($0)" }
         accessibilityValue = now ? [facts?["now"], facts?["remaining"], facts?["next"]]
             .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: ", ") : nil
@@ -183,8 +193,6 @@ private final class GuideTouchChannel: GuideTouchButton {
         remaining.text = facts?["remaining"] as? String
         upcoming.text = facts?["next"] as? String
         for label in [remaining, upcoming] { label.font = style.font(12); label.textColor = style.colour("quiet"); label.textAlignment = name.textAlignment }
-        favourite.tintColor = style.colour("accent")
-        favourite.isHidden = facts?["favourite"] as? Bool != true || (!now && style.small)
         remaining.isHidden = !now || remaining.text?.isEmpty != false
         upcoming.isHidden = !now || upcoming.text?.isEmpty != false
         track.isHidden = remaining.text?.isEmpty != false || (!now && style.small)
@@ -218,19 +226,17 @@ private final class GuideTouchChannel: GuideTouchButton {
             number.frame = .zero
             let x = identity.inset + identity.logoWidth + identity.gap
             let width = max(0, w - x - identity.inset)
-            let nameWidth = max(0, width - (favourite.isHidden ? 0 : 15))
             if !now, let first = name.text?.split(whereSeparator: \.isWhitespace).first {
-                name.numberOfLines = (String(first) as NSString).size(withAttributes: [.font: name.font as Any]).width > nameWidth ? 1 : 2
+                name.numberOfLines = (String(first) as NSString).size(withAttributes: [.font: name.font as Any]).width > width ? 1 : 2
             }
-            let nameHeight = min(2 * name.font.lineHeight, name.sizeThatFits(CGSize(width: nameWidth, height: h)).height)
+            let nameHeight = min(2 * name.font.lineHeight, name.sizeThatFits(CGSize(width: width, height: h)).height)
             if now {
                 let title = subtitle.font.lineHeight
                 let tail = remaining.isHidden || style.compactRows ? 0 : remaining.font.lineHeight + 4
                 let upNext = upcoming.isHidden || style.compactRows ? 0 : upcoming.font.lineHeight + 4
                 let header = min(nameHeight, max(name.font.lineHeight, h - title - 4))
                 let y = max(0, (h - header - title - tail - upNext - 3) / 2)
-                name.frame = box(x, y, nameWidth, header)
-                favourite.frame = box(x + nameWidth + 5, y, 9, 9)
+                name.frame = box(x, y, width, header)
                 subtitle.frame = box(x, name.frame.maxY + 3, width, title)
                 let remainingWidth = min(width / 2, remaining.intrinsicContentSize.width)
                 remaining.frame = box(x + width - remainingWidth, subtitle.frame.maxY + 4, remainingWidth, max(0, tail - 4))
@@ -238,15 +244,14 @@ private final class GuideTouchChannel: GuideTouchButton {
                 upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
             } else {
                 let y = max(0, (h - nameHeight - (track.isHidden ? 24 : 9)) / 2)
-                name.frame = box(x, y, nameWidth, nameHeight)
-                favourite.frame = box(x + nameWidth + 5, y + (name.font.lineHeight - 10) / 2, 10, 10)
+                name.frame = box(x, y, width, nameHeight)
                 subtitle.frame = box(x, name.frame.maxY + 4, width, 20)
                 track.frame = box(x, name.frame.maxY + 7, width, 2)
             }
         } else if now && style.compactRows {
             logo.frame = box(8, (h - 28) / 2, 48, 28)
             subtitle.frame = box(64, 0, w - 72, h)
-            for view in [name, number, favourite, remaining, upcoming, track] { view.frame = .zero }
+            for view in [name, number, remaining, upcoming, track] { view.frame = .zero }
         } else if now {
             logo.frame = box(16, (h - 48) / 2, 76, 48)
             let x: CGFloat = 106, width = max(0, w - x - 16)
@@ -256,10 +261,9 @@ private final class GuideTouchChannel: GuideTouchButton {
             let upNext = upcoming.isHidden ? 0 : upcoming.font.lineHeight + 4
             let y = max(4, (h - header - title - tail - upNext - 4) / 2)
             let numberWidth = min(width / 3, number.intrinsicContentSize.width)
-            let nameWidth = min(name.intrinsicContentSize.width, max(0, width - numberWidth - 21))
+            let nameWidth = max(0, width - numberWidth - 6)
             number.frame = box(x, y, numberWidth, header)
             name.frame = box(x + numberWidth + 6, y, nameWidth, header)
-            favourite.frame = box(x + numberWidth + nameWidth + 12, y + (header - 9) / 2, 9, 9)
             subtitle.frame = box(x, y + header + 4, width, title)
             let remainingWidth = min(width / 2, remaining.intrinsicContentSize.width)
             remaining.frame = box(x + width - remainingWidth, subtitle.frame.maxY + 4, remainingWidth, max(0, tail - 4))
@@ -282,15 +286,13 @@ private final class GuideTouchChannel: GuideTouchButton {
             let x: CGFloat = 140, width = max(0, w - x - 14)
             let nameHeight = min(2 * name.font.lineHeight, name.sizeThatFits(CGSize(width: width, height: h)).height)
             let y = max(0, (h - nameHeight - (track.isHidden ? 24 : 9)) / 2)
-            let nameWidth = min(width - (favourite.isHidden ? 0 : 15), name.intrinsicContentSize.width)
-            name.frame = box(x, y, nameWidth, nameHeight)
-            favourite.frame = box(x + nameWidth + 5, y + (name.font.lineHeight - 10) / 2, 10, 10)
+            name.frame = box(x, y, width, nameHeight)
             subtitle.frame = box(x, name.frame.maxY + 4, width, 20)
             track.frame = box(x, name.frame.maxY + 7, width, 2)
         }
         let width = track.bounds.width * progress
         fill.frame = CGRect(x: guideX(0, width, track.bounds.width, rtl), y: 0, width: width, height: 2)
-        logo.show(channel, style: style, now: now)
+        logo.show(channel, style: style, now: now, starred: starred)
     }
 }
 

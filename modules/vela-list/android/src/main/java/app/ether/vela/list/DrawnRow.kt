@@ -35,7 +35,7 @@ internal data class ListPalette(
   val separator: Int, val imageBackground: Int, val font: String, val titleSize: Float,
   val titleWeight: Int, val titleLines: Int, val detailSize: Float, val padding: Float, val gap: Float,
   val radius: Float, val inset: Float, val imageWidth: Float, val imageHeight: Float, val imageRadius: Float,
-  val checkLeading: Boolean, val centred: Boolean, val nameMotion: JSONObject?,
+  val checkLeading: Boolean, val centred: Boolean, val nameMotion: JSONObject?, val logoStarData: JSONObject?,
 ) {
   constructor(raw: JSONObject) : this(
     raw.optDouble("height", 44.0).toFloat(), raw.optInt("ink"), raw.optInt("secondary"), raw.optInt("accent"), raw.optInt("warning", raw.optInt("ink")),
@@ -46,8 +46,39 @@ internal data class ListPalette(
     raw.optDouble("gap", 10.0).toFloat(), raw.optDouble("radius", 0.0).toFloat(),
     raw.optDouble("inset", 0.0).toFloat(), raw.optDouble("imageWidth", 0.0).toFloat(),
     raw.optDouble("imageHeight", 0.0).toFloat(), raw.optDouble("imageRadius", 0.0).toFloat(),
-    raw.optString("check") == "leading", raw.optBoolean("centred"), raw.optJSONObject("nameMotion"),
+    raw.optString("check") == "leading", raw.optBoolean("centred"), raw.optJSONObject("nameMotion"), raw.optJSONObject("logoStar"),
   )
+
+  val logoStar = logoStarData?.let(::ListLogoStar)
+}
+
+internal class ListLogoStar(raw: JSONObject) {
+  private val size = raw.getDouble("size").toFloat()
+  private val inset = raw.getDouble("inset").toFloat()
+  private val edge = raw.getLong("edge").toInt()
+  private val path = Path().apply {
+    val points = raw.getJSONArray("points")
+    moveTo(points.getDouble(0).toFloat(), points.getDouble(1).toFloat())
+    for (i in 2 until points.length() step 2) lineTo(points.getDouble(i).toFloat(), points.getDouble(i + 1).toFloat())
+    close()
+  }
+  private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    strokeJoin = Paint.Join.ROUND
+    strokeWidth = raw.getDouble("stroke").toFloat()
+  }
+
+  fun draw(canvas: Canvas, tile: RectF, density: Float, accent: Int) {
+    val saved = canvas.save()
+    canvas.translate(tile.right - (inset + size) * density, tile.top + inset * density)
+    canvas.scale(density, density)
+    paint.color = edge
+    paint.style = Paint.Style.STROKE
+    canvas.drawPath(path, paint)
+    paint.color = accent
+    paint.style = Paint.Style.FILL
+    canvas.drawPath(path, paint)
+    canvas.restoreToCount(saved)
+  }
 }
 
 internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
@@ -268,14 +299,15 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       if (chosen || value.pending) text(if (value.pending) "◌" else "✓", left, checkWidth, rowHeight / 2, titleSize, p.accent)
       left += checkWidth + gap
     }
+    val logoMarked = p.logoStar != null && value.kind == "channel"
     val tail = when {
       value.pending && !p.checkLeading -> "◌"
       chosen && !p.checkLeading && value.kind != "track" -> "✓"
       value.trailing.isNotEmpty() -> value.trailing
-      value.marked -> "★"
+      value.marked && !logoMarked -> "★"
       else -> ""
     }
-    if (value.marked && value.trailing.isNotEmpty() && value.favoriteAction.isEmpty()) {
+    if (value.marked && !logoMarked && value.trailing.isNotEmpty() && value.favoriteAction.isEmpty()) {
       val w = owner.px(14f)
       right -= w
       text(if (value.kind == "track") "♥" else "★", right, w, rowHeight / 2, detailSize, p.accent)
@@ -463,6 +495,9 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       val elapsed = w * value.progress.coerceIn(0f, 1f)
       brush.color = p.accent
       canvas.drawRect(start(left, elapsed), y, start(left, elapsed) + elapsed, y + owner.px(2f), brush)
+    }
+    if (value.kind == "channel" && value.marked && !imageBox.isEmpty) {
+      p.logoStar?.draw(canvas, imageBox, owner.px(1f), p.accent)
     }
   }
 }
