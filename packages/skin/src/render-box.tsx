@@ -407,7 +407,10 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   if (ctx.screen) style = screenContentSize(style, own, parentDirection);
-  const backing = node === host.doc.shell && liteRender() && host.env.route === 'home' ? use(ShellBacking) : undefined;
+  const route = host.env.route;
+  const reuseBacking = node === host.doc.shell && liteRender()
+    && (route === 'home' || route === 'live' || route === 'library');
+  const backing = reuseBacking ? use(ShellBacking) : undefined;
   if (backing && !fx.backdropBlur && !fx.mask && !fx.radialMask && sameOpaqueFill(style.backgroundColor, backing)) {
     style = { ...style, backgroundColor: undefined };
   }
