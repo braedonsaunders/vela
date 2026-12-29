@@ -9,7 +9,8 @@ import { viewportGuideDay } from '../viewport-day';
 import { msg } from '@vela/core';
 import { SYMBOLS } from '../../../icons';
 import { firstEndingAfter, type Cell, type Channel, type GuideEngine, type Row } from './engine';
-import { monogram, nowPillOffset, rulerLabelVisible } from '../geometry';
+import { monogram, nowPillOffset, programmeBox, rulerLabelVisible } from '../geometry';
+import { landscapeGuideDetailFits } from '../phone-layout';
 import type { GuideLook } from '../look';
 
 type Context = CanvasRenderingContext2D;
@@ -344,29 +345,33 @@ export class GuidePainter {
     const left = Math.max(engine.rail + 6, x);
     const right = Math.min(engine.width - 6, x + width);
     const shown = right - left;
-    const height = engine.rowHeight - 11;
+    const { top, height } = programmeBox(engine.rowHeight);
     if (shown <= 1) return;
-    round(ctx, left, 5, shown, height, look.radiusCell);
+    round(ctx, left, top, shown, height, look.radiusCell);
     ctx.fillStyle = selected || hovered ? look.cellHover : cell.airing ? look.live : look.cell;
     ctx.fill();
     ctx.save();
     ctx.clip();
     if (cell.airing) {
       const fill = Math.min(shown, Math.max(0, cell.elapsed - (left - x)));
-      rect(ctx, look.liveFill, left, 5, fill, height);
-      rect(ctx, look.accent, left, height + 3, fill, 2);
+      rect(ctx, look.liveFill, left, top, fill, height);
+      rect(ctx, look.accent, left, top + height - 2, fill, 2);
     }
     if (cell.tone) {
       ctx.globalAlpha = cell.ended ? 0.5 : 0.9;
-      rect(ctx, cell.tone, left, 10, 3, height - 10);
+      rect(ctx, cell.tone, left, 10, 3, engine.rowHeight - 21);
       ctx.globalAlpha = 1;
     }
     const inset = guideCellInset(shown);
     let textX = left + inset;
     const title = guideCellTitleFits(shown, 14 * this.textScale) ? cell.android?.title ?? cell.title : '';
     const badges = title && shown >= GUIDE_COMPACT_CELL_WIDTH;
-    const detail = width > 110 * this.textScale;
-    const labelY = engine.rowHeight / 2 - (detail ? 9 * this.textScale : 0);
+    // A low row has no room for the usual spacing, so its lines stack around the middle of the cell.
+    const low = height < 44 * this.textScale;
+    const detail = width > 110 * this.textScale &&
+      (!low || landscapeGuideDetailFits(height - 4, 18 * this.textScale, 15 * this.textScale, 2));
+    const middle = low ? top + height / 2 : engine.rowHeight / 2;
+    const labelY = middle - (detail ? (low ? 8.5 : 9) * this.textScale : 0);
     if (badges) {
       if ((cell.android?.replay ?? cell.replay) && right - textX - inset - 17 >= 2.25 * 14 * this.textScale) {
         if (this.replayGlyph) {
@@ -405,11 +410,11 @@ export class GuidePainter {
     this.text(ctx, title, textX, labelY,
       room, look.programmeInk, 14, cell.airing ? 680 : 600);
     if (detail && title)
-      this.text(ctx, cell.detail, textX, engine.rowHeight / 2 + 11 * this.textScale, room,
+      this.text(ctx, cell.detail, textX, middle + (low ? 10 : 11) * this.textScale, room,
         cell.airing ? look.programmeLiveInk : look.programmeSecondary, 12);
     ctx.restore();
     if (selected) {
-      round(ctx, left + 1, 6, shown - 2, height - 2, look.radiusCell);
+      round(ctx, left + 1, top + 1, shown - 2, height - 2, look.radiusCell);
       ctx.strokeStyle = look.accent;
       ctx.lineWidth = 2;
       ctx.stroke();
@@ -419,7 +424,8 @@ export class GuidePainter {
   private empty(ctx: Context, engine: GuideEngine, left: number, right: number, label: string, focused: boolean, gap = false) {
     const look = this.look!;
     if (right <= left + 4) return;
-    round(ctx, left + 0.5, 5.5, right - left - 1, engine.rowHeight - 12, look.radiusCell);
+    const box = programmeBox(engine.rowHeight);
+    round(ctx, left + 0.5, box.top + 0.5, right - left - 1, box.height - 1, look.radiusCell);
     if (gap) { ctx.fillStyle = look.cell; ctx.fill(); }
     ctx.lineWidth = 1;
     ctx.strokeStyle = focused ? look.accent : look.edge;
@@ -440,7 +446,7 @@ export class GuidePainter {
     if (engine.pending(index, from, to)) {
       ctx.save();
       ctx.globalAlpha = 0.5;
-      rect(ctx, look.cell, engine.rail + 2, 5, engine.timeline - 4, engine.rowHeight - 11);
+      rect(ctx, look.cell, engine.rail + 2, programmeBox(engine.rowHeight).top, engine.timeline - 4, programmeBox(engine.rowHeight).height);
       ctx.restore();
     }
     if (row) {

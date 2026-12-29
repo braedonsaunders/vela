@@ -5,7 +5,7 @@ import { WebGuideNameMotion } from './name-motion';
 import { msg, type RecordingMark } from '@vela/core';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { NativeGuideProps, NativeGuideSurface } from '../native-grid';
-import { cellId, gapId, railId } from '../geometry';
+import { cellId, gapId, programmeBox, railId } from '../geometry';
 import { firstEndingAfter, GuideEngine, type Direction } from './engine';
 import { GuidePainter } from './paint';
 
@@ -143,9 +143,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const channel = engine.channels[index];
     if (!channel) return;
     const row = engine.rows.get(channel.id);
-    const rowTop = index * engine.rowHeight + 5;
+    const box = programmeBox(engine.rowHeight);
+    const rowTop = index * engine.rowHeight + box.top;
     const top = Math.max(rowTop, engine.y);
-    const height = Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top);
+    const height = Math.max(1, Math.min(rowTop + box.height, engine.y + engine.body) - top);
     const bounds = (start: number, end: number) => {
       const left = Math.max(engine.x + 6, Math.min(engine.x + engine.timeline - 7, start * engine.scale + 2));
       const right = Math.min(engine.x + engine.timeline - 6, end * engine.scale - 2);

@@ -10,7 +10,7 @@ import { memo, type ComponentProps } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { msg, type GuideChannel, type GuideProgramme } from '@vela/core';
-import { cellId, labelFollows, programmeFocusFrame } from './geometry';
+import { cellId, labelFollows, programmeBox, programmeFocusFrame } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press } from './parts';
 import { useGuideProgrammeFocus, type GuideRowFocus } from './row-focus';
@@ -101,8 +101,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;
-  const top = Math.min(5, Math.floor((row - 40) / 2));
-  const height = row - 2 * top - 1;
+  const { top, height } = programmeBox(row);
   const elapsed = p.airing ? Math.max(0, Math.min(width, (nowMinute - p.at) * scale)) : 0;
   const room = labelRoom(props);
   const labelled = room !== 'empty';

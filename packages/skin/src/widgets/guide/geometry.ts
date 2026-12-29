@@ -273,6 +273,12 @@ export function rulerLabelVisible(labelLeft: number, labelWidth: number, pillLef
   return labelLeft + labelWidth <= pillLeft - 4 || labelLeft >= pillLeft + pillWidth + 4;
 }
 
+/** A programme's box inside its row. Low rows give up margin before text room. */
+export function programmeBox(row: number): { top: number; height: number } {
+  const top = Math.min(5, Math.floor((row - 40) / 2));
+  return { top, height: row - 2 * top - 1 };
+}
+
 /** The empty space between two programmes: each cell stays 2 px inside its times. */
 export const PROGRAMME_GAP = 4;
 

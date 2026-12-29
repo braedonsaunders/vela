@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { guideRotationAction, phoneGuideTap } from '../src/widgets/guide/phone-activation';
-import { guidePhoneOrientation, landscapeGuideDetailFits, landscapeGuideRow, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR,
+import { COMPACT_PHONE_GUIDE_ROW, guidePhoneOrientation, landscapeGuideDetailFits, landscapeGuideRow, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR,
   TOUCH_GUIDE_TOOLBAR_GAP } from '../src/widgets/guide/phone-layout';
+import { programmeBox } from '../src/widgets/guide/geometry';
 import { guideHeaderLayout } from '../src/widgets/guide/preview-layout';
 import { programmeSelection } from '../src/widgets/guide/selection';
 
@@ -70,4 +71,11 @@ test('a short desktop window, tablet, Fold inner screen and TV cannot trigger ph
     expect(after).toBeUndefined();
     expect(guideRotationAction('upright', after, true, playing)).toBeUndefined();
   }
+});
+
+test('a low guide row keeps room for a title and its details above the progress line', () => {
+  const low = programmeBox(COMPACT_PHONE_GUIDE_ROW), ordinary = programmeBox(72);
+  expect(low).toEqual({ top: 2, height: 39 });
+  expect(ordinary).toEqual({ top: 5, height: 61 });
+  expect(landscapeGuideDetailFits(low.height - 4, 18, 15, 2)).toBe(true);
 });
