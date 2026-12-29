@@ -637,6 +637,8 @@
   "live.filter": "Channel filter",
   "live.allChannels": "All channels",
   "live.backToTop": "Back to top",
+  "live.addFavourite": "Favourite channel",
+  "live.removeFavourite": "Remove channel from favourites",
   "live.favouritesFirst": "Favourites first",
   "live.guidePreview": "Guide preview",
   "live.favourites": "Favourites",

@@ -119,6 +119,11 @@ export interface LiveOptions {
   openCatchUp?(channelId: string, programmeId: string, from: 'start' | undefined, replace: boolean, range?: import('@vela/core').ArchiveRange): void;
   /** What the server offers for catch-up and timeshift; absent: neither. */
   catchUp?: import('@vela/core').CatchUpOffer;
+  /** Extra actions supplied by the live provider for this viewer. */
+  programmeActions?(channel: GuideChannel, programme: GuideProgramme): {
+    reminder?: import('./tv-programme-options').ProgrammeMenuCapability;
+    hide?: import('./tv-programme-options').ProgrammeMenuCapability;
+  };
   /** Recording from the guide (features.liveRecording); absent where this viewer cannot record. */
   recordings?: { offer: RecordingOffer; api: RecordingsApi };
 }
@@ -930,6 +935,28 @@ export class LiveController {
   }
 
   // ---- The tile ----
+
+  private get favouriteKey(): string { return `guide-favourites:${this.options.scope}`; }
+
+  readGuideFavourites(): ReadonlyMap<string, boolean> {
+    try {
+      const stored: unknown = JSON.parse(this.options.memory.get(this.favouriteKey) ?? '[]');
+      if (Array.isArray(stored)) return new Map(stored.filter(entry =>
+        Array.isArray(entry) && typeof entry[0] === 'string' && typeof entry[1] === 'boolean'));
+    } catch { /* Unreadable preference data leaves the source favourites in place. */ }
+    return new Map();
+  }
+
+  favouriteGuideChannel(choices: ReadonlyMap<string, boolean>, channel: GuideChannel): ReadonlyMap<string, boolean> {
+    const next = new Map(choices);
+    next.set(channel.id, !channel.favorite);
+    this.options.memory.set(this.favouriteKey, JSON.stringify([...next]));
+    return next;
+  }
+
+  guideProgrammeActions(channel: GuideChannel, programme: GuideProgramme) {
+    return this.options.programmeActions?.(channel, programme);
+  }
 
   get canSetGuidePreview(): boolean { return this.canPreview && this.options.previewMode !== 'off'; }
 

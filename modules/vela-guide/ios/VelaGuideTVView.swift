@@ -264,6 +264,12 @@ final class VelaGuideCollectionView: ExpoView {
         let select = UITapGestureRecognizer(target: self, action: #selector(selectProgramme))
         select.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         select.allowedTouchTypes = []
+        let options = UILongPressGestureRecognizer(target: self, action: #selector(selectOptions(_:)))
+        options.allowedPressTypes = select.allowedPressTypes
+        options.allowedTouchTypes = []
+        options.minimumPressDuration = 0.35
+        select.require(toFail: options)
+        addGestureRecognizer(options)
         addGestureRecognizer(select)
 
         addSubview(canvas); addSubview(railHost); addSubview(ruler)
@@ -652,6 +658,13 @@ final class VelaGuideCollectionView: ExpoView {
 
     private func isSelect(_ press: UIPress) -> Bool {
         press.type == .select || press.key?.keyCode == .keyboardReturnOrEnter || press.key?.keyCode == .keypadEnter
+    }
+
+    @objc private func selectOptions(_ recognizer: UILongPressGestureRecognizer) {
+        guard recognizer.state == .ended, enabled, isFocused, let target else { return }
+        selecting = false
+        lastActivation = CACurrentMediaTime()
+        sendProgramme(target, press: false, action: "options")
     }
 
     @objc private func selectProgramme() {
@@ -1129,11 +1142,11 @@ final class VelaGuideCollectionView: ExpoView {
         pendingProgramme = nil
         sendProgramme(path, press: false)
     }
-    private func sendProgramme(_ p: IndexPath, press: Bool) {
+    private func sendProgramme(_ p: IndexPath, press: Bool, action: String = "") {
         guard enabled, channels.indices.contains(p.section) else { return }
         lastFocusTime = CACurrentMediaTime()
         if diagnostics { print("[vela-guide] focus t=\(lastFocusTime) row=\(p.section) item=\(p.item) press=\(press)") }
-        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press])
+        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press, "action": action])
     }
     private func trackDrive(_ next: Drive) {
         drive = next

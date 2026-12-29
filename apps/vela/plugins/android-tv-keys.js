@@ -618,7 +618,7 @@ ${homeScroll}
         // The guide owns these presses on the UI thread. Even if Select or Up has
         // moved focus, don't deliver the remainder of that press to another control.
         when (type) {
-          "up", "down", "left", "right", "select" -> {
+          "up", "down", "left", "right", "select", "discMenu" -> {
             val key = event.keyCode
             val guide = focused as? app.ether.vela.guide.VelaGuideView
             val down = event.action == android.view.KeyEvent.ACTION_DOWN

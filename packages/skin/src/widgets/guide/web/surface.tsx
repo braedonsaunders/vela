@@ -313,21 +313,21 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     top.hidden = read().topInToolbar === true || engine.y < engine.body;
   }
 
-  function sendSelection(press = false, target?: Target) {
+  function sendSelection(press = false, target?: Target, options = false) {
     const props = read();
     const focus = target ?? selectedTarget();
     const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
     const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}`;
-    if (!press && key === selectionKey) return;
+    if (!press && !options && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
     const watch = press && focus && !focus.programme;
     props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
       press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt, opening: openingSelection && !press,
-      action: watch ? 'watch' : !press ? 'details' : undefined } });
+      action: options ? 'options' : watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
   function publishWindow(now: number, resting: boolean) {
@@ -436,6 +436,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     names.stop();
     engine.stop();
     held = undefined;
+    clearTimeout(pendingLeft);
+    pendingLeft = undefined;
+    backStart = undefined;
+    selectStart = undefined;
     invalidate();
   }
 
@@ -467,6 +471,18 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
         selectionPending = true;
         invalidate();
       }, GUIDE_HOLD_MS);
+      return;
+    }
+    if (isTvFormFactor() && (key === 'ContextMenu' || key === 'F10' && event.shiftKey)) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat && target.programme) sendSelection(false, target, true);
+      return;
+    }
+    if (isTvFormFactor() && key === 'Enter' && target.programme) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) selectStart = { at: event.timeStamp, target };
       return;
     }
     if (key === 'Enter') {
@@ -520,9 +536,17 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     invalidate();
   }
 
+  let selectStart: { at: number; target: Target } | undefined;
   let backStart: number | undefined;
   let pendingLeft: ReturnType<typeof setTimeout> | undefined;
   function keyUp(event: KeyboardEvent) {
+    if (event.key === 'Enter' && selectStart) {
+      const { at, target } = selectStart;
+      selectStart = undefined;
+      const options = event.timeStamp - at >= GUIDE_HOLD_MS;
+      if (read().active) sendSelection(!options, target, options);
+      return;
+    }
     if (event.key === 'Escape' && backStart !== undefined) {
       const heldBack = guideBackAction(event.timeStamp - backStart, true, true) === 'watchPreview';
       backStart = undefined;

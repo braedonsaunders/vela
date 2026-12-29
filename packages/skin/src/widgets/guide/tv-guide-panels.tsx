@@ -13,6 +13,7 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
   const origin = useRef<ReturnType<NonNullable<GridHandle['tvPlace']>>>(undefined);
   const destination = useRef<'' | string | undefined>(undefined);
   const enabled = isTvFormFactor() && visible;
+  const [options, setOptions] = useState(false);
   const [settings, setSettings] = useState(false);
   const showSettings = useCallback(() => setSettings(true), []);
   const closeSettings = useCallback(() => setSettings(false), []);
@@ -21,10 +22,16 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
     origin.current = grid.current?.tvPlace?.();
     setChoice({ filter });
   }, [enabled, grid]);
+  const showOptions = useCallback(() => {
+    if (!enabled) return;
+    origin.current = grid.current?.tvPlace?.();
+    setOptions(true);
+  }, [enabled, grid]);
   const finish = useCallback((channel = '') => {
     destination.current = channel;
     setChoice(undefined);
     setSettings(false);
+    setOptions(false);
     setRevision(value => value + 1);
   }, []);
   const preview = useCallback((filter: ChannelFilter) => {
@@ -36,17 +43,18 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
       origin.current = undefined;
       setChoice(undefined);
       setSettings(false);
+      setOptions(false);
       return;
     }
-    if (choice || destination.current === undefined) return;
+    if (choice || options || destination.current === undefined) return;
     const channel = destination.current;
     destination.current = undefined;
     const place = origin.current;
     origin.current = undefined;
     if (place && grid.current?.returnTvPlace) grid.current.returnTvPlace({ ...place, channel: channel || place.channel });
     else grid.current?.focusGrid(channel || undefined);
-  }, [enabled, grid, choice, revision]);
-  return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview, settings: enabled && settings, showSettings, closeSettings };
+  }, [enabled, grid, choice, options, revision]);
+  return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview, options: enabled && options, showOptions, settings: enabled && settings, showSettings, closeSettings };
 }
 
 export function TvGuideGroups({ look, filter, groups, still, close, preview, commit, settings }: {

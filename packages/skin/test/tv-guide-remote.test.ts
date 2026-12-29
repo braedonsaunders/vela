@@ -49,3 +49,20 @@ test('Back opens a playing preview only when the hold and delivery capability ar
   expect(guideBackAction(500, true, false)).toBe('back');
   expect(guideBackAction(500, true, true)).toBe('watchPreview');
 });
+
+import { tvProgrammeOptions } from '../src/widgets/guide/tv-programme-options';
+import type { GuideProgramme } from '@vela/core';
+
+test('Programme options dispatch Watch and Start over, and show only supported extras', () => {
+  const channel = { id: 'news', favorite: false } as GuideChannel;
+  const programme = { id: 'bulletin', replay: 'startOver' } as GuideProgramme;
+  const calls: string[] = [];
+  const actions = { watch: () => { calls.push('watch'); }, favourite: () => { calls.push('favourite'); },
+    replay: (kind: string) => { calls.push(kind); } };
+  const rows = tvProgrammeOptions(channel, programme, actions);
+  expect(rows.map(row => row.id)).toEqual(['watch', 'start-over', 'favourite']);
+  for (const row of rows) row.run();
+  expect(calls).toEqual(['watch', 'startOver', 'favourite']);
+  expect(tvProgrammeOptions(channel, programme, { ...actions, reminder: { label: 'Reminder', run() {} } })
+    .map(row => row.id)).toContain('reminder');
+});

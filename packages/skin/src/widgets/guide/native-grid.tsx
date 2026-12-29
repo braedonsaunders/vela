@@ -100,7 +100,7 @@ export interface NativeGuideProps {
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean } }): void;
-  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'now' | 'earlier' | 'later' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
+  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'now' | 'earlier' | 'later' | 'details' | 'options' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean; groups?: boolean; heldBack?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
@@ -731,6 +731,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const programme = (webActivation ? exactProgramme
       : e.id ? listing.programmes.find(p => p.id === e.id) : programmeOverlapping(listing, time.current)) ?? null;
     if (e.id && !programme) return;
+    if (e.action === 'options') {
+      if (programme) p.onTvOptions?.(guideRowById(p.rows, channel.id) ?? channel, programme);
+      return;
+    }
     atHandOff.current = false;
     if (!retainedPress) p.onPreviewFocus(channel.id);
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');

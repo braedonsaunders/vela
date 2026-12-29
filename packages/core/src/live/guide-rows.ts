@@ -308,3 +308,50 @@ export function projectedGuideGroup(rows: GuideChannel[], tab: string, filter: s
   if (changed.size) setGuideRowsBasis(result, { base: group.base, changed, index: group.index });
   return result;
 }
+
+const favouriteBases = new WeakMap<GuideChannel[], WeakMap<ReadonlyMap<string, boolean>, GuideGroupProjection>>();
+
+/** Apply this viewer's device-local favourites above the source's channel flags. */
+export function guideFavouriteRows(rows: GuideChannel[], choices: ReadonlyMap<string, boolean>): GuideChannel[] {
+  if (!choices.size) return rows;
+  const basis = bases.get(rows);
+  const base = basis?.base ?? rows;
+  let byChoice = favouriteBases.get(base);
+  if (!byChoice) favouriteBases.set(base, byChoice = new WeakMap());
+  let projection = byChoice.get(choices);
+  const decorate = (row: GuideChannel) => {
+    const favorite = choices.get(row.id);
+    return favorite === undefined || favorite === row.favorite ? row : { ...row, favorite };
+  };
+  if (!projection) {
+    const favourites: number[] = [], others: number[] = [];
+    for (let i = 0; i < base.length; i++) {
+      const row = guideRailAt(base, i)!;
+      (choices.get(row.id) ?? row.favorite ? favourites : others).push(i);
+    }
+    const ordered = favourites.concat(others);
+    const positions = new Map<number, number>();
+    const index = new Map<string, number>();
+    ordered.forEach((original, i) => {
+      positions.set(original, i);
+      index.set(guideRailAt(base, original)!.id, i);
+    });
+    const projected = deferredGuideRows({
+      length: ordered.length, overrides: new Map(),
+      rail: i => decorate(base[ordered[i]!]!), read: i => decorate(base[ordered[i]!]!),
+    });
+    setGuideRowsBasis(projected, { base: projected, changed: new Set(), index });
+    projection = { base: projected, positions, index };
+    byChoice.set(choices, projection);
+  }
+  if (!basis?.changed.size) return projection.base;
+  const result = copyGuideRows(projection.base);
+  const changed = new Set<number>();
+  for (const original of basis.changed) {
+    const position = projection.positions.get(original)!;
+    changed.add(position);
+    result[position] = decorate(rows[original]!);
+  }
+  setGuideRowsBasis(result, { base: projection.base, changed, index: projection.index });
+  return result;
+}

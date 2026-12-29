@@ -475,9 +475,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!ready || event.isCanceled) return true
     if (diagnostics) metrics.key(event.eventTime)
     when (keyCode) {
-      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
-        if (event.repeatCount == 0) performClick()
-      }
+      KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_MENU -> Unit
       else -> {
         if (heldKey == KeyEvent.KEYCODE_UNKNOWN) windowGate.reset()
         val began = heldKey != keyCode
@@ -537,6 +535,15 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
     if (!isGuideKey(keyCode) || !active) return super.onKeyUp(keyCode, event)
+    if (!event.isCanceled && hasGuideFocus()) {
+      when (keyCode) {
+        KeyEvent.KEYCODE_MENU -> emitProgramme(false, true, "options")
+        KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+          if (event.eventTime - event.downTime >= 350L) emitProgramme(false, true, "options")
+          else performClick()
+        }
+      }
+    }
     if (heldKey == keyCode) {
       if (diagnostics) Log.i("VelaGuide", "preview key-up ${event.eventTime} received ${SystemClock.uptimeMillis()}")
       val groups = pendingGroupLeft && !event.isCanceled && isFocused
@@ -549,7 +556,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun isGuideKey(key: Int): Boolean = when (key) {
     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_DPAD_RIGHT,
     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER,
-    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN -> true
+    KeyEvent.KEYCODE_PAGE_UP, KeyEvent.KEYCODE_PAGE_DOWN, KeyEvent.KEYCODE_MENU -> true
     else -> false
   }
 
@@ -732,11 +739,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     updateAccessibility(announce = true)
   }
 
-  private fun emitProgramme(press: Boolean, focused: Boolean) {
+  private fun emitProgramme(press: Boolean, focused: Boolean, action: String? = null) {
     val channel = lineup.channels.getOrNull(selected) ?: return
     refocusPending = false
     onProgramme(mapOf("channel" to channel.id, "minute" to minute, "startsAt" to data?.startsAt,
-      "press" to press, "focused" to focused))
+      "press" to press, "focused" to focused, "action" to action))
   }
 
   private fun align(followTime: Boolean = false, followRow: Boolean = true) {

@@ -17,7 +17,7 @@ export {
   guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, guideProgrammeFacts, placeGuideChannel, placeGuideProgramme,
   type GuideProgrammeFacts,
 } from './live/guide-clock';
-export { copyGuideRows, guideListedRows, guideGroupRows, projectedGuideGroup, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, restoredGuideRow, setGuideRowsBasis } from './live/guide-rows';
+export { copyGuideRows, guideListedRows, guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, restoredGuideRow, setGuideRowsBasis } from './live/guide-rows';
 export { guideRetry } from './live/retry';
 export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';
