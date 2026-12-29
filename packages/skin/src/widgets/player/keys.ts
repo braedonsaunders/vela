@@ -143,7 +143,19 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       if (s.livePanelOpen) return;
       const liveKey = TV_LIVE_KEY[event.key];
       const wasFlipping = s.channelFlip?.active;
-      const target = document.activeElement?.getAttribute('data-testid') ?? undefined;
+      const active = document.activeElement;
+      const target = active?.getAttribute('data-testid') ?? undefined;
+      // Pinned stats keep their link to the transport row ahead of the live channel row.
+      if (s.visible && s.statsShown && !wasFlipping && !s.menuOpen && !s.infoOpen && !event.shiftKey && isTvFormFactor()) {
+        const fromRow = target && s.rowControls?.has(target);
+        if ((liveKey === 'up' && (target === STATS_CLOSE || (fromRow && focusPlayerButton(STATS_CLOSE))))
+          || (liveKey === 'down' && target === STATS_CLOSE && focusPlayerButton('player-toggle'))) {
+          s.activity?.();
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          return;
+        }
+      }
       if (!s.menuOpen && !s.infoOpen && !event.shiftKey && liveKey &&
           (event.repeat ? wakingKeys.has(event.code || event.key) : s.tvLiveKey?.(liveKey, target))) {
         wakingKeys.add(event.code || event.key);
@@ -212,6 +224,7 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       // other key ends the flip. A web TV's Left, Right and Enter enter the bar (onKeyCapture).
       const zapKey = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'ChannelUp', 'ChannelDown'].includes(event.key);
       const hidden = !s.visible || revealing === event;
+      const wasFlipping = s.channelFlip?.active;
       if (zapKey && !event.shiftKey && (s.channelFlip?.active || hidden) && !s.menuOpen && s.liveKey?.(event.key)) {
         // A tuning press that brought the bar up starts the flip, as on the remote.
         if (hidden && s.liveCanZap) setChannelFlip(s, true);
@@ -233,7 +246,8 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         s.closeMenu();
         return;
       }
-      if (event.key === 'Escape' && isTvFormFactor() && s.liveCanZap && s.visible) {
+      if (event.key === 'Escape' && isTvFormFactor() && s.liveCanZap && s.visible &&
+          (wasFlipping || document.activeElement?.closest('[data-player-focus-zone], [data-testid="player-live-channel-row"]'))) {
         event.preventDefault();
         s.hideControls();
         return;
@@ -242,18 +256,6 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
         event.preventDefault();
         s.close();
         return;
-      }
-      // A web TV links the picture and transport row to the X. Stop at the top so a
-      // repeated Up cannot change volume or tune another channel. Other controls keep their keys.
-      if (s.visible && s.statsShown && !event.shiftKey && isTvFormFactor()) {
-        const active = document.activeElement;
-        const id = active?.getAttribute('data-testid');
-        const fromBelow = active === document.body || (id && s.rowControls?.has(id));
-        if ((event.key === 'ArrowUp' && (id === STATS_CLOSE || (fromBelow && focusPlayerButton(STATS_CLOSE))))
-          || (event.key === 'ArrowDown' && id === STATS_CLOSE && focusPlayerButton('player-toggle'))) {
-          event.preventDefault();
-          return;
-        }
       }
       if (event.key === 'ArrowDown' && !event.shiftKey && s.visible && !s.menuOpen && isTvFormFactor()) {
         const button = document.activeElement;
