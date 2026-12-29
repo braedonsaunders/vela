@@ -414,13 +414,15 @@ function css(style: Style | undefined, r: Context): CssT {
   if (line) style = { ...style, 'line-height': line };
   for (const [row, raw] of Object.entries(style ?? {})) {
     if (raw === undefined) continue;
-    const key = String(raw);
-    const cached = r.styleCache?.get(row)?.get(key);
+    const key = r.screen ? tokenArgs(String(raw), r.screen.scope) : String(raw);
+    // A bound style may compile differently in another template's alias or argument scope.
+    const cache = r.screen && key.includes('{') ? undefined : r.styleCache;
+    const cached = cache?.get(row)?.get(key);
     if (cached !== undefined) {
       out[row] = cached;
       continue;
     }
-    let text = tokenValue(r.screen ? tokenArgs(key, r.screen.scope) : key, r);
+    let text = tokenValue(key, r);
     // Legibility surfaces may use blur-surface(colour) to keep their hue when blur is unavailable.
     if (row === 'background-color' && text.startsWith('blur-surface(') && text.endsWith(')')) {
       text = blurSurfaceBackground(text.slice('blur-surface('.length, -1), supportsBackdropBlur());
@@ -429,18 +431,17 @@ function css(style: Style | undefined, r: Context): CssT {
       // Any row may hold a hole; each is validated once filled (resolve/screen-style.ts).
       if (UNSAFE.test(text.replace(/\{[^{}]*\}/g, '')) || IMAGE_FUNCTION.test(text.replace(/\{[^{}]*\}/g, ''))) throw new Error(`Unsafe style value: ${row}: ${raw}`);
       out[row] = screenStyleRow(row, text, r.screen.scope, r.screen.scale, r.screen.step);
-      continue;
+    } else {
+      // Check the filled client strings and document name before compiling the bindings.
+      const drawn = strings(text, r);
+      if (UNSAFE.test(drawn.replace(/\{[a-zA-Z.:-]+\}/g, '')) || namesImage(row, drawn)) throw new Error(`Unsafe style value: ${row}: ${raw}`);
+      out[row] = compile(text, r, row === 'background-image')!;
     }
-    // Checked as it will be drawn: tokens, the document's strings and its name filled in. compile()
-    // still takes `text`, so strings are filled once.
-    const drawn = strings(text, r);
-    if (UNSAFE.test(drawn.replace(/\{[a-zA-Z.:-]+\}/g, '')) || namesImage(row, drawn)) throw new Error(`Unsafe style value: ${row}: ${raw}`);
-    out[row] = compile(text, r, row === 'background-image')!;
-    if (r.styleCache) {
-      let values = r.styleCache.get(row);
+    if (cache && (!r.screen || typeof out[row] === 'string')) {
+      let values = cache.get(row);
       if (!values) {
         values = new Map();
-        r.styleCache.set(row, values);
+        cache.set(row, values);
       }
       values.set(key, out[row]);
     }
@@ -476,7 +477,34 @@ const readRowCardAspect = flagBinding((c: Ctx) => rowCardAspect(c.row?.card) ?? 
 const readItemCardAspect = flagBinding((c: Ctx) => rowCardAspect(c.card?.cardShape) ?? '', null);
 const readItemArtworkFit = flagBinding((c: Ctx) => c.card?.cardShape === 'landscape' ? 'cover' : '', null);
 
+// Screen subtrees can keep their previous context when none of the sources they read changed.
+export const screenNodeReads = new WeakMap<object, ReadonlySet<string>>();
+
 function convert(node: Node, depth: number, r: Context, rowItem = false): RNode {
+  const screen = r.screen;
+  if (screen) {
+    const scope = screen.scope;
+    const reads = new Set<string>();
+    screen.scope = { ...scope, notePageRead: name => reads.add(name) };
+    try {
+      const result = convertUncached(node, depth, r, rowItem);
+      // These primitives read the page only through compiled bindings. Blocks and widgets may
+      // also inspect page state directly (paging, tab selection, errors, and transitions).
+      // Shelves additionally read params, which the context comparison always checks.
+      if (!['box', 'text', 'image', 'icon', 'repeat', 'shelf'].includes(result.kind) ||
+          (result.kind === 'repeat' || result.kind === 'shelf') && result.items?.asOf) reads.add('*');
+      for (const name of screenNodeReads.get(result) ?? []) reads.add(name);
+      // A slot can splice children already compiled in the caller's scope.
+      if (result.kind === 'box') for (const child of result.children) {
+        for (const name of screenNodeReads.get(child) ?? []) reads.add(name);
+      }
+      screenNodeReads.set(result, reads);
+      for (const name of reads) scope.notePageRead?.(name);
+      return result;
+    } finally {
+      screen.scope = scope;
+    }
+  }
   if (!r.nodeCache) return convertUncached(node, depth, r, rowItem);
   const entries = r.nodeCache.get(node);
   const cached = entries?.find(entry => entry.depth === depth && entry.rowItem === rowItem

@@ -49,22 +49,22 @@ export class SectionBoundary extends Component<{ name: string; children: ReactNo
 }
 
 export function useStreamedCount(count: number): number {
-  const [mounted, setMounted] = useState(() => initialStreamedCount(count, FIRST_SECTIONS));
+  const [mounted, setMounted] = useState(() => initialStreamedCount(count));
+  const leading = initialStreamedCount(count);
+  const shown = Math.min(count, Math.max(mounted, leading));
   useEffect(() => {
-    if (count <= FIRST_SECTIONS) {
-      setMounted(count);
-      return;
-    }
-    setMounted(n => Math.min(count, Math.max(FIRST_SECTIONS, n)));
-  }, [count]);
-  useEffect(() => {
-    if (mounted >= count) return;
-    const frame = requestAnimationFrame(() =>
-      setMounted(n => nextStreamedCount(n, count, FIRST_SECTIONS)),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, [mounted, count]);
-  return Math.min(mounted, count);
+    if (mounted > count) setMounted(count);
+    if (shown >= count) return;
+    // Give the leading sections a paint before expanding the rest.
+    let next = 0;
+    const frame = requestAnimationFrame(() => {
+      const expand = () => setMounted(nextStreamedCount(shown, count));
+      if (shown === leading) next = requestAnimationFrame(expand);
+      else expand();
+    });
+    return () => { cancelAnimationFrame(frame); cancelAnimationFrame(next); };
+  }, [count, leading, mounted, shown]);
+  return shown;
 }
 
 function SectionRise({ look, index, children }: { look: BlockLook; index: number; children: ReactNode }) {

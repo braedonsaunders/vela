@@ -924,7 +924,8 @@ export class Screens {
       const entry = this.entries.get(key);
       if (entry) for (const name of Object.keys(sources)) entry.lazy.add(name);
       this.setPage(key, page => ({
-        ...page, sources: { ...page.sources, ...sources },
+        ...page, sources: { ...page.sources, ...Object.fromEntries(Object.entries(sources).map(([name, value]) =>
+          [name, sameJSON(page.sources[name], value) ? page.sources[name] : value])) },
         changing: page.changing?.filter(name => !Object.hasOwn(sources, name)),
         pending: Object.fromEntries(Object.entries(page.pending).filter(([name]) => !Object.hasOwn(sources, name))),
       }));

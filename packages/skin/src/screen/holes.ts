@@ -20,6 +20,7 @@ export interface Arg {
   value?: Value;
   /** Its path when it is a bare path or a single plain hole (`over: "{arg.over}"`). */
   path?: string;
+  pageReads?: ReadonlySet<string>;
 }
 
 export interface HoleScope {
@@ -36,6 +37,7 @@ export interface HoleScope {
   page: string;
   /** Strings nesting strings: bounded. */
   depth?: number;
+  notePageRead?: (source: string) => void;
 }
 
 /** A binding path: dot segments from a root (`$` allowed: `$index`, `$key`, `$pending`). */
@@ -66,6 +68,7 @@ export function pathValue(path: string, scope: HoleScope): Value {
   switch (root) {
     case 'src': {
       const [id, ...path] = rest;
+      if (id) scope.notePageRead?.(id);
       if (!id) throw new Error(`A source path names its source: {${path}}`);
       if (path[0] === '$pending') return c => c.screen?.page.pending[id] === true;
       if (path[0] === '$error') return c => c.screen?.page.errors[id] ?? '';
@@ -77,6 +80,7 @@ export function pathValue(path: string, scope: HoleScope): Value {
     case 'env': {
       const [name, ...more] = rest;
       if (!name || !ENV_KEYS.has(name)) throw new Error(`Unknown binding {${path}}: a screen reads env.${[...ENV_KEYS].join(', env.')}`);
+      if (name === 'error' || name === 'canRetry' || name === 'now') scope.notePageRead?.('*');
       const at: Value = (c, e) => {
         switch (name) {
           case 'small': return e.small;
@@ -111,6 +115,7 @@ export function pathValue(path: string, scope: HoleScope): Value {
       const arg = name ? scope.args[name] : undefined;
       // An argument the caller did not pass reads ''.
       if (!arg) return () => undefined;
+      addArgReads(arg, scope);
       const start: Value = arg.value ?? ((c, e) => fillT(arg.template, c, e));
       return more.length ? (c, e) => walk(start(c, e), more, reader(c)) : start;
     }
@@ -178,6 +183,7 @@ export function holeValue(body: string, scope: HoleScope): Value {
       continue;
     }
     if (name === 'string') {
+      scope.notePageRead?.('*');
       value = stringPipe(value, spec.slice(7).trim(), rest[at + 1]?.startsWith('with:') ? withArgs(rest[++at]!.slice(5), scope) : undefined, scope);
       continue;
     }
@@ -186,6 +192,7 @@ export function holeValue(body: string, scope: HoleScope): Value {
       continue;
     }
     if (name === 'asOf') {
+      scope.notePageRead?.('*');
       value = asOfPipe(value, spec.slice(5));
       continue;
     }
@@ -340,6 +347,7 @@ export function pathField(source: string, scope: HoleScope): Value {
   if (arg) {
     const passed = scope.args[arg[1]!];
     if (!passed) return () => undefined;
+    addArgReads(passed, scope);
     return passed.value ?? ((c, e) => fillT(passed.template, c, e));
   }
   return holeValue(hole, scope);
@@ -348,7 +356,17 @@ export function pathField(source: string, scope: HoleScope): Value {
 
 /** A `with` value compiled in the caller's scope: a literal (also read as a path when it is one,
  * `over: "src.yours.events"`), a single hole (its raw value kept), or text with holes. */
+function addArgReads(arg: Arg, scope: HoleScope) {
+  for (const name of arg.pageReads ?? []) scope.notePageRead?.(name);
+}
+
 export function makeArg(raw: string, scope: HoleScope): Arg {
+  const reads = new Set<string>();
+  const arg = compileArg(raw, { ...scope, notePageRead: source => reads.add(source) });
+  return reads.size ? { ...arg, pageReads: reads } : arg;
+}
+
+function compileArg(raw: string, scope: HoleScope): Arg {
   const template = compileTemplate(raw, scope);
   if (typeof template === 'string') {
     if (!PATH.test(raw.trim())) return { template };

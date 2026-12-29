@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/core/react';
-import { msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
+import { localeContext, msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
 import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
 import { documentScale, fixedInterfaceScale } from '../css';
@@ -17,7 +17,7 @@ import { isTvFocus, isTvFormFactor } from '../tv-focus';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { focusElement } from '../escape';
-import { formFactor, resolveScreenDocument, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
+import { formFactor, resolveScreenForView, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
 import { devicePlatform, foldOpen } from './platform';
 import { resolveUi } from '../resolve/ui';
 import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
@@ -124,7 +124,7 @@ function ScreenOpeningRemote({ opening }: { opening: ScreenOpening }) {
 /** A document resolved for this viewport and skin, or why it cannot be drawn. */
 function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolved?: ResolvedScreen; problem: string } {
   const { width, height } = host.viewport;
-  const ui = host.doc.document.ui;
+  const locale = localeContext();
   const scale = documentScale(host.viewport);
   // A built-in page takes the active skin's overrides of its experience (and its tokens and strings).
   const skin = host.doc.document;
@@ -136,8 +136,8 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
     if (!doc) return { problem: '' };
     const id = `${doc.screen}/${doc.page}`;
     try {
-      const resolved = resolveScreenDocument(doc, { width, height, tv: isTvFormFactor(), platform: devicePlatform(), fold, scale, ...(host.viewport.pxStep ? { step: host.viewport.pxStep } : {}) },
-        'en', resolveUi(ui), { skin });
+      const resolved = resolveScreenForView(doc, { width, height, tv: isTvFormFactor(), platform: devicePlatform(), fold, scale, ...(host.viewport.pxStep ? { step: host.viewport.pxStep } : {}) },
+        skin);
       if (resolved.warnings.length) console.warn(`${id}: ${resolved.warnings.join('; ')}`);
       lastGood.current = { id, resolved };
       return { resolved, problem: '' };
@@ -149,7 +149,7 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
       }
       return { problem };
     }
-  }, [doc, width, height, ui, skin, fold, scale, host.viewport.pxStep]);
+  }, [doc, width, height, locale, skin, fold, scale, host.viewport.pxStep]);
 }
 
 export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, section = false, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
@@ -175,7 +175,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   // Before the effects of what is drawn (a tab strip pins its default in one).
   const paramWrites = useRef(new ParamWrites());
   useLayoutEffect(() => { if (request) paramWrites.current.drawn(request.params); }, [request]);
-  const { key, page: shown } = useScreenPage(request);
+  const { key, page: shown } = useScreenPage(request, route);
   // Hidden, the page stops following its topic; what it last drew stays until it is shown again.
   const last = useRef<{ key: string; page: ScreenPageState } | null>(null);
   if (shown) last.current = { key, page: shown };
@@ -246,7 +246,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
       case 'setParam': {
         // `name` (documents), `param` (the tabs block) or the plain argument.
         const name = args.name || args.param || p.arg;
-        if (!name || !drawnPage || !request) return;
+        if (!name || !request || !pageKey) return;
         actions.setParams(paramWrites.current.next(request.params, name, args.value ?? '', (args.clear ?? '').split(',').filter(Boolean)));
         return;
       }
@@ -304,7 +304,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         // A skin action pressed inside a screen (none in documents Ether validates).
         host.dispatch(p.action, p.arg);
     }
-  }, [actions, doc, host, navigate, drawnPage, request, pageKey, vela, screenLinkRefusal]);
+  }, [actions, doc, host, navigate, request, pageKey, vela, screenLinkRefusal]);
 
   const allowScreenActivation = useCallback(() => {
     if (!active || remotePage && !allowsScreenActivation(Date.now(), opening.time, opening.repeatedAt)) return false;
@@ -326,7 +326,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   useEffect(() => {
     if (scrollKey && resolved && resolved.tree.kind !== 'sections') console.warn(`${href}: an experience page's root is a sections block (this one is ${resolved.tree.kind}); its column will not scroll as one`);
   }, [scrollKey, resolved, href]);
-    const title = resolved && ctx ? fill(resolved.title, ctx, screenHost.env) : '';
+  const title = resolved && ctx ? fill(resolved.title, ctx, screenHost.env) : '';
   const firstFocus = resolved?.focusInitial && ctx && Platform.isTV ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
   const runtime = useMemo<ScreenBlockRuntime>(() => createScreenBlockRuntime(
     (node, at) => <SkinNodeFor node={node as RNode} ctx={at} />,

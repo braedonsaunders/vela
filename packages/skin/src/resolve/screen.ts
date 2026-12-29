@@ -11,7 +11,7 @@ import { EXPERIENCE_ID, slotSpec, type ExperienceOverride, type PageOverride } f
 import { RICH_BLOCKS } from '@vela/protocol/rich-blocks';
 import { VELA_ACTIONS, VELA_SOURCES } from '@vela/protocol/vela-sources';
 import { twoPanes } from '../widgets/media/window-layout';
-import { msg } from '../../../core/src/i18n';
+import { localeContext, msg } from '../../../core/src/i18n';
 import { screenPagingProblem } from '../../../core/src/screens/paging';
 import { BLOCK_KINDS, RENDERER_VERSION, convertNode, type Context, type RNode, type Template } from '../resolve';
 import type { Keyframes, Motion } from '../keyframes';
@@ -306,7 +306,7 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
   };
   const r: Context = {
     doc: pseudo, ui: tokens, strings, width: responsiveWidth(viewport.width, viewport.tv), tv: viewport.tv === true, fold: viewport.fold === true, platform: viewport.platform,
-    count: 0, unsupported: new Set(),
+    count: 0, unsupported: new Set(), styleCache: new Map(),
     screen: { scope: { strings, args: {}, aliases: new Set(), page: String(tokens.page), ...(doc.owner === 'vela' ? { fallback: velaString } : {}) }, kit: kitTemplates(tokens, viewport.scale ?? 1), palette, warnings, scale: viewport.scale ?? 1, step: viewport.step ?? 0.5,
       pageTitle: doc.presentation === 'page' ? doc.title.trim() : undefined,
       parts: { doc: heldTree(doc.parts ?? {}, warn, true) as Record<string, PartStyle>, skin: override?.parts ?? {} },
@@ -338,6 +338,26 @@ export function resolveScreenDocument(doc: ScreenDocument, viewport: ScreenViewp
     warnings: [...warnings],
     unsupported: [...r.unsupported],
   };
+}
+
+const viewedScreens = new WeakMap<ScreenDocument, WeakMap<SkinDocument, {
+  layout: string;
+  locale: ReturnType<typeof localeContext>;
+  value: ResolvedScreen;
+}>>();
+
+/** Keep the compiled tree when the viewer returns to the same document and viewport. */
+export function resolveScreenForView(doc: ScreenDocument, viewport: ScreenViewport, skin: SkinDocument): ResolvedScreen {
+  let bySkin = viewedScreens.get(doc);
+  if (!bySkin) viewedScreens.set(doc, bySkin = new WeakMap());
+  const layout = JSON.stringify([viewport.width, viewport.height, viewport.tv, viewport.platform,
+    viewport.fold, viewport.scale, viewport.step]);
+  const locale = localeContext();
+  const cached = bySkin.get(skin);
+  if (cached?.layout === layout && cached.locale === locale) return cached.value;
+  const value = resolveScreenDocument(doc, viewport, 'en', resolveUi(skin.ui), { skin });
+  bySkin.set(skin, { layout, locale, value });
+  return value;
 }
 
 /** Every node of a resolved screen (for the budget and symbol checks). */

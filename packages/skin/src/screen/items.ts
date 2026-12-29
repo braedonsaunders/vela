@@ -5,7 +5,7 @@
 import type { ScreenPageState } from '../../../core/src/screens/types';
 import { collection, itemKey as vocabularyKey, type Ctx, type Env } from '../vocabulary';
 import { timeOf, type Template, type Value } from './holes';
-import { deref, refKey, walk, type Bound, type RecordReader, type RecordSource } from './scope';
+import { deref, refKey, screenSource, walk, type Bound, type RecordReader, type RecordSource, type ScreenScope } from './scope';
 
 /** A screen collection, compiled (resolve.ts). */
 export interface Items {
@@ -83,4 +83,23 @@ export function items(node: { over: string; limit: number; items?: Items }, c: C
 /** A repeat item's React key, screen or skin. */
 export function itemKey(node: { over: string; items?: Items }, c: Ctx, e: Env): string {
   return node.items ? screenItemKey(node.items, c, e) : vocabularyKey(c, node.over);
+}
+
+/** Compare the context retained by a compiled subtree across page publications. */
+export function sameScreenBindings(a: ScreenScope, b: ScreenScope, reads: ReadonlySet<string> | undefined): boolean {
+  if (!a.source || a.source !== b.source || a.state !== b.state || a.pickerSource !== b.pickerSource) return false;
+  if (a.items !== b.items) {
+    const keys = Object.keys(a.items);
+    if (keys.length !== Object.keys(b.items).length || keys.some(key => {
+      const left = a.items[key], right = b.items[key];
+      if (!left || !right || left.index !== right.index) return true;
+      const record = refKey(left.value);
+      return left.value !== right.value && (!record || record !== refKey(right.value));
+    })) return false;
+  }
+  if (a.page === b.page) return true;
+  return !!reads && !reads.has('*')
+    && a.page.key === b.page.key && a.page.params === b.page.params && a.page.context === b.page.context
+    && [...reads].every(name => screenSource(a, name) === screenSource(b, name)
+      && a.page.pending[name] === b.page.pending[name] && a.page.errors[name] === b.page.errors[name]);
 }

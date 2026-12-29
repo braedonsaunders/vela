@@ -25,10 +25,10 @@ import { RouteFocusContext, useRouteFocus } from './route-focus';
 import { guidedTvFocus, libraryPressScope, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { TitleVersionsScope } from './widgets/title-actions';
 import { Arrive, MOTION } from './presence';
-import { fill, holds, type RNode, type RPress } from './resolve';
+import { screenNodeReads, fill, holds, type RNode, type RPress } from './resolve';
 import { trailerCard } from './resolve/trailer-card';
 import { type Ctx, type Env } from './vocabulary';
-import { itemKey, items } from './screen/items';
+import { itemKey, items, sameScreenBindings } from './screen/items';
 import { BlockView } from './screen/block-view';
 import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
@@ -588,15 +588,9 @@ function usePager(rowId: string | undefined): void {
 
 // Local focus changes redraw that control/group, not every sibling in its row.
 const SkinNode = memo(SkinNodeView, (a, b) => a.node === b.node && a.route === b.route
-  && a.hero === b.hero && a.artwork === b.artwork
+  && a.hero === b.hero && a.changed === b.changed && a.artwork === b.artwork
   && (a.ctx === b.ctx || Object.keys(a.ctx).length === Object.keys(b.ctx).length
-    && (Object.keys(a.ctx) as (keyof Ctx)[]).every(key => a.ctx[key] === b.ctx[key] || key === 'screen' && sameScreenScope(a.ctx.screen, b.ctx.screen))));
-
-/** A screen scope that differs only in its reader: every screen node reads through its own reader
- * (useScopedReads), so a parent's new reader (a record it read changed) does not redraw its children. */
-function sameScreenScope(a: Ctx['screen'], b: Ctx['screen']): boolean {
-  return !!a && !!b && a.page === b.page && a.state === b.state && a.items === b.items && a.source === b.source && !!a.source;
-}
+    && (Object.keys(a.ctx) as (keyof Ctx)[]).every(key => a.ctx[key] === b.ctx[key] || key === 'screen' && a.ctx.screen && b.ctx.screen && sameScreenBindings(a.ctx.screen, b.ctx.screen, screenNodeReads.get(a.node)))));
 
 /** Any resolved node drawn in a context (a screen's blocks draw their items through this). */
 export function SkinNodeFor({ node, ctx }: { node: RNode; ctx: Ctx }) {
