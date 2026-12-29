@@ -45,14 +45,16 @@ export class Reminders {
   private window?: V.ReminderWindow;
   private reading?: AbortController;
   private listedRevision = -1;
-  private wantPreferences = false;
+  private preferencesRevision = -1;
+  private readonly preferencesReaders = new Set<symbol>();
 
   constructor(private box: StateBox<VelaState>, private session: Session, private monotonic = () => performance.now()) {
     session.onReset(() => {
       this.reading?.abort();
       this.reading = undefined;
       this.window = undefined;
-      this.wantPreferences = false;
+      this.preferencesReaders.clear();
+      this.preferencesRevision = -1;
       this.listedRevision = -1;
       this.box.update('reminders', () => initialReminders);
     });
@@ -93,12 +95,19 @@ export class Reminders {
       this.listedRevision = -1;
       this.reading?.abort();
       this.reading = undefined;
+      this.refresh();
     };
   }
 
-  loadPreferences(): void {
-    this.wantPreferences = !this.box.get().reminders.preferences;
+  watchPreferences(): () => void {
+    const reader = Symbol();
+    this.preferencesReaders.add(reader);
     this.refresh();
+    return () => {
+      if (!this.preferencesReaders.delete(reader) || this.preferencesReaders.size || this.window) return;
+      this.reading?.abort();
+      this.reading = undefined;
+    };
   }
 
   private refresh(): void {
@@ -107,16 +116,17 @@ export class Reminders {
     if (!api || !state.connected || this.reading) return;
     const now = reminderNow(state, this.monotonic());
     const visible = this.window;
-    const window = visible ?? (this.wantPreferences && now !== undefined
+    const wantsPreferences = this.preferencesReaders.size > 0 && this.preferencesRevision < state.revision;
+    const window = visible ?? (wantsPreferences && now !== undefined
       ? { from: new Date(now).toISOString(), until: new Date(now + 60_000).toISOString() } : undefined);
-    if (!window || visible && this.listedRevision >= state.revision && !this.wantPreferences) return;
+    if (!window || visible && this.listedRevision >= state.revision && !wantsPreferences) return;
     const request = this.reading = new AbortController();
     const startedAt = this.monotonic();
     void api.listReminders(window, request.signal).then(answer => {
       if (request.signal.aborted) return;
       this.box.update('reminders', current => {
         if (answer.revision < current.revision) return current;
-        this.wantPreferences = false;
+        this.preferencesRevision = answer.revision;
         if (visible) this.listedRevision = answer.revision;
         const clock = current.clock && current.clock.local > startedAt ? current.clock
           : { server: Date.parse(answer.now), local: this.monotonic() };
@@ -136,8 +146,11 @@ export class Reminders {
     const epoch = this.session.epoch;
     const result = await api.saveReminderPreferences(preferences);
     if (epoch !== this.session.epoch) return;
-    this.box.update('reminders', state => result.revision < state.revision ? state
-      : { ...state, revision: result.revision, preferences: result.preferences });
+    this.box.update('reminders', state => {
+      if (result.revision < state.revision) return state;
+      this.preferencesRevision = result.revision;
+      return { ...state, revision: result.revision, preferences: result.preferences };
+    });
     this.refresh();
   }
 

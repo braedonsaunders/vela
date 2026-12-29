@@ -37,18 +37,19 @@ export function ReminderNoticeProvider({ children, watch }: {
 }) {
   const vela = useVela();
   const auth = useVelaState(state => state.auth.revision);
+  const offered = useVelaState(state => state.ownerFeatures.liveRemindersAvailable === true);
   const state = useVelaState(current => current.reminders);
   const warning = useMemo(() => new ReminderWarning(), [auth]);
   const [, paint] = useState(0);
-  const [pending, setPending] = useState<{ auth: number; item: ReminderNotice }>();
+  const [pending, setPending] = useState<number>();
   const [failure, setFailure] = useState<{ auth: number; item: ReminderNotice; message: string }>();
   const answering = useRef<{ auth: number } | null>(null);
   const failed = failure?.auth === auth ? failure : undefined;
-  const busy = pending?.auth === auth ? pending : undefined;
+  const busy = pending === auth;
   const serverNow = reminderNow(state);
-  const items = useMemo(() => state.connected ? state.items : [], [state.connected, state.items]);
+  const items = useMemo(() => offered && state.connected ? state.items : [], [offered, state.connected, state.items]);
   const available = serverNow === undefined ? [] : items.filter(item => serverNow < Date.parse(item.expiresAt));
-  const item = failed?.item ?? busy?.item ?? available[0];
+  const item = failed?.item ?? available[0];
   const key = item && reminderKey(item);
 
   useLayoutEffect(() => {
@@ -71,7 +72,7 @@ export function ReminderNoticeProvider({ children, watch }: {
     const allowance = warning.action(chosen, local, currentTime, count, current.connected);
     if (!allowance.allowed || automatic && !allowance.watch) return;
     const attempt = answering.current = { auth };
-    setPending({ auth, item: chosen });
+    setPending(auth);
     try {
       const accepted = await vela.reminders.answer(chosen, action);
       if (accepted?.answer === 'watch' && vela.getState().auth.revision === auth &&
@@ -103,7 +104,7 @@ export function ReminderNoticeProvider({ children, watch }: {
   }, [item, vela, warning]);
   const hide = useCallback(() => { if (key) warning.hide(key); }, [warning, key]);
 
-  const notice = item && (state.connected || failed || busy) ? {
+  const notice = offered && item && (state.connected || failed) ? {
     item, seconds: timing?.seconds ?? 0, automatic: !!timing?.automatic,
     ready: !!timing?.allowed, busy: !!busy, error: failed?.message,
     show, hide, answer: (action: Answer) => { void act(item, action); },

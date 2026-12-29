@@ -20,10 +20,11 @@ function setup(available: boolean) {
   let monotonic = 100;
   let reset = () => {};
   const calls: unknown[][] = [];
+  let listRevision = 3;
   const adapter = {
     listReminders: async (...args: unknown[]) => {
       calls.push(['list', ...args]);
-      return { ...snapshot(3), preferences, programmeIds: ['pg'] };
+      return { ...snapshot(listRevision), preferences, programmeIds: ['pg'] };
     },
     answerReminder: async (...args: unknown[]): Promise<never> => {
       calls.push(['answer', ...args]);
@@ -37,13 +38,13 @@ function setup(available: boolean) {
   } as unknown as Session;
   const box = new StateBox({ reminders: initialReminders } as VelaState);
   const reminders = new Reminders(box, session, () => monotonic);
-  return { box, reminders, calls, setClock: (next: number) => { monotonic = next; }, reset: () => { session.epoch++; reset(); } };
+  return { box, reminders, calls, setClock: (next: number) => { monotonic = next; }, listRevision: (value: number) => { listRevision = value; }, reset: () => { session.epoch++; reset(); } };
 }
 
 test('reminders never read on unsupported servers and subscribe before reading supported marks', async () => {
   const unsupported = setup(false);
   unsupported.reminders.watchWindow(window);
-  unsupported.reminders.loadPreferences();
+  unsupported.reminders.watchPreferences();
   expect(unsupported.calls).toEqual([]);
   const supported = setup(true);
   supported.reminders.watchWindow(window);
@@ -86,4 +87,21 @@ test('the viewer stream accepts complete reminder snapshots without a cursor', a
   }, 0, () => {}, () => ({ documents: [], origin: 'https://example.test' }), undefined, value => seen.push(value));
   expect(seen).toEqual([snapshot(), snapshot(3, [])]);
   expect(reminderSnapshot({ ...snapshot(), now: 'bad' })).toBeUndefined();
+});
+
+test('open reminder settings follow preference revisions without a guide window', async () => {
+  const { box, reminders, calls, listRevision } = setup(true);
+  const close = reminders.watchPreferences();
+  reminders.receive(snapshot());
+  await Bun.sleep(0);
+  expect(box.get().reminders.preferences).toEqual(preferences);
+  listRevision(4);
+  reminders.receive(snapshot(4));
+  reminders.receive(snapshot(4));
+  await Bun.sleep(0);
+  expect(calls.map(([method]) => method)).toEqual(['list', 'list']);
+  close();
+  reminders.receive(snapshot(5));
+  await Bun.sleep(0);
+  expect(calls).toHaveLength(2);
 });
