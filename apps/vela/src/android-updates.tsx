@@ -64,7 +64,7 @@ export function AndroidUpdatesProvider({ children }: { children: ReactNode }) {
         progressTimer = undefined;
       }
     };
-    const refresh = (state: string) => {
+    const refresh = (state: typeof AppState.currentState) => {
       clearInterval(checkTimer);
       const active = state === 'active';
       updater.foreground(active);
