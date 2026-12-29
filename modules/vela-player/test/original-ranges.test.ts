@@ -152,6 +152,48 @@ test('audio demuxed far ahead of a correct playback cursor stays on forward medi
   });
 });
 
+test('audio past a paused run fills the cache, waits for playback, and goes on', async () => {
+  await withReader(async (reader, requests, signal) => {
+    // Refs #247, third capture: the last run stands two pages from its end while the audio is ~75 MB ahead.
+    const start = 192 * MIB, boundary = start + 64 * MIB, playing = start + 20 * MIB;
+    const timeAt = (offset: number) => 190_000_000 + (offset - start) / MIB * 285_000;
+    await reader.size(signal);
+    reader.configureBuffer(1470);
+    reader.prefetch(start, signal);
+    for (let offset = start; offset < boundary - 2 * PAGE; offset += PAGE) {
+      await reader.read(offset, PAGE, signal, 'media');
+      reader.notePacket('audio', timeAt(offset), offset);
+      if (offset <= playing + 12 * MIB) reader.notePacket('video', timeAt(offset), offset);
+      reader.advance(timeAt(Math.min(offset, playing)));
+    }
+    await Bun.sleep(0);
+    expect(reader.acquisitionState.runs).toHaveLength(1);
+    const cursor = reader.acquisitionState.playhead!;
+    // The parser skips the run's last two pages and scans on, as a cluster boundary makes it do.
+    let done = 0;
+    const scan = (async () => {
+      for (let offset = boundary; offset < boundary + 40 * MIB; offset += PAGE) {
+        await reader.read(offset, PAGE, signal, 'media');
+        reader.notePacket('audio', timeAt(offset), offset);
+        done = offset + PAGE;
+      }
+    })();
+    const settled = await Promise.race([scan.then(() => 'done'), Bun.sleep(300).then(() => 'waiting')]);
+    expect(settled).toBe('waiting');
+    expect(done - cursor).toBeGreaterThan(60 * MIB);
+    expect(reader.bufferCache.bytes).toBeLessThanOrEqual(reader.bufferCache.limit);
+    // Playback moves on and gives room back; nothing failed meanwhile.
+    for (let offset = playing; offset <= boundary; offset += MIB) {
+      reader.notePacket('video', timeAt(offset), offset);
+      reader.advance(timeAt(offset));
+      await Bun.sleep(0);
+    }
+    await scan;
+    expect(done).toBe(boundary + 40 * MIB);
+    expect(requests.every(request => request.length > PAGE || request.start < start)).toBe(true);
+  });
+}, 10_000);
+
 test('a distant subtitle lookup remains a random read and does not retarget the media run', async () => {
   await withReader(async (reader, requests, signal) => {
     await reader.size(signal);

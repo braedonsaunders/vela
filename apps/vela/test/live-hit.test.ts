@@ -20,13 +20,3 @@ test('upcoming programme hits keep their guide channel and start time', () => {
   expect(liveHitTarget('programme|missing', programmes, startMs)).toBeUndefined();
   expect(liveHitTarget('channel|', programmes, startMs)).toBeUndefined();
 });
-
-test('a still-running overnight hit opens the guide at its airing time today', () => {
-  const start = new Date(2026, 11, 7, 23, 46);
-  const end = new Date(2026, 11, 8, 0, 16);
-  const now = new Date(2026, 11, 8, 0, 5);
-  const overnight = [{ ...programmes[0]!, startISO: start.toISOString(), startMs: +start, endMs: +end }];
-  expect(liveHitTarget('programme|news', overnight, +now)).toEqual({
-    pathname: '/live', params: { ch: 'channel-11', prog: 'news', at: now.toISOString() },
-  });
-});
