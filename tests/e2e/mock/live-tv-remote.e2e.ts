@@ -4,6 +4,7 @@ import { runningBrowserPage } from '../muted-browser';
 import { waitForVideoPlayback } from './player-ready';
 
 test('TV remote opens one live channel row and traverses both picture panels', async ({ app, browser, screen }) => {
+  await app.open('/vela/');
   const url = new URL(await browser.url());
   const page = runningBrowserPage(url.origin);
   await page.addInitScript(() => Object.assign(window, { __VELA_WEB_APP_HOST__: {
@@ -11,7 +12,8 @@ test('TV remote opens one live channel row and traverses both picture panels', a
     externalAuthPopup: false, nativeVideoCodecs: [], exit() {},
   } }));
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.reload();
+  await page.goto('about:blank');
+  await app.open('/vela/');
   await screen.getByTestId('connect-address-open').tap();
   await screen.getByRole('textbox', 'Server address').fill(url.origin);
   await screen.getByTestId('connect-continue').tap();
