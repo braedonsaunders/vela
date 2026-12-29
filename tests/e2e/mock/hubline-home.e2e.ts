@@ -26,6 +26,8 @@ test('Hubline opens from Appearance and keeps Live TV and title details reachabl
   await screen.getByTestId('hero-more').first().press('Enter');
   await expect(screen.getByTestId('detail-play')).toBeVisible();
   await screen.getByTestId('detail-close').press('Enter');
+  // The browser finishes its step back after the press returns; a push before that would be undone.
+  await expect.poll(() => browser.evaluate(() => location.pathname.includes('/title/'))).toBe(false);
   await screen.getByTestId('hub-live').press('Enter');
   await expect.poll(() => browser.evaluate(() => location.pathname)).toBe('/vela/live');
 });
