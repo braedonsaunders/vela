@@ -7,7 +7,7 @@ import { useSideInsets, useVela, VelaProvider } from '../src/vela';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { systemBarStyle } from '../src/system-bar-style';
 import { AudioDock } from '../src/media/audio';
-import { SurfaceProvider, SurfaceToastLayer } from '../src/surfaces';
+import { ReminderRouteLayer, SurfaceProvider, SurfaceToastLayer } from '../src/surfaces';
 import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
@@ -82,9 +82,10 @@ function Screens() {
   };
   // With controller-based status bars, the current native screen sets iPad's icon colour.
   return (
-    <Stack screenLayout={({ route, children }) => route.name === '(sections)' || route.name === 'search'
-      ? children
-      : <PlaybackActivity route={route.name}><SurfaceToastLayer>{children}</SurfaceToastLayer></PlaybackActivity>}
+    <Stack screenLayout={({ route, children }) => <ReminderRouteLayer>
+      {route.name === '(sections)' || route.name === 'search' ? children
+        : <PlaybackActivity route={route.name}><SurfaceToastLayer>{children}</SurfaceToastLayer></PlaybackActivity>}
+    </ReminderRouteLayer>}
       screenOptions={{ headerShown: false, contentStyle: { ...sides, ...bars }, animation: 'fade',
       ...(isIPad ? { statusBarStyle: barStyle } : {}) }}>
       {navigatorPadsSystemBars && <Stack.Screen name="(sections)" options={{ contentStyle: { ...sides, ...bars, paddingTop: 0 } }} />}

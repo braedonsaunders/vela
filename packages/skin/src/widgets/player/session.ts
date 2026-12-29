@@ -85,7 +85,7 @@ const HANDHELD_PICTURE_CHOICE = Platform.OS === 'ios' || Platform.OS === 'androi
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false, retainGuide = false, initialCommandId = 0): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false, retainGuide = false, initialCommandId = 0, reminderStart?: string): PlaybackSession {
   const pictureChoice = isTvFormFactor() || HANDHELD_PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const selectPlayback = useMemo(() => retainGuide ? watchPlaybackSnapshot() : (state: { playback: PlaybackState }) => state.playback, [retainGuide]);
@@ -316,9 +316,12 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useLayoutEffect(() => {
     if (!id || external) return;
-    begin(undefined, undefined, playActionId);
+    if (reminderStart && kind === 'channel') {
+      if (!vela.playback.takeReminderChannel(id, reminderStart))
+        setFailure({ message: msg('liveReminder.noStream'), kind: 'source', recoverable: false });
+    } else begin(undefined, undefined, playActionId);
     return stop;
-  }, [id, begin, external, playbackRequest, stop, playActionId]);
+  }, [id, kind, vela, begin, external, playbackRequest, stop, playActionId, reminderStart]);
 
   // Person and title pages can cover a watch without replacing its playback.
   const wasFocused = useRef(focused);

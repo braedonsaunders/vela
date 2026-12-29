@@ -139,7 +139,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   useLayoutEffect(() => {
     if (playActionId) markPlayStart(playActionId, 'watch_commit');
   }, [playActionId]);
-  const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string }>();
+  const { id = '', kind, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds, playbackRequest, reminderStart } = useLocalSearchParams<{ id: string; kind?: string; libraryId?: string; tab?: string; mediaSourceId?: string; audioTrackId?: string; positionSeconds?: string; versionId?: string; channelId?: string; from?: string; showId?: string; startAt?: string; durationSeconds?: string; playbackRequest?: string; reminderStart?: string }>();
   const { host, openTitle, store } = useVela();
   const navigation = useNavigation();
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
@@ -152,7 +152,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   // is still being made the page waits for it: starting the channel itself would ask for it twice.
   const retainedTile = useWatchTile(retainGuide && target.kind === 'channel' ? live?.controller : undefined, id);
   const tile = retainGuide ? retainedTile : liveView.tile.channelId === id ? liveView.tile : null;
-  const owned = target.kind === 'channel' && (live || livePending) ? {
+  const owned = !reminderStart && target.kind === 'channel' && (live || livePending) ? {
     plan: tile?.plan ?? null,
     presented: tile?.presented,
     picturePresented: tile?.picturePresented,
@@ -172,7 +172,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const playerView = useRef<PlayerViewHandle>(null);
   const bufferedSeek = useCallback((seek: BufferedSeek) => playerView.current?.bufferedSeek?.(seek), []);
   const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek, !!NativePlayerControls, retainGuide,
-    guidePicture === '1' ? picture?.lastCommandId() : undefined);
+    guidePicture === '1' ? picture?.lastCommandId() : undefined, reminderStart);
   const handoffFrom = useVelaState(state => state.playback.handoffFrom);
   const stageReplacement = focused && !owned && target.kind === 'title' && sessionHandoffSupported();
   useEffect(() => stageReplacement ? store.playback.enableSessionHandoff() : undefined, [stageReplacement, store]);
@@ -207,10 +207,10 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   useLiveWatch(focused && (target.kind === 'channel' || target.kind === 'programme'));
   const liveController = live?.controller;
   useEffect(() => {
-    if (!liveController || target.kind !== 'channel' || !focused || !id) return;
+    if (reminderStart || !liveController || target.kind !== 'channel' || !focused || !id) return;
     liveController.enterWatch(id);
     return () => { setTimeout(() => liveController.leaveWatch(id), 0); };
-  }, [liveController, focused, target.kind, id]);
+  }, [liveController, focused, target.kind, id, reminderStart]);
   const openingTune = useRef(launch === '1');
   const openingOutcome = liveLaunchOutcome(tile, session.chrome.failure);
   useEffect(() => {

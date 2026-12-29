@@ -553,6 +553,7 @@ export class Playback {
   ) {
     this.trickplay.subscribe(() => this.trickplayChanged());
     session.onReset(kind => {
+      this.releaseReminderChannel();
       const plan = this.box.get().playback.plan ?? this.abandoned;
       if (kind === 'server' && !this.externalId && plan && this.held.has(plan.sessionId)) void this.stop();
       else {
@@ -3493,6 +3494,55 @@ export class Playback {
     this.hold(connection.adapter, plan, client);
     if (epoch !== this.session.epoch) { this.release(plan); return null; }
     return plan;
+  }
+
+  private reminderChannel?: { key: string; channelId: string; plan: V.PlaybackPlan; timer: ReturnType<typeof setTimeout> };
+
+  /** Prepare one accepted reminder while leaving the current picture and its playhead in place. */
+  async stageReminderChannel(channelId: string): Promise<string | undefined> {
+    const epoch = this.session.epoch;
+    const previous = this.box.get().playback.plan?.sessionId;
+    const connection = await this.session.ready();
+    await this.session.negotiate(connection.adapter);
+    const tokens = await this.session.tokens(connection);
+    if (!tokens || epoch !== this.session.epoch || !this.viewerVisible) return;
+    const client = this.session.client;
+    const reply = await connection.adapter.startPlayback({
+      channelId, client, ...(this.queuedPlayback ? { queued: true } : {}),
+      idempotencyKey: `reminder-channel-${randomId()}`,
+    });
+    if (!('sessionId' in reply)) return;
+    const plan = connection.plan(reply as V.PlaybackPlan);
+    if (this.deadSession(plan)) return;
+    const target = { kind: 'channel', id: channelId } as const;
+    this.hold(connection.adapter, plan, client, { connection, viewer: tokens.viewer.id });
+    if (epoch !== this.session.epoch || !this.viewerVisible || previous !== this.box.get().playback.plan?.sessionId ||
+        plan.sourceFailure || !plan.paths.some(path => path.id === plan.selectedPathId)) {
+      void this.finish(plan, target, 'starting', undefined, Promise.resolve(undefined));
+      return;
+    }
+    this.releaseReminderChannel();
+    const key = randomId();
+    this.reminderChannel = { key, channelId, plan, timer: setTimeout(() => this.releaseReminderChannel(), 10_000) };
+    return key;
+  }
+
+  /** The destination takes the confirmed tune exactly once, using the ordinary watch handoff. */
+  takeReminderChannel(channelId: string, key: string): boolean {
+    const staged = this.reminderChannel;
+    if (!staged || staged.key !== key || staged.channelId !== channelId) return false;
+    this.reminderChannel = undefined;
+    clearTimeout(staged.timer);
+    this.adopt({ kind: 'channel', id: channelId }, staged.plan);
+    return true;
+  }
+
+  private releaseReminderChannel(): void {
+    const staged = this.reminderChannel;
+    if (!staged) return;
+    this.reminderChannel = undefined;
+    clearTimeout(staged.timer);
+    void this.finish(staged.plan, { kind: 'channel', id: staged.channelId }, 'starting', undefined, Promise.resolve(undefined));
   }
 
   /** Whether opening the next audio item may have retired the one still playing. */
