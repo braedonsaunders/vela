@@ -132,7 +132,9 @@ internal class GuideCanvas(private val context: Context) {
       faces = Faces(currentStyle)
     }
     val fonts = checkNotNull(faces)
-    val reuse = touch && preparedData === data && preparedMinute == minute && this.width == width &&
+    // Vertical navigation can cross a row boundary without changing the time window.
+    // Move the overlapping rows into place and rebuild only new or changed rows.
+    val reuse = preparedData === data && preparedMinute == minute && this.width == width &&
       this.height == height && this.density == density && this.scroll == scrollX
     preparedData = data
     preparedMinute = minute

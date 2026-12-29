@@ -3,6 +3,14 @@ package app.ether.vela.guide
 private data class Sample(override val start: Double, override val end: Double, val title: String) : GuideInterval
 
 fun main() {
+  // Crossing a channel boundary moves the surviving prepared rows with their channels.
+  val visible = mutableListOf("channel 8", "channel 9", "channel 10", "channel 11")
+  guideRecycleVisibleRows(visible, previousFirst = 8, first = 9)
+  check(visible.take(3) == listOf("channel 9", "channel 10", "channel 11"))
+  visible[3] = "channel 12"
+  guideRecycleVisibleRows(visible, previousFirst = 9, first = 8)
+  check(visible.drop(1) == listOf("channel 9", "channel 10", "channel 11"))
+
   val join = GuideLineupDelivery<String, String>()
   join.frame(2, "new group rows")
   check(join.take() == null)
