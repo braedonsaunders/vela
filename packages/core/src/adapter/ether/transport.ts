@@ -355,11 +355,14 @@ export class EtherTransport {
   private async failure(response: Response, signal?: AbortSignal): Promise<VelaError> {
     let detail: V.ProtocolError;
     try {
-      const answer = await response.json() as V.ErrorResponse & { detail?: { session?: V.DiscSession } };
+      const answer = await response.json() as V.ErrorResponse & Partial<V.ReminderSnapshot> & { detail?: { session?: V.DiscSession } & Partial<V.ReminderSnapshot> };
       if (!answer?.error) throw new Error('Missing protocol error');
       detail = answer.error;
       if (response.status === 409 && detail.code === 'stale_revision' && answer.detail?.session) {
         detail = { ...detail, details: { ...detail.details, session: answer.detail.session } };
+      } else if (response.status === 409 && detail.code === 'reminder_stale') {
+        const snapshot = answer.detail ?? answer;
+        if (snapshot.items) detail = { ...detail, details: { revision: snapshot.revision, now: snapshot.now, items: snapshot.items } };
       }
     } catch {
       signal?.throwIfAborted();

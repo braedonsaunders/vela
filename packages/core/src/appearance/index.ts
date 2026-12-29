@@ -1,8 +1,9 @@
 // The server's appearance as the foundation sees it: the default skin, the owner's
 // force flag and each installed runtime skin pack, validated here so nothing a pack
 // carries reaches the page except colours, lengths and same-origin asset URLs.
-import type { Appearance, LineupEvent, PackFont, SkinDocumentRef, SkinPack } from '../wire';
+import type { Appearance, LineupEvent, ReminderSnapshot, PackFont, SkinDocumentRef, SkinPack } from '../wire';
 import type { EventHandler } from '../protocol/sse';
+import { reminderSnapshot } from '../store/reminders';
 import { fetchBounded, readJsonBody } from '../protocol/timeout';
 
 /** Compiled engines a pack may style. A pack for any other engine is not offered. */
@@ -127,6 +128,7 @@ export function followAppearance(
   onAppearance: (model: AppearanceModel) => void,
   builtIns: () => { documents: SkinDocumentRef[]; origin: string },
   onLineup?: (event: LineupEvent, snapshot: boolean) => void,
+  onReminder?: (snapshot: ReminderSnapshot) => void,
 ): Promise<void> {
   let newest = floor;
   let snapshot = true;
@@ -134,6 +136,11 @@ export function followAppearance(
     let value: unknown;
     try { value = JSON.parse(event.data); } catch { return; }
     if (!value || typeof value !== 'object' || !('type' in value)) return;
+    if (event.event === 'reminder' && value.type === 'reminder' && onReminder) {
+      const snapshot = reminderSnapshot(value);
+      if (snapshot) onReminder(snapshot);
+      return;
+    }
     if (event.event === 'lineup' && value.type === 'lineup' && onLineup) {
       const change = lineupEvent(value);
       if (!change) return;

@@ -432,7 +432,7 @@ export class Session {
     if (this.ownerRevision !== undefined && (revision ?? -1) < this.ownerRevision) return;
     this.ownerRevision = revision;
     const next = ownerOnly && this.features
-      ? { ...this.features, favorites: features.favorites, playlists: features.playlists, calendar: features.calendar, watchlist: features.watchlist, clientDiagnostics: features.clientDiagnostics }
+      ? { ...this.features, favorites: features.favorites, playlists: features.playlists, calendar: features.calendar, watchlist: features.watchlist, liveReminders: features.liveReminders, clientDiagnostics: features.clientDiagnostics }
       : features;
     this.features = next;
     this.publishOwnerFeatures?.(ownerFeatures(next));

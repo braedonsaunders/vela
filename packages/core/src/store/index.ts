@@ -23,6 +23,7 @@ import { initialPreviews, Previews, type PreviewState } from './previews';
 import { initialPlaylists, Playlists, type PlaylistsState } from './playlists';
 import { initialMusic, Music, type MusicState } from './music';
 import { Receipts } from './receipts';
+import { Reminders, initialReminders, type RemindersState } from './reminders';
 import { initialSearch, Search, SEARCH_INTERVAL_MS, type SearchState } from './search';
 import { Media, type ChildrenModel } from './media';
 import { Audio, initialAudio, type AudioState } from './audio';
@@ -72,6 +73,7 @@ export interface VelaState {
   /** Plugin screens and surfaces: documents, pages, actions in flight and alerts (records live in `screens.records`). */
   screens: ScreensState;
   appearance: Loadable<AppearanceModel>;
+  reminders: RemindersState;
   /** The trailer preview playing now. */
   previews: PreviewState;
   /** This device's player settings: the streaming cap on each network, and the picture's fit. */
@@ -124,6 +126,7 @@ export interface Vela {
   live: Live;
   screens: Screens;
   appearance: Appearance;
+  reminders: Reminders;
   receipts: Receipts;
   previews: Previews;
   playlists: Playlists;
@@ -164,6 +167,7 @@ const initialState: VelaState = {
   live: initialLive,
   screens: initialScreens,
   appearance: idle(),
+  reminders: initialReminders,
   previews: initialPreviews,
   playerSettings: initialPlayerSettings,
   seriesTracks: initialSeriesTracks,
@@ -235,7 +239,8 @@ export function createVela(options: VelaOptions): Vela {
     options.playbackPreferences,
     diagnostics.ring,
   );
-  const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
+  const reminders = new Reminders(box, session);
+  const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin, undefined, reminders);
   const audio = new Audio(box, session, playback);
   const receipts = new Receipts(session);
   const closeDisc = session.beforeEndSession;
@@ -294,6 +299,7 @@ export function createVela(options: VelaOptions): Vela {
     live: new Live(box, session, playback),
     screens,
     appearance,
+    reminders,
     receipts,
     previews,
     media: new Media(box, session, width, () => void home.refreshProgress()),
