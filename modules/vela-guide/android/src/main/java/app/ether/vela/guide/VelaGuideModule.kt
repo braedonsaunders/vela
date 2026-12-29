@@ -35,6 +35,7 @@ class VelaGuideModule : Module() {
       Prop("lineup") { view: VelaGuideView, json: String -> view.setLineup(json) }
       AsyncFunction("deliverData") { view: VelaGuideView, json: String -> view.setData(json) }
       Prop("command") { view: VelaGuideView, command: Map<String, Any?> -> view.navigate(command) }
+      Prop("holdBack") { view: VelaGuideView, value: Boolean -> view.holdBack = value }
       Prop("active") { view: VelaGuideView, active: Boolean -> view.setActive(active) }
       Prop("diagnostics") { view: VelaGuideView, enabled: Boolean -> view.diagnostics = enabled }
     }

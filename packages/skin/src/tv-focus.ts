@@ -51,6 +51,8 @@ export interface TvHostFacts {
   pressFocus?: boolean;
   /** A remote Menu event is also delivered to BackHandler. */
   menuPressReachesBackHandler?: boolean;
+  /** Back delivers a physical key-down and key-up that the app can own. */
+  backPressPhases?: boolean;
   /** Ten-foot presentation on a host whose focus is supplied by the web UI. */
   tvFormFactor?: boolean;
   /** Whether Vela renders its own built-in D-pad TV keyboard alongside text fields. */
@@ -280,6 +282,10 @@ export function setPlayerFocusHost(host: PlayerFocusHost): void {
 
 export function playerFocusHost(): PlayerFocusHost {
   return playerHost;
+}
+
+export function hasBackPressPhases(): boolean {
+  return facts.backPressPhases === true;
 }
 
 export function menuPressReachesBackHandler(): boolean {

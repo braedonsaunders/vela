@@ -525,6 +525,11 @@ ${homeScroll}
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
       if (velaDispatchHomeScroll(event)) return true
+      if (event.keyCode == android.view.KeyEvent.KEYCODE_BACK ||
+          event.keyCode == android.view.KeyEvent.KEYCODE_ESCAPE) {
+        val guide = currentFocus as? app.ether.vela.guide.VelaGuideView
+        if (guide?.handleGuideBack(event) == true) return true
+      }
       val listSelect = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
           event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER

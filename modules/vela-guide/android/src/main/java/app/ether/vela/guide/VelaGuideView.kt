@@ -125,6 +125,17 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   /** Called by the Activity before its React remote pipeline. Back stays with the page. */
+  internal var holdBack = false
+
+  fun handleGuideBack(event: KeyEvent): Boolean {
+    if (!holdBack || !hasGuideFocus()) return false
+    if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) {
+      val held = event.eventTime - event.downTime >= 350L
+      onExit(mapOf("toolbar" to false, "escape" to !held, "heldBack" to held))
+    }
+    return true
+  }
+
   fun hasGuideFocus(): Boolean = active && isFocused
 
   /** Diagnostic builds: what the page behind the guide paints, and switches to measure each part's cost. */

@@ -12,7 +12,7 @@ type Target = { id: string; label: string; channel: string; index: number; minut
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
-import { GUIDE_HOLD_MS, opensTvGuideGroups } from '../tv-guide-keys';
+import { GUIDE_HOLD_MS, guideBackAction, opensTvGuideGroups } from '../tv-guide-keys';
 import { isTvFormFactor } from '../../../tv-focus';
 
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
@@ -448,6 +448,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       event.stopPropagation();
       engine.stop();
       held = undefined;
+      if (read().holdBack) { backStart ??= event.timeStamp; return; }
       read().onExit({ nativeEvent: { toolbar: false, escape: true } });
       return;
     }
@@ -519,8 +520,15 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     invalidate();
   }
 
+  let backStart: number | undefined;
   let pendingLeft: ReturnType<typeof setTimeout> | undefined;
   function keyUp(event: KeyboardEvent) {
+    if (event.key === 'Escape' && backStart !== undefined) {
+      const heldBack = guideBackAction(event.timeStamp - backStart, true, true) === 'watchPreview';
+      backStart = undefined;
+      if (read().active) read().onExit({ nativeEvent: { toolbar: false, escape: !heldBack, heldBack } });
+      return;
+    }
     if (event.key === 'ArrowLeft' && pendingLeft !== undefined) {
       clearTimeout(pendingLeft);
       pendingLeft = undefined;

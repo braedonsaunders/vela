@@ -20,7 +20,7 @@ import { webDownloads } from './downloads-web';
 export const rootBackLeavesApp = false;
 export const exitConfirmationRequired = false;
 export const sectionBackNeedsHomeFallback = false;
-setTvHostFacts({ ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
+setTvHostFacts({ backPressPhases: true, ...(webAppHost()?.tv ?? { tvFocus: 'none', tvKeyboard: false }), modalFocus: 'document' });
 // Web and Windows: no press facts; a player focus request focuses the element and is granted.
 setPlayerFocusHost({ requestFocus: preferFocus });
 if (typeof window !== 'undefined') {

@@ -54,6 +54,7 @@ const tvFacts: TvHostFacts = {
   focusMoves: androidTv || playerFocusMoves,
   pressFocus: Platform.isTV && reportsPlayerPressFocus(),
   menuPressReachesBackHandler: appleTv,
+  backPressPhases: androidTv,
   tvKeyboard: Platform.isTV && hardwareKeyboard !== undefined && storedTvKeyboard(),
   tvKeyboardPreference: Platform.isTV && hardwareKeyboard !== undefined,
   remoteSearch: androidTv,

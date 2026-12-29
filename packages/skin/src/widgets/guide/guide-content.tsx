@@ -16,7 +16,7 @@ import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming
 import { guideModelTrace, guideScaleOf, viewerGuideView, msg, type GuideScale, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
 import { HostContext, useHost, type WidgetProps } from '../../host';
-import { isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
+import { hasBackPressPhases, isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
@@ -152,7 +152,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const sidebar = phoneLayout && phoneGuideSidebar(landscape, viewport.height - barBottom - viewport.insets.bottom);
   const compactPhone = phoneLayout && sidebar;
   const touchGuide = host.primaryInput === 'touch' && !Platform.isTV;
-  const sharedPicture = !!phonePicture && (touchGuide || phoneLayout || phonePicture.supportsPreviewPiP);
+  const tvPromote = isTvFormFactor() && hasBackPressPhases();
+  const sharedPicture = !!phonePicture && (touchGuide || phoneLayout || tvPromote || phonePicture.supportsPreviewPiP);
   const touchHeader = touchGuide && !phone && !sidebar;
   const tvHeader = isTvFormFactor();
   const fittedHeader = touchHeader || tvHeader;
@@ -417,9 +418,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       (current?.channel.id === channelId ? current.programme?.id : undefined) ?? '' };
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
-    const promote = phoneLayout && phonePicture?.promote(channelId);
+    const promote = (phoneLayout || tvPromote) && phonePicture?.promote(channelId);
     controller.watch(channelId, Surface?.retainWhileCovered, promote);
-  }, [controller, Surface, phoneLayout, phonePicture]);
+  }, [controller, Surface, phoneLayout, phonePicture, tvPromote]);
+  const watchPreview = useCallback(() => {
+    const playing = controller.view().tile;
+    if (!tvPromote || playing.fullscreen || playing.state !== 'playing' || !playing.channelId) return false;
+    watch(playing.channelId);
+    return true;
+  }, [controller, tvPromote, watch]);
   const tapChannel = useCallback((channelId: string, programmeId?: string) => {
     if (phoneGuideTap(channelId, phoneLayout && controller.guidePreviewEnabled, controller.view().tile) === 'watch') {
       watch(channelId, programmeId);
@@ -822,6 +829,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onGroups={phone && !nativeGroups ? openGroups : undefined}
           nativeGroups={nativeGroups}
           onTvGroups={showTvGroups}
+          onTvHoldBack={tvPromote ? watchPreview : undefined}
           tvPanelOpen={tvGroups.open}
           onRange={onRange}
           onVisible={onVisible}
@@ -890,6 +898,7 @@ interface BodyProps {
   onTimeShift(hours: number): void;
   onGroups?(): void;
   onTvGroups: GridProps['onTvGroups'];
+  onTvHoldBack?: GridProps['onTvHoldBack'];
   tvPanelOpen: boolean;
   nativeGroups?: GridProps['nativeGroups'];
   onAll(): void;
@@ -958,6 +967,7 @@ function GuideBody(props: BodyProps) {
         onGroups={props.onGroups}
         nativeGroups={props.nativeGroups}
         onTvGroups={props.onTvGroups}
+        onTvHoldBack={props.onTvHoldBack}
         tvPanelOpen={props.tvPanelOpen}
         onRange={props.onRange}
         onVisible={props.onVisible}

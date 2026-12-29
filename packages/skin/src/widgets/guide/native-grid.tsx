@@ -73,6 +73,7 @@ export interface NativeGuideGroups {
 export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
   topInToolbar?: boolean;
+  holdBack?: boolean;
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity; touch?: boolean; ruler: number };
@@ -101,7 +102,7 @@ export interface NativeGuideProps {
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean } }): void;
   onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'now' | 'earlier' | 'later' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
-  onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean; groups?: boolean } }): void;
+  onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean; groups?: boolean; heldBack?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
   onLayout?: ViewProps['onLayout'];
 }
@@ -752,12 +753,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (Surface.retainWhileCovered && !latest.current.active) return;
     flushSelection();
     if (e.groups) { latest.current.onTvGroups?.(); return; }
-    if (e.escape) { navigation?.escape(); return; }
+    if (e.heldBack && latest.current.onTvHoldBack?.()) return;
+    if (e.escape || e.heldBack) { navigation?.escape(); return; }
     if (e.navigation) { navigation?.top(); return; }
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface {...(web && { topInToolbar })} channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
+    <Surface holdBack={!!props.onTvHoldBack && !props.tvPanelOpen} {...(web && { topInToolbar })} channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
       subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
       onRevealed={Surface.acknowledgesReveal ? controller?.guideRevealed : undefined}
       restoreFocusRef={Surface.acknowledgesReveal ? restoreNativeFocus : undefined}

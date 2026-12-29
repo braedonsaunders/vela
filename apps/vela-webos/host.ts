@@ -6,7 +6,7 @@ declare const PalmSystem: { platformBack?(): void } | undefined;
 const host: WebAppHost = {
   name: 'LG webOS TV',
   pointer: true,
-  tv: { tvFocus: 'none', tvFormFactor: true, tvKeyboard: false },
+  tv: { tvFocus: 'none', tvFormFactor: true, backPressPhases: false, tvKeyboard: false },
   externalAuthPopup: false,
   nativeVideoCodecs: ['hevc'],
   // The TV plays video sound through its own pipeline, so the page's AudioContext does not describe it.

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { opensTvGuideGroups } from '../src/widgets/guide/tv-guide-keys';
+import { guideBackAction, opensTvGuideGroups } from '../src/widgets/guide/tv-guide-keys';
 
 test('Left at live or earlier opens groups, Left from future keeps programme travel', () => {
   expect(opensTvGuideGroups(100, 100)).toBe(true);
@@ -41,4 +41,11 @@ test('Settings can switch the guide from favourites first to the provider’s or
   expect(projectedGuideGroup(rows, '', 'all', byProvider).map(row => row.id)).toEqual(['first', 'fav']);
   expect(projectedGuideGroup(rows, '', 'group:News', byProvider).map(row => row.id)).toEqual(['first', 'fav']);
   expect(projectedGuideGroup(rows, '', 'all').map(row => row.id)).toEqual(['fav', 'first']);
+});
+
+test('Back opens a playing preview only when the hold and delivery capability are present', () => {
+  expect(guideBackAction(80, true, true)).toBe('back');
+  expect(guideBackAction(500, false, true)).toBe('back');
+  expect(guideBackAction(500, true, false)).toBe('back');
+  expect(guideBackAction(500, true, true)).toBe('watchPreview');
 });
