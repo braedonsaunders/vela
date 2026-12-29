@@ -6,7 +6,7 @@ import { fill, screenNodeReads } from '../src/resolve';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { pageFocusTarget } from '../src/route-focus-policy';
 import { screenItems, screenRoot } from '../src/screen/items';
-import { failedScreenSources, hasChoiceControls, hasVisibleRetry, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
+import { failedScreenSources, failedSections, hasChoiceControls, hasVisibleRetry, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
 import type { Ctx, Env } from '../src/vocabulary';
 import { resolveActiveTabValue, shelfFocusPadding } from '../src/blocks/layout-math';
 import { allowsScreenActivation } from '../src/screen/opening-activation';
@@ -142,4 +142,19 @@ test('a page drawing its own retry needs no second one, and one behind a false c
   expect(hasVisibleRetry(tree(retry), ctx, env)).toBe(true);
   expect(hasVisibleRetry(tree({ ...retry, when: empty.when } as typeof full), ctx, env)).toBe(false);
   expect(hasVisibleRetry(tree(full), ctx, env)).toBe(false);
+});
+
+test('a failed choice offers its retry in its own section, once, and never beside the document\'s own', () => {
+  const { env, full, empty, ctx, pending } = sectionFixture();
+  const page = { ...pending.screen!.page, pending: {}, errors: { results: 'timeout' } };
+  const failed = { ...pending, screen: { ...pending.screen!, page } };
+  expect([...failedSections([full, empty], failed, env)]).toEqual([[empty, ['results']]]);
+  expect([...failedSections([full], failed, env)]).toEqual([[full, ['results']]]);
+  expect(failedSections([full, empty], ctx, env).size).toBe(0);
+  const own = { ...empty, children: [{ ...empty, when: [], press: { action: 'retry' } }] } as typeof empty;
+  screenNodeReads.set(own, new Set(['results']));
+  expect(failedSections([own], failed, env).size).toBe(0);
+  // A source that never answered leaves a hidden optional section hidden.
+  const optional = { ...failed, screen: { ...failed.screen, page: { ...page, changing: [], sources: {} } } };
+  expect([...failedSections([full], optional, env)]).toEqual([]);
 });

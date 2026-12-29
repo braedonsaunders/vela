@@ -19,7 +19,7 @@ import { fill, holds, type RNode } from '../resolve';
 import { ScreenActive } from '../screen-active';
 import { createPageFocus, focusElement, PageFocusContext } from '../escape';
 import { formFactor, resolveScreenForView, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
-import { FocusPressable } from '../focus';
+import { ScreenRetry } from './retry';
 import { failedScreenSources, hasVisibleRetry } from './transition';
 import { devicePlatform, foldOpen } from './platform';
 import { resolveUi } from '../resolve/ui';
@@ -189,9 +189,12 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   useLayoutEffect(() => { if (request) paramWrites.drawn(request.params); }, [paramWrites, request]);
   const { key, page: shown } = useScreenPage(request, route);
   // Hidden, the page stops following its topic; what it last drew stays until it is shown again.
-  const last = useRef<{ key: string; page: ScreenPageState } | null>(null);
-  if (shown) last.current = { key, page: shown };
-  const held = shown ?? (!active || last.current?.key === key ? last.current?.page : undefined);
+  // A choice on this page gets its own key, opened after this commit and seeded from this page:
+  // the page stays drawn for that commit, or every section would be unmounted and built again.
+  const last = useRef<{ key: string; targetKey: string; href: string; page: ScreenPageState } | null>(null);
+  if (shown) last.current = { key, targetKey, href, page: shown };
+  const samePage = last.current?.key === key || (last.current?.targetKey === targetKey && last.current.href === href);
+  const held = shown ?? (!active || samePage ? last.current?.page : undefined);
   // The host's client-only context joins what the page was opened with (it changes without a new read).
   const page = useMemo(() => (held && local ? { ...held, context: { ...held.context, ...local } } : held),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -380,6 +383,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const runtime = useMemo<ScreenBlockRuntime>(() => createScreenBlockRuntime(
     (node, at) => SkinNodeFor({ node: node as RNode, ctx: at }),
     {
+      retrySources: sources => { if (pageKey) void vela.screens.retry(pageKey, sources); },
       requestNeeds: sources => { if (pageKey) void vela.screens.need(pageKey, sources); },
       loadNextPage: source => { if (pageKey && handlers.current.active) void vela.screens.nextSourcePage(pageKey, source); },
       pageTitle: title,
@@ -428,7 +432,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const node = page?.load === 'failed' ? resolved.failure
     : status ? resolved.loading : resolved.tree;
   const missingRetry = page?.load === 'failed' && !hasVisibleRetry(node, ctx, screenHost.env);
-  const failedSources = page?.load === 'ready' && !hasVisibleRetry(node, ctx, screenHost.env) ? failedScreenSources(page) : [];
+  // A page of sections offers it in the section that failed (blocks/sections.tsx).
+  const failedSources = page?.load === 'ready' && node.kind !== 'sections' && !hasVisibleRetry(node, ctx, screenHost.env)
+    ? failedScreenSources(page) : [];
   return (
     <PageFocusContext.Provider value={pageFocus ?? null}>
       {remotePage && <ScreenOpeningRemote opening={opening} />}
@@ -512,15 +518,3 @@ function Refused({ host, reason, expired = false, retry }: { host: SkinHost; rea
   );
 }
 
-
-function ScreenRetry({ host, retry }: { host: SkinHost; retry(): void }) {
-  const ui = resolveUi(host.doc.document.ui);
-  const scale = fixedInterfaceScale(host.viewport);
-  return (
-    <FocusPressable accessibilityRole="button" testID="screen-retry" onPress={retry}
-      style={{ alignSelf: 'center', paddingHorizontal: 20 * scale, paddingVertical: 12 * scale,
-        borderRadius: 24 * scale, backgroundColor: ui.popover }}>
-      <Text style={{ color: ui.ink, fontSize: 16 * scale, fontWeight: '600' }}>{msg('ui.tryAgain')}</Text>
-    </FocusPressable>
-  );
-}

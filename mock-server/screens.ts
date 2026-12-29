@@ -1057,7 +1057,7 @@ export async function screensApi(req: Request, url: URL, method: string, path: s
  * visible); or a source times out for its next reads (the client's automatic re-read). */
 export function screensAdmin(body: { hide?: unknown; show?: unknown; timeout?: { source?: unknown; times?: unknown } }): { hidden: string[] } {
   // The next `times` reads of a source (by id, on any page) answer errors.<id> = {code: timeout, retry: true}.
-  if (body.timeout && typeof body.timeout.source === 'string') forcedTimeouts.set(body.timeout.source, Math.max(0, Math.min(10, Number(body.timeout.times) || 1)));
+  if (body.timeout && typeof body.timeout.source === 'string') forcedTimeouts.set(body.timeout.source, Math.max(0, Math.min(10, Number(body.timeout.times ?? 1) || 0)));
   for (const id of Array.isArray(body.show) ? body.show : []) if (typeof id === 'string') hidden.delete(id);
   for (const id of Array.isArray(body.hide) ? body.hide : []) if (typeof id === 'string') hidden.add(id);
   for (const listener of [...listeners]) {

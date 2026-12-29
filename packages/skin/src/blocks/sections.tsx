@@ -12,7 +12,8 @@
 import { Component, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, TVFocusGuideView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
-import { hasChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../screen/transition';
+import { ScreenRetry } from '../screen/retry';
+import { failedSections, hasChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../screen/transition';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { ScreenActive } from '../screen-active';
@@ -51,16 +52,22 @@ export class SectionBoundary extends Component<{ name: string; children: ReactNo
   }
 }
 
-function useStreamedCount(count: number, active: boolean) {
+function useStreamedCount(count: number, active: boolean, page: string) {
   const [mounted, setMounted] = useState(() => initialStreamedCount(count));
+  // Only the opening is staged. Afterwards a section that comes, goes or waits for its source
+  // must not push the last ones out of the page and build them again.
+  const [openedPage, setOpenedPage] = useState<string>();
   const leading = initialStreamedCount(count);
-  const shown = Math.min(count, Math.max(mounted, leading));
+  const shown = openedPage === page ? count : Math.min(count, openedPage === undefined ? Math.max(mounted, leading) : leading);
   const advance = useCallback(() => {
     // Scroll and the next frame can both ask for this section. Advance only from the count
     // they observed, so a queued transition cannot add another section to an urgent commit.
     setMounted(previous => previous <= shown ? nextStreamedCount(shown, count) : previous);
   }, [count, shown]);
   useEffect(() => {
+    if (openedPage === page) return;
+    if (openedPage !== undefined) { setOpenedPage(undefined); setMounted(leading); return; }
+    if (count > 0 && shown >= count) { setOpenedPage(page); return; }
     if (mounted > count) setMounted(count);
     if (!active || shown >= count) return;
     let next = 0;
@@ -70,7 +77,7 @@ function useStreamedCount(count: number, active: boolean) {
       else expand();
     });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(next); };
-  }, [count, leading, mounted, shown, active, advance]);
+  }, [count, leading, mounted, shown, active, advance, openedPage, page]);
   return { shown, advance };
 }
 
@@ -122,10 +129,10 @@ function SectionsPlaceholder({ look }: { look: BlockLook }) {
   );
 }
 
-const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ctx, look, renderNode, directional, guided, measured }: {
+const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ctx, look, renderNode, directional, guided, measured, retry }: {
   child: SectionsBlockNode['children'][number]; id: string; index: number; loading: boolean; ctx: Ctx;
   look: BlockLook; renderNode: NonNullable<ReturnType<typeof useScreenBlockRuntime>>['renderNode'];
-  directional: boolean; guided: boolean; measured(child: SectionsBlockNode['children'][number], height: number): void;
+  directional: boolean; guided: boolean; measured(child: SectionsBlockNode['children'][number], height: number): void; retry: ReactNode;
 }) {
   const onLayout = useCallback((event: LayoutChangeEvent) => measured(child, event.nativeEvent.layout.height), [child, measured]);
   const keepControls = hasChoiceControls(child);
@@ -133,7 +140,7 @@ const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ctx
     renderNode(child, ctx),
     loading ? <SectionsPlaceholder look={look} /> : null, loading, keepControls,
   );
-  const rendered = <>{content}{placeholder}</>;
+  const rendered = <>{content}{placeholder}{retry}</>;
   // Guided focus is already remembered inside tabs and shelves. Empty outer guides steal it.
   const band = directional && !guided && (keepControls || !loading && hasFocusableChild(child))
     ? <FocusBand>{rendered}</FocusBand> : rendered;
@@ -221,12 +228,18 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
 
   const held = useMemo(() => heldSourceConditions(ctx), [ctx]);
   const env = host.env;
+  const failed = useMemo(() => failedSections(node.children, ctx, env), [node.children, ctx, env]);
   const visibleChildren = useMemo(() => loading ? [] : node.children.flatMap((child, index) => {
     const visibility = sectionVisibility(child, ctx, env, held);
-    return visibility === 'hidden' ? [] : [{ child, index, loading: visibility === 'held' }];
-  }), [loading, node.children, ctx, env, held]);
+    return visibility === 'hidden' && !failed.has(child) ? [] : [{ child, index, loading: visibility === 'held' }];
+  }), [loading, node.children, ctx, env, held, failed]);
+  const retrySources = runtime?.retrySources;
+  const retries = useMemo(() => new Map(retrySources ? [...failed].map(([child, sources]) => [child,
+    <View key="retry" style={{ paddingHorizontal: rootPadding ? 0 : look.gutter, paddingTop: px(12), alignItems: 'flex-start' }}>
+      <ScreenRetry host={host} align="flex-start" retry={() => retrySources(sources)} />
+    </View>] as const) : []), [failed, retrySources, host, look.gutter, px, !!rootPadding]);
   const active = useContext(ScreenActive);
-  const { shown: mountedCount, advance } = useStreamedCount(visibleChildren.length, active);
+  const { shown: mountedCount, advance } = useStreamedCount(visibleChildren.length, active, runtime?.scrollKey ?? runtime?.restoreScrollKey ?? '');
   const preloads = useMemo(() => embedded ? [] : node.children.flatMap(child => collectNodeNeeds(child)), [embedded, node]);
 
   // Standalone pages prefetch all lazy sources once. Experience pages ask only for shown
@@ -334,7 +347,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         const id = (keepControls && typeof rawId !== 'string' ? '' : rawId
           ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
         return <SectionFrame key={id} id={id} child={child} index={Math.min(idx, 3)} loading={loading}
-          ctx={ctx} look={look} renderNode={runtime.renderNode} directional={directional} guided={guidedTV} measured={measured} />;
+          ctx={ctx} look={look} renderNode={runtime.renderNode} directional={directional} guided={guidedTV} measured={measured} retry={retries.get(child) ?? null} />;
       })}
       {staging ? <View onLayout={({ nativeEvent: { layout } }) => {
         tailTop.current = layout.y;

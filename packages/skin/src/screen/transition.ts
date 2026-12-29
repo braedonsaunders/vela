@@ -59,3 +59,25 @@ export function hasVisibleRetry(node: RNode, ctx: Ctx | undefined, env: Env): bo
   if (!ctx || !holds(node.when, ctx, env) || (node.kind !== 'box' && node.kind !== 'sections')) return false;
   return (node.kind === 'box' && node.press?.action === 'retry') || node.children.some(child => hasVisibleRetry(child, ctx, env));
 }
+
+/** The sections that offer to read their failed sources again: each source in the first section on
+ * show that reads it, unless that section draws a retry itself. Where the failure hid every such
+ * section (its rows were another choice's), the hidden one is named, so a choice never ends in nothing. */
+export function failedSections<N extends RNode>(sections: readonly N[], ctx: Ctx, env: Env): Map<N, string[]> {
+  const found = new Map<N, string[]>();
+  const page = ctx.screen?.page;
+  if (!page || page.load !== 'ready') return found;
+  const left = new Set(failedScreenSources(page));
+  if (!left.size) return found;
+  const before: Ctx = { ...ctx, screen: { ...ctx.screen!, page: { ...page, changing: [] } } };
+  const shown = sections.filter(section => holds(section.when, ctx, env));
+  const hidden = sections.filter(section => !shown.includes(section) && holds(section.when, before, env));
+  for (const section of [...shown, ...hidden]) {
+    const reads = screenNodeReads.get(section);
+    const sources = [...left].filter(name => reads?.has(name) && (shown.includes(section) || page.changing?.includes(name)));
+    if (!sources.length) continue;
+    for (const name of sources) left.delete(name);
+    if (!hasVisibleRetry(section, ctx, env)) found.set(section, sources);
+  }
+  return found;
+}
