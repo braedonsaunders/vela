@@ -269,7 +269,6 @@ export class LiveController {
       () => this.emit(),
       id => this.watchNow(id, false),
     );
-    this.tile.setMode(options.previewMode ?? 'auto');
     this.homeZap = new Zap(
       HOME_ZAP_WAIT,
       () => this.channels(),
@@ -299,6 +298,8 @@ export class LiveController {
     );
     this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();
+    // A mode other than automatic publishes a view, which reads every field above.
+    this.tile.setMode(options.previewMode ?? 'auto');
   }
 
   subscribe = (listener: () => void): (() => void) => {

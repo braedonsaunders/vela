@@ -524,3 +524,16 @@ test('repeat preview updates reuse the remembered channel lookup until its input
     value.dispose();
   }
 });
+
+test.each(['auto', 'on-click', 'off'] as const)('Live TV opens when the server sets previews to %s', mode => {
+  const controller = new LiveController({
+    scope: `preview-${mode}`, previewMode: mode, memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [], continuation: 'exhausted' }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  expect(controller.view().tile.state).toBe('off');
+  controller.dispose();
+});
