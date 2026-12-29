@@ -12,8 +12,8 @@ export function pointerPolicy(own: unknown, inherited: PointerMode) {
 /** Web inherits CSS pointer events. Native views carry the policy to their children explicitly. */
 export function boxPointerPolicy(own: unknown, inherited: PointerMode, web: boolean, preserveTvFocus = false,
   node?: Extract<RNode, { kind: 'box' }>) {
-  if (web) return { style: {}, content: 'auto' as const };
   const { box, content } = pointerPolicy(own, inherited);
+  if (web) return { style: {}, content };
   // Native text can still win hit testing under box-none.
   const omitSubtree = content === 'none' && node && !node.children.some(canEnablePointer);
   const pointerEvents = preserveTvFocus ? 'auto' as const : omitSubtree ? 'none' as const : box;

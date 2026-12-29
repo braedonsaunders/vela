@@ -5,9 +5,11 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { fill, holds, RENDERER_VERSION, resolveDocument, type ResolvedDocument, type RNode } from '../src/resolve';
+import { fill, holds, RENDERER_VERSION, prepareDocument, resolveDocument, type ResolvedDocument, type RNode } from '../src/resolve';
 import { portabilityReport } from '../src/resolve/portability';
 import { SYMBOLS } from '../src/icons';
+import { isStillPaint } from '../src/still-paint';
+import { pointerPolicy, type PointerMode } from '../src/pointer-policy';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '@vela/protocol/skin';
 import { createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, sameShellGeometry, shellHeader } from '../src/shell-header';
@@ -655,6 +657,94 @@ test('system TV focus keeps pointer-transparent shell decoration below the navig
   expect(sameShellGeometry({ headers, decorationLimits }, shellHeader(root, ctx, { ...env, flags: ['keep-hero-rail-focused'] }, true))).toBe(true);
   expect(sameShellGeometry({ headers, decorationLimits }, shellHeader(root, ctx, env))).toBe(false);
   expect(shellHeader(root, ctx, env).decorationLimits.size).toBe(0);
+});
+
+function stillPaintBoxes(document: SkinDocument, width: number, tv = false): string[] {
+  const { shell, routes } = resolveDocument(document, width, 'en', undefined, { tv });
+  const picks: string[] = [];
+  function walk(node: RNode, path: string, inherited: PointerMode) {
+    const pointer = pointerPolicy(node.base.style['pointer-events'], inherited).content;
+    if (isStillPaint(node, inherited)) {
+      picks.push(path);
+      return; // This texture also covers the descendants.
+    }
+    if (node.kind === 'box' || node.kind === 'sections') node.children.forEach((child, i) => walk(child, `${path}/${i}`, pointer));
+    if (node.kind === 'repeat' || node.kind === 'shelf' || node.kind === 'grid' || node.kind === 'marquee') {
+      walk(node.item, `${path}/item`, pointer);
+    }
+  }
+  if (shell) walk(shell, 'shell', 'auto');
+  for (const [route, tree] of Object.entries(routes)) if (tree) walk(tree, route, 'auto');
+  return picks.sort();
+}
+
+// Paths name the resolved draw roots. The glass also appears in Late Night's title frame.
+// Home picks are hero scrims. The other title picks are backdrop scrims.
+const stillPaintInventory: Record<string, readonly string[]> = {
+  cinematic: [],
+  broadcast: [],
+  gallery: [],
+  hubline: [],
+  index: [],
+  jellytwin: [],
+  kids: [],
+  latenight: ['home/0/item/1', 'shell/6/0', 'title/0/2/1/3', 'title/2/0'],
+  lounge: ['home/2/1', 'title/1/2'],
+  marquee: ['title/1/2/1'],
+  mochi: ['home/3/item/0/1/2'],
+  prism: [],
+  ribbon: [],
+  starlit: [],
+};
+
+test('still paint inventory across built-in skins and widths', () => {
+  expect(Object.keys(stillPaintInventory).sort()).toEqual(documents.map(([name]) => name).sort());
+  for (const [name, document] of documents) {
+    for (const width of WIDTHS) {
+      const expected = name === 'mochi' && width === 390 ? [] : stillPaintInventory[name]!;
+      expect(stillPaintBoxes(document, width), `${name} at ${width}`).toEqual(expected);
+    }
+    expect(stillPaintBoxes(document, 1920, true), `${name} on TV`).toEqual(stillPaintInventory[name]!);
+  }
+});
+
+test('Late Night keeps the flash and tracking band outside the still glass', () => {
+  const document = documents.find(([id]) => id === 'latenight')![1];
+  const root = resolveDocument(document, 1920).shell!;
+  if (root.kind !== 'box') throw new Error('Expected a shell box');
+  const glass = root.children.find(node => node.kind === 'box' && node.base.style['z-index'] === '40');
+  if (glass?.kind !== 'box') throw new Error('Expected the glass above the route');
+  const [still, animated] = glass.children;
+  if (still?.kind !== 'box' || animated?.kind !== 'box') throw new Error('Expected two glass layers');
+  expect(isStillPaint(still, 'none')).toBe(true);
+  expect(isStillPaint(animated, 'none')).toBe(false);
+  expect(isStillPaint(glass)).toBe(false);
+  const aperture = still.children[0];
+  if (aperture?.kind !== 'box') throw new Error('Expected a still aperture');
+  expect(aperture.base.style['box-shadow']).toBeDefined();
+  expect(aperture.children.every(node => !node.motion)).toBe(true);
+  expect(aperture.base.style['border-radius']).toBe(animated.base.style['border-radius']);
+  expect(animated.children.every(node => !!node.motion)).toBe(true);
+  expect(animated.children).toHaveLength(2);
+});
+
+test('the still glass keeps its cache eligibility as the aperture responds to the window', () => {
+  const document = documents.find(([id]) => id === 'latenight')![1];
+  const read = prepareDocument(document, 'en', undefined, { lazy: true });
+  function apertureAt(width: number) {
+    const shell = read(width).shell!;
+    if (shell.kind !== 'box') throw new Error('Expected a shell box');
+    const surround = shell.children.find(node => node.kind === 'box' && node.base.style['z-index'] === '40');
+    if (surround?.kind !== 'box') throw new Error('Expected the glass surround');
+    const glass = surround.children[0]!;
+    expect(isStillPaint(glass, 'none')).toBe(true);
+    if (glass.kind !== 'box') throw new Error('Expected a glass box');
+    return glass.children[0]!.base.style;
+  }
+  expect(apertureAt(1920).top).toBe('18px');
+  expect(apertureAt(390).top).toBe('0px');
+  expect(apertureAt(1920)['border-radius']).toBe('38px');
+  expect(stillPaintBoxes(cinematicDoc, 1920)).toEqual([]);
 });
 
 test('Home header paint follows hero visibility and row focus', () => {

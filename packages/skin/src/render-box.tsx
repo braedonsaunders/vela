@@ -14,6 +14,7 @@ import { CARD_RESIZE_MS, CardPreviewLayout } from './widgets/common/preview';
 import { rowCardAspect } from './resolve/row-presentation';
 import { onTrailerCard, trailerCard } from './resolve/trailer-card';
 import { paintBackground } from './background-paint';
+import { isStillPaint } from './still-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
@@ -403,17 +404,22 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
   return { own, text, fx, style, parentDirection, posterRadius };
 }
 
+// A still paint group already includes its descendants in the same texture.
+const StillPaintLayer = createContext(false);
+
 function useBoxPointer(node: Extract<RNode, { kind: 'box' }>, style: ViewStyle) {
   const inherited = useContext(PointerInheritance);
   const own = style.pointerEvents;
+  const paintRoot = isStillPaint(node, inherited) && !use(StillPaintLayer);
+  const cachePaint = paintRoot && style.opacity !== 0 && use(ScreenActive);
   // Keep native focus regions and their ancestors interactive for directional navigation.
   const preserveTvFocus = isTvFocus() && (own === 'none' || own === 'box-none' || inherited === 'none')
     && (node.role === 'navigation' || !!node.escape?.length || focusableWithin(node));
   const policy = boxPointerPolicy(own, inherited, web, preserveTvFocus, node);
   const limit = systemTvFocus() && own === 'none' && !preserveTvFocus
     ? use(ShellHeader)?.decorationLimits.get(node) : undefined;
-  if (limit === undefined || typeof style.zIndex !== 'number' || style.zIndex <= limit) return policy;
-  return { ...policy, style: { ...policy.style, zIndex: limit } };
+  if (limit === undefined || typeof style.zIndex !== 'number' || style.zIndex <= limit) return { ...policy, paintRoot, cachePaint };
+  return { ...policy, paintRoot, cachePaint, style: { ...policy.style, zIndex: limit } };
 }
 
 const colorAlpha = (color: string) => {
@@ -484,6 +490,7 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
   // A lite tile wrapper only needs the final frame of its entrance motion.
   const settled = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index) : undefined;
   const frame = { style: { ...style, ...pointer.style, ...settled }, ...a11yProps(node, ctx, env),
+    ...(pointer.cachePaint ? { renderToHardwareTextureAndroid: true } : {}),
     ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
     {paintBackground(style.backgroundImage, style)}
@@ -507,6 +514,7 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
   if (posterRadius !== undefined) element = <PosterRadius.Provider value={posterRadius}>{element}</PosterRadius.Provider>;
   // Inside a band the box is no band of its own (Box's Band provider).
   if (band) element = <Band.Provider value={false}>{element}</Band.Provider>;
+  if (pointer.paintRoot) element = <StillPaintLayer.Provider value={true}>{element}</StillPaintLayer.Provider>;
   return (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={pointer.content}>{element}</PointerInheritance.Provider>
@@ -1580,6 +1588,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     element = (
       <Frame ref={guide ? (guideRef as never) : trapHero ? (heroGuide as never) : previewLayout ? (cardExpansion?.frame as never) : undefined} style={boxStyleFinal as ViewStyle} {...(guide as object)}
         {...(heroStage && liteRender() ? { renderToHardwareTextureAndroid: cacheHero, shouldRasterizeIOS: cacheHero } : {})}
+        {...(pointer.cachePaint ? { renderToHardwareTextureAndroid: true } : {})}
         {...(trapHero ? { trapFocusLeft: true, trapFocusRight: true } : {})}
         {...barLayout} {...(previewLayout && cardExpansion?.aspect && revealPreview ? { onLayout: () => {
           if (cardExpansion.frame.current) revealPreview(cardExpansion.frame.current);
@@ -1666,6 +1675,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   );
   if (posterRadius !== undefined) provided = <PosterRadius.Provider value={posterRadius}>{provided}</PosterRadius.Provider>;
   if (within) provided = <FocusWithin.Provider value={within}>{provided}</FocusWithin.Provider>;
+  if (pointer.paintRoot) provided = <StillPaintLayer.Provider value={true}>{provided}</StillPaintLayer.Provider>;
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>
