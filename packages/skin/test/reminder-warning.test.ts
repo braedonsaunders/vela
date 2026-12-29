@@ -43,3 +43,18 @@ test('a late reconnect, lost warning or overlapping reminders leave the choice w
   ambiguous.show(uncertain, 0, start - 40_000, 1);
   expect(ambiguous.action(uncertain, 40_000, start, 1, true).watch).toBe(false);
 });
+
+test('opening another page starts the warning again, and one too close to the start asks', () => {
+  const warning = new ReminderWarning();
+  warning.show(item, 0, start - 240_000, 1);
+  warning.hide(reminderKey(item));
+  expect(warning.action(item, 100_000, start - 140_000, 1, true)).toMatchObject({ allowed: false, automatic: false });
+  warning.show(item, 100_000, start - 140_000, 1);
+  expect(warning.action(item, 240_000, start, 1, true).watch).toBe(true);
+
+  const late = new ReminderWarning();
+  late.show(item, 0, start - 60_000, 1);
+  late.hide(reminderKey(item));
+  late.show(item, 40_000, start - 20_000, 1);
+  expect(late.action(item, 60_000, start, 1, true)).toMatchObject({ allowed: true, automatic: false, watch: false });
+});

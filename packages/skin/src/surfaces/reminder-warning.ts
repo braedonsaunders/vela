@@ -21,10 +21,9 @@ export class ReminderWarning {
       Date.parse(item.startsAt) - server >= MINIMUM_WARNING && !this.disqualified.has(key) };
   }
 
+  /** Opening another page takes the notice with it: its 30 seconds start again there, or it asks. */
   hide(key: string): void {
-    if (this.shown?.key !== key) return;
-    this.disqualified.add(key);
-    this.shown = undefined;
+    if (this.shown?.key === key) this.shown = undefined;
   }
 
   action(item: ReminderNotice, local: number, server: number, count: number, connected: boolean) {
