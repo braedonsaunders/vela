@@ -20,3 +20,11 @@ export function ownerFeatures(features?: Partial<ServerCapabilities['features']>
     playlistsAvailable: features?.playlists?.available,
   };
 }
+
+/** Every offer counts: a server that gains one after an update must reach the screen, whatever the app remembered. */
+export function sameOwnerFeatures(a: OwnerFeatures, b: OwnerFeatures): boolean {
+  const shape = ({ clientDiagnostics: diagnostics, ...offers }: OwnerFeatures) => JSON.stringify([
+    diagnostics && [diagnostics.available, diagnostics.maxBytes, diagnostics.minIntervalSeconds],
+    Object.entries(offers).filter(([, value]) => value !== undefined).sort(([x], [y]) => x < y ? -1 : 1)]);
+  return shape(a) === shape(b);
+}

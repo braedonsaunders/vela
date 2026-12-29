@@ -36,7 +36,7 @@ import { GuideViews, initialGuideViews, type GuideViewsState } from './guide-vie
 import { PlexRelocator } from './plex-relocate';
 import { Diagnostics } from './diagnostics';
 import { Session } from './session';
-import { ownerFeatures, type OwnerFeatures } from './owner-features';
+import { ownerFeatures, sameOwnerFeatures, type OwnerFeatures } from './owner-features';
 import { initialWatchlist, type WatchlistState } from './watchlist';
 import { idle, StateBox, type Loadable } from './state';
 
@@ -186,12 +186,7 @@ export function createVela(options: VelaOptions): Vela {
   const secretsAvailable = options.secrets.canStore;
   const box = new StateBox<VelaState>(secretsAvailable === undefined ? initialState
     : { ...initialState, auth: { ...initialState.auth, secretsAvailable } });
-  const session = new Session(options, next => box.update('ownerFeatures', current =>
-    next.favoritesAllowed === current.favoritesAllowed && next.playlistsAvailable === current.playlistsAvailable
-      && next.calendarAvailable === current.calendarAvailable && next.watchlistAvailable === current.watchlistAvailable
-      && next.clientDiagnostics?.available === current.clientDiagnostics?.available
-      && next.clientDiagnostics?.maxBytes === current.clientDiagnostics?.maxBytes
-      && next.clientDiagnostics?.minIntervalSeconds === current.clientDiagnostics?.minIntervalSeconds ? current : next));
+  const session = new Session(options, next => box.update('ownerFeatures', current => sameOwnerFeatures(current, next) ? current : next));
   session.setRelocator(new PlexRelocator(box, session));
   let artWidth = bucket(options.artWidth);
   const width = () => artWidth;
