@@ -137,6 +137,22 @@ internal class PlayerController(
     engine?.play(playWhenAllowed)
   }
 
+  private var previewPictureInPicture = false
+
+  fun setPreviewPictureInPicture(enabled: Boolean) {
+    previewPictureInPicture = enabled
+    updatePictureInPicture()
+  }
+
+  private fun updatePictureInPicture() {
+    val previewEligible = ambient && promotePreview && previewPictureInPicture
+    if (engine == null || !ownsDisplay && !previewEligible) {
+      host.pictureInPicture(null)
+      return
+    }
+    host.pictureInPicture(!state.paused && state.failure == null && (ownsDisplay || state.hasFrame))
+  }
+
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
   private val ownsDisplay: Boolean get() = !ambient && !preroll && tile == null
 
@@ -387,6 +403,7 @@ internal class PlayerController(
   fun enterForeground() {
     foreground = true
     engine?.setForeground(true)
+    updatePictureInPicture()
   }
 
   fun release() {
@@ -438,7 +455,7 @@ internal class PlayerController(
         host.assTrackSelected(client.assTrackSelected)
         videoChanged()
         host.keepScreenOn(!ambient && state.phase == PlayerState.Phase.PLAYING)
-        if (ownsDisplay) host.pictureInPicture(!state.paused && state.failure == null)
+        updatePictureInPicture()
         if (!state.seeking && awaitedSeek == null) pendingSeek = null
         startOverPlacement()
         if (state.phase == PlayerState.Phase.ENDED && streamedOriginalEndedEarly(path, url, state.position, plan.durationSeconds)) {

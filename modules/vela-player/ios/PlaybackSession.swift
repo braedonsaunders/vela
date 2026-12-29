@@ -22,6 +22,7 @@ final class PlaybackSession {
     var onCommand: ([String: Any]) -> Void = { _ in }
     var onSessionCommand: ([String: Any]) -> Void = { _ in }
     var onSessionRefresh: ([String: Any]) -> Void = { _ in }
+    var onPictureInPicture: ([String: Any]) -> Void = { _ in }
 
     private var player: PlaybackClient?
     private var sourceTask: Task<Void, Never>?
@@ -69,6 +70,12 @@ final class PlaybackSession {
     private var preroll = false
     private var ambient = false
     var promotePreview = false
+    var previewPictureInPicture = false
+    private var pictureInPictureActive = false
+
+    private var allowsAutomaticPictureInPicture: Bool {
+        !preroll && (!ambient || promotePreview && previewPictureInPicture)
+    }
     private var wasAmbient = false
     private var systemMediaControls = true
     /// One tile of a multiview grid (`tile`): audible only by a mute command, never the system's media owner.
@@ -183,6 +190,7 @@ final class PlaybackSession {
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
     func commitProps() {
+        player?.pictureInPicture?.allowsAutomatic = allowsAutomaticPictureInPicture
         if wasAmbient != ambient {
             wasAmbient = ambient
             if promotePreview, player != nil {
@@ -505,6 +513,7 @@ final class PlaybackSession {
                                     prefersOpeningVariant: plan.prefersOpeningVariant(path),
                                     openingHDR10FrameRate: plan.openingHDR10FrameRate(path), timelineOrigin: timeline.origin)
         player = client
+        client.pictureInPicture?.allowsAutomatic = allowsAutomaticPictureInPicture
         client.setAudioShaping(audioShaping)
         report.audioShapingFacts = { [weak client] in client?.audioShapingFacts }
         #if os(tvOS)
@@ -531,6 +540,13 @@ final class PlaybackSession {
         client.pictureInPicture?.onChange = { [weak self, weak client] in
             guard let self, let client, self.player === client else { return }
             self.report.pip = client.pictureInPicture?.available ?? false
+            let active = client.pictureInPicture?.active == true
+            if active != self.pictureInPictureActive {
+                self.pictureInPictureActive = active
+                if self.promotePreview && self.ambient {
+                    self.onPictureInPicture(["active": active, "closed": false])
+                }
+            }
             self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
         }
         client.onBackend = { [weak self] backend in

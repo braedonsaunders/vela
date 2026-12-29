@@ -199,6 +199,7 @@
   "ui.10": "−10",
   "ui.forwardSeconds": "Forward {seconds} seconds",
   "ui.10_00741": "+10",
+  "player.automaticPictureInPicture": "Picture in picture when leaving Vela",
   "ui.pictureInPicture": "Picture in picture",
   "ui.pip": "PiP",
   "ui.exitFullscreen": "Exit full screen",

@@ -14,6 +14,7 @@ import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
 import { PhoneGuidePictureProvider } from '@vela/skin/src/widgets/guide/phone-picture';
 import { PlaybackActivity } from '../src/playback-activity';
+import { useAutomaticPreviewPictureInPicture } from '../src/automatic-picture-in-picture-preference';
 import { AndroidUpdatesProvider } from '../src/android-updates';
 import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
 
@@ -21,6 +22,7 @@ import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
 appRenderTier();
 
 export default function Layout() {
+  const automaticPreviewPiP = useAutomaticPreviewPictureInPicture();
   const viewport = (
     <KeyboardViewport style={{ backgroundColor: '#090b0e' }}>
       <VelaProvider>
@@ -28,7 +30,7 @@ export default function Layout() {
           <VisualizerProvider>
             <SystemBar />
             <AudioDock>
-              <AndroidUpdatesProvider><PhoneGuidePictureProvider><Screens /></PhoneGuidePictureProvider></AndroidUpdatesProvider>
+              <AndroidUpdatesProvider><PhoneGuidePictureProvider automaticPreviewPiP={automaticPreviewPiP === true} supportsPreviewPiP={automaticPreviewPiP !== null}><Screens /></PhoneGuidePictureProvider></AndroidUpdatesProvider>
             </AudioDock>
           </VisualizerProvider>
         </SurfaceProvider>

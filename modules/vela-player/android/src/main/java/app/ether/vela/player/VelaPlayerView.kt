@@ -187,6 +187,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   // Props (VelaPlayerModule)
 
   var promotePreview = false
+  var previewPictureInPicture = false
 
   fun setAmbient(value: Boolean) {
     pendingAmbient = value
@@ -246,6 +247,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   fun applyProps() {
     controller.promotePreview = promotePreview
     controller.ambient = pendingAmbient
+    controller.setPreviewPictureInPicture(previewPictureInPicture)
     if (pendingAmbient) controller.setGuideMotion(GuidePreviewMotion.isHeld(rootView))
     controller.tile = pendingTile
     if (previewDirty) {

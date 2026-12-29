@@ -13,7 +13,29 @@ final class PictureInPicture: NSObject {
     /// The window opened or closed, or whether one can open changed.
     var onChange: (() -> Void)?
     /// iOS: going home while playing opens the window on its own.
-    private let automatic: Bool
+    var allowsAutomatic: Bool {
+        didSet { if oldValue != allowsAutomatic { updateAutomatic() } }
+    }
+    private static let automaticKey = "vela.picture-in-picture.automatic"
+    private static let views = NSHashTable<PictureInPicture>.weakObjects()
+    private static var automaticEnabled: Bool {
+        UserDefaults.standard.object(forKey: automaticKey) as? Bool ?? true
+    }
+
+    static func preference(_ enabled: Bool?) -> Bool? {
+        guard supported else { return nil }
+        if let enabled {
+            UserDefaults.standard.set(enabled, forKey: automaticKey)
+            for view in views.allObjects { view.updateAutomatic() }
+        }
+        return automaticEnabled
+    }
+
+    private func updateAutomatic() {
+        #if os(iOS)
+        controller?.canStartPictureInPictureAutomaticallyFromInline = allowsAutomatic && Self.automaticEnabled
+        #endif
+    }
     private weak var engine: AetherEngine?
     private var controller: AVPictureInPictureController?
     /// What the controller was made around, so a route change rebuilds it and a clock tick does not.
@@ -33,7 +55,9 @@ final class PictureInPicture: NSObject {
     }
 
     init(automatic: Bool) {
-        self.automatic = automatic
+        allowsAutomatic = automatic
+        super.init()
+        Self.views.add(self)
     }
 
     /// A window can be opened for the playing title.
@@ -67,9 +91,7 @@ final class PictureInPicture: NSObject {
         controller = made
         if let made {
             made.delegate = self
-            #if os(iOS)
-            made.canStartPictureInPictureAutomaticallyFromInline = automatic
-            #endif
+            updateAutomatic()
             possible = made.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
                 DispatchQueue.main.async { self?.onChange?() }
             }

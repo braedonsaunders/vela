@@ -238,6 +238,9 @@ export class LiveController {
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ambientAllowed = true;
+  private previewPipCandidate: string | undefined;
+  private previewPipOwner: string | undefined;
+  private previewPipTransition: ReturnType<typeof setTimeout> | undefined;
   private visible = true;
   private quiet = false;
   private canPreview = false;
@@ -435,8 +438,52 @@ export class LiveController {
     this.sync();
   }
 
+  /** The playing phone preview that the host can take into PiP. */
+  setPreviewPipCandidate(sessionId: string | undefined): void {
+    this.previewPipCandidate = sessionId;
+  }
+
+  get guidePictureInPictureHeld(): boolean {
+    return this.previewPipOwner !== undefined || this.previewPipTransition !== undefined;
+  }
+
+  previewPictureInPicture(sessionId: string, active: boolean, closed: boolean): void {
+    if (active) {
+      if (!this.tile.ownsSurface('preview', sessionId)) return;
+      this.clearPreviewPipTransition();
+      this.previewPipOwner = sessionId;
+    } else {
+      if (this.previewPipOwner !== sessionId) return;
+      this.previewPipOwner = undefined;
+      if (!closed && !this.visible) this.awaitPreviewPip();
+      if (!closed) this.viewerActive();
+    }
+    this.sync();
+  }
+
+  private clearPreviewPipTransition(): void {
+    this.timing.clear(this.previewPipTransition);
+    this.previewPipTransition = undefined;
+  }
+
+  private awaitPreviewPip(): void {
+    this.clearPreviewPipTransition();
+    // AppState and the OS PiP callback can arrive in either order.
+    this.previewPipTransition = this.timing.set(() => {
+      this.previewPipTransition = undefined;
+      this.sync();
+    }, 1500);
+  }
+
   /** The app is in the foreground (the tab is visible). */
   setVisible(visible: boolean): void {
+    if (visible && !this.visible) {
+      if (this.guidePictureInPictureHeld) this.viewerActive();
+      this.clearPreviewPipTransition();
+    } else if (!visible && this.visible && this.previewPipCandidate &&
+        this.tile.ownsSurface('preview', this.previewPipCandidate) && !this.previewPipOwner) {
+      this.awaitPreviewPip();
+    }
     this.visible = visible;
     if (!visible) {
       this.refreshOnStart = true;
@@ -1069,6 +1116,7 @@ export class LiveController {
 
   dispose(): void {
     this.releaseTvTimeHold();
+    this.clearPreviewPipTransition();
     clearTimeout(this.heldTimer);
     this.clockWork.clear();
     this.disposed = true;
@@ -1834,7 +1882,8 @@ export class LiveController {
     if (!inGuide) this.openingTuneOrder = undefined;
     const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;
     this.tile.update({
-      open: ambient && this.ambientAllowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
+      open: this.guidePictureInPictureHeld ||
+        ambient && this.ambientAllowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
       order: this.guide?.tuneOrder ?? opening ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

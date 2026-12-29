@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
   type ComponentRef, type ReactNode,
 } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -19,14 +19,19 @@ const PictureContext = createContext<{
   promote(channel: string): boolean;
   lastCommandId(): number;
   lastPreviewSnapshot(plan: PlaybackPlan | null): Snapshot | undefined;
+  supportsPreviewPiP: boolean;
 } | null>(null);
 
 export function usePhoneGuidePicture() { return useContext(PictureContext); }
 
 /** One player parent outside the route stack, with the guide and watch supplying its slots. */
-export function PhoneGuidePictureProvider({ children }: { children: ReactNode }) {
+export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, supportsPreviewPiP = false }: {
+  children: ReactNode;
+  automaticPreviewPiP?: boolean;
+  supportsPreviewPiP?: boolean;
+}) {
   const live = useLiveContext();
-  const tile = useLiveTile();
+  const tile = useLiveTile(true);
   const covered = useGuideCovered();
   const root = useRef<ViewRef>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -68,7 +73,16 @@ export function PhoneGuidePictureProvider({ children }: { children: ReactNode })
   }));
 
   const previewShown = !!preview?.shown && !covered && !tile.fullscreen;
-  const plan = phonePicturePlan(tile, promoted.current, previewShown || (!!preview && !tile.muted && !covered), watch?.view.plan);
+  const pipHeld = live?.controller.guidePictureInPictureHeld === true;
+  const plan = phonePicturePlan(tile, promoted.current,
+    previewShown || pipHeld || (!!preview && !tile.muted && !covered), watch?.view.plan);
+  const previewPip = !tile.fullscreen &&
+    (pipHeld || automaticPreviewPiP && previewShown && tile.state === 'playing' && tile.picturePresented);
+  const pipCandidate = previewPip ? plan?.sessionId : undefined;
+  useLayoutEffect(() => {
+    live?.controller.setPreviewPipCandidate(pipCandidate);
+    return () => live?.controller.setPreviewPipCandidate(undefined);
+  }, [live, pipCandidate]);
   const Player = live?.Player;
   useEffect(() => { if (!plan) setPictureInPictureWindow(false); }, [plan]);
   useLayoutEffect(() => {
@@ -85,6 +99,7 @@ export function PhoneGuidePictureProvider({ children }: { children: ReactNode })
     ...(watchView ?? {
       ambient: true,
       systemMediaControls: false,
+      previewPictureInPicture: previewPip,
       sound: { muted: tile.muted },
       onSnapshot: snapshot => {
         if (snapshot.sessionId === plan.sessionId) previewSnapshot.current = snapshot;
@@ -96,11 +111,13 @@ export function PhoneGuidePictureProvider({ children }: { children: ReactNode })
     onPictureInPicture: event => {
       setPictureInPictureWindow(event.active && event.resizesWindow === true);
       if (watchView) watchView.onPictureInPicture?.(event);
+      else live.controller.previewPictureInPicture(plan.sessionId, event.active, event.closed);
     },
     promotePreview: true, style: StyleSheet.absoluteFill,
   });
 
-  return <PictureContext.Provider value={context}>
+  const slots = useMemo(() => ({ ...context, supportsPreviewPiP }), [context, supportsPreviewPiP]);
+  return <PictureContext.Provider value={slots}>
     <View ref={root} collapsable={false} style={{ flex: 1 }}>
       {children}
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>

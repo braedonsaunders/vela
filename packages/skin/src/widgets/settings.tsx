@@ -17,7 +17,7 @@ import { useLook } from './common/look';
 import { AndroidUpdateRow, type UpdateControls } from './android-update';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, launch, liveTv, startupRows, problemReport, update }: {
+export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, automaticPiP, launch, liveTv, startupRows, problemReport, update }: {
   active?: boolean;
   interfaceSize?: { value: TvInterfaceSize; set(value: TvInterfaceSize): void };
   onBack(): void;
@@ -29,6 +29,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
   startupRows?: readonly SettingRow[];
   displayMatching?: DisplayMatchingSettings;
   upscaling?: SettingRow;
+  automaticPiP?: SettingRow;
   keyboard?: { enabled: boolean; setEnabled(enabled: boolean): void };
 }) {
   const vela = useVela();
@@ -37,7 +38,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
   const { viewport } = useHost();
   const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) * tvInterfaceMultiplier(viewport.tvInterfaceSize) : 1;
   const size = (points: number) => points * scale;
-  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling);
+  const groups = playbackSettingsGroups(settings, vela.playerSettings, isTvFocus(), displayMatching, upscaling, automaticPiP);
   groups.unshift({
     id: 'startup',
     title: msg('ui.startup'),

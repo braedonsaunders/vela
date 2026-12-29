@@ -238,6 +238,8 @@ export interface VelaPlayerModule {
   hdrOutput?(): Promise<HDROutputState | null>;
   /** Active output in physical pixels. Null if the host cannot measure its HDR capability. */
   playbackDisplay?(): Promise<{ width: number; height: number; hdrSupported: boolean; hdrActive: boolean; matchDynamicRange: boolean } | null>;
+  /** Device-local automatic PiP setting. Null input reads it. A null result means unsupported. */
+  automaticPictureInPicturePreference?(enabled: boolean | null): Promise<boolean | null>;
   /** The current item's Apple scaler preference. Null means the item has no supported input. */
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   onVideoUpscalingChanged?(listener: () => void): () => void;

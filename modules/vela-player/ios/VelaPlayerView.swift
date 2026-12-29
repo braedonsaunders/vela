@@ -11,6 +11,7 @@ final class VelaPlayerView: ExpoView, PlaybackControlsSource {
     let onCommand = EventDispatcher()
     let onSessionCommand = EventDispatcher()
     let onSessionRefresh = EventDispatcher()
+    let onPictureInPicture = EventDispatcher()
     private lazy var session: PlaybackSession = {
         let value = PlaybackSession(host: UIKitPlaybackHost(view: self))
         value.onMediaAuthorization = { [weak self] in self?.onMediaAuthorization($0) }
@@ -20,6 +21,7 @@ final class VelaPlayerView: ExpoView, PlaybackControlsSource {
         value.onCommand = { [weak self] in self?.onCommand($0) }
         value.onSessionCommand = { [weak self] in self?.onSessionCommand($0) }
         value.onSessionRefresh = { [weak self] in self?.onSessionRefresh($0) }
+        value.onPictureInPicture = { [weak self] in self?.onPictureInPicture($0) }
         return value
     }()
     required init(appContext: AppContext? = nil) {
@@ -76,6 +78,7 @@ final class VelaPlayerView: ExpoView, PlaybackControlsSource {
     }
 
     func commitProps() { session.commitProps() }
+    func setPreviewPictureInPicture(_ value: Bool) { session.previewPictureInPicture = value }
     func setPromotePreview(_ value: Bool) { session.promotePreview = value }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }

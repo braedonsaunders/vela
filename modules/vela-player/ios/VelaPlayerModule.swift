@@ -404,6 +404,10 @@ public final class VelaPlayerModule: Module {
             (self?.downloads() ?? OfflineDownloads.shared).removeServer(serverId: serverId)
         }
 
+        AsyncFunction("automaticPictureInPicturePreference") { (enabled: Bool?) -> Bool? in
+            MainActor.assumeIsolated { PictureInPicture.preference(enabled) }
+        }.runOnQueue(.main)
+
         AsyncFunction("videoUpscalingPreference") { (enabled: Bool?) -> Bool? in
             MainActor.assumeIsolated {
                 guard VideoUpscaling.availableOnDevice else { return nil }
@@ -446,10 +450,13 @@ public final class VelaPlayerModule: Module {
         }
 
         View(VelaPlayerView.self) {
-            Events("onMediaAuthorization", "onSnapshot", "onError", "onObservation", "onCommand", "onSessionCommand", "onSessionRefresh")
+            Events("onMediaAuthorization", "onSnapshot", "onError", "onObservation", "onCommand", "onSessionCommand", "onSessionRefresh", "onPictureInPicture")
 
             OnViewDidUpdateProps { (view: VelaPlayerView) in view.commitProps() }
 
+            Prop("previewPictureInPicture") { (view: VelaPlayerView, value: Bool?) in
+                view.setPreviewPictureInPicture(value ?? false)
+            }
             Prop("promotePreview") { (view: VelaPlayerView, value: Bool?) in
                 view.setPromotePreview(value ?? false)
             }

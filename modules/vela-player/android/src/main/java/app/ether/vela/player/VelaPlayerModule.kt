@@ -260,9 +260,16 @@ class VelaPlayerModule : Module() {
       PictureInPicture.active(appContext.currentActivity)
     }
 
+    AsyncFunction("automaticPictureInPicturePreference") { enabled: Boolean? ->
+      PictureInPicture.preference(appContext.currentActivity, enabled)
+    }.runOnQueue(Queues.MAIN)
+
     View(VelaPlayerView::class) {
       Events("onSnapshot", "onError", "onObservation", "onCommand", "onSessionCommand", "onSessionRefresh", "onPictureInPicture")
 
+      Prop("previewPictureInPicture") { view: VelaPlayerView, enabled: Boolean? ->
+        view.previewPictureInPicture = enabled ?: false
+      }
       Prop("promotePreview") { view: VelaPlayerView, value: Boolean? ->
         view.promotePreview = value ?: false
       }

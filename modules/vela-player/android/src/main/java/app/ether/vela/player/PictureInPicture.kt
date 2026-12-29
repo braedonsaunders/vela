@@ -32,6 +32,8 @@ import java.util.WeakHashMap
 internal object PictureInPicture {
   private const val ACTION = "app.ether.vela.player.PICTURE_IN_PICTURE"
   private const val CONTROL = "control"
+  private const val AUTO_ENTER = "auto-enter"
+  private var automatic = true
 
   private var owner: WeakReference<VelaPlayerView>? = null
   private var playing = false
@@ -48,6 +50,18 @@ internal object PictureInPicture {
   }
   private var hasFeature: Boolean? = null
 
+  /** A device preference. Reconfigure the current owner without changing manual PiP. */
+  fun preference(activity: Activity?, enabled: Boolean?): Boolean? {
+    if (!supported(activity)) return null
+    val settings = activity!!.getSharedPreferences("vela-picture-in-picture", Context.MODE_PRIVATE)
+    if (enabled != null) {
+      settings.edit().putBoolean(AUTO_ENTER, enabled).apply()
+      automatic = enabled
+      owner?.get()?.refreshPictureInPicture()
+    }
+    return settings.getBoolean(AUTO_ENTER, true)
+  }
+
   /** Whether the activity shows `view` in picture-in-picture now. */
   fun showing(view: VelaPlayerView, activity: Activity?): Boolean =
     owner?.get() === view && active(activity)
@@ -59,6 +73,7 @@ internal object PictureInPicture {
   fun claim(view: VelaPlayerView, activity: Activity?) {
     if (owner?.get() !== view) { owner = WeakReference(view); playing = false }
     activity ?: return
+    automatic = preference(activity, null) ?: true
     watch(activity)
   }
 
@@ -67,35 +82,35 @@ internal object PictureInPicture {
     if (owner?.get() !== view) return
     owner = null
     playing = false
-    if (supported(activity) && !active(activity)) Api26.update(activity!!, false, 0, 0, null)
+    if (supported(activity) && !active(activity)) Api26.update(activity!!, false, false, 0, 0, null)
   }
 
   /** The owner's state changed: the window's ratio, its play/pause action, and auto-enter (Android 12+). */
   fun update(view: VelaPlayerView, activity: Activity?, playing: Boolean, width: Int, height: Int, hint: Rect?) {
     if (owner?.get() !== view || !supported(activity)) return
     this.playing = playing
-    Api26.update(activity!!, playing, width, height, hint)
+    Api26.update(activity!!, playing, automatic && playing, width, height, hint)
   }
 
   /** The player's button: null when the window opened, else why not. */
   fun enter(view: VelaPlayerView, activity: Activity?, width: Int, height: Int, hint: Rect?): String? {
     if (owner?.get() !== view || !supported(activity)) return "Picture-in-picture is unavailable"
-    return Api26.enter(activity!!, playing, width, height, hint)
+    return Api26.enter(activity!!, playing, automatic && playing, width, height, hint)
   }
 
   /** Home before Android 12 (no auto-enter): a playing full-screen video goes on in the window. */
   fun userLeaving(activity: Activity?) {
     val view = owner?.get() ?: return
     view.refreshPictureInPicture()
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !playing) return
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !automatic || !playing) return
     if (supported(activity) && !active(activity)) view.enterPictureInPicture()
   }
 
   @RequiresApi(Build.VERSION_CODES.O)
   private object Api26 {
-    fun enter(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?): String? {
+    fun enter(activity: Activity, playing: Boolean, autoEnter: Boolean, width: Int, height: Int, hint: Rect?): String? {
       return try {
-        if (activity.enterPictureInPictureMode(params(activity, playing, width, height, hint))) null
+        if (activity.enterPictureInPictureMode(params(activity, playing, autoEnter, width, height, hint))) null
         else "Picture-in-picture is unavailable"
       } catch (error: IllegalStateException) {
         Log.w("vela-media3", "picture-in-picture refused: ${error.message}")
@@ -103,18 +118,18 @@ internal object PictureInPicture {
       }
     }
 
-    fun update(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?) {
-      val parameters = params(activity, playing, width, height, hint)
+    fun update(activity: Activity, playing: Boolean, autoEnter: Boolean, width: Int, height: Int, hint: Rect?) {
+      val parameters = params(activity, playing, autoEnter, width, height, hint)
       runCatching { activity.setPictureInPictureParams(parameters) }
         .onFailure { Log.w("vela-media3", "picture-in-picture params refused: ${it.message}") }
     }
 
-    private fun params(activity: Activity, playing: Boolean, width: Int, height: Int, hint: Rect?): PictureInPictureParams {
+    private fun params(activity: Activity, playing: Boolean, autoEnter: Boolean, width: Int, height: Int, hint: Rect?): PictureInPictureParams {
       val builder = PictureInPictureParams.Builder()
       PictureInPictureShape.ratio(width, height)?.let { (w, h) -> builder.setAspectRatio(Rational(w, h)) }
       hint?.takeIf { !it.isEmpty }?.let { builder.setSourceRectHint(it) }
       builder.setActions(listOf(action(activity, playing)))
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(playing).setSeamlessResizeEnabled(true)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(autoEnter).setSeamlessResizeEnabled(true)
       return builder.build()
     }
 

@@ -145,7 +145,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const phone = small && !landscape;
   const phonePicture = usePhoneGuidePicture();
   const phoneLayout = env.phoneLayout === true;
-  const sharedPicture = phoneLayout && !!phonePicture;
+  const sharedPicture = !!phonePicture && (phoneLayout || phonePicture.supportsPreviewPiP);
   const previewEnabled = phoneLayout && controller.guidePreviewEnabled;
   const sidebar = phoneLayout && phoneGuideSidebar(landscape, viewport.height - barBottom - viewport.insets.bottom);
   const compactPhone = phoneLayout && sidebar;

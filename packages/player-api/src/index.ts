@@ -11,6 +11,8 @@ export * from './media-attachment';
 export interface VelaPlayerViewProps extends VelaPlayerProps {
   /** A guide view prepared to become the watch view in place. Fixed for the view's lifetime. */
   promotePreview?: boolean;
+  /** The playing guide preview can be taken into its host's PiP window. */
+  previewPictureInPicture?: boolean;
   style?: StyleProp<ViewStyle>;
   ref?: Ref<PlayerViewHandle>;
 }

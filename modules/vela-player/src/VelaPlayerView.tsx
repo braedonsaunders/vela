@@ -55,6 +55,7 @@ interface NativeModule {
   setMediaAccess(access: NativeMediaAccess | null): void;
   claimPlayPause?(claimed: boolean): void;
   pictureInPicture?(): boolean;
+  automaticPictureInPicturePreference?(enabled: boolean | null): Promise<boolean | null>;
   startDiscSound?(id: number, url: string, loop: boolean): Promise<void>;
   stopDiscSound?(id: number): Promise<void>;
   networkMetered?(): boolean;
@@ -95,6 +96,7 @@ interface NativeViewProps {
   sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
   promotePreview?: boolean;
+  previewPictureInPicture?: boolean;
   preroll?: boolean;
   systemMediaControls?: boolean;
   seekSteps?: VelaPlayerViewProps['seekSteps'];
@@ -236,6 +238,9 @@ export const VelaPlayer: VelaPlayerModule = {
     const subscription = nativeModule.addListener?.('onCapabilitiesChanged', listener);
     return () => subscription?.remove();
   } : undefined,
+  automaticPictureInPicturePreference: nativeModule.automaticPictureInPicturePreference
+    ? enabled => nativeModule.automaticPictureInPicturePreference!(enabled)
+    : undefined,
   videoUpscalingPreference: nativeModule.videoUpscalingPreference
     ? enabled => nativeModule.videoUpscalingPreference!(enabled)
     : undefined,
@@ -375,6 +380,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     sound: props.sound,
     ambient: props.ambient,
     promotePreview: props.promotePreview,
+    previewPictureInPicture: props.previewPictureInPicture,
     preroll: props.preroll,
     systemMediaControls: props.systemMediaControls,
     seekSteps: props.seekSteps,
