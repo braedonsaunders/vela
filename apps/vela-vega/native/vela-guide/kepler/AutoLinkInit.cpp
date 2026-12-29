@@ -108,6 +108,7 @@ struct GuidePayload : ApmfBase<GuidePayload, IPayloadDelegate> {
             out->setDouble("from", event_.from);
             out->setDouble("to", event_.to);
             if (event_.requestedMinute) out->setDouble("requestedMinute", *event_.requestedMinute);
+            if (event_.day) out->setDouble("day", *event_.day);
             if (event_.timeDirection) out->setString("drive", *event_.timeDirection == Key::Left ? "left" : "right");
             break;
         case Event::Type::Programme:
@@ -239,7 +240,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     GuideView(View<IGraphicsModule> graphics, View<IFocusManager> focus,
               View<IAccessibilityService> accessibility, View<IContext> react)
         : graphics_(graphics), drawing_(Ptr<GuideDrawing>::Make(graphics)),
-          focus_(focus), accessibility_(accessibility), react_(react),
+          name_(graphics), focus_(focus), accessibility_(accessibility), react_(react),
           emitter_(react ? react->getEventEmitter() : nullptr) {}
 
     void onCreate(View<IView> view, View<IViewContext> context) {
@@ -271,6 +272,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     void resize(Size size) {
         if (size.width <= 0 || size.height <= 0 || (size.width == size_.width && size.height == size_.height)) return;
         size_ = size;
+        name_.stop(context_->getAttachmentLayer());
         if (layer_) layer_->setSize(size_);
         // A Vega drawable layer uses the same coordinates as its Yoga content frame.
         drawing_->engine.setSize(size.width, size.height, 1);
@@ -305,7 +307,10 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
 
     void onFocusChanged(View<IView>, bool focused) {
         focused_ = focused && active_;
-        if (!focused_) held_.reset();
+        if (!focused_) {
+            held_.reset();
+            name_.stop(context_->getAttachmentLayer());
+        }
         drawing_->engine.focus(focused_);
         if (mounted_) invalidate();
     }
@@ -365,7 +370,15 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
             const auto payload = Ptr<GuidePayload>::Make(std::move(event));
             emitter_->emitWithPayload(view_, payload->name(), payload);
         }
-        if (changed || held_ || decoding) requestFrame();
+        const auto namePhase = drawing_->engine.advanceName(now);
+        const auto parent = context_->getAttachmentLayer();
+        if (namePhase == GuideEngine::NamePhase::Start) {
+            if (const auto caption = drawing_->engine.nameCaption()) name_.start(parent, drawing_->canvas, *caption, now);
+        } else if (namePhase != GuideEngine::NamePhase::Resting) {
+            name_.stop(parent);
+        }
+        const bool captionMoving = name_.advance(parent, now);
+        if (changed || held_ || decoding || captionMoving || namePhase == GuideEngine::NamePhase::Waiting) requestFrame();
         return true;
     }
 
@@ -446,6 +459,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                                            << " focused=" << focused_ << " clock=" << monotonicNow();
         }
         if (!focused_ || !key) return fallback->dispatchKeyEvent(view, event, nullptr);
+        name_.stop(context_->getAttachmentLayer());
         const bool down = state->state() != KeyState::UP;
         const bool trace = diagnostics_ && down && held_ != key;
         const auto deliveryWall = trace ? std::chrono::duration_cast<std::chrono::nanoseconds>(
@@ -490,6 +504,7 @@ private:
     }
 
     void detachLayer() {
+        name_.stop(context_->getAttachmentLayer());
         if (layer_) {
             context_->getAttachmentLayer()->removeChild(layer_);
             layer_ = nullptr;
@@ -528,6 +543,7 @@ private:
 
     Ptr<IGraphicsModule> graphics_;
     Ptr<GuideDrawing> drawing_;
+    GuideNameOverlay name_;
     Ptr<IDrawableLayer> layer_;
     Ptr<IFocusManager> focus_;
     Ptr<IAccessibilityService> accessibility_;

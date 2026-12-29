@@ -154,6 +154,18 @@ struct Tick {
     bool hour;
 };
 
+struct Day {
+    double at;
+    int offset;
+    std::string label, shortLabel;
+};
+
+void upperDay(std::string& label) {
+    for (char& c : label) {
+        if (static_cast<unsigned char>(c) < 128) c = static_cast<char>(std::toupper(c));
+    }
+}
+
 struct Style {
     RGBA background = 0x090b0eff, surface = 0x15191eff, rail = background, railOn = surface;
     RGBA ruler = background, ink = 0xffffffff, secondary = 0xb3b7baff, accent = ink;
@@ -175,6 +187,8 @@ struct Data {
     Json clockFormat;
     float scale = 4, row = 96, rail = 320, ruler = 44;
     std::vector<Tick> ticks;
+    std::vector<Day> days;
+    bool nameMotion = false;
     std::vector<Range> loaded;
     bool hasLoadedRanges = false;
     std::string dayLabel, nowLabel, emptyLabel, watch, minutesLeft;
@@ -202,9 +216,17 @@ Data dataFrom(const Json& raw) {
     data.rail = dimension(raw.get("rail"), 320);
     data.scale = dimension(raw.get("scale"), 4, 0.01);
     data.dayLabel = raw.get("dayLabel").string;
-    for (char& c : data.dayLabel) {
-        if (static_cast<unsigned char>(c) < 128) c = static_cast<char>(std::toupper(c));
+    upperDay(data.dayLabel);
+    for (const auto& item : raw.get("days").array) {
+        const auto at = item.get("at").numeric();
+        const auto offset = item.get("offset").numeric();
+        if (!std::isfinite(at) || !std::isfinite(offset) || offset < -366 || offset > 366 || std::trunc(offset) != offset) continue;
+        Day day{at, static_cast<int>(offset), item.get("label").string, item.get("shortLabel").string};
+        upperDay(day.label);
+        upperDay(day.shortLabel);
+        data.days.push_back(std::move(day));
     }
+    data.nameMotion = raw.get("nameMotion").flag();
     data.nowLabel = raw.get("nowLabel").string;
     data.emptyLabel = raw.get("emptyLabel").string;
     const Json& chrome = raw.get("chrome");
@@ -452,11 +474,12 @@ struct Window {
     double from, to;
     std::optional<double> requested;
     std::optional<Key> timeDirection;
+    std::optional<int> day;
 };
 
 bool sameWindow(const Window& a, const Window& b) {
     return a.first == b.first && a.last == b.last && a.from == b.from &&
-        a.to == b.to && a.requested == b.requested && a.timeDirection == b.timeDirection;
+        a.to == b.to && a.requested == b.requested && a.timeDirection == b.timeDirection && a.day == b.day;
 }
 
 struct Canvas {
@@ -517,6 +540,21 @@ struct GuideEngine::State {
     std::optional<Command> command;
     std::optional<Glide> held;
     std::optional<double> settleY, settleX;
+    std::optional<int64_t> nameRest;
+    bool nameChecked = false;
+
+    void resetName() {
+        nameRest.reset();
+        nameChecked = false;
+    }
+
+    const Day* viewportDay() const {
+        const double at = data.startsAt + x / data.scale * millisecondsPerMinute;
+        for (auto day = data.days.rbegin(); day != data.days.rend(); ++day) {
+            if (at >= day->at) return &*day;
+        }
+        return nullptr;
+    }
     std::optional<double> requestedMinute;
     int64_t lastFrame = 0;
     bool selectDown = false;
@@ -555,6 +593,7 @@ struct GuideEngine::State {
     }
 
     void publishLineup(std::vector<Channel> next) {
+        resetName();
         const auto oldChannel = channels.empty() ? std::string() : channels[selected].id;
         const auto oldMinute = minute;
         hasChannels = true;
@@ -817,6 +856,7 @@ struct GuideEngine::State {
         const double targetY = settleY.value_or(y);
         const double left = targetX / data.scale;
         const double right = (targetX + timeline()) / data.scale;
+        const auto* day = viewportDay();
         Window window{
             static_cast<int>(std::floor(targetY / data.row / 4) * 4),
             static_cast<int>(std::min(static_cast<double>(channels.size()), std::ceil((targetY + body()) / data.row / 4) * 4)),
@@ -824,6 +864,7 @@ struct GuideEngine::State {
             std::ceil(right / 30) * 30,
             requestedMinute,
             held && horizontal(held->key) ? std::optional<Key>{held->key} : std::nullopt,
+            day ? std::optional<int>{day->offset} : std::nullopt,
         };
         const bool trailing = windowAtRest && !held && !settleX && !settleY;
         if (held && window.requested) {
@@ -850,6 +891,7 @@ struct GuideEngine::State {
             reportWindow(ns);
         }
         lastFrame = ns;
+        if (oldX != x || oldY != y || oldRow != selected) resetName();
         return std::exchange(dirty, false) || oldX != x || oldY != y || oldRow != selected || oldMinute != minute;
     }
 
@@ -977,6 +1019,32 @@ struct GuideEngine::State {
         canvas.rect(left, rowY + data.row - 1, width - left, 1, s.separator);
     }
 
+    static constexpr float nameLine = 18;
+
+    float nameWidth(bool favourite) const {
+        return rail() - 154 - (favourite ? 16 : 0);
+    }
+
+    float nameTop(float rowY) const {
+        return rowY + data.row / 2 - 30;
+    }
+
+    TextStyle nameStyle() const {
+        return {18 * density, data.look.ink, data.look.bold, TextAlign::Left, 680};
+    }
+
+    std::optional<NameCaption> nameCaption() const {
+        if (!ready() || !focused || data.look.small || !data.nameMotion) return {};
+        const auto& channel = channels[selected];
+        const auto* row = rowFor(channel);
+        const float width = nameWidth(row ? row->favourite.value_or(channel.favourite) : channel.favourite);
+        const float top = nameTop(static_cast<float>(ruler() + selected * static_cast<double>(data.row) - y));
+        if (channel.name.empty() || width < 1 || top < ruler() || top + nameLine * 2 > height) return {};
+        const auto& look = data.look;
+        return NameCaption{140 * density, top * density, width * density, nameLine * 2 * density,
+                           nameLine * density, over(look.railOn, over(look.rail, look.background)), nameStyle(), channel.name};
+    }
+
     void drawRail(const Canvas& canvas, const Channel& channel, const Row* row, float rowY, bool selection) const {
         const auto& s = data.look;
         const float mid = rowY + data.row / 2;
@@ -1006,8 +1074,10 @@ struct GuideEngine::State {
             return;
         }
         canvas.text(16, mid, 42, 18, s.secondary, s.medium, channel.number, 620, TextAlign::Right);
-        const float nameWidth = rail() - 154 - (favourite ? 16 : 0);
-        canvas.text(140, mid - 12, nameWidth, 18, s.ink, s.bold, channel.name, 680);
+        if (const auto width = nameWidth(favourite); width > 0 && !channel.name.empty()) {
+            canvas.sink.textBlock(140 * density, nameTop(rowY) * density, width * density,
+                                  nameLine * 2 * density, nameStyle(), channel.name, 2, nameLine * density);
+        }
         auto progress = row ? row->progress : std::optional<float>{};
         if (row && data.clockMinute) {
             if (const auto* airing = row->at(*data.clockMinute)) {
@@ -1087,7 +1157,9 @@ struct GuideEngine::State {
         }
         canvas.pop();
         const float dayX = s.small ? 12.f : 20.f;
-        canvas.text(dayX, ruler() / 2, rail() - dayX * 2, 16, s.secondary, s.bold, data.dayLabel, 680);
+        const auto* day = viewportDay();
+        const auto& label = day ? (s.small && !day->shortLabel.empty() ? day->shortLabel : day->label) : data.dayLabel;
+        canvas.text(dayX, ruler() / 2, rail() - dayX * 2, 16, s.secondary, s.bold, label, 680);
         canvas.rect(0, ruler() - 1, width, 1, s.edge);
         if (rail() > 0) canvas.rect(rail() - 1, 0, 1, height, s.edge);
     }
@@ -1165,6 +1237,10 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
     }
     try {
         auto next = std::move(packet.data);
+        const auto oldCaption = s.nameRest ? s.nameCaption() : std::nullopt;
+        const auto oldX = s.x, oldY = s.y;
+        const auto oldSelection = s.selected;
+        const bool fontChanged = s.data.look.bold != next.look.bold;
         const std::string oldLabel(s.label());
         const bool wasPositioned = s.positioned;
         bool edgeArrived = false;
@@ -1222,6 +1298,15 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
             s.requestedMinute.reset();
         }
         if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && oldLabel != s.label())) s.programme(false);
+        if (s.nameRest) {
+            const auto caption = s.nameCaption();
+            if (oldX != s.x || oldY != s.y || oldSelection != s.selected || fontChanged ||
+                !oldCaption || !caption || oldCaption->x != caption->x || oldCaption->y != caption->y ||
+                oldCaption->width != caption->width || oldCaption->height != caption->height ||
+                oldCaption->background != caption->background || oldCaption->style.rgba != caption->style.rgba) {
+                s.resetName();
+            }
+        }
         s.latestDelivery = delivery;
         if (delivery > 0) return Delivery{delivery, false};
     } catch (...) {
@@ -1296,6 +1381,7 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
             left.kind == Json::Kind::Number ? std::optional<double>(left.number) : std::nullopt,
             raw.get("retainPosition").flag()};
         state->stopMotion();
+        state->resetName();
         state->requestedMinute.reset();
         state->windowAtRest = true;
         state->layout();
@@ -1307,6 +1393,7 @@ void GuideEngine::setSize(float w, float h, float density) noexcept {
     if (!state || !std::isfinite(w) || !std::isfinite(h) || !std::isfinite(density) || density <= 0) return;
     try {
         const bool wasReady = state->ready();
+        state->resetName();
         state->density = density;
         state->width = std::clamp(w / density, 0.f, 100000.f);
         state->height = std::clamp(h / density, 0.f, 100000.f);
@@ -1320,6 +1407,7 @@ bool GuideEngine::key(Key key, bool down, int64_t ns) noexcept {
     if (!state || !state->focused || key == Key::Back || key == Key::Menu) return false;
     auto& s = *state;
     if (!s.ready()) return true;
+    s.resetName();
     try {
         if (key == Key::Select) {
             const bool firstPress = down && !s.selectDown;
@@ -1362,6 +1450,7 @@ void GuideEngine::focus(bool focused) noexcept {
             s.programme(false);
         }
         s.focused = focused;
+        s.resetName();
         s.dirty = true;
         if (focused) s.programme(false);
         else {
@@ -1379,6 +1468,29 @@ void GuideEngine::reportFocusedProgramme() noexcept {
 
 bool GuideEngine::advance(int64_t ns) noexcept {
     return state && state->advance(ns);
+}
+
+GuideEngine::NamePhase GuideEngine::advanceName(int64_t ns) noexcept {
+    if (!state) return NamePhase::Idle;
+    auto& s = *state;
+    if (!s.ready() || !s.positioned || !s.focused || !s.data.nameMotion || s.data.look.small ||
+        s.held || s.settleX || s.settleY || s.selectDown || s.upExitDown) {
+        s.resetName();
+        return NamePhase::Idle;
+    }
+    if (s.nameChecked) return NamePhase::Resting;
+    if (!s.nameRest) s.nameRest = ns;
+    if (ns - *s.nameRest < 1000000000) return NamePhase::Waiting;
+    s.nameChecked = true;
+    return NamePhase::Start;
+}
+
+std::optional<GuideEngine::NameCaption> GuideEngine::nameCaption() const noexcept {
+    return state ? state->nameCaption() : std::nullopt;
+}
+
+void GuideEngine::resetNameMotion() noexcept {
+    if (state) state->resetName();
 }
 
 void GuideEngine::draw(DrawSink& sink) noexcept {
@@ -1400,6 +1512,7 @@ std::vector<Event> GuideEngine::takeEvents() noexcept {
             event.to = window.to;
             event.requestedMinute = window.requested;
             event.timeDirection = window.timeDirection;
+            event.day = window.day;
             s.events.push_back(std::move(event));
             s.pendingWindow.reset();
         }

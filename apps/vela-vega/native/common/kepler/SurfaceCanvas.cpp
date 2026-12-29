@@ -97,7 +97,14 @@ void SurfaceCanvas::text(float x, float y, float width, TextStyle style, std::st
 
 void SurfaceCanvas::textBlock(float x, float y, float width, float height, TextStyle style,
                               std::string_view text, int lines, float lineHeight) {
-    if (text.empty() || width < 1 || style.size <= 0) return;
+    if (const auto layout = textLayout(width, style, text, lines, lineHeight)) {
+        drawText(layout, x, y, width, height);
+    }
+}
+
+apmf::Ptr<ITextLayout> SurfaceCanvas::textLayout(float width, TextStyle style, std::string_view text,
+                                                 int lines, float lineHeight) {
+    if (text.empty() || width < 1 || style.size <= 0) return nullptr;
     const int columns = static_cast<int>(width);
     size_t hash = std::hash<std::string_view>{}(text);
     for (const size_t part : {std::hash<std::string_view>{}(style.font), size_t(columns),
@@ -113,9 +120,7 @@ void SurfaceCanvas::textBlock(float x, float y, float width, float height, TextS
             cached.style.align == style.align && cached.style.weight == style.weight &&
             cached.lines == lines && cached.lineHeight == lineHeight) {
             cached.frame = frame_;
-            drawText(cached.value, x, y, width, height);
-
-            return;
+            return cached.value;
         }
     }
 
@@ -136,10 +141,10 @@ void SurfaceCanvas::textBlock(float x, float y, float width, float height, TextS
     builder->textStyle(ink->build());
     builder->paragraphStyle(paragraph->build());
     auto layout = builder->build();
-    drawText(layout, x, y, width, height);
     const std::string font(style.font);
     style.font = {};
-    layouts_.emplace(hash, Layout{std::string(text), font, style, columns, lines, lineHeight, frame_, std::move(layout)});
+    layouts_.emplace(hash, Layout{std::string(text), font, style, columns, lines, lineHeight, frame_, layout});
+    return layout;
 }
 
 void SurfaceCanvas::drawText(View<ITextLayout> layout, float x, float y, float width, float height) {

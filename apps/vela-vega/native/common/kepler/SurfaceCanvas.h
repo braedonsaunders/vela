@@ -31,7 +31,9 @@ public:
     void pushClip(float x, float y, float w, float h) override;
     void popClip() override;
     void textBlock(float x, float y, float width, float height, TextStyle style,
-                   std::string_view text, int lines, float lineHeight);
+                   std::string_view text, int lines, float lineHeight) override;
+    apmf::Ptr<gfx::ITextLayout> textLayout(float width, TextStyle style, std::string_view text,
+                                         int lines, float lineHeight);
     void pushRotation(float x, float y, float degrees);
     void popRotation();
 
