@@ -1,3 +1,4 @@
+import { numberedChannelName } from './channel-layout';
 import { artworkPresentation } from '../../artwork-fit';
 // The guide's half-height header: the selected programme over its artwork, compact beside the
 // live preview tile, with Watch, its times and how far it has run.
@@ -131,7 +132,7 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
         {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
-        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0 }}>{channel.name}</Line>
+        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0 }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
       </View>
       <Line look={look} size={18} heading={2} style={look.display()}>
         {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
@@ -155,7 +156,7 @@ function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recor
   return <>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       {programme?.airing ? <LiveBadge look={look} size={9} /> : null}
-      <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1 }}>{channel.name}</Line>
+      <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1 }}>{numberedChannelName(channel.name, channel.number)}</Line>
     </View>
     <Line look={look} size={18} heading={2} style={look.display()}>
       {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}

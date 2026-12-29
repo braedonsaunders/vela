@@ -1,4 +1,3 @@
-import { guideChannelName } from '../channel-layout';
 import { guideNameLines } from '../name-motion';
 import type { NameSlot } from './name-motion';
 import { viewportGuideDay } from '../viewport-day';
@@ -233,17 +232,6 @@ export class GuidePainter {
       ctx.font = this.font(750, 13);
       this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, rowHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
     }
-    if (identity && channel.number && channel.number.length <= identity.badgeCharacters) {
-      ctx.font = this.font(650, identity.numberSize);
-      const plateWidth = Math.min(identity.badgeWidth, this.measure(ctx, channel.number) + 6);
-      const left = this.rtl ? logoX + 1 : logoX + logoWidth - plateWidth - 1;
-      const top = logoY + logoHeight - identity.badgeHeight - 1;
-      round(ctx, left, top, plateWidth, identity.badgeHeight, Math.min(3, look.radiusControl));
-      ctx.fillStyle = look.ink;
-      ctx.fill();
-      this.text(ctx, channel.number, left + (plateWidth - this.measure(ctx, channel.number)) / 2,
-        top + identity.badgeHeight / 2, plateWidth - 2, look.inkInverse, identity.numberSize, 650, true);
-    }
     if (small && !identity) {
       ctx.font = this.font(700, 12);
       this.text(ctx, channel.number, logoX + logoWidth - this.measure(ctx, channel.number) - 3,
@@ -253,7 +241,7 @@ export class GuidePainter {
     const nameX = identity ? identity.inset + logoWidth + identity.gap : 140;
     const room = rail - nameX - (identity?.inset ?? 14);
     const nameWidth = room - (row?.favourite ? 16 : 0);
-    const block = this.nameBlock(ctx, identity ? guideChannelName(channel.name, channel.number, identity) : channel.name, nameWidth);
+    const block = this.nameBlock(ctx, channel.name, nameWidth);
     const centre = rowHeight / 2 - 4 * this.textScale;
     const halfLine = block.second ? 8 * this.textScale : 0;
     this.text(ctx, block.first, nameX, centre - halfLine, nameWidth, look.ink, 14, 620);
@@ -290,7 +278,7 @@ export class GuidePainter {
     const identity = engine.data?.web?.identity;
     const inset = identity ? identity.inset + identity.logoWidth + identity.gap : 140;
     const width = engine.rail - inset - (identity?.inset ?? 14) - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
-    const name = identity ? guideChannelName(channel.name, channel.number, identity) : channel.name;
+    const name = channel.name;
     const block = this.nameBlock(this.ctx, name, width);
     if (!block.overflow) return;
     const centre = engine.rowHeight / 2 - 4 * this.textScale;

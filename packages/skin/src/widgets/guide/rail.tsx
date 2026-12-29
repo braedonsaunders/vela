@@ -1,4 +1,4 @@
-import { guideChannelName, type GuideChannelIdentity } from './channel-layout';
+import { numberedChannelName, type GuideChannelIdentity } from './channel-layout';
 // A channel's cell in the guide's rail: number, logo on its neutral tile, name, favourite star and
 // how far the programme on now has run. Pressing it watches the channel.
 import { guideTapLabel, type PhoneGuideActivation } from './phone-activation';
@@ -15,6 +15,7 @@ import { useGuideChannelFocus, type GuideRowFocus } from './row-focus';
 interface RailProps {
   look: GuideLook;
   identity?: GuideChannelIdentity;
+  touch?: boolean;
   activation?: PhoneGuideActivation;
   lightweight: boolean;
   channel: GuideChannel;
@@ -27,13 +28,12 @@ interface RailProps {
   onWatch(channelId: string): void;
 }
 
-export const RailCell = memo(function RailCell({ look, identity, activation, lightweight, channel, small, phone = false, width, row, selected, focus, onWatch }: RailProps) {
-  const badge = identity && channel.number.length > 0 && channel.number.length <= identity.badgeCharacters;
+export const RailCell = memo(function RailCell({ look, identity, touch, activation, lightweight, channel, small, phone = false, width, row, selected, focus, onWatch }: RailProps) {
   const logicalFocus = useGuideChannelFocus(focus, channel.id);
   return (
     <Press
       nativeID={railId(channel.id)}
-      label={guideTapLabel(activation, channel.id, channel.name)}
+      label={guideTapLabel(activation, channel.id, touch ? numberedChannelName(channel.name, channel.number) : channel.name)}
       onPress={() => onWatch(channel.id)}
       // On TV the focus engine walks the programmes; the rail stays a pointer and touch target.
       focusable={!Platform.isTV}
@@ -52,7 +52,7 @@ export const RailCell = memo(function RailCell({ look, identity, activation, lig
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      {identity ? null : !small && lightweight ? <View style={{ width: 42 }} /> : !small ? (
+      {touch ? null : !small && lightweight ? <View style={{ width: 42 }} /> : !small ? (
         <Line
           look={look}
           size={12}
@@ -73,8 +73,7 @@ export const RailCell = memo(function RailCell({ look, identity, activation, lig
           width={identity?.logoWidth ?? (small ? 64 : 58)}
           height={identity?.logoHeight ?? (phone ? 32 : small ? 40 : 36)}
         />}
-        {badge && !lightweight ? <GuideChannelBadge look={look} number={channel.number} identity={identity} /> : null}
-        {small && !identity && !phone && !lightweight ? (
+        {small && !touch && !phone && !lightweight ? (
           <Line
             look={look}
             size={12}
@@ -86,23 +85,23 @@ export const RailCell = memo(function RailCell({ look, identity, activation, lig
           </Line>
         ) : null}
       </View>
-      {phone && !identity && !lightweight ? (
+      {phone && !touch && !lightweight ? (
         <Line look={look} size={11} color={look.inkSecondary} weight={650} tabular style={{ maxWidth: width - 16 }}>
           {channel.number}
         </Line>
       ) : null}
-      {!small || identity ? <RailText look={look} channel={channel} lightweight={lightweight} identity={identity} /> : null}
+      {!small || identity ? <RailText look={look} channel={channel} lightweight={lightweight} /> : null}
     </Press>
   );
 });
 
-function RailText({ look, channel: original, lightweight, identity }: { look: GuideLook; channel: GuideChannel; lightweight: boolean; identity?: GuideChannelIdentity }) {
+function RailText({ look, channel: original, lightweight }: { look: GuideLook; channel: GuideChannel; lightweight: boolean }) {
   const channel = guideClockChannel(original, useGuideClockEpoch(!lightweight));
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
         <Line nativeID={`guide-name-${channel.id}`} look={look} size={14} weight={620} lines={2} style={{ flexShrink: 1 }}>
-          {identity ? guideChannelName(channel.name, channel.number, identity) : channel.name}
+          {channel.name}
         </Line>
         {!lightweight && channel.favorite ? (
           <View accessibilityLabel={msg('live.favourite')} accessible>
@@ -125,14 +124,4 @@ function RailText({ look, channel: original, lightweight, identity }: { look: Gu
       )}
     </View>
   );
-}
-
-export function GuideChannelBadge({ look, number, identity }: { look: GuideLook; number: string; identity: GuideChannelIdentity }) {
-  return <View pointerEvents="none" style={{
-    position: 'absolute', right: 1, bottom: 1, maxWidth: identity.badgeWidth, paddingHorizontal: 3, height: identity.badgeHeight,
-    borderRadius: Math.min(look.radiusControl, 3), backgroundColor: look.ink, alignItems: 'center', justifyContent: 'center',
-  }}>
-    <Line look={look} size={identity.numberSize} weight={650} tabular color={look.inkInverse}
-      style={{ includeFontPadding: false }}>{number}</Line>
-  </View>;
 }

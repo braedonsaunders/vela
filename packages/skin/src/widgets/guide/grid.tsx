@@ -1122,6 +1122,7 @@ function SharedGuideGrid(props: GridProps) {
     >
       <RailCell
         identity={channelIdentity}
+        touch={props.touchGuide}
         look={look}
         channel={c}
         lightweight={simplifyRows}

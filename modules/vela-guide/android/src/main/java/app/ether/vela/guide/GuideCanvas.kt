@@ -182,19 +182,15 @@ internal class GuideCanvas(private val context: Context) {
       val nameStart = identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
       val nameWidth = rail - nameStart - (identity?.inset ?: 14f) - if (frame.favourite) 15f else 0f
       frame.fitLogo(bitmap, railTileWidth(), railTileHeight())
-      val splitTile = identity == null && style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
+      val splitTile = !touch && style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
       val numberWidth = if (splitTile) (railTileWidth(split = true) - 8f) / 2f else 42f
       val numberFace = when {
         splitTile -> fonts.splitNumber
         style.small -> fonts.smallNumber
         else -> fonts.number
       }
-      frame.number = when {
-        identity == null -> text(channel.number, numberFace, numberWidth)
-        identity.badges(channel.number) -> text(channel.number, fonts.badge, identity.badgeWidth - 2f)
-        else -> null
-      }
-      frame.displayName = identity?.name(channel.name, channel.number) ?: channel.name
+      frame.number = if (touch) null else text(channel.number, numberFace, numberWidth)
+      frame.displayName = channel.name
       frame.name = if (identity != null) text(frame.displayName, fonts.name, nameWidth, 2)
         else if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
@@ -555,12 +551,6 @@ internal class GuideCanvas(private val context: Context) {
     }
     if (number != null) {
       when {
-        identity != null -> {
-          val plateLeft = if (rtl) tileLeft + 1f else tileLeft + tileWidth - identity.badgeWidth - 1f
-          val plateTop = top + tileHeight - identity.badgeHeight - 1f
-          round(canvas, plateLeft, plateTop, plateLeft + identity.badgeWidth, plateTop + identity.badgeHeight, 3f, identity.plate)
-          number.draw(canvas, plateLeft + (identity.badgeWidth - number.width) / 2f, plateTop + identity.badgeHeight / 2f)
-        }
         splitTile -> number.draw(canvas, tileLeft + tileWidth * 0.75f - number.width / 2f, tileCentre)
         small -> number.draw(canvas, tileLeft + tileWidth - number.width - 3f, top + tileHeight - 9f)
         else -> number.draw(canvas, 58f - number.width, middle)
@@ -730,7 +720,6 @@ internal class GuideCanvas(private val context: Context) {
     val liveDetail = face(style.detailFont, 400, style.detailSize, c.programmeLiveInk, true)
     val name = face(style.mediumFont, 620, if (touch) (if (style.small) 11f else 14f) else 14f * 1.3f, c.ink, multiline = true)
     val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
-    val badge = face(style.boldFont, 650, style.identity?.numberSize ?: 10f, style.identity?.ink ?: c.ink, true)
     val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
     val splitNumber = face(style.boldFont, 700, 12f, c.ink, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)

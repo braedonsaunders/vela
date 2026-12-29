@@ -112,12 +112,7 @@ internal data class GuideColours(
 
 internal data class GuideChannelIdentity(
   val logoWidth: Float, val logoHeight: Float, val inset: Float, val gap: Float,
-  val numberSize: Float, val badgeHeight: Float, val badgeWidth: Float, val badgeCharacters: Int,
-  val plate: Int, val ink: Int,
-) {
-  fun badges(number: String) = number.isNotEmpty() && number.length <= badgeCharacters
-  fun name(name: String, number: String) = if (number.length > badgeCharacters) "$number · $name" else name
-}
+)
 internal data class GuideStyle(
   val colours: GuideColours = GuideColours(),
   val small: Boolean = false,
@@ -202,11 +197,9 @@ internal fun decodeData(raw: JSONObject): GuideData {
     programmeSecondary = drawing.colour("secondary", chrome.colour("secondary")),
   )
   val touch = raw.child("touch")
-  val touchColours = touch.child("colours")
   val identity = touch.optJSONObject("identity")?.let {
     GuideChannelIdentity(it.dp("logoWidth", 58f), it.dp("logoHeight", 36f), it.dp("inset", 12f),
-      it.dp("gap", 8f), it.dp("numberSize", 10f), it.dp("badgeHeight", 12f), it.dp("badgeWidth", 42f),
-      it.optInt("badgeCharacters"), touchColours.colour("numberPlate"), touchColours.colour("numberInk"))
+      it.dp("gap", 8f))
   }
   val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),

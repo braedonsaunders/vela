@@ -77,11 +77,10 @@ internal class GuideTouchChrome(private val context: Context) {
         item.selected = selected == channel.id
         val layout = identity
         val textWidth = width - (layout?.let { it.inset * 2f + it.logoWidth + it.gap } ?: 122f)
-        item.number = if (layout == null) label(channel.number, 12f, colours.secondary, minOf(60f, textWidth / 3))
-          else if (layout.badges(channel.number)) label(channel.number, layout.numberSize, layout.ink, layout.badgeWidth - 2f, true)
-          else null
+        item.number = if (layout == null) label(channel.number, 12f, colours.secondary, minOf(60f, textWidth / 3)) else null
         val favourite = info?.favourite ?: channel.favourite
-        val name = layout?.name(channel.name, channel.number) ?: channel.name
+        val name = if (layout != null && channel.number.isNotEmpty()) "${
+          channel.number} · ${channel.name}" else channel.name
         val nameWidth = textWidth - (if (layout == null) item.number?.width ?: 0f else 0f) - if (favourite) 24f else 6f
         item.name = label(name, if (data.compactRows && layout != null) 11f else 12f, colours.secondary, nameWidth, true, if (layout == null) 1 else 2)
         item.title = label(info?.now.orEmpty(), if (data.compactRows && layout != null) 13f else 16f, colours.ink, textWidth, info?.airing == true)
@@ -126,12 +125,6 @@ internal class GuideTouchChrome(private val context: Context) {
       val nameX = textX + (if (layout == null) item.number?.let { it.width + 6f } ?: 0f else 0f)
       val headerY = y + rowHeight * if (layout == null) 0.17f else 0.26f
       if (layout == null) draw(canvas, item.number, textX, headerY)
-      else item.number?.let { number ->
-        val left = if (rtl) logoX + 1f else logoX + logoWidth - layout.badgeWidth - 1f
-        val top = centreY + logoHalfHeight - layout.badgeHeight - 1f
-        block(canvas, left, top, left + layout.badgeWidth, top + layout.badgeHeight, 3f, layout.plate)
-        draw(canvas, number, left + (layout.badgeWidth - number.width) / 2f, top + layout.badgeHeight / 2f)
-      }
       draw(canvas, item.name, nameX, headerY)
       draw(canvas, item.favourite, nameX + (item.name?.width ?: 0f) + 6f, headerY)
       draw(canvas, item.title, textX, y + rowHeight * titleY)

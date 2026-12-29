@@ -1,11 +1,10 @@
-import { guideChannelIdentity, guideChannelName, type GuideChannelIdentity } from './channel-layout';
-import { GuideChannelBadge } from './rail';
+import { guideChannelIdentity, numberedChannelName, type GuideChannelIdentity } from './channel-layout';
 import { listWindowUpdates } from '../../native-list-model';
 import { useNativeList, type ListRow, type ListWindow, type NativeListProps } from '../../native-list';
 // Phones: every channel with what is on now and next, one tap from watching. Scrolled deep, Back
 // to top (and on iOS a status-bar tap) returns to the first channel.
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type ComponentType } from 'react';
-import { FlatList, View, useWindowDimensions } from 'react-native';
+import { FlatList, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { guideTapLabel, type PhoneGuideActivation } from './phone-activation';
 import { COMPACT_PHONE_GUIDE_ROW, phonePreviewFolded } from './phone-layout';
@@ -94,9 +93,8 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
 
 function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still, activation, compactPhone, touchGuide }: NowListProps) {
   const list = useRef<FlatList<GuideChannel>>(null);
-  const { fontScale } = useWindowDimensions();
-  const identity = useMemo(() => touchGuide ? guideChannelIdentity(true, !!compactPhone, fontScale) : undefined,
-    [touchGuide, compactPhone, fontScale]);
+  const identity = useMemo(() => touchGuide ? guideChannelIdentity(true, !!compactPhone) : undefined,
+    [touchGuide, compactPhone]);
   const height = useRef(0);
   const [deep, setDeep] = useState(false);
   const [phoneDeep, setPhoneDeep] = useState(false);
@@ -173,11 +171,10 @@ function NowRow({
   onWatch(channelId: string): void;
 }) {
   const c = guideClockChannel(channel, useGuideClockEpoch());
-  const badge = identity && c.number.length > 0 && c.number.length <= identity.badgeCharacters;
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
-      label={guideTapLabel(activation, c.id, c.name)}
+      label={guideTapLabel(activation, c.id, identity ? numberedChannelName(c.name, c.number) : c.name)}
       onPress={() => onWatch(c.id)}
       style={({ pressed, focused }) => ({
         flexDirection: 'row',
@@ -195,13 +192,12 @@ function NowRow({
       <View>
         <LogoTile look={look} logo={c.logo} name={c.name} width={identity?.logoWidth ?? (compactPhone ? 48 : 76)}
           height={identity?.logoHeight ?? (compactPhone ? 28 : 48)} radius={10} size={15} />
-        {badge ? <GuideChannelBadge look={look} number={c.number} identity={identity} /> : null}
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: identity && compactPhone ? 0 : 4 }}>
         {(!compactPhone || identity) && <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
           {!identity ? <Line look={look} size={12} color={look.inkQuiet} tabular>{c.number}</Line> : null}
           <Line look={look} size={identity && compactPhone ? 11 : 12} weight={600} color={look.inkSecondary} lines={identity ? 2 : 1} style={{ flexShrink: 1 }}>
-            {identity ? guideChannelName(c.name, c.number, identity) : c.name}
+            {identity ? numberedChannelName(c.name, c.number) : c.name}
           </Line>
           {c.favorite ? <Glyph name="star-fill" size={9} color={look.accent} /> : null}
         </View>}

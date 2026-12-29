@@ -12,21 +12,12 @@ func guideX(_ x: CGFloat, _ width: CGFloat, _ container: CGFloat, _ rtl: Bool) -
 
 struct GuideChannelIdentity {
     let logoWidth: CGFloat, logoHeight: CGFloat, inset: CGFloat, gap: CGFloat
-    let numberSize: CGFloat, badgeWidth: CGFloat, badgeHeight: CGFloat
-    let badgeCharacters: Int
 
     init(_ raw: [String: Any]) {
         logoWidth = guideNumber(raw["logoWidth"], 58); logoHeight = guideNumber(raw["logoHeight"], 36)
         inset = guideNumber(raw["inset"], 12); gap = guideNumber(raw["gap"], 8)
-        numberSize = guideNumber(raw["numberSize"], 10)
-        badgeWidth = guideNumber(raw["badgeWidth"], 42); badgeHeight = guideNumber(raw["badgeHeight"], 12)
-        badgeCharacters = raw["badgeCharacters"] as? Int ?? 0
     }
 
-    func badges(_ number: String) -> Bool { !number.isEmpty && number.utf16.count <= badgeCharacters }
-    func name(_ name: String, number: String) -> String {
-        number.utf16.count > badgeCharacters ? "\(number) · \(name)" : name
-    }
 }
 
 struct GuideTouchStyle {
@@ -170,9 +161,11 @@ private final class GuideTouchChannel: GuideTouchButton {
         self.channel = channel; self.style = style; self.now = now; self.rtl = rtl
         activate = watch
         let channelName = channel["name"] as? String
+        let channelNumber = channel["number"] as? String ?? ""
+        let spokenChannel = channelNumber.isEmpty ? channelName : [channelNumber, channelName ?? ""].joined(separator: ", ")
         let action = (channel["id"] as? String).flatMap(style.tapAction)
-        accessibilityLabel = action.map { [channelName, $0].compactMap { $0 }.joined(separator: ", ") }
-            ?? facts?["watch"] as? String ?? channelName
+        accessibilityLabel = action.map { [spokenChannel, $0].compactMap { $0 }.joined(separator: ", ") }
+            ?? spokenChannel
         accessibilityIdentifier = channel["id"].map { "guide-rail-\($0)" }
         accessibilityValue = now ? [facts?["now"], facts?["remaining"], facts?["next"]]
             .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: ", ") : nil
@@ -198,17 +191,8 @@ private final class GuideTouchChannel: GuideTouchButton {
         track.backgroundColor = style.colour("track"); fill.backgroundColor = style.colour("accent")
         progress = min(100, max(0, guideNumber(facts?["progress"], 0))) / 100
         subtitle.isHidden = !now && (style.small || !track.isHidden)
-        if let identity = style.identity {
-            name.text = identity.name(channelName ?? "", number: number.text ?? "")
-            number.font = style.font(identity.numberSize, 650)
-            number.textAlignment = .center
-            number.textColor = style.colour("numberInk")
-            number.backgroundColor = style.colour("numberPlate")
-            number.layer.cornerRadius = min(3, style.controlRadius)
-            number.clipsToBounds = true
-        } else {
-            number.backgroundColor = .clear
-            number.layer.cornerRadius = 0
+        if now && style.identity != nil && !channelNumber.isEmpty {
+            name.text = channelNumber + " · " + (channelName ?? "")
         }
         name.isHidden = style.small && !now && style.identity == nil
         separator.backgroundColor = style.colour("separator")
@@ -231,11 +215,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         separator.frame = CGRect(x: 0, y: h - 1, width: w, height: 1)
         if let identity = style.identity {
             logo.frame = box(identity.inset, (h - identity.logoHeight) / 2, identity.logoWidth, identity.logoHeight)
-            if identity.badges(number.text ?? "") {
-                let width = min(identity.badgeWidth, number.intrinsicContentSize.width + 6)
-                number.frame = CGRect(x: logo.frame.maxX - width - 1, y: logo.frame.maxY - identity.badgeHeight - 1,
-                                      width: width, height: identity.badgeHeight)
-            } else { number.frame = .zero }
+            number.frame = .zero
             let x = identity.inset + identity.logoWidth + identity.gap
             let width = max(0, w - x - identity.inset)
             let nameWidth = max(0, width - (favourite.isHidden ? 0 : 15))
@@ -284,11 +264,9 @@ private final class GuideTouchChannel: GuideTouchButton {
             upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
         } else if style.small {
             let logoHeight: CGFloat = style.phone ? 32 : 40
-            let numberHeight = style.phone ? number.font.lineHeight : 0
-            let y = (h - logoHeight - numberHeight) / 2
+            let y = (h - logoHeight) / 2
             logo.frame = box((w - 64) / 2, y, 64, logoHeight)
-            number.frame = style.phone ? box(8, y + logoHeight, w - 16, numberHeight)
-                : box((w - 64) / 2 + 3, y + logoHeight - number.font.lineHeight - 2, 58, number.font.lineHeight)
+            number.frame = .zero
         } else {
             logo.frame = box(70, (h - 36) / 2, 58, 36)
             number.frame = box(16, 0, 42, h)

@@ -41,7 +41,7 @@ export function nativeTouchData(
     leading: insets?.left ?? 0, trailing: insets?.right ?? 0, reserve, groupSwipe: groups,
     reduceMotion: still, fontScale,
     fonts: Object.fromEntries([400, 500, 600, 620, 640, 650, 680, 700, 750].map(w => [w, String(look.font(w).fontFamily ?? '')])),
-    colours: { ruler: look.ruler, numberPlate: look.ink, numberInk: look.inkInverse, edge: look.edge, edgeStrong: look.edgeStrong, hour: look.hour, half: look.half,
+    colours: { ruler: look.ruler, edge: look.edge, edgeStrong: look.edgeStrong, hour: look.hour, half: look.half,
       now: look.now, liveInk: look.liveInk, quiet: look.inkQuiet, secondary: look.inkSecondary, cell: look.cell,
       cellHover: look.cellHover, track: look.track, shadow: look.shadow, popover: look.ui.popover },
     labels: { earlier: msg('ui.earlierProgrammes'), later: msg('ui.laterProgrammes'), watch: msg('live.watch'), details: msg('cardMenu.openDetails'), top: msg('live.backToTop'), empty: msg('live.noListings'),

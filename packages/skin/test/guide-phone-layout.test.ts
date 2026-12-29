@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { guideChannelIdentity, guideChannelName, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel } from '../src/widgets/guide/channel-layout';
+import { guideChannelIdentity, numberedChannelName, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel } from '../src/widgets/guide/channel-layout';
 import { guideNameLines } from '../src/widgets/guide/name-motion';
 import { phoneGuideTap, guideTapLabel } from '../src/widgets/guide/phone-activation';
 import { guideScaleMinutes, guideBand, gutter, rowHeight, rulerTimesOffset, RULER } from '../src/widgets/guide/geometry';
@@ -110,7 +110,7 @@ test.each([
 test('the touch channel rail caps its share while budgeting two name lines', () => {
   const layout = guideChannelIdentity(false, false);
   const width = guideChannelRail(288, 707 - 16, true);
-  expect(width).toBe(196);
+  expect(width).toBe(192);
   const nameWidth = width - layout.inset * 2 - layout.logoWidth - layout.gap - 16;
   expect(guideNameLines('Game Show Central', nameWidth, text => text.length * 7.5).overflow).toBe(false);
   expect(guideNameLines('123456789012 123456789012', nameWidth, text => text.length * 7.5).overflow).toBe(false);
@@ -119,15 +119,11 @@ test('the touch channel rail caps its share while budgeting two name lines', () 
   expect(guideChannelRail(320, 1600, false)).toBe(320);
 });
 
-test('the lower logo corner holds five digits and subchannels, with a readable name fallback', () => {
-  for (const identity of [guideChannelIdentity(false, false), guideChannelIdentity(true, false), guideChannelIdentity(true, true)]) {
-    expect(identity.badgeCharacters).toBe(5);
-    expect(identity.badgeHeight).toBeLessThanOrEqual(identity.logoHeight / 2);
-    expect(guideChannelName('News', '12345', identity)).toBe('News');
-    expect(guideChannelName('News', '12.3', identity)).toBe('News');
-    expect(guideChannelName('News', '100.123', identity)).toBe('100.123 · News');
+test('numbers of one, three, four and five digits lead names where channel numbers are announced', () => {
+  for (const number of ['7', '128', '1511', '12057', '12.3']) {
+    expect(numberedChannelName('News', number)).toBe(`${number} · News`);
   }
-  expect(guideChannelName('News', '12345', guideChannelIdentity(false, false, 2))).toBe('12345 · News');
+  expect(numberedChannelName('News', '')).toBe('News');
 });
 
 test('ruler label spacing keeps tick marks and drops alternate text at the first crowded scale', () => {

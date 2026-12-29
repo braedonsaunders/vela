@@ -184,8 +184,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const ruler = compactPhone ? COMPACT_PHONE_GUIDE_RULER : touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const row = compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
     : (compact ? 44 : rowHeight(small || touchGuide, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
-  const identity = useMemo(() => props.touchGuide && (nowList || !small) ? guideChannelIdentity(nowList, !!compactPhone, fontScale) : undefined,
-    [props.touchGuide, nowList, small, compactPhone, fontScale]);
+  const identity = useMemo(() => props.touchGuide && (nowList || !small) ? guideChannelIdentity(nowList, !!compactPhone) : undefined,
+    [props.touchGuide, nowList, small, compactPhone]);
   const panelWidth = measuredWidth || props.initialWidth;
   const rail = nowList ? 0 : guideChannelRail(touchGuideRail(railWidth(small || compact && !touchGuide, !touch && !web), touchGuide),
     panelWidth, touchGuide && !small);

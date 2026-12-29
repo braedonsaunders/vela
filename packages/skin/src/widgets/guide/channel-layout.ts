@@ -7,18 +7,12 @@ export function guideChannelRail(ordinary: number, viewport: number, wideTouch: 
   return Math.min(ordinary, readable, Math.floor(viewport * 0.30));
 }
 
-export function guideChannelIdentity(list: boolean, compact: boolean, fontScale = 1) {
-  const logoWidth = list ? (compact ? 48 : 76) : 58;
-  const logoHeight = list ? (compact ? 28 : 48) : 36;
-  const numberSize = 10;
-  const badgeHeight = Math.ceil(12 * fontScale);
-  const badgeWidth = Math.min(logoWidth - 4, Math.ceil(5 * numberSize * 0.72 * fontScale) + 6);
+export function guideChannelIdentity(list: boolean, compact: boolean) {
   return {
-    logoWidth, logoHeight,
-    inset: compact ? 8 : list ? 16 : 12,
+    logoWidth: list ? (compact ? 48 : 76) : 58,
+    logoHeight: list ? (compact ? 28 : 48) : 36,
+    inset: compact ? 8 : list ? 16 : 10,
     gap: list ? (compact ? 8 : 14) : 8,
-    numberSize, badgeHeight, badgeWidth,
-    badgeCharacters: badgeHeight <= logoHeight / 2 ? Math.min(5, Math.floor((badgeWidth - 6) / (numberSize * 0.72 * fontScale))) : 0,
   };
 }
 
@@ -34,6 +28,6 @@ export function guideRulerShowsLabel(minute: number, stride: number): boolean {
   return Math.round(minute / 30) % stride === 0;
 }
 
-export function guideChannelName(name: string, number: string, identity: GuideChannelIdentity): string {
-  return number.length > identity.badgeCharacters ? `${number} · ${name}` : name;
+export function numberedChannelName(name: string, number: string): string {
+  return number ? `${number} · ${name}` : name;
 }
