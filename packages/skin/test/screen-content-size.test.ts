@@ -11,3 +11,10 @@ test('an implicit flex basis leaves room for a card’s wrapped content above it
   const fixed = { ...card, height: 300 };
   expect(screenContentSize(fixed, { flex: '1' }, 'column')).toBe(fixed);
 });
+
+test('a pane with a zero minimum keeps shrinking, so a bar under it stays on screen', () => {
+  for (const minHeight of [0, '0%'] as const) {
+    const pane = { minHeight, flexGrow: 1, flexShrink: 1, flexBasis: '0%' } as const;
+    expect(screenContentSize(pane, { flex: '1', 'min-height': '0px' }, 'column')).toBe(pane);
+  }
+});
