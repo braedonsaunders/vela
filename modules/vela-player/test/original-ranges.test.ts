@@ -120,6 +120,38 @@ test('a resumed MKV audio scan crosses a finished media run while the last FLAC 
   });
 });
 
+test('audio demuxed far ahead of a correct playback cursor stays on forward media ranges', async () => {
+  await withReader(async (reader, requests, signal) => {
+    // Refs #247, second capture: the cursor follows playback, the audio iterator is 30-39 MB past it.
+    const start = 192 * MIB, boundary = start + 64 * MIB, playing = boundary - 30 * MIB;
+    const timeAt = (offset: number) => 190_000_000 + (offset - start) / MIB * 800_000;
+    await reader.size(signal);
+    reader.configureBuffer(1470);
+    reader.prefetch(start, signal);
+    for (let offset = start; offset < boundary; offset += PAGE) {
+      await reader.read(offset, PAGE, signal, 'media');
+      reader.notePacket('audio', timeAt(offset), offset);
+      if (offset <= playing + 6 * MIB) reader.notePacket('video', timeAt(offset), offset);
+      reader.advance(timeAt(Math.min(offset, playing)));
+    }
+    await Bun.sleep(0);
+    expect(reader.acquisitionState.runs).toEqual([]);
+    expect(boundary - reader.acquisitionState.playhead!).toBeGreaterThanOrEqual(30 * MIB);
+    const tail = requests.length;
+    for (let page = 0; page < 100; page++) {
+      const offset = boundary + page * PAGE;
+      await reader.read(offset, PAGE, signal, 'media');
+      reader.notePacket('audio', timeAt(offset), offset);
+      reader.advance(timeAt(playing));
+    }
+    expect(requests.slice(tail)).toEqual([{ start: boundary, length: 64 * MIB }]);
+    expect(reader.bufferCache.bytes).toBeLessThanOrEqual(reader.bufferCache.limit);
+    // The picture's own packets are still held: nothing the decoder needs was dropped for the audio.
+    await reader.read(playing + 6 * MIB, PAGE, signal, 'media');
+    expect(requests.length).toBe(tail + 1);
+  });
+});
+
 test('a distant subtitle lookup remains a random read and does not retarget the media run', async () => {
   await withReader(async (reader, requests, signal) => {
     await reader.size(signal);
