@@ -6,17 +6,17 @@ import { ScreenActive } from './screen-active';
 // the flag. On TV an open scope takes focus when it opens and keeps it until it closes.
 // Press buttons register here by element id, so focus can be moved to one by id (Escape's
 // returnFocus, and a press's `focus`).
-import { createContext, createElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, createElement, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import { msg } from '@vela/core';
 import { useHost } from './host';
 import { selectEnv } from './host-source';
 import { holdBack } from './menu-key';
-import { restoreRouteFocus, returnFocusTarget } from './route-focus-policy';
-import { viewerInterruptedReturnSince } from './route-focus';
+import { pageFocusTarget, restoreRouteFocus, returnFocusTarget, type PageFocusPosition } from './route-focus-policy';
+import { viewerDirectionVersion, viewerInterruptedReturnSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 import { navMenuFrame } from './nav-fit';
-import { isTvFormFactor } from './tv-focus';
+import { isTvFocus, isTvFormFactor } from './tv-focus';
 
 /** A press button that can take focus: a DOM element on the web, a native view on TV. */
 export interface Focusable {
@@ -46,7 +46,9 @@ const mounted = new Map<Focusable, string>();
 const mountedScopes = new WeakMap<Focusable, () => boolean>();
 /** A retained section shell can report focus eligibility without remounting its buttons. */
 export const SectionPressScope = createContext<(() => boolean) | undefined>(undefined);
-interface Pressed { target: Focusable; does: string; focusId?: string }
+interface PageOpener { scope: PageFocus; position: PageFocusPosition }
+const pageButtons = new WeakMap<Focusable, PageOpener>();
+interface Pressed { target: Focusable; does: string; focusId?: string; page?: PageOpener }
 let lastPressed: Pressed | null = null;
 const Level = createContext(0);
 let registered = 0;
@@ -54,12 +56,12 @@ let unlisten: (() => void) | undefined;
 
 /** Move focus to the press button with this element id, or on the web to any focusable element
  * with that id (a widget's own field, such as vela-search); false when none is drawn. */
-export function focusElement(id: string, reveal = false): boolean {
+export function focusElement(id: string, reveal = false, page?: PageFocus): boolean {
   const registered = targets.get(id);
-  const target = registered?.view ?? domElement(id);
+  const target = page ? page.named(id) : registered?.view ?? domElement(id);
   if (!target) return false;
   focusOn(target);
-  if (reveal) registered?.reveal?.(target, true);
+  if (reveal && registered?.view === target) registered.reveal?.(target, true);
   return true;
 }
 
@@ -115,7 +117,7 @@ export function focusPressDoing(does: readonly string[]): boolean {
 
 /** Remember the button pressed last: a route it opens returns focus to it when it closes. */
 export function notePress(button: Focusable | null, does: string, focusId?: string): void {
-  lastPressed = button ? { target: button, does, focusId } : null;
+  lastPressed = button ? { target: button, does, focusId, page: pageButtons.get(button) } : null;
   pressedAt = Date.now();
 }
 
@@ -150,12 +152,131 @@ export function leaveButton(target: Focusable): void {
 const RETURN_RETRY_MS = [150, 400];
 const TV_RETURN_RETRY_MS = [...RETURN_RETRY_MS, 900, 1600];
 
+export const PageFocusContext = createContext<PageFocus | null>(null);
+export const PageFocusGroupContext = createContext<{ row?: object; section?: object }>({});
+
+export function PageFocusGroup({ kind, children }: { kind: 'row' | 'section'; children: ReactNode }) {
+  const scope = useContext(PageFocusContext);
+  const parent = useContext(PageFocusGroupContext);
+  const group = useMemo(() => kind === 'row' ? { ...parent, row: {} } : { section: {} }, [kind, parent]);
+  return scope ? createElement(PageFocusGroupContext.Provider, { value: group }, children) : children;
+}
+
+interface PageFocus {
+  setActive(active: boolean): void;
+  contentChanged(): void;
+  register(target: Focusable, position: PageFocusPosition): () => void;
+  focused(target: Focusable): void;
+  named(id: string): Focusable | undefined;
+  restore(target: Focusable, position: PageFocusPosition, allowNeighbour: boolean, interrupted: () => boolean): void;
+}
+
+export function createPageFocus(settleOpening: () => void, isChanging: () => boolean): PageFocus {
+  const controls = new Map<Focusable, PageFocusPosition>();
+  type Anchor = { target: Focusable; position: PageFocusPosition; direction: number; interrupted?: () => boolean };
+  let active = false;
+  let focused: Anchor | undefined;
+  let lost: Anchor | undefined;
+  let cancel: (() => void) | undefined;
+  let checked = false;
+  const stop = () => {
+    cancel?.();
+    cancel = undefined;
+    lost = undefined;
+    checked = false;
+  };
+  const queue = () => {
+    if (!active || !lost || cancel) return;
+    const apply = () => {
+      checked = true;
+      if (!lost || viewerDirectionVersion() !== lost.direction || lost.interrupted?.()) { stop(); return; }
+      const exact = pageFocusTarget(lost.target, lost.position, controls, false, false);
+      if (exact && exact === focused?.target) { stop(); return; }
+      const target = exact ?? pageFocusTarget(lost.target, lost.position, controls, false, !isChanging());
+      if (target && target !== focused?.target) {
+        settleOpening();
+        focusOn(target);
+      }
+    };
+    // Retry through native layout and section entrance motion. Keep waiting for a late mount
+    // after the retries finish, with no timer running until the page draws something new.
+    cancel = retryReturnFocus((last) => {
+      apply();
+      if (last) cancel = undefined;
+    }, TV_RETURN_RETRY_MS);
+  };
+  const scope: PageFocus = {
+    setActive(next) {
+      active = next;
+      if (!active) { stop(); focused = undefined; }
+    },
+    contentChanged: queue,
+    register(target, position) {
+      controls.set(target, position);
+      pageButtons.set(target, { scope, position });
+      if (!checked && lost?.target === target && pageFocusTarget(target, lost.position, controls, false, false) === target) {
+        focused = { ...lost, position };
+        stop();
+      } else if (focused?.target === target) focused.position = position;
+      queue();
+      return () => {
+        controls.delete(target);
+        pageButtons.delete(target);
+        if (!active || focused?.target !== target || lost) return;
+        lost = focused;
+        focused = undefined;
+        queueMicrotask(queue);
+      };
+    },
+    focused(target) {
+      const position = controls.get(target);
+      if (!position || !active) return;
+      focused = { target, position, direction: viewerDirectionVersion() };
+      if (lost && pageFocusTarget(lost.target, lost.position, controls, focused.direction !== lost.direction, false) === target) stop();
+    },
+    named(id) {
+      for (const [target, position] of controls) if (position.id === id) return target;
+    },
+    restore(target, position, allowNeighbour, interrupted) {
+      if (!active) return;
+      const restored = pageFocusTarget(target, position, controls, false, allowNeighbour && !isChanging());
+      if (!restored) {
+        if (!lost) {
+          lost = { target, position, direction: viewerDirectionVersion(), interrupted };
+          queue();
+        }
+        return;
+      }
+      stop();
+      settleOpening();
+      focusOn(restored);
+    },
+  };
+  return scope;
+}
+
+/** Try after refs commit and again after native layout, or after a covered route finishes leaving. */
+function retryReturnFocus(apply: (last: boolean, retry: boolean) => void, delays: readonly number[]): () => void {
+  let timers: ReturnType<typeof setTimeout>[] = [];
+  let cancelled = false;
+  const frame = requestAnimationFrame(() => {
+    apply(delays.length === 0, false);
+    if (cancelled) return;
+    timers = delays.map((ms, i) => setTimeout(() => apply(i === delays.length - 1, true), ms));
+  });
+  return () => {
+    cancelled = true;
+    cancelAnimationFrame(frame);
+    timers.forEach(clearTimeout);
+  };
+}
+
 /** On TV, a route that comes back to the top (Back from a title over home) puts focus back on the
  * button that left it, which is still drawn underneath; without this nothing on it shows focus. */
 export function useReturnFocus(focused: boolean): void {
   const opener = useRef<Pressed | null>(null);
   useLayoutEffect(() => {
-    if (!focused || !restoreRouteFocus(Platform.OS, Platform.isTV)) return;
+    if (!focused || !restoreRouteFocus(Platform.OS, isTvFocus() || Platform.isTV)) return;
     // Activity can disconnect this screen before an unfocused render commits.
     return () => { opener.current = lastPressed; };
   }, [focused]);
@@ -168,11 +289,17 @@ export function useReturnFocus(focused: boolean): void {
     // a title page over a row page was still in the window when the first request landed, and its
     // removal took focus with it, so nothing was focused at all. A press of the viewer's ends it.
     const returned = Date.now();
+    const direction = pressed.page && isTvFocus() ? viewerDirectionVersion() : undefined;
+    const interrupted = () => direction !== viewerDirectionVersion() || viewerInterruptedReturnSince(returned);
     const webTV = Platform.OS === 'web' && isTvFormFactor();
     const seasonReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|season|');
     const episodeReturn = Platform.OS === 'web' && pressed.does.startsWith('select:') && pressed.does.includes('|episode|');
     let revealed = false;
     const apply = (retry = false) => {
+      if (pressed.page && direction !== undefined) {
+        if (!interrupted()) pressed.page.scope.restore(pressed.target, pressed.page.position, retry, interrupted);
+        return;
+      }
       if (viewerInterruptedReturnSince(returned) || seasonReturn && (revealed || viewerScrolledSince(returned))) return;
       // While a web TV route resumes, its opener can redraw with the updated watch state.
       // Fill the gap if focus drops to the body, while respecting input or focus already placed.
@@ -200,13 +327,8 @@ export function useReturnFocus(focused: boolean): void {
         revealed = true;
       }
     };
-    const frame = requestAnimationFrame(() => apply());
-    const retries = Platform.isTV || webTV || episodeReturn ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
-    const timers = retries.map(ms => setTimeout(() => apply(true), ms));
-    return () => {
-      cancelAnimationFrame(frame);
-      timers.forEach(clearTimeout);
-    };
+    const retries = direction !== undefined || Platform.isTV || webTV || episodeReturn ? TV_RETURN_RETRY_MS : seasonReturn ? RETURN_RETRY_MS : [];
+    return retryReturnFocus((_last, retry) => apply(retry), retries);
   }, [focused]);
 }
 

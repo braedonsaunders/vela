@@ -1,8 +1,9 @@
 // The `paramInput` layout block (`docs/plugin-screens.md` §6): text input bound to a page parameter
 // (`param`), dispatching a debounced `setParam` as the user types. Focusable on TV and never a
 // password field (`secureTextEntry={false}`).
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
+import { PageFocusContext, PageFocusGroupContext, type Focusable } from '../escape';
 import { useHost } from '../host';
 import { fill, type Template } from '../resolve';
 import type { Ctx } from '../vocabulary';
@@ -70,17 +71,33 @@ export function ParamInputBlock({ node, ctx }: { node: ParamInputBlockNode; ctx:
   );
 
   const placeholder = node.placeholder ? fill(node.placeholder as Template, ctx, host.env).trim() : '';
-  const id = node.id ? fill(node.id as Template, ctx, host.env).trim() : `param-${paramName}`;
+  const id = (node.id && fill(node.id as Template, ctx, host.env).trim()) || `param-${paramName}`;
+  const testId = (node.testId && fill(node.testId as Template, ctx, host.env).trim()) || id;
+  const pageFocus = use(PageFocusContext);
+  const group = pageFocus ? use(PageFocusGroupContext) : undefined;
+  const entry = useRef<Focusable | null>(null);
+  const unregister = useRef<(() => void) | undefined>(undefined);
+  const register = useCallback((target: unknown) => {
+    unregister.current?.();
+    entry.current = target as Focusable | null;
+    unregister.current = entry.current && pageFocus
+      ? pageFocus.register(entry.current, { ...group, id: testId, index: ctx.index })
+      : undefined;
+  }, [pageFocus, group, testId, ctx.index]);
 
   return (
     <View style={{ paddingHorizontal: look.gutter }}>
       <TextField
-        nativeID={id || `param-${paramName}`}
-        testID={id || `param-${paramName}`}
+        nativeID={id}
+        testID={testId}
+        entryRef={pageFocus ? register : undefined}
         value={value}
         onChangeText={onChangeText}
         onSubmitEditing={() => commit(value)}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          if (entry.current) pageFocus?.focused(entry.current);
+          setFocused(true);
+        }}
         onBlur={() => setFocused(false)}
         placeholder={placeholder}
         placeholderTextColor={look.quiet}

@@ -13,6 +13,8 @@ import { useBlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type GridBlockNode } from './types';
 import { PillButton } from './media/parts';
+import { isTvFocus } from '../tv-focus';
+import { PageFocusGroup } from '../escape';
 import { screenSourceName } from '../screen/scope';
 import { ContentLoader } from '../widgets/common/loading';
 import { ScrollSentinel } from '../widgets/common/sentinel';
@@ -74,7 +76,7 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
     ? { gap, ...ownStyle }
     : { paddingHorizontal: look.gutter, gap, ...ownStyle };
 
-  return (
+  const content = (
     <View style={containerStyle}>
       {rows.map((row, rIdx) => (
         // A row-level focus guide sends vertical moves to its remembered or first child.
@@ -100,4 +102,5 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
           : <ScrollSentinel onReach={loadMore} revision={cursor} />)}
     </View>
   );
+  return isTvFocus() ? <PageFocusGroup kind="row">{content}</PageFocusGroup> : content;
 }

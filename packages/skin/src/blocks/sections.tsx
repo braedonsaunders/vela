@@ -16,10 +16,11 @@ import { hasChoiceControls, heldSourceConditions, sectionContent, sectionVisibil
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { InheritedContext, useHost } from '../host';
-import { guidedTvFocus } from '../tv-focus';
+import { guidedTvFocus, isTvFocus } from '../tv-focus';
 import { fill, holds, type Template } from '../resolve';
 import { inheritText } from '../text-inheritance';
 import type { Ctx, Env } from '../vocabulary';
+import { PageFocusGroup } from '../escape';
 import { FocusBand, hasFocusableChild } from './focus';
 import { FIRST_SECTIONS, initialStreamedCount, nextStreamedCount, parsePoints } from './layout-math';
 import { sectionsContentPadding, sectionsPagePadding } from './sections-padding';
@@ -151,6 +152,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
 
   const isPage = runtime?.presentation === 'page';
   const guidedTV = guidedTvFocus();
+  const directional = isTvFocus();
   // A page inside an experience's shell (renderer 20) lays out its own column: the shell keeps it
   // clear of its bars, so no inset, no end space and no gap of the section's own.
   const embedded = !!runtime?.scrollKey;
@@ -292,7 +294,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
           return (
             <SectionBoundary key={id} name={id}>
               <SectionRise look={look} index={Math.min(idx, FIRST_SECTIONS)}>
-                {band}
+                {directional ? <PageFocusGroup kind="section">{band}</PageFocusGroup> : band}
               </SectionRise>
             </SectionBoundary>
           );

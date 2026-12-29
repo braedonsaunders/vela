@@ -72,3 +72,45 @@ export function returnFocusTarget<T>(pressed: { target: T; does: string }, mount
   for (const [target, does] of mounted) if (does === pressed.does) return target;
   return undefined;
 }
+
+export interface PageFocusPosition {
+  id?: string;
+  action?: string;
+  row?: object;
+  section?: object;
+  index: number;
+}
+
+/** Restore the same control by identity, then look locally for the closest remaining control. */
+export function pageFocusTarget<T>(
+  origin: T, position: PageFocusPosition, controls: ReadonlyMap<T, PageFocusPosition>,
+  viewerMoved: boolean, allowNeighbour = true,
+): T | undefined {
+  if (viewerMoved) return;
+  const current = controls.get(origin);
+  if (current && (position.id ? current.id === position.id : current.action === position.action)) return origin;
+  let identity: T | undefined;
+  let action: T | undefined;
+  let neighbour: T | undefined;
+  let nearestInRow = false;
+  let distance = Infinity;
+  for (const [target, candidate] of controls) {
+    const row = !!position.row && position.row === candidate.row;
+    if (position.id && candidate.id === position.id) {
+      if (row) return target;
+      identity ??= target;
+    }
+    if (!position.id && position.action && candidate.action === position.action) {
+      if (row) return target;
+      action ??= target;
+    }
+    if (!allowNeighbour || !row && (nearestInRow || !position.section || candidate.section !== position.section)) continue;
+    const next = Math.abs(candidate.index - position.index);
+    if (row && !nearestInRow || next < distance) {
+      neighbour = target;
+      nearestInRow = row;
+      distance = next;
+    }
+  }
+  return identity ?? action ?? neighbour;
+}

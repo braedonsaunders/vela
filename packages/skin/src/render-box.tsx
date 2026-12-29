@@ -47,7 +47,7 @@ import Animated from 'react-native-reanimated';
 import { documentScale, type Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
-import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, SectionPressScope, trackButton, type Focusable } from './escape';
+import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, PageFocusContext, PageFocusGroupContext, scopeOpen, SectionPressScope, trackButton, type Focusable } from './escape';
 import { FocusPaintFrame, FocusPressable, GroupFocusPaint, focusPaintSignal, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, seatExpandedCard, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
@@ -628,6 +628,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const marked = node.kind === 'box' && (node.readingStop === true || (!!node.readingStopWhen?.length && holds(node.readingStopWhen, ctx, env)));
   const stop = !unfocusable && (readingStop || (Platform.isTV && marked));
   const routeFocus = useRouteFocusContext();
+  const pageFocus = ctx.screen ? use(PageFocusContext) : null;
+  const focusGroup = pageFocus ? use(PageFocusGroupContext) : undefined;
   const episodeNav = useContext(EpisodeNavigation);
   const parentReveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
@@ -1341,6 +1343,11 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
       if (contextTarget && contextHandler) contextTarget.addEventListener('contextmenu', contextHandler);
       const arg = press ? fill(press.arg, ctx, env) : '';
+      const focusId = a11y.testID || a11y.nativeID;
+      const focusAction = pageFocus && !focusId && press && (arg || press.args)
+        ? JSON.stringify([press.action, arg, screenPress(press, arg, node, ctx, env).args]) : undefined;
+      const unpage = pageFocus && (focusable || stop) && !disabled && !unfocusable && !node.hidden
+        ? pageFocus.register(target, { ...focusGroup, id: focusId, action: focusAction, index: ctx.index }) : undefined;
       const kind = (node.id && fill(node.id, ctx, env).startsWith('episode-')) ? 'episode' : press?.action === 'select' && arg.includes('|season|') ? 'season' : press?.action === 'playExtra' ? 'extra' : undefined;
       const unepisode = kind && !disabled ? episodeNav?.register(target, kind, ctx.index) : undefined;
       // A grid card: the grid moves focus to it once drawn (grid-focus.ts).
@@ -1368,6 +1375,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         unregister?.();
         unfocusPrimary?.();
         untrack?.();
+        unpage?.();
         leaveButton(target);
         if (contextTarget && contextHandler) contextTarget.removeEventListener('contextmenu', contextHandler);
         unepisode?.();
@@ -1519,6 +1527,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
             openingHero?.revealHomeSecondary();
           }
           if ((Platform.isTV || web) && (inHero || (heroControl && visible))) holdHero(host.setFlag, true, Platform.isTV);
+          if (target) pageFocus?.focused(target);
           routeFocus?.focused(buttonRef.current ?? undefined);
           if (buttonRef.current) episodeNav?.focused(buttonRef.current);
           if (gridCell && (cardPrimary || searchCard)) gridCell.grid.focused(gridCell.index);
@@ -1543,7 +1552,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // plain focusable view): a button that does nothing, over the section, wearing the focus look.
     const stopButton = !press && stop && !web ? (
       <Pressable ref={bindButton as never} style={[StyleSheet.absoluteFill, NO_RING]} focusable onPress={NOTHING}
-        onFocus={() => { set('focus', true); routeFocus?.focused(); if (reveal && buttonRef.current) reveal(buttonRef.current); }}
+        onFocus={() => {
+          set('focus', true);
+          routeFocus?.focused();
+          if (buttonRef.current) {
+            pageFocus?.focused(buttonRef.current);
+            reveal?.(buttonRef.current);
+          }
+        }}
         onBlur={() => set('focus', false)}
         accessible accessibilityRole="summary" accessibilityLabel={a11y.accessibilityLabel ?? sectionText(node, ctx, env)} testID={a11y.testID} />
     ) : null;

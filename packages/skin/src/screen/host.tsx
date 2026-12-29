@@ -5,7 +5,7 @@
 // here (SkinHost.screenPress) and become the fixed actions; what leaves the screen (opening a
 // page or a route, playback, links, confirmations, toasts) is the app's (ScreenAppActions).
 // Section routes, pages and W5's surface hosts all draw through ScreenView.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/core/react';
 import { localeContext, msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
@@ -16,7 +16,8 @@ import { responsiveWidth } from '../tv-pixel-scale';
 import { isTvFocus, isTvFormFactor } from '../tv-focus';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
-import { focusElement } from '../escape';
+import { ScreenActive } from '../screen-active';
+import { createPageFocus, focusElement, PageFocusContext } from '../escape';
 import { formFactor, resolveScreenForView, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
 import { devicePlatform, foldOpen } from './platform';
 import { resolveUi } from '../resolve/ui';
@@ -107,7 +108,6 @@ function without(args: Record<string, string>, ...names: string[]): Record<strin
 interface ScreenOpening {
   time: number;
   repeatedAt: number;
-  settled: boolean;
 }
 
 function ScreenOpeningRemote({ opening }: { opening: ScreenOpening }) {
@@ -162,8 +162,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const { resolved, problem } = useResolved(document.value, host);
   const remotePage = active && route && !section && target.kind === 'screen' && isTvFocus();
   const address = target.kind === 'screen' ? target.page : '';
-  const opening = useMemo<ScreenOpening>(() => ({ time: Date.now(), repeatedAt: -Infinity, settled: false }),
+  const opening = useMemo<ScreenOpening>(() => ({ time: Date.now(), repeatedAt: -Infinity }),
     [active, target.id, address]);
+  const openingFocus = useMemo(() => ({ settled: false }), [target.id, address]);
   // Only the params the page declares are read (an address may carry other keys); before the
   // document is known every given param goes, so the first read does not wait for it.
   const declared = document.value?.params;
@@ -185,6 +186,21 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const page = useMemo(() => (held && local ? { ...held, context: { ...held.context, ...local } } : held),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [held, JSON.stringify(local ?? null)]);
+  const visible = useContext(ScreenActive);
+  const focusActive = active && visible;
+  const changing = useRef(false);
+  const pageFocus = useMemo(() => target.kind === 'screen' && isTvFocus()
+    ? createPageFocus(() => { openingFocus.settled = true; }, () => changing.current)
+    : undefined, [openingFocus, target.kind]);
+  const loadingChoices = !!page?.changing?.some(name => page.pending[name]);
+  useLayoutEffect(() => {
+    changing.current = loadingChoices;
+    pageFocus?.contentChanged();
+  }, [loadingChoices, pageFocus]);
+  useLayoutEffect(() => {
+    pageFocus?.setActive(focusActive);
+    return () => pageFocus?.setActive(false);
+  }, [focusActive, pageFocus]);
   const pageKey = key || last.current?.key || '';
   // The page root's reader subscribes to nothing: each node drawing a hole reads through its own
   // tracked reader over this pool (screen/scoped-reads.ts), so a pushed record redraws only its readers.
@@ -309,9 +325,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
 
   const allowScreenActivation = useCallback(() => {
     if (!active || remotePage && !allowsScreenActivation(Date.now(), opening.time, opening.repeatedAt)) return false;
-    opening.settled = true;
+    openingFocus.settled = true;
     return true;
-  }, [active, opening, remotePage]);
+  }, [active, opening, openingFocus, remotePage]);
 
   const pinScreenParam = useCallback((name: string, value: string) => {
     if (!request || !pageKey) return;
@@ -335,7 +351,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     if (scrollKey && resolved && resolved.tree.kind !== 'sections') console.warn(`${href}: an experience page's root is a sections block (this one is ${resolved.tree.kind}); its column will not scroll as one`);
   }, [scrollKey, resolved, href]);
   const title = resolved && ctx ? fill(resolved.title, ctx, screenHost.env) : '';
-  const firstFocus = resolved?.focusInitial && ctx && Platform.isTV ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
+  const firstFocus = resolved?.focusInitial && ctx && isTvFocus() ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
   const loadingInSections = route && resolved?.tree.kind === 'sections' && (!page || page.load === 'loading');
   const loadingNode = loadingInSections ? resolved?.loading : undefined;
   const loadingRoot = loadingInSections ? resolved?.tree : undefined;
@@ -359,16 +375,16 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   useEffect(() => {
     // On a TV only, as route focus: the web and touch screens never draw focus before the viewer
     // uses the keyboard (other pages leave the web's first focus to the browser).
-    if (!initial || !active || !isTvFocus()) return;
-    if (opening.settled) return;
+    if (!initial || !focusActive || !isTvFocus()) return;
+    if (openingFocus.settled) return;
     let tries = 0;
     const timer = setInterval(() => {
-      if (!opening.settled && !viewerMovedSince(opening.time) && !focusElement(initial) && ++tries <= 20) return;
-      opening.settled = true;
+      if (!openingFocus.settled && !viewerMovedSince(opening.time) && !focusElement(initial, false, pageFocus) && ++tries <= 20) return;
+      openingFocus.settled = true;
       clearInterval(timer);
     }, 100);
     return () => clearInterval(timer);
-  }, [initial, active, opening]);
+  }, [initial, focusActive, opening, openingFocus, pageFocus]);
   // A Studio preview whose token is no longer live: one message for the whole tab (core's flag).
   if (previewExpired) return quiet ? null : <Refused host={host} reason="" expired />;
   // A document that failed to read again keeps drawing the one it had (core keeps it ready).
@@ -382,21 +398,24 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const statusInset = page?.load === 'failed' ? 0 : statusTop;
   const node = page?.load === 'failed' ? resolved.failure
     : status ? resolved.loading : resolved.tree;
-  const drawn = <>
-    {remotePage && <ScreenOpeningRemote opening={opening} />}
-    <Draw host={screenHost} node={node} ctx={ctx ?? screenRoot(LOADING, record, state, pool)}
-      runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
-  </>;
-  if (!toast) return drawn;
+  return (
+    <PageFocusContext.Provider value={pageFocus ?? null}>
+      {remotePage && <ScreenOpeningRemote opening={opening} />}
+      <Draw host={screenHost} node={node} ctx={ctx ?? screenRoot(LOADING, record, state, pool)}
+        runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
+      {/* A confirmation must not replace the page and detach its focused control. */}
+      {toast ? <ScreenActionToast host={host} text={toast} /> : null}
+    </PageFocusContext.Provider>
+  );
+}
+
+function ScreenActionToast({ host, text }: { host: SkinHost; text: string }) {
   const scale = fixedInterfaceScale(host.viewport);
   const ui = resolveUi(host.doc.document.ui);
   return (
-    <View style={{ flex: 1 }}>
-      {drawn}
-      <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 32 * scale, alignItems: 'center' }}>
-        <Text testID="screen-toast" accessibilityLiveRegion="polite" style={{ maxWidth: 520 * scale, paddingHorizontal: 18 * scale, paddingVertical: 10 * scale, borderRadius: 12 * scale,
-          overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * scale, fontWeight: '600' }}>{toast}</Text>
-      </View>
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 32 * scale, alignItems: 'center' }}>
+      <Text testID="screen-toast" accessibilityLiveRegion="polite" style={{ maxWidth: 520 * scale, paddingHorizontal: 18 * scale, paddingVertical: 10 * scale, borderRadius: 12 * scale,
+        overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * scale }}>{text}</Text>
     </View>
   );
 }

@@ -4,6 +4,7 @@ import type { ScreenDocument } from '@vela/protocol/screen';
 import type { TabsNode } from '@vela/protocol/skin';
 import { fill } from '../src/resolve';
 import { resolveScreenDocument } from '../src/resolve/screen';
+import { pageFocusTarget } from '../src/route-focus-policy';
 import { screenItems, screenRoot } from '../src/screen/items';
 import { hasChoiceControls, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
 import type { Ctx, Env } from '../src/vocabulary';
@@ -60,7 +61,7 @@ test('a held section keeps its control element in the same slot and hides its ol
   expect(sectionContent(section, placeholder, true, false)).toEqual([null, placeholder]);
 });
 
-test('the empty answer reveals a different section with the same picker identity', () => {
+test('the empty answer reveals a different section whose picker restores focus by identity', () => {
   const { env, full, empty, ctx, answered } = sectionFixture();
   expect(sectionVisibility(full, answered, env, undefined)).toBe('hidden');
   expect(sectionVisibility(empty, answered, env, undefined)).toBe('shown');
@@ -70,8 +71,14 @@ test('the empty answer reveals a different section with the same picker identity
     const item = screenItems(picker.items, scope, env)[1]!;
     return fill(picker.chip.testId, item, env);
   };
-  expect(chipId(full, ctx)).toBe('picker-b');
-  expect(chipId(empty, answered)).toBe(chipId(full, ctx));
+  const origin = { id: chipId(full, ctx), section: {}, index: 1 };
+  const controls = new Map([
+    ['header', { id: 'filter', section: {}, index: 0 }],
+    ['new-chip', { id: chipId(empty, answered), section: {}, index: 1 }],
+  ]);
+  expect(origin.id).toBe('picker-b');
+  expect(pageFocusTarget('old-chip', origin, controls, false)).toBe('new-chip');
+  expect(pageFocusTarget('old-chip', origin, controls, true)).toBeUndefined();
 });
 
 function sectionFixture() {
