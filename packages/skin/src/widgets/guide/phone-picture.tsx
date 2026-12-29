@@ -26,6 +26,24 @@ const PictureContext = createContext<{
 
 export function usePhoneGuidePicture() { return useContext(PictureContext); }
 
+const AbovePictureContext = createContext<{ picturing: boolean; place(node: ReactNode): void } | null>(null);
+
+/**
+ * The shared picture draws above every route, so a route's own notice would lie under it.
+ * While a picture shows, the notice is handed up here and drawn over it; the return value is
+ * what the route still draws itself.
+ */
+export function useAbovePicture(node: ReactNode): ReactNode {
+  const above = useContext(AbovePictureContext);
+  const place = above?.picturing ? above.place : undefined;
+  useLayoutEffect(() => {
+    if (!place || !node) return;
+    place(node);
+    return () => place(null);
+  }, [place, node]);
+  return place ? null : node;
+}
+
 /** One player parent outside the route stack, with the guide and watch supplying its slots. */
 export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, supportsPreviewPiP = false }: {
   children: ReactNode;
@@ -42,6 +60,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const [preview, setPreview] = useState<Preview | null>(null);
   const [watch, setWatch] = useState<Watch | null>(null);
   const [pip, setPip] = useState({ active: false, resizes: false });
+  const [notice, place] = useState<ReactNode>(null);
   const pictureInPictureWindow = pip.active && pip.resizes;
   const promoted = useRef<string | null>(null);
   const lastCommandId = useRef(0);
@@ -139,7 +158,9 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   });
 
   const slots = useMemo(() => ({ ...context, supportsPreviewPiP, geometry }), [context, supportsPreviewPiP, geometry]);
-  return <PictureContext.Provider value={slots}>
+  const picturing = !!watch || !!previewPositioned;
+  const above = useMemo(() => ({ picturing, place }), [picturing]);
+  return <PictureContext.Provider value={slots}><AbovePictureContext.Provider value={above}>
     <View ref={root} collapsable={false} style={{ flex: 1 }} onLayout={({ nativeEvent: { layout: box } }) =>
       setLayout(old => old?.left === box.x && old.top === box.y && old.width === box.width && old.height === box.height
         ? old : { left: box.x, top: box.y, width: box.width, height: box.height })}>
@@ -160,8 +181,9 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
           style={[StyleSheet.absoluteFill, { zIndex: 1, opacity: pictureInPictureWindow ? 0 : 1 }]}>{watch.chrome}</View>}
       </View>
+      {notice && !pictureInPictureWindow ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 2 }]}>{notice}</View> : null}
     </View>
-  </PictureContext.Provider>;
+  </AbovePictureContext.Provider></PictureContext.Provider>;
 }
 
 /** Measure after layout, including rotation. The slot never reads scroll offsets. */

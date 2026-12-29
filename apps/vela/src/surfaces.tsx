@@ -10,6 +10,7 @@ import { useBackHolding } from '@vela/skin/src/menu-key';
 import { HostContext, useHost } from '@vela/skin/src/host';
 import { usePlayerLook } from '@vela/skin/src/widgets/player/look';
 import { SurfaceAppContext, type SurfaceApp } from '@vela/skin/src/surfaces/view';
+import { useAbovePicture } from '@vela/skin/src/widgets/guide/phone-picture';
 import { ReminderNoticeLayer, ReminderNoticeProvider } from '@vela/skin/src/surfaces/reminder-notice';
 import { AppToasts, SurfaceAlertFeed } from '@vela/skin/src/surfaces/toasts';
 import { HomeRowSurface, PluginSlotSurfaces, TitlePanels } from '@vela/skin/src/surfaces/slots';
@@ -102,17 +103,18 @@ export function SurfaceToastLayer({ children, active }: { children: ReactNode; a
   </View>;
 }
 
-/** The reminder is above the active route's chrome, including taking its own native playback window. */
+/** The reminder is above the active route's chrome and picture, including taking its own native playback window. */
 export function ReminderRouteLayer({ children }: { children: ReactNode }) {
   const focused = useIsFocused();
   const app = useVela();
   const pathname = usePathname();
   const origin = useVelaState(state => state.servers.list.find(server => server.id === state.auth.serverId)?.origin);
   const host = focused ? app.host(pathname.startsWith('/watch/') ? 'watch' : 'home', '') : null;
-  if (!host || !focused) return <View style={{ flex: 1 }}>{children}</View>;
+  const notice = useMemo(() => host &&
+    <HostContext.Provider value={host}><ReminderNoticeLayer origin={origin} /></HostContext.Provider>, [host, origin]);
   return <View style={{ flex: 1 }}>
     {children}
-    <HostContext.Provider value={host}><ReminderNoticeLayer origin={origin} /></HostContext.Provider>
+    {useAbovePicture(notice)}
   </View>;
 }
 
