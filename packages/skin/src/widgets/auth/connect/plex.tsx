@@ -5,7 +5,7 @@ import { tvCanvasScale } from '../../../tv-scale';
 import { tvInterfaceMultiplier } from '../../../tv-pixel-scale';
 import { useHost } from '../../../host';
 import { animation } from '../../../motion';
-import { isTvFocus } from '../../../tv-focus';
+import { isTvFormFactor } from '../../../tv-focus';
 import { HORIZON_MOTION } from '../horizon-motion';
 import { useAuthLayout } from '../layout-context';
 import { useStage } from '../stage';
@@ -64,7 +64,7 @@ export function PlexStep({
 }) {
   const layout = useAuthLayout();
   const immersive = useStage()?.immersive;
-  const tv = isTvFocus();
+  const tv = isTvFormFactor();
   const waiting = starting || link?.state === 'waiting';
   const failure = error ? <Alert>{error}</Alert> : null;
   if (waiting && !starting && link && !link.code) {
@@ -199,7 +199,7 @@ function PlexChoices({ choices, busy, onChoose }: { choices: PlexChoice[]; busy:
 function LinkLine({ url, alternate }: { url: string; alternate: boolean }) {
   const look = useLook();
   const { state, handlers } = useInteraction();
-  const canOpen = !isTvFocus();
+  const canOpen = !isTvFormFactor();
   const rows = { 'font-size': '17px', 'font-weight': '650' };
   return (
     <View

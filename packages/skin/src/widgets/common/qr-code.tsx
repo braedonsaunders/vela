@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { View } from 'react-native';
 import Svg, { Path, Rect } from 'react-native-svg';
 import qrcode from 'qrcode-generator';
 
@@ -18,9 +19,11 @@ export function QrCode({ url, pixels, label }: { url: string; pixels: number; la
     return { path: commands.join(''), size: count + 8 };
   }, [url]);
   return (
-    <Svg width={pixels} height={pixels} viewBox={`0 0 ${size} ${size}`} accessibilityLabel={label} focusable={false}>
-      <Rect width={size} height={size} fill="#fff" />
-      <Path d={path} fill="#000" />
-    </Svg>
+    <View accessible accessibilityRole="image" accessibilityLabel={label} focusable={false}>
+      <Svg width={pixels} height={pixels} viewBox={`0 0 ${size} ${size}`}>
+        <Rect width={size} height={size} fill="#fff" />
+        <Path d={path} fill="#000" />
+      </Svg>
+    </View>
   );
 }

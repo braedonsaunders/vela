@@ -979,14 +979,20 @@ test('TV direction gives the reader first refusal of a page turn', async ({ app,
   await expect(hint).not.toHaveText(openingPosition!);
 });
 
-test('TV Plex sign-in displays the short device code without opening a window', async ({ app, browser, screen }) => {
+test('TV Plex sign-in displays the short device code and approval QR without opening a window', async ({ app, browser, screen }) => {
   await app.open('/vela/');
   const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await page.setViewportSize({ width: 1920, height: 1080 });
   const pins: string[] = [];
   await page.route('https://plex.tv/api/v2/pins**', async route => {
     const url = new URL(route.request().url());
-    if (route.request().method() === 'POST') pins.push(url.searchParams.get('strong') ?? '');
-    await route.fulfill({ json: { id: 123, code: 'V4LA', expiresIn: 60, authToken: null } });
+    const creating = route.request().method() === 'POST';
+    const strong = creating ? url.searchParams.get('strong') === 'true' : url.pathname.endsWith('/124');
+    if (creating) pins.push(String(strong));
+    await route.fulfill({ json: {
+      id: strong ? 124 : 123, code: strong ? 'MOCK-STRONG-PLEX-APPROVAL' : 'V4LA',
+      expiresAt: new Date(Date.now() + 60_000).toISOString(), authToken: null,
+    } });
   });
   await page.addInitScript(() => {
     Object.assign(window, { popupCalls: 0 });
@@ -994,8 +1000,17 @@ test('TV Plex sign-in displays the short device code without opening a window', 
   });
   await connectRemote(page);
   await page.getByRole('button', { name: 'Continue with Plex' }).click();
-  await expect.poll(() => pins).toEqual(['false']);
-  await expect(screen.getByTestId('plex-approval-qr')).toHaveCount(0);
+  await expect.poll(() => [...pins].sort()).toEqual(['false', 'true']);
+  const qr = page.getByTestId('plex-approval-qr').locator('svg');
+  await expect(screen.getByTestId('plex-approval-qr')).toBeVisible();
+  await expect(screen.getByText('Scan with your phone, or enter the code at plex.tv/link')).toBeVisible();
+  expect(await qr.locator('..').getAttribute('aria-label')).toBe('Plex approval QR code');
+  expect(await qr.locator('rect').getAttribute('fill')).toBe('#fff');
+  expect((await qr.locator('path').getAttribute('d'))?.length ?? 0).toBeGreaterThan(0);
+  const bounds = await qr.boundingBox();
+  const codeBounds = await page.getByTestId('plex-code').boundingBox();
+  expect(bounds?.width).toBe(256);
+  expect((codeBounds?.x ?? Infinity) + (codeBounds?.width ?? 0)).toBeLessThan(bounds?.x ?? 0);
   await expect(screen.getByTestId('plex-code')).toHaveAttribute('aria-label', 'V4LA');
   expect(await page.evaluate(() => (window as typeof window & { popupCalls: number }).popupCalls)).toBe(0);
   await waitForPaint(page.getByTestId('plex-code').getByText('A', { exact: true }));
