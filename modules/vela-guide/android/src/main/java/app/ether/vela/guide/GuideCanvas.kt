@@ -152,7 +152,15 @@ internal class GuideCanvas(private val context: Context) {
       frame.selected = index == selected
       frame.favourite = row?.favourite ?: channel.favourite
       val nameWidth = rail - 16f - 42f - 12f - 58f - 12f - 14f - if (frame.favourite) 15f else 0f
-      frame.number = text(channel.number, if (style.small) fonts.smallNumber else fonts.number, 42f)
+      frame.bitmap = logos.bitmap(channel)
+      val splitTile = style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
+      val numberWidth = if (splitTile) (railTileWidth(split = true) - 8f) / 2f else 42f
+      val numberFace = when {
+        splitTile -> fonts.splitNumber
+        style.small -> fonts.smallNumber
+        else -> fonts.number
+      }
+      frame.number = text(channel.number, numberFace, numberWidth)
       frame.name = if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
@@ -162,8 +170,9 @@ internal class GuideCanvas(private val context: Context) {
         }
       }
       frame.progress = if (progress != null) (progress / 100f).coerceIn(0f, 1f) else -1f
-      frame.bitmap = logos.bitmap(channel)
-      frame.monogram = if (frame.bitmap == null) text(channel.monogram, fonts.monogram, 46f) else null
+      frame.monogram = if (frame.bitmap == null) {
+        text(channel.monogram, fonts.monogram, if (splitTile) numberWidth else 46f)
+      } else null
       frame.cellCount = 0
       frame.selectedDrawCell = -1
       frame.origin = rowOrigin
@@ -461,6 +470,13 @@ internal class GuideCanvas(private val context: Context) {
       width * density, name.height * density, background)
   }
 
+  private fun railTileWidth(split: Boolean = false): Float = when {
+    split -> minOf(72f, rail - 10f)
+    style.small && touch -> minOf(60f, rail - 10f)
+    style.small -> 64f
+    else -> 58f
+  }
+
   private fun drawRail(canvas: Canvas, row: RowFrame, y: Float = row.y, selected: Boolean = row.selected) {
     if (trial.contains("norail")) return
     val colours = style.colours
@@ -469,14 +485,17 @@ internal class GuideCanvas(private val context: Context) {
     val middle = y + rowHeight / 2f
     if (selected) rect(canvas, 0f, y, rail, y + rowHeight, colours.railOn)
     rect(canvas, 0f, y + rowHeight - 1f, rail, y + rowHeight, colours.separator)
-    val tileWidth = if (compactTouch) minOf(60f, rail - 10f) else if (small) 64f else 58f
+    val bitmap = row.bitmap
+    val number = row.number
+    val monogram = row.monogram
+    val splitTile = small && monogram != null && number != null
+    val tileWidth = railTileWidth(splitTile)
     val tileHeight = if (compactTouch) minOf(32f, rowHeight * 0.5f) else if (small) 40f else 36f
     val tileLeft = if (small) (rail - tileWidth) / 2f else 70f
     val tileCentre = if (compactTouch) y + 3f + tileHeight / 2f else middle
     val top = tileCentre - tileHeight / 2f
     round(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, style.logoRadius, colours.logo)
     outline(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, colours.separator, 1f, false, style.logoRadius)
-    val bitmap = row.bitmap
     if (bitmap != null) {
       val scale = minOf((tileWidth - 12f) / bitmap.width, (tileHeight - 12f) / bitmap.height)
       val halfWidth = bitmap.width * scale / 2f
@@ -488,14 +507,16 @@ internal class GuideCanvas(private val context: Context) {
       if (rtl) canvas.scale(-1f, 1f, centre, middle)
       canvas.drawBitmap(bitmap, null, imageRect, paint)
       if (mirrored >= 0) canvas.restoreToCount(mirrored)
-    } else {
-      val monogram = row.monogram
-      if (monogram != null) monogram.draw(canvas, tileLeft + (tileWidth - monogram.width) / 2f, tileCentre)
+    } else if (monogram != null) {
+      val centre = tileLeft + tileWidth * (if (splitTile) 0.25f else 0.5f)
+      monogram.draw(canvas, centre - monogram.width / 2f, tileCentre)
     }
-    val number = row.number
     if (number != null) {
-      number.draw(canvas, if (small) tileLeft + tileWidth - number.width - 3f else 58f - number.width,
-        if (small) top + tileHeight - 9f else middle)
+      when {
+        splitTile -> number.draw(canvas, tileLeft + tileWidth * 0.75f - number.width / 2f, tileCentre)
+        small -> number.draw(canvas, tileLeft + tileWidth - number.width - 3f, top + tileHeight - 9f)
+        else -> number.draw(canvas, 58f - number.width, middle)
+      }
     }
     val name = row.name ?: return
     if (compactTouch) {
@@ -660,6 +681,7 @@ internal class GuideCanvas(private val context: Context) {
     val name = face(style.mediumFont, 620, if (touch) (if (style.small) 11f else 14f) else 14f * 1.3f, c.ink, multiline = true)
     val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
     val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
+    val splitNumber = face(style.boldFont, 700, 12f, c.ink, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
     val secondary = face(style.font, 400, 12f * 1.3f, c.secondary)
     val empty = face(style.font, 400, 13f * 1.3f, c.secondary)

@@ -76,6 +76,31 @@ describe('the Sports index document', () => {
     expect(phone).toEqual(desk);
   });
 
+  test('the phone hero keeps long NHL team names in full-width side columns', async () => {
+    const doc = await json<ScreenDocument>('index.json');
+    const data = await json<Sample>('data-sample.json');
+    const also = data.sources.also as { events: { $record: string }[] };
+    const nhl = also.events.find(ref => JSON.stringify(data.records[ref.$record]?.value).includes('Canadiens'))!;
+    const env = envAt(360);
+    const root = screenRoot(page({ ...data.sources, hero: { events: [nhl] } }), key => data.records[key]);
+    const labels: Record<string, string> = {};
+    let centreWidth = '';
+    const visit = (node: RNode, ctx: Ctx) => {
+      if (!holds(node.when, ctx, env)) return;
+      if (fill(node.testId, ctx, env) === 'sports-hero-centre') centreWidth = fill(node.base.style.width, ctx, env);
+      if (node.kind === 'text') {
+        const text = fill(node.text, ctx, env);
+        if (text === 'Canadiens' || text === 'Maple Leafs') labels[text] = fill(node.base.style.width, ctx, env);
+      }
+      if (node.kind === 'repeat') for (const entry of items(node, ctx, env)) visit(node.item, entry);
+      if (node.kind === 'box') node.children.forEach(child => visit(child, ctx));
+    };
+    const { tree } = resolveScreenDocument(doc, { width: 360, tv: false }, 'en', {});
+    if (tree.kind === 'sections') visit(tree.children[0]!, root);
+    expect(centreWidth).toBe('110px');
+    expect(labels).toEqual({ Canadiens: '100%', 'Maple Leafs': '100%' });
+  });
+
   test('no favourites: the empty row explains how to follow teams', async () => {
     const data = await json<Sample>('data-sample.json');
     const doc = await json<ScreenDocument>('index.json');
