@@ -8,26 +8,50 @@ import { channelFilterOptions } from './controls-bar';
 import { TvLivePanel } from './tv-panel';
 
 export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHandle | null>) {
-  const [open, setOpen] = useState(false);
-  const restore = useRef(false);
+  const [choice, setChoice] = useState<{ filter: ChannelFilter }>();
+  const [revision, setRevision] = useState(0);
+  const origin = useRef<ReturnType<NonNullable<GridHandle['tvPlace']>>>(undefined);
+  const destination = useRef<'' | string | undefined>(undefined);
   const enabled = isTvFocus() && visible;
-  const close = useCallback(() => { restore.current = true; setOpen(false); }, []);
-  const show = useCallback(() => { if (enabled) setOpen(true); }, [enabled]);
+  const show = useCallback((filter: ChannelFilter) => {
+    if (!enabled) return;
+    origin.current = grid.current?.tvPlace?.();
+    setChoice({ filter });
+  }, [enabled, grid]);
+  const finish = useCallback((channel = '') => {
+    destination.current = channel;
+    setChoice(undefined);
+    setRevision(value => value + 1);
+  }, []);
+  const preview = useCallback((filter: ChannelFilter) => {
+    setChoice(old => old && old.filter !== filter ? { filter } : old);
+  }, []);
   useLayoutEffect(() => {
-    if (!enabled) { restore.current = false; setOpen(false); return; }
-    if (!open && restore.current) {
-      restore.current = false;
-      grid.current?.focusGrid();
+    if (!enabled) {
+      destination.current = undefined;
+      origin.current = undefined;
+      setChoice(undefined);
+      return;
     }
-  }, [enabled, grid, open]);
-  return { open: enabled && open, close, show };
+    if (choice || destination.current === undefined) return;
+    const channel = destination.current;
+    destination.current = undefined;
+    const place = origin.current;
+    origin.current = undefined;
+    if (place && grid.current?.returnTvPlace) grid.current.returnTvPlace({ ...place, channel: channel || place.channel });
+    else grid.current?.focusGrid(channel || undefined);
+  }, [enabled, grid, choice, revision]);
+  return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview };
 }
 
-export function TvGuideGroups({ look, filter, groups, still, close }: {
+export function TvGuideGroups({ look, filter, groups, still, close, preview, commit }: {
   look: GuideLook; filter: ChannelFilter; groups: string[]; still: boolean; close(): void;
+  preview(filter: ChannelFilter): void; commit(filter: ChannelFilter): void;
 }) {
-  const rows = useMemo(() => channelFilterOptions(groups).map(({ value, label }) => ({
+  const rows = useMemo(() => channelFilterOptions(groups).filter(({ value }) => value !== 'listed').map(({ value, label }) => ({
     id: value, title: label, testID: 'guide-tv-group',
   })), [groups]);
-  return <TvLivePanel {...{ look, rows, still }} title={msg('live.filter')} selected={filter} onPick={close} onClose={close} />;
+  return <TvLivePanel {...{ look, rows, still }} title={msg('live.filter')} selected={filter}
+    onPick={id => commit(id as ChannelFilter)} onFocus={id => preview(id as ChannelFilter)}
+    onSide={side => { if (side === 'right') commit(filter); }} onClose={close} />;
 }

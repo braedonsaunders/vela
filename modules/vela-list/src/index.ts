@@ -31,6 +31,9 @@ interface WireProps extends ViewProps {
   onRowMenu?: ViewEvent<ListEvent>;
   onRowAction?: ViewEvent<ListEvent & { action: 'album' | 'favorite' }>;
   onClose?: ViewEvent<unknown>;
+  sideKeys: boolean;
+  immediateFocus: boolean;
+  onSide?: ViewEvent<{ side: 'left' | 'right' }>;
   onWindow?: ViewEvent<ListWindow>;
 }
 
@@ -42,7 +45,7 @@ let generation = 0;
 
 export const NativeList: ComponentType<NativeListProps> | undefined = Surface ? memo(function List({
   rows, updates, look, selected = '', initialFocus = selected, autoFocus = false, trap = autoFocus, columns = 1, active = true, still = false,
-  bottomPadding = 0, statusBarTop = false, toTop = 0, onPick, onRowMenu, onRowAction, onRowFocus, onClose, onWindow, ...view
+  bottomPadding = 0, statusBarTop = false, toTop = 0, onPick, onRowMenu, onRowAction, onRowFocus, onClose, onSide, immediateFocus = false, onWindow, ...view
 }: NativeListProps) {
   const { fontScale } = useWindowDimensions();
   const lineup = useMemo(() => {
@@ -62,7 +65,7 @@ export const NativeList: ComponentType<NativeListProps> | undefined = Surface ? 
     onRowMenu: onRowMenu && (event => onRowMenu(event.nativeEvent)),
     onRowAction: onRowAction && (event => onRowAction(event.nativeEvent)),
     onRowFocus: onRowFocus && (event => onRowFocus(event.nativeEvent)),
-    onClose,
+    onClose, immediateFocus, sideKeys: !!onSide, onSide: onSide && (event => onSide(event.nativeEvent.side)),
     onWindow: onWindow && (event => onWindow(event.nativeEvent)),
   });
 }) : undefined;

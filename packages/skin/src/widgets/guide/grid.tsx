@@ -40,7 +40,10 @@ import { guideScrollHost } from '../../tv-focus';
 interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
 interface GuideDestination { channel: string; programme?: string; minute: number; after?: string }
 
+export interface TvGridPlace { channel: string; minute: number; left: number }
 export interface GridHandle {
+  tvPlace?(): TvGridPlace;
+  returnTvPlace?(place: TvGridPlace): void;
   /** Enter the grid at the selected channel and visible time. */
   focusGrid(channelId?: string): void;
   /** Restore the retained viewport before taking back focus from fullscreen playback. */
@@ -104,6 +107,7 @@ export interface GridProps {
   onTimeShift?(hours: number): void;
   onGroups?(): void;
   onTvGroups?(): void;
+  tvPanelOpen?: boolean;
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
   onRange(from: number, to: number, near?: { from: number; to: number; blockMinutes?: number }): void;
   handle: Ref<GridHandle>;
@@ -125,7 +129,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.cornerCount === b.cornerCount && a.touchGuide === b.touchGuide && a.topInToolbar === b.topInToolbar
   && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch && a.onWatchFull === b.onWatchFull
-  && a.onNow === b.onNow && a.onTimeShift === b.onTimeShift && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onTvGroups === b.onTvGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
+  && a.onNow === b.onNow && a.onTimeShift === b.onTimeShift && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onTvGroups === b.onTvGroups && a.tvPanelOpen === b.tvPanelOpen && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
 
 function GuideGridContent(props: GridProps) {

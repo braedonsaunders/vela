@@ -58,6 +58,9 @@ private final class DecodeRequest: @unchecked Sendable {
 
 final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionViewDelegate, UIGestureRecognizerDelegate {
     let onPick = EventDispatcher(), onRowFocus = EventDispatcher(), onRowMenu = EventDispatcher()
+    let onSide = EventDispatcher()
+    var sideKeys = false
+    var immediateFocus = false
     let onClose = EventDispatcher(), onWindow = EventDispatcher(), onRowAction = EventDispatcher()
     private let listLayout = ListLayout()
     private lazy var collection = UICollectionView(frame: .zero, collectionViewLayout: listLayout)
@@ -521,6 +524,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         }
         guard observeFocus else { return }
         let now = CACurrentMediaTime()
+        if immediateFocus { focusWork?.cancel(); reportFocus(path, now); return }
         if now - lastFocus >= 0.1 { reportFocus(path, now) }
         focusWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.reportFocus(path, CACurrentMediaTime()) }
@@ -594,6 +598,10 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if active && sideKeys, let press = presses.first(where: { $0.type == .leftArrow || $0.type == .rightArrow }) {
+            onSide(["side": press.type == .leftArrow ? "left" : "right"])
+            return
+        }
         if active && dismissible && presses.contains(where: { $0.type == .menu }) {
             finishGlide()
             onClose([:])

@@ -4,7 +4,7 @@ public final class VelaListModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaList")
         View(VelaListView.self) {
-            Events("onPick", "onRowFocus", "onRowMenu", "onRowAction", "onClose", "onWindow")
+            Events("onPick", "onRowFocus", "onRowMenu", "onRowAction", "onClose", "onWindow", "onSide")
             Prop("data") { (view: VelaListView, json: String) in view.receive(json) }
             Prop("updates") { (view: VelaListView, json: String) in view.receivePatch(json) }
             Prop("palette") { (view: VelaListView, json: String) in view.setPalette(json) }
@@ -23,6 +23,8 @@ public final class VelaListModule: Module {
             Prop("diagnostics") { (view: VelaListView, value: Bool) in view.diagnostics = value }
             Prop("observeFocus") { (view: VelaListView, value: Bool) in view.observeFocus = value }
             Prop("observeWindow") { (view: VelaListView, value: Bool) in view.observeWindow = value }
+            Prop("sideKeys") { (view: VelaListView, value: Bool) in view.sideKeys = value }
+            Prop("immediateFocus") { (view: VelaListView, value: Bool) in view.immediateFocus = value }
             Prop("dismissible") { (view: VelaListView, value: Bool) in view.dismissible = value }
             Prop("hasRowMenu") { (view: VelaListView, value: Bool) in view.hasRowMenu = value }
             OnViewDidUpdateProps { (view: VelaListView) in view.applyProps() }

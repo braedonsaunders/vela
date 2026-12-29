@@ -109,6 +109,8 @@ export function mergeRow(previous: Row | undefined, row: Data['rows'][number], d
   return { cells, ends: cells.map(cell => end = Math.max(end, cell.to)), coverage, unavailable, listed, progress, favourite };
 }
 
+const channelIndexes = new WeakMap<NativeGuideProps['channels'], Map<string, number>>();
+
 export class GuideEngine {
   data: Data | undefined;
   channels: readonly Channel[] = [];
@@ -152,7 +154,12 @@ export class GuideEngine {
     const first = Math.floor(this.y / this.rowHeight);
     const selectedOnScreen = oldIndex >= first && oldIndex * this.rowHeight < this.y + this.body;
     this.channels = channels;
-    this.lineup = new Map(channels.map((channel, index) => [channel.id, index]));
+    let indexed = channelIndexes.get(channels);
+    if (!indexed) {
+      indexed = new Map(channels.map((channel, index) => [channel.id, index]));
+      channelIndexes.set(channels, indexed);
+    }
+    this.lineup = indexed;
     const indexOf = (id: string) => this.lineup.get(id);
     this.index = Math.max(0, restoredGuideRow(previous, oldIndex, channels.length, indexOf));
     const anchor = selectedOnScreen ? oldIndex : first;

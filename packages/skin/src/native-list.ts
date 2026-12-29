@@ -94,6 +94,8 @@ export interface NativeListProps extends ViewProps {
   onRowMenu?(event: ListEvent): void;
   onRowAction?(event: ListEvent & { action: 'album' | 'favorite' }): void;
   onClose?(): void;
+  onSide?(direction: 'left' | 'right'): void;
+  immediateFocus?: boolean;
   onWindow?(window: ListWindow): void;
 }
 

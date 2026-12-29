@@ -125,7 +125,7 @@ function useNativeGuideData(props: NativeGuideProps, lineup?: number) {
 const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {
     const generation = ++nextLineup;
-    return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
+    return { generation, json: encodeTvLineup(generation, props.channels) };
   }, [props.channels]);
   const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
   const view = useRef<GuideDeliveryView>(null);
@@ -140,6 +140,17 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
   }, [data, encode, subscribeData]);
   return createElement(AndroidSurface, { ...surface, lineup: lineup.json, ref: view, onDataApplied });
 }), { selfDrawn: true, rowDeltas: true, directRowDelivery: true, retainWhileCovered: true });
+
+// Native generations advance as the viewer switches groups. Reuse the unchanged rail payload.
+const encodedTvChannels = new WeakMap<NativeGuideProps['channels'], string>();
+function encodeTvLineup(generation: number, channels: NativeGuideProps['channels']) {
+  let encoded = encodedTvChannels.get(channels);
+  if (!encoded) {
+    encoded = JSON.stringify(channels);
+    encodedTvChannels.set(channels, encoded);
+  }
+  return `{"generation":${generation},"channels":${encoded}}`;
+}
 
 let nextLineup = 0;
 const GroupStrip = AndroidGroupStrip && memo(function GroupStrip(props: NativeGuideGroupStripProps) {
@@ -182,7 +193,7 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {
     const generation = ++nextLineup;
-    return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
+    return { generation, json: encodeTvLineup(generation, props.channels) };
   }, [props.channels]);
   const { data, onDataApplied } = useNativeGuideData(props, lineup.generation);
   const { channels: _channels, foldProgress: _fold, groups: _groups, subscribeData: _subscribe, ...surface } = props;

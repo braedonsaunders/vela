@@ -21,7 +21,7 @@ import { sameGuidePreview, type LiveController, type LiveView } from './controll
 import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
-import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
+import { guideGroupRows, projectedGuideGroup, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
@@ -277,8 +277,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const handOffOffset = handedTime ? guideDayStart(model, handOffDay) : 0;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
   // opens on All channels instead of an empty guide; the stored choice is kept as it is.
-  const { rows, fallsBack, pinned } = useMemo(() => {
-    const kept = keptGuideRows(listingRows, filter, tabOn);
+  const lineupBase = guideRowsBasis(listingRows)?.base ?? listingRows;
+  const tvGroupIndex = useMemo(() => tvHeader ? guideGroupRows(lineupBase, tabOn) : undefined, [lineupBase, tabOn, tvHeader]);
+  const rowsForGroup = (group: ChannelFilter) => projectedGuideGroup(listingRows, tabOn, group, tvGroupIndex);
+  const { rows: committedRows, fallsBack, pinned } = useMemo(() => {
+    const kept = tvGroupIndex && filter !== 'listed' ? rowsForGroup(filter) : keptGuideRows(listingRows, filter, tabOn);
     const fallsBack = !choiceTouched && !kept.length;
     const pinned = handOff && !fallsBack && guideRowIndex(kept, handOff.channelId) < 0 ? handOff.channelId : undefined;
     return {
@@ -286,13 +289,22 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       fallsBack: fallsBack || kept === listingRows,
       rows: fallsBack ? listingRows : pinned ? listingRows.filter(c => keeps(c, filter, tabOn) || c.id === pinned) : kept,
     };
-  }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched]);
+  }, [listingRows, filter, tabOn, handOff?.channelId, choiceTouched, tvGroupIndex]);
+  const rows = useMemo(() => tvGroups.filter !== undefined && tvGroups.filter !== 'listed'
+    ? rowsForGroup(tvGroups.filter) : committedRows, [tvGroups.filter, listingRows, tabOn, tvGroupIndex, committedRows]);
   const nativeGroupControls = Surface?.nativeGroups === true && rows.length > 0;
   const groupPanel = useGuideGroupPanel(phone && visible && !nativeGroupControls, groupWidth, still);
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
+  const showTvGroups = useCallback(() => tvGroups.show(shownFilter), [tvGroups.show, shownFilter]);
+  const commitTvGroup = (next: ChannelFilter) => {
+    if (next !== 'listed') {
+      setFilter(next);
+      tvGroups.finish(rowsForGroup(next)[0]?.id);
+    }
+  };
   const shownTab = fallsBack ? '' : tabOn;
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
-  const showGrid = hiddenTouchPreview || (landscape && phoneLayout) || !small || mode === 'guide';
+  const showGrid = tvHeader || hiddenTouchPreview || (landscape && phoneLayout) || !small || mode === 'guide';
   const listPresented = visible && !!view.guide && (!showGrid || !rows.length);
   useEffect(() => listPresented ? controller.presentChannelList() : undefined, [controller, listPresented]);
   const blankLineup = guideRowsBasis(listingRows)?.base;
@@ -342,7 +354,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const lastPreviewPick = useRef(picked);
   if (picked) lastPreviewPick.current = picked;
   const previewPick = picked ?? (keepPreviewChannel.current ? lastPreviewPick.current : undefined);
-  const followsPreview = !phoneLayout && visible && (Surface?.retainWhileCovered || !tile.fullscreen) && !landscape && !expanded && (showGrid || cinematic);
+  const followsPreview = !tvGroups.open && !phoneLayout && visible && (Surface?.retainWhileCovered || !tile.fullscreen) && !landscape && !expanded && (showGrid || cinematic);
   const previewAvailable = !!previewPick && (fixedPreview || (showGrid || cinematic) && (!expanded || hiddenTouchPreview));
   const phoneFolded = phone && !phoneLayout && folded;
   const previewReserve = useDerivedValue(() => phone && !phoneLayout && previewAvailable ? previewHeight * fold.value : 0);
@@ -805,14 +817,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onTimeShift={shift}
           onGroups={phone && !nativeGroups ? openGroups : undefined}
           nativeGroups={nativeGroups}
-          onTvGroups={tvGroups.show}
+          onTvGroups={showTvGroups}
+          tvPanelOpen={tvGroups.open}
           onRange={onRange}
           onVisible={onVisible}
           onViewport={onViewport}
           onAll={() => { setFilter('all'); setTab(''); }}
         />
       </View>
-      {tvGroups.open ? <TvGuideGroups look={look} filter={shownFilter} groups={model.groups} still={still} close={tvGroups.close} /> : null}
+      {tvGroups.open ? <TvGuideGroups look={look} filter={tvGroups.filter ?? shownFilter} groups={model.groups} still={still}
+        close={tvGroups.finish} preview={tvGroups.preview} commit={commitTvGroup} /> : null}
       </View>
     </View>
     {phone && visible && !nativeGroups ? <GuideGroupPanel look={look} filter={shownFilter} groups={model.groups} onPick={setFilter}
@@ -866,6 +880,7 @@ interface BodyProps {
   onTimeShift(hours: number): void;
   onGroups?(): void;
   onTvGroups: GridProps['onTvGroups'];
+  tvPanelOpen: boolean;
   nativeGroups?: GridProps['nativeGroups'];
   onAll(): void;
 }
@@ -933,6 +948,7 @@ function GuideBody(props: BodyProps) {
         onGroups={props.onGroups}
         nativeGroups={props.nativeGroups}
         onTvGroups={props.onTvGroups}
+        tvPanelOpen={props.tvPanelOpen}
         onRange={props.onRange}
         onVisible={props.onVisible}
         onViewport={props.onViewport}

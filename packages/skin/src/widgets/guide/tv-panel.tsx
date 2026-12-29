@@ -32,7 +32,7 @@ export function TvLivePanel({ look, rows, title, selected, still, onPick, onFocu
       {NativeList ? <NativeList style={styles.list} rows={rows} look={palette}
         autoFocus trap still={still} selected={selected} initialFocus={selected}
         onPick={event => onPick(event.id)} onRowFocus={onFocus && (event => onFocus(event.id))}
-        onClose={onClose} />
+        onClose={onClose} onSide={onSide} immediateFocus={!!onFocus} />
         : Platform.OS === 'web' ? <WebTvList {...{ rows, selected, onPick, onFocus, onClose, onSide, look, still }} /> : null}
     </Animated.View>
   );

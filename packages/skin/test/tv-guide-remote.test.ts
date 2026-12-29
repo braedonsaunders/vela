@@ -8,3 +8,29 @@ test('Left at live or earlier opens groups, Left from future keeps programme tra
   expect(opensTvGuideGroups(120, 100)).toBe(false);
   expect(opensTvGuideGroups(0, -1)).toBe(false);
 });
+
+import { guideGroupRows, guideRowIndex, projectedGuideGroup, type GuideChannel } from '@vela/core';
+
+test('Up and Down select cached groups in a 20,000-channel lineup without rereading the lineup', () => {
+  let reads = 0;
+  const rows = Array.from({ length: 20_000 }, (_, index) => ({
+    id: String(index), group: String(index % 300), guideIds: [], favorite: false,
+  } as GuideChannel));
+  const counted = new Proxy(rows, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const groups = guideGroupRows(counted, '');
+  const before = reads;
+  const start = performance.now();
+  for (let i = 0; i < 300; i++) {
+    const group = projectedGuideGroup(counted, '', `group:${i}`, groups);
+    expect(guideRowIndex(group, String(i))).toBe(0);
+    expect(group.length).toBeLessThanOrEqual(67);
+  }
+  expect(reads).toBe(before);
+  expect((performance.now() - start) / 300).toBeLessThan(50);
+  expect(projectedGuideGroup(counted, '', 'all', groups)).toBe(counted);
+});
