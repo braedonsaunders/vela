@@ -18,6 +18,7 @@ import type { GuideLook } from './look';
 import { nativeTouchData, type TouchGuideStyle } from './native-touch-data';
 import { LaunchInteractive } from '../../launch-signal';
 import { latestFocusFrame } from '../../focus-frame';
+import { guideHandOffLandingReport } from './focus-selection';
 
 export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   touch?: boolean;
@@ -81,7 +82,7 @@ export interface NativeGuideProps {
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean } }): void;
-  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
+  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
@@ -584,17 +585,19 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const exactProgramme = webActivation && e.id ? channel.programmes.find(p => p.id === e.id) : undefined;
     if (webActivation && e.id && !exactProgramme) return;
     const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
+    const previousDelta = origin.current !== undefined && p.model.startsAt !== undefined
+      ? (origin.current - p.model.startsAt) / 60000 : 0;
     const moved = nativeCursorMoved({ channel: channel.id, minute: e.minute + delta, press: e.press },
-      { channel: nativeChannel.current, minute: time.current });
-    if (moved) controller?.viewerActive();
+      { channel: nativeChannel.current, minute: time.current + previousDelta });
     // A native surface may report the resting cursor before its programme row arrives.
     // The route already supplied the exact programme at that position.
-    if (atHandOff.current && !moved && !e.action) {
+    if (guideHandOffLandingReport(atHandOff.current, moved, e)) {
       if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
       return;
     }
+    if (moved) controller?.viewerActive();
     time.current = e.minute + delta;
-    if (e.startsAt !== undefined) origin.current = p.model.startsAt;
+    origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
     const runwayRow = androidTV && controller && p.model.startsAt !== undefined
       ? nativeTvConfirmedRow(controller.tvGuideRunways(), p.model.startsAt, e.channel, time.current) : undefined;

@@ -1,4 +1,4 @@
-import type { LiveProgrammeResult } from '@vela/core';
+import { guideFocus, type LiveProgrammeResult } from '@vela/core';
 
 type Programme = Pick<LiveProgrammeResult, 'id' | 'channelId' | 'startMs' | 'endMs' | 'startISO'>;
 
@@ -8,7 +8,7 @@ function watchChannel(id: string) {
   return { pathname: '/watch/[id]' as const, params: { id, kind: 'channel' } };
 }
 
-/** Open a channel live, or show a programme in the guide outside its airing window. */
+/** Open an airing hit live unless it started on an earlier guide day. */
 export function liveHitTarget(ref: string, programmes: readonly Programme[], now: number) {
   const [kind, id] = ref.split('|');
   if (!id) return;
@@ -16,11 +16,12 @@ export function liveHitTarget(ref: string, programmes: readonly Programme[], now
   if (kind !== 'programme') return;
   const programme = programmes.find(p => p.id === id);
   if (!programme) return;
-  if (programme.startMs <= now && now < programme.endMs) return watchChannel(programme.channelId);
+  const airing = programme.startMs <= now && now < programme.endMs;
+  if (airing && guideFocus(programme.startISO, now).available) return watchChannel(programme.channelId);
   if (programme.startMs - now <= GUIDE_REACH_MS) {
     return {
       pathname: '/live' as const,
-      params: { ch: programme.channelId, prog: programme.id, at: programme.startISO },
+      params: { ch: programme.channelId, prog: programme.id, at: airing ? new Date(now).toISOString() : programme.startISO },
     };
   }
 }

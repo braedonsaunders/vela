@@ -93,6 +93,12 @@ export function guidePageSelection(
   return chosen ?? { channel: handOff.channelId, programme: handOff.programmeId, snapshot: null };
 }
 
+/** A landing report can describe an empty slice, or one clipped at midnight. */
+export function guideHandOffLandingReport(atHandOff: boolean, moved: boolean,
+  report: { opening?: boolean; press: boolean; action?: string }): boolean {
+  return atHandOff && !report.press && (report.opening ?? (!moved && !report.action));
+}
+
 /** A filter can remove the selection. Fall back within the visible lineup, without borrowing
  * a programme snapshot from the previous channel. */
 export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number | undefined, selected: GuideDetailsSelection) {

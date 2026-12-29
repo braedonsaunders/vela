@@ -1,10 +1,49 @@
 import { expect, test } from 'bun:test';
-import { VelaError } from '@vela/core';
+import { guideClockEpoch, guideClockRows, guideFocus, loadGuide, VelaError, type GuideApi } from '@vela/core';
 import { LiveController } from '../src/widgets/guide/controller';
-import { guideDayStart, guidePageDay, guideRenderView } from '../src/widgets/guide/timeline';
+import { guideDayStart, guidePageDay, guideRenderView, timeline } from '../src/widgets/guide/timeline';
+import { guideHandOffLandingReport, guideHeroSelection, guidePageSelection, type GuideDetailsSelection } from '../src/widgets/guide/focus-selection';
 
 const DAY = 86400000;
 let sequence = 0;
+
+for (const [time, replay] of [['00:35', 'catchUp'], ['00:05', 'startOver']] as const) {
+  test(`an overnight Search programme keeps ${replay} when the earlier listings arrive after the landing report`, async () => {
+    const now = Date.parse(`2026-12-08T${time}:00Z`);
+    const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'UTC', utcOffset: 0 });
+    const programme = { id: 'overnight', channelId: 'one', name: 'Overnight', summary: '', artwork: [],
+      start: '2026-12-07T23:46:00Z', end: '2026-12-08T00:16:00Z', catchUp: true, startOver: true };
+    const api: GuideApi = {
+      channels: async () => ({ continuation: 'exhausted', items: [
+        { id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [], archiveDays: 1 },
+      ] }),
+      guide: async ({ from, until }) => ({ from, until, continuation: 'exhausted',
+        items: programme.start < until && programme.end > from ? [programme] : [] }),
+    };
+    const scope = `overnight-hand-off-${++sequence}`;
+    const options = { clock: () => now, archive: true, archiveDays: 1 };
+    const place = guideFocus(replay === 'catchUp' ? '2026-12-07T23:51:00Z' : new Date(now).toISOString(), now, locale, 1);
+    const today = await loadGuide(api, 0, now, scope, undefined, locale, undefined, undefined, options);
+    const handOff = { channelId: 'one', programmeId: programme.id };
+    const ordinary = { channel: 'one', programme: '' };
+    const hero = (model: typeof today, reported?: GuideDetailsSelection) => guideHeroSelection(
+      guideClockRows(model), guideClockEpoch(model), guidePageSelection(ordinary, reported, handOff),
+    )?.programme;
+    expect(guideDayStart(today, place.day)).toBe(replay === 'catchUp' ? undefined : 0);
+    expect(hero(today)).toMatchObject({ id: programme.id, at: 0, span: 16, replay });
+    const empty = { channel: 'one', programme: '', snapshot: null };
+    const report = { opening: true, press: false, action: 'details' };
+    const reported = guideHandOffLandingReport(true, true, report) ? undefined : empty;
+    expect(hero(today, reported)).toMatchObject({ id: programme.id, replay });
+
+    const yesterday = await loadGuide(api, -1, now, scope, undefined, locale, undefined, undefined, options);
+    const complete = timeline(new Map([[0, today], [-1, yesterday]]), place.day);
+    expect(hero(complete, reported)).toMatchObject({ id: programme.id, at: 1426, span: 30, replay });
+    expect(guideHandOffLandingReport(true, false, { press: false })).toBe(true);
+    expect(guideHandOffLandingReport(true, true, { press: false })).toBe(false);
+    expect(guideHandOffLandingReport(true, false, { ...report, opening: false })).toBe(false);
+  });
+}
 
 /** A guide that has today's listings. Later days answer only when the test lets them. */
 function guide() {
