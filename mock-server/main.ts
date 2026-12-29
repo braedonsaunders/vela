@@ -204,7 +204,7 @@ if (mediaEnabled) Object.assign(capabilities.features, {
   reading: { available: true, formats: ['epub', 'pdf', 'cbz'] },
   audioPlayback: yes,
   historyRecap: { available: true, periods: ['week', 'month', 'year', 'all'] },
-  playlistImport: { available: true, links: ['deezer', 'spotify'], files: ['m3u', 'csv'], maxTracks: 500 },
+  playlistImport: { available: true, links: ['deezer', 'spotify'], files: ['m3u', 'csv', 'json'], maxTracks: 500 },
   duplicates: yes,
 } satisfies Partial<V.ServerCapabilities['features']>);
 // Every library names how it opens (protocol README, Library experience): music, audiobooks and

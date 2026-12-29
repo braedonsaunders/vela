@@ -44,10 +44,40 @@ describe('B6 Rewind, B7 Playlist Import, B8b Duplicates mock server routes', () 
     expect(caps.features.playlistImport).toEqual({
       available: true,
       links: ['deezer', 'spotify'],
-      files: ['m3u', 'csv'],
+      files: ['m3u', 'csv', 'json'],
       maxTracks: 500,
     });
     expect(caps.features.duplicates).toEqual({ available: true });
+  });
+
+  test('automatic export progress and results are distinct from CSV playlist review', async () => {
+    const directory = `${import.meta.dir}/../fixtures/import`;
+    const json = await Bun.file(`${directory}/Library Export.json`).json();
+    const tracks = [...json.tracks, ...Array.from({ length: 98 }, () => ({ track: 'Paper Boats', artist: 'The Hollow Lanterns' }))];
+    const submitted = await post('/playlists/import', {
+      idempotencyKey: key(), library: 'music',
+      file: { name: 'Library Export.json', format: 'json', text: JSON.stringify({ tracks }) },
+    });
+    expect(submitted.status).toBe(202);
+    const { id } = await submitted.json() as V.PlaylistImportJobRef;
+    const path = `/playlists/import/${id}`;
+    expect(await get<V.PlaylistImport>(path)).toMatchObject({ state: 'matching', done: 50, total: 100, applied: 49 });
+    expect(await get<V.PlaylistImport>(`${path}?state=failed`)).toMatchObject({ state: 'failed', applied: 49 });
+    const done = await get<V.PlaylistImport>(`${path}?state=done`);
+    expect(done).toMatchObject({ state: 'done', done: 100, total: 100, applied: 99 });
+    expect(done.matched[0]).toMatchObject({ by: 'another_album', source: { title: 'Lanterns', album: 'Clouds' }, matchedAlbum: 'Windows' });
+    expect(done.unmatched).toMatchObject([{ reason: 'not_found', source: { title: 'Unmapped Path' } }]);
+
+    const csv = await post('/playlists/import', {
+      idempotencyKey: key(), library: 'music',
+      file: { name: 'Corner Booth.csv', format: 'csv', text: await Bun.file(`${directory}/Corner Booth.csv`).text() },
+    });
+    expect(csv.status).toBe(202);
+    const review = await csv.json() as V.PlaylistImportJobRef;
+    const result = await get<V.PlaylistImport>(`/playlists/import/${review.id}`);
+    expect(result.applied).toBeUndefined();
+    expect(result.unmatched[0]?.reason).toBe('ambiguous');
+    expect(result.unmatched[0]?.candidates?.length).toBeGreaterThan(1);
   });
 
   test('B6 GET /history/recap returns period recap for music, audiobooks, podcasts, and empty dates', async () => {
