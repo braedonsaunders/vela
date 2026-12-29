@@ -120,14 +120,15 @@ function SectionsContent() {
   // Each retained scene registers its own guide; only the active scene's guide is the
   // SectionBodyFocus destination, so Down can never recall a target in a hidden scene.
   const guides = useRef(new Map<string, TvFocusGuideRef>());
-  const sceneFacts = useRef({ focused, key });
-  sceneFacts.current = { focused, key };
+  const retainFocusTarget = retainGuide && section.current.route === 'live';
+  const sceneFacts = useRef({ focused, key, retainFocusTarget });
+  sceneFacts.current = { focused, key, retainFocusTarget };
   const sectionPressScope = useCallback(() => sceneFacts.current.focused, []);
   const [bodyFocus, setBodyFocus] = useState<number>();
   const [liveEntry, setLiveEntry] = useState<Focusable | null>(null);
   const publishBodyFocus = useCallback(() => {
     const guide = sectionBodyGuide(guides.current, {
-      focused: sceneFacts.current.focused,
+      focused: sceneFacts.current.focused || sceneFacts.current.retainFocusTarget,
       activeKey: sceneFacts.current.key,
     });
     setBodyFocus(guide ? findNodeHandle(guide) ?? undefined : undefined);
@@ -137,7 +138,7 @@ function SectionsContent() {
     else guides.current.delete(sceneKey);
     publishBodyFocus();
   }, [publishBodyFocus]);
-  useEffect(publishBodyFocus, [focused, key, session, publishBodyFocus]);
+  useEffect(publishBodyFocus, [focused, key, session, retainFocusTarget, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
     const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
@@ -154,7 +155,7 @@ function SectionsContent() {
     ? <SectionShellHostContext.Provider value={publishShellHost}>
         <ScreenActive.Provider value={focused}>
           <SkipToContent />
-          <SectionBodyFocus.Provider value={bodyFocus}>
+          <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
             <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
               <SectionPressScope.Provider value={sectionPressScope}>
                 <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
