@@ -138,10 +138,39 @@ export function toolbarFit(available: number, targets: number, gaps: number, sli
   return { fit, gap };
 }
 
-/** Add PiP only if the existing compact controls and their gaps still fit on one line. */
-export function fitsPhonePip(available: number, controls: ReturnType<typeof compactChromeRow>, gap: number, next: boolean): boolean {
-  const separation = next ? PHONE_NEXT_GAP : 0;
-  const gaps = (controls.rowWidth - separation - PLAYER_BUTTON_WIDTH) / (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
-  const needed = controls.rowWidth + (gap - PHONE_CONTROL_GAP) * gaps + gap + PLAYER_BUTTON_WIDTH;
-  return !controls.wrap && available >= needed;
+/** Ordered from first to last to leave the bar. The channel pair spends two targets. */
+const OVERFLOW_ORDER = [
+  'ticker', 'picture', 'multiview', 'pip', 'sleep', 'speed', 'quality', 'channels', 'audio', 'volume',
+] as const;
+
+type OptionalTransport = typeof OVERFLOW_ORDER[number];
+type AuxiliaryTransport = 'liveMark' | 'startOver' | 'next' | 'chapters' | 'fullscreen' | 'discTop' | 'discPopup' | 'discStop';
+export type TransportControl = OptionalTransport | AuxiliaryTransport;
+
+/** Fit a measured row. Measurements include complete touch targets and their margins.
+ * Labels and auxiliary actions yield room before the ordered transport controls.
+ * The volume slider uses spare room once the button allocation is known. */
+export function fitTransportControls(available: number, required: readonly number[],
+  optional: Partial<Record<TransportControl, readonly number[]>>, slider: number, normalGap: number) {
+  const auxiliary: readonly AuxiliaryTransport[] = ['liveMark', 'startOver', 'next', 'chapters', 'fullscreen', 'discTop', 'discPopup', 'discStop'];
+  const order = [...auxiliary, ...OVERFLOW_ORDER];
+  const inMore = new Set<TransportControl>();
+  let width = required.reduce((total, target) => total + target, 0);
+  let count = required.length;
+  for (const name of order) {
+    for (const target of optional[name] ?? []) { width += target; count++; }
+  }
+  const minimumGap = Math.min(normalGap, PHONE_CONTROL_GAP);
+  for (const name of order) {
+    if (width + (count - 1) * minimumGap <= available) break;
+    const targets = optional[name];
+    if (!targets?.length) continue;
+    inMore.add(name);
+    count -= targets.length;
+    for (const target of targets) width -= target;
+  }
+  const showSlider = slider > 0 && !!optional.volume && !inMore.has('volume') &&
+    available >= width + slider + (count - 1) * normalGap;
+  const gap = Math.max(0, Math.min(normalGap, Math.floor((available - width - (showSlider ? slider : 0)) / Math.max(1, count - 1))));
+  return { inMore, showSlider, gap, wrap: width > available };
 }
