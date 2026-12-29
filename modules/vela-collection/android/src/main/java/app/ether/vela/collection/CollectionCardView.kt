@@ -11,9 +11,11 @@ import android.view.KeyEvent
 import android.view.View
 import android.view.accessibility.AccessibilityNodeInfo
 import com.bumptech.glide.Glide
+import com.bumptech.glide.Priority
 import com.bumptech.glide.load.resource.gif.GifDrawable
 import com.bumptech.glide.request.target.CustomTarget
 import com.bumptech.glide.request.transition.Transition
+import java.io.File
 import kotlin.math.roundToInt
 
 internal class CollectionCardView(private val collection: VelaCollectionView) : View(collection.context) {
@@ -24,9 +26,10 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   private var rest: CardDrawing.Scene? = null
   private var focus: CardDrawing.Scene? = null
   private var lift: CardDrawing.Lift? = null
-  private val targets = mutableListOf<CustomTarget<Drawable>>()
+  private val targets = mutableListOf<CustomTarget<*>>()
   private val images = mutableMapOf<ImageKey, MutableList<CardDrawing.Layer>>()
   private val undrawnArt = linkedMapOf<ImageKey, Pair<String, Boolean>>()
+  private val sharedPosters = mutableListOf<GridPosterStages<File>>()
   private val upgrades = mutableListOf<() -> Unit>()
   private val pendingImages = mutableSetOf<ImageKey>()
   val pictureReady get() = rest != null && pendingImages.isEmpty()
@@ -110,6 +113,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     pendingImages.clear()
     undrawnArt.clear()
     upgrades.clear()
+    sharedPosters.clear()
     if (targets.isEmpty()) return
     val requests = Glide.with(context.applicationContext)
     for (target in targets) {
@@ -145,7 +149,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
       val headers = layers.first().spec.headers
       val uri = if (gridRow != null) gridArtworkURL(key.uri, key.width) else key.uri
       val fullLayers = mutableSetOf<CardDrawing.Layer>()
-      fun startArtwork(width: Int, height: Int, preview: Boolean) {
+      fun startArtwork(width: Int, height: Int, preview: Boolean, encoded: File? = null) {
         val source = if (preview) gridPreviewURL(uri, width) else uri
         val target = object : CustomTarget<Drawable>(width, height) {
           private var appliedBitmap: Bitmap? = null
@@ -212,21 +216,41 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
         targets.add(target)
         val start: () -> Unit = {
           if (collection.progressiveGrid) collection.posterPhase("request", source, preview)
-          collectionArtworkRequest(requests, source, headers, width, height, key.fit, preview).into(target)
+          collectionArtworkRequest(requests, source, headers, width, height, key.fit, preview, encoded).into(target)
         }
         if (gridRow == null) start() else collection.startGridArtwork(target, gridRow, start)
       }
       val preview = if (collection.progressiveGrid) gridPreviewSize(key.width, key.height) else null
       if (preview != null) {
-        startArtwork(preview.first, preview.second, true)
-        upgrades.add { startArtwork(key.width, key.height, false) }
+        val previewUri = gridPreviewURL(uri, preview.first)
+        if (sharesGridPosterTransfer(uri, previewUri)) {
+          val stages = GridPosterStages<File>(
+            { file -> startArtwork(preview.first, preview.second, true, file) },
+            { file -> startArtwork(key.width, key.height, false, file) },
+          )
+          sharedPosters.add(stages)
+          stages.request { ready ->
+            val target = object : CustomTarget<File>() {
+              override fun onResourceReady(resource: File, transition: Transition<in File>?) = ready(resource)
+              override fun onLoadFailed(errorDrawable: Drawable?) = ready(null)
+              override fun onLoadCleared(placeholder: Drawable?) = Unit
+            }
+            targets.add(target)
+            collectionArtworkDownload(requests, uri, headers).priority(Priority.HIGH).into(target)
+          }
+        } else {
+          startArtwork(preview.first, preview.second, true)
+          upgrades.add { startArtwork(key.width, key.height, false) }
+        }
       } else startArtwork(key.width, key.height, false)
     }
     upgradeArtwork()
   }
 
   fun upgradeArtwork() {
-    if (!collection.canUpgradeGrid || upgrades.isEmpty()) return
+    val settled = collection.canUpgradeGrid
+    sharedPosters.forEach { it.setSettled(settled) }
+    if (!settled || upgrades.isEmpty()) return
     val ready = upgrades.toList()
     upgrades.clear()
     ready.forEach { it() }

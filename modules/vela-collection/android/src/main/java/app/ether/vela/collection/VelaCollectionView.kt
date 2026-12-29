@@ -202,9 +202,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         if (state == RecyclerView.SCROLL_STATE_IDLE) {
           gridArtworkTravel = 0
           gridArtworkSample = 0
-          if (progressiveGrid) for (index in 0 until view.childCount) {
-            (view.getChildAt(index) as? CollectionCardView)?.upgradeArtwork()
-          }
+        }
+        if (progressiveGrid) for (index in 0 until view.childCount) {
+          (view.getChildAt(index) as? CollectionCardView)?.upgradeArtwork()
         }
         scheduleVisible()
       }

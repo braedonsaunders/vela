@@ -184,7 +184,9 @@ final class CollectionCellPaint {
         func upgrade() {
             guard let self = owner, self.fullRequests.isEmpty else { return }
             for source in fullPending {
-                let request = loader.load(source, diagnostics: diagnostics && progressive) { [weak self] image in
+                let request = loader.load(source, diagnostics: diagnostics && progressive,
+                                          shareEncoded: progressive && source.preview?.uri == source.uri,
+                                          deferred: progressive) { [weak self] image in
                     guard let self, !progressive || self.canUpgrade else { return }
                     fullPending.remove(source)
                     progress.finish(image, for: source)
@@ -200,7 +202,8 @@ final class CollectionCellPaint {
         if progressive {
             for source in missing {
                 let key = source.preview ?? source
-                let request = loader.load(key, preview: true, diagnostics: diagnostics) { image in
+                let request = loader.load(key, preview: true, diagnostics: diagnostics,
+                                          shareEncoded: key != source && key.uri == source.uri) { image in
                     guard let image, progress.preview(image, for: source) else { return }
                     repaint()
                 }

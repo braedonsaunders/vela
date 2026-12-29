@@ -12,7 +12,8 @@ async function runTravelProbe(code: string) {
     const probe = join(scratch, 'main.swift');
     await Bun.write(probe, code);
     const executable = join(scratch, 'range');
-    const compile = Bun.spawn([compiler!, source, probe, '-o', executable], { stderr: 'pipe' });
+    const transfer = join(import.meta.dir, '../ios/CollectionPosterTransfer.swift');
+    const compile = Bun.spawn([compiler!, source, transfer, probe, '-o', executable], { stderr: 'pipe' });
     expect(await compile.exited, await new Response(compile.stderr).text()).toBe(0);
     const run = Bun.spawn([executable], { stderr: 'pipe' });
     expect(await run.exited, await new Response(run.stderr).text()).toBe(0);
@@ -120,5 +121,41 @@ let ambiguous = "https://mock/vela/v0/images/key?w=480&w=720"
 precondition(collectionPreviewURI(ambiguous, width: 64) == ambiguous)
 let external = "https://example.com/artwork.jpg?width=480"
 precondition(collectionPreviewURI(external, width: 64) == external)
+`);
+}, 120_000);
+
+
+(compiler ? test : test.skip)('Apple keeps one poster transfer through a moving preview and settled full decode', async () => {
+  await runTravelProbe(`
+let shared = CollectionPosterTransfers<String, String>(dispose: { $0() })
+var transferCount = 0
+var shown: [String] = []
+var canceled = 0
+var complete: ((String?) -> Void)?
+func start(_ deliver: @escaping (String?) -> Void) -> (() -> Void)? {
+    transferCount += 1
+    complete = deliver
+    return { canceled += 1 }
+}
+let url = "https://art.example/one"
+var warm: CollectionPosterTransfers<String, String>.Lease? =
+    shared.acquire(url, receive: { _ in }, start: start)
+var visible: CollectionPosterTransfers<String, String>.Lease? =
+    shared.acquire(url, receive: { if let file = $0 { shown.append(file + ":96") } }, start: start)
+warm = nil
+precondition(transferCount == 1 && shown.isEmpty && canceled == 0)
+complete?("body")
+precondition(shown == ["body:96"])
+let full = shared.acquire(url, receive: { if let file = $0 { shown.append(file + ":600") } }, start: start)
+precondition(transferCount == 1 && shown == ["body:96", "body:600"])
+visible = nil
+withExtendedLifetime(full) {}
+precondition(canceled == 0)
+
+var abandoned: CollectionPosterTransfers<String, String>.Lease? =
+    shared.acquire("other", receive: { _ in }, start: start)
+withExtendedLifetime(abandoned) {}
+abandoned = nil
+precondition(canceled == 1)
 `);
 }, 120_000);

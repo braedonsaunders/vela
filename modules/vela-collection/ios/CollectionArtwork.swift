@@ -15,7 +15,20 @@ final class CollectionArtwork {
     }
     private let cache = NSCache<Key, CGImage>()
     private let previews = CollectionArtwork.decodeQueue("preview", workers: 3, qos: .userInitiated)
-    private let fullImages = CollectionArtwork.decodeQueue("full", workers: 1, qos: .utility)
+    private let fullImages = CollectionArtwork.decodeQueue("full", workers: 1, qos: .userInitiated)
+    private struct Source: Hashable {
+        let url: URL
+        let headers: [String: String]
+    }
+    private final class EncodedFile {
+        let location: URL
+
+        init(location: URL) { self.location = location }
+
+        deinit { try? FileManager.default.removeItem(at: location) }
+    }
+    private typealias Transfers = CollectionPosterTransfers<Source, EncodedFile>
+    private let transfers = Transfers { dispose in DispatchQueue.main.async(execute: dispose) }
     private static let log = Logger(subsystem: "app.ether.vela", category: "collection-artwork")
 
     private static func decodeQueue(_ name: String, workers: Int, qos: QualityOfService) -> OperationQueue {
@@ -38,12 +51,17 @@ final class CollectionArtwork {
         let lifetime = Operation()
         let preview: Bool
         let diagnostics: Bool
+        let shareEncoded: Bool
+        let deferred: Bool
+        var encodedLease: Transfers.Lease?
         var started = false
         var speculative = false
 
-        init(preview: Bool, diagnostics: Bool) {
+        init(preview: Bool, diagnostics: Bool, shareEncoded: Bool, deferred: Bool) {
             self.preview = preview
             self.diagnostics = diagnostics
+            self.shareEncoded = shareEncoded
+            self.deferred = deferred
         }
     }
 
@@ -71,8 +89,10 @@ final class CollectionArtwork {
                 guard self != nil else { return }
                 let sources = paint.scene(card.rest, in: paint.size).artwork
                 DispatchQueue.main.async { [weak self] in
-                    self?.requests = sources.compactMap {
-                        CollectionArtwork.shared.load($0.preview ?? $0, speculative: true, preview: true, diagnostics: diagnostics) { _ in }
+                    self?.requests = sources.compactMap { full in
+                        let preview = full.preview ?? full
+                        return CollectionArtwork.shared.load(preview, speculative: true, preview: true, diagnostics: diagnostics,
+                                                             shareEncoded: preview != full && preview.uri == full.uri) { _ in }
                     }
                 }
             }
@@ -95,15 +115,19 @@ final class CollectionArtwork {
     // Each visible or prefetched cell owns its subscription. A recycled cell releases
     // its requests, and the last subscriber cancels network work for that artwork.
     func load(_ artwork: CollectionPaint.Artwork, speculative: Bool = false, preview: Bool = false,
-              diagnostics: Bool = false, completion: @escaping (CGImage?) -> Void) -> Request? {
-        if let image = cached(artwork) { completion(image); return nil }
+              diagnostics: Bool = false, shareEncoded: Bool = false, deferred: Bool = false, completion: @escaping (CGImage?) -> Void) -> Request? {
         guard let url = artwork.url else { completion(nil); return nil }
+        if let image = cached(artwork) {
+            let lease = shareEncoded && preview ? transfers.retain(Source(url: url, headers: artwork.headers)) : nil
+            completion(image)
+            return lease.map { held in Request { withExtendedLifetime(held) {} } }
+        }
         let subscriber = UUID()
         let flight: Flight
         if let existing = inFlight[artwork] {
             flight = existing
         } else {
-            flight = Flight(preview: preview, diagnostics: diagnostics)
+            flight = Flight(preview: preview, diagnostics: diagnostics, shareEncoded: shareEncoded, deferred: deferred)
             inFlight[artwork] = flight
             if speculative { waiting.append(artwork) }
         }
@@ -116,14 +140,18 @@ final class CollectionArtwork {
         }
         drainLookahead()
         let id = flight.id
-        return Request { [weak self] in
-            DispatchQueue.main.async {
+        return Request { [weak self, flight] in
+            // The preview subscription also pins shared bytes after decoding.
+            // Keep the flight alive until its subscriber has actually been released.
+            DispatchQueue.main.async { [flight] in
+                defer { withExtendedLifetime(flight) {} }
                 guard let self, let active = self.inFlight[artwork], active.id == id else { return }
                 active.completions[subscriber] = nil
                 if active.completions.isEmpty {
                     self.retire(artwork, flight: active)
                     active.lifetime.cancel()
-                    active.task?.cancel()
+                    if !active.shareEncoded { active.task?.cancel() }
+                    // Other stages or warmup leases may still own the shared file.
                     self.scheduleDrain()
                 }
             }
@@ -172,43 +200,69 @@ final class CollectionArtwork {
         let preview = flight.preview
         let diagnostics = flight.diagnostics
         let queue = preview ? previews : fullImages
-        let decodeImage: (@escaping () -> CGImage?, URL?) -> Void = { read, temporaryFile in
-            queue.addOperation {
-                defer { if let temporaryFile { try? FileManager.default.removeItem(at: temporaryFile) } }
+        let deferred = flight.deferred
+        let decodeImage: (@escaping () -> CGImage?) -> Void = { read in
+            let operation = BlockOperation {
                 guard !lifetime.isCancelled else { return }
                 let image = read()
                 guard !lifetime.isCancelled else { return }
                 if diagnostics { Self.mark(image == nil ? "decode-failed" : "decoded", artwork, preview: preview) }
                 finish(image)
             }
+            operation.qualityOfService = deferred ? .utility : .userInitiated
+            operation.queuePriority = deferred ? .low : .normal
+            queue.addOperation(operation)
         }
-        if diagnostics { Self.mark("request", artwork, preview: preview) }
         if url.isFileURL {
-            decodeImage({ Self.decodeFile(url, artwork) }, nil)
+            if diagnostics { Self.mark("request", artwork, preview: preview) }
+            decodeImage { Self.decodeFile(url, artwork) }
         } else if url.scheme == "data" && url.absoluteString.utf8.count <= Self.maxEncodedBytes {
-            decodeImage({ (try? Data(contentsOf: url)).flatMap { Self.decode($0, artwork) } }, nil)
+            if diagnostics { Self.mark("request", artwork, preview: preview) }
+            decodeImage { (try? Data(contentsOf: url)).flatMap { Self.decode($0, artwork) } }
         } else if url.scheme == "http" || url.scheme == "https" {
-            var request = URLRequest(url: url)
-            artwork.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
-            let network = collectionSignposts.beginInterval("Download artwork", id: collectionSignposts.makeSignpostID())
-            let task = URLSession.shared.downloadTask(with: request) { file, response, _ in
-                collectionSignposts.endInterval("Download artwork", network)
-                let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard !lifetime.isCancelled, let file, (200..<300).contains(status) else { finish(nil); return }
-                if diagnostics { Self.mark("bytes-complete", artwork, preview: preview) }
-                // Take ownership before returning to URLSession. Never hold its callback queue while decoding.
-                let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("vela-art-" + id.uuidString)
-                do { try FileManager.default.moveItem(at: file, to: temporary) }
-                catch { finish(nil); return }
-                decodeImage({ Self.decodeFile(temporary, artwork) }, temporary)
+            let decodeFile: (EncodedFile?) -> Void = { file in
+                guard !lifetime.isCancelled, let file else { finish(nil); return }
+                decodeImage { Self.decodeFile(file.location, artwork) }
             }
-            flight.task = task
-            task.priority = preview ? (flight.speculative ? URLSessionTask.defaultPriority : URLSessionTask.highPriority)
-                : (flight.speculative ? URLSessionTask.lowPriority : URLSessionTask.defaultPriority)
-            task.resume()
-        } else {
-            finish(nil)
+            if flight.shareEncoded {
+                let source = Source(url: url, headers: artwork.headers)
+                flight.encodedLease = transfers.acquire(source, receive: decodeFile) { complete in
+                    let task = self.download(artwork, url: url, flight: flight) { file in
+                        DispatchQueue.main.async { complete(file) }
+                    }
+                    flight.task = task
+                    return { task.cancel() }
+                }
+            } else {
+                flight.task = download(artwork, url: url, flight: flight, complete: decodeFile)
+            }
+        } else { finish(nil) }
+    }
+
+    private func download(_ artwork: CollectionPaint.Artwork, url: URL, flight: Flight,
+                          complete: @escaping (EncodedFile?) -> Void) -> URLSessionDownloadTask {
+        let id = flight.id
+        let diagnostics = flight.diagnostics
+        let preview = flight.preview
+        if diagnostics { Self.mark("request", artwork, preview: preview) }
+        var request = URLRequest(url: url)
+        artwork.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
+        let network = collectionSignposts.beginInterval("Download artwork", id: collectionSignposts.makeSignpostID())
+        let task = URLSession.shared.downloadTask(with: request) { file, response, _ in
+            collectionSignposts.endInterval("Download artwork", network)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard let file, (200..<300).contains(status) else { complete(nil); return }
+            if diagnostics { Self.mark("bytes-complete", artwork, preview: preview) }
+            // Take ownership before returning to URLSession. Never hold its callback queue while decoding.
+            let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("vela-art-" + id.uuidString)
+            do { try FileManager.default.moveItem(at: file, to: temporary) }
+            catch { complete(nil); return }
+            complete(EncodedFile(location: temporary))
         }
+        task.priority = preview ? (flight.speculative ? URLSessionTask.defaultPriority : URLSessionTask.highPriority)
+            : (flight.speculative ? URLSessionTask.lowPriority : URLSessionTask.defaultPriority)
+        task.resume()
+        return task
     }
 
     private static func decodeFile(_ file: URL, _ artwork: CollectionPaint.Artwork) -> CGImage? {

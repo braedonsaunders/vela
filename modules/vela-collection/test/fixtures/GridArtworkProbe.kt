@@ -53,6 +53,23 @@ fun main() {
   val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
   check(gridArtworkURL(ambiguous, 238) == ambiguous)
 
+  check(sharesGridPosterTransfer(other, other))
+  check(!sharesGridPosterTransfer(mock, gridPreviewURL(mock, 64)))
+  val shown = mutableListOf<String>()
+  var transfers = 0
+  lateinit var bodyReady: (String?) -> Unit
+  val stages = GridPosterStages<String>({ shown += "$it:96" }, { shown += "$it:600" })
+  stages.request { ready -> transfers++; bodyReady = ready }
+  stages.setSettled(true)
+  stages.setSettled(false)
+  stages.request { transfers++ }
+  bodyReady("body")
+  check(transfers == 1 && shown == listOf("body:96"))
+  stages.setSettled(true)
+  stages.setSettled(false)
+  stages.setSettled(true)
+  check(transfers == 1 && shown == listOf("body:96", "body:600"))
+
   val pressed = CardPressIdentity(1, Position("movies", 4), "A")
   check(pressed.heldAction(1, "A") == pressed)
   check(pressed.heldAction(1, "B") == null)

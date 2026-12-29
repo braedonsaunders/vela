@@ -54,3 +54,39 @@ internal fun gridPreviewURL(uri: String, pixels: Int): String {
   val original = width.value.toIntOrNull() ?: return uri
   return if (pixels in 1 until original) uri.replaceRange(width.range, pixels.toString()) else uri
 }
+
+
+/** The viewport and the encoded response each release a different stage. */
+internal class GridPosterStages<T : Any>(private val preview: (T) -> Unit, private val full: (T) -> Unit) {
+  private var requested = false
+  private var settled = false
+  private var source: T? = null
+  private var upgraded = false
+
+  fun request(fetch: ((T?) -> Unit) -> Unit) {
+    if (requested) return
+    requested = true
+    fetch { value ->
+      if (value != null) {
+        source = value
+        preview(value)
+        upgrade()
+      }
+    }
+  }
+
+  fun setSettled(value: Boolean) {
+    settled = value
+    upgrade()
+  }
+
+  private fun upgrade() {
+    val encoded = source ?: return
+    if (!settled || upgraded) return
+    upgraded = true
+    full(encoded)
+  }
+}
+
+internal fun sharesGridPosterTransfer(uri: String, previewUri: String): Boolean =
+  uri == previewUri && (uri.startsWith("http://") || uri.startsWith("https://"))
