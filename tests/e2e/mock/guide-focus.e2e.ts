@@ -166,6 +166,8 @@ test('the header names the focused programme when its listings arrive after the 
     // The viewer is past the loaded listings. Let the resting guide report its place without them.
     expect(waiting).toBeGreaterThan(0);
     await new Promise(resolve => setTimeout(resolve, 1000));
+    // Focus stays in the programme area, never on the channel name beside it.
+    expect(await page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? '')).toMatch(/^guide-(programme|gap|empty)-/);
   } finally { deliver(); }
 
   await expect.poll(async () => {

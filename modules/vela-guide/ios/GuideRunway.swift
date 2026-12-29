@@ -47,3 +47,15 @@ func guideViewportOffset(_ point: CGPoint, content: CGSize, viewport: CGSize) ->
     CGPoint(x: min(max(0, point.x), max(0, content.width - viewport.width)),
             y: min(max(0, point.y), max(0, content.height - viewport.height)))
 }
+
+
+/// The viewport clamps the destination. Programme paint never changes a touch step.
+func guideTouchFlingStep(distance: CGFloat, speed: CGFloat, elapsed: TimeInterval, unit: CGFloat,
+                         horizontal: Bool) -> (delta: CGFloat, speed: CGFloat) {
+    let interval = min(0.04, max(0, elapsed))
+    let requested = horizontal ? min(unit * 180, max(unit * 55, abs(distance) * 1.8))
+        : max(unit * 4, abs(distance) * 3.5)
+    let next = speed + (requested - speed) * min(1, interval * 16)
+    let step = min(abs(distance), next * interval)
+    return (distance < 0 ? -step : step, next)
+}

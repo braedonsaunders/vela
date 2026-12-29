@@ -186,7 +186,9 @@ export class PlexLink {
     if (!account || this.pin?.code !== code || !resource) throw new Error('Link Plex again to choose a server');
     const verified = await this.verifiedOrigins(resource, pageSecure);
     for (const origin of verified) {
-      const ether = await probeEther(origin);
+      // This answer decides for good how the server is saved. A real Plex server refuses the read at once;
+      // an Ether far away or just waking up may need longer than the usual three seconds.
+      const ether = await probeEther(origin, 8000);
       if (this.account !== account || this.pin?.code !== code) throw new Error('Link Plex again to choose a server');
       const exchangeKey = this.exchangeKeys.get(id) ?? signIn.idempotencyKey;
       this.exchangeKeys.set(id, exchangeKey);
