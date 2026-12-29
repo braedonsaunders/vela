@@ -26,7 +26,7 @@ export interface TouchGuideStyle {
   fontScale: number;
   colours: Record<string, string>;
   fonts: Record<string, string>;
-  labels: { earlier: msg('ui.earlierProgrammes'), later: msg('ui.laterProgrammes'), watch: string; details: string; top: string; guide: string; earlier: string; later: string; empty: string };
+  labels: { watch: string; details: string; top: string; guide: string; earlier: string; later: string; empty: string };
   rows: { id: string; favourite: boolean; group: string; now: string; airing: boolean; progress: number; remaining: string; next: string; watch: string; unavailable: boolean; empty: boolean; loading: boolean }[];
 }
 
