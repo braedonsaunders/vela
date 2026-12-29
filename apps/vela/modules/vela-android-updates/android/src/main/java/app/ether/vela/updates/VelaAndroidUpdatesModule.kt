@@ -124,6 +124,8 @@ class VelaAndroidUpdatesModule : Module() {
       promise.resolve(action())
     } catch (failure: UpdateRefused) {
       promise.reject(failure.reason, null, null)
+    } catch (_: UpdatePaused) {
+      promise.reject("paused", null, null)
     } catch (_: IOException) {
       promise.reject("network", null, null)
     } catch (failure: Exception) {

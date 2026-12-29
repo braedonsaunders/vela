@@ -15,7 +15,8 @@ const scheduleTimeout = (run: () => void, delay: number) => {
 const refusedFile = new Set<UpdateFailure>(['size', 'hash', 'package', 'certificate', 'version']);
 export interface AndroidUpdateHost {
   updateBase?: string;
-  manifest(): Promise<SignedManifest>;
+  /** Null means the release channel has no published manifest. */
+  manifest(): Promise<SignedManifest | null>;
   rememberManifest?(): Promise<void>;
   cachedManifest?(): Promise<SignedManifest | null>;
   cachedApk?(update: AndroidUpdate): Promise<Transfer | null>;
@@ -152,9 +153,11 @@ export class AndroidUpdater {
     this.busy = true;
     if (manual) this.set({ phase: 'checking' });
     try {
-      const { text, signatureValid } = await this.host.manifest();
-      const update = selectAndroidUpdate(text, signatureValid, this.installed, this.now(), this.host.updateBase);
-      if (this.host.rememberManifest) await this.host.rememberManifest().catch(() => {});
+      const manifest = await this.host.manifest();
+      const update = manifest
+        ? selectAndroidUpdate(manifest.text, manifest.signatureValid, this.installed, this.now(), this.host.updateBase)
+        : null;
+      if (manifest && this.host.rememberManifest) await this.host.rememberManifest().catch(() => {});
       this.lastCheck = this.now();
       this.retryAfter = 0;
       this.write('android-update.checked', String(this.lastCheck));
@@ -167,7 +170,7 @@ export class AndroidUpdater {
     } catch (error) {
       if (manual) {
         if (before.phase === 'ready' || before.phase === 'permission') this.cachedProbe = '';
-        const reason = error instanceof UpdateError ? error.reason : 'network';
+        const reason = error instanceof UpdateError ? error.reason : 'manifest';
         this.set({ phase: 'failed', reason, retry: 'check' });
       } else {
         this.retryAfter = this.now() + automaticRetryDelay;

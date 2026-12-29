@@ -4,7 +4,7 @@ import { preferences } from './preferences';
 
 type NativeUpdates = Omit<AndroidUpdateHost, 'download' | 'manifest' | 'cachedManifest' | 'cachedApk' | 'abandonInstall' | 'setIdle' | 'rememberManifest'> & {
   capability(): (AndroidInstall & { updateBase: string }) | null;
-  manifest(cached: boolean): Promise<Awaited<ReturnType<AndroidUpdateHost['manifest']>> | null>;
+  manifest(cached: boolean): Promise<Awaited<ReturnType<AndroidUpdateHost['manifest']>>>;
   cachedApk(versionCode: number, bytes: number, sha256: string): ReturnType<NonNullable<AndroidUpdateHost['cachedApk']>>;
   abandonInstall(attempt: number): Promise<'installing' | 'ended'>;
   setIdle(idle: boolean): void;
@@ -31,11 +31,7 @@ export function androidUpdater(isIdle: () => boolean) {
   if (!installed) return undefined;
   return new AndroidUpdater(installed, {
     updateBase: installed.updateBase,
-    manifest: async () => {
-      const signed = await nativeResult(native.manifest(false));
-      if (!signed) throw new UpdateError('manifest');
-      return signed;
-    },
+    manifest: () => nativeResult(native.manifest(false)),
     rememberManifest: () => native.rememberManifest(),
     cachedManifest: () => nativeResult(native.manifest(true)),
     cachedApk: update => nativeResult(native.cachedApk(update.versionCode, update.bytes, update.sha256)),

@@ -561,3 +561,27 @@ test('Android updater offers a new download if Android evicted the already verif
   expect(installs).toBe(2);
   expect(discarded).toBe(0);
 });
+
+test('an unpublished Android channel is a completed check, while transport errors remain retryable', async () => {
+  let failure: Error | undefined;
+  let remembered = 0;
+  const { updater, prefs } = fixture({
+    manifest: async () => {
+      if (failure) throw failure;
+      return null;
+    },
+    rememberManifest: async () => { remembered++; },
+  });
+  updater.foreground(true);
+  await settle();
+  expect(updater.snapshot()).toEqual({ phase: 'current' });
+  expect(prefs.get('android-update.checked')).toBe(String(now));
+  expect(remembered).toBe(0);
+
+  failure = new UpdateError('network');
+  await updater.check();
+  expect(updater.snapshot()).toEqual({ phase: 'failed', reason: 'network', retry: 'check' });
+  failure = new Error('unexpected manifest response');
+  await updater.check();
+  expect(updater.snapshot()).toEqual({ phase: 'failed', reason: 'manifest', retry: 'check' });
+});

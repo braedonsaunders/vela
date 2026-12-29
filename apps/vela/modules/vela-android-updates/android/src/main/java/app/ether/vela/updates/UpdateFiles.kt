@@ -70,7 +70,15 @@ internal class UpdateFiles(context: Context, private val base: AndroidUpdateBase
         Base64.decode(saved.getString("document"), Base64.DEFAULT) to
           Base64.decode(saved.getString("signature"), Base64.DEFAULT)
       } catch (_: Exception) { return null }
-    } else smallFile(url, 16_384, token) to smallFile("$url.sig", 256, token)
+    } else {
+      fetchedChannel = null
+      val bytes = smallFile(url, 16_384, token, allowMissing = true)
+      if (bytes == null) {
+        channel.delete()
+        return null
+      }
+      bytes to (smallFile("$url.sig", 256, token) ?: throw UpdateRefused("manifest"))
+    }
     requireForeground(token)
     val signature = try {
       Base64.decode(signatureBytes.toString(Charsets.US_ASCII).trim(), Base64.DEFAULT)
@@ -108,9 +116,12 @@ internal class UpdateFiles(context: Context, private val base: AndroidUpdateBase
     }
   }
 
-  private fun smallFile(url: String, limit: Int, token: Int): ByteArray =
+  private fun smallFile(url: String, limit: Int, token: Int, allowMissing: Boolean = false): ByteArray? =
     request(url, 0, token) { response ->
-      if (response.responseCode != 200) throw IOException()
+      val status = response.responseCode
+      requireForeground(token)
+      if (allowMissing && status == 404) return@request null
+      if (status != 200) throw UpdateRefused("manifest")
       response.inputStream.use { input ->
         val bytes = ByteArrayOutputStream()
         val buffer = ByteArray(4096)
@@ -247,7 +258,7 @@ internal class UpdateFiles(context: Context, private val base: AndroidUpdateBase
       try {
         requireForeground(token)
         if (response.responseCode !in listOf(301, 302, 303, 307, 308)) return block(response)
-        url = URL(url, response.getHeaderField("Location") ?: throw IOException())
+        url = URL(url, response.getHeaderField("Location") ?: throw UpdateRefused("url"))
       } finally {
         connection = null
         response.disconnect()
