@@ -672,7 +672,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         }
       } else if (touch && !web && (v.drive === 'left' || v.drive === 'right')) {
         const { from, to } = nativeTouchTimeRead(v, v.drive);
-        p.onRange(from, to);
+        p.onRange(from, to, { from: v.from, to: v.to, blockMinutes: 180 });
       } else if (appleTablet) {
         const { from, to, near } = appleTabletGuideRead(v, p.model.minutes);
         p.onRange(from, to, to > near.to ? near : undefined);

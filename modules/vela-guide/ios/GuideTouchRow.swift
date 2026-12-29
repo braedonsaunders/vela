@@ -355,6 +355,7 @@ final class GuideTouchRow {
     private(set) var origin: CGFloat = 0
     private var lastFacts: NSDictionary?, lastDrawing: NSDictionary?
     private var loading = false, empty = false
+    private var spans = GuideLoadedSpans([:])
     private var placeholderRadius: CGFloat = -1
 
     private let activateProgramme: (Int, GuideTouchCell, CGFloat) -> Void
@@ -457,6 +458,7 @@ final class GuideTouchRow {
         let height = max(0, bounds.height - 2 * top - 1)
         // Cells keep their scheduled positions. Only the clipped row moves.
         // The label still gets the visible width for sticky text at either edge.
+        placeholder.isHidden = !loading && !empty && spans.intersects(offset, offset + bounds.width)
         programmeStrip.isHidden = used == 0
         if programmeStrip.frame != bounds { programmeStrip.frame = bounds }
         let left = rtl ? -offset : offset
@@ -478,6 +480,7 @@ final class GuideTouchRow {
     private func configure(_ drawing: [String: Any]?, channelName: String, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool) {
         let raw = drawing ?? [:]
         origin = guideNumber(raw["originX"], 0)
+        spans = GuideLoadedSpans(raw)
         let palette = (raw["colours"] as? [String: Any] ?? [:]).mapValues(guideColour)
         let next = raw["cells"] as? [[String: Any]] ?? []
         while cells.count < next.count {
@@ -497,7 +500,6 @@ final class GuideTouchRow {
         separator.backgroundColor = style.colour("separator")
         loading = facts == nil || facts?["loading"] as? Bool == true
         empty = facts?["empty"] as? Bool == true && used == 0
-        placeholder.isHidden = !loading && !empty
         placeholder.isAccessibilityElement = empty; placeholder.accessibilityTraits = .button
         placeholder.accessibilityLabel = facts?["watch"] as? String; placeholder.activate = watch
         placeholder.layer.cornerRadius = guideNumber(raw["radius"], 8)

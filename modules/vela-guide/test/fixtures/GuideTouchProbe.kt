@@ -59,23 +59,9 @@ fun main() {
     GuideTimeRange(80.0, 260.0)) == GuideTimeRange(0.0, 300.0))
   check(guideTouchRetainedRange(GuideTimeRange(600.0, 900.0), GuideTimeRange(0.0, 300.0),
     GuideTimeRange(660.0, 860.0)) == GuideTimeRange(600.0, 900.0))
-  check(guideTouchCoveredOffset(300.0, 570.0, 240.0, 540.0, 120f) == 420.0)
-  check(guideTouchCoveredOffset(300.0, 100.0, 240.0, 540.0, 120f) == 240.0)
-  check(guideTouchCoveredOffset(300.0, 360.0, 240.0, 540.0, 120f) == 360.0)
-  // A jump beyond the current drawing can still pan back towards it.
-  check(guideTouchCoveredOffset(600.0, 540.0, 240.0, 540.0, 120f) == 540.0)
-  check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 540.0, 120f) == 600.0)
-  check(guideTouchCoveredOffset(600.0, 660.0, 240.0, 300.0, 120f) == 660.0)
   val ranges = guideTouchListingRanges(listOf(GuideTimeRange(300.0, 360.0),
     GuideTimeRange(0.0, 120.0), GuideTimeRange(110.0, 150.0), GuideTimeRange(150.0, 180.0)))
   check(ranges == listOf(GuideTimeRange(0.0, 180.0), GuideTimeRange(300.0, 360.0)))
-  check(guideTouchListingOffset(90.0, 170.0, 60.0, ranges) == 120.0)
-  check(guideTouchListingOffset(90.0, -10.0, 60.0, ranges) == 0.0)
-  check(guideTouchListingOffset(120.0, 200.0, 60.0, listOf(GuideTimeRange(0.0, 360.0))) == 200.0)
-  check(guideTouchListingOffset(190.0, 250.0, 60.0, ranges) == 190.0)
-  check(guideTouchListingOffset(265.0, 320.0, 90.0, ranges) == 300.0)
-  check(guideTouchListingOffset(190.0, 250.0, 60.0, null) == 250.0)
-  check(guideTouchListingOffset(90.0, 110.0, 60.0, emptyList()) == 90.0)
   // After a time change, rows without coverage at the new time must stop the glide.
   check(guideTouchRowEdge(100.0, 480.0, 200.0, 100.0, 20) { it < 5 } == 300.0)
   check(guideTouchRowEdge(100.0, 480.0, 200.0, 100.0, 20) { it < 8 } == 480.0)
@@ -121,6 +107,10 @@ fun main() {
   }
   check(layout.timeline == 276f)
   check(layout.maxX == 5484.0)
+  // Move beyond the last prepared range without waiting for its replacement.
+  check(layout.timeOffset(600.0 * layout.scale) == 2400.0)
+  check(layout.timeOffset(2000.0 * layout.scale) == layout.maxX)
+  check(layout.timeOffset(-1.0) == 0.0)
   check(layout.requestedMinute(120.0, 480.0) == 210)
   check(layout.requestedMinute(480.0, 120.0) == 30)
   check(layout.requestedMinute(480.0, 480.0) == null)

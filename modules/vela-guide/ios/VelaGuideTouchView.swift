@@ -34,6 +34,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var flingLink: CADisplayLink?
     private var flingClock: CFTimeInterval = 0
     private var flingSpeed: CGFloat = 0
+    private var horizontalFling: Bool { flingGoal.map { abs($0.x - guideOffset.x) > 0.5 } ?? false }
     private var flingStart: (offset: CGPoint, time: CFTimeInterval)?
     private var flingBlocked: CFTimeInterval = 0
     private var flingWait = GuideRunwayWait()
@@ -268,7 +269,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         clock.text = data["nowLabel"] as? String
         accessibilityLabel = style.label("guide")
         applyStyle()
-        if lineupChanged || oldMode != style.nowList { stopFling() }
+        if oldMode != style.nowList || lineupChanged && !horizontalFling { stopFling() }
         else if let goal = flingGoal, oldStart != startsAt || oldScale != scale {
             flingGoal = CGPoint(x: (goal.x / oldScale + delta) * scale, y: goal.y)
             flingWait.reset()
@@ -289,7 +290,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 y: rowTop(index) + min(rowHeight(index) - 1, inset)))
             if flingX != nil {
                 flingX = nextOffset.x
-                if nextOffset.y != scroll.contentOffset.y { stopFling() }
+                if nextOffset.y != scroll.contentOffset.y { scroll.contentOffset.y = nextOffset.y }
             }
             if flingX == nil, nextOffset != scroll.contentOffset { scroll.setContentOffset(nextOffset, animated: false) }
             if dragPosition != nil, nextOffset != oldOffset { dragPosition = nextOffset }
@@ -485,13 +486,20 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let dx = proposed.x - previous.x, dy = proposed.y - previous.y
         guard max(abs(dx), abs(dy)) > 0.01 else { return }
         let horizontal = !style.nowList && abs(dx) > abs(dy)
-        let position = horizontal ? previous.x : previous.y
-        let change = horizontal ? dx : dy
+        if horizontal {
+            dragTarget = nil
+            dragDirection = dx > 0 ? "right" : "left"
+            dragPosition = proposed
+            dragWait.reset()
+            return
+        }
+        let position = previous.y
+        let change = dy
         let forward = change > 0
-        let edge = horizontal ? loadedTimeEdge(previous, forward: forward) : loadedRowEdge(previous, forward: forward)
+        let edge = loadedRowEdge(previous, forward: forward)
         let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
         dragTarget = proposed
-        dragDirection = horizontal ? (forward ? "right" : "left") : nil
+        dragDirection = nil
         if room >= abs(change) {
             dragWait.reset()
             dragPosition = proposed
@@ -499,7 +507,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             dragPosition = proposed
         } else {
             let limited = position + (forward ? room : -room)
-            let next = horizontal ? CGPoint(x: limited, y: previous.y) : CGPoint(x: previous.x, y: limited)
+            let next = CGPoint(x: previous.x, y: limited)
             dragPosition = next
             guard next != proposed else { return }
             applying = true
@@ -558,20 +566,22 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let speed = horizontal
             ? min(scale * 180, max(scale * 55, abs(distance) * 1.8))
             : max(row * 4, abs(distance) * 3.5)
-        let edge = horizontal ? loadedTimeEdge(offset, forward: forward) : loadedRowEdge(offset, forward: forward)
-        let position = horizontal ? offset.x : offset.y
-        let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
-        let unrestricted: Bool
-        if room >= min(abs(distance), speed * 0.1) {
-            flingWait.reset()
-            unrestricted = false
-        } else {
-            unrestricted = flingWait.mayPass(edge: edge, now: link.timestamp)
+        var room = CGFloat.infinity
+        if !horizontal {
+            let edge = loadedRowEdge(offset, forward: forward)
+            let covered = max(0, edge.map { forward ? $0 - offset.y : offset.y - $0 } ?? 0)
+            if covered >= min(abs(distance), speed * 0.1) {
+                flingWait.reset()
+                room = covered
+            } else if !flingWait.mayPass(edge: edge, now: link.timestamp) {
+                room = covered
+            }
         }
-        let wantedSpeed = unrestricted ? speed : min(speed, room * 12)
+        let position = horizontal ? offset.x : offset.y
+        let wantedSpeed = min(speed, room * 12)
         flingSpeed += (wantedSpeed - flingSpeed) * min(1, elapsed * 16)
-        let allowed = min(abs(distance), flingSpeed * elapsed, unrestricted ? .infinity : room)
-        if diagnostics, !unrestricted, room < 1 { flingBlocked += elapsed }
+        let allowed = min(abs(distance), flingSpeed * elapsed, room)
+        if diagnostics, room < 1 { flingBlocked += elapsed }
         let next = position + (forward ? allowed : -allowed)
         let proposed = horizontal ? CGPoint(x: next, y: offset.y) : CGPoint(x: offset.x, y: next)
         if proposed != offset {
@@ -582,20 +592,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             } else { scroll.setContentOffset(proposed, animated: false) }
         }
         reportWindow()
-    }
-
-    private func loadedTimeEdge(_ offset: CGPoint, forward: Bool) -> CGFloat? {
-        let width = timeline.bounds.width
-        let visible = offset.x + (forward ? width : 0)
-        let first = firstRow, end = min(channels.count, rowAt(offset.y + scroll.bounds.height) + 1)
-        var sharedEdge: CGFloat?
-        for index in first..<end {
-            guard let id = channels[index]["id"] as? String else { return nil }
-            if details[id]?["empty"] as? Bool == true || details[id]?["unavailable"] as? Bool == true { continue }
-            guard let edge = coverage[id]?.edge(at: visible, forward: forward) else { return nil }
-            sharedEdge = sharedEdge.map { forward ? min($0, edge) : max($0, edge) } ?? edge
-        }
-        return sharedEdge.map { $0 - (forward ? width : 0) }
     }
 
     private func loadedRowEdge(_ offset: CGPoint, forward: Bool) -> CGFloat? {
@@ -663,8 +659,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 drive = goal.y > scroll.contentOffset.y ? "down" : "up"
             }
         }
-        if style.phone, scroll.isDragging, drive == nil { drive = dragDirection }
-        if style.phone, let drive, requestedMinute == nil {
+        if scroll.isDragging, drive == nil { drive = dragDirection }
+        if let drive, requestedMinute == nil {
             if drive == "right" { requestedMinute = min(minutes, ceil((x + width + 120) / 30) * 30) }
             if drive == "left" { requestedMinute = max(0, floor((x - 120) / 30) * 30) }
         }

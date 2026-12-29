@@ -209,7 +209,6 @@ final class VelaGuideCollectionView: ExpoView {
     private var glide: CADisplayLink?
     private var lastFrame: CFTimeInterval = 0
     private var verticalWait = GuideRunwayWait()
-    private var horizontalWait = GuideRunwayWait()
     private var panDirection: GuideTVDirection?
     private var panRemainder: CGFloat = 0
     private var motionStart: CGPoint?
@@ -501,7 +500,6 @@ final class VelaGuideCollectionView: ExpoView {
                 self.destination = clamped(CGPoint(x: destination.x + shift, y: destination.y))
             }
             canvas.offset = CGPoint(x: rebased, y: oldOffset.y)
-            horizontalWait.reset()
         }
         setNeedsLayout()
         if isFocused, let target, changed.contains(target.section) { emit(target, press: false) }
@@ -818,7 +816,6 @@ final class VelaGuideCollectionView: ExpoView {
         glide?.invalidate()
         glide = nil
         verticalWait.reset()
-        horizontalWait.reset()
         if diagnostics, let origin = motionStart {
             let offset = canvas.offset
             GuideNativeDiagnostics.trace("Vela native guide glide rows=\((offset.y - origin.y) / layout.row) minutes=\((offset.x - origin.x) / layout.scale) duration=\(CACurrentMediaTime() - motionStartTime)")
@@ -914,7 +911,6 @@ final class VelaGuideCollectionView: ExpoView {
             } else {
                 trackDrive(direction == .right ? .right : .left)
                 next.x = clamped(CGPoint(x: offset.x + distance, y: offset.y)).x
-                next.x = horizontalRunway(from: offset, towards: next.x, at: time)
                 let limit = max(0, layout.contentSize.width - canvas.bounds.width)
                 let atEnd = direction == .right ? offset.x >= limit : offset.x <= 0
                 // Keep the sub-minute remainder so rounding at 60 Hz cannot
@@ -932,9 +928,8 @@ final class VelaGuideCollectionView: ExpoView {
             next.y += (destination.y - offset.y) * fraction
             if abs(destination.x - next.x) < 1 { next.x = destination.x }
             if abs(destination.y - next.y) < 1 { next.y = destination.y }
-            let x = horizontalRunway(from: offset, towards: next.x, at: time)
             let y = verticalRunway(from: offset, towards: next.y, at: time)
-            next = CGPoint(x: x, y: y)
+            next.y = y
             if next == destination { self.destination = nil }
         }
         if next != offset {
@@ -977,29 +972,6 @@ final class VelaGuideCollectionView: ExpoView {
         if verticalWait.mayPass(edge: edge, now: time) { return wanted }
         let safe = forward ? edge - size.height - layout.row : edge + layout.row * 2
         return forward ? max(offset.y, min(wanted, safe)) : min(offset.y, max(wanted, safe))
-    }
-
-    private func horizontalRunway(from offset: CGPoint, towards wanted: CGFloat, at time: CFTimeInterval) -> CGFloat {
-        guard wanted != offset.x else { return wanted }
-        let size = canvas.bounds.size
-        let forward = wanted > offset.x
-        let visibleEdge = offset.x + (forward ? size.width : 0)
-        let first = max(0, Int(floor(offset.y / layout.row)))
-        let end = min(channels.count, Int(ceil((offset.y + size.height) / layout.row)))
-        var loadedEdge: CGFloat?
-        for row in first..<max(first, end) {
-            guard let id = channels[row]["id"] as? String else { return offset.x }
-            if emptyRows[id] != nil { continue }
-            guard let edge = coverage[id]?.edge(at: visibleEdge, forward: forward) else {
-                return horizontalWait.mayPass(edge: nil, now: time) ? wanted : offset.x
-            }
-            loadedEdge = loadedEdge.map { forward ? min($0, edge) : max($0, edge) } ?? edge
-        }
-        guard let loadedEdge else { horizontalWait.reset(); return wanted }
-        let safe = loadedEdge - (forward ? size.width : 0)
-        let next = forward ? max(offset.x, min(wanted, safe)) : min(offset.x, max(wanted, safe))
-        if next == wanted { horizontalWait.reset(); return wanted }
-        return horizontalWait.mayPass(edge: loadedEdge, now: time) ? wanted : next
     }
 
     override var accessibilityElements: [Any]? {
@@ -1120,7 +1092,6 @@ final class VelaGuideCollectionView: ExpoView {
             self.driveWork = nil
             if CACurrentMediaTime() < self.driveUntil { self.scheduleDriveRest(); return }
             self.drive = nil
-            self.horizontalWait.reset()
             self.bridge.publish()
             self.reportWindow()
         }

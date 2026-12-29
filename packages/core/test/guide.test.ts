@@ -42,6 +42,38 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
 
+test('the current listings read can start while the visible window is still paginating', async () => {
+  const visibleAt = MIDNIGHT + DAY + 6 * HOUR;
+  const data = fakeApi([channel(1)], [
+    programme('c1', 'current', NOW - MINUTE, NOW + HOUR),
+    programme('c1', 'first', visibleAt, visibleAt + HOUR),
+    programme('c1', 'second', visibleAt + HOUR, visibleAt + 2 * HOUR),
+  ], 1);
+  const read = data.api.guide;
+  let firstCursor = false;
+  let currentBeforeCursorFinished = false;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  data.api.guide = async query => {
+    if (query.from === iso(visibleAt) && query.cursor) {
+      firstCursor = true;
+      await pending;
+    }
+    if (query.from === iso(MIDNIGHT + 12 * HOUR)) currentBeforeCursorFinished = true;
+    return read(query);
+  };
+  const loaded = loadGuide(data.api, 1, NOW, scope(), undefined, undefined, ['c1'], { from: 360, to: 500 });
+  try {
+    for (let turn = 0; turn < 20 && !(firstCursor && currentBeforeCursorFinished); turn++) await Promise.resolve();
+    expect(firstCursor).toBe(true);
+    expect(currentBeforeCursorFinished).toBe(true);
+  } finally {
+    release();
+    await loaded;
+  }
+  expect(guideClockRows(await loaded)[0]!.programmes.map(p => p.id)).toEqual(['first', 'second']);
+});
+
 test('whether a programme has a series reaches the guide, before and after the clock moves', async () => {
   const { api } = fakeApi([channel(1)], [
     programme('c1', 'film', NOW + HOUR, NOW + 2 * HOUR, { seriesEligible: false }),

@@ -75,7 +75,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var travelSpeed = 0.0
   private var travelAnchor = 0.0
   private var timeKeyAt = 0L
-  private var requestedEdge: Double? = null
   private var command: Command? = null
   private var serial = Long.MIN_VALUE
   private var pendingFocus = false
@@ -83,7 +82,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val horizontal = GuideScroll()
   private val vertical = GuideScroll()
   private val runwayGate = GuideRunwayGate()
-  private val horizontalTravel = GuideHorizontalTravel()
   private var scheduled = false
   private var needsPrepare = true
   private var lastFrame = 0L
@@ -247,7 +245,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       val delta = (old.startsAt - value.startsAt) / 60_000.0
       if (delta != 0.0 || value.scale != old.scale) {
         minute += delta
-        requestedEdge = requestedEdge?.plus(delta)
         horizontal.snap(guideTimeOffset(horizontal.position / old.scale + delta, value.scale, timelineWidth(value), value.minutes))
       }
     }
@@ -307,18 +304,10 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       Log.i("VelaGuide", "diagnostic held listings selected=$selected suppliedRows=$first..$last rowsWithCells=$supplied cachedVisible=$cached/${end - start}")
     }
     if (!applyCommand()) {
-      val edge = requestedEdge
-      if (edge != null && guideTimeAvailable(edge, value.minutes, value.loadedRanges)) {
-        minute = edge
-        requestedEdge = null
-        align(followTime = true)
-        selectionChanged()
-      } else {
-        align(followRow = !lineupAnchored || old == null || old.row != value.row)
-        val cell = selectedCell(value)
-        if (isFocused && positioned && (oldCell?.id != cell?.id ||
-            oldCell?.clock?.name != cell?.clock?.name || oldCell?.label != cell?.label)) selectionChanged()
-      }
+      align(followRow = !lineupAnchored || old == null || old.row != value.row)
+      val cell = selectedCell(value)
+      if (isFocused && positioned && (oldCell?.id != cell?.id ||
+          oldCell?.clock?.name != cell?.clock?.name || oldCell?.label != cell?.label)) selectionChanged()
     }
     requestFrame()
   }
@@ -327,7 +316,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val next = (raw["serial"] as? Number)?.toLong() ?: return
     if (next <= serial) return
     serial = next
-    requestedEdge = null
     pendingFocus = false
     command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
       (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true,
@@ -478,7 +466,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
             setPreviewHeld(true)
           }
           travelSpeed = 0.0
-          horizontalTravel.reset()
           heldAt = SystemClock.uptimeMillis()
           heldMeasured = false
           runwayGate.reset(heldAt)
@@ -536,7 +523,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun beginTimeTravel(key: Int, current: GuideData) {
     if (travelSpeed != 0.0) return
     travelAnchor = (minute * current.scale - horizontal.position).coerceIn(0.0, timelineWidth(current))
-    requestedEdge = null
     travelSpeed = timeDirection(key) * guideTravelSpeed(55)
     requestFrame()
   }
@@ -555,14 +541,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         val row = rows[lineup.channels[selected].id]
         val offset = row?.originIn(current.startsAt) ?: 0.0
         val step = guideTimeStep(row?.intervals, minute - offset, direction) + offset
-        val available = guideTimeAvailable(step, current.minutes, current.loadedRanges)
-        requestedEdge = step.takeUnless { available }
-        if (available) minute = step
+        minute = guideTravelMinute(minute, step - minute, 1.0, current.minutes)
       }
     }
     selected = selected.coerceIn(0, lineup.channels.lastIndex)
     if (repeat && selected != oldRow && !allowRowTravel(selected, selected.compareTo(oldRow), current)) selected = oldRow
-    if (selected != oldRow) requestedEdge = null
     if (selected != oldRow || minute != oldMinute) {
       positioned = true
       align(followTime = minute != oldMinute)
@@ -608,29 +591,6 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!row.listed) return guideTimeAvailable(minute, current.minutes, current.loadedRanges)
     val cell = row.intervals.cells.getOrNull(row.intervals.firstEndingAfter(from)) ?: return false
     return cell.start < to
-  }
-
-  private fun timeRunway(edge: Double, direction: Int, current: GuideData): Double {
-    var runway = minOf(180.0, guideTimeRunway(edge, direction.toDouble(), current.loadedRanges))
-    val first = floor(vertical.position / current.row).toInt().coerceIn(0, lineup.channels.size)
-    val end = ceil((vertical.position + bodyHeight(current)) / current.row).toInt().coerceIn(first, lineup.channels.size)
-    for (position in first until end) {
-      val row = rows[lineup.channels[position].id] ?: return 0.0
-      if (row.unavailable) continue
-      val localEdge = edge - row.originIn(current.startsAt)
-      // A ready listing window can contain provider schedule gaps. Those
-      // gaps do not mean the app is waiting for data.
-      if (row.coverage.isNotEmpty()) {
-        runway = minOf(runway, guideTimeRunway(localEdge, direction.toDouble(), row.coverage))
-      } else if (row.loaded && !row.listed) {
-        val available = if (direction > 0) row.to - localEdge else localEdge - row.from
-        runway = minOf(runway, maxOf(0.0, available - 30.0))
-      } else {
-        runway = row.intervals.runway(localEdge, direction, runway)
-      }
-      if (runway <= 0) break
-    }
-    return runway
   }
 
   private fun pageRows(current: GuideData) = maxOf(1, floor(bodyHeight(current) / current.row).toInt())
@@ -766,11 +726,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val elapsed = if (lastFrame == 0L) 1.0 / 60 else ((frameTime - lastFrame) / 1e9).coerceIn(0.0, 0.05)
     lastFrame = frameTime
     if (travelSpeed != 0.0) {
-      val direction = if (travelSpeed > 0) 1 else -1
-      val edge = (horizontal.position + if (direction > 0) timelineWidth(current) else 0.0) / current.scale
-      val runway = timeRunway(edge, direction, current)
-      val step = horizontalTravel.step(kotlin.math.abs(travelSpeed), runway, elapsed)
-      val next = guideTravelMinute(minute, step * direction, 1.0, current.minutes)
+      val next = guideTravelMinute(minute, travelSpeed, elapsed, current.minutes)
       if (next != minute) {
         minute = next
         horizontal.snap(guideTimeOffset(minute - travelAnchor / current.scale, current.scale,
@@ -827,7 +783,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val edge = if (travelSpeed != 0.0) {
       val lead = (travelSpeed * 2).coerceIn(-720.0, 720.0)
       floor((minute + lead) / 180) * 180
-    } else requestedEdge
+    } else null
     val drive = when (heldKey) {
       KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> "down"
       KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_PAGE_UP -> "up"

@@ -27,6 +27,7 @@ export function guideTailPending(model: GuideModel, from: number, to: number): b
 
 export interface GuideDayBounds { start: number; end: number; nextEnd: number; previousStart?: number }
 type PendingGuideDay = { start: number; end: number; ticks: GuideModel['ticks'] };
+export type GuideCalendarBlock = PendingGuideDay & { offset: number };
 
 export function pendingGuideDay(bounds: Pick<GuideDayBounds, 'end' | 'nextEnd'>): PendingGuideDay {
   const { end: start, nextEnd: end } = bounds;
@@ -113,7 +114,7 @@ export function guideGridVisit(previous: GuideGridVisit | undefined, opening: nu
 
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
-  previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
+  previous?: PendingGuideDay, calendar?: readonly GuideCalendarBlock[]): GuideModel & { dayStarts: Record<number, number> } {
   const ordered = [...blocks.entries()].sort(([a], [b]) => a - b);
   if (!ordered.length) throw new Error('An empty guide has no timeline');
   const starts: Record<number, number> = {};
@@ -134,6 +135,16 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
     starts[last + 1] = pendingStart;
     minutes += (pending.end - pending.start) / 60000;
   }
+  const calendarTicks: GuideModel['ticks'] = [];
+  if (origin !== undefined && calendar?.length) {
+    for (const day of calendar) {
+      if (day.start < origin || starts[day.offset] !== undefined) continue;
+      const offset = (day.start - origin) / 60000;
+      starts[day.offset] = offset;
+      calendarTicks.push(...day.ticks.map(tick => ({ ...tick, minute: tick.minute + offset })));
+    }
+    minutes = Math.max(minutes, (calendar.at(-1)!.end - origin) / 60000);
+  }
   const base = blocks.get(selected) ?? ordered[0]![1];
   const baseRows = guideClockRows(base);
   const indexed = ordered.map(([day, block]) => ({ offset: starts[day]!, block }));
@@ -147,7 +158,8 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
       ...(prepend?.ticks ?? []),
       ...indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
       ...(pendingStart === undefined || !pending ? [] : pending.ticks.map(t => ({ ...t, minute: t.minute + pendingStart }))),
-    ],
+      ...calendarTicks,
+    ].sort((a, b) => a.minute - b.minute),
     channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : joinDays(baseRows, indexed),
   };
   const epoch = guideClockEpoch(base);
@@ -209,6 +221,14 @@ export function requestedDays(first: number, last: number, from: number, to: num
   if (from <= 180 && first > firstAvailable) days.push(first - 1);
   if (to >= total - 180 && last < 6) days.push(last + 1);
   return days;
+}
+
+/** Empty calendar geometry does not subscribe to listings until it enters the requested time range. */
+export function guideViewportDays(model: Pick<GuideModel, 'dayStarts' | 'minutes'>, range: { from: number; to: number }) {
+  const days = Object.entries(model.dayStarts ?? {}).map(([day, from]) => ({ day: Number(day), from }))
+    .sort((a, b) => a.from - b.from);
+  return days.flatMap(({ day, from }, index) =>
+    from < range.to && (days[index + 1]?.from ?? model.minutes) > range.from ? [day] : []);
 }
 
 /** Predict a new day's offset from the retained timeline, which can start before today. */
