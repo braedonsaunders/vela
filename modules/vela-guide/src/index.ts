@@ -1,13 +1,14 @@
 import { Platform, processColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { useImage, type ImageRef } from 'expo-image';
+import { Image, type ImageRef } from 'expo-image';
 import { guideModelTrace } from '@vela/core';
-import { createElement, memo, useCallback, useLayoutEffect, useMemo, useReducer, useRef, type ComponentType } from 'react';
+import { createElement, memo, useCallback, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentType } from 'react';
 import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/guide/drawing';
 
 import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
 import type { ViewProps } from 'react-native';
+import { retainedImage } from './retained-image';
 
 export const writeGuideTrace = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'
   ? requireNativeModule<{ writeGuideTrace(line: string): void }>('VelaGuide').writeGuideTrace
@@ -15,14 +16,18 @@ export const writeGuideTrace = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_
 
 const AndroidPagePaint = Platform.OS === 'android' && Platform.isTV
   ? requireNativeViewManager<ViewProps & { paint: string; image: ImageRef | null }>('VelaGuide', 'VelaPagePaintView') : undefined;
-const ignorePageArtworkError = () => {};
 
 export const PagePaintSurface: PagePaintComponent | undefined = AndroidPagePaint && memo(function PagePaintSurface(props) {
   return createElement(PagePaintImage, { ...props, key: props.composition.uri });
 });
 
 function PagePaintImage({ composition, ...view }: React.ComponentProps<PagePaintComponent>) {
-  const image = useImage(composition.uri, { maxWidth: 1600, maxHeight: 900, onError: ignorePageArtworkError });
+  const [owner] = useState(() => retainedImage(() => Image.loadAsync(composition.uri, { maxWidth: 1600, maxHeight: 900 })));
+  const [image, setImage] = useState<ImageRef | null>(null);
+  // Activity disconnects passive/layout effects, but keeps insertion effects
+  // and host props until the keyed view is removed.
+  useInsertionEffect(() => () => owner.dispose(), [owner]);
+  useLayoutEffect(() => owner.connect(setImage), [owner]);
   const paint = useMemo(() => JSON.stringify({
     fill: processColor(composition.fill),
     layers: composition.layers.map(layer => 'colors' in layer
