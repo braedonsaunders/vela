@@ -44,6 +44,17 @@ export function shellHeader(root: RNode, ctx: Ctx, env: Env, protectFocus = fals
   return { headers, decorationLimits };
 }
 
+/** Whether a shell without a top navigation bar still floats something across the top of the route,
+ * such as a brand row. A side rail, a bottom dock and a menu's backdrop leave the top free. */
+export function floatsAcrossTop(node: RNode, ctx: Ctx, env: Env): boolean {
+  if (node.kind !== 'box' || !holds(node.when, ctx, env)) return false;
+  const style = (node.states.find(state => holds(state.when, ctx, env))?.layer ?? node.base).style;
+  if (style.display === 'none') return false;
+  if (style.position !== 'absolute') return node.children.some(child => floatsAcrossTop(child, ctx, env));
+  const pinned = (edge: unknown) => edge !== undefined && edge !== 'auto';
+  return pinned(style.top) && pinned(style.left) && pinned(style.right) && !pinned(style.bottom);
+}
+
 type ShellGeometry = ReturnType<typeof shellHeader>;
 
 export function sameShellGeometry(a: ShellGeometry | null, b: ShellGeometry | null): boolean {

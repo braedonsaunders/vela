@@ -15,7 +15,8 @@ import { holdForDrawing } from './launch-signal';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
-import { createHeaderPaint, hasHomeHero, sameShellGeometry, shellHeader } from './shell-header';
+import { PageHeaderBottom } from './page-header';
+import { createHeaderPaint, floatsAcrossTop, hasHomeHero, sameShellGeometry, shellHeader } from './shell-header';
 import { cloneElement, memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
 import { Animated as RNAnimated, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { useSearchPaint, useSearchRenderCommit } from './widgets/search/paint';
@@ -112,9 +113,14 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   const header = useMemo(() => shell?.headers.length
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
   [shell, layout, reportHeader, hero, paint]);
+  // A shell with nothing over its route starts the page at the safe edge, not under the bar the document's
+  // declared inset allows for.
+  const openTop = !!shell && !shell.headers.length && !floatsAcrossTop(node, ctx, host.env)
+    ? host.viewport.headerTop ?? host.viewport.insets.top : undefined;
   const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
   const HomeFocusScope = fullWidthSection ? host.nativeCollections?.HomeFocusScope : undefined;
-  const content = <SkinNode node={node} ctx={ctx} />;
+  const page = <SkinNode node={node} ctx={ctx} />;
+  const content = openTop === undefined ? page : <PageHeaderBottom.Provider value={openTop}>{page}</PageHeaderBottom.Provider>;
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>

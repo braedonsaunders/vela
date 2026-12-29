@@ -12,7 +12,7 @@ import { isStillPaint } from '../src/still-paint';
 import { pointerPolicy, type PointerMode } from '../src/pointer-policy';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import type { Node, SkinDocument } from '@vela/protocol/skin';
-import { createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, sameShellGeometry, shellHeader } from '../src/shell-header';
+import { floatsAcrossTop, createHeaderPaint, hasHomeHero, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader, heroHeaderMode, sameShellGeometry, shellHeader } from '../src/shell-header';
 import { perfReport } from '../../../tools/skin-budget';
 import { items } from '../src/screen/items';
 import type { Ctx, Env } from '../src/vocabulary';
@@ -634,6 +634,18 @@ test.each([
     }
   }
 });
+
+test.each([['phone', 390], ['Fold', 707], ['desktop', 1440], ['TV', 1920]] as const)(
+  'on a %s only the looks with nothing over the page start it at the top edge', (_device, width) => {
+    const open = documents.filter(([, doc]) => {
+      const root = resolveDocument(doc, width).shell!;
+      const ctx = { index: 0 };
+      const env = { small: width < 600, width, viewer: 'Alex', navigation: [], libraries: [], flags: [] } as unknown as Env;
+      return !shellHeader(root, ctx, env).headers.length && !floatsAcrossTop(root, ctx, env);
+    }).map(([name]) => name).sort();
+    expect(open).toEqual(width === 390 ? ['starlit'] : width === 707 ? ['index', 'starlit']
+      : ['gallery', 'index', 'prism', 'starlit']);
+  });
 
 test('system TV focus keeps pointer-transparent shell decoration below the navigation', () => {
   const document = documents.find(([id]) => id === 'latenight')![1];

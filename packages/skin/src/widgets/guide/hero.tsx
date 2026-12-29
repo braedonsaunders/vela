@@ -127,6 +127,9 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   );
 });
 
+/** The picture stands close beside the touch copy: a name cut off by it must still end short of it. */
+const COPY_END = 8;
+
 function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, onReplay, recordings, touchActions }:
   Pick<HeroProps, 'look' | 'channel' | 'programme' | 'tileMarksLive' | 'touchActions' | 'onWatch' | 'onReplay' | 'recordings'>) {
   const kind = programme?.replay;
@@ -134,9 +137,9 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
         {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
-        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0 }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
+        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0, paddingEnd: COPY_END }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
       </View>
-      <Line look={look} size={18} heading={2} style={look.display()}>
+      <Line look={look} size={18} heading={2} style={{ ...look.display(), paddingEnd: COPY_END }}>
         {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
       </Line>
       {touchActions ? <TouchHeaderActions look={look} channel={channel} programme={programme} onWatch={onWatch}
@@ -159,9 +162,9 @@ function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recor
   return <>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
       {programme?.airing ? <LiveBadge look={look} size={9} /> : null}
-      <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1 }}>{numberedChannelName(channel.name, channel.number)}</Line>
+      <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1, paddingEnd: COPY_END }}>{numberedChannelName(channel.name, channel.number)}</Line>
     </View>
-    <Line look={look} size={18} heading={2} style={look.display()}>
+    <Line look={look} size={18} heading={2} style={{ ...look.display(), paddingEnd: COPY_END }}>
       {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
     </Line>
     {programme ? <Line look={look} size={12} color={look.inkSecondary}>
