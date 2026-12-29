@@ -1,5 +1,5 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { copyGuideRows, guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
+import { copyGuideRows, guideClockEpoch, guideClockSource, guideClockRows, guideRowById, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
   const start = guide.dayStarts?.[0];
@@ -68,6 +68,31 @@ export function guideRenderView<T extends { guide: { day: number } | null; day: 
  */
 export function guidePageDay(entering: boolean, shown: number, kept: number | undefined, handOffDay?: number): number {
   return entering ? kept ?? handOffDay ?? 0 : shown;
+}
+
+/** A Search hand-off to a channel and, when known, a programme at a time on its local day. */
+export interface GuideFocus {
+  channelId: string;
+  programmeId: string;
+  minute: number;
+  day?: number;
+}
+
+export function guideHandOffKey(focus?: GuideFocus): string {
+  return focus ? JSON.stringify([focus.channelId, focus.programmeId, focus.minute, focus.day ?? 0]) : '';
+}
+
+/** Resolve the target in the model's timeline only after that day's listings contain the programme. */
+export function guideProgrammeLanding(model: GuideModel, focus: GuideFocus): number | undefined {
+  if (focus.minute < 0) return undefined;
+  const start = guideDayStart(model, focus.day ?? 0);
+  if (start === undefined) return undefined;
+  const minute = start + focus.minute;
+  const channel = guideRowById(guideClockRows(model), focus.channelId);
+  if (!channel?.listingsLoaded || channel.listingsUnavailable ||
+      model.loadedRanges && !model.loadedRanges.some(range => range.from <= minute && minute < range.to) ||
+      focus.programmeId && !channel.programmes.some(programme => programme.id === focus.programmeId)) return undefined;
+  return minute;
 }
 
 export interface GuideGridVisit {

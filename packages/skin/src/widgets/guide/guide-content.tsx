@@ -30,19 +30,13 @@ import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
 import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
-import { guideDayStart, guideGridVisit, guidePageDay, guideRenderView, type GuideGridVisit } from './timeline';
+import { guideDayStart, guideGridVisit, guideHandOffKey, guidePageDay, guideProgrammeLanding, guideRenderView, type GuideFocus, type GuideGridVisit } from './timeline';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { phonePreviewHeight } from './phone-layout';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
-/** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
-export interface GuideFocus {
-  channelId: string;
-  programmeId: string;
-  minute: number;
-  day?: number;
-}
+export type { GuideFocus } from './timeline';
 
 export function GuideWidget({ params }: WidgetProps) {
   return <Guide layout={params.layout === 'cinematic' ? 'cinematic' : undefined} />;
@@ -99,7 +93,9 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const retained = useDeferredValue(current);
   // The mounted grid can continue to navigate its existing listings while
   // the next response renders. Opening and the full-screen handoff are urgent.
-  const view = nativeChrome && live?.GuideSurface?.retainWhileCovered ? current : guideRenderView(current, retained);
+  const staged = active && props.focus ? controller?.programmeGuideFrame(props.focus) : undefined;
+  const view = staged ? { ...current, guide: staged, day: staged.day }
+    : props.focus || nativeChrome && live?.GuideSurface?.retainWhileCovered ? current : guideRenderView(current, retained);
   if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   if (!view.guide) {
     if (view.load === 'failed') {
@@ -141,8 +137,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const listingRows = guideClockRows(model);
   const epoch = guideClockEpoch(model);
   const handOff = focus?.channelId ? focus : undefined;
-  const handOffKey = useMemo(() => handOff
-    ? JSON.stringify([handOff.channelId, handOff.programmeId, handOff.minute, handOff.day]) : '', [handOff]);
+  const handOffKey = useMemo(() => guideHandOffKey(handOff), [handOff]);
   const [selection, setSelection] = useState<{
     key: string; ordinary: GuideDetailsSelection; handed?: GuideDetailsSelection;
   }>(() => {
@@ -269,13 +264,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const shown = controller.view().day;
     const day = entering ? pageDay : shown;
     visit.current = { controller, key: handOffKey, active, day, ordinaryDay: handOffKey ? ordinaryDay : day };
-    if (day !== shown) controller.chooseDay(day);
+    if (!(handOff && entering && controller.adoptProgrammeGuide(handOff)) && day !== shown) controller.chooseDay(day);
     // Keep the mounted grid while the ordinary day is restored after Search.
     if (sameController && !sameVisit && !handOffKey && day !== model.day) {
       if (day === 0) grid.current?.jumpNow();
       else grid.current?.jumpDay(day);
     }
-  }, [active, controller, entering, handOffKey, model.day, ordinaryDay, pageDay, sameController, sameVisit, view.day]);
+  }, [active, controller, entering, handOff, handOffKey, model.day, ordinaryDay, pageDay, sameController, sameVisit, view.day]);
   const handOffDay = handOff?.day ?? 0;
   const handOffOffset = handedTime ? guideDayStart(model, handOffDay) : 0;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
@@ -486,15 +481,17 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const landingMinute = model.nowMinute >= 0 ? model.nowMinute : model.landing;
   const landingId = (!view.tunedId ? rememberedOpening : undefined) ||
     picked?.channel.id || view.tunedId || rows[0]?.id || '';
-  const landing = {
-    minute: landingMinute,
-    channelId: landingId,
-    explicit: false,
-    known: !!landingId && landingId === view.rememberedId,
-  };
+  const exactMinute = handOff && guideProgrammeLanding(model, handOff);
+  const landing: GridProps['landing'] = exactMinute !== undefined && handOff
+    ? { minute: exactMinute, channelId: handOff.channelId, explicit: true, known: true,
+        programmeId: handOff.programmeId, handOff: handOffKey, request: handOffKey }
+    : { minute: landingMinute, channelId: landingId, explicit: false,
+        known: !!landingId && landingId === view.rememberedId, handOff: handOffKey || undefined };
+
   const landedHandOff = useRef('');
   useLayoutEffect(() => {
     if (!handOffKey) { landedHandOff.current = ''; return; }
+    if (Surface && landing.request) { landedHandOff.current = handOffKey; return; }
     if (!visible || !showGrid || waitingForHandOffDay || !handOffRow || landedHandOff.current === handOffKey) return;
     const minute = handOffMinute ?? landingMinute;
     const covered = !model.loadedRanges || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
@@ -505,7 +502,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     }
     if (grid.current?.land(handOffRow.id, minute, handOff?.programmeId)) landedHandOff.current = handOffKey;
   }, [handOffKey, handOffRow, handOffMinute, handOff?.programmeId, landingMinute, visible, showGrid,
-    waitingForHandOffDay, model.loadedRanges, onVisible, onRange, gridInstance]);
+    waitingForHandOffDay, model.loadedRanges, onVisible, onRange, gridInstance, Surface, landing.request]);
   const zoomOptions = ([0, 1, 2] as Zoom[]).map(z => {
     const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
     return { value: z, label: msg('live.hours', { hours }), name: msg('live.hoursAcross', { hours }) };

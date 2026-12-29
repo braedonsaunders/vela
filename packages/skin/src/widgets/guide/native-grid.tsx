@@ -202,10 +202,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   // The touch host knows the exact measured timeline width for the phone's third.
   const liveLeft = (minute: number) => phone || compact ? undefined : liveGuideLeft(minute);
   const initialLeft = !nowList && !props.landing.explicit ? liveLeft(props.landing.minute) : undefined;
-  const [viewport, setViewport] = useState<GuideWindow>(() => {
+  const landingViewport = (): GuideWindow => {
     const first = nowList ? 0 : Math.max(0, (index.get(props.landing.channelId) ?? 0) - 1);
     return { first, last: first + 12, ...((!android || touch) && { channel: rows[first]?.id }), from: initialLeft ?? Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 };
-  });
+  };
+  const [viewport, setViewport] = useState(landingViewport);
   const liveViewport = useRef(viewport);
   const reportedDay = useRef<number | undefined>(undefined);
   const viewportRows = useRef(rows);
@@ -213,8 +214,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const screenWindow = () => androidTouch || rowBudget !== undefined ? liveViewport.current : viewport;
   const lastPaintRow = useRef<number | undefined>(undefined);
   const rowDirection = useRef(1);
-  const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
-    openOnAiring: web && !props.landing.explicit && !props.landing.known && model.nowMinute >= 0 });
+  const landingCommand = (serial: number): NativeGuideProps['command'] => ({
+    serial, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel,
+    minute: props.landing.minute, focus: active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
+    openOnAiring: web && !props.landing.explicit && !props.landing.known && model.nowMinute >= 0,
+  });
+  const [command, setCommand] = useState(() => landingCommand(0));
+  const [landedRequest, setLandedRequest] = useState(props.landing.request);
   const openedWebGuide = useRef(web && active && interactive);
   useEffect(() => {
     if (!web || !interactive || !active || openedWebGuide.current) return;
@@ -240,6 +246,22 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     origin.current = model.startsAt;
   }, [model.startsAt]);
   const waiting = useRef<(TimeTarget & { channel?: string }) | null>(null);
+  if (!props.landing.handOff && landedRequest !== undefined ||
+      props.landing.request !== undefined && props.landing.request !== landedRequest) {
+    setLandedRequest(props.landing.request);
+    if (props.landing.request) {
+      // One native update carries both the destination command and the rows around it.
+      const target = landingViewport();
+      liveViewport.current = target;
+      setViewport(target);
+      waiting.current = null;
+      nativeChannel.current = props.landing.channelId;
+      time.current = props.landing.minute;
+      atHandOff.current = !!props.landing.programmeId;
+      origin.current = model.startsAt;
+      setCommand(landingCommand(command.serial + 1));
+    }
+  }
   const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false) => {
     if (channel !== undefined || minute !== undefined) atHandOff.current = false;
     setCommand(old => ({

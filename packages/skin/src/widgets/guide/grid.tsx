@@ -80,7 +80,7 @@ export interface GridProps {
   selected: { channel: string; programme: string };
   /** Where to open: a time of day, and a channel to bring into view (a search hand-off). `known` is a
    * channel the viewer had on: the guide opens there even when its listings have nothing at that time. */
-  landing: { minute: number; channelId: string; explicit: boolean; known: boolean; programmeId?: string };
+  landing: { minute: number; channelId: string; explicit: boolean; known: boolean; programmeId?: string; handOff?: string; request?: string };
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
@@ -106,7 +106,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still && a.lite === b.lite && a.onViewportDay === b.onViewportDay
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
-  && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
+  && a.landing.handOff === b.landing.handOff && a.landing.request === b.landing.request && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
   && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
