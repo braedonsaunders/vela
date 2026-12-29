@@ -53,7 +53,7 @@ function guide() {
   let later: 'wait' | 'answer' | 'refuse' = 'wait';
   let release: (() => void)[] = [];
   const controller = new LiveController({
-    timing: { now: () => now, set: (run, delay) => setTimeout(run, delay === 5000 ? delay : Math.min(delay, 5)), clear: timer => clearTimeout(timer) },
+    timing: { now: () => now, set: (run, delay) => setTimeout(run, delay === 600 ? delay : Math.min(delay, 5)), clear: timer => clearTimeout(timer) },
     scope: `guide-hand-off-${++sequence}`, memory: { get: () => null, set: () => {} }, openWatch: () => {},
     source: {
       channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),

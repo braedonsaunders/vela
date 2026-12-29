@@ -146,6 +146,8 @@ const GUIDE_HOLD_MS = 3000;
 const ROW_REST_MS = 450;
 const RUNWAY_IDLE_MS = 1500;
 const LINEUP_REFRESH_MS = 60_000;
+/** How long a tapped search hit may wait for its listings before the guide opens without them. */
+const LANDING_WAIT_MS = 600;
 type GuideRange = { from: number; to: number };
 type PreparedGuide = { key: string; model: GuideModel; range: GuideRange; ids: string[]; until: number };
 
@@ -514,7 +516,7 @@ export class LiveController {
           clock: () => this.timing.now(), archive: this.catchUpOffer.archive, archiveDays: this.catchUpOffer.maxDays,
           separateDays: true, projectRequestedChannels: true, scheduleRequest: this.scheduleRequest, cancelled,
         }),
-        new Promise<undefined>(resolve => { timer = this.timing.set(() => resolve(undefined), 5000); }),
+        new Promise<undefined>(resolve => { timer = this.timing.set(() => resolve(undefined), LANDING_WAIT_MS); }),
       ]);
       if (frame && !cancelled() && guideProgrammeLanding(frame, focus) !== undefined) {
         this.preparedGuide = { key: guideHandOffKey(focus), model: frame, ids, range, until: this.timing.now() + 15_000 };
