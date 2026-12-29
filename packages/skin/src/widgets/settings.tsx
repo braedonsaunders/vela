@@ -14,15 +14,17 @@ import { TV_INTERFACE_SCALES, tvInterfaceMultiplier, type TvInterfaceSize } from
 import { rowFocusDestination, type RowDirection } from '../web-row-navigation';
 import { Heading, Pill, Words } from './common/controls';
 import { useLook } from './common/look';
+import { AndroidUpdateRow, type UpdateControls } from './android-update';
 import { playbackSettingsGroups, type DisplayMatchingSettings, type SettingRow } from './playback-settings';
 
-export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, launch, liveTv, startupRows, problemReport }: {
+export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize, displayMatching, upscaling, launch, liveTv, startupRows, problemReport, update }: {
   active?: boolean;
   interfaceSize?: { value: TvInterfaceSize; set(value: TvInterfaceSize): void };
   onBack(): void;
   launch: { value: LaunchSettings; set(value: LaunchSettings): void };
   /** What choosing Live TV opens; given only when the server offers Live TV. */
   liveTv?: { value: LiveTvEntry; set(value: LiveTvEntry): void };
+  update?: UpdateControls;
   problemReport?: { version: string; open(): void };
   startupRows?: readonly SettingRow[];
   displayMatching?: DisplayMatchingSettings;
@@ -139,10 +141,13 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
             {group.note ? <Words rows={{ 'font-size': '13px', color: '$ui.inkSecondary' }}>{group.note}</Words> : null}
           </View>
         ))}
-        {problemReport && <View style={{ gap: size(10) }}>
+        {(update || problemReport) && <View style={{ gap: size(10) }}>
           <Words accessibilityRole="header" rows={{ 'font-size': '18px', 'font-weight': '700' }}>{msg('ui.about')}</Words>
-          <Words rows={{ color: '$ui.inkSecondary' }}>{msg('diagnostics.version', { version: problemReport.version })}</Words>
-          <Pill documentUnits focusId="report-a-problem" testID="report-a-problem" label={msg('diagnostics.title')} onPress={problemReport.open} align="flex-start" />
+          {update ? <AndroidUpdateRow update={update} /> : problemReport && <Words rows={{ color: '$ui.inkSecondary' }}>
+            {msg('diagnostics.version', { version: problemReport.version })}
+          </Words>}
+          {problemReport && <Pill documentUnits focusId="report-a-problem" testID="report-a-problem"
+            label={msg('diagnostics.title')} onPress={problemReport.open} align="flex-start" />}
         </View>}
       </View>
     </ScrollView>

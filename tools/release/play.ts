@@ -1,3 +1,4 @@
+import { checkAndroidArtifact } from './android-artifacts';
 import { createHash, sign } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { parseArgs } from 'node:util';
@@ -172,6 +173,11 @@ async function main() {
     });
     if (bundles.length === 2 && bundlePaths.phone === bundlePaths.tv) {
       throw new Error('Pass distinct AABs for --phone and --tv');
+    }
+
+    for (const { path } of bundles) {
+      if (!path.endsWith('.aab')) throw new Error('Google Play requires an AAB');
+      await checkAndroidArtifact(path);
     }
 
     const tag = `v${app.expo.version}`;

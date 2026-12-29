@@ -1,9 +1,11 @@
 /** Deliberate public release operation. Never called by build.ts or sign.ts. */
 import { readFile, writeFile } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '../../packages/skin/release/immutable-assets';
 import { readManifestFiles, recordImmutableAssets } from '../../packages/skin/release/record-immutable-assets';
 import { command, keychain, output, sha256, verifySignature } from './signing';
+import { androidAssetName } from '../../packages/core/src/android-update';
+import { androidChannelName, verifyAndroidChannel } from './android-channel';
 import { windowsReleaseAssets } from './windows-assets';
 const version = process.argv[2], dryRun = process.argv.includes('--dry-run'), testKey = process.argv.includes('--test-key');
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || testKey && !dryRun) throw new Error('Usage: publish.ts <version> --dry-run [--test-key] OR --approved=<version>');
@@ -11,7 +13,11 @@ if (!dryRun && !process.argv.includes(`--approved=${version}`)) throw new Error(
 const dir = resolve(process.argv.find(a=>a.startsWith('--output-dir='))?.slice(13) ?? join(output, `signed-${version}${testKey ? '-test' : ''}`));
 const descriptorName = `vela-${version}.release.json`, descriptorFile = join(dir,descriptorName);
 const bytes = await readFile(descriptorFile), descriptor = JSON.parse(bytes.toString('utf8'));
-verifySignature(bytes,await readFile(descriptorFile+'.sig','utf8'),await keychain('public',testKey?'lab-test-v1':process.argv.includes('--next-key')?'production-v2':'production-v1'));
+const publicKey = await keychain('public', testKey ? 'lab-test-v1' : process.argv.includes('--next-key') ? 'production-v2' : 'production-v1');
+verifySignature(bytes, await readFile(descriptorFile+'.sig','utf8'), publicKey);
+const expectedAndroidFiles = [androidChannelName, androidChannelName + '.sig', androidAssetName(version, 'tv'), androidAssetName(version, 'phone')];
+const androidPresent = await Promise.all(expectedAndroidFiles.map(name => Bun.file(join(dir, name)).exists()));
+const android = androidPresent.some(Boolean) ? await verifyAndroidChannel(dir, version, publicKey) : undefined;
 if (descriptor.schemaVersion !== 1 || descriptor.kind !== 'vela-release' || descriptor.channel !== 'stable' || descriptor.version !== version || descriptor.sourceDirty !== false || Date.parse(descriptor.expiresAt) <= Date.now() || !Number.isFinite(Date.parse(descriptor.publishedAt))) throw new Error('Invalid/expired signed descriptor');
 const base = `https://github.com/braedonsaunders/vela/releases/download/v${version}/`;
 if (!/^[a-f0-9]{64}$/.test(descriptor.playerAssetsDigest) || 'engines' in descriptor
@@ -31,7 +37,7 @@ const files = readManifestFiles(manifest.toString('utf8'));
 const record = resolve(import.meta.dir, '../..', publishedAssetsPath);
 checkImmutableAssets(files, await readPublishedAssets(record));
 if (await readFile(join(dir,'channel.json'),'utf8') !== bytes.toString('utf8') || await readFile(join(dir,'channel.json.sig'),'utf8') !== await readFile(descriptorFile+'.sig','utf8')) throw new Error('Stable channel differs from signed release');
-if (dryRun) { console.log(JSON.stringify({dryRun:true,version,filesVerified:uploads.length,publicActions:0,directory:dir})); process.exit(0); }
+if (dryRun) { console.log(JSON.stringify({dryRun:true,version,filesVerified:uploads.length + (android ? android.versioned.length + android.aliases.length + android.metadata.length : 0),publicActions:0,directory:dir})); process.exit(0); }
 const repo = 'braedonsaunders/vela', tag = `v${version}`;
 const notes = join(dir,'release-notes.txt');
 // Where to get each app, so the release page answers "how do I install this" on its own.
@@ -40,14 +46,28 @@ const INSTALL = 'iPhone, iPad and Apple TV: the public TestFlight beta, https://
 await writeFile(notes,`Vela ${version}\n\nProtocol ${descriptor.protocol.minInclusive}–${descriptor.protocol.maxInclusive}; Ether >= ${descriptor.minimumEtherVersion}.\nSource ${descriptor.sourceRevision}. Signed Ed25519 descriptor and complete file inventory attached.\n\n${INSTALL}`);
 // A release the native uploads already opened gets the web assets added; uploading never clobbers, so an
 // asset already there fails rather than rewriting versioned bytes.
-const existing = Bun.spawn(['gh','release','view',tag,'--repo',repo,'--json','isDraft'],{stdout:'pipe',stderr:'ignore'});
+const existing = Bun.spawn(['gh','release','view',tag,'--repo',repo,'--json','isDraft,databaseId'],{stdout:'pipe',stderr:'ignore'});
 const existingJSON = await new Response(existing.stdout).text();
 const creating = (await existing.exited) !== 0;
 let draft = true;
 if (creating) {
+  if (android) uploads.push(...android.versioned.map(asset => asset.path));
   await command(['gh','release','create',tag,'--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title',`Vela ${version}`,'--notes-file',notes,...uploads]);
 } else {
-  draft = JSON.parse(existingJSON).isDraft;
+  const release = JSON.parse(existingJSON);
+  draft = release.isDraft;
+  if (android) {
+    if (!Number.isSafeInteger(release.databaseId)) throw new Error('Could not identify existing GitHub release');
+    const pages = JSON.parse(await command(['gh', 'api', '--paginate', '--slurp', `repos/${repo}/releases/${release.databaseId}/assets`], true));
+    const releaseAssets = pages.flat();
+    for (const asset of android.versioned) {
+      const existingAsset = releaseAssets.find((entry: { name: string }) => entry.name === basename(asset.path));
+      if (!existingAsset) uploads.push(asset.path);
+      else if (existingAsset.digest !== `sha256:${asset.sha256}`) {
+        throw new Error(`Versioned APK on GitHub differs from the signed asset: ${basename(asset.path)}`);
+      }
+    }
+  }
   if (typeof draft !== 'boolean') throw new Error('Could not determine whether the versioned release is public');
   if (await command(['git','rev-parse',`${tag}^{commit}`],true) !== descriptor.sourceRevision) throw new Error('Existing release tag differs from the signed source');
   await command(['gh','release','upload',tag,'--repo',repo,...uploads]);
@@ -58,6 +78,10 @@ const recorded = await recordImmutableAssets(record, files);
 console.log(`Recorded ${recorded} new immutable asset paths in ${publishedAssetsPath}`);
 const channel = Bun.spawn(['gh','release','view','vela-stable','--repo',repo],{stdout:'ignore',stderr:'inherit'});
 if (await channel.exited) await command(['gh','release','create','vela-stable','--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title','Vela stable channel','--notes','Signed channel pointer; versioned release assets are immutable.']);
+if (android) {
+  await command(['gh','release','upload','vela-stable','--repo',repo,'--clobber',...android.aliases]);
+  await command(['gh','release','upload','vela-stable','--repo',repo,'--clobber',...android.metadata]);
+}
 // Channel changes last. A reader spanning the two uploads rejects a mismatched signature.
 await command(['gh','release','upload','vela-stable','--repo',repo,'--clobber',join(dir,'channel.json'),join(dir,'channel.json.sig')]);
 await command(['gh','release','edit','vela-stable','--repo',repo,'--draft=false','--latest=false']);

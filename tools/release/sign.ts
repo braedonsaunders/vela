@@ -3,14 +3,21 @@ import { copyFile, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '../../packages/skin/release/immutable-assets';
 import { readManifestFiles } from '../../packages/skin/release/record-immutable-assets';
+import { androidAssetName } from '../../packages/core/src/android-update';
+import { androidChannelName, prepareAndroidManifest, writeSignedAndroidManifest } from './android-channel';
 import { output, sha256, keychain, verifySignature, command } from './signing';
 
 const [version] = process.argv.slice(2);
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '')) {
-  throw new Error('Usage: sign.ts <version> [--test-key] [--base-url=file:///absolute/directory/]');
+  throw new Error('Usage: sign.ts <version> [--test-key] [--base-url=file:///absolute/directory/] [--android-dir=<apk-directory>]');
 }
 const testKey = process.argv.includes('--test-key');
 const identity = testKey ? 'lab-test-v1' : process.argv.includes('--next-key') ? 'production-v2' : 'production-v1';
+const androidArg = process.argv.find(arg => arg.startsWith('--android-dir='));
+const androidDir = androidArg ? resolve(androidArg.slice('--android-dir='.length)) : output;
+const hasPhone = await Bun.file(join(androidDir, androidAssetName(version, 'phone'))).exists();
+const hasTv = await Bun.file(join(androidDir, androidAssetName(version, 'tv'))).exists();
+if ((androidArg || hasPhone || hasTv) && !(hasPhone && hasTv)) throw new Error('Android signing requires both universal APKs');
 const dir = resolve(process.argv.find(arg => arg.startsWith('--output-dir='))?.slice(13)
   ?? join(output, `signed-${version}${testKey ? '-test' : ''}`));
 const file = join(dir, `vela-${version}.release.json`);
@@ -69,8 +76,10 @@ const descriptor = {
   manifest: manifestRef,
   playerAssetsDigest: manifest.playerAssetsDigest,
 };
-await writeFile(file, JSON.stringify(descriptor, null, 2) + '\n', { flag: 'wx' });
 const publicKey = await keychain('public', identity);
+const android = hasPhone && hasTv ? await prepareAndroidManifest(androidDir, dir, version, publishedAt, expiresAt, publicKey) : undefined;
+if (android) await writeSignedAndroidManifest(join(dir, androidChannelName), android, publicKey, path => keychain('sign', identity, path));
+await writeFile(file, JSON.stringify(descriptor, null, 2) + '\n', { flag: 'wx' });
 const signature = await keychain('sign', identity, file);
 verifySignature(await readFile(file), signature, publicKey);
 await writeFile(file + '.sig', signature + '\n');

@@ -1,0 +1,46 @@
+import { requireOptionalNativeModule } from 'expo-modules-core';
+import { AndroidUpdater, UpdateError, type AndroidInstall, type AndroidUpdateHost, type UpdateFailure } from '@vela/core';
+import { preferences } from './preferences';
+
+type NativeUpdates = Omit<AndroidUpdateHost, 'download' | 'manifest' | 'cachedManifest'> & {
+  capability(): AndroidInstall | null;
+  manifest(cached: boolean): Promise<Awaited<ReturnType<AndroidUpdateHost['manifest']>> | null>;
+  download(versionCode: number, url: string, bytes: number, sha256: string): ReturnType<AndroidUpdateHost['download']>;
+};
+const nativeFailures = new Set(['manifest', 'network', 'space', 'size', 'storage', 'url']);
+
+async function nativeResult<T>(request: Promise<T>): Promise<T> {
+  try { return await request; }
+  catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (code && nativeFailures.has(code)) throw new UpdateError(code as UpdateFailure);
+    throw error;
+  }
+}
+
+export function androidUpdater() {
+  const native = requireOptionalNativeModule<NativeUpdates>('VelaAndroidUpdates');
+  if (!native) return undefined;
+  let installed: AndroidInstall | null;
+  try { installed = native.capability(); }
+  catch { return undefined; }
+  if (!installed) return undefined;
+  return new AndroidUpdater(installed, {
+    manifest: async () => {
+      const signed = await nativeResult(native.manifest(false));
+      if (!signed) throw new UpdateError('manifest');
+      return signed;
+    },
+    cachedManifest: () => nativeResult(native.manifest(true)),
+    download: update => nativeResult(native.download(update.versionCode, update.url, update.bytes, update.sha256)),
+    progress: () => native.progress(),
+    inspect: async () => {
+      try { return await native.inspect(); }
+      catch { throw new UpdateError('package'); }
+    },
+    discard: () => native.discard(),
+    canInstall: () => native.canInstall(),
+    openInstallSettings: () => native.openInstallSettings(),
+    install: () => native.install(),
+  }, preferences);
+}

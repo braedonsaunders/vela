@@ -131,3 +131,5 @@ export { AdaptiveWarmGate, adaptiveVod, adaptiveVodPolicy, adaptiveRungs, canCha
 export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingActive, shapingFor, type AudioShapingRoutes } from './audio/shaping';
 
 export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';
+export * from './android-update';
+export * from './android-update-controller';
