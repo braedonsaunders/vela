@@ -1254,7 +1254,10 @@ export class LiveController {
       this.updateDueAt = now + backoff;
     }
     if (this.updateTimer !== undefined) return;
-    this.updateDueAt ??= now + Math.max(delay ?? Math.random() * 5000, backoff);
+    // Channel lists can patch their rows around the current anchor. The server has
+    // already coalesced lineup events, so a visible list can refresh at rest right away.
+    const wait = delay ?? (this.shownLists > 0 ? 0 : Math.random() * 5000);
+    this.updateDueAt ??= now + Math.max(wait, backoff);
     if (now >= this.updateDueAt && (this.dayReads.size || this.transportReads)) return;
     this.updateTimer = this.timing.set(() => {
       this.updateTimer = undefined;

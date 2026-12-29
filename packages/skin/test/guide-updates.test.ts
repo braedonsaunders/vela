@@ -85,6 +85,31 @@ test('a list drawn before its route opens the guide follows the lineup, on every
   } finally { s.dispose(); }
 });
 
+test('On now updates the lineup immediately at rest on a first and second visit', async () => {
+  const s = fixture('lineup-visible-list');
+  const random = spyOn(Math, 'random').mockReturnValue(0.99);
+  try {
+    s.changed('initial', true);
+    for (let visit = 0; visit < 2; visit++) {
+      const close = s.controller.open('guide', false);
+      const hide = s.controller.presentChannelList();
+      await s.advance(100);
+      expect(s.order()).toEqual(['1', '2', '3']);
+      s.controller.setGuideUpdateViewport(guideClockRows(s.controller.view().guide!), 1, 1);
+      s.server.rows = ['1', '2', '3', '4'].map(row);
+      s.changed(`added-${visit}`);
+      await s.advance(100);
+      expect(s.order()).toEqual(['1', '2', '3', '4']);
+      s.server.rows = ['1', '2', '3'].map(row);
+      s.changed(`removed-${visit}`);
+      await s.advance(100);
+      expect(s.order()).toEqual(['1', '2', '3']);
+      hide();
+      close();
+    }
+  } finally { random.mockRestore(); s.dispose(); }
+});
+
 test('lineup stream defers inactive changes and replaces the open guide at rest', async () => {
   const s = fixture('lineup-inactive');
   try {
