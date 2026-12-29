@@ -6,10 +6,11 @@ import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import { velaBase } from '../src/resolve/base';
 import { withBase, hasFlowHeader, overlayHeaderOffset } from '../src/resolve/inherit';
 import { resolveUi } from '../src/resolve/ui';
+import { tenFootUnit, tvPixelScale } from '../src/tv-pixel-scale';
 import { playerPalette } from '../src/widgets/player/palette';
 import { fitTransportControls, phoneControlLayout } from '../src/widgets/player/phone-layout';
 import { guideBand, gutter, rowHeight, RULER } from '../src/widgets/guide/geometry';
-import { TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
+import { TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
 
 mock.module('react-native', () => ({ Platform: { OS: 'web', isTV: false } }));
 const { points } = await import('../src/css');
@@ -67,6 +68,26 @@ for (const skin of documents) {
       if (!small) expect(controls.inMore.has('pip')).toBe(false);
       return `${oldRegion}→${newRegion} / ${oldFirst}→${newFirst}`;
     });
+    const tvWidth = 960, tvHeight = 540;
+    const unit = tenFootUnit(tvWidth, tvHeight, 'normal');
+    const tvViewport = { width: tvWidth, height: tvHeight, pxScale: tvPixelScale(tvWidth, tvHeight, 'normal'),
+      insets: { top: 0, right: 0, bottom: 0, left: 0 } };
+    const tvShell = points(inset.wide, { viewport: tvViewport, axis: 'y', fontSize: 14 }) ?? 0;
+    const tvTop = tvShell + (flow ? 0 : 12 * unit);
+    const tvHeader = cinematic
+      ? guideBand(tvWidth / unit, tvHeight / unit, flow ? 0 : tvTop / unit, gutter(false, tvWidth / unit)).height
+      : 232;
+    const tvBefore = (tvHeader + 56) * unit;
+    const tvAfter = (TV_GUIDE_HEADER_ESTIMATE + 56) * unit;
+    const tvRuler = (RULER + 1) * unit;
+    expect(tvAfter).toBeLessThan(tvBefore);
+    expect(rowHeight(false, true) * unit).toBeCloseTo(57.6);
+    cells.push(`${Math.round(tvBefore)}→${Math.round(tvAfter)} / ${Math.round(tvTop + tvBefore + tvRuler)}→${Math.round(tvTop + tvAfter + tvRuler)}`);
+    const mouseViewport = { ...tvViewport, width: 1440, height: 900, pxScale: 1 };
+    const mouseShell = points(inset.wide, { viewport: mouseViewport, axis: 'y', fontSize: 14 }) ?? 0;
+    const mouseTop = mouseShell + (flow ? 0 : 12);
+    const mouseHeader = cinematic ? guideBand(1440, 900, flow ? 0 : mouseTop, gutter(false, 1440)).height : 161;
+    cells.push(`${mouseHeader + 56} / ${Math.round(mouseTop + mouseHeader + 56 + RULER + 1)}`);
     report.push(`| ${skin.name} | ${cells.join(' | ')} |`);
   });
 }

@@ -33,6 +33,7 @@ export function groupSwipeOpen(open: boolean, dx: number, velocity: number, widt
 
 /** Space for the first layout, until the selected programme's copy reports its height. */
 export const TOUCH_GUIDE_HEADER_ESTIMATE = 108;
+export const TV_GUIDE_HEADER_ESTIMATE = 160;
 export const TOUCH_GUIDE_TOOLBAR = 44;
 export const TOUCH_GUIDE_RULER = 32;
 

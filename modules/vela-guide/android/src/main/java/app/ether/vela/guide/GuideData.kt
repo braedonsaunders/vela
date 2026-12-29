@@ -225,9 +225,11 @@ internal fun decodeData(raw: JSONObject): GuideData {
         GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
       })
   }
+  val naturalCorner = raw.optBoolean("naturalCorner")
+  fun cornerLabel(value: String) = if (naturalCorner) value else value.uppercase(Locale.getDefault())
   return GuideData(rows, raw.optJSONArray("ticks").objects().map {
     GuideTick(it.getDouble("minute"), it.text("label"), it.optBoolean("hour"))
-  }.sortedBy { it.minute }, raw.text("dayLabel").uppercase(Locale.getDefault()), raw.text("nowLabel"), startsAt,
+  }.sortedBy { it.minute }, cornerLabel(raw.text("dayLabel")), raw.text("nowLabel"), startsAt,
     raw.getDouble("minutes").coerceAtLeast(1.0), scale,
     raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
     raw.optDouble("now", -1.0), style, raw.optJSONArray("loadedRanges")?.objects()?.map {
@@ -240,8 +242,8 @@ internal fun decodeData(raw: JSONObject): GuideData {
     }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
     raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L },
     raw.optJSONArray("days").objects().map {
-      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), it.text("label").uppercase(Locale.getDefault()),
-        it.optString("shortLabel", it.text("label")).uppercase(Locale.getDefault()))
+      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), cornerLabel(it.text("label")),
+        cornerLabel(it.optString("shortLabel", it.text("label"))))
     }, raw.optBoolean("nameMotion"))
 }
 

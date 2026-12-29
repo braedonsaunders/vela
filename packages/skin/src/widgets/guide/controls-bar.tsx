@@ -607,7 +607,7 @@ export function DayMenu({ look, model, viewportDay, onPick, covered }: {
 }
 
 /** A compact trigger for the same guide popover and menu items used by the day and filter menus. */
-export function GuideChoiceButton<T extends string | number>({ look, label, glyph, color, on, options, selected, onPick, covered, testID, padded = true }: {
+export function GuideChoiceButton<T extends string | number>({ look, label, glyph, color, on, options, selected, onPick, covered, testID, padded = true, remote = false, region = 'toolbar' }: {
   look: GuideLook;
   label: string;
   glyph: string;
@@ -619,12 +619,15 @@ export function GuideChoiceButton<T extends string | number>({ look, label, glyp
   covered?: boolean;
   testID?: string;
   padded?: boolean;
+  remote?: boolean;
+  region?: 'header' | 'toolbar';
 }) {
-  const { open, close, box, room, anchor, toggle } = useGuideMenu(0, covered, true);
-  return <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
+  const floating = !remote;
+  const { open, close, box, room, anchor, toggle } = useGuideMenu(0, covered, floating);
+  return <GuideRegion.Provider value={open ? 'header' : region}>
     <View ref={box} collapsable={false} style={{ flexShrink: 0, paddingVertical: padded ? PHONE_CONTROL.slop.top : 0, zIndex: open ? 20 : 0 }}>
-      <IconButton look={look} label={label} glyph={glyph} color={color} on={on || open} phone testID={testID} onPress={toggle} />
-      {open ? <GuideMenuPopover floating look={look} top="100%" room={room} maxWidth={240} anchor={anchor} onClose={close}>
+      <IconButton look={look} label={label} glyph={glyph} color={color} on={on || open} phone={!remote} compact={remote} testID={testID} onPress={toggle} />
+      {open ? <GuideMenuPopover floating={floating} look={look} top="100%" room={room} maxWidth={240} anchor={anchor} onClose={close}>
         <GuideMenuItems<T | ''> look={look} options={options} selected={selected} room={room - 14} maxWidth={240} lines={2}
           onClose={close} onPick={value => {
             if (value !== '') onPick(value);

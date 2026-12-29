@@ -36,7 +36,7 @@ import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
 import { guideReturnClock } from './return-time';
 import { phoneGuideTap, type PhoneGuideActivation } from './phone-activation';
-import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE } from './phone-layout';
+import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TV_GUIDE_HEADER_ESTIMATE } from './phone-layout';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
 /** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
@@ -151,6 +151,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const compactPhone = phoneLayout && sidebar;
   const touchGuide = host.primaryInput === 'touch' && !Platform.isTV;
   const touchHeader = touchGuide && !phone && !sidebar;
+  const tvHeader = isTvFocus();
+  const fittedHeader = touchHeader || tvHeader;
   const horizontalPreview = !touchHeader && (landscape || sidebar);
   const fixedPreview = previewEnabled;
   const still = env.still;
@@ -472,15 +474,15 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const top = flowHeader ? 0 : barBottom + 12;
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * (sidebar && !landscape ? 0.34 : 0.25)));
-  const [touchHeight, setTouchHeight] = useState(TOUCH_GUIDE_HEADER_ESTIMATE);
-  const tileHeight = touchHeader ? touchHeight : sidebar ? Math.floor((previewWidth - 16) * 9 / 16) : phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
+  const [contentHeight, setContentHeight] = useState(tvHeader ? TV_GUIDE_HEADER_ESTIMATE : TOUCH_GUIDE_HEADER_ESTIMATE);
+  const tileHeight = fittedHeader ? contentHeight : sidebar ? Math.floor((previewWidth - 16) * 9 / 16) : phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const [requiredCopy, setRequiredCopy] = useState(0);
-  const fitCopy = !touchHeader && !phone && cinematic && !landscape && !band.stacked && !!picked?.programme;
-  const headerHeight = touchHeader ? touchHeight : phone ? PHONE_PREVIEW_HEIGHT : cinematic
+  const fitCopy = !fittedHeader && !phone && cinematic && !landscape && !band.stacked && !!picked?.programme;
+  const headerHeight = fittedHeader ? contentHeight : phone ? PHONE_PREVIEW_HEIGHT : cinematic
     ? fitCopy ? guideHeaderHeight(band.height, requiredCopy, small ? 12 : 8) : band.height
     : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
   const foldStyle = useAnimatedStyle(() => ({
-    height: touchHeader || horizontalPreview ? undefined : phone ? (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value
+    height: fittedHeader || horizontalPreview ? undefined : phone ? (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value
       : landscape ? undefined : headerHeight,
   }));
   const rememberedOpening = Surface?.selfDrawn && !Surface.touch && !Surface.web && model.partialLineup
@@ -530,7 +532,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const tileVisible = (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
     const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
     const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
-      channelChrome={touchGuide ? (tile.channelId === picked.channel.id ? 'none' : 'name') : undefined}
+      channelChrome={touchGuide || tvHeader ? (tile.channelId === picked.channel.id ? 'none' : 'name') : undefined}
       small={small || sidebar} phone={phone || sidebar} folded={phoneFolded} still={still} controller={controller} onWatch={watch}
       externalPicture={sharedPicture} />;
     return (
@@ -543,10 +545,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           small={small}
           still={still}
           touchHeader={touchHeader}
+          tvHeader={tvHeader}
           touchActions={touchGuide}
-          onTouchHeight={setTouchHeight}
-          side={touchHeader ? side : sidebar ? 8 : landscape ? 12 : side}
-          inset={touchHeader ? side + (tileVisible ? tileHeight * 16 / 9 + 8 : 0) : sidebar ? 8 : phone ? (tileVisible ? side + tileHeight * 16 / 9 + 8 : side) : landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
+          onContentHeight={setContentHeight}
+          side={fittedHeader ? side : sidebar ? 8 : landscape ? 12 : side}
+          inset={fittedHeader ? side + (tileVisible ? tileHeight * 16 / 9 + 8 : 0) : sidebar ? 8 : phone ? (tileVisible ? side + tileHeight * 16 / 9 + 8 : side) : landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
           spacious={cinematic && !landscape && !phone}
           height={headerHeight}
           headerTop={top}
@@ -562,7 +565,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           recordings={controller.recordings}
         />
         {tileVisible ? (
-          <View style={touchHeader ? { position: 'absolute', right: side, top: 0, zIndex: 2 } : sidebar ? { position: 'absolute', right: 8, top: 4, zIndex: 2 } : phone ? { position: 'absolute', right: side, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 } : { position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
+          <View style={fittedHeader ? { position: 'absolute', right: side, top: 0, zIndex: 2 } : sidebar ? { position: 'absolute', right: 8, top: 4, zIndex: 2 } : phone ? { position: 'absolute', right: side, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 } : { position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
             <GuidePreviewPicture>
               {sharedPicture ? <PhoneGuidePreviewSlot height={tileHeight} radius={small ? 10 : look.radiusTile}
                 shown={visible && !phoneFolded} chrome={tileChrome} /> : tileChrome}
@@ -581,12 +584,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // preview leaves the viewport and the delivered row window intact.
   const preview = previewContent ? (
     <Animated.View collapsable={false} style={[
-      { flexShrink: 0, overflow: 'hidden' },
+      { flexShrink: 0, overflow: tvHeader ? 'visible' : 'hidden', zIndex: tvHeader ? 11 : undefined },
       horizontalPreview && { width: previewWidth },
       foldStyle,
     ]} pointerEvents={phoneFolded ? 'none' : 'auto'}
       aria-hidden={phoneFolded} importantForAccessibility={phoneFolded ? 'no-hide-descendants' : 'auto'} {...{ inert: phoneFolded }}>
-      <View collapsable={false} style={phone && !horizontalPreview ? { position: 'absolute', top: 0, left: 0, right: 0 } : touchHeader ? undefined : { flex: 1 }}
+      <View collapsable={false} style={phone && !horizontalPreview ? { position: 'absolute', top: 0, left: 0, right: 0 } : fittedHeader ? undefined : { flex: 1 }}
         onLayout={phone && !horizontalPreview ? event => setPreviewHeight(event.nativeEvent.layout.height) : undefined}>
         {previewContent}
       </View>
@@ -763,6 +766,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           compactPhone={compactPhone}
           fixedPreview={phoneLayout}
           touchGuide={touchGuide}
+          cornerCount={touchGuide || tvHeader}
           topInToolbar={touchGuide && (phone || touchToolbar) && showGrid}
           activation={activation}
           phone={phoneGrid}
@@ -814,6 +818,7 @@ interface BodyProps {
   compactPhone: boolean;
   fixedPreview: boolean;
   touchGuide: boolean;
+  cornerCount: boolean;
   topInToolbar: boolean;
   activation?: PhoneGuideActivation;
   phone?: GridProps['phone'];
@@ -882,6 +887,7 @@ function GuideBody(props: BodyProps) {
         compactPhone={props.compactPhone}
         fixedPreview={props.fixedPreview}
         touchGuide={props.touchGuide}
+        cornerCount={props.cornerCount}
         topInToolbar={props.topInToolbar}
         activation={props.activation}
         phone={props.phone}

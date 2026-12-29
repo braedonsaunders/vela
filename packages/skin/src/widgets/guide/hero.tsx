@@ -38,7 +38,8 @@ interface HeroProps {
   phone?: boolean;
   touchHeader?: boolean;
   touchActions?: boolean;
-  onTouchHeight?(height: number): void;
+  tvHeader?: boolean;
+  onContentHeight?(height: number): void;
   tileMarksLive?: boolean;
   localClock?: boolean;
   onWatch(channelId: string): void;
@@ -48,12 +49,13 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, onTouchHeight }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, onContentHeight }: HeroProps) {
   const lightweight = useGuideLightweight();
   const covered = useGuideCovered();
   const deferArtwork = useDeferredValue(lightweight);
   const epoch = useGuideClockEpoch(localClock && !lightweight && !covered);
-  if (lightweight) return null;
+  const fitted = touchHeader || tvHeader;
+  if (lightweight) return fitted ? <View style={{ height }} /> : null;
   const fitCopy = spacious && !compact && !!programme;
   const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
   const bottom = small ? 12 : 8;
@@ -63,8 +65,8 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
     { height, top: headerTop, pageHeight, small });
   return (
     <View nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-hero' : undefined}
-      onLayout={touchHeader && onTouchHeight ? event => onTouchHeight(event.nativeEvent.layout.height) : undefined}
-      style={touchHeader ? undefined : phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
+      onLayout={fitted && onContentHeight ? event => onContentHeight(event.nativeEvent.layout.height) : undefined}
+      style={fitted ? undefined : phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
       <PagePaint composition={composition} plain={artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} glowOpacity={0.04} /> : null}>
         {artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} /> : null}
         <LinearGradient
@@ -85,7 +87,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         />
       </PagePaint>
       <View
-        style={touchHeader ? { marginLeft: side, marginRight: inset, paddingVertical: 4 } : phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
+        style={fitted ? { marginLeft: side, marginRight: inset, paddingVertical: 4 } : phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
           position: 'absolute',
           left: side,
           right: inset,
@@ -96,12 +98,16 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         }}
       >
         <View
-          style={{ gap: spacious && !compact ? GUIDE_COPY_GAP : small ? 4 : 3, minWidth: 0 }}
+          style={{ gap: fitted ? (tvHeader ? 5 : 3) : spacious && !compact ? GUIDE_COPY_GAP : small ? 4 : 3, minWidth: 0 }}
           accessibilityRole="summary"
           accessibilityLabel={msg('live.selectedProgramme')}
           accessibilityLiveRegion="polite"
         >
-          {touchHeader ? (
+          {tvHeader ? (
+            <RemoteProgrammeCopy look={look} channel={channel}
+              programme={programme && guideClockProgramme(programme, epoch)} spacious={spacious}
+              onWatch={onWatch} onReplay={onReplay} recordings={recordings} />
+          ) : touchHeader ? (
             <TouchProgrammeCopy look={look} channel={channel} programme={programme && guideClockProgramme(programme, epoch)}
               onWatch={onWatch} onReplay={onReplay} recordings={recordings} />
           ) : phone ? (
@@ -162,6 +168,41 @@ function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recor
   </>;
 }
 
+/** Keep the ten-foot face sizes and focus sequence while giving the text its natural height. */
+function RemoteProgrammeCopy({ look, channel, programme, spacious, onWatch, onReplay, recordings }:
+  Pick<HeroProps, 'look' | 'channel' | 'programme' | 'spacious' | 'onWatch' | 'onReplay' | 'recordings'>) {
+  const [width, setWidth] = useState(0);
+  const [watchWidth, setWatchWidth] = useState(0);
+  const [replayWidth, setReplayWidth] = useState(0);
+  if (!programme) return <ChannelCopy look={look} channel={channel} small={false} sidebar={false} onWatch={onWatch} />;
+  const watch = programme.replay !== 'catchUp';
+  const replay = !!programme.replay && !!onReplay;
+  const gap = 12;
+  return <>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      {programme.airing ? <LiveBadge look={look} /> : null}
+      <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
+    </View>
+    <Line look={look} size={spacious ? 44 : 26} heading={2} style={look.display()}>{programme.name}</Line>
+    <Line look={look} size={spacious ? 16 : 13} weight={600} tabular>
+      {msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel })}
+      {programme.airing ? ` · ${programme.remainingLabel}` : ''}
+    </Line>
+    <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap }}>
+      {watch ? <View onLayout={event => setWatchWidth(event.nativeEvent.layout.width)}>
+        <WatchPill look={look} label={programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name })}
+          onPress={() => onWatch(channel.id)} testID="guide-watch" />
+      </View> : null}
+      {replay ? <View onLayout={event => setReplayWidth(event.nativeEvent.layout.width)}>
+        <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
+      </View> : null}
+      <RecordingPills look={look} programme={programme} recordings={recordings} note={false}
+        choiceWidth={Math.max(0, width - (watch ? watchWidth + gap : 0) - (replay ? replayWidth + gap : 0))} choiceGap={gap} remote />
+    </View>
+  </>;
+}
+
 function TouchHeaderActions({ look, channel, programme, onWatch, onReplay, recordings }:
   Pick<HeroProps, 'look' | 'channel' | 'programme' | 'onWatch' | 'onReplay' | 'recordings'>) {
   const kind = programme?.replay;
@@ -183,7 +224,7 @@ function TouchHeaderActions({ look, channel, programme, onWatch, onReplay, recor
             backgroundColor: pressed ? look.controlHover : look.accent, borderColor: look.ink,
             borderWidth: focused ? 1 : 0,
           })}>
-          <Line look={look} size={13} weight={650} color={look.inkInverse}>{label}</Line>
+          <Line look={look} size={13} weight={650} color={look.onAccent}>{label}</Line>
         </Press>
       </View> : null}
       {replay ? <View onLayout={event => setReplayWidth(event.nativeEvent.layout.width)}>
@@ -191,7 +232,7 @@ function TouchHeaderActions({ look, channel, programme, onWatch, onReplay, recor
           testID={kind === 'startOver' ? 'guide-start-over' : 'guide-replay'} onPress={() => onReplay(channel.id, programme.id, kind)} />
       </View> : null}
       {programme ? <RecordingPills look={look} programme={programme} recordings={recordings} note={false}
-        touchWidth={Math.max(0, width - (watch ? primary + 4 : 0) - (replay ? replayWidth + 4 : 0) + 4)} /> : null}
+        choiceWidth={Math.max(0, width - (watch ? primary + 4 : 0) - (replay ? replayWidth + 4 : 0))} /> : null}
     </View>
   );
 }
