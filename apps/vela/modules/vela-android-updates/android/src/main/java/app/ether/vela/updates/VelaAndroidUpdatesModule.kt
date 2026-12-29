@@ -35,7 +35,7 @@ class VelaAndroidUpdatesModule : Module() {
   private val files by lazy { UpdateFiles(context.applicationContext) }
   private var keys = emptyList<String>()
   private var enabled = false
-  private data class InstallAttempt(val request: Int, val finish: (String) -> Unit)
+  private data class InstallAttempt(val request: Int, val sessionId: Int, val finish: (String) -> Unit)
 
   @Volatile private var installing: InstallAttempt? = null
   @Volatile private var idle = false
@@ -99,7 +99,19 @@ class VelaAndroidUpdatesModule : Module() {
       install(request, automatic, promise)
     }
     AsyncFunction("abandonInstall") { request: Int ->
-      installing?.takeIf { it.request == request }?.finish?.invoke("deferred")
+      val attempt = installing?.takeIf { it.request == request }
+      if (attempt == null) "ended"
+      else {
+        val installer = manager.packageInstaller
+        // Android may ignore abandonment once installation is underway. Keep the callback until
+        // the platform confirms the session is gone, so a slow install cannot invite a second one.
+        runCatching { installer.abandonSession(attempt.sessionId) }
+        if (installer.getSessionInfo(attempt.sessionId) != null) "installing"
+        else {
+          attempt.finish("deferred")
+          "ended"
+        }
+      }
     }.runOnQueue(Queues.MAIN)
   }
 
@@ -152,7 +164,7 @@ class VelaAndroidUpdatesModule : Module() {
         promise.resolve(result)
       }
       finishAttempt = ::finish
-      installing = InstallAttempt(request, ::finish)
+      installing = InstallAttempt(request, id, ::finish)
       UpdateInstallReceiver.callbacks[id] = callback@{ status ->
         if (finished.get()) return@callback
         when (status.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {

@@ -6,7 +6,7 @@ type NativeUpdates = Omit<AndroidUpdateHost, 'download' | 'manifest' | 'cachedMa
   capability(): AndroidInstall | null;
   manifest(cached: boolean): Promise<Awaited<ReturnType<AndroidUpdateHost['manifest']>> | null>;
   cachedApk(versionCode: number, bytes: number, sha256: string): ReturnType<NonNullable<AndroidUpdateHost['cachedApk']>>;
-  abandonInstall(attempt: number): Promise<void>;
+  abandonInstall(attempt: number): Promise<'installing' | 'ended'>;
   setIdle(idle: boolean): void;
   rememberManifest(): Promise<void>;
   download(versionCode: number, url: string, bytes: number, sha256: string): ReturnType<AndroidUpdateHost['download']>;

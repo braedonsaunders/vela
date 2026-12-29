@@ -350,7 +350,7 @@ test('Android updater abandons a silent install only after return and ignores it
       attempts.push(id);
       return attempts.length === 1 ? first : new Promise(() => {});
     },
-    abandonInstall: async id => { abandoned.push(id); },
+    abandonInstall: async id => { abandoned.push(id); return 'ended'; },
   }, installed, () => now, () => true, (run, timeoutDelay) => {
     timer.run = run;
     delay = timeoutDelay;
@@ -380,6 +380,42 @@ test('Android updater abandons a silent install only after return and ignores it
   late('cancelled');
   await settle();
   expect(updater.snapshot().phase).toBe('installing');
+});
+
+test('Android updater keeps an accepted session installing across repeated return probes', async () => {
+  const timer: { run?: () => void } = {};
+  const attempts: number[] = [];
+  const probes: number[] = [];
+  let finish!: (result: 'failed') => void;
+  const result = new Promise<'failed'>(resolve => { finish = resolve; });
+  const { updater } = fixture({
+    install: id => { attempts.push(id); return result; },
+    abandonInstall: async id => { probes.push(id); return 'installing'; },
+  }, installed, () => now, () => true, (run, delay) => {
+    expect(delay).toBe(androidInstallReturnTimeout);
+    timer.run = run;
+    return () => { timer.run = undefined; };
+  });
+
+  updater.foreground(true);
+  await settle();
+  updater.act();
+  await settle();
+  updater.foreground(false);
+  updater.foreground(true);
+  for (let i = 0; i < 3; i++) {
+    expect(timer.run).toBeDefined();
+    timer.run?.();
+    await settle();
+    expect(updater.snapshot().phase).toBe('installing');
+    updater.act();
+  }
+  expect(attempts).toHaveLength(1);
+  expect(probes).toEqual([attempts[0]!, attempts[0]!, attempts[0]!]);
+  finish('failed');
+  await settle();
+  expect(updater.snapshot()).toMatchObject({ phase: 'ready', reason: 'install' });
+  expect(timer.run).toBeUndefined();
 });
 
 test('Android updater tries legacy archive certificates only when the modern API returns none', async () => {

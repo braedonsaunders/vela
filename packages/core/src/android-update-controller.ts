@@ -26,7 +26,7 @@ export interface AndroidUpdateHost {
   openInstallSettings(): void;
   setIdle?(idle: boolean): void;
   install(attempt: number, automatic: boolean): Promise<InstallResult>;
-  abandonInstall?(attempt: number): Promise<void>;
+  abandonInstall?(attempt: number): Promise<'installing' | 'ended'>;
 }
 export type AndroidUpdateState =
   | { phase: 'idle' | 'checking' | 'current' }
@@ -48,7 +48,7 @@ export class AndroidUpdater {
   private lastIdle?: boolean;
   private nextInstall = 0;
   private installing?: {
-    id: number; away: boolean; ending: boolean; cancelTimer?: () => void; resolve(): void;
+    id: number; away: boolean; probing: boolean; cancelTimer?: () => void; resolve(): void;
   };
   private listeners = new Set<() => void>();
 
@@ -275,20 +275,32 @@ export class AndroidUpdater {
 
   private watchInstallReturn(active: boolean) {
     const attempt = this.installing;
-    if (!attempt || attempt.ending) return;
+    if (!attempt) return;
     if (!active) {
       attempt.away = true;
       attempt.cancelTimer?.();
       attempt.cancelTimer = undefined;
-    } else if (attempt.away && !attempt.cancelTimer) {
+    } else if (attempt.away && !attempt.probing && !attempt.cancelTimer) {
       attempt.cancelTimer = this.schedule(() => {
+        attempt.cancelTimer = undefined;
         if (this.installing !== attempt || !this.active) return;
-        attempt.ending = true;
-        // Wait for native teardown before enabling another install. Callbacks from this attempt can
-        // no longer change the UI, even if one arrives while Android is abandoning its session.
-        void Promise.resolve().then(() => this.host.abandonInstall?.(attempt.id)).catch(() => {}).then(attempt.resolve);
+        attempt.probing = true;
+        void this.probeInstallReturn(attempt);
       }, androidInstallReturnTimeout);
     }
+  }
+
+  private async probeInstallReturn(attempt: NonNullable<AndroidUpdater['installing']>) {
+    let status: 'installing' | 'ended' = 'installing';
+    try {
+      status = await (this.host.abandonInstall?.(attempt.id) ?? 'ended');
+    } catch {
+      // If Android cannot report the session state, keep waiting for its callback.
+    }
+    if (this.installing !== attempt) return;
+    attempt.probing = false;
+    if (status === 'ended') attempt.resolve();
+    else if (this.active) this.watchInstallReturn(true);
   }
 
   private async install(update: AndroidUpdate, automatic = false) {
@@ -300,11 +312,10 @@ export class AndroidUpdater {
       this.set({ phase: 'installing', update });
       let resolve!: () => void;
       const ended = new Promise<'deferred'>(done => { resolve = () => done('deferred'); });
-      const attempt = this.installing = { id: ++this.nextInstall, away: false, ending: false, resolve };
+      const attempt = this.installing = { id: ++this.nextInstall, away: false, probing: false, resolve };
       this.activityChanged();
       const result = await Promise.race([this.host.install(attempt.id, automatic), ended]);
-      if (attempt.ending) await ended;
-      if (attempt.ending || result === 'deferred') this.set({ phase: 'ready', update });
+      if (result === 'deferred') this.set({ phase: 'ready', update });
       else if (result === 'blocked') this.set({ phase: 'permission', update });
       else if (result === 'missing') {
         this.cachedProbe = '';
