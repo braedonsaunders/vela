@@ -14,7 +14,10 @@ import { fill, type RNode } from '../resolve';
 import { boxStyle } from '../translate';
 import type { Ctx, Env } from '../vocabulary';
 import { PagedFocusBand } from './paged-focus-band';
-import { applyStableOrder, parseItemWidth, parsePoints, resolveShelfItemWidth } from './layout-math';
+import { applyStableOrder, hasFocusableChild, parseItemWidth, parsePoints, resolveShelfItemWidth, shelfFocusPadding } from './layout-math';
+import { ClippedFocusShelf } from './focus';
+import { AROUND_OFFSET } from '../focus-style';
+import { isTvFocus } from '../tv-focus';
 import { useBlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
 import { normalizeTableData, tableNaturalWidth } from './table-fit';
@@ -154,6 +157,8 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
   const androidContentStyle = Platform.OS === 'android' ? { flexShrink: 0 } : undefined;
 
   const fixedWidth = parsedWidth.kind === 'fixed' ? parsedWidth.width : undefined;
+  const focusPadding = isTvFocus() && hasFocusableChild(node.item)
+    ? shelfFocusPadding(contentContainerStyle as Parameters<typeof shelfFocusPadding>[0], AROUND_OFFSET + 2) : undefined;
   const fixedStride = fixedWidth !== undefined ? fixedWidth + gap : undefined;
   const initialCount = fixedStride
     ? Math.min(entries.length, Math.max(3, Math.ceil(look.width / fixedStride) + 1))
@@ -167,7 +172,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
         data={entries}
         keyExtractor={item => item.key}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[contentContainerStyle, androidContentStyle]}
+        contentContainerStyle={[contentContainerStyle, androidContentStyle, focusPadding]}
         ItemSeparatorComponent={() => <View style={{ width: gap }} />}
         initialNumToRender={initialCount}
         maxToRenderPerBatch={4}
@@ -183,7 +188,9 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
         }
         renderItem={({ item }) => (
           <View style={item.width !== undefined ? { width: item.width } : undefined}>
-            <ScopedRecordNode node={node.item} ctx={item.ctx} renderNode={runtime.renderNode} />
+            <ClippedFocusShelf.Provider value={!!focusPadding}>
+              <ScopedRecordNode node={node.item} ctx={item.ctx} renderNode={runtime.renderNode} />
+            </ClippedFocusShelf.Provider>
           </View>
         )}
       />

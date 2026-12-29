@@ -10,11 +10,12 @@ import { FocusBand } from './focus';
 
 const atBothEnds = { atStart: true, atEnd: true };
 
-export function PagedFocusBand({ children, scroller, style, compact = false }: {
+export function PagedFocusBand({ children, scroller, style, compact = false, trapFocusDown = false }: {
   children: ReactNode;
   scroller: RefObject<{ getScrollableNode(): unknown } | null>;
   style?: ViewStyle;
   compact?: boolean;
+  trapFocusDown?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const [ends, setEnds] = useState<PagerState>(atBothEnds);
@@ -39,7 +40,7 @@ export function PagedFocusBand({ children, scroller, style, compact = false }: {
     };
   }, [hover, scroller]);
 
-  if (Platform.OS !== 'web' || Platform.isTV) return <FocusBand style={style}>{children}</FocusBand>;
+  if (Platform.OS !== 'web' || Platform.isTV) return <FocusBand style={style} trapFocusDown={trapFocusDown}>{children}</FocusBand>;
 
   const revealFocus: ViewProps['onFocus'] = event => {
     const element = scroller.current?.getScrollableNode();

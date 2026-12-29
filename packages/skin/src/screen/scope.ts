@@ -31,6 +31,22 @@ export interface ScreenScope {
   state: Record<string, string>;
   /** The enclosing items by alias (`as`). */
   items: Record<string, Bound>;
+  /** The tabs picker may keep its own option list while the selected data is changing. */
+  pickerSource?: string;
+}
+
+export function screenSourceName(path: string): string | undefined {
+  return /^src\.([\w-]+)(?:\.|$)/.exec(path)?.[1];
+}
+
+export function screenSource(scope: ScreenScope | undefined, name: string): unknown {
+  if (scope?.page.changing?.includes(name) && scope.pickerSource !== name) return undefined;
+  return scope?.page.sources[name];
+}
+
+export function pickerWaitsForRow(scope: ScreenScope | undefined, param: string | undefined, path: string): boolean {
+  const source = screenSourceName(path);
+  return !!(param && source && scope?.page.pending[source]);
 }
 
 /** The constant lists skeletons repeat over (`env.range5`, `env.range6`). */

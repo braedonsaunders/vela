@@ -73,6 +73,7 @@ export function samePageWithoutRev(
     a.key === b.key &&
     a.load === b.load &&
     a.sources === b.sources &&
+    a.changing === b.changing &&
     a.params === b.params &&
     a.pending === b.pending &&
     a.errors === b.errors &&

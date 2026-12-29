@@ -48,6 +48,7 @@ export interface SkinHost {
   /** Screens (renderer 19): a press inside a screen or surface document, its arguments filled.
    * When present it receives every press drawn with a screen scope instead of `dispatch`. */
   screenPress?(press: ScreenPress): void;
+  allowScreenActivation?(): boolean;
   /** Refusal reason for an external link, using the control's tracked record reader when drawing. */
   screenLinkRefusal?(href: string | undefined, read?: NonNullable<Ctx['screen']>['record']): string | null;
   /** A canonical web destination for a navigation action; absent for non-navigation actions. */

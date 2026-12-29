@@ -17,6 +17,8 @@ import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
+import { screenContentSize } from './screen/content-size';
+import { ClippedFocusShelf } from './blocks/focus';
 import { fitHomeHero, homeLiveMonitor, usesHeroViewport } from './home-lead';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
@@ -355,6 +357,7 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     : heroPageTop === undefined ? translate : v => translate(pageViewport(v, heroPageTop)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
+  if (ctx.screen) style = screenContentSize(style, own, parentDirection);
   const backing = node === host.doc.shell && liteRender() && host.env.route === 'home' ? use(ShellBacking) : undefined;
   if (backing && !fx.backdropBlur && !fx.mask && !fx.radialMask && sameOpaqueFill(style.backgroundColor, backing)) {
     style = { ...style, backgroundColor: undefined };
@@ -983,7 +986,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const groupDrawsRing = node.group && node.base.style.outline === 'none';
   const insetRing = showFocus && !around && !groupDrawsRing && !supportsOutsetFocusShadow();
   const defaultFocus = showFocus && !focusLook(node)
-    ? focusStyle(style.transform, env.still, around) : undefined;
+    ? focusStyle(style.transform, env.still || (around && use(ClippedFocusShelf)), around) : undefined;
   const focusRing = insetRing && defaultFocus
     ? { opacity: defaultFocus.opacity, transform: defaultFocus.transform ?? style.transform }
     : defaultFocus;
@@ -1379,6 +1382,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         event.preventDefault?.();
       }
       if (suppressPress.current) { suppressPress.current = false; return; }
+      if (ctx.screen) {
+        if (host.allowScreenActivation?.() === false) return;
+        routeFocus?.claim();
+      }
       const arg = pressArg;
       const focus = press.focus ? fill(press.focus, ctx, env) : '';
       noteOpener(press.action, arg, buttonRef.current);

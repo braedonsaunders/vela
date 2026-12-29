@@ -167,12 +167,14 @@ test('a param change re-reads only the sources depending on it, keeping their ol
   const pending = h.page(next.key);
   expect(pending.params).toEqual({ league: 'nfl', date: 'd2' });
   expect(pending.pending).toEqual({ schedule: true });
-  expect(pending.sources.schedule).toEqual({ date: 'd1' }); // drawn until the answer
+  expect(pending.changing).toEqual(['schedule']);
+  expect(pending.sources.schedule).toEqual({ date: 'd1' }); // Only its picker can read the held value.
   expect(pending.sources.viewer).toBe(before.sources.viewer);
   expect(pending.topic).toBe('t1');
   h.api.calls.at(-1)!.resolve({ rev: 11, sources: { schedule: { date: 'd2' } }, live: { topic: 't2' } });
   await flush();
   expect(h.page(next.key)).toMatchObject({ pending: {}, sources: { schedule: { date: 'd2' }, hero: { league: 'nfl' } }, rev: 11, topic: 't2' });
+  expect(h.page(next.key).changing).toEqual([]);
   // A league change re-reads both league sources.
   next.release();
   const third = open(h, { league: 'nba', date: 'd2' }, next.key);
@@ -520,6 +522,152 @@ test('a document needing a newer renderer is refused whole', async () => {
   expect(document.load).toBe('failed');
   expect(document.error).toContain('renderer 20');
   expect(document.value).toBeUndefined();
+});
+
+test('return and foreground revalidate the published version and preserve an unchanged document', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { hero: 'held' } });
+  const first = open(h);
+  await flush();
+  const original = h.box.get().screens.documents[HREF]!.value;
+  await h.screens.revalidateOpenDocuments();
+  expect(h.box.get().screens.documents[HREF]!.value).toBe(original);
+  expect(h.api.calls).toHaveLength(1);
+  first.release();
+  h.api.document = { ...DOC, version: '3', title: 'New layout' };
+  open(h, {}, first.key);
+  await flush();
+  expect(h.api.documentReads.at(-1)).toEqual({ href: HREF, fresh: true });
+  expect(h.box.get().screens.documents[HREF]!.value?.title).toBe('New layout');
+  h.api.document = { ...DOC, version: '4', title: 'Foreground layout' };
+  await h.screens.revalidateOpenDocuments();
+  expect(h.box.get().screens.documents[HREF]!.value?.title).toBe('Foreground layout');
+});
+
+test('a plugin action refreshes a recently hidden sibling once on return and rejects its older answer', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { viewer: ['old-team'], hero: 'held' } });
+  const a = open(h, { league: 'a' });
+  const b = open(h, { league: 'b' });
+  const unrelated = h.screens.open({ target: { kind: 'screen', id: 'other', page: 'index' }, href: '/other' });
+  opened.push(unrelated);
+  await flush();
+  h.api.auto = null;
+  h.screens.refresh(b.key);
+  await flush();
+  const beforeAction = h.api.calls.at(-1)!;
+  b.release();
+  const action = h.screens.action(a.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ sources: { viewer: ['new-team'] } });
+  await action;
+  expect(h.api.calls).toHaveLength(4);
+  open(h, { league: 'b' }, a.key);
+  await flush();
+  expect(h.api.calls).toHaveLength(5);
+  expect(h.api.calls[4]!.read.params).toEqual({ league: 'b' });
+  expect(h.page(b.key).sources.viewer).toEqual(['old-team']);
+  h.api.calls[4]!.resolve({ sources: { viewer: ['new-team'], hero: 'held', schedule: [] } });
+  await flush();
+  beforeAction.resolve({ rev: 99, sources: { viewer: ['old-team'] }, live: { topic: 'stale' } });
+  await flush();
+  expect(h.page(b.key)).toMatchObject({ sources: { viewer: ['new-team'] }, pending: {} });
+  expect(h.page(b.key).topic).toBeUndefined();
+});
+
+test('a new parameter key seeded from the acting page reads all eager sources after a plugin action', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { viewer: ['old-team'], hero: 'held', schedule: 'old-day' } });
+  const a = open(h, { date: 'first' });
+  await flush();
+  const action = h.screens.action(a.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ records: {} });
+  await action;
+  h.api.auto = null;
+  const b = open(h, { date: 'second' }, a.key);
+  await flush();
+  expect(h.api.calls).toHaveLength(2);
+  expect(h.api.calls[1]!.read.sources).toEqual(['hero', 'schedule', 'viewer']);
+  expect(h.page(b.key)).toMatchObject({ load: 'ready', sources: { hero: 'held' }, changing: ['schedule'] });
+});
+
+test('an open page of the same plugin silently rereads on a successful action', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { viewer: ['old-team'], hero: 'held', schedule: [] } });
+  const a = open(h);
+  const b = h.screens.open({ target: { kind: 'screen', id: 'sports', page: 'detail' }, href: '/detail' });
+  opened.push(b);
+  await flush();
+  h.api.auto = null;
+  const action = h.screens.action(a.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ sources: { viewer: ['new-team'] } });
+  await action;
+  await flush();
+  expect(h.api.calls).toHaveLength(3);
+  expect(h.api.calls[2]!.target).toEqual({ kind: 'screen', id: 'sports', page: 'detail' });
+  expect(h.page(b.key)).toMatchObject({ pending: {}, sources: { viewer: ['old-team'] } });
+  h.api.calls[2]!.resolve({ sources: { viewer: ['new-team'] } });
+  await flush();
+  expect(h.page(b.key).sources.viewer).toEqual(['new-team']);
+});
+
+test('a parameter picked during reopen reads the viewer source even while the old key has a silent read in flight', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { viewer: ['old-team'], hero: 'hero', schedule: 'schedule' } });
+  const all = open(h);
+  const filtered = open(h, { league: 'nba' });
+  await flush();
+  all.release();
+  h.api.auto = null;
+  const action = h.screens.action(filtered.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ sources: { viewer: ['new-team'] } });
+  await action;
+  const reopened = open(h, {}, filtered.key);
+  await flush();
+  const reopenRead = h.api.calls[2]!;
+  expect(reopenRead.read.params).toEqual({});
+  expect(h.page(reopened.key)).toMatchObject({ pending: {}, sources: { viewer: ['old-team'] } });
+  reopened.release();
+  const pinned = open(h, { standingsLeague: 'nba' }, reopened.key);
+  await flush();
+  const pinRead = h.api.calls[3]!;
+  expect(pinRead.read.sources).toContain('viewer');
+  reopenRead.resolve({ sources: { viewer: ['new-team'] } });
+  await flush();
+  expect(h.page(reopened.key).sources.viewer).toEqual(['new-team']);
+  expect(h.page(pinned.key).sources.viewer).toEqual(['old-team']);
+  pinRead.resolve({ sources: { viewer: ['new-team'] } });
+  await flush();
+  expect(h.page(pinned.key).sources.viewer).toEqual(['new-team']);
+});
+
+test('a successful action refreshes its Home surface on return and leaves another plugin alone', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { viewer: ['old-team'] } });
+  const screen = open(h);
+  const surface = { target: { kind: 'surface', id: 'sports.tonight' } as const, href: '/sports-home' };
+  const home = h.screens.open(surface);
+  const other = h.screens.open({ target: { kind: 'surface', id: 'sportscast.tonight' }, href: '/another-home' });
+  opened.push(home, other);
+  await flush();
+  home.release();
+  h.api.auto = null;
+  const action = h.screens.action(screen.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ sources: { viewer: ['new-team'] } });
+  await action;
+  expect(h.api.calls).toHaveLength(3);
+  opened.push(h.screens.open(surface));
+  await flush();
+  expect(h.api.calls).toHaveLength(4);
+  expect(h.api.calls[3]!.target).toEqual(surface.target);
+  h.api.calls[3]!.resolve({ sources: { viewer: ['new-team'] } });
+  await flush();
+  expect(h.page(home.key).sources.viewer).toEqual(['new-team']);
+  expect(h.page(other.key).sources.viewer).toEqual(['old-team']);
 });
 
 test('links, settings and a session reset', async () => {

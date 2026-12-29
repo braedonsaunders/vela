@@ -529,8 +529,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useEffect(() => {
     void store.appearance.load();
     try { store.downloads.loadSettings(JSON.parse(preferences.get(DOWNLOAD_SETTINGS) || 'null')); } catch { /* defaults */ }
+    const revalidateScreens = () => {
+      if (store.getState().auth.phase === 'signed-in') void store.screens.revalidateOpenDocuments();
+    };
     const active = () => {
       void store.appearance.load();
+      revalidateScreens();
       if (store.getState().auth.phase === 'offline') void store.auth.retry();
       else {
         void store.downloads.replayProgress();
@@ -542,6 +546,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       if (next === 'active') active();
       if (next === 'background') void store.playback.checkpointDownload()?.catch(() => {});
     });
+    const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', () => {
+      if (AppState.currentState === 'active') revalidateScreens();
+    }) : undefined;
     const progressRetry = setInterval(() => {
       if (AppState.currentState === 'active') void store.downloads.replayProgress();
     }, 30_000);
@@ -550,18 +557,21 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       store.appearance.cancelLoad();
       store.home.cancelLiveChannelProbe();
     };
-    const pageRestored = (event: PageTransitionEvent) => { if (event.persisted) void store.appearance.load(); };
+    const pageRestored = (event: PageTransitionEvent) => { if (event.persisted) active(); };
     if (Platform.OS === 'web') {
       window.addEventListener('online', active);
+      window.addEventListener('focus', revalidateScreens);
       window.addEventListener('pagehide', pageHidden);
       window.addEventListener('pageshow', pageRestored);
       document.addEventListener('visibilitychange', visible);
     }
     return () => {
       subscription.remove();
+      focus?.remove();
       clearInterval(progressRetry);
       if (Platform.OS === 'web') {
         window.removeEventListener('online', active);
+        window.removeEventListener('focus', revalidateScreens);
         window.removeEventListener('pagehide', pageHidden);
         window.removeEventListener('pageshow', pageRestored);
         document.removeEventListener('visibilitychange', visible);

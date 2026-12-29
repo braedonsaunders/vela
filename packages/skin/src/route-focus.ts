@@ -14,6 +14,7 @@ import { interruptsReturnFocus, isOpeningDirection, openingPressSince } from './
 import { firstFocus, type RouteFocus } from './first-focus';
 import { viewerScrolledSince } from './opening-scroll';
 import { LaunchInteractive } from './launch-signal';
+import { hasAutonomousFocus } from './tv-focus';
 
 export type { RouteFocus } from './first-focus';
 
@@ -46,6 +47,7 @@ export function useRouteFocus(enabled = Platform.isTV): RouteFocus | null {
   if (Platform.isTV && enabled) listen();
   return useMemo(() => enabled ? firstFocus({
     move, viewerMovedSince, pressedSince,
+    autonomousFocus: hasAutonomousFocus(),
     activeElement: () => Platform.OS === 'web' ? document.activeElement : undefined,
     whenLaidOut: (target, titlePrimary, ready) => {
       requestAnimationFrame(() => {
@@ -106,8 +108,9 @@ function move(target: Focusable, opened: number): void {
     // page the viewer has already moved (wheel, trackpad, touch, scrolling keys) is left where
     // they put it.
     (target as Focusable & { focus?(options?: FocusOptions): void }).focus?.({ preventScroll: true });
+    const requested = document.activeElement;
     requestAnimationFrame(() => {
-      if (viewerScrolledSince(opened)) return;
+      if (viewerScrolledSince(opened) || document.activeElement !== requested) return;
       const active = document.activeElement;
       const route = active?.closest('[role="dialog"], main');
       if (!route) return;
