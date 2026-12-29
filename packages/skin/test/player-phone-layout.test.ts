@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { toolbarFit, bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
+import { toolbarFit, bottomBarPadding, bottomBarReach, compactChromeRow, compactPlayWidth, fitChromeRow, fitsPhonePip, focusOutline, insetMargin, phoneControlLayout, phoneRowFit, PLAYER_BUTTON_WIDTH, watchSideInsets } from '../src/widgets/player/phone-layout';
 
 test('the full touch targets fit on one row from 320 through 669 points', () => {
   for (const width of [320, 360, 375, 390, 430, 466, 669]) {
@@ -255,4 +255,19 @@ test('a phone keeps both seek buttons beside Next by moving Volume into More fir
   expect(compactChromeRow(250, false, 44, true)).toMatchObject({
     showSteps: false, volumeInMore: true, wrap: false,
   });
+});
+
+test('phone PiP spends only spare space in the existing 44-point controls row', () => {
+  const fits = (width: number, next = false) => {
+    const reach = phoneRowFit(true, 18);
+    const available = width - 32 + reach.start + reach.end;
+    return fitsPhonePip(available, compactChromeRow(available, false, PLAYER_BUTTON_WIDTH, next), 4, next);
+  };
+  expect(fits(320)).toBe(false);
+  expect(fits(360)).toBe(true);
+  expect(fits(360, true)).toBe(false);
+  expect(fits(568)).toBe(true);
+  expect(fits(640, true)).toBe(true);
+  expect(fits(670, true)).toBe(true);
+  expect(fits(750, true)).toBe(true);
 });

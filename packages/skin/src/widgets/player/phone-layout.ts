@@ -137,3 +137,11 @@ export function toolbarFit(available: number, targets: number, gaps: number, sli
   const gap = fit === 'overflow' ? Math.round(normal / 2) : Math.min(normal, Math.floor(remaining / gaps));
   return { fit, gap };
 }
+
+/** Add PiP only if the existing compact controls and their gaps still fit on one line. */
+export function fitsPhonePip(available: number, controls: ReturnType<typeof compactChromeRow>, gap: number, next: boolean): boolean {
+  const separation = next ? PHONE_NEXT_GAP : 0;
+  const gaps = (controls.rowWidth - separation - PLAYER_BUTTON_WIDTH) / (PLAYER_BUTTON_WIDTH + PHONE_CONTROL_GAP);
+  const needed = controls.rowWidth + (gap - PHONE_CONTROL_GAP) * gaps + gap + PLAYER_BUTTON_WIDTH;
+  return !controls.wrap && available >= needed;
+}

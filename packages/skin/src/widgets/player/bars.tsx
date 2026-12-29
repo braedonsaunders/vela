@@ -18,7 +18,7 @@ import { confirmNext, type NextConfirmation } from './next-confirmation';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { OverlaySwitch } from '../../surfaces/player';
 import type { PlayerLook } from './look';
-import { bottomBarPadding, compactChromeRow, compactPlayWidth, toolbarFit, PHONE_NEXT_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
+import { bottomBarPadding, compactChromeRow, compactPlayWidth, fitsPhonePip, toolbarFit, PHONE_NEXT_GAP, PHONE_PLAY_FACE, PHONE_PLAY_WIDTH, phoneRowFit, PLAYER_BUTTON_WIDTH } from './phone-layout';
 import { FactChip, MenuAction, MenuPanel } from './menu';
 import type { Menu } from './menu-stack';
 import { AudioMenu, PreferencesMenu, qualityMenuRows, SleepMenu, SpeedMenu, SubtitlesMenu } from './menus';
@@ -811,8 +811,11 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const { fit, gap } = toolbarFit(available, controlsWidth, iconCount + labelWidths.length,
     look.tv ? 0 : volumeSliderWidth(look), look.size(8), tenFoot);
   const overflow = fit === 'overflow';
-  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true, volumeInMore: false }
+  const compact = rowWidth === undefined ? { showSteps: look.showSteps, wrap: true, volumeInMore: false, rowWidth: 0 }
     : compactChromeRow(tenFoot ? available / look.scale : available, tenFoot, compactPlayWidth(phoneRow), !!props.phoneNext);
+  const phone = useHost().env.phoneLayout === true && phoneRow;
+  const phonePip = phone && view.pip && overflow && rowWidth !== undefined &&
+    fitsPhonePip(available, compact, gap, !!props.phoneNext);
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
     setRowWidth(layout.width);
     props.onRowLayout(layout.height);
@@ -853,7 +856,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       case 'more':
         return <>
           {overflow ? <PhoneActions {...props} timeline={timeline} rewind={rewind} showSteps={compact.showSteps}
-            nextOnBar={!!props.phoneNext} volumeInMore={compact.volumeInMore} /> : null}
+            nextOnBar={!!props.phoneNext} volumeInMore={compact.volumeInMore} pipOnBar={phonePip} /> : null}
           <MenuAction look={look} icon="preferences" label={names.preferences} testID="player-preferences-button"
             preferred={props.menuFocus === 'player-preferences-button' || !overflow}
             onPress={() => toggle('preferences', 'player-preferences-button')} />
@@ -963,6 +966,9 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const nextButton = next ? <ChromeButton look={look} icon="next" label={nextButtonLabel(next)}
     preferred={Platform.isTV && visible && !props.informational && view.ended} disabled={!!props.phoneNext && blocked}
     testID="player-next-episode" onPress={props.phoneNext ?? next.play} /> : null;
+  const pip = view.pip ? <ChromeButton look={look} icon="pip" compact
+    label={msg('ui.pictureInPicture')} testID="player-pip-button" disabled={!view.pipReady}
+    onPress={() => send({ type: 'pip' })} /> : null;
   const row = overflow ? (
     <View ref={anchorRef} collapsable={false} onLayout={rowLayout} style={{ gap, marginBottom: -fitRow.sink }}>
       {showLiveMark && !look.small ? <LiveMark look={look} watch={live} onLeave={() => focusLater(toggleRef)} /> : null}
@@ -977,6 +983,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
         <View style={cluster}>
           {compact.volumeInMore ? null : volume}
           {captions}
+          {phonePip ? pip : null}
           {more}
           {infoButton}
         </View>
@@ -1085,17 +1092,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
             onPress={() => state.picture?.set(!state.picture.fill)}
           />
         ) : null}
-        {view.pip ? (
-          <ChromeButton
-            look={look}
-            icon="pip"
-            compact
-            label={msg('ui.pictureInPicture')}
-            testID="player-pip-button"
-            disabled={!view.pipReady}
-            onPress={() => send({ type: 'pip' })}
-          />
-        ) : null}
+        {pip}
         {view.fullscreen ? (
           <ChromeButton
             look={look}
@@ -1116,12 +1113,13 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   return <OutlineInside.Provider value={phoneRow}><RowLayout compact={overflow} origin={props.rowOrigin}>{row}</RowLayout></OutlineInside.Provider>;
 }
 
-function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, nextOnBar, volumeInMore }: BottomProps & {
+function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, seek, seekBy, send, toggle, closeMenu, timeline, rewind, toggleFullscreen, showSteps, nextOnBar, volumeInMore, pipOnBar }: BottomProps & {
   timeline: boolean;
   rewind: boolean;
   showSteps: boolean;
   nextOnBar: boolean;
   volumeInMore: boolean;
+  pipOnBar: boolean;
 }) {
   const multiview = useMultiview();
   const { seekBack, seekForward } = state.playbackChoices ?? defaultPlaybackChoices;
@@ -1173,7 +1171,7 @@ function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, se
       {!tenFoot && state.picture ? action(state.picture.fill ? 'pictureFill' : 'pictureFit',
         msg(state.picture.fill ? 'player.picture.fit' : 'player.picture.fill'), 'player-picture-button',
         () => state.picture?.set(!state.picture.fill)) : null}
-      {view.pip ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' }), !view.pipReady) : null}
+      {view.pip && !pipOnBar ? action('pip', msg('ui.pictureInPicture'), 'player-pip-button', () => send({ type: 'pip' }), !view.pipReady) : null}
       {view.fullscreen ? action('fullscreen', msg(view.fullscreenActive ? 'ui.exitFullscreen' : 'ui.fullscreen'), 'player-fullscreen-button', toggleFullscreen) : null}
     </>
   );
