@@ -9,7 +9,7 @@ import { LiveController, type LiveOptions } from '../src/widgets/guide/controlle
 
 const row = (id: string): Channel => ({ id, number: id, name: id, kind: 'tv', artwork: [], favorite: false });
 
-function fixture(scope: string) {
+function fixture(scope: string, paged = false) {
   let now = Date.parse('2026-11-18T17:00:00Z'), serial = 0;
   const tasks = new Map<number, { at: number; run(): void }>();
   const timing: NonNullable<LiveOptions['timing']> = {
@@ -33,6 +33,9 @@ function fixture(scope: string) {
   const server = {
     rows: ['1', '2', '3'].map(row),
     reads: 0,
+    pages: 0,
+    revision: undefined as string | undefined,
+    finished: 0,
     listings: [] as string[][],
     fail: false,
     barrier: undefined as Promise<void> | undefined,
@@ -40,12 +43,27 @@ function fixture(scope: string) {
   const watched: string[] = [];
   let listeners = 0;
   let remembered: string | null = null;
+  let pagingRows: Channel[], pagingRevision: string | undefined;
   const controller = new LiveController({
+    ...(paged && { nativeGuideTime: true }),
     scope, timing, watchLineup: () => { listeners++; return () => { listeners--; }; }, memory: { get: () => remembered, set: (_key, value) => { remembered = value; } },
     openWatch: id => { watched.push(id); },
     source: {
-      channels: async () => {
-        server.reads++;
+      channels: async cursor => {
+        server.pages++;
+        if (!cursor) {
+          server.reads++;
+          pagingRows = server.rows;
+          pagingRevision = server.revision;
+        }
+        if (paged) {
+          const start = Number(cursor ?? 0), end = start + 100;
+          const items = pagingRows.slice(start, end);
+          const more = end < pagingRows.length;
+          if (cursor) await server.barrier;
+          if (!more) server.finished++;
+          return { items, channelsRevision: pagingRevision, continuation: more ? 'more' : 'exhausted', nextCursor: more ? String(end) : undefined };
+        }
         const items = server.rows;
         await server.barrier;
         if (server.fail) throw new VelaError({ class: 'transient', code: 'unavailable', message: 'Guide unavailable', retry: { allowed: true } }, 503, '8');
@@ -64,6 +82,94 @@ function fixture(scope: string) {
   const order = () => controller.view().guide?.tuneOrder;
   return { controller, advance, changed: change, server, order, watched, remember: (id: string) => { remembered = id; }, listeners: () => listeners, dispose: () => { controller.dispose(); dropGuideScopes(); } };
 }
+
+function slowLineup(scope: string) {
+  const s = fixture(scope, true);
+  s.server.rows = Array.from({ length: 2000 }, (_, index) => row(String(index + 1)));
+  const hold = () => {
+    const gate = Promise.withResolvers<void>();
+    s.server.barrier = gate.promise;
+    return () => { s.server.barrier = undefined; gate.resolve(); };
+  };
+  const rows = () => guideClockRows(s.controller.view().guide!);
+  return { ...s, hold, rows };
+}
+
+test('the first lineup snapshot during a cold 2,000-channel read never starts another read', async () => {
+  const s = slowLineup('lineup-cold-snapshot');
+  const release = s.hold();
+  try {
+    s.controller.open('guide', false);
+    await s.advance(150);
+    expect(s.server.pages).toBe(2);
+    expect(s.server.finished).toBe(0);
+    s.changed('one', true, true);
+    release();
+    await s.advance(6500);
+    expect(s.order()).toHaveLength(2000);
+    expect(s.server.reads).toBe(1);
+    expect(s.server.pages).toBe(20);
+  } finally { release(); s.dispose(); }
+});
+
+test.each(['first lineup', 'refreshing lineup'] as const)('landing and resting rows request listings within one tick of a %s', async phase => {
+  const s = slowLineup('lineup-viewport-' + phase);
+  const cold = phase === 'first lineup';
+  let release = () => {};
+  try {
+    if (cold) release = s.hold();
+    else s.changed('one', true);
+    s.controller.open('guide', false);
+    await s.advance(500);
+    if (!cold) {
+      expect(s.order()).toHaveLength(2000);
+      release = s.hold();
+      s.changed('two', false);
+      await s.advance(6000);
+    }
+    expect(s.server.finished).toBe(cold ? 0 : 1);
+    expect(s.server.reads).toBe(cold ? 1 : 2);
+    if (cold) s.changed('one', true, true);
+    const rows = s.rows();
+    expect(rows.length).toBeGreaterThanOrEqual(100);
+    s.server.listings.length = 0;
+    s.controller.prioritizeTouchGuideLanding(rows, 48, 52);
+    s.controller.setGuideViewport(rows, 8, 5, 'down');
+    await s.advance(1);
+    expect(s.server.listings[0]).toEqual(['49', '50', '51', '52']);
+    expect(s.rows()[48]?.listingsLoaded).toBe(true);
+
+    s.controller.setGuideViewport(s.rows(), 82, 5, 'rest');
+    await s.advance(1);
+    expect(s.server.listings.some(ids => ['83', '84', '85', '86', '87'].every(id => ids.includes(id)))).toBe(true);
+    expect(s.rows()[82]?.listingsLoaded).toBe(true);
+    expect(s.server.finished).toBe(cold ? 0 : 1);
+    release();
+    await s.advance(6500);
+    expect(s.server.reads).toBe(cold ? 1 : 2);
+    expect(s.order()).toHaveLength(2000);
+    expect(s.rows()[82]?.listingsLoaded).toBe(true);
+  } finally { release(); s.dispose(); }
+});
+
+test.each(['later event', 'page revision'] as const)('a real opening lineup change is kept when known from a %s', async evidence => {
+  const s = slowLineup('lineup-cold-' + evidence);
+  s.server.revision = 'one';
+  const release = s.hold();
+  try {
+    s.controller.open('guide', false);
+    await s.advance(150);
+    expect(s.server.finished).toBe(0);
+    s.changed(evidence === 'later event' ? 'one' : 'two', true, true);
+    s.server.rows = [...s.server.rows.slice(0, -1), row('new')];
+    s.server.revision = 'two';
+    if (evidence === 'later event') s.changed('two');
+    release();
+    await s.advance(6500);
+    expect(s.server.reads).toBe(2);
+    expect(s.order()?.at(-1)).toBe('new');
+  } finally { release(); s.dispose(); }
+});
 
 test('a list drawn before its route opens the guide follows the lineup, on every visit', async () => {
   const s = fixture('lineup-list-first');

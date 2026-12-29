@@ -36,6 +36,13 @@ export class GuideUpdates {
     return true;
   }
 
+  reconcileOpening(snapshot: string, read: string | undefined): boolean {
+    if (read === undefined || read === snapshot || this.saved !== snapshot || this.running?.channels !== undefined ||
+        this.queued?.channels !== undefined) return false;
+    this.saved = read;
+    return this.receive({ type: 'lineup', channelsRevision: snapshot }, true, { channels: true, listings: false });
+  }
+
   take(): GuideUpdate | undefined {
     if (this.running || !this.queued) return;
     this.running = this.queued;

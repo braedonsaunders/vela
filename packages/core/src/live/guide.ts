@@ -7,17 +7,18 @@ import { guideModelTrace } from './diagnostics';
 import { copyGuideRows, guideLineup, guideRowsBasis, lazyGuideRows, restoredGuideRow, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
 import { GuideUpdates, type GuideUpdate, type ListingChange } from './guide-updates';
-import { guidePagesExpired, readGuidePages } from './pages';
+import { guidePagesExpired, readGuidePages, readLineupPages, type ChannelPage, type LineupRevision } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { VelaError } from '../adapter/errors';
 import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
-import type { ArtworkRef, Channel, GuideQuery, LineupEvent, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme, ServerCapabilities } from '../wire';
+import type { ArtworkRef, Channel, GuideQuery, LineupEvent, GuideResponse, GuideWindowRequest, GuideWindowResponse, Programme, ServerCapabilities } from '../wire';
 
 /** A single bounded guide window. Times remain the server's original timestamps. */
 export interface GuideApi {
-  channels(cursor?: string, limit?: number): Promise<Page<Channel>>;
+  channels(cursor?: string, limit?: number): Promise<ChannelPage>;
   /** The whole lineup in large pages; `first` gets the first of them while the rest are read. */
-  guideLineup?(first?: (channels: Channel[]) => void, prefix?: (channels: readonly Channel[]) => void, beforePage?: GuideReadOptions['beforeLineupPage']): Promise<Channel[] | null>;
+  guideLineup?(first?: (channels: Channel[]) => void, prefix?: (channels: readonly Channel[]) => void,
+    beforePage?: GuideReadOptions['beforeLineupPage'], revision?: LineupRevision): Promise<Channel[] | null>;
   guide(query: GuideQuery): Promise<GuideResponse>;
   guideWindow?(query: GuideWindowRequest): Promise<GuideWindowResponse | null>;
   guideWindowCapacity?(): ServerCapabilities['liveGuideWindow'];
@@ -84,9 +85,9 @@ const DAYS = 7;
 const FRESH = 5 * MINUTE;
 
 export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>, first?: (channels: Channel[]) => void,
-  prefix?: (channels: readonly Channel[]) => void, beforePage?: GuideReadOptions['beforeLineupPage']): Promise<Channel[]> {
-  const batch = api.guideLineup ? await api.guideLineup(first, prefix, beforePage) : null;
-  return batch ?? readGuidePages(cursor => api.channels(cursor, 100), first, prefix, beforePage);
+  prefix?: (channels: readonly Channel[]) => void, beforePage?: GuideReadOptions['beforeLineupPage'], revision?: LineupRevision): Promise<Channel[]> {
+  const batch = api.guideLineup ? await api.guideLineup(first, prefix, beforePage, revision) : null;
+  return batch ?? readLineupPages(cursor => api.channels(cursor, 100), first, prefix, beforePage, revision);
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
@@ -108,6 +109,8 @@ function sameGuideWireValue(a: unknown, b: unknown): boolean {
 }
 
 class GuideScope {
+  constructor(readonly id: string) {}
+
   readonly updates = new GuideUpdates();
   updateStreamOpen = false;
   updateImmediately = false;
@@ -121,7 +124,7 @@ class GuideScope {
 
 const guideScopes = new Map<string, GuideScope>();
 function guideScope(id: string): GuideScope {
-  const scope = guideScopes.get(id) ?? new GuideScope();
+  const scope = guideScopes.get(id) ?? new GuideScope(id);
   guideScopes.delete(id);
   guideScopes.set(id, scope);
   if (guideScopes.size > 2) guideScopes.delete(guideScopes.keys().next().value!);
@@ -154,7 +157,12 @@ export function receiveGuideUpdate(id: string, event: LineupEvent, snapshot: boo
     for (const entry of rows.values()) if (entry.ready !== undefined || entry.lastReady) return true;
     return false;
   });
-  const queued = scope.updates.receive(event, snapshot, { channels: !!scope.lineup, listings: cachedListings });
+  const opening = snapshot && !scope.updates.supported && scope.lineup?.opening ? scope.lineup : undefined;
+  if (opening) opening.initialSnapshot = { revision: event.channelsRevision, immediate };
+  // The first stream snapshot establishes a baseline while the first cursor chain is
+  // in flight. A later event still queues normally; an explicit page revision is
+  // reconciled when the chain completes. A page ETag is not a lineup revision.
+  const queued = scope.updates.receive(event, snapshot, { channels: !!scope.lineup && !opening, listings: cachedListings });
   if (immediate && scope.updates.pending) scope.updateImmediately = true;
   if (queued || scope.updateImmediately) updateListeners.get(id)?.forEach(listener => listener());
 }
@@ -263,7 +271,7 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
     const lineup = guideLineup(channels);
     const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
     const start = Math.max(0, Math.min(anchor - 2, lineup.ordered.length - 30));
-    const firstRows = opening && !work?.landingViewport || initialLineup || ids?.length === 0
+    const firstRows = opening && !work?.viewportLineup || initialLineup || ids?.length === 0
       ? lineup.ordered.slice(start, start + 30).map(c => c.id)
       : [];
     const requested = opening
@@ -393,6 +401,14 @@ class OpeningLineup {
   private readers = new Set<(prefix: readonly Channel[]) => void>();
   private priorityReaders = new Set<(channels: Channel[]) => Promise<void> | undefined>();
 
+  known(ids: readonly string[]): Channel[] | undefined {
+    const wanted = new Set(ids);
+    for (const row of this.prefix) {
+      wanted.delete(row.id);
+      if (!wanted.size) return [...this.prefix];
+    }
+  }
+
   priority(ready: (channels: Channel[]) => Promise<void> | undefined): void {
     if (!this.prefix.length || !ready([...this.prefix])) this.priorityReaders.add(ready);
   }
@@ -431,7 +447,19 @@ class OpeningLineup {
 }
 
 type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object;
-  dirty?: boolean; refreshing?: boolean };
+  dirty?: boolean; reading?: boolean; refreshing?: boolean; initialSnapshot?: { revision: string; immediate: boolean } };
+
+export function guideLineupReading(id: string): boolean {
+  return guideScopes.get(id)?.lineup?.reading === true;
+}
+
+/** The painted rows have already been verified, either by a complete lineup or its opening pages. */
+export function guideViewportLineup(id: string, requested: readonly string[]): Channel[] | undefined {
+  if (!requested.length) return;
+  const entry = guideScopes.get(id)?.lineup;
+  if (entry?.last && requested.every(channel => guideLineup(entry.last!).index.has(channel))) return entry.last;
+  return entry?.opening?.known(requested);
+}
 
 /** Keep only a small screenful of channel metadata around a previously focused row. */
 export function guideOpeningRows(scope: string, anchor: string, group?: string): Channel[] | undefined {
@@ -459,11 +487,12 @@ function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: o
   // identity, and a transient revalidation failure cannot erase a usable lineup.
   const opening = hit?.last ? undefined : new OpeningLineup();
   if (first && !hit?.last && !hit?.opening) opening?.priority(first);
-  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening, refreshing };
+  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening, refreshing, reading: true };
+  let revision: string | undefined;
   entry.value = readLineup(api, channels => {
     guideModelTrace('first lineup page', channels.length);
     opening?.update(channels);
-  }, opening ? channels => opening.update(channels) : undefined, beforePage).then(async channels => {
+  }, opening ? channels => opening.update(channels) : undefined, beforePage, value => { revision = value; }).then(async channels => {
     guideModelTrace('whole lineup', channels.length);
     opening?.finishPriority(channels);
     entry.opening = undefined;
@@ -483,7 +512,13 @@ function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: o
       }
     }
     entry.refreshing = undefined;
+    entry.reading = false;
     entry.last = unchanged && previous ? previous : reused ?? channels;
+    const snapshot = entry.initialSnapshot;
+    if (guideScopes.get(scope.id) === scope && scope.lineup === entry && snapshot && scope.updates.reconcileOpening(snapshot.revision, revision)) {
+      if (snapshot.immediate) scope.updateImmediately = true;
+      updateListeners.get(scope.id)?.forEach(listener => listener());
+    }
     return entry.last;
   }, error => {
     if (scope.lineup === entry) {
@@ -510,13 +545,7 @@ export async function refreshGuideLineup(api: GuideApi, scope: string, clock: ()
 
 /** Open as soon as the pages read so far can show the requested channel and its neighbours. */
 async function openingLineup(api: GuideApi, scope: GuideScope, now: number, needs: string[], read?: object,
-  onLineupReady?: () => void, onFirstPage?: GuideReadOptions['onFirstPage'], beforePage?: GuideReadOptions['beforeLineupPage'],
-  landingViewport = false): Promise<Channel[]> {
-  const verified = scope.lineup?.last;
-  if (landingViewport && verified) {
-    const index = guideLineup(verified).index;
-    if (needs.every(id => index.has(id))) return verified;
-  }
+  onLineupReady?: () => void, onFirstPage?: GuideReadOptions['onFirstPage'], beforePage?: GuideReadOptions['beforeLineupPage']): Promise<Channel[]> {
   const whole = channelMetadata(api, scope, now, read, false, onFirstPage, beforePage);
   if (onLineupReady) void whole.then(onLineupReady, () => {});
   return scope.lineup?.opening?.read(whole, needs) ?? whole;
@@ -756,7 +785,7 @@ export interface GuideReadOptions {
   /** Read the next calendar day independently of today's openings and now/next. */
   separateDays?: boolean;
   /** Include new channels that enter the old viewport when an event replaces its lineup. */
-  lineupViewport?: { rows: readonly GuideChannel[]; first: number; count: number; keep?: (channel: Channel) => boolean };
+  lineupViewport?(): { rows: readonly GuideChannel[]; first: number; count: number; keep?: (channel: Channel) => boolean };
   /** Keep previously published rows with the same day and time coverage. */
   retain?: GuideModel;
   scheduleRequest?: <T>(request: () => Promise<T>) => Promise<T>;
@@ -769,8 +798,8 @@ export interface GuideReadOptions {
   /** The server offers catch-up from channel archives (features.liveCatchUp): programmes carry `replay`. */
   archive?: boolean;
   archiveDays?: number;
-  /** An estimated touch destination already supplies the exact rows in the viewport. */
-  landingViewport?: boolean;
+  /** Use the verified visible lineup while its initial read or refresh is still paging. */
+  viewportLineup?: Channel[];
   /** The first visible rows must arrive together, including when a hand-off pins one channel. */
   initialLineup?: boolean;
   /** Open on the lineup's first page when it holds these channels; the model then says `partialLineup`. */
@@ -1128,11 +1157,11 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const until = runway?.until ?? (range ? Math.min(end, start + Math.ceil(range.to / 30) * 30 * MINUTE) : end);
   // All windows in this projection use the same lineup, even if pagination finishes while listings load.
   const cachedPriority = options?.openingRows && options.onFirstPage?.(options.openingRows);
-  const opening = options?.openingRows ? {
+  const opening = options?.viewportLineup ? { channels: options.viewportLineup, anchor: undefined } : options?.openingRows ? {
     channels: await cachedOpeningLineup(api, scope, now, options.openingRows, options.revalidate, options.onLineupReady, options.beforeLineupPage),
     anchor: options.opening?.[0],
   } : options?.opening && {
-    channels: await openingLineup(api, scope, now, options.opening, options.revalidate, options.onLineupReady, options.onFirstPage, options.beforeLineupPage, options.landingViewport),
+    channels: await openingLineup(api, scope, now, options.opening, options.revalidate, options.onLineupReady, options.onFirstPage, options.beforeLineupPage),
     anchor: options.opening[0],
   };
   if (cachedPriority) await cachedPriority;
@@ -1144,8 +1173,8 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     options?.onOpeningLineup?.(guideLineup(opening.channels).tuneOrder);
   }
   if (options?.lineupViewport && channelIds) {
-    const viewport = options.lineupViewport;
     const lineup = guideLineup(await channelMetadata(api, scope, now, options.revalidate, false, undefined, options.beforeLineupPage));
+    const viewport = options.lineupViewport();
     const anchor = restoredGuideRow(viewport.rows, viewport.first, lineup.ordered.length, id => lineup.index.get(id));
     const nearby: string[] = [];
     if (viewport.keep) {
