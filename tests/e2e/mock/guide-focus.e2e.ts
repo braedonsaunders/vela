@@ -151,8 +151,9 @@ test('the header names the focused programme when its listings arrive after the 
   await page.getByRole('link', { name: 'Live TV', exact: true }).click();
   await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
   const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+  // Cinema One's listings have no gap, so wherever the key stops there is a programme to name.
   const programmes = page.getByRole('button')
-    .and(page.locator('[data-testid^="guide-programme-"]')).filter({ visible: true });
+    .and(page.locator('[data-testid^="guide-programme-channel-3|"]')).filter({ visible: true });
   await programmes.first().waitFor();
   await programmes.first().evaluate((cell: HTMLElement) => cell.focus({ preventScroll: true }));
 
