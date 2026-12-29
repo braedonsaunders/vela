@@ -2,7 +2,7 @@ import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { focusElement, useHost, useLiveSurface } from '@vela/skin';
-import { router } from 'expo-router';
+import { router } from '../../src/router';
 import type { AndroidUpdater } from '@vela/core';
 import { HostContext } from '@vela/skin/src/host';
 import { AndroidUpdateNotice } from '@vela/skin/src/widgets/android-update';
