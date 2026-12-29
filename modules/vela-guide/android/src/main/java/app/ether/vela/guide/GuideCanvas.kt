@@ -192,7 +192,7 @@ internal class GuideCanvas(private val context: Context) {
       frame.number = if (touch) null else text(channel.number, numberFace, numberWidth)
       frame.displayName = channel.name
       frame.name = if (identity != null) text(frame.displayName, fonts.name, nameWidth, 2)
-        else if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
+        else if (touch && style.small) text(channel.name, fonts.name, rail - 10f, 2)
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       val progress = if (style.small && identity == null) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
@@ -310,9 +310,18 @@ internal class GuideCanvas(private val context: Context) {
       val item = ticks[tickCount++]
       item.x = x(tick.minute, data.scale, scrollX)
       item.hour = tick.hour
-      item.text = if (item.x + 10f >= rail && item.x + 92f <= width &&
+      val face = if (tick.hour) fonts.hour else fonts.secondary
+      item.labelX = item.x + 10f
+      item.text = if (touch && style.small && tick.label.isNotEmpty() && item.x >= rail && item.x < width) {
+        val labelWidth = kotlin.math.ceil(face.measureText(tick.label) / 8f) * 8f
+        item.labelX = minOf(item.labelX, width - labelWidth)
+        if (item.labelX >= rail && (nowX !in rail..width ||
+            item.labelX + labelWidth + 4f <= pillX || item.labelX >= pillX + pillWidth + 4f)) {
+          text(tick.label, face, labelWidth)
+        } else null
+      } else if (item.x + 10f >= rail && item.x + 92f <= width &&
         (nowX !in rail..width || item.x + 92f <= pillX || item.x + 10f >= pillX + pillWidth)) {
-        text(tick.label, if (tick.hour) fonts.hour else fonts.secondary, 82f)
+        text(tick.label, face, 82f)
       } else null
     }
   }
@@ -512,7 +521,7 @@ internal class GuideCanvas(private val context: Context) {
     else -> 58f
   }
 
-  private fun railTileHeight(): Float = style.identity?.logoHeight ?: if (style.small && touch) minOf(32f, rowHeight * 0.5f)
+  private fun railTileHeight(): Float = style.identity?.logoHeight ?: if (style.small && touch) minOf(25f, rowHeight * 0.42f)
     else if (style.small) 40f else 36f
 
   private fun drawRail(canvas: Canvas, row: RowFrame, y: Float = row.y, selected: Boolean = row.selected) {
@@ -600,7 +609,7 @@ internal class GuideCanvas(private val context: Context) {
       val tick = ticks[i++]
       val tickHeight = if (tick.hour) 10f else 6f
       rect(canvas, tick.x, ruler - tickHeight, tick.x + 1f, ruler, if (tick.hour) colours.edgeStrong else colours.edge)
-      tick.text?.draw(canvas, tick.x + 10f, ruler / 2f)
+      tick.text?.draw(canvas, tick.labelX, ruler / 2f)
     }
     val clock = now
     if (clock != null && nowX >= rail && nowX <= width) {
@@ -951,6 +960,7 @@ internal class GuideCanvas(private val context: Context) {
 
   private class TickFrame {
     var x = 0f
+    var labelX = 0f
     var text: Run? = null
     var hour = false
   }

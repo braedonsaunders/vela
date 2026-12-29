@@ -35,7 +35,27 @@ export function groupSwipeOpen(open: boolean, dx: number, velocity: number, widt
 export const TOUCH_GUIDE_HEADER_ESTIMATE = 108;
 export const TV_GUIDE_HEADER_ESTIMATE = 160;
 export const TOUCH_GUIDE_TOOLBAR = 44;
+export const TOUCH_GUIDE_TOOLBAR_GAP = 8;
 export const TOUCH_GUIDE_RULER = 32;
+
+export function guideMenuFrame(windowWidth: number, windowHeight: number,
+  anchor: { left: number; right: number; top: number; bottom: number }, wantedWidth: number, wantedHeight: number,
+  insets: { left: number; right: number; top: number; bottom: number }) {
+  const left = insets.left + 8;
+  const right = Math.max(left, windowWidth - insets.right - 8);
+  const top = insets.top + 8;
+  const bottom = Math.max(top, windowHeight - insets.bottom - 8);
+  const width = Math.min(wantedWidth, right - left);
+  const below = Math.min(bottom, Math.max(top, anchor.bottom));
+  const above = Math.max(top, Math.min(bottom, anchor.top));
+  const down = bottom - below >= Math.min(wantedHeight, 104) || bottom - below >= above - top;
+  return {
+    left: Math.max(left, Math.min(anchor.right - width, right - width)),
+    width,
+    ...(down ? { top: below, maxHeight: Math.min(wantedHeight, bottom - below) }
+      : { bottom: windowHeight - above, maxHeight: Math.min(wantedHeight, above - top) }),
+  };
+}
 
 export function fitGuideRecordings(width: number, labels: readonly number[], gap: number): 'pills' | 'single' | 'menu' {
   if (labels.reduce((sum, label) => sum + label, 0) + Math.max(0, labels.length - 1) * gap <= width) return 'pills';

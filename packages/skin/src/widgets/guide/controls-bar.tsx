@@ -22,7 +22,7 @@ import { holdBack } from '../../menu-key';
 import { GuideRegion, useGuideNavigation } from './focus';
 import { useHost } from '../../host';
 import { blurSurfaceBackground } from '../../backdrop-blur';
-import { guideDaysFit, TOUCH_GUIDE_TOOLBAR } from './phone-layout';
+import { guideDaysFit, guideMenuFrame, TOUCH_GUIDE_TOOLBAR, TOUCH_GUIDE_TOOLBAR_GAP } from './phone-layout';
 import { menuRoom } from './geometry';
 
 /** The compact scale on a phone (vela-base/look.ts `phone`): 36pt controls whose touch reaches 44pt. */
@@ -45,6 +45,7 @@ export function Chip({
   nativeID,
   sectionEntry,
   compact = false,
+  phone = false,
 }: {
   look: GuideLook;
   label: string;
@@ -57,8 +58,10 @@ export function Chip({
   sectionEntry?: boolean;
   /** A phone's chip: drawn 36pt tall, reaching the 44pt touch target (COMPACT). */
   compact?: boolean;
+  phone?: boolean;
 }) {
   if (compact) height = COMPACT.size;
+  if (phone) height = PHONE_CONTROL.size;
   return (
     <Press
       lift
@@ -68,7 +71,7 @@ export function Chip({
       selected={on}
       onPress={onPress}
       onLayout={onLayout}
-      hitSlop={compact ? COMPACT.slop : undefined}
+      hitSlop={phone ? PHONE_CONTROL.slop : compact ? COMPACT.slop : undefined}
       style={({ hovered, focused, pressed }: Interaction) => ({
         flexDirection: 'row',
         alignItems: 'center',
@@ -116,7 +119,7 @@ export function IconButton({
   dimmed?: boolean;
   round?: boolean;
 }) {
-  const size = round ? 44 : phone ? PHONE_CONTROL.size : compact ? COMPACT.size : 44;
+  const size = phone ? PHONE_CONTROL.size : round ? 44 : compact ? COMPACT.size : 44;
   return (
     <Press
       lift
@@ -126,7 +129,7 @@ export function IconButton({
       nativeID={nativeID}
       role="button"
       onPress={onPress}
-      hitSlop={round ? undefined : phone ? PHONE_CONTROL.slop : compact ? COMPACT.slop : undefined}
+      hitSlop={phone ? PHONE_CONTROL.slop : round ? undefined : compact ? COMPACT.slop : undefined}
       style={({ hovered, focused, pressed }) => ({
         width: phone ? PHONE_CONTROL.target : size,
         opacity: dimmed ? 0.6 : 1,
@@ -368,7 +371,7 @@ const MENU_HEIGHT = 320;
 const MENU_ROW = 40;
 /** Touch apps give an open menu its own window: a native list hanging outside the toolbar gets no touches on Android. */
 const FLOATS = Platform.OS !== 'web' && !Platform.isTV;
-type MenuAnchor = { right: number; bottom: number };
+type MenuAnchor = { left: number; right: number; top: number; bottom: number };
 
 function useGuideMenu(gap: number, covered = false, floating = FLOATS) {
   const [open, showOpen] = useState(false);
@@ -384,8 +387,10 @@ function useGuideMenu(gap: number, covered = false, floating = FLOATS) {
     if (!open && !Platform.isTV) {
       setAnchor(undefined);
       box.current?.measureInWindow((x, y, width, height) => {
-        setRoom(menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, y + height + gap));
-        setAnchor({ right: x + width, bottom: y + height + gap });
+        const bounds = { left: x, top: y - gap, right: x + width, bottom: y + height + gap };
+        setRoom(floating ? guideMenuFrame(viewport.width, viewport.height, bounds, 200, MENU_HEIGHT, viewport.insets).maxHeight
+          : menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, bounds.bottom));
+        setAnchor(bounds);
       });
     }
     setOpen(!open);
@@ -413,13 +418,13 @@ function useGuideMenu(gap: number, covered = false, floating = FLOATS) {
       if (node && !node.contains(event.target as globalThis.Node)) setOpen(false);
     };
     document.addEventListener('keydown', onKey, true);
-    document.addEventListener('pointerdown', onDown, true);
+    if (!floating) document.addEventListener('pointerdown', onDown, true);
     return () => {
       release();
       document.removeEventListener('keydown', onKey, true);
       document.removeEventListener('pointerdown', onDown, true);
     };
-  }, [open]);
+  }, [open, floating]);
   return { open, close: () => setOpen(false), box, room, anchor, toggle };
 }
 
@@ -488,11 +493,8 @@ function GuideMenuPopover({ look, top, room, maxWidth, anchor, onClose, children
     <View
       style={{
         position: 'absolute',
-        top: floating ? anchor!.bottom : top,
-        right: floating ? Math.max(0, Math.min(viewport.width - 200, viewport.width - anchor!.right)) : 0,
-        minWidth: 200,
-        maxWidth,
-        maxHeight: room,
+        ...(floating ? guideMenuFrame(viewport.width, viewport.height, anchor!, maxWidth ?? 240, room, viewport.insets)
+          : { top, right: 0, minWidth: 200, maxWidth, maxHeight: room }),
         paddingVertical: 6,
         borderRadius: 14,
         // Over a grid of text: nothing of it may show through.
@@ -650,14 +652,14 @@ export function TouchGuideToolbar({ look, model, viewportDay, onDay, side, cover
   const [daysWidth, setDaysWidth] = useState(0);
   const shownDay = viewportDay ?? model.day;
   const dayChips = model.days.filter(day => day.offset === 0 || day.offset === 1).map(day => (
-    <Chip key={day.offset} look={look} label={day.label} on={day.offset === shownDay} onPress={() => onDay(day.offset)} height={TOUCH_GUIDE_TOOLBAR}>
+    <Chip key={day.offset} look={look} label={day.label} on={day.offset === shownDay} onPress={() => onDay(day.offset)} phone>
       <Line look={look} size={13} weight={650} color={day.offset === shownDay ? look.inkInverse : look.ink}>{day.label}</Line>
     </Chip>
   ));
   const gap = 4;
   const showDays = guideDaysFit(width, fixed + 2 * gap + PHONE_CONTROL.target, daysWidth ? daysWidth + dayChips.length * gap : Infinity);
   const currentDay = model.days.find(day => day.offset === shownDay);
-  return <View style={{ paddingHorizontal: side, zIndex: 10 }}>
+  return <View style={{ paddingHorizontal: side, paddingTop: TOUCH_GUIDE_TOOLBAR_GAP, zIndex: 10 }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={{ flexDirection: 'row', alignItems: 'center', gap, minHeight: TOUCH_GUIDE_TOOLBAR }}>
       {showDays ? dayChips : null}

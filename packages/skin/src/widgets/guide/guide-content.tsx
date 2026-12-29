@@ -37,7 +37,7 @@ import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
 import { guideReturnClock } from './return-time';
 import { phoneGuideTap, type PhoneGuideActivation } from './phone-activation';
-import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, touchGuidePicture } from './phone-layout';
+import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TOUCH_GUIDE_TOOLBAR_GAP, TV_GUIDE_HEADER_ESTIMATE, touchGuidePicture } from './phone-layout';
 import { TvLivePanel } from './tv-panel';
 import { tvProgrammeOptions } from './tv-programme-options';
 import { TvGuideSettings, TvGuideViewport } from './tv-guide-settings';
@@ -544,7 +544,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, []);
   const fallbackPageY = flowHeader ? barBottom : 0;
   const pageY = pageFrame?.y ?? fallbackPageY;
-  const guideChrome = top + TOUCH_GUIDE_TOOLBAR + TOUCH_GUIDE_RULER + 1;
+  const [guideGroupHeight, setGuideGroupHeight] = useState(0);
+  const guideChrome = top + TOUCH_GUIDE_TOOLBAR + TOUCH_GUIDE_TOOLBAR_GAP + TOUCH_GUIDE_RULER + 1 +
+    (model.guides.length ? guideGroupHeight : 0);
   const touchPicture = touchGuidePicture(contentHeight, viewport.width - 2 * side,
     (pageFrame?.height ?? viewport.height - fallbackPageY) - viewport.insets.bottom - guideChrome,
     rowHeight(true), Math.floor(viewport.height * 0.38) - pageY - guideChrome);
@@ -701,7 +703,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             <IconButton look={look} label={msg(expanded ? 'live.exitFullGuide' : 'live.fullGuide')}
               glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />
             {viewport.width - viewport.insets.left - viewport.insets.right >= 360
-              ? <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} round /> : null}
+              ? <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} round phone /> : null}
           </> : <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />}
           <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`} glyph="sliders"
@@ -726,7 +728,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
           {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
             glyph="sliders" onPress={openGroups} phone /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} phone />}
-          <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} round />
+          <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} round phone />
         </TouchGuideToolbar>
       ) : small ? (
         <View style={{ zIndex: 10 }}>
@@ -818,9 +820,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         </View>
       )}
       {model.guides.length > 0 ? (
-        Surface?.GroupStrip ? <Surface.GroupStrip look={look} choices={guideChoices} label={msg('live.guides')}
-          selected={shownTab} onPick={setTab} side={side} small={small} />
-          : <GuideTabs look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />
+        <View onLayout={touchHeader ? event => setGuideGroupHeight(event.nativeEvent.layout.height) : undefined}>
+          {Surface?.GroupStrip ? <Surface.GroupStrip look={look} choices={guideChoices} label={msg('live.guides')}
+            selected={shownTab} onPick={setTab} side={side} small={small} />
+            : <GuideTabs look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />}
+        </View>
       ) : null}
       </GuideToolbar>
       <View style={{ flex: 1, minHeight: 0, overflow: tvHeader ? 'hidden' : undefined }}>

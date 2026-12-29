@@ -175,7 +175,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         number.textAlignment = style.phone && !now ? .center : (now != rtl ? .left : .right)
         name.text = channel["name"] as? String
         name.font = style.font(now && style.compactRows && style.identity != nil ? 11 : now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
-        name.numberOfLines = now && style.identity == nil ? 1 : 2; name.textAlignment = rtl ? .right : .left
+        name.numberOfLines = now && !style.compactRows ? 1 : 2; name.textAlignment = rtl ? .right : .left
         subtitle.text = facts?[now ? "now" : "group"] as? String
         let airing = facts?["airing"] as? Bool == true
         subtitle.font = style.font(now && style.compactRows && style.identity != nil ? 13 : now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
@@ -194,7 +194,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         if now && style.identity != nil && !channelNumber.isEmpty {
             name.text = channelNumber + " · " + (channelName ?? "")
         }
-        name.isHidden = style.small && !now && style.identity == nil
+        name.isHidden = false
         separator.backgroundColor = style.colour("separator")
         setNeedsLayout()
     }
@@ -263,10 +263,12 @@ private final class GuideTouchChannel: GuideTouchButton {
             track.frame = box(x, subtitle.frame.maxY + 3 + tail / 2, width - remainingWidth - 8, 2)
             upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
         } else if style.small {
-            let logoHeight: CGFloat = style.phone ? 32 : 40
-            let y = (h - logoHeight) / 2
-            logo.frame = box((w - 64) / 2, y, 64, logoHeight)
+            let logoHeight = min(25, h * 0.42)
+            logo.frame = box((w - 64) / 2, 3, 64, logoHeight)
             number.frame = .zero
+            name.numberOfLines = 2
+            name.textAlignment = .center
+            name.frame = box(5, logo.frame.maxY + 2, max(0, w - 10), max(0, h - logo.frame.maxY - 4))
         } else {
             logo.frame = box(70, (h - 36) / 2, 58, 36)
             number.frame = box(16, 0, 42, h)

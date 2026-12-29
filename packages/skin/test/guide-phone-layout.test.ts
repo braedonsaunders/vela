@@ -1,9 +1,36 @@
 import { describe, expect, test } from 'bun:test';
-import { guideChannelIdentity, numberedChannelName, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel } from '../src/widgets/guide/channel-layout';
+import { guideChannelIdentity, numberedChannelName, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, guideRulerTickText, guideRulerLabelOffset } from '../src/widgets/guide/channel-layout';
 import { guideNameLines } from '../src/widgets/guide/name-motion';
 import { phoneGuideTap, guideTapLabel } from '../src/widgets/guide/phone-activation';
 import { guideScaleMinutes, guideBand, gutter, rowHeight, rulerTimesOffset, RULER } from '../src/widgets/guide/geometry';
-import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, touchGuidePicture, fitGuideRecordings, guideDaysFit, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, touchGuidePicture, fitGuideRecordings, guideDaysFit, guideMenuFrame, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
+
+test('the recording, filter and day menus stay eight points inside both sides of the window', () => {
+  const insets = { top: 24, left: 0, right: 0, bottom: 16 };
+  expect(guideMenuFrame(707, 823, { left: 168, right: 212, top: 180, bottom: 224 }, 240, 320, insets))
+    .toEqual({ left: 8, width: 240, top: 224, maxHeight: 320 });
+  expect(guideMenuFrame(360, 780, { left: 334, right: 378, top: 702, bottom: 746 }, 240, 320, insets))
+    .toEqual({ left: 112, width: 240, bottom: 78, maxHeight: 320 });
+  expect(guideMenuFrame(200, 500, { left: 0, right: 44, top: 100, bottom: 144 }, 240, 320, insets).width)
+    .toBe(184);
+});
+
+test('the 360-point touch rail keeps a quarter of the viewport for logo and two name lines', () => {
+  expect(guideChannelRail(132, 360, false, true)).toBe(90);
+  expect(guideChannelRail(84, 320, false, true)).toBe(80);
+  expect(guideChannelRail(84, 360, false)).toBe(84);
+});
+
+test('a crowded ruler can abbreviate an hour and place it beside the live clock', () => {
+  const width = 270;
+  const scale = width / 90;
+  expect(guideRulerLabelStride(scale, 1, 44)).toBe(1);
+  expect(guideRulerTickText('1:00 p.m.', scale, 1, true)).toBe('1:00');
+  expect(guideRulerTickText('م ١:٠٠', scale, 1, true)).toBe('١:٠٠');
+  expect(guideRulerTickText('1:00 p.m.', 5, 1, true)).toBe('1:00 p.m.');
+  expect(guideRulerLabelOffset(221, 44, width, 72, 100)).toBe(226);
+  expect(guideRulerLabelOffset(125, 44, width, 72, 100)).toBeNull();
+});
 
 describe('upright phone guide', () => {
   test('the preview grows with the phone and leaves one line for the actions', () => {

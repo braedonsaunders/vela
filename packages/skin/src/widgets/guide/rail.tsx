@@ -30,6 +30,8 @@ interface RailProps {
 
 export const RailCell = memo(function RailCell({ look, identity, touch, activation, lightweight, channel, small, phone = false, width, row, selected, focus, onWatch }: RailProps) {
   const logicalFocus = useGuideChannelFocus(focus, channel.id);
+  const slim = !!touch && small && !identity;
+  const logoHeight = identity?.logoHeight ?? (slim ? 24 : phone ? 32 : small ? 40 : 36);
   return (
     <Press
       nativeID={railId(channel.id)}
@@ -40,7 +42,7 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
       style={({ hovered, focused }) => ({
         width,
         height: row,
-        flexDirection: phone && !identity ? 'column' : 'row',
+        flexDirection: (phone || slim) && !identity ? 'column' : 'row',
         alignItems: 'center',
         gap: identity?.gap ?? (small ? 0 : 12),
         justifyContent: small && !identity ? 'center' : 'flex-start',
@@ -64,14 +66,14 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
           {channel.number}
         </Line>
       ) : null}
-      <View style={{ width: identity?.logoWidth ?? (small ? 64 : 58), height: identity?.logoHeight ?? (phone ? 32 : small ? 40 : 36), justifyContent: 'center' }}>
-        {lightweight ? (small ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null) : <LogoTile
+      <View style={{ width: identity?.logoWidth ?? (small ? 64 : 58), height: logoHeight, justifyContent: 'center' }}>
+        {lightweight ? (small && !slim ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null) : <LogoTile
           look={look}
           channelId={channel.id}
           logo={channel.logo}
           name={channel.name}
           width={identity?.logoWidth ?? (small ? 64 : 58)}
-          height={identity?.logoHeight ?? (phone ? 32 : small ? 40 : 36)}
+          height={logoHeight}
         />}
         {small && !touch && !phone && !lightweight ? (
           <Line
@@ -90,6 +92,8 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
           {channel.number}
         </Line>
       ) : null}
+      {slim ? <Line nativeID={`guide-name-${channel.id}`} look={look} size={11} lines={2}
+        style={{ maxWidth: width - 12, textAlign: 'center' }}>{channel.name}</Line> : null}
       {!small || identity ? <RailText look={look} channel={channel} lightweight={lightweight} /> : null}
     </Press>
   );

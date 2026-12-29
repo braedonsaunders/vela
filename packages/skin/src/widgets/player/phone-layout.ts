@@ -142,6 +142,7 @@ export function toolbarFit(available: number, targets: number, gaps: number, sli
 const OVERFLOW_ORDER = [
   'ticker', 'picture', 'multiview', 'pip', 'sleep', 'speed', 'quality', 'channels', 'audio', 'volume',
 ] as const;
+const TOUCH_OVERFLOW_ORDER = ['volume', 'audio', 'ticker', 'picture', 'multiview', 'sleep', 'speed', 'quality', 'channels'] as const;
 
 type OptionalTransport = typeof OVERFLOW_ORDER[number];
 type AuxiliaryTransport = 'liveMark' | 'startOver' | 'next' | 'chapters' | 'fullscreen' | 'discTop' | 'discPopup' | 'discStop';
@@ -151,12 +152,13 @@ export type TransportControl = OptionalTransport | AuxiliaryTransport;
  * Labels and auxiliary actions yield room before the ordered transport controls.
  * The volume slider uses spare room once the button allocation is known. */
 export function fitTransportControls(available: number, required: readonly number[],
-  optional: Partial<Record<TransportControl, readonly number[]>>, slider: number, normalGap: number) {
+  optional: Partial<Record<TransportControl, readonly number[]>>, slider: number, normalGap: number, touch = false) {
   const auxiliary: readonly AuxiliaryTransport[] = ['liveMark', 'startOver', 'next', 'chapters', 'fullscreen', 'discTop', 'discPopup', 'discStop'];
-  const order = [...auxiliary, ...OVERFLOW_ORDER];
+  const order = [...auxiliary, ...(touch ? TOUCH_OVERFLOW_ORDER : OVERFLOW_ORDER)];
   const inMore = new Set<TransportControl>();
   let width = required.reduce((total, target) => total + target, 0);
   let count = required.length;
+  for (const target of touch ? optional.pip ?? [] : []) { width += target; count++; }
   for (const name of order) {
     for (const target of optional[name] ?? []) { width += target; count++; }
   }

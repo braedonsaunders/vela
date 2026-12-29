@@ -1,3 +1,4 @@
+import { guideRulerLabelOffset } from '../channel-layout';
 import { guideNameLines } from '../name-motion';
 import type { NameSlot } from './name-motion';
 import { viewportGuideDay } from '../viewport-day';
@@ -202,8 +203,9 @@ export class GuidePainter {
     }
     const small = engine.data?.web?.small;
     const identity = engine.data?.web?.identity;
-    const logoWidth = identity?.logoWidth ?? (small ? 64 : 58), logoHeight = identity?.logoHeight ?? (small ? 40 : 36);
-    const logoX = identity?.inset ?? (small ? (rail - logoWidth) / 2 : 70), logoY = (rowHeight - logoHeight) / 2;
+    const slim = small && engine.data?.web?.touch;
+    const logoWidth = identity?.logoWidth ?? (small ? 64 : 58), logoHeight = identity?.logoHeight ?? (slim ? 25 : small ? 40 : 36);
+    const logoX = identity?.inset ?? (small ? (rail - logoWidth) / 2 : 70), logoY = slim ? 3 : (rowHeight - logoHeight) / 2;
     if (!small && !identity) {
       ctx.font = this.font(400, 12);
       this.text(ctx, channel.number, 58 - this.measure(ctx, channel.number), rowHeight / 2, 42, look.inkQuiet, 12);
@@ -232,6 +234,18 @@ export class GuidePainter {
       ctx.font = this.font(750, 13);
       this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, rowHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
     }
+    if (slim) {
+      const width = rail - 10;
+      const block = this.nameBlock(ctx, channel.name, width, 11);
+      ctx.font = this.font(620, 11);
+      const line = 13 * this.textScale;
+      const y = rowHeight - 3 - line / 2;
+      this.text(ctx, block.first, (rail - Math.min(width, this.measure(ctx, block.first))) / 2,
+        block.second ? y - line : y, width, look.ink, 11, 620);
+      if (block.second) this.text(ctx, block.second, (rail - Math.min(width, this.measure(ctx, block.second))) / 2,
+        y, width, look.ink, 11, 620);
+      return;
+    }
     if (small && !identity) {
       ctx.font = this.font(700, 12);
       this.text(ctx, channel.number, logoX + logoWidth - this.measure(ctx, channel.number) - 3,
@@ -258,11 +272,11 @@ export class GuidePainter {
     }
   }
 
-  private nameBlock(ctx: Context, name: string, width: number) {
-    const key = `${width}\n${name}`;
+  private nameBlock(ctx: Context, name: string, width: number, size = 14) {
+    const key = `${width}\n${size}\n${name}`;
     let block = this.nameBlocks.get(key);
     if (!block) {
-      ctx.font = this.font(620, 14);
+      ctx.font = this.font(620, size);
       block = guideNameLines(name, width, text => this.measure(ctx, text));
       if (this.nameBlocks.size >= 3500) this.nameBlocks.clear();
       this.nameBlocks.set(key, block);
@@ -272,20 +286,22 @@ export class GuidePainter {
 
   nameSlot(engine: GuideEngine, index: number): NameSlot | undefined {
     const channel = engine.channels[index], look = this.look;
-    if (!channel || !look || !this.fontsReady || engine.data?.web?.small && !engine.data.web.identity) return;
+    const slim = engine.data?.web?.small && engine.data.web.touch;
+    if (!channel || !look || !this.fontsReady || !slim && engine.data?.web?.small && !engine.data.web.identity) return;
     const top = engine.ruler + index * engine.rowHeight - engine.y;
     if (top < engine.ruler || top + engine.rowHeight > engine.height) return;
     const identity = engine.data?.web?.identity;
-    const inset = identity ? identity.inset + identity.logoWidth + identity.gap : 140;
-    const width = engine.rail - inset - (identity?.inset ?? 14) - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
+    const inset = slim ? 5 : identity ? identity.inset + identity.logoWidth + identity.gap : 140;
+    const width = slim ? engine.rail - 10
+      : engine.rail - inset - (identity?.inset ?? 14) - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
     const name = channel.name;
-    const block = this.nameBlock(this.ctx, name, width);
+    const block = this.nameBlock(this.ctx, name, width, slim ? 11 : 14);
     if (!block.overflow) return;
-    const centre = engine.rowHeight / 2 - 4 * this.textScale;
-    const height = (block.second ? 34 : 18) * this.textScale;
+    const height = (slim ? (block.second ? 26 : 13) : (block.second ? 34 : 18)) * this.textScale;
+    const centre = slim ? engine.rowHeight - 3 - height / 2 : engine.rowHeight / 2 - 4 * this.textScale;
     return {
       name, left: this.rtl ? engine.width - inset - width : inset,
-      width, height, top: top + centre - height / 2, font: this.font(620, 14), colour: look.ink,
+      width, height, top: top + centre - height / 2, font: this.font(620, slim ? 11 : 14), colour: look.ink,
       background: index === engine.index || this.hovered?.index === index && this.hovered.rail ? look.railOn : look.rail,
       alignRight: this.rtl,
     };
@@ -511,11 +527,16 @@ export class GuidePainter {
       const at = tick.minute * engine.scale - x;
       if (at < 0 || at >= width - rail) continue;
       rect(ctx, tick.hour ? look.edgeStrong : look.edge, rail + at, ruler - (tick.hour ? 10 : 6), 1, tick.hour ? 10 : 6);
-      const labelLeft = at + 10;
-      const labelWidth = 82 * this.textScale;
-      if (tick.label && labelLeft + labelWidth <= width - rail && (data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)))
+      const slim = data.web?.touch && data.web.small;
+      const weight = tick.hour ? 650 : 500;
+      if (slim) ctx.font = this.font(weight, 12);
+      const labelWidth = slim ? Math.ceil(this.measure(ctx, tick.label)) : 82 * this.textScale;
+      const labelLeft = slim ? guideRulerLabelOffset(at, labelWidth, width - rail, pin,
+        nowX >= 0 && nowX < width - rail ? pillWidth : 0) : at + 10;
+      if (tick.label && labelLeft !== null && labelLeft + labelWidth <= width - rail &&
+          (slim || data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)))
         this.text(ctx, tick.label, rail + labelLeft, ruler / 2, labelWidth,
-          tick.hour ? look.ink : look.inkQuiet, 12, tick.hour ? 650 : 500, true);
+          tick.hour ? look.ink : look.inkQuiet, 12, weight, true);
     }
     if (data.now >= 0 && nowX >= 0 && nowX < width - rail) {
       round(ctx, rail + pin, (ruler - pillHeight) / 2, pillWidth, pillHeight, pillHeight / 2);

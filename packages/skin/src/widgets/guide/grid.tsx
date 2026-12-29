@@ -163,7 +163,7 @@ function SharedGuideGrid(props: GridProps) {
   // coordinates, then extend the row window once the native layout arrives.
   const body = layout ?? { width: props.initialWidth, height: rulerHeight + 2 * row };
   const channelIdentity = useMemo(() => props.touchGuide && !small ? guideChannelIdentity(false, false) : undefined, [props.touchGuide, small]);
-  const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity);
+  const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity, !!props.touchGuide && small);
   useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const programmeWidth = Math.max(1, body.width - rail);
   const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);

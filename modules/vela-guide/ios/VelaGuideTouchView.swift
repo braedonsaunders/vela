@@ -799,8 +799,14 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             guard !hide else { continue }
             tick.frame = CGRect(x: guideX(logicalX, slot, width, rtl), y: 0, width: slot, height: rulerHeight)
             tick.update(entry?.0, hour: hour, style: style, version: styleVersion, rtl: rtl)
-            tick.label.isHidden = labelLeft < 0 || labelLeft + 82 > width ||
-                (!clock.isHidden && labelLeft < pin + clockWidth + 4 && labelLeft + 86 > pin)
+            let labelWidth = style.small ? ceil(tick.label.intrinsicContentSize.width) : 82
+            let labelX = style.small ? min(labelLeft, width - labelWidth) : labelLeft
+            tick.label.isHidden = labelX < 0 || labelX + labelWidth > width ||
+                (!clock.isHidden && labelX < pin + clockWidth + 4 && labelX + labelWidth + 4 > pin)
+            if style.small && !tick.label.isHidden {
+                let absolute = guideX(labelX, labelWidth, width, rtl)
+                tick.label.frame = CGRect(x: absolute - tick.frame.minX, y: 0, width: labelWidth, height: rulerHeight)
+            }
             grid.backgroundColor = style.colour(hour ? "hour" : "half")
             grid.frame = CGRect(x: guideX(logicalX, 1, width, rtl), y: 0, width: 1, height: timeline.bounds.height)
         }

@@ -1,5 +1,5 @@
 import { guideScaleMinutes } from './geometry';
-import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, type GuideChannelIdentity } from './channel-layout';
+import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, guideRulerTickText, type GuideChannelIdentity } from './channel-layout';
 import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
@@ -183,7 +183,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const wideTouchRunway = androidTouch && !small && !compact && !nowList;
   const baseDayLabel = (touch || touchGuide) && small ? model.days.find(d => d.offset === model.day)?.label ?? '' : model.dayLabel;
   const slimCorner = touchGuide && small;
-  const dayLabel = cornerCount ? (slimCorner ? cornerCount : `${baseDayLabel} · ${cornerCount}`) : baseDayLabel;
+  const dayLabel = cornerCount && !slimCorner ? `${baseDayLabel} · ${cornerCount}` : baseDayLabel;
   const ruler = compactPhone ? COMPACT_PHONE_GUIDE_RULER : touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const row = compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
     : (compact ? 44 : rowHeight(small || touchGuide, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
@@ -191,14 +191,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     [props.touchGuide, nowList, small, compactPhone]);
   const panelWidth = measuredWidth || props.initialWidth;
   const rail = nowList ? 0 : guideChannelRail(railWidth(small || compact && !touchGuide, !touch && !web),
-    panelWidth, touchGuide && !small);
+    panelWidth, touchGuide && !small, slimCorner);
   const programmeWidth = Math.max(1, panelWidth - rail);
   const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
   const scale = programmeWidth / span;
   useLayoutEffect(() => { if (active && !nowList) controller?.setGuideSpan(span); }, [active, controller, span, nowList]);
-  const rulerLabelStride = touchGuide ? guideRulerLabelStride(scale, fontScale) : 1;
-  const guideTicks = useMemo(() => rulerLabelStride === 1 ? model.ticks : model.ticks.map(tick =>
-    guideRulerShowsLabel(tick.minute, rulerLabelStride) ? tick : { ...tick, label: '' }), [model.ticks, rulerLabelStride]);
+  const rulerLabelStride = touchGuide ? guideRulerLabelStride(scale, fontScale, slimCorner ? 44 : 82) : 1;
+  const guideTicks = useMemo(() => rulerLabelStride === 1 && !slimCorner ? model.ticks : model.ticks.map(tick => ({
+    ...tick,
+    label: guideRulerShowsLabel(tick.minute, rulerLabelStride) ? guideRulerTickText(tick.label, scale, fontScale, slimCorner) : '',
+  })), [model.ticks, rulerLabelStride, slimCorner, scale, fontScale]);
   const fallbackStart = useRef(Date.now() - Math.max(0, model.nowMinute) * 60000);
   const selection = useMemo(() => touch ? { ...props.selected, times: props.phone?.times ?? '' } : undefined,
     [touch, props.selected.channel, props.selected.programme, props.phone?.times]);
@@ -397,8 +399,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const lastDay = model.days.at(-1)?.offset ?? 6;
   const calendarDays = useMemo(() => model.startsAt === undefined ? undefined
     : guideCalendarDays(Date.now(), firstDay, lastDay, locale).map(day => {
-      if (cornerCount) {
-        const label = slimCorner ? cornerCount : `${day.shortLabel} · ${cornerCount}`;
+      if (cornerCount && !slimCorner) {
+        const label = `${day.shortLabel} · ${cornerCount}`;
         return { ...day, shortLabel: label, label };
       }
       return day.offset === model.day ? { ...day, label: model.dayLabel } : day;
@@ -476,7 +478,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     } : undefined;
     const result = { ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
-      count: compactPhone || touchGuide ? undefined : channelCount } : touchStyle), ticks, dayLabel, naturalCorner: !!cornerCount, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
+      count: compactPhone || props.touchGuide ? undefined : channelCount } : touchStyle), ticks, dayLabel, naturalCorner: !!cornerCount, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
       rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
       ...(android && { android: { ruler, small, radius: look.radiusCell, logoRadius: 8,
@@ -494,7 +496,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         : listingModel.loadedRanges }) };
     if (started !== undefined) guideModelTrace('android row preparation', Math.round((performance.now() - started) * 10) / 10, payload.length);
     return result;
-  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, guideTicks, dayLabel, cornerCount, calendarDays, identity, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, ruler, rail, look, small, marks, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, fixedPreview, activation, compactPhone, topInToolbar, touchGuide, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
+  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, guideTicks, dayLabel, cornerCount, calendarDays, identity, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, ruler, rail, look, small, marks, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, fixedPreview, activation, compactPhone, topInToolbar, touchGuide, props.touchGuide, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
   const { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay } = model;
   const compatibleListings = useCallback(() => compatibleNativeGuideListings(
     { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay }, readListings(), androidTV),

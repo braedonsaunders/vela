@@ -838,7 +838,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
       channels: !timeline ? [button, button] : undefined,
       audio: [button],
       volume: [button],
-    }, volumeSliderWidth(look), look.size(8));
+    }, volumeSliderWidth(look), look.size(8), look.touch);
   const gap = transport?.gap ?? legacyGap;
   const onBar = (name: TransportControl) => !transport?.inMore.has(name);
   const rowLayout = ({ nativeEvent: { layout } }: LayoutChangeEvent) => {
@@ -1164,7 +1164,7 @@ function PhoneActions({ menuFocus, look, state, view, blocked, live, overlay, se
   return (
     <>
       {!tenFoot && yielded('audio') ? audio : null}
-      {(transport ? !transport.showSlider : volumeInMore) ? submenu(view.muted ? 'speakerMute' : 'speaker', msg('ui.volume'), 'volume', 'player-volume-button') : null}
+      {yielded('volume', volumeInMore) ? submenu(view.muted ? 'speakerMute' : 'speaker', msg('ui.volume'), 'volume', 'player-volume-button') : null}
       {!transport && !showSteps && (timeline || rewind) ? <>
         {action('skipBack', msg('ui.backSeconds', { seconds: seekBack }), 'player-back-10', () => seekBy(-seekBack), blocked, seekBack)}
         {action('skipForward', msg('ui.forwardSeconds', { seconds: seekForward }), 'player-forward-10', () => seekBy(seekForward),
