@@ -699,10 +699,11 @@ function PausedRowCards({
     }
   }, [look.tv]);
 
-  const handleCardFocus = useCallback((index: number) => {
+  const handleCardFocus = useCallback((index: number, visible: boolean) => {
     onRememberIndex(index);
     onFocusActivity?.();
-    if (viewportWidth > 0 && layout.scrollable) {
+    // A pointer press focuses too; moving the row then would pull the card away before the release.
+    if (visible && viewportWidth > 0 && layout.scrollable) {
       const x = railScrollOffset(index, items.length, layout.cardWidth, gap, leadingPadding, viewportWidth, rowPadding);
       scroller.current?.scrollTo({ x, animated: !look.still });
     }
@@ -784,7 +785,7 @@ interface CardProps {
   nextFocusLeft?: number;
   nextFocusRight?: number;
   onRegister(index: number, ref: ComponentRef<typeof FocusPressable> | null): void;
-  onFocusCard(index: number): void;
+  onFocusCard(index: number, visible: boolean): void;
 }
 
 function PausedRowCard({
@@ -904,8 +905,9 @@ function PausedRowCard({
       onHoverIn={interactive ? () => setHovered(true) : undefined}
       onHoverOut={interactive ? () => setHovered(false) : undefined}
       onFocus={event => {
-        setFocused(look.tv || isFocusVisible(event.currentTarget));
-        onFocusCard(index);
+        const visible = look.tv || isFocusVisible(event.currentTarget);
+        setFocused(visible);
+        onFocusCard(index, visible);
       }}
       onPointerDown={() => setFocused(false)}
       onBlur={() => setFocused(false)}
