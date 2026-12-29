@@ -75,7 +75,7 @@ import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
 import { moveWebRowFocus } from './web-row-navigation';
-import { fitKey, measureCopy, navFitMeasurements, type NavFitCell } from './nav-fit';
+import { fitKey, measureCopy, navFitMeasurements, navSelectionOffset, type NavFitCell } from './nav-fit';
 import { librarySettled, libraryTop, opensAtTop, pinOpeningScroll, type LibraryTopState } from './opening-scroll';
 import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
@@ -83,6 +83,7 @@ import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
+const ScrollingNavigation = createContext<((view: Focusable) => void) | null>(null);
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
 
@@ -1138,6 +1139,30 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const dialog = web && modalRoot
     ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': detailLabel(env) || 'Details' }
     : {};
+  const revealNavigationSelection = useContext(ScrollingNavigation);
+  const isCurrentDestination = !!node.a11y?.current && holds(node.a11y.current, ctx, env);
+  const currentNavigationTarget = useRef<Focusable | null>(null);
+  const navigationOffset = useRef(0);
+  const revealCurrentNavigation = useCallback((view = currentNavigationTarget.current) => {
+    if (!view) return;
+    currentNavigationTarget.current = view;
+    const scroller = scrollRef.current;
+    const frame = scroller?.getNativeScrollRef?.();
+    frame?.measureInWindow?.((x: number, _y: number, width: number) => {
+      view.measureInWindow?.((left, _top, itemWidth) => {
+        if (currentNavigationTarget.current !== view) return;
+        const old = navigationOffset.current;
+        const next = navSelectionOffset(old, width, left - x, itemWidth);
+        if (Math.abs(next - old) > 1) scroller?.scrollTo({ x: next, animated: false });
+      });
+    });
+  }, []);
+  useLayoutEffect(() => {
+    if (!revealNavigationSelection || !isCurrentDestination || !buttonRef.current) return;
+    const view = buttonRef.current;
+    const frame = requestAnimationFrame(() => revealNavigationSelection(view));
+    return () => cancelAnimationFrame(frame);
+  }, [revealNavigationSelection, isCurrentDestination]);
   const a11y = a11yProps(node, ctx, env);
   const directionScope = web && (node.profileMenu || overflowNavMenu) ? { velaDirectionScope: '' } : {};
   const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {
@@ -1155,6 +1180,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   let element: ReactNode;
   if (routeScroll || (!pluginFrame && (fx.scrollX || fx.scrollY))) {
     const horizontal = !route && !!fx.scrollX && !fx.scrollY;
+    const navigationStrip = horizontal && node.role === 'navigation';
     const [contentStyle, scrollerStyle] = scrollStyles(boxStyleFinal, !!route, web);
     if (route && homeSides) {
       contentStyle.marginLeft = homeSides.left;
@@ -1237,6 +1263,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       }));
     }}>{content}</RevealPreview.Provider>;
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
+    if (navigationStrip) content = <ScrollingNavigation.Provider value={revealCurrentNavigation}>{content}</ScrollingNavigation.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
@@ -1256,12 +1283,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={navigationStrip ? event => {
+          navigationOffset.current = event.nativeEvent.contentOffset.x;
+          onScroll?.(event);
+        } : onScroll} scrollEventThrottle={navigationStrip || previewRow ? 16 : 64}
         onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
         onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
-        onLayout={mediaViewport?.onLayout ?? onPagerLayout}
-        onContentSizeChange={openingAtTop ? () => { if (pinAtTop()) resetTop(); }
+        onLayout={navigationStrip ? () => revealCurrentNavigation() : mediaViewport?.onLayout ?? onPagerLayout}
+        onContentSizeChange={navigationStrip ? () => revealCurrentNavigation() : openingAtTop ? () => { if (pinAtTop()) resetTop(); }
           : posterOutline ? () => posterOutline.refresh() : onPagerContent}
         {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
         {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>

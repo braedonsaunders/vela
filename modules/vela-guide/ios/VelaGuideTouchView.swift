@@ -798,12 +798,21 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             tick.isHidden = hide; grid.isHidden = hide
             guard !hide else { continue }
             tick.frame = CGRect(x: guideX(logicalX, slot, width, rtl), y: 0, width: slot, height: rulerHeight)
-            tick.update(entry?.0, hour: hour, style: style, version: styleVersion, rtl: rtl)
-            let labelWidth = style.small ? ceil(tick.label.intrinsicContentSize.width) : 82
-            let labelX = style.small ? min(labelLeft, width - labelWidth) : labelLeft
-            tick.label.isHidden = labelX < 0 || labelX + labelWidth > width ||
-                (!clock.isHidden && labelX < pin + clockWidth + 4 && labelX + labelWidth + 4 > pin)
-            if style.small && !tick.label.isHidden {
+            let full = entry?.0 ?? ""
+            tick.update(full, hour: hour, style: style, version: styleVersion, rtl: rtl)
+            var labelWidth = ceil(tick.label.intrinsicContentSize.width)
+            func leading(_ w: CGFloat) -> CGFloat { style.small ? min(labelLeft, width - w) : labelLeft }
+            func fits(_ x: CGFloat, _ w: CGFloat) -> Bool {
+                w <= 82 && x >= 0 && x + w <= width &&
+                    (clock.isHidden || x >= pin + clockWidth + 4 || x + w + 4 <= pin)
+            }
+            if !fits(leading(labelWidth), labelWidth), let range = full.range(of: #"\p{Nd}.*\p{Nd}"#, options: .regularExpression) {
+                tick.update(String(full[range]), hour: hour, style: style, version: styleVersion, rtl: rtl)
+                labelWidth = ceil(tick.label.intrinsicContentSize.width)
+            }
+            let labelX = leading(labelWidth)
+            tick.label.isHidden = !fits(labelX, labelWidth)
+            if !tick.label.isHidden {
                 let absolute = guideX(labelX, labelWidth, width, rtl)
                 tick.label.frame = CGRect(x: absolute - tick.frame.minX, y: 0, width: labelWidth, height: rulerHeight)
             }

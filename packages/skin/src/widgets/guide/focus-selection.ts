@@ -114,6 +114,13 @@ export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number 
   return { channel, programme: programme && guideClockProgramme(programme, epoch) };
 }
 
+/** A live selection stays on its channel across the programme boundary and a listing gap. */
+export function guideAiringSuccessor(channel: GuideChannel, previous: GuideProgramme, epoch: number | undefined) {
+  if (!guideClockProgramme(previous, epoch).ended) return undefined;
+  const now = guideClockChannel(channel, epoch).nowId;
+  return now && now !== previous.id ? channel.programmes.find(programme => programme.id === now) : undefined;
+}
+
 export type GuidePlaybackPlace = Pick<GuideSelection, 'channel' | 'programme'>;
 
 /** Restore on the tuned channel even when its original programme leaves the listings window. */

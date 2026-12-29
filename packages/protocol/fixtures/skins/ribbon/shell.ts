@@ -59,7 +59,7 @@ const bar: Node = {
       children: [{ type: 'image', src: 'assets/brand/vela-symbol.svg', alt: '', style: { width: '30px', height: '30px' } }],
     },
     {
-      type: 'box', when: [off('env.isTV')],
+      type: 'box', role: 'navigation', label: '{s:sections}', when: [off('env.isTV')],
       style: { ...row, flex: '1', 'min-width': '0px', 'overflow-x': 'auto', 'scrollbar-width': 'none' },
       children: links(false),
     },

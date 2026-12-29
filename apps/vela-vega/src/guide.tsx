@@ -1,3 +1,4 @@
+import { shortGuideClock } from '@vela/skin/src/widgets/guide/channel-layout';
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useReducer, useRef, type ComponentType, type RefAttributes, type RefObject } from 'react';
 import { guideModelTrace, guideRailAt, localeContext } from '@vela/core';
 import type { NativeSyntheticEvent, View } from 'react-native';
@@ -105,14 +106,14 @@ const VegaGuideSurface: NativeGuideSurface = ({ active, channels, railRows, data
   const [recovery, recover] = useReducer((serial: number) => serial + 1, 0);
   const encode = useCallback((data: NativeGuideProps['data'], format?: VegaGuideFormat) => {
     const started = props.diagnostics ? performance.now() : undefined;
-    const { rows, drawings, ...frame } = data;
+    const { rows, drawings, ticks, ...frame } = data;
     const identity = [railRows ?? channels, data.startsAt, data.scale, data.row, recovery];
     const full = identity.some((value, i) => value !== previous.current[i]);
     previous.current = identity;
     const packet = sender.send(rows, full);
     const changed = new Set(packet.rows.map(row => row.id));
     const sample = drawings[0];
-    const json = JSON.stringify({ ...frame, format, delivery: packet.delivery, rowDelta: { base: packet.base, keep: packet.keep },
+    const json = JSON.stringify({ ...frame, ticks: ticks.map(tick => ({ ...tick, shortLabel: shortGuideClock(tick.label) })), format, delivery: packet.delivery, rowDelta: { base: packet.base, keep: packet.keep },
       rows: packet.rows, drawings: drawings.filter(row => changed.has(row.channelId)),
       drawingStyle: sample && { colours: sample.colours, font: sample.font, titleSize: sample.titleSize, detailSize: sample.detailSize } });
     if (started !== undefined) guideModelTrace('native row encoding', Math.round((performance.now() - started) * 10) / 10, packet.rows.length, rows.length, packet.base);

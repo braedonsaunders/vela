@@ -176,3 +176,11 @@ export function fitKey(node: RNode, press: { action: string; arg: string } | und
   if (press?.action === 'library' && press.arg) return press.arg;
   return null;
 }
+
+/** Bring the current destination fully into a horizontal navigation viewport. */
+export function navSelectionOffset(offset: number, viewportWidth: number, start: number, width: number) {
+  if (viewportWidth <= 0 || width <= 0) return offset;
+  const end = start + width;
+  if (start < 0 || width >= viewportWidth) return Math.max(0, offset + start);
+  return offset + Math.max(0, end - viewportWidth);
+}

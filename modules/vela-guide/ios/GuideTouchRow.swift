@@ -219,6 +219,9 @@ private final class GuideTouchChannel: GuideTouchButton {
             let x = identity.inset + identity.logoWidth + identity.gap
             let width = max(0, w - x - identity.inset)
             let nameWidth = max(0, width - (favourite.isHidden ? 0 : 15))
+            if !now, let first = name.text?.split(whereSeparator: \.isWhitespace).first {
+                name.numberOfLines = (String(first) as NSString).size(withAttributes: [.font: name.font as Any]).width > nameWidth ? 1 : 2
+            }
             let nameHeight = min(2 * name.font.lineHeight, name.sizeThatFits(CGSize(width: nameWidth, height: h)).height)
             if now {
                 let title = subtitle.font.lineHeight
@@ -264,11 +267,15 @@ private final class GuideTouchChannel: GuideTouchButton {
             upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
         } else if style.small {
             let logoHeight = min(25, h * 0.42)
-            logo.frame = box((w - 64) / 2, 3, 64, logoHeight)
             number.frame = .zero
-            name.numberOfLines = 2
+            let nameWidth = max(0, w - 10)
+            name.numberOfLines = h - logoHeight - 2 >= 2 * name.font.lineHeight ? 2 : 1
             name.textAlignment = .center
-            name.frame = box(5, logo.frame.maxY + 2, max(0, w - 10), max(0, h - logo.frame.maxY - 4))
+            let nameHeight = min(CGFloat(name.numberOfLines) * name.font.lineHeight,
+                                 name.sizeThatFits(CGSize(width: nameWidth, height: h)).height)
+            let top = max(0, (h - logoHeight - 2 - nameHeight) / 2)
+            logo.frame = box((w - 64) / 2, top, 64, logoHeight)
+            name.frame = box(5, top + logoHeight + 2, nameWidth, nameHeight)
         } else {
             logo.frame = box(70, (h - 36) / 2, 58, 36)
             number.frame = box(16, 0, 42, h)
@@ -326,6 +333,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
         let size: CGSize
         let leading: CGFloat
         let readableWidth: CGFloat
+        let inset: CGFloat
         let fillInset: CGFloat
         let rtl: Bool
     }
@@ -358,8 +366,8 @@ private final class GuideTouchProgramme: GuideTouchButton {
         hover = style.colour("cellHover")
         fill.backgroundColor = palette["fill"]; underline.backgroundColor = style.colour("accent")
         tone.backgroundColor = cell.tone; tone.alpha = cell.ended ? 0.5 : 0.9; tone.layer.cornerRadius = 2
-        replay.isHidden = !cell.replay; replay.tintColor = style.colour("accent")
-        record.isHidden = cell.recording == nil; record.layer.cornerRadius = 4
+        replay.tintColor = style.colour("accent")
+        record.layer.cornerRadius = 4
         record.backgroundColor = cell.recording == "conflict" ? .clear : style.colour("now")
         record.layer.borderWidth = cell.recording == "conflict" ? 1 : 0
         record.layer.borderColor = style.colour("now").cgColor
@@ -370,8 +378,10 @@ private final class GuideTouchProgramme: GuideTouchButton {
     func place(_ rect: CGRect, logicalLeft: CGFloat, viewportWidth: CGFloat, rtl: Bool, selected: Bool, hovered: Bool) {
         if frame != rect { frame = rect }
         let leading = max(0, -logicalLeft)
-        let readableWidth = max(0, min(rect.width - leading, viewportWidth - max(0, logicalLeft)) - 22)
-        let next = Interior(size: rect.size, leading: leading, readableWidth: readableWidth,
+        let width = min(rect.width - leading, viewportWidth - max(0, logicalLeft))
+        let inset: CGFloat = width < 64 ? 5 : 12
+        let readableWidth = max(0, width - 2 * inset)
+        let next = Interior(size: rect.size, leading: leading, readableWidth: readableWidth, inset: inset,
                             fillInset: cell.elapsed > 0 ? max(0, 6 - logicalLeft) : 0, rtl: rtl)
         if interior != next {
             interior = next
@@ -388,16 +398,24 @@ private final class GuideTouchProgramme: GuideTouchButton {
     private func placeContents(_ layout: Interior) {
         let width = layout.size.width, height = layout.size.height
         let leading = layout.leading, readableWidth = layout.readableWidth, rtl = layout.rtl
+        let minimum = 2.25 * title.font.pointSize
+        title.isHidden = readableWidth < minimum
+        let compact = layout.inset == 5
+        title.lineBreakMode = compact ? .byClipping : .byTruncatingTail
+        replay.isHidden = compact || !cell.replay || readableWidth - 17 < minimum
+        record.isHidden = compact || cell.recording == nil || readableWidth - (replay.isHidden ? 13 : 30) < minimum
         let badgeWidth: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
-        let titleY = (height - titleHeight - detailHeight - titleGap) / 2
+        detail.isHidden = compact || title.isHidden
+        let detailSpace = detail.isHidden ? 0 : detailHeight + titleGap
+        let titleY = (height - titleHeight - detailSpace) / 2
         func inside(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
             let w = max(0, w)
             return CGRect(x: guideX(x, w, width, rtl), y: y, width: w, height: h)
         }
-        title.frame = inside(leading + 12 + badgeWidth, titleY, readableWidth - badgeWidth, titleHeight)
-        detail.frame = inside(leading + 12, titleY + titleHeight + titleGap, readableWidth, detailHeight)
-        replay.frame = inside(leading + 12, titleY + (titleHeight - 12) / 2, 12, 12)
-        record.frame = inside(leading + (replay.isHidden ? 12 : 29), titleY + (titleHeight - 8) / 2, 8, 8)
+        title.frame = inside(leading + layout.inset + badgeWidth, titleY, readableWidth - badgeWidth, titleHeight)
+        detail.frame = inside(leading + layout.inset, titleY + titleHeight + titleGap, readableWidth, detailHeight)
+        replay.frame = inside(leading + layout.inset, titleY + (titleHeight - 12) / 2, 12, 12)
+        record.frame = inside(leading + layout.inset + (replay.isHidden ? 0 : 17), titleY + (titleHeight - 8) / 2, 8, 8)
         tone.frame = inside(0, 10, 3, max(0, height - 20))
         let elapsed = min(width, cell.elapsed), fillStart = min(elapsed, layout.fillInset)
         fill.frame = inside(fillStart, 0, elapsed - fillStart, height)

@@ -63,7 +63,7 @@ type GuideDeliveryView = { deliverData(json: string): Promise<void> };
 const AndroidSurface = Platform.OS === 'android' && Platform.isTV
   ? requireNativeViewManager<Omit<WireProps, 'data'> & { ref?: React.Ref<GuideDeliveryView>; onDataApplied(event: GuideDeliveryEvent): void }>('VelaGuide') : undefined;
 const AndroidTouchSurface = Platform.OS === 'android' && !Platform.isTV
-  ? Animated.createAnimatedComponent(requireNativeViewManager<Omit<WireProps, 'onExit' | 'data'> & {
+  ? Animated.createAnimatedComponent(requireNativeViewManager<Omit<WireProps, 'onExit'> & {
     ref?: React.Ref<GuideDeliveryView>;
     groups?: string;
     onFoldProgress?: (event: { nativeEvent: { progress: number } }) => void;
@@ -94,7 +94,7 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
   const encode = useCallback((data: NativeGuideProps['data']) => {
     const { rows, drawings: paint, chrome, android, touch, ...frame } = data;
     const started = Platform.OS === 'android' && frame.androidClock && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? performance.now() : undefined;
-    const identity = [props.channels, props.active, frame.startsAt, frame.scale, frame.row, Boolean(frame.androidClock), recovery];
+    const identity = [props.channels, props.active, frame.startsAt, frame.scale, frame.row, touch?.nowList, Boolean(frame.androidClock), recovery];
     const full = identity.some((value, i) => value !== scope.current[i]);
     scope.current = identity;
     const packet = sender.send(rows, full || !frame.androidClock);
@@ -176,19 +176,24 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
   }, [channels]);
   const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
   const view = useRef<GuideDeliveryView>(null);
+  // Mount and switch presentation with a frame in the same native prop transaction as the lineup.
+  // Subsequent row updates still use direct delivery and do not re-render the native wrapper.
+  const nowList = data.touch?.nowList;
+  const opening = useMemo(() => ({ frame: data, json: encode(data) }), [lineup, nowList]);
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
+      if (value === opening.frame) return;
       const target = view.current;
       if (target) void target.deliverData(encode(value)).catch(() => {});
     };
     if (subscribeData) return subscribeData(deliver);
     deliver(data);
-  }, [data, encode, subscribeData]);
+  }, [data, encode, opening, subscribeData]);
   const fold = useEvent<{ progress: number }>(event => {
     'worklet';
     if (foldProgress) foldProgress.value = event.progress;
   }, ['onFoldProgress'], true);
-  return createElement(AndroidTouchSurface, { ...surface, ref: view, lineup: lineup.json, onDataApplied, groups: groupsJson, onFoldProgress: fold as never });
+  return createElement(AndroidTouchSurface, { ...surface, ref: view, lineup: lineup.json, data: opening.json, onDataApplied, groups: groupsJson, onFoldProgress: fold as never });
 }), { selfDrawn: true, touch: true, rowDeltas: true, directRowDelivery: true, nativeFold: true, nativeGroups: true, GroupStrip });
 
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {

@@ -94,6 +94,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var active = true
   private var scheduled = false
   private var drawing = false
+  private var savedTimelineLeft: Double? = null
   private var resting = true
   private var highRefresh = false
   private var x = 0.0
@@ -250,9 +251,13 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       GuideRowDelivery.Decision.Apply -> Unit
     }
     val old = data
+    val switchesMode = old != null && old.list != next.list
+    if (switchesMode && next.list && old != null) {
+      savedTimelineLeft = old.grid.startsAt + x / g.scale * 60_000.0
+    }
     val previous = lineup.value
     val delta = if (old == null) 0.0 else (old.grid.startsAt - next.grid.startsAt) / 60_000.0
-    val rebase = replacement != null || old?.grid?.scale != frameData.scale || old?.grid?.row != frameData.row || delta != 0.0
+    val rebase = switchesMode || replacement != null || old?.grid?.scale != frameData.scale || old?.grid?.row != frameData.row || delta != 0.0
     val opening = pendingOpeningLeft?.plus(delta)
     val selected = if (replacement != null) previous.index[selectedChannel] else null
     val oldIndex = if (rebase || opening != null) {
@@ -298,7 +303,17 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     updateGeometry()
     val openingReady = opening != null && opening >= 0 && openingCovered(frameData, opening)
     pendingOpeningLeft = opening.takeUnless { openingReady }
-    if (openingReady || rebase) {
+    if (switchesMode) {
+      lastWindow = null
+      scroller.forceFinished(true)
+      flingTarget = null
+      pendingOpeningLeft = null
+      val left = if (next.list) 0.0 else savedTimelineLeft?.let { (it - frameData.startsAt) / 60_000.0 }
+        ?.takeIf { it in 0.0..<frameData.minutes }
+        ?: (frameData.now - g.timeline / g.scale / 3)
+      val row = lineup.value.index[selectedChannel] ?: oldIndex.coerceAtLeast(0)
+      move(left * g.scale, g.rowTop(maxOf(0, row - if (next.list) 0 else 1)))
+    } else if (openingReady || rebase) {
       val target = anchor?.let(lineup.value.index::get) ?: lineup.value.restoreRow(previous, oldIndex)
       scroller.forceFinished(true)
       flingTarget = null
@@ -623,7 +638,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     reportedFold = folded
     lastRequestedMinute = requestedMinute
     onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive, "day" to day))
+      "channel" to channels[window.first].id, "nowList" to g.list, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive, "day" to day))
   }
 
   private var reportedDay: Int? = null

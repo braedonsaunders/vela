@@ -86,6 +86,7 @@ func guideFont(_ family: String?, size: NSNumber, weight: String) -> UIFont {
 }
 
 private struct Cell {
+    var labelInset: CGFloat { rect.width < 64 ? 5 : 12 }
     let id: String, title: String, detail: String, label: String
     let rect: CGRect, tone: UIColor, ended: Bool, airing: Bool, elapsed: CGFloat
     init(_ raw: [String: Any], height: CGFloat) {
@@ -320,8 +321,8 @@ final class VelaGuideRowView: ExpoView {
                 }
             }
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
-            let textures: [(Cell, CGImage?, CGSize)] = nextCells.filter { !$0.title.isEmpty }.map { cell in
-                let size = CGSize(width: max(1, min(width, cell.rect.width - 24)), height: height - 11)
+            let textures: [(Cell, CGImage?, CGSize)] = nextCells.filter { !$0.title.isEmpty && $0.rect.width - 2 * $0.labelInset >= 2.25 * titleFont.pointSize }.map { cell in
+                let size = CGSize(width: max(1, min(width, cell.rect.width - 2 * cell.labelInset)), height: height - 11)
                 let texture = UIGraphicsImageRenderer(size: size, format: format).image { _ in
                     let title = [NSAttributedString.Key.font: cell.airing ? boldFont : titleFont, .foregroundColor: colors["ink"] ?? .white, .paragraphStyle: paragraph] as [NSAttributedString.Key: Any]
                     let detail = [NSAttributedString.Key.font: detailFont, .foregroundColor: colors[cell.airing ? "accent" : "secondary"] ?? .white, .paragraphStyle: paragraph] as [NSAttributedString.Key: Any]
@@ -390,7 +391,7 @@ final class VelaGuideRowView: ExpoView {
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for entry in labels {
             let shift = min(max(0, left - entry.cell.rect.minX), max(0, entry.cell.rect.width - 1))
-            if entry.text.frame.origin.x != 12 + shift { entry.text.frame.origin = CGPoint(x: 12 + shift, y: 0) }
+            if entry.text.frame.origin.x != entry.cell.labelInset + shift { entry.text.frame.origin = CGPoint(x: entry.cell.labelInset + shift, y: 0) }
         }
         CATransaction.commit()
     }

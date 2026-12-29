@@ -27,6 +27,11 @@ export function guideNameLines(name: string, width: number, measure: (text: stri
   const rest = chars.slice(low).join('');
   const boundary = /\s+\S*$/.exec(prefix);
   const breakWord = !/^\s/.test(rest) && boundary && boundary.index > 0 ? boundary.index : undefined;
+  if (breakWord === undefined && !/^\s/.test(rest) && !/\s$/.test(prefix)) {
+    const wordEnd = name.search(/\s/u);
+    const first = wordEnd < 0 ? name : name.slice(0, wordEnd);
+    return { first, second: wordEnd < 0 ? '' : name.slice(wordEnd).trimStart(), overflow: true };
+  }
   const first = breakWord === undefined ? prefix.trimEnd() : prefix.slice(0, breakWord);
   const second = (breakWord === undefined ? rest : prefix.slice(breakWord) + rest).trimStart();
   return { first, second, overflow: measure(second) > width };

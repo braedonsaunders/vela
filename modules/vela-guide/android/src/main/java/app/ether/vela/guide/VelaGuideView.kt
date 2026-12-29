@@ -346,7 +346,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
       (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true,
       (raw["left"] as? Number)?.toDouble(), raw["retainPosition"] == true,
-      (raw["topRow"] as? Number)?.toInt(), raw["awaitChannel"] == true)
+      (raw["topRow"] as? Number)?.toInt(), raw["awaitChannel"] == true, raw["restoreSelection"] == true)
     applyCommand()
   }
 
@@ -356,6 +356,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!ready || next.awaitChannel && !lineup.index.containsKey(next.channel)) return false
     if (next.retainPosition && positioned) {
       command = null
+      if (next.restoreSelection) {
+        lineup.index[next.channel]?.let { selected = it }
+        val delta = ((next.startsAt ?: current.startsAt) - current.startsAt) / 60_000.0
+        minute = clampMinute(next.minute + delta, current.minutes)
+        selectionChanged()
+        requestFrame()
+      }
       pendingFocus = next.focus && !isFocused
       fulfillFocus()
       return true
@@ -934,7 +941,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private data class Command(val channel: String, val minute: Double, val startsAt: Long?, val focus: Boolean,
-    val left: Double?, val retainPosition: Boolean, val topRow: Int?, val awaitChannel: Boolean, var appliedMinute: Double? = null)
+    val left: Double?, val retainPosition: Boolean, val topRow: Int?, val awaitChannel: Boolean, val restoreSelection: Boolean, var appliedMinute: Double? = null)
 
   private fun clampMinute(value: Double, minutes: Double) = value.coerceIn(0.0, minutes - 0.01)
 }

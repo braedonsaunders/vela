@@ -79,3 +79,15 @@ export function touchGuidePicture(content: number, contentWidth: number, roomAbo
   const header = Math.max(content, Math.min(content + MAX_GUIDE_HEADER_GROWTH, rowLimit, heightForWidth, firstRowLimit));
   return { header, picture: Math.min(header, heightForWidth) };
 }
+
+/** Keep the measured switch whole. These buttons are listed most useful first. */
+export function phoneGuideActions(width: number, switchWidth: number, gap: number, target: number): number {
+  return Math.max(0, Math.floor((width - switchWidth) / (target + gap)));
+}
+
+export function fittedGuideTop(barBottom: number, safeTop: number, flow: boolean, tv: boolean, pageTop?: number) {
+  const gap = tv ? 12 : 8;
+  const safe = Math.max(tv ? 24 : 0, safeTop);
+  if (!flow && barBottom > 0) return Math.max(safe, barBottom + gap);
+  return Math.max(gap, safe - (pageTop ?? 0));
+}

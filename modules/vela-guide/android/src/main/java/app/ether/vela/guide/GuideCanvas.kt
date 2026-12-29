@@ -191,9 +191,11 @@ internal class GuideCanvas(private val context: Context) {
       }
       frame.number = if (touch) null else text(channel.number, numberFace, numberWidth)
       frame.displayName = channel.name
-      frame.name = if (identity != null) text(frame.displayName, fonts.name, nameWidth, 2)
-        else if (touch && style.small) text(channel.name, fonts.name, rail - 10f, 2)
-        else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
+      val slimName = touch && style.small && identity == null
+      val nameLines = if (slimName && rowHeight - railTileHeight() - 2f <
+        2f * (fonts.name.descent() - fonts.name.ascent())) 1 else 2
+      frame.name = if (style.small && !slimName && identity == null) null
+        else text(channel.name, fonts.name, if (slimName) rail - 10f else nameWidth, nameLines)
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
       val progress = if (style.small && identity == null) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
         intervals.cells.getOrNull(intervals.at(listingMinute - rowOrigin))?.let { cell ->
@@ -256,16 +258,21 @@ internal class GuideCanvas(private val context: Context) {
             item.tone = if (clock == null) cell.tone else (cell.tone and 0xffffff) or (((cell.tone ushr 24) * opacity).toInt() shl 24)
             item.selected = position == selectedCell
             if (item.selected) frame.selectedDrawCell = frame.cellCount - 1
-            item.replay = replay && cell.title.isNotEmpty()
-            item.recording = if (cell.title.isEmpty() || ended) "" else cell.recording
+            val visibleWidth = item.right - item.left
+            val compact = visibleWidth < 64f
+            item.inset = if (compact) 5f else 12f
+            val titleFace = if (airing) fonts.liveTitle else fonts.title
+            val available = visibleWidth - item.inset * 2
+            val titleFits = available >= 2.25f * titleFace.textSize
+            item.replay = available - 17f >= 2.25f * titleFace.textSize && !compact && replay && cell.title.isNotEmpty()
+            item.recording = if (available - (if (item.replay) 30f else 13f) < 2.25f * titleFace.textSize || compact || cell.title.isEmpty() || ended) "" else cell.recording
             val badges = (if (item.replay) 17f else 0f) + (if (item.recording.isNotEmpty()) 13f else 0f)
-            val available = item.right - item.left - 22f
             val detail = if (clock?.details == true && airing) {
               val left = remaining(ceil(end - listingMinute).toInt().coerceAtLeast(1))
               if (clock.episode.isEmpty()) left else "$left · ${clock.episode}"
             } else cell.detail
-            item.title = text(cell.title, if (airing) fonts.liveTitle else fonts.title, available - badges)
-            item.detail = text(detail, if (airing) fonts.liveDetail else fonts.detail, available)
+            item.title = if (titleFits) text(cell.title, titleFace, available - badges) else null
+            item.detail = if (titleFits && !compact) text(detail, if (airing) fonts.liveDetail else fonts.detail, available) else null
           }
           position++
         }
@@ -312,17 +319,17 @@ internal class GuideCanvas(private val context: Context) {
       item.hour = tick.hour
       val face = if (tick.hour) fonts.hour else fonts.secondary
       item.labelX = item.x + 10f
-      item.text = if (touch && style.small && tick.label.isNotEmpty() && item.x >= rail && item.x < width) {
-        val labelWidth = kotlin.math.ceil(face.measureText(tick.label) / 8f) * 8f
-        item.labelX = minOf(item.labelX, width - labelWidth)
-        if (item.labelX >= rail && (nowX !in rail..width ||
-            item.labelX + labelWidth + 4f <= pillX || item.labelX >= pillX + pillWidth + 4f)) {
-          text(tick.label, face, labelWidth)
-        } else null
-      } else if (item.x + 10f >= rail && item.x + 92f <= width &&
-        (nowX !in rail..width || item.x + 92f <= pillX || item.x + 10f >= pillX + pillWidth)) {
-        text(tick.label, face, 82f)
-      } else null
+      fun fit(label: String): Run? {
+        if (label.isEmpty() || item.x < rail || item.x >= width) return null
+        val labelWidth = kotlin.math.ceil(face.measureText(label) / 8f) * 8f
+        val labelX = if (touch && style.small) minOf(item.x + 10f, width - labelWidth) else item.x + 10f
+        if (labelWidth > 82f * touchFontScale ||
+          labelX < rail || labelX + labelWidth > width || nowX in rail..width &&
+          labelX + labelWidth + 4f > pillX && labelX < pillX + pillWidth + 4f) return null
+        item.labelX = labelX
+        return text(label, face, labelWidth)
+      }
+      item.text = fit(tick.label) ?: shortClock.find(tick.label)?.value?.let(::fit)
     }
   }
 
@@ -473,7 +480,7 @@ internal class GuideCanvas(private val context: Context) {
     if (title != null) {
       val clip = canvas.save()
       canvas.clipRect(left, top, right, bottom)
-      var labelX = left + 12f
+      var labelX = left + cell.inset
       val mid = (top + bottom) / 2f
       val titleY = if (cell.detail != null) mid - 12f else mid
       if (cell.replay) {
@@ -486,7 +493,7 @@ internal class GuideCanvas(private val context: Context) {
         labelX += 13f
       }
       title.draw(canvas, labelX, titleY)
-      cell.detail?.draw(canvas, left + 12f, mid + 12f)
+      cell.detail?.draw(canvas, left + cell.inset, mid + 12f)
       canvas.restoreToCount(clip)
     }
     if (cell.selected && drawFocus) outline(canvas, left, top, right, bottom, colours.accent, 2f, false)
@@ -502,7 +509,7 @@ internal class GuideCanvas(private val context: Context) {
     val compact = style.small && identity == null
     val width = if (compact) rail - 10f else name.layoutWidth
     val left = if (compact) 5f else identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
-    val top = if (compact) frame.y + rowHeight - name.height - 3f
+    val top = if (compact) compactRailTop(frame.y, name.height) + railTileHeight() + 2f
       else frame.y + (rowHeight - (if (frame.progress >= 0f) 9f else 24f) - name.height) / 2f
     if (top < ruler || top + name.height > height) return null
     val colours = style.colours
@@ -524,6 +531,9 @@ internal class GuideCanvas(private val context: Context) {
   private fun railTileHeight(): Float = style.identity?.logoHeight ?: if (style.small && touch) minOf(25f, rowHeight * 0.42f)
     else if (style.small) 40f else 36f
 
+  private fun compactRailTop(y: Float, nameHeight: Float) =
+    y + maxOf(0f, (rowHeight - railTileHeight() - 2f - nameHeight) / 2f)
+
   private fun drawRail(canvas: Canvas, row: RowFrame, y: Float = row.y, selected: Boolean = row.selected) {
     if (trial.contains("norail")) return
     val colours = style.colours
@@ -540,7 +550,7 @@ internal class GuideCanvas(private val context: Context) {
     val tileWidth = railTileWidth(splitTile)
     val tileHeight = railTileHeight()
     val tileLeft = identity?.inset ?: if (small) (rail - tileWidth) / 2f else 70f
-    val tileCentre = if (compactTouch) y + 3f + tileHeight / 2f else middle
+    val tileCentre = if (compactTouch) compactRailTop(y, row.name?.height ?: 0f) + tileHeight / 2f else middle
     val top = tileCentre - tileHeight / 2f
     round(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, style.logoRadius, colours.logo)
     outline(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, colours.separator, 1f, false, style.logoRadius)
@@ -567,7 +577,7 @@ internal class GuideCanvas(private val context: Context) {
     }
     val name = row.name ?: return
     if (compactTouch) {
-      name.draw(canvas, (rail - name.width) / 2f, y + rowHeight - name.height / 2f - 3f)
+      name.draw(canvas, (rail - name.width) / 2f, top + tileHeight + 2f + name.height / 2f)
       if (row.favourite) {
         val marker = canvas.save()
         canvas.translate(rail - 8f, y + 9f)
@@ -672,6 +682,8 @@ internal class GuideCanvas(private val context: Context) {
     paint.style = Paint.Style.FILL
   }
 
+  private val shortClock = Regex("\\p{Nd}.*\\p{Nd}")
+
   private fun x(minute: Double, scale: Float, scroll: Double): Float = rail + (minute * scale - scroll).toFloat()
 
   private fun text(text: String, paint: TextPaint, available: Float, lines: Int = 1): Run? {
@@ -679,7 +691,10 @@ internal class GuideCanvas(private val context: Context) {
     val width = if (lines == 1) maxOf(8, (available / 8f).toInt() * 8) else available.toInt()
     val key = TextKey(text, paint, width, lines)
     labels.get(key)?.let { return it }
-    val run = if (lines == 1) {
+    val firstWordEnd = if (lines > 1) text.indexOfFirst(Char::isWhitespace) else -1
+    val firstWordWidth = if (lines > 1) paint.measureText(text, 0,
+      if (firstWordEnd < 0) text.length else firstWordEnd) else 0f
+    val run = if (lines == 1 || firstWordWidth > width) {
       Run(TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString(), paint)
     } else {
       val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, width)
@@ -894,6 +909,7 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   private class CellFrame {
+    var inset = 12f
     var left = 0f
     var right = 0f
     var elapsed = 0f

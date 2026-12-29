@@ -27,7 +27,7 @@ export function guideRulerLabelStride(minuteWidth: number, fontScale = 1, labelW
 
 /** On a short ruler, keep the local hour and minute before sacrificing a tick's label. */
 export function guideRulerTickText(label: string, minuteWidth: number, fontScale: number, slim: boolean) {
-  return slim && 30 * minuteWidth < 82 * fontScale + 12 ? label.match(/\p{Nd}.*\p{Nd}/u)?.[0] ?? label : label;
+  return slim && 30 * minuteWidth < 82 * fontScale + 12 ? shortGuideClock(label) : label;
 }
 
 export function guideRulerLabelOffset(at: number, width: number, viewport: number, clock: number, clockWidth: number): number | null {
@@ -43,4 +43,8 @@ export function guideRulerShowsLabel(minute: number, stride: number): boolean {
 
 export function numberedChannelName(name: string, number: string): string {
   return number ? `${number} · ${name}` : name;
+}
+
+export function shortGuideClock(label: string): string {
+  return label.match(/\p{Nd}.*\p{Nd}/u)?.[0] ?? label;
 }

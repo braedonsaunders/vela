@@ -578,7 +578,15 @@ final class VelaGuideCollectionView: ExpoView {
         guard next > serial else { return }
         if command["retainPosition"] as? Bool == true, hasPosition, target != nil {
             serial = next
-            pendingFocus = next; fulfillFocus()
+            if command["restoreSelection"] as? Bool == true,
+               let section = channelIndices[command["channel"] as? String ?? ""] {
+                let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
+                let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0) + CGFloat(delta / 60000)
+                focusMinute = max(0, min(layout.minutes - 0.01, minute))
+                target = path(section: section, minute: focusMinute)
+                updateChrome()
+            }
+            if command["focus"] as? Bool == true { pendingFocus = next; fulfillFocus() }
             return
         }
         let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
@@ -1320,7 +1328,14 @@ final class VelaGuideCollectionView: ExpoView {
             let tick = timeLabels[Int(minute)]
             let ink = colours[tick?.1 == true ? "ink" : "secondary"]
             if v.textColor != ink { v.textColor = ink }
-            if v.text != tick?.0 { v.text = tick?.0 }
+            let full = tick?.0 ?? ""
+            v.text = full
+            let room = min(v.bounds.width, layout.scale * 30 - 12, ruler.bounds.width - v.frame.minX)
+            if v.intrinsicContentSize.width > room,
+               let digits = full.range(of: #"\p{Nd}.*\p{Nd}"#, options: .regularExpression) {
+                v.text = String(full[digits])
+            }
+            if v.intrinsicContentSize.width > room { v.isHidden = true }
         }
         let nowX = now * layout.scale - canvas.offset.x
         let pillX = max(4, min(max(4, ruler.bounds.width - 92), nowX - 44))

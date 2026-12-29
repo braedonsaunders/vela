@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel } from '@vela/core';
-import { airingGuideRow, guideHeroSelection, guidePageSelection } from '../src/widgets/guide/focus-selection';
+import { airingGuideRow, guideAiringSuccessor, guideHeroSelection, guidePageSelection } from '../src/widgets/guide/focus-selection';
 import { minuteWidth } from '../src/widgets/guide/geometry';
 import { programmeSelection } from '../src/widgets/guide/selection';
 
@@ -81,4 +81,14 @@ test('guide zoom fits the advertised duration after the timeline changes width',
     expect(timeline / minuteWidth(false, 2, timeline)).toBeCloseTo(120);
   }
   expect(minuteWidth(true, 2, 320)).toBe(4);
+});
+
+test('the airing selection moves to the same channel’s next programme after a gap', () => {
+  const previous = { id: 'news', ended: false } as GuideChannel['programmes'][number];
+  const next = { id: 'sports', airing: true } as GuideChannel['programmes'][number];
+  const channel = { id: 'one', nowId: next.id, programmes: [previous, next] } as GuideChannel;
+  expect(guideAiringSuccessor(channel, previous, undefined)).toBeUndefined();
+  const ended = { ...previous, ended: true };
+  expect(guideAiringSuccessor({ ...channel, nowId: '' }, ended, undefined)).toBeUndefined();
+  expect(guideAiringSuccessor(channel, ended, undefined)).toBe(next);
 });

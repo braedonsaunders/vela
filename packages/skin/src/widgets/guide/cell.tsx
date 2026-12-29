@@ -1,3 +1,4 @@
+import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from './geometry';
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
 import { guideTapAction, type PhoneGuideActivation } from './phone-activation';
@@ -87,7 +88,10 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const top = Math.min(5, Math.floor((row - 40) / 2));
   const height = row - 2 * top - 1;
   const elapsed = p.airing ? Math.max(0, Math.min(width, (nowMinute - p.at) * scale)) : 0;
-  const labelled = width >= 10 * scale;
+  const cellWidth = Math.max(2, width - 4);
+  const fontSize = (small ? 13 : 14) * (Platform.isTV ? 1.3 : 1);
+  const labelled = guideCellTitleFits(cellWidth, fontSize);
+  const showMarks = cellWidth >= GUIDE_COMPACT_CELL_WIDTH;
   // A past programme the archive still holds looks playable: it keeps its colour and gains a replay mark.
   const replay = p.replay === 'catchUp';
   const id = cellId(p.id, channel.id);
@@ -149,7 +153,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         />
       ) : null}
       {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
-        replayId={replay ? p.id : undefined} mark={mark}
+        replayId={showMarks && replay ? p.id : undefined} mark={showMarks ? mark : undefined} inset={guideCellInset(cellWidth)}
         lightweight={lightweight} hasDetails={width > 110} details={!lightweight && width > 110 ? metaLine(p) : undefined} /> : null}
       {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
         borderWidth: 2, borderRadius: look.radiusCell, borderColor: look.accent,
@@ -168,7 +172,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.nowMinute === b.nowMinute && a.programme.airing === b.programme.airing);
 
 /** Selection changes reuse the same text and replay glyph, including the Text layout. */
-const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, mark = '', details, lightweight, hasDetails }: {
+const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, mark = '', details, lightweight, hasDetails, inset }: {
   look: GuideLook;
   small: boolean;
   title: string;
@@ -178,8 +182,9 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
   replayId?: string;
   mark?: RecordingMark;
   details?: string;
+  inset: number;
 }) {
-  return <View style={{ flex: 1, justifyContent: 'center', gap: small ? 3 : 4, paddingLeft: 12, paddingRight: 10, minWidth: 0 }}>
+  return <View style={{ flex: 1, justifyContent: 'center', gap: small ? 3 : 4, paddingHorizontal: inset, minWidth: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
       {replayId === undefined ? null : <View style={{ width: small ? 11 : 12 }} testID={lightweight ? undefined : `replay-${replayId}`}>
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}

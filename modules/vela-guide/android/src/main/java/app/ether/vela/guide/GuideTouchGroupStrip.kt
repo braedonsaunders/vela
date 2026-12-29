@@ -76,11 +76,15 @@ class GuideTouchGroupStrip(context: Context, appContext: AppContext) : ExpoView(
 
   private fun applyData(next: StripData) {
     val initial = data.choices.isEmpty()
+    val gutterChanged = next.side != data.side
     data = next
     strip.contentDescription = next.label
     strip.setPaddingRelative(dp(next.side), 0, dp(next.side), 0)
     tabs.notifyDataSetChanged()
-    if (initial) next.index[selected]?.takeIf { it > 0 }?.let(strip::scrollToPosition)
+    if (initial || gutterChanged) {
+      strip.stopScroll()
+      (strip.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(next.index[selected] ?: 0, 0)
+    }
   }
 
   private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()

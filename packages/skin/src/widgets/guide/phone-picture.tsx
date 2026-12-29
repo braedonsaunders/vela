@@ -3,23 +3,25 @@ import {
   type ComponentRef, type ReactNode,
 } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { PlaybackPlan, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { useGuideCovered, useLiveContext, useLiveTile } from './live';
 import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from './phone-picture-plan';
 
 type ViewRef = ComponentRef<typeof View>;
 type Frame = { left: number; top: number; width: number; height: number };
-type Preview = { frame: Frame; radius: number; chrome: ReactNode; shown: boolean; holdWhileHidden?: boolean };
+type Preview = { frame: Frame; geometry: object; radius: number; chrome: ReactNode; shown: boolean; holdWhileHidden?: boolean };
 type Watch = { view: VelaPlayerViewProps; chrome: ReactNode; frame: { top: number; right: number; bottom: number; left: number } };
 
 const PictureContext = createContext<{
-  measure(anchor: ViewRef, apply: (frame: Frame) => void): void;
+  measure(anchor: ViewRef, apply: (frame: Frame) => void, transformed?: boolean): void;
   setPreview(value: Preview | null): void;
   setWatch(value: Watch | null): void;
   promote(channel: string): boolean;
   lastCommandId(): number;
   lastPreviewSnapshot(plan: PlaybackPlan | null): Snapshot | undefined;
   supportsPreviewPiP: boolean;
+  geometry: object;
 } | null>(null);
 
 export function usePhoneGuidePicture() { return useContext(PictureContext); }
@@ -33,10 +35,14 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const live = useLiveContext();
   const tile = useLiveTile(true);
   const covered = useGuideCovered();
+  const insets = useContext(SafeAreaInsetsContext);
+  const { width, height } = useWindowDimensions();
+  const [layout, setLayout] = useState<Frame>();
   const root = useRef<ViewRef>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [watch, setWatch] = useState<Watch | null>(null);
-  const [pictureInPictureWindow, setPictureInPictureWindow] = useState(false);
+  const [pip, setPip] = useState({ active: false, resizes: false });
+  const pictureInPictureWindow = pip.active && pip.resizes;
   const promoted = useRef<string | null>(null);
   const lastCommandId = useRef(0);
   const previewSnapshot = useRef<Snapshot | null>(null);
@@ -58,12 +64,18 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       if (next?.view.command) lastCommandId.current = Math.max(lastCommandId.current, next.view.command.id);
       setWatch(next);
     },
-    measure: (anchor: ViewRef, apply: (frame: Frame) => void) => {
-      anchor.measureInWindow((x, y, width, height) => {
-        root.current?.measureInWindow((left, top) => {
+    measure: (anchor: ViewRef, apply: (frame: Frame) => void, transformed = false) => {
+      const parent = root.current;
+      if (!parent) return;
+      if (transformed) {
+        anchor.measureInWindow((x, y, width, height) => parent.measureInWindow((left, top) => {
           if (width > 0 && height > 0) apply({ left: x - left, top: y - top, width, height });
-        });
-      });
+        }));
+        return;
+      }
+      anchor.measureLayout(parent, (left, top, width, height) => {
+        if (width > 0 && height > 0) apply({ left, top, width, height });
+      }, () => {});
     },
     promote: (channel: string) => {
       if (drawn.current?.channel !== channel) return false;
@@ -73,7 +85,11 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   }));
 
   const retainedSession = useRef<string | undefined>(undefined);
+  const watching = !!watch;
+  const geometry = useMemo(() => ({}), [layout, width, height, insets?.top, insets?.bottom,
+    insets?.left, insets?.right, watching, pip.active, pip.resizes]);
   const previewShown = !!preview?.shown && !covered && !tile.fullscreen;
+  const previewPositioned = previewShown && preview?.geometry === geometry;
   const pipHeld = live?.controller.guidePictureInPictureHeld === true;
   const retainsPresentedSession = live?.controller.guidePreviewRetained === true &&
     retainedSession.current !== undefined && retainedSession.current === tile.plan?.sessionId;
@@ -87,7 +103,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
     return () => live?.controller.setPreviewPipCandidate(undefined);
   }, [live, pipCandidate]);
   const Player = live?.Player;
-  useEffect(() => { if (!plan) setPictureInPictureWindow(false); }, [plan]);
+  useEffect(() => { if (!plan) setPip(old => old.active ? { active: false, resizes: false } : old); }, [plan]);
   useLayoutEffect(() => {
     if (!watch && previewShown) {
       promoted.current = null;
@@ -115,28 +131,30 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       onSessionRefresh: event => live.controller.tileFailed(event.sessionId, event.refusedRevision),
     }),
     onPictureInPicture: event => {
-      setPictureInPictureWindow(event.active && event.resizesWindow === true);
+      setPip({ active: event.active, resizes: event.resizesWindow === true });
       if (watchView) watchView.onPictureInPicture?.(event);
       else live.controller.previewPictureInPicture(plan.sessionId, event.active, event.closed);
     },
     promotePreview: true, style: StyleSheet.absoluteFill,
   });
 
-  const slots = useMemo(() => ({ ...context, supportsPreviewPiP }), [context, supportsPreviewPiP]);
+  const slots = useMemo(() => ({ ...context, supportsPreviewPiP, geometry }), [context, supportsPreviewPiP, geometry]);
   return <PictureContext.Provider value={slots}>
-    <View ref={root} collapsable={false} style={{ flex: 1 }}>
+    <View ref={root} collapsable={false} style={{ flex: 1 }} onLayout={({ nativeEvent: { layout: box } }) =>
+      setLayout(old => old?.left === box.x && old.top === box.y && old.width === box.width && old.height === box.height
+        ? old : { left: box.x, top: box.y, width: box.width, height: box.height })}>
       {children}
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 1 }]}>
         <View pointerEvents="none" collapsable={false} style={[
           StyleSheet.absoluteFill,
           !pictureInPictureWindow && watch?.frame,
           previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewFrame.frame, borderRadius: previewFrame.radius },
-          { overflow: 'hidden', opacity: previewShown || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
+          { overflow: 'hidden', opacity: previewPositioned || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
             backgroundColor: heldWatch || watch || pictureInPictureWindow ? '#000' : undefined },
         ]}>
           {player}
         </View>
-        {previewShown && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...preview.frame }}>
+        {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...preview.frame }}>
           {preview.chrome}
         </View>}
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
@@ -147,36 +165,47 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
 }
 
 /** Measure after layout, including rotation. The slot never reads scroll offsets. */
-export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden }: {
+export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden, transformed }: {
   height: number;
   radius: number;
   shown: boolean;
   holdWhileHidden?: boolean;
+  transformed?: boolean;
   chrome: ReactNode;
 }) {
   const picture = usePhoneGuidePicture();
   const anchor = useRef<ViewRef>(null);
-  const [frame, setFrame] = useState<Frame>();
-  const { width, height: windowHeight } = useWindowDimensions();
+  const geometry = picture?.geometry;
+  const applyPreview = picture?.setPreview;
+  const measureSlot = picture?.measure;
+  const [measured, setMeasured] = useState<{ geometry: object; frame: Frame }>();
+  const currentGeometry = useRef(geometry);
+  currentGeometry.current = geometry;
   const measure = useCallback(() => {
-    if (anchor.current) picture?.measure(anchor.current, next => setFrame(old =>
-      old && old.top === next.top && old.left === next.left && old.width === next.width && old.height === next.height ? old : next));
-  }, [picture]);
+    const view = anchor.current;
+    if (!view || !geometry) return;
+    measureSlot?.(view, next => {
+      if (anchor.current !== view || currentGeometry.current !== geometry) return;
+      setMeasured(old => old?.geometry === geometry && old.frame.top === next.top && old.frame.left === next.left &&
+        old.frame.width === next.width && old.frame.height === next.height ? old : { geometry, frame: next });
+    }, transformed);
+  }, [geometry, measureSlot, transformed]);
   useLayoutEffect(() => {
     if (!shown) return;
+    measure();
     const frame = requestAnimationFrame(measure);
     return () => cancelAnimationFrame(frame);
-  }, [measure, shown, height, width, windowHeight]);
+  }, [measure, shown, height]);
   useLayoutEffect(() => {
-    if (frame) picture?.setPreview({ frame, radius, chrome, shown, holdWhileHidden });
-  }, [picture, frame, radius, chrome, shown, holdWhileHidden]);
-  useLayoutEffect(() => () => picture?.setPreview(null), [picture]);
+    if (measured) applyPreview?.({ ...measured, radius, chrome, shown, holdWhileHidden });
+  }, [applyPreview, measured, radius, chrome, shown, holdWhileHidden]);
+  useLayoutEffect(() => () => applyPreview?.(null), [applyPreview]);
   return <View ref={anchor} collapsable={false} onLayout={measure} style={{ height, aspectRatio: 16 / 9 }} />;
 }
 
 export function PhoneGuideWatchSlot({ view, chrome, frame }: Watch) {
-  const picture = usePhoneGuidePicture();
-  useLayoutEffect(() => { picture?.setWatch({ view, chrome, frame }); }, [picture, view, chrome, frame]);
-  useLayoutEffect(() => () => picture?.setWatch(null), [picture]);
+  const setWatch = usePhoneGuidePicture()?.setWatch;
+  useLayoutEffect(() => { setWatch?.({ view, chrome, frame }); }, [setWatch, view, chrome, frame]);
+  useLayoutEffect(() => () => setWatch?.(null), [setWatch]);
   return null;
 }

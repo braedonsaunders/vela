@@ -296,6 +296,7 @@ export function Segments<T extends string | number>({
   label,
   compact = false,
   phone = false,
+  whole = false,
 }: {
   look: GuideLook;
   options: { value: T; label: string; name: string }[];
@@ -305,6 +306,7 @@ export function Segments<T extends string | number>({
   /** A phone's switch: 44pt overall, each segment 36pt reaching the switch's full height. */
   compact?: boolean;
   phone?: boolean;
+  whole?: boolean;
 }) {
   return (
     <View
@@ -317,7 +319,7 @@ export function Segments<T extends string | number>({
         backgroundColor: phone ? undefined : look.control,
         borderWidth: phone ? 0 : 1,
         borderColor: look.edge,
-        flexShrink: phone ? 1 : 0,
+        flexShrink: phone && !whole ? 1 : 0,
         minWidth: phone ? options.length * PHONE_CONTROL.target + (options.length - 1) * 2 : undefined,
       }}
     >
@@ -337,7 +339,7 @@ export function Segments<T extends string | number>({
             onPress={() => onPick(o.value)}
             hitSlop={phone ? PHONE_CONTROL.slop : compact ? { top: 4, bottom: 4 } : undefined}
             style={({ focused }) => ({
-              ...(phone ? { minHeight: PHONE_CONTROL.size, flexShrink: 1, minWidth: PHONE_CONTROL.target } : controlHeight(compact ? COMPACT.size : 44)),
+              ...(phone ? { minHeight: PHONE_CONTROL.size, flexShrink: whole ? 0 : 1, minWidth: PHONE_CONTROL.target } : controlHeight(compact ? COMPACT.size : 44)),
               paddingHorizontal: phone ? 7 : 12,
               justifyContent: 'center',
               borderRadius: look.radiusControl,

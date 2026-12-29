@@ -44,7 +44,7 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
         height: row,
         flexDirection: (phone || slim) && !identity ? 'column' : 'row',
         alignItems: 'center',
-        gap: identity?.gap ?? (small ? 0 : 12),
+        gap: identity?.gap ?? (slim ? 2 : small ? 0 : 12),
         justifyContent: small && !identity ? 'center' : 'flex-start',
         paddingLeft: identity?.inset ?? (small ? 8 : 16),
         paddingRight: identity?.inset ?? (small ? 8 : 14),

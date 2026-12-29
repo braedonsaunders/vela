@@ -1,3 +1,5 @@
+import { shortGuideClock } from '../channel-layout';
+import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from '../geometry';
 import { guideRulerLabelOffset } from '../channel-layout';
 import { guideNameLines } from '../name-motion';
 import type { NameSlot } from './name-motion';
@@ -204,8 +206,12 @@ export class GuidePainter {
     const small = engine.data?.web?.small;
     const identity = engine.data?.web?.identity;
     const slim = small && engine.data?.web?.touch;
-    const logoWidth = identity?.logoWidth ?? (small ? 64 : 58), logoHeight = identity?.logoHeight ?? (slim ? 25 : small ? 40 : 36);
-    const logoX = identity?.inset ?? (small ? (rail - logoWidth) / 2 : 70), logoY = slim ? 3 : (rowHeight - logoHeight) / 2;
+    const logoWidth = identity?.logoWidth ?? (small ? 64 : 58), logoHeight = identity?.logoHeight ?? (slim ? Math.min(25, rowHeight * 0.42) : small ? 40 : 36);
+    const logoX = identity?.inset ?? (small ? (rail - logoWidth) / 2 : 70);
+    const slimName = slim ? this.nameBlock(ctx, channel.name, rail - 10, 11) : undefined;
+    const line = 13 * this.textScale;
+    const second = logoHeight + 2 + line * 2 <= rowHeight ? slimName?.second : undefined;
+    const logoY = slim ? Math.max(0, (rowHeight - logoHeight - 2 - line * (second ? 2 : 1)) / 2) : (rowHeight - logoHeight) / 2;
     if (!small && !identity) {
       ctx.font = this.font(400, 12);
       this.text(ctx, channel.number, 58 - this.measure(ctx, channel.number), rowHeight / 2, 42, look.inkQuiet, 12);
@@ -232,18 +238,16 @@ export class GuidePainter {
     } else {
       const letters = monogram(channel.name);
       ctx.font = this.font(750, 13);
-      this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, rowHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
+      this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, logoY + logoHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
     }
-    if (slim) {
+    if (slimName) {
       const width = rail - 10;
-      const block = this.nameBlock(ctx, channel.name, width, 11);
       ctx.font = this.font(620, 11);
-      const line = 13 * this.textScale;
-      const y = rowHeight - 3 - line / 2;
-      this.text(ctx, block.first, (rail - Math.min(width, this.measure(ctx, block.first))) / 2,
-        block.second ? y - line : y, width, look.ink, 11, 620);
-      if (block.second) this.text(ctx, block.second, (rail - Math.min(width, this.measure(ctx, block.second))) / 2,
-        y, width, look.ink, 11, 620);
+      const y = logoY + logoHeight + 2 + line / 2;
+      const first = second ? slimName.first : channel.name;
+      this.text(ctx, first, (rail - Math.min(width, this.measure(ctx, first))) / 2, y, width, look.ink, 11, 620);
+      if (second) this.text(ctx, second, (rail - Math.min(width, this.measure(ctx, second))) / 2,
+        y + line, width, look.ink, 11, 620);
       return;
     }
     if (small && !identity) {
@@ -297,8 +301,10 @@ export class GuidePainter {
     const name = channel.name;
     const block = this.nameBlock(this.ctx, name, width, slim ? 11 : 14);
     if (!block.overflow) return;
-    const height = (slim ? (block.second ? 26 : 13) : (block.second ? 34 : 18)) * this.textScale;
-    const centre = slim ? engine.rowHeight - 3 - height / 2 : engine.rowHeight / 2 - 4 * this.textScale;
+    const slimLogoHeight = Math.min(25, engine.rowHeight * 0.42);
+    const twoLines = block.second && (!slim || slimLogoHeight + 2 + 26 * this.textScale <= engine.rowHeight);
+    const height = (slim ? (twoLines ? 26 : 13) : (twoLines ? 34 : 18)) * this.textScale;
+    const centre = slim ? (engine.rowHeight + slimLogoHeight + 2) / 2 : engine.rowHeight / 2 - 4 * this.textScale;
     return {
       name, left: this.rtl ? engine.width - inset - width : inset,
       width, height, top: top + centre - height / 2, font: this.font(620, slim ? 11 : 14), colour: look.ink,
@@ -331,12 +337,14 @@ export class GuidePainter {
       rect(ctx, cell.tone, left, 10, 3, height - 10);
       ctx.globalAlpha = 1;
     }
-    let textX = left + 12;
-    const title = cell.android?.title ?? cell.title;
+    const inset = guideCellInset(shown);
+    let textX = left + inset;
+    const title = guideCellTitleFits(shown, 14 * this.textScale) ? cell.android?.title ?? cell.title : '';
+    const badges = title && shown >= GUIDE_COMPACT_CELL_WIDTH;
     const detail = width > 110 * this.textScale;
     const labelY = engine.rowHeight / 2 - (detail ? 9 * this.textScale : 0);
-    if (title) {
-      if (cell.android?.replay ?? cell.replay) {
+    if (badges) {
+      if ((cell.android?.replay ?? cell.replay) && right - textX - inset - 17 >= 2.25 * 14 * this.textScale) {
         if (this.replayGlyph) {
           ctx.save();
           ctx.translate(textX + (this.rtl ? 12 : 0), labelY - 6);
@@ -350,7 +358,7 @@ export class GuidePainter {
         textX += 17;
       }
       const recording = cell.android?.recording ?? cell.recording;
-      if (recording) {
+      if (recording && right - textX - inset - 13 >= 2.25 * 14 * this.textScale) {
         ctx.beginPath();
         ctx.arc(textX + 4, labelY, 4, 0, Math.PI * 2);
         ctx.fillStyle = recording === 'conflict' ? look.inkQuiet : look.now;
@@ -358,7 +366,7 @@ export class GuidePainter {
         textX += 13;
       }
     }
-    const room = right - textX - 12;
+    const room = right - textX - inset;
     this.text(ctx, title, textX, labelY,
       room, look.programmeInk, 14, cell.airing ? 680 : 600);
     if (detail && title)
@@ -529,14 +537,19 @@ export class GuidePainter {
       rect(ctx, tick.hour ? look.edgeStrong : look.edge, rail + at, ruler - (tick.hour ? 10 : 6), 1, tick.hour ? 10 : 6);
       const slim = data.web?.touch && data.web.small;
       const weight = tick.hour ? 650 : 500;
-      if (slim) ctx.font = this.font(weight, 12);
-      const labelWidth = slim ? Math.ceil(this.measure(ctx, tick.label)) : 82 * this.textScale;
-      const labelLeft = slim ? guideRulerLabelOffset(at, labelWidth, width - rail, pin,
-        nowX >= 0 && nowX < width - rail ? pillWidth : 0) : at + 10;
-      if (tick.label && labelLeft !== null && labelLeft + labelWidth <= width - rail &&
-          (slim || data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)))
-        this.text(ctx, tick.label, rail + labelLeft, ruler / 2, labelWidth,
-          tick.hour ? look.ink : look.inkQuiet, 12, weight, true);
+      ctx.font = this.font(weight, 12);
+      const position = (label: string) => {
+        const labelWidth = Math.ceil(this.measure(ctx, label));
+        const labelLeft = slim ? guideRulerLabelOffset(at, labelWidth, width - rail, pin,
+          nowX >= 0 && nowX < width - rail ? pillWidth : 0) : at + 10;
+        if (labelLeft === null || labelLeft + labelWidth > width - rail ||
+            labelWidth > 82 * this.textScale ||
+            !slim && data.now >= 0 && !rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)) return;
+        return { label, labelWidth, labelLeft };
+      };
+      const placement = tick.label ? position(tick.label) ?? position(shortGuideClock(tick.label)) : undefined;
+      if (placement) this.text(ctx, placement.label, rail + placement.labelLeft, ruler / 2, placement.labelWidth,
+        tick.hour ? look.ink : look.inkQuiet, 12, weight, true);
     }
     if (data.now >= 0 && nowX >= 0 && nowX < width - rail) {
       round(ctx, rail + pin, (ruler - pillHeight) / 2, pillWidth, pillHeight, pillHeight / 2);

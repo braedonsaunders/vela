@@ -150,7 +150,7 @@ struct Row {
 
 struct Tick {
     double minute;
-    std::string label;
+    std::string label, shortLabel;
     bool hour;
 };
 
@@ -279,7 +279,7 @@ Data dataFrom(const Json& raw) {
     if (data.watch.empty()) data.watch = raw.get("watchLabel").string;
 
     for (const auto& tick : raw.get("ticks").array) {
-        data.ticks.push_back({tick.get("minute").numeric(), tick.get("label").string, tick.get("hour").flag()});
+        data.ticks.push_back({tick.get("minute").numeric(), tick.get("label").string, tick.get("shortLabel").string, tick.get("hour").flag()});
     }
     std::sort(data.ticks.begin(), data.ticks.end(), [](const Tick& a, const Tick& b) { return a.minute < b.minute; });
     const auto& ranges = raw.get("loadedRanges");
@@ -928,15 +928,18 @@ struct GuideEngine::State {
             }
             if (!label->second.empty()) detailText = &label->second;
         }
-        const bool detail = !detailText->empty() && w > 44;
+        const bool compact = w < 64;
+        const float inset = compact ? 5 : 12;
+        const float minimum = 2.25f * s.titleSize;
+        const bool detail = !detailText->empty() && !compact;
         const float titleY = middle - (detail ? 12 : 0);
         canvas.clip(left, top, w, h);
-        float labelX = left + 12;
-        if (!cell.title.empty() && replay && w > 29) {
+        float labelX = left + inset;
+        if (!compact && !cell.title.empty() && replay && w - 2 * inset - 17 >= minimum) {
             drawReplay(canvas, labelX + 5, titleY);
             labelX += 17;
         }
-        if (!cell.title.empty() && !cell.recording.empty() && (!clocked || now < cell.end) && right - labelX > 10) {
+        if (!compact && !cell.title.empty() && !cell.recording.empty() && (!clocked || now < cell.end) && right - labelX - inset - 13 >= minimum) {
             const bool conflict = cell.recording == "conflict";
             const float radius = s.small ? 3.5f : 4.f;
             canvas.round(labelX, titleY - radius, radius * 2, radius * 2, radius,
@@ -946,7 +949,7 @@ struct GuideEngine::State {
         // The current clip still follows every frame. Reuse text shaping for
         // nearby widths while a partially visible cell slides past an edge.
         const float labelRight = movingEdge ? left + 8 * std::floor(w / 8) : right;
-        canvas.text(labelX, titleY, labelRight - labelX - 10, s.titleSize,
+        if (labelRight - labelX - inset >= minimum) canvas.text(labelX, titleY, labelRight - labelX - inset, s.titleSize,
                     airing ? s.liveInk : s.programmeInk, s.titleFont, cell.title, 600);
         if (detail) canvas.text(left + 12, middle + 12, labelRight - left - 22, s.detailSize, s.detailInk, s.font, *detailText);
         canvas.pop();
@@ -1143,10 +1146,13 @@ struct GuideEngine::State {
             const float at = timeX(tick->minute);
             const float mark = tick->hour ? 10 : 6;
             canvas.rect(at, ruler() - mark, 1, mark, tick->hour ? s.edgeStrong : s.edge);
-            const bool overlapsNow = nowVisible && !data.nowLabel.empty() && at + 92 > pillX && at + 10 < pillX + pillWidth;
-            if (!overlapsNow && at + 92 <= width) {
-                canvas.text(at + 10, ruler() / 2, 82, 16, tick->hour ? s.ink : s.secondary,
-                            tick->hour ? s.bold : s.font, tick->label, tick->hour ? 680 : 400);
+            const float start = at + 10;
+            float room = width - start;
+            if (nowVisible && !data.nowLabel.empty() && start < pillX + pillWidth) room = pillX - start - 4;
+            const bool full = room >= 82;
+            if (full || room >= 52) {
+                canvas.text(start, ruler() / 2, full ? 82 : room, 16, tick->hour ? s.ink : s.secondary,
+                            tick->hour ? s.bold : s.font, full ? tick->label : tick->shortLabel, tick->hour ? 680 : 400);
             }
         }
         if (nowVisible && !data.nowLabel.empty()) {
@@ -1372,6 +1378,14 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         if (raw.get("retainPosition").flag() && state->positioned) {
             // The host can restore physical focus before the retained route
             // asks for it. Publish the existing cursor so JS can own Back again.
+            if (raw.get("restoreSelection").flag()) {
+                const auto found = state->index.find(raw.get("channel").string);
+                if (found != state->index.end()) state->selected = found->second;
+                const double delta = (raw.get("startsAt").numeric(state->data.startsAt) - state->data.startsAt) / millisecondsPerMinute;
+                state->minute = state->boundedMinute(raw.get("minute").numeric() + delta);
+                state->resetName();
+                state->dirty = true;
+            }
             if (raw.get("focus").flag()) reportFocusedProgramme();
             return;
         }

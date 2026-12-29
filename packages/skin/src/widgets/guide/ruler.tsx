@@ -124,7 +124,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
                     backgroundColor: tick.hour ? look.edgeStrong : look.edge,
                   }}
                 />
-                {guideRulerShowsLabel(tick.minute, labelStride) ? <TickLabel look={look} label={guideRulerTickText(tick.label, scale, fontScale, slimLabels)}
+                {guideRulerShowsLabel(tick.minute, labelStride) ? <TickLabel look={look} label={guideRulerTickText(tick.label, scale, fontScale, separateLabels === true)}
                   slim={slimLabels} fontScale={fontScale} hour={tick.hour} tick={tick.minute}
                   now={minute} scale={scale} viewportWidth={viewportWidth} scrollX={scrollX}
                   rested={rested} timesWidth={timesWidth} clockWidth={separateLabels || programmeTimes ? clockWidth : PILL_WIDTH} /> : null}

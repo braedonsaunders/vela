@@ -49,6 +49,7 @@ export interface GridHandle {
   /** Restore the retained viewport before taking back focus from fullscreen playback. */
   restoreAfterPlayback(place: GuidePlaybackPlace): boolean;
   moveFromSelection?(key: string): void;
+  followAiring?(channel: GuideChannel, programme: GuideProgramme): void;
   leaveGrid(): void;
   selectChannel(channelId: string): boolean;
   /** Bring now into view; false when the shown day is not today. */
@@ -113,6 +114,8 @@ export interface GridProps {
   nativeGroups?: { data: NativeGuideGroups; onPick(id: string): void };
   onRange(from: number, to: number, near?: { from: number; to: number; blockMinutes?: number }): void;
   handle: Ref<GridHandle>;
+  nowList?: boolean;
+  nowHandle?: Ref<{ toTop(): void }>;
 }
 
 /** Programmes this far either side of the visible time are drawn ahead of a scroll. */
@@ -125,6 +128,7 @@ const HELD_TIME_NEAR = 9 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.guideScale === b.guideScale && a.normalTv === b.normalTv && a.still === b.still && a.lite === b.lite && a.onViewportDay === b.onViewportDay
+  && a.nowList === b.nowList && a.nowHandle === b.nowHandle
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
@@ -557,6 +561,13 @@ function SharedGuideGrid(props: GridProps) {
   };
   useEffect(() => { applyTimeTarget(); }, [model.day, model.dayStarts, model.nowMinute, model.loadedRanges]);
   useImperativeHandle(props.handle, () => ({
+    followAiring(channel, programme) {
+      const minute = programmeMinute(programme, model.nowMinute);
+      focusMinute.current = minute;
+      cursor.current = { channel: channel.id, programme: programme.id, minute };
+      if (nativeReady) rowFocus.set({ ...cursor.current, programme: programme.id, label: guideAccessibilityLabel(channel, programme) });
+      else if (navigation?.inGrid()) navigation.request(cellId(programme.id, channel.id));
+    },
     leaveGrid() { clearDirection(); pending.current = null; deferredEnter.current = false; deferredChannel.current = undefined; initialFocus.current = true; },
     selectChannel(channelId) {
       clearDirection();

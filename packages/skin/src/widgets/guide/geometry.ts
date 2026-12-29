@@ -316,3 +316,12 @@ export function guideScaleMinutes(programmeWidth: number, preference: GuideScale
   const bias = preference === 'wider' ? 30 : preference === 'closer' ? -30 : 0;
   return Math.max(90, Math.min(270, automatic + bias));
 }
+
+/** A narrow cell spends its width on the title before showing replay or recording marks. */
+export const GUIDE_COMPACT_CELL_WIDTH = 64;
+export function guideCellInset(width: number) {
+  return width < GUIDE_COMPACT_CELL_WIDTH ? 5 : 12;
+}
+export function guideCellTitleFits(width: number, fontSize: number) {
+  return width - 2 * guideCellInset(width) >= 2.25 * fontSize;
+}

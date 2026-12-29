@@ -1,6 +1,7 @@
 import { guideClockProgramme, msg, recordingMarkLabel, type GuideChannel, type GuideProgramme, type RecordingMark } from '@vela/core';
 import type { StyleProp, ViewStyle } from 'react-native';
 import type { GuideLook } from './look';
+import { GUIDE_COMPACT_CELL_WIDTH } from './geometry';
 import { guideAccessibilityLabel } from './focus-selection';
 export interface RowDrawing {
   channelId: string; originX: number; width: number; height: number; radius: number;
@@ -47,7 +48,7 @@ export function androidGuideDrawing(look: GuideLook, small: boolean, touch: bool
     recording: readonly (RecordingMark | undefined)[]): RowDrawing => {
     const originX = from * scale;
     return { ...style, channelId: channel.id, originX, width: Math.max(1, to * scale - originX), cells: programmes.map((p, i) => {
-      const title = p.span >= 10 ? p.name : '';
+      const title = p.name;
       return { ...text(p, channel.archiveDays), id: p.id, x: p.at * scale + 2 - originX,
         width: Math.max(2, p.span * scale - 4), airing: false, elapsed: 0, title, label: '',
         android: { title, label: '', replay: false, recording: recording[i], dimTone: false } };
@@ -73,13 +74,14 @@ export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], 
     // A past programme the archive still holds draws like a playable one, its title behind a replay mark;
     // one this viewer is recording, behind a record dot (hollow in conflict).
     cells: programmes.map(p => {
+      const showMarks = p.span * scale - 4 >= GUIDE_COMPACT_CELL_WIDTH;
       const recording = p.ended ? undefined : marks?.get(p.id);
       return { id: p.id, x: p.at * scale + 2 - originX, width: Math.max(2, p.span * scale - 4), airing: p.airing,
-      ...(android && { android: { title: p.span >= 10 ? p.name : '', label: guideAccessibilityLabel(channel, p),
+      ...(android && { android: { title: p.name, label: guideAccessibilityLabel(channel, p),
         replay: p.replay === 'catchUp', recording, dimTone: p.ended && p.replay !== 'catchUp' } }),
       elapsed: p.airing ? Math.max(0, Math.min(p.span * scale - 4, (now - p.at) * scale)) : 0,
       ...(touch ? { ended: p.ended && p.replay !== 'catchUp', replay: p.replay === 'catchUp', recording } : {}),
-      title: p.span >= 10 ? touch ? p.name : `${recording ? (recording === 'conflict' ? '\u25CB ' : '\u25CF ') : ''}${p.replay === 'catchUp' ? `\u21BA ${p.name}` : p.name}` : '', detail: p.span * scale > 110 ? [p.airing ? p.remainingLabel : msg('ui.startEnd', { start: p.startLabel, end: p.endLabel }), p.episode].filter(Boolean).join(' · ') : '',
+      title: touch || !showMarks ? p.name : `${recording ? (recording === 'conflict' ? '\u25CB ' : '\u25CF ') : ''}${p.replay === 'catchUp' ? `\u21BA ${p.name}` : p.name}`, detail: p.span * scale > 110 ? [p.airing ? p.remainingLabel : msg('ui.startEnd', { start: p.startLabel, end: p.endLabel }), p.episode].filter(Boolean).join(' · ') : '',
       tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
       label: includeGeneralAccessibilityLabel ? msg('ui.programmeStartToEndChannelProgrammeDetails', { programme: p.name, channel: channel.name, start: p.startLabel, end: p.endLabel })
         + (p.replay === 'catchUp' ? `, ${msg('catchUp.replayable')}` : '') + (recording ? `, ${recordingMarkLabel(recording)}` : '') : '' };
