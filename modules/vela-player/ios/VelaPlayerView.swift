@@ -76,6 +76,7 @@ final class VelaPlayerView: ExpoView, PlaybackControlsSource {
     }
 
     func commitProps() { session.commitProps() }
+    func setPromotePreview(_ value: Bool) { session.promotePreview = value }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }
     func setPreroll(_ value: Bool) { session.setPreroll(value) }

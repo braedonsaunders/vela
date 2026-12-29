@@ -117,6 +117,13 @@ export function useGuideCovered(): boolean {
   return useSyncExternalStore(controller?.subscribe ?? none, read, read);
 }
 
+/** Unlike route focus, this also changes when the app or browser tab goes away. */
+export function useGuideInForeground(): boolean {
+  const controller = useLiveContext()?.controller;
+  const read = useCallback(() => controller?.guideInForeground !== false, [controller]);
+  return useSyncExternalStore(controller?.subscribe ?? none, read, read);
+}
+
 /** The live view, re-rendering on every change; idle where there is no controller. */
 export function useLiveView(active = true, chromeOnly = false, retainChrome = false): LiveView {
   const live = useContext(LiveContext);

@@ -165,7 +165,12 @@ export interface VelaPlayerProps {
   onSessionRefresh?: (event: { sessionId: string; reason?: 'original_lost'; positionSeconds?: number; sourceGeneration?: number; refusedRevision?: number }) => void;
   /** The activity's picture-in-picture window (Android phones and tablets) opened or closed; `closed` when the
    * viewer dismissed it, which pauses playback as leaving the app does. */
-  onPictureInPicture?: (event: { active: boolean; closed: boolean }) => void;
+  onPictureInPicture?: (event: {
+    active: boolean;
+    closed: boolean;
+    /** The app's own viewport becomes the PiP window, so its chrome must clear the picture. */
+    resizesWindow?: boolean;
+  }) => void;
 }
 
 export interface ImageSubtitleWindowScope {

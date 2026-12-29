@@ -40,6 +40,9 @@ export class PlaybackEngine {
     this.context.surface.pgsWindow = pgsWindow;
     this.context.surface.vobSubWindow = vobSubWindow;
   }
+  setAmbient(ambient: boolean) {
+    this.context.surface.ambient = ambient;
+  }
   setSoundPersistence(persist: boolean) {
     setSoundPersistence(this.context, persist);
   }

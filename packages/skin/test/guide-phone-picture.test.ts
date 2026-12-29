@@ -1,0 +1,80 @@
+import { expect, test } from 'bun:test';
+import type { PlaybackPlan, Snapshot } from '@vela/player-api';
+import { phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from '../src/widgets/guide/phone-picture-plan';
+import { Tile } from '../src/widgets/guide/tile';
+
+test('opening watch on the previewed channel retains the session and player reconciliation identity', async () => {
+  const plan = { sessionId: 'one', channelId: 'news' } as PlaybackPlan;
+  const starts: string[] = [];
+  const stops: PlaybackPlan[] = [];
+  const opened: string[] = [];
+  const tile = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async query => ({ items: [], from: query.from, until: query.until, continuation: 'exhausted' }),
+    tune: async channel => { starts.push(channel); return plan; },
+    stop: async stopped => { stops.push(stopped); },
+  }, () => {}, channel => { opened.push(channel); });
+  const Player = () => null;
+  const picture = (held?: string, shown = true, watchPlan?: PlaybackPlan) => {
+    const selected = phonePicturePlan(tile.view(), held ?? null, shown, watchPlan);
+    return selected && phonePicturePlayer(Player, selected, { ambient: !tile.view().fullscreen });
+  };
+  tile.update({ open: true, order: ['news'], remembered: '', quiet: false, canPreview: true });
+  await Promise.resolve();
+  tile.snapshot({ sessionId: plan.sessionId, state: 'playing', videoPresented: true } as Snapshot, 'preview');
+  const preview = picture();
+  expect(tile.view().state).toBe('playing');
+  expect(preview?.props.plan).toBe(plan);
+  tile.watch('news', true);
+  tile.update({ open: false, order: ['news'], remembered: '', quiet: false, canPreview: true });
+  const duringNavigation = picture(plan.sessionId, false);
+  const watch = picture(plan.sessionId, false, plan);
+  expect(duringNavigation?.props.plan).toBe(plan);
+  expect(watch?.props.plan).toBe(plan);
+  expect(duringNavigation?.key).toBe(preview?.key);
+  expect(watch?.key).toBe(preview?.key);
+  expect(watch?.type).toBe(preview?.type);
+  const pip = phonePicturePlayer(Player, plan, { style: { width: 240, height: 135 } });
+  const unfolded = phonePicturePlayer(Player, plan, { style: { width: 750, height: 820 } });
+  expect(pip.key).toBe(plan.sessionId);
+  expect(unfolded.key).toBe(pip.key);
+  expect(unfolded.type).toBe(pip.type);
+  expect(tile.view().state).toBe('playing');
+  tile.leaveWatch();
+  tile.update({ open: false, order: ['news'], remembered: '', quiet: false, canPreview: true });
+  const duringBack = picture(plan.sessionId, false);
+  tile.update({ open: true, order: ['news'], remembered: '', quiet: false, canPreview: true });
+  const returnedPreview = picture(plan.sessionId);
+  expect(tile.view().state).toBe('playing');
+  expect(duringBack?.props.plan).toBe(plan);
+  expect(returnedPreview?.key).toBe(preview?.key);
+  expect(duringBack?.key).toBe(preview?.key);
+  expect(starts).toEqual(['news']);
+  expect(opened).toEqual(['news']);
+  expect(stops).toEqual([]);
+  tile.dispose();
+});
+
+test('a covered preview is released unless it belongs to the opening watch', () => {
+  const plan = { sessionId: 'one' } as PlaybackPlan;
+  expect(phonePicturePlan({ plan, fullscreen: false }, null, false)).toBeUndefined();
+  expect(phonePicturePlan({ plan, fullscreen: true }, 'other', false)).toBeUndefined();
+});
+
+test('Watch startup can use the preview report only for the same source and seek generation', () => {
+  const plan = { sessionId: 'one', sourceGeneration: 2, seekGeneration: 3 } as PlaybackPlan;
+  const snapshot = { sessionId: 'one', sourceGeneration: 2, seekGeneration: 3, state: 'playing' } as Snapshot;
+  expect(phonePictureSnapshot(plan, snapshot)).toBe(snapshot);
+  expect(phonePictureSnapshot(plan, { ...snapshot, waiting: true })).toBeUndefined();
+  expect(phonePictureSnapshot({ ...plan, seekGeneration: 4 }, snapshot)).toBeUndefined();
+});
+
+test('the root picture provider renders the app shell before a preview or watch exists', async () => {
+  const fixture = new URL('./fixtures/guide-phone-picture-idle.ts', import.meta.url);
+  const render = Bun.spawn([process.execPath, fixture.pathname], { stdout: 'pipe', stderr: 'pipe' });
+  const [status, markup, errors] = await Promise.all([
+    render.exited, new Response(render.stdout).text(), new Response(render.stderr).text(),
+  ]);
+  expect(status, errors).toBe(0);
+  expect(markup).toContain('<main>Vela app shell</main>');
+});

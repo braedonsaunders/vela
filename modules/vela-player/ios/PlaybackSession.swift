@@ -68,6 +68,8 @@ final class PlaybackSession {
     private var wantsPlay = true
     private var preroll = false
     private var ambient = false
+    var promotePreview = false
+    private var wasAmbient = false
     private var systemMediaControls = true
     /// One tile of a multiview grid (`tile`): audible only by a mute command, never the system's media owner.
     private var tile: Int?
@@ -181,6 +183,18 @@ final class PlaybackSession {
     // Expo's individual prop setters have no guaranteed ordering. Settle ambient policy
     // before starting a plan, then apply commands to the player that actually owns it.
     func commitProps() {
+        if wasAmbient != ambient {
+            wasAmbient = ambient
+            if promotePreview, player != nil {
+                player?.setAspectFill(!ambient && videoFill)
+                if ambient { host.release(self) }
+                else {
+                    host.activateAudio()
+                    if systemMediaControls { host.claim(self) }
+                    updateNowPlaying()
+                }
+            }
+        }
         if let sound = pendingSound {
             pendingSound = nil
             if let muted = sound["muted"] as? Bool { _ = perform(["type": "mute", "muted": muted]) }
@@ -484,7 +498,7 @@ final class PlaybackSession {
             host.activateAudio()
         }
         sidecar.forget()
-        let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient, paused: !wantsPlay,
+        let client = PlaybackClient(rendering: host.makeRendering(retainPausedPicture: ambient), preview: ambient && !promotePreview, paused: !wantsPlay,
                                     muted: hasMuteCommand || tile != nil ? report.muted : ambient, aspectFill: videoFill && !ambient && tile == nil,
                                     isLive: plan.isLive, remoteHLS: path.transport == "hls", retainPausedPicture: ambient,
                                     tile: tile, lowLatencySeconds: plan.lowLatencySeconds,

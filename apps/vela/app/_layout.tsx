@@ -12,6 +12,7 @@ import { VisualizerProvider } from '../src/visualizer/host';
 import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
+import { PhoneGuidePictureProvider } from '@vela/skin/src/widgets/guide/phone-picture';
 import { PlaybackActivity } from '../src/playback-activity';
 import { AndroidUpdatesProvider } from '../src/android-updates';
 import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
@@ -27,7 +28,7 @@ export default function Layout() {
           <VisualizerProvider>
             <SystemBar />
             <AudioDock>
-              <AndroidUpdatesProvider><Screens /></AndroidUpdatesProvider>
+              <AndroidUpdatesProvider><PhoneGuidePictureProvider><Screens /></PhoneGuidePictureProvider></AndroidUpdatesProvider>
             </AudioDock>
           </VisualizerProvider>
         </SurfaceProvider>
@@ -100,7 +101,10 @@ function Screens() {
       />
       {/* Playback must present above title/person modals. A card is pushed beneath their
           native controller on iOS and Android, hiding the playing film and its controls. */}
-      <Stack.Screen name="watch/[id]" options={playbackPresentation} />
+      <Stack.Screen name="watch/[id]" options={({ route }) =>
+        (route.params as { guidePicture?: string } | undefined)?.guidePicture === '1'
+          ? { ...playbackPresentation, presentation: 'card', animation: 'none' }
+          : playbackPresentation} />
       <Stack.Screen name="play/app/[id]" options={playbackPresentation} />
       <Stack.Screen name="disc/[id]" options={playbackPresentation} />
       {/* The reader grows out of the book's cover over the page it opened from, so that page stays

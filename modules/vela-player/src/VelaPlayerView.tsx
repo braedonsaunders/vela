@@ -94,6 +94,7 @@ interface NativeViewProps {
   audioShaping?: VelaPlayerViewProps['audioShaping'];
   sound?: VelaPlayerViewProps['sound'];
   ambient?: boolean;
+  promotePreview?: boolean;
   preroll?: boolean;
   systemMediaControls?: boolean;
   seekSteps?: VelaPlayerViewProps['seekSteps'];
@@ -373,6 +374,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     audioShaping: props.audioShaping,
     sound: props.sound,
     ambient: props.ambient,
+    promotePreview: props.promotePreview,
     preroll: props.preroll,
     systemMediaControls: props.systemMediaControls,
     seekSteps: props.seekSteps,

@@ -450,6 +450,9 @@ public final class VelaPlayerModule: Module {
 
             OnViewDidUpdateProps { (view: VelaPlayerView) in view.commitProps() }
 
+            Prop("promotePreview") { (view: VelaPlayerView, value: Bool?) in
+                view.setPromotePreview(value ?? false)
+            }
             Prop("ambient") { (view: VelaPlayerView, ambient: Bool?) in
                 view.setAmbient(ambient ?? false)
             }

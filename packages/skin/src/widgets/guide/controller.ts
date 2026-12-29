@@ -113,7 +113,7 @@ export interface LiveOptions {
   onActivity?(): void;
   watchLineup?(): () => void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
-  openWatch(channelId: string, replace: boolean): void;
+  openWatch(channelId: string, replace: boolean, promote?: boolean): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
    * with `from: 'start'` the one on air from its beginning. Absent: the host has no catch-up. */
   openCatchUp?(channelId: string, programmeId: string, from: 'start' | undefined, replace: boolean, range?: import('@vela/core').ArchiveRange): void;
@@ -254,7 +254,7 @@ export class LiveController {
     this.tile = new Tile(
       options.source,
       () => this.emit(),
-      id => this.watchNow(id, false),
+      (id, promote) => this.watchNow(id, false, promote),
     );
     this.tile.setMode(options.previewMode ?? 'auto');
     this.homeZap = new Zap(
@@ -375,6 +375,8 @@ export class LiveController {
       this.sync();
     };
   }
+
+  get guideInForeground(): boolean { return this.visible; }
 
   get guideIsCovered(): boolean { return this.guideCovered; }
 
@@ -937,10 +939,10 @@ export class LiveController {
   }
 
   /** Show the owned live session full screen. */
-  watch(channelId: string, retainGuide = false): void {
+  watch(channelId: string, retainGuide = false, promote?: boolean): void {
     if (!channelId) return;
     const covered = retainGuide && this.coverGuide();
-    this.tile.watch(channelId);
+    this.tile.watch(channelId, promote);
     if (covered) this.sync();
   }
 
@@ -1154,9 +1156,9 @@ export class LiveController {
     try { storage.clear(); } catch { /* The server read still proceeds. */ }
   }
 
-  private watchNow(channelId: string, replace: boolean): void {
+  private watchNow(channelId: string, replace: boolean, promote?: boolean): void {
     this.remember(channelId);
-    this.options.openWatch(channelId, replace);
+    this.options.openWatch(channelId, replace, promote);
   }
 
   private get active(): boolean {

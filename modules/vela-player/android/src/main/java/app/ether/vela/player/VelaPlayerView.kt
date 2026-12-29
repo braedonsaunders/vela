@@ -15,6 +15,7 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import expo.modules.kotlin.AppContext
 import expo.modules.kotlin.viewevent.EventDispatcher
@@ -29,8 +30,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private val onSessionRefresh by EventDispatcher<Map<String, Any?>>()
   private val onPictureInPicture by EventDispatcher<Map<String, Any?>>()
 
-  /** The picture: the video letterboxed with its subtitle layers. It leaves the view for the activity's window
-   * while picture-in-picture shows it alone. */
+  /** The video and its subtitle layers stay together through activity resizes. */
   private val content = object : FrameLayout(context) {
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
       super.onLayout(changed, left, top, right, bottom)
@@ -59,10 +59,13 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   private var videoRatio = 0f
   private var videoWidth = 0
   private var videoHeight = 0
-  /** Picture-in-picture: whether this view's video plays (null: it has none to show), and the window's stage. */
+  /** A null playing state means this view has no picture to offer to PiP. */
   private var pipPlaying: Boolean? = null
   private var pipShape = 0 to 0
-  private var pipStage: FrameLayout? = null
+  private var pipActive = false
+  private var pipHint: Rect? = null
+  private var pipTree: ViewTreeObserver? = null
+  private val pipLayout = ViewTreeObserver.OnGlobalLayoutListener { refreshPictureInPicture(force = false) }
   private var pendingAmbient = false
   private var pendingTile: Int? = null
   var pendingRecoveryRefusal: Map<String, Any?>? = null
@@ -183,6 +186,8 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   // Props (VelaPlayerModule)
 
+  var promotePreview = false
+
   fun setAmbient(value: Boolean) {
     pendingAmbient = value
   }
@@ -239,6 +244,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   var pendingWarmAdmission: Map<String, Any?>? = null
 
   fun applyProps() {
+    controller.promotePreview = promotePreview
     controller.ambient = pendingAmbient
     if (pendingAmbient) controller.setGuideMotion(GuidePreviewMotion.isHeld(rootView))
     controller.tile = pendingTile
@@ -257,7 +263,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       if (android.os.Build.VERSION.SDK_INT >= 34) {
         // Separate the surfaces while both decoders run. Transparent, overlapping
         // SurfaceViews beneath the window can expose the wrong buffer.
-        video.setSurfaceLifecycle(if (pendingPreroll) SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT
+        video.setSurfaceLifecycle(if (pendingPreroll || promotePreview || pictureInPictureSupported) SurfaceView.SURFACE_LIFECYCLE_FOLLOWS_ATTACHMENT
           else SurfaceView.SURFACE_LIFECYCLE_DEFAULT)
         video.translationX = if (pendingPreroll) 32_768f else 0f
       }
@@ -316,13 +322,14 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
 
   fun enterForeground() {
     controller.enterForeground()
+    refreshPictureInPicture()
     preview.setOnScreen(windowVisibility == View.VISIBLE && isAttachedToWindow)
   }
 
   fun release() {
     WindowFocus.relinquish(this)
     live.remove(this)
-    leavePictureInPicture()
+    stopTrackingPictureBounds()
     PictureInPicture.release(this, appContext.currentActivity)
     preview.release()
     controller.release()
@@ -340,17 +347,23 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
     super.onAttachedToWindow()
     live.add(this)
     applyProps()
+    if (pipPlaying != null) trackPictureBounds()
     preview.setOnScreen(windowVisibility == View.VISIBLE)
   }
 
   override fun onDetachedFromWindow() {
     WindowFocus.relinquish(this)
     live.remove(this)
+    stopTrackingPictureBounds()
     preview.setOnScreen(false)
     preview.release()
-    controller.releaseForPreview()
-    planDirty = pendingPlan != null
-    previewDirty = pendingPreview != null
+    // A guide/watch surface can be temporarily detached by a display change.
+    // The Expo view's destroy callback releases its engine when this view actually leaves.
+    if (!promotePreview && !pipActive) {
+      controller.releaseForPreview()
+      planDirty = pendingPlan != null
+      previewDirty = pendingPreview != null
+    }
     super.onDetachedFromWindow()
   }
 
@@ -385,7 +398,7 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
       previewVideo.setTransform(previewTransform)
       captionPicture.set(0, 0, width, height)
     } else if (!previewMode && videoRatio > 0 && width > 0 && height > 0) {
-      val fill = videoFill && pendingTile == null && !pendingAmbient && pipStage == null
+      val fill = videoFill && pendingTile == null && !pendingAmbient && !pipActive
       val videoWidth = if (fill) maxOf(width, (height * videoRatio).toInt()) else minOf(width, (height * videoRatio).toInt())
       val videoHeight = if (fill) maxOf(height, (width / videoRatio).toInt()) else minOf(height, (width / videoRatio).toInt())
       val x = (width - videoWidth) / 2
@@ -423,21 +436,21 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   }
 
   private fun placeCaptions(width: Int, height: Int) {
-    val insets = if (pipStage == null) captionInsets else Rect()
+    val insets = if (!pipActive) captionInsets else Rect()
     val x = maxOf(captionPicture.left, insets.left)
     val y = maxOf(captionPicture.top, insets.top)
     val w = maxOf(0, minOf(captionPicture.right, width - insets.right) - x)
     val h = maxOf(0, minOf(captionPicture.bottom, height - insets.bottom) - y)
-    val textHeight = if (pipStage == null && captionTextHeight > 0) captionTextHeight else captionPicture.height()
-    val minimum = if (pipStage == null) captionTextMinimum * captionSizeFactor else 0f
+    val textHeight = if (!pipActive && captionTextHeight > 0) captionTextHeight else captionPicture.height()
+    val minimum = if (!pipActive) captionTextMinimum * captionSizeFactor else 0f
     val textSize = minOf(maxOf(textHeight * captionTextFraction, minimum), h * 0.42f)
     subtitleLayer.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSize)
     layoutCaptions(subtitleLayer, x, y, w, h)
 
     // Styled and bitmap cue coordinates belong to the full picture. The chrome
     // is an obstacle for bitmap cues, independent of the dimensions of their canvas.
-    val authoredWidth = if (pipStage == null && authoredCaptionWidth > 0) minOf(authoredCaptionWidth, captionPicture.width()) else captionPicture.width()
-    val authoredHeight = if (pipStage == null && authoredCaptionHeight > 0) minOf(authoredCaptionHeight, captionPicture.height()) else captionPicture.height()
+    val authoredWidth = if (!pipActive && authoredCaptionWidth > 0) minOf(authoredCaptionWidth, captionPicture.width()) else captionPicture.width()
+    val authoredHeight = if (!pipActive && authoredCaptionHeight > 0) minOf(authoredCaptionHeight, captionPicture.height()) else captionPicture.height()
     val authoredX = captionPicture.centerX() - authoredWidth / 2
     val authoredY = captionPicture.centerY() - authoredHeight / 2
     // A fitted caption canvas can end above the cast. Pass the actual band in player coordinates.
@@ -462,15 +475,42 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   override fun pictureInPicture(playing: Boolean?) {
     val activity = appContext.currentActivity
     if (playing == null) {
-      if (pipPlaying != null) { pipPlaying = null; PictureInPicture.release(this, activity) }
+      if (pipPlaying != null) {
+        pipPlaying = null
+        stopTrackingPictureBounds()
+        PictureInPicture.release(this, activity)
+      }
       return
     }
-    if (pipPlaying == null) PictureInPicture.claim(this, activity)
+    if (pipPlaying == null) {
+      if (!PictureInPicture.supported(activity)) return
+      PictureInPicture.claim(this, activity)
+      trackPictureBounds()
+    }
     val shape = videoWidth to videoHeight
     if (pipPlaying == playing && pipShape == shape) return
     pipPlaying = playing
     pipShape = shape
-    PictureInPicture.update(this, activity, playing, videoWidth, videoHeight, videoRect())
+    refreshPictureInPicture()
+  }
+
+  fun refreshPictureInPicture(force: Boolean = true) {
+    val playing = pipPlaying ?: return
+    val bounds = videoRect()
+    if (!force && bounds == pipHint) return
+    pipHint = bounds
+    PictureInPicture.update(this, appContext.currentActivity, playing, videoWidth, videoHeight, bounds)
+  }
+
+  private fun trackPictureBounds() {
+    if (!isAttachedToWindow || pipTree != null) return
+    pipTree = viewTreeObserver.also { it.addOnGlobalLayoutListener(pipLayout) }
+  }
+
+  private fun stopTrackingPictureBounds() {
+    pipTree?.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(pipLayout)
+    pipTree = null
+    pipHint = null
   }
 
   override fun enterPictureInPicture(): String? =
@@ -479,36 +519,17 @@ internal class VelaPlayerView(context: Context, appContext: AppContext) : ExpoVi
   /** The window's play/pause action. */
   fun pictureInPictureControl(control: String) = controller.pictureInPictureControl(control)
 
-  /** The activity entered or left picture-in-picture; `closed` when the viewer dismissed the window. */
+  /** Keep the SurfaceView in its parent while the activity takes the picture's shape. */
   fun pictureInPictureChanged(active: Boolean, closed: Boolean) {
-    if (active) showAlone() else leavePictureInPicture()
+    pipActive = active
+    requestLayout()
     // A dismissed window stops the watch as leaving the app does.
     if (closed) controller.enterBackground()
-    onPictureInPicture(mapOf("active" to active, "closed" to closed))
+    onPictureInPicture(mapOf("active" to active, "closed" to closed, "resizesWindow" to true))
   }
 
-  /** The video's rectangle in the window, where the picture-in-picture window grows from. */
+  /** The visible video bounds, including clipping when the viewer opts to fill the picture. */
   private fun videoRect(): Rect? = Rect().takeIf { video.isAttachedToWindow && video.getGlobalVisibleRect(it) }
-
-  /** The picture moves above the app (the player's chrome and everything else) for the window. */
-  private fun showAlone() {
-    if (pipStage != null || previewMode) return
-    val decor = appContext.currentActivity?.window?.decorView as? ViewGroup ?: return
-    val stage = FrameLayout(context).apply { setBackgroundColor(Color.BLACK) }
-    removeView(content)
-    stage.addView(content, videoLayout())
-    decor.addView(stage, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-    pipStage = stage
-  }
-
-  private fun leavePictureInPicture() {
-    val stage = pipStage ?: return
-    pipStage = null
-    stage.removeView(content)
-    (stage.parent as? ViewGroup)?.removeView(stage)
-    addView(content, videoLayout())
-    requestLayout()
-  }
 
   override fun assTrackSelected(selected: Boolean) {
     assLayer.trackSelected = selected

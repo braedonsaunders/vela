@@ -9,6 +9,8 @@ export * from './media-attachment';
 
 /** React Native styling belongs to the view, not the browser media host. */
 export interface VelaPlayerViewProps extends VelaPlayerProps {
+  /** A guide view prepared to become the watch view in place. Fixed for the view's lifetime. */
+  promotePreview?: boolean;
   style?: StyleProp<ViewStyle>;
   ref?: Ref<PlayerViewHandle>;
 }

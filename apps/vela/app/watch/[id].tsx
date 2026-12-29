@@ -14,8 +14,10 @@ import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { guideClockRows, guideRowById, msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } from '@vela/player';
-import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
+import type { BufferedSeek, CaptionInsets, PlayerViewHandle, VelaPlayerViewProps } from '@vela/player-api';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
+import { PhoneGuideWatchSlot, usePhoneGuidePicture } from '@vela/skin/src/widgets/guide/phone-picture';
+import { watchPictureFrame } from '@vela/skin/src/widgets/player/fold-layout';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLivePending, useLiveView, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard, playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
@@ -132,7 +134,8 @@ function useWatchChannelLabel(controller: LiveController | undefined, id: string
 
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const interactive = useContext(LaunchInteractive);
-  const { playActionId, launch } = useLocalSearchParams<{ playActionId?: string; launch?: string }>();
+  const { playActionId, launch, guidePicture } = useLocalSearchParams<{ playActionId?: string; launch?: string; guidePicture?: string }>();
+  const picture = usePhoneGuidePicture();
   useLayoutEffect(() => {
     if (playActionId) markPlayStart(playActionId, 'watch_commit');
   }, [playActionId]);
@@ -168,7 +171,8 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const focused = useIsFocused();
   const playerView = useRef<PlayerViewHandle>(null);
   const bufferedSeek = useCallback((seek: BufferedSeek) => playerView.current?.bufferedSeek?.(seek), []);
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek, !!NativePlayerControls, retainGuide);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek, !!NativePlayerControls, retainGuide,
+    guidePicture === '1' ? picture?.lastCommandId() : undefined);
   const handoffFrom = useVelaState(state => state.playback.handoffFrom);
   const stageReplacement = focused && !owned && target.kind === 'title' && sessionHandoffSupported();
   useEffect(() => stageReplacement ? store.playback.enableSessionHandoff() : undefined, [stageReplacement, store]);
@@ -176,7 +180,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const oldPlan = previousChrome.current.plan;
   const holdingPicture = stageReplacement && !!handoffFrom && oldPlan?.sessionId === handoffFrom &&
     session.chrome.snapshot?.sessionId !== session.view.plan?.sessionId;
-  const chrome = holdingPicture ? { ...session.chrome, plan: oldPlan, snapshot: previousChrome.current.snapshot } : session.chrome;
+  const previewFrame = guidePicture === '1' && !session.chrome.snapshot
+    ? picture?.lastPreviewSnapshot(tile?.plan ?? null) : undefined;
+  const chrome = holdingPicture ? { ...session.chrome, plan: oldPlan, snapshot: previousChrome.current.snapshot }
+    : previewFrame ? { ...session.chrome, plan: session.chrome.plan ?? tile?.plan ?? null, snapshot: previewFrame }
+    : session.chrome;
   if (!holdingPicture) previousChrome.current = session.chrome;
   // The desktop shells draw their native video beneath the page while it plays.
   const selectVersion = (versionId?: string) => router.setParams({ versionId, audioTrackId: undefined, mediaSourceId: undefined });
@@ -401,13 +409,17 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     previous: previousEpisode ? () => startNextTitle(previousEpisode) : undefined,
   });
   if (!skin) return <View style={styles.stage} />;
-  return (
-    <ScopedBackProvider value={scopedHost}>
-      <RouteSurface host={skin} state={{ ...chrome, NativeControlsButton, NativeControlsLayer, NativeControlsVolume, NativePlayerControls, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
+  const state = { ...chrome, NativeControlsButton, NativeControlsLayer, NativeControlsVolume, NativePlayerControls, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
         playingTitle: target.kind === 'title' && !holdingPicture ? {
           title: detailTitle, card: startingCard, showId: parentShowId, show: showDetail?.title[0],
         } : undefined,
-      }}>
+  };
+  if (guidePicture === '1' && picture) return focused && interactive ? <PromotedWatch
+    host={skin} state={state} scopedHost={scopedHost}
+    view={{ ...session.view, ref: playerView, onSnapshot, onObservation, metadata }} /> : null;
+  return (
+    <ScopedBackProvider value={scopedHost}>
+      <RouteSurface host={skin} state={state}>
         {captionInsets => interactive && (session.view.plan || episodeHandoff !== null) ? (
           <View pointerEvents={guidedTvFocus() || Platform.OS === 'android' ? 'none' : 'box-none'} style={StyleSheet.absoluteFill}>
             <WatchSessionHandoff {...session.view} ref={playerView} handoffFrom={stageReplacement ? handoffFrom : undefined}
@@ -421,8 +433,33 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
 
 type SurfaceProps = ComponentProps<typeof WatchSurface>;
 
+function PromotedWatch({ host, state, scopedHost, view }: {
+  host: SurfaceProps['host'];
+  state: SurfaceProps['state'];
+  scopedHost: ComponentProps<typeof ScopedBackProvider>['value'];
+  view: VelaPlayerViewProps;
+}) {
+  const [captionInsets, setCaptionInsets] = useState<CaptionInsets>();
+  const frame = watchPictureFrame(host.viewport, state.pictureInPictureWindow);
+  return <PhoneGuideWatchSlot view={{ ...view, captionInsets }} frame={frame} chrome={
+    <ScopedBackProvider value={scopedHost}>
+      <RouteSurface host={host} state={state} externalPicture>
+        {insets => <WatchPictureInsets insets={insets} onChange={setCaptionInsets} />}
+      </RouteSurface>
+    </ScopedBackProvider>
+  } />;
+}
+
+function WatchPictureInsets({ insets, onChange }: {
+  insets: CaptionInsets | undefined; onChange(value: CaptionInsets | undefined): void;
+}) {
+  useLayoutEffect(() => { onChange(insets); }, [insets, onChange]);
+  return null;
+}
+
 function RouteSurface(props: SurfaceProps) {
   if (Platform.isTV || Platform.OS === 'web') return <WatchSurface {...props} />;
+  if (props.externalPicture) return <NativeWatchSurface {...props} />;
   // A full-screen modal owns its own UIKit/Android view and system bars.
   return <SafeAreaProvider><NativeWatchSurface {...props} /></SafeAreaProvider>;
 }

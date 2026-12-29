@@ -1,5 +1,5 @@
 // Picture-in-picture on Android phones and tablets: the activity's own picture-in-picture mode, showing the
-// full-screen player's video alone (VelaPlayerView moves its picture above the app while it lasts). The view
+// player's video alone (the activity resizes around the attached player view). The view
 // that plays full screen owns it; the window takes the video's shape, carries play/pause as remote actions,
 // and is entered by the player's button or, while playing, by leaving the app with the home gesture.
 // Android TV leaves a watch with Home instead, so it never offers it.
@@ -85,8 +85,9 @@ internal object PictureInPicture {
 
   /** Home before Android 12 (no auto-enter): a playing full-screen video goes on in the window. */
   fun userLeaving(activity: Activity?) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !playing) return
     val view = owner?.get() ?: return
+    view.refreshPictureInPicture()
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S || !playing) return
     if (supported(activity) && !active(activity)) view.enterPictureInPicture()
   }
 
@@ -113,7 +114,7 @@ internal object PictureInPicture {
       PictureInPictureShape.ratio(width, height)?.let { (w, h) -> builder.setAspectRatio(Rational(w, h)) }
       hint?.takeIf { !it.isEmpty }?.let { builder.setSourceRectHint(it) }
       builder.setActions(listOf(action(activity, playing)))
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(playing).setSeamlessResizeEnabled(false)
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) builder.setAutoEnterEnabled(playing).setSeamlessResizeEnabled(true)
       return builder.build()
     }
 

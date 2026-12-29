@@ -4,6 +4,7 @@ package app.ether.vela.player
 
 import android.app.ActivityManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import java.io.File
 
@@ -18,6 +19,7 @@ internal object DeviceProfile {
     val parts = cpuParts()
     return mapOf(
       "totalMemoryMiB" to (memory.totalMem / (1024 * 1024)).toInt(),
+      "hingedPhone" to (context?.packageManager?.hasSystemFeature(PackageManager.FEATURE_SENSOR_HINGE_ANGLE) == true),
       "lowRam" to (manager?.isLowRamDevice == true),
       "memoryClassMiB" to (manager?.memoryClass ?: 0),
       "cores" to Runtime.getRuntime().availableProcessors(),

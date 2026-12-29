@@ -26,12 +26,13 @@ interface TileProps {
   small: boolean;
   phone?: boolean;
   folded?: boolean;
+  externalPicture?: boolean;
   still: boolean;
   controller: LiveController;
   onWatch(channelId: string): void;
 }
 
-export function GuideTile({ look, tile, channelName, height, small, phone = false, folded = false, still, controller, onWatch }: TileProps) {
+export function GuideTile({ look, tile, channelName, height, small, phone = false, folded = false, externalPicture = false, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   const speakerSize = small ? 26 : 30;
   const speakerInset = small ? 4 : 8;
@@ -48,14 +49,14 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
         aspectRatio: 16 / 9,
         borderRadius: radius,
         overflow: 'hidden',
-        backgroundColor: look.media,
+        backgroundColor: externalPicture ? undefined : look.media,
         borderWidth: 1,
         borderColor: look.edgeStrong,
         boxShadow: `0px 18px 50px ${look.shadow}`,
       }}
     >
       {/* Release the decoder when the muted picture is folded away. Keep viewer-enabled audio playing. */}
-      <GuideTileMedia tuning={tuning} picture={!folded || !tile.muted} nativeFirstPicture={nativeFirstPicture} />
+      <GuideTileMedia tuning={tuning} picture={!externalPicture && (!folded || !tile.muted)} nativeFirstPicture={nativeFirstPicture} />
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
         phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
       <View

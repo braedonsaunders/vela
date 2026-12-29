@@ -25,7 +25,7 @@ import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
 import { RecordingsContext } from './recording';
-import { useGuideCovered, useLiveContext, useLiveTile, useLiveView } from './live';
+import { useGuideCovered, useGuideInForeground, useLiveContext, useLiveTile, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
@@ -33,6 +33,8 @@ import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
 import { guideDayStart, guidePageDay, guideRenderView } from './timeline';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
+import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
+import { guideReturnClock } from './return-time';
 import { phonePreviewHeight } from './phone-layout';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
@@ -140,6 +142,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const small = viewport.width < 640;
   const landscape = env.landscapePhone === true;
   const phone = small && !landscape;
+  const phonePicture = usePhoneGuidePicture();
+  const sharedPicture = env.phoneGuide === true && !!phonePicture;
   const still = env.still;
   const side = Math.max(gutter(small, viewport.width), viewport.insets.left, viewport.insets.right);
   const listingRows = guideClockRows(model);
@@ -215,38 +219,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     .map(({ value, label }) => ({ id: value, label })) : [], [Surface?.nativeGroups, model.groups]);
   const guideChoices = useMemo(() => [{ id: '', label: msg('live.allChannels') },
     ...model.guides.map(guide => ({ id: guide.id, label: guide.name }))], [model.guides]);
-  const wasVisible = useRef(visible);
   const returnFromPlayback = useRef<GuidePlaybackPlace | null>(null);
-  useEffect(() => {
-    if (Surface?.retainWhileCovered) return;
-    const returning = visible && !wasVisible.current;
-    wasVisible.current = visible;
-    if (!visible) { grid.current?.leaveGrid(); return; }
-    if (returning && controller.takeGuideOpening() && !handOff) {
-      // Mounted behind the channel it was opened under, the grid has neither landed nor taken focus.
-      returnFromPlayback.current = null;
-      controller.chooseDay(0);
-      const tuned = controller.view().tunedId;
-      const channel = guideRowById(listingRows, tuned);
-      if (channel) setSelected({ channel: channel.id, programme: guideClockChannel(channel, epoch).nowId });
-      setOpening(count => count + 1);
-      return;
-    }
-    // Detail routes return focus to their opener. Entering the grid here would
-    // reveal a programme and change the retained guide's scroll position.
-    if (!returning || !returnFromPlayback.current) return;
-    const place = returnFromPlayback.current;
-    const deadline = Date.now() + 2500;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const restore = () => {
-      if (grid.current?.restoreAfterPlayback(place) || Date.now() >= deadline) {
-        returnFromPlayback.current = null;
-      } else retry = setTimeout(restore, 50);
-    };
-    const frame = requestAnimationFrame(restore);
-    return () => { cancelAnimationFrame(frame); clearTimeout(retry); };
-  }, [visible, Surface?.retainWhileCovered]);
-
 
   const landOpening = () => {
     if (!controller.takeGuideOpening() || handOff) return false;
@@ -403,8 +376,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       (current?.channel.id === channelId ? current.programme?.id : undefined) ?? '' };
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
-    controller.watch(channelId, Surface?.retainWhileCovered);
-  }, [controller, Surface]);
+    const promote = sharedPicture && phonePicture?.promote(channelId);
+    controller.watch(channelId, Surface?.retainWhileCovered, promote);
+  }, [controller, Surface, sharedPicture, phonePicture]);
   const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
     returnFromPlayback.current = { channel: channelId, programme: programmeId };
     if (grid.current) notePress(null, '');
@@ -529,6 +503,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (!picked) return null;
     const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
     const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
+    const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
+      small={small} phone={phone} folded={phoneFolded} still={still} controller={controller} onWatch={watch}
+      externalPicture={sharedPicture} />;
     return (
       <>
         <GuideHero
@@ -557,18 +534,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         {tileVisible ? (
           <View style={phone ? { position: 'absolute', right: side, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 } : { position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
             <GuidePreviewPicture>
-              <GuideTile
-                look={look}
-                tile={tile}
-                channelName={tunedName}
-                height={tileHeight}
-                small={small}
-                phone={phone}
-                folded={phoneFolded}
-                still={still}
-                controller={controller}
-                onWatch={watch}
-              />
+              {sharedPicture ? <PhoneGuidePreviewSlot height={tileHeight} radius={small ? 10 : look.radiusTile}
+                shown={visible && !phoneFolded} chrome={tileChrome} /> : tileChrome}
             </GuidePreviewPicture>
           </View>
         ) : null}
@@ -600,7 +567,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
       moveFromSelection={showGrid ? key => grid.current?.moveFromSelection?.(key) : undefined}
       escape={escape} top={toNavigation} rewind={rewind}>
-    {Surface?.retainWhileCovered && <GuideReturnFocus shown={visible} grid={grid} place={returnFromPlayback} landOpening={landOpening} />}
+    <GuideReturnFocus key={gridInstance} shown={visible} grid={grid} place={returnFromPlayback}
+      landOpening={landOpening} landNow={() => {
+        controller.chooseDay(0);
+        grid.current?.jumpNow(highlighted.channel);
+      }} />
     <RecordingsContext.Provider value={controller.recordings}>
     <View style={{ flex: 1, minHeight: 0 }}>
     <View style={page} aria-hidden={groupPanel.open || undefined}
@@ -872,34 +843,52 @@ function GuideBody(props: BodyProps) {
   );
 }
 
-/** Playback coverage changes focus without redrawing the guide's page. */
-function GuideReturnFocus({ shown, grid, place, landOpening }: {
+/** Route and foreground changes share the return policy for every mounted grid. */
+function GuideReturnFocus({ shown, grid, place, landOpening, landNow }: {
   shown: boolean;
   grid: React.RefObject<GridHandle | null>;
   place: React.RefObject<GuidePlaybackPlace | null>;
   landOpening(): boolean;
+  landNow(): void;
 }) {
   const covered = useGuideCovered();
-  const visible = shown && !covered;
-  const wasVisible = useRef(visible);
-  const land = useRef(landOpening);
-  land.current = landOpening;
+  const foreground = useGuideInForeground();
+  const routeVisible = shown && !covered;
+  const visible = routeVisible && foreground;
+  const [visit] = useState(() => guideReturnClock(visible));
+  const land = useRef({ landOpening, landNow });
+  land.current = { landOpening, landNow };
   useEffect(() => {
-    const returning = visible && !wasVisible.current;
-    wasVisible.current = visible;
-    if (!visible) { grid.current?.leaveGrid(); return; }
-    if (!returning || land.current() || !place.current) return;
-    const watched = place.current;
-    const deadline = Date.now() + 2500;
+    if (!routeVisible) grid.current?.leaveGrid();
+  }, [grid, routeVisible]);
+  useLayoutEffect(() => {
+    const returning = visit(visible);
+    if (!visible) return;
+    let frame: number | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined;
-    const restore = () => {
-      if (grid.current?.restoreAfterPlayback(watched) || Date.now() >= deadline) {
+    if (returning) frame = requestAnimationFrame(() => {
+      if (land.current.landOpening()) return;
+      if (returning === 'stale' && grid.current) {
         place.current = null;
-      } else retry = setTimeout(restore, 50);
+        land.current.landNow();
+      } else if (place.current) {
+        const watched = place.current;
+        const deadline = Date.now() + 2500;
+        const restore = () => {
+          if (grid.current?.restoreAfterPlayback(watched) || Date.now() >= deadline) {
+            place.current = null;
+          } else retry = setTimeout(restore, 50);
+        };
+        restore();
+      }
+    });
+    return () => {
+      // A navigator Activity can disconnect effects before sending a focus render.
+      visit(false);
+      if (frame !== undefined) cancelAnimationFrame(frame);
+      clearTimeout(retry);
     };
-    const frame = requestAnimationFrame(restore);
-    return () => { cancelAnimationFrame(frame); clearTimeout(retry); };
-  }, [grid, place, visible]);
+  }, [grid, place, visible, visit]);
   return null;
 }
 

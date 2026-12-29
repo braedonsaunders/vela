@@ -45,7 +45,7 @@ export interface GridHandle {
   leaveGrid(): void;
   selectChannel(channelId: string): boolean;
   /** Bring now into view; false when the shown day is not today. */
-  jumpNow(): boolean;
+  jumpNow(channelId?: string): boolean;
   /** Step the time by hours and return the day containing the destination time. */
   shift(hours: number): number | undefined;
   jumpDay(day: number): boolean;
@@ -260,7 +260,7 @@ function SharedGuideGrid(props: GridProps) {
   };
   publishPreviewRef.current = publishPreview;
   const toolbarMinute = useRef<number | null>(null);
-  const waitingTime = useRef<TimeTarget | null>(null);
+  const waitingTime = useRef<(TimeTarget & { channel?: string }) | null>(null);
   const deferredEnter = useRef(false);
   const deferredChannel = useRef<string | undefined>(undefined);
   const pending = useRef<PendingFocus | null>(null);
@@ -497,6 +497,7 @@ function SharedGuideGrid(props: GridProps) {
   const applyTimeTarget = (rewindChannel?: string) => {
     if (!waitingTime.current) return true;
     const request = waitingTime.current;
+    rewindChannel ??= request.channel;
     const current = props.liveView();
     const live = request.kind === 'now' && request.offset === 0;
     if (live && (model.day !== current.day || model.startsAt !== current.guide?.startsAt ||
@@ -560,10 +561,10 @@ function SharedGuideGrid(props: GridProps) {
       waitingTime.current = { kind: 'day', day, offset: 0 };
       return applyTimeTarget();
     },
-    jumpNow() {
+    jumpNow(channel) {
       clearDirection();
       pending.current = null; initialFocus.current = true;
-      waitingTime.current = { kind: 'now', offset: 0 };
+      waitingTime.current = { kind: 'now', offset: 0, channel };
       return applyTimeTarget();
     },
     toTop() {

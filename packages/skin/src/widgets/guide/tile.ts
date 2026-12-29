@@ -67,6 +67,8 @@ function cancelledTune(error: unknown): boolean {
 const STOP_RETRIES = [1000, 3000, 8000];
 /** A stop the server never answers counts as unconfirmed after this, so the tile cannot wait forever. */
 const STOP_ANSWER_MS = 10_000;
+/** Give the retained guide time to reclaim its preview after the watch route loses focus. */
+const GUIDE_PICTURE_RETURN_MS = 1500;
 
 interface Stopping {
   plan: PlaybackPlan;
@@ -98,6 +100,8 @@ export class Tile {
   private commandId = 0;
   private command: Command | null = null;
   private fullscreen = false;
+  private continuousPicture = false;
+  private returningPicture?: ReturnType<typeof setTimeout>;
   private mode: LivePreviewMode = 'auto';
   private readonly stopping = new Map<string, Stopping>();
   private failure: StartRefusal | null = null;
@@ -109,7 +113,7 @@ export class Tile {
   constructor(
     private readonly source: LiveSource,
     private readonly changed: () => void,
-    private readonly openWatch: (channelId: string) => void,
+    private readonly openWatch: (channelId: string, promote?: boolean) => void,
   ) {}
 
   /** The channel on the tile: the viewer's choice, else the current automatic candidate. */
@@ -128,9 +132,13 @@ export class Tile {
     return this.mode === 'auto' ? !this.inputs.quiet || this.manual : this.manual;
   }
 
+  private get open(): boolean {
+    return this.inputs.open || this.fullscreen || this.returningPicture !== undefined;
+  }
+
   private get wanted(): boolean {
-    const { open, canPreview } = this.inputs;
-    return open && canPreview && this.allowed && this.target !== '' && !this.givenUp;
+    const { canPreview } = this.inputs;
+    return this.open && canPreview && this.allowed && this.target !== '' && !this.givenUp;
   }
 
   view(): TileView {
@@ -150,7 +158,7 @@ export class Tile {
   }
 
   private state(): TileState {
-    if (this.target === '' || !this.inputs.canPreview || (!this.inputs.open && !this.fullscreen) || (this.mode === 'off' && !this.fullscreen)) return 'off';
+    if (this.target === '' || !this.inputs.canPreview || !this.open || (this.mode === 'off' && !this.fullscreen)) return 'off';
     if (!this.allowed) return 'tune-in';
     if (!this.held && [...this.stopping.values()].some(s => s.failed && s.timer === undefined)) return 'stuck';
     if (this.givenUp) return 'unavailable';
@@ -170,15 +178,20 @@ export class Tile {
     const previousTarget = this.target;
     if (inputs.open && this.held && !this.chosen && previousTarget &&
         inputs.order !== this.inputs.order && !inputs.order.includes(previousTarget)) this.chosen = previousTarget;
-    this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
+    this.inputs = inputs;
+    if (inputs.open && !this.fullscreen) this.clearReturningPicture();
     // The automatic channel can change as the lineup or remembered selection arrives.
     // Invalidate the whole attempt so a late reply or retry cannot strand the next tune.
-    if (this.inputs.open && previousTarget && previousTarget !== this.target) {
+    if (this.open && previousTarget && previousTarget !== this.target) {
       this.drop();
       this.givenUp = false;
       this.failure = null;
     }
-    if (!this.inputs.open) {
+    this.settleVisibility();
+  }
+
+  private settleVisibility(): void {
+    if (!this.open) {
       if (this.awaitingGuideFocus || this.cancelSelection) this.drop();
       if (this.givenUp || this.chosen || this.manual) this.forget();
       this.resetMute();
@@ -380,28 +393,37 @@ export class Tile {
   }
 
   /** The same owned session is displayed full screen, without stopping or starting it again. */
-  watch(channelId: string): void {
+  watch(channelId: string, promote?: boolean): void {
+    this.continuousPicture = !!promote && !!this.held && channelId === this.target;
     this.enterWatch(channelId);
-    this.openWatch(channelId);
+    this.openWatch(channelId, promote);
   }
 
   enterWatch(channelId: string): void {
-    if (!this.fullscreen) {
+    this.clearReturningPicture();
+    if (!this.fullscreen && !this.continuousPicture) {
       this.playing = false;
       this.audioClock = undefined;
     }
     this.fullscreen = true;
-    this.inputs = { ...this.inputs, open: true };
     this.retune(channelId);
     this.settle();
     this.changed();
   }
 
   leaveWatch(): void {
-    if (this.fullscreen) {
+    if (!this.fullscreen) return;
+    if (this.continuousPicture && this.held) {
+      this.returningPicture = setTimeout(() => {
+        this.returningPicture = undefined;
+        this.settleVisibility();
+        this.changed();
+      }, GUIDE_PICTURE_RETURN_MS);
+    } else {
       this.playing = false;
       this.audioClock = undefined;
     }
+    this.continuousPicture = false;
     this.fullscreen = false;
     this.changed();
   }
@@ -454,7 +476,13 @@ export class Tile {
   }
 
   /** Stop the held session, if any, and stop waiting for the one being requested. */
+  private clearReturningPicture(): void {
+    clearTimeout(this.returningPicture);
+    this.returningPicture = undefined;
+  }
+
   private drop(): void {
+    this.clearReturningPicture();
     if (this.held) this.stop(this.held);
     this.held = null;
     this.audioClock = undefined;

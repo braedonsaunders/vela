@@ -47,6 +47,8 @@ export interface Env {
   shortLandscape?: boolean;
   /** The guide has room for a sidebar and grid, with no ambient video. */
   landscapePhone?: boolean;
+  /** The host is presenting the guide in a phone viewport. */
+  phoneGuide?: boolean;
   tv: boolean;
   still: boolean;
   /** The lite render tier (device-tier.ts): TV hardware that cannot keep up with the full render gets the

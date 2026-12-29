@@ -86,12 +86,15 @@ internal class PlayerController(
   private var awaitingDisplayFacts = false
   private val displaySwitch = DisplaySwitchAudioMonitor(context, main)
   private var loggedOutput = false
+  var promotePreview = false
+
   /** A preview: no display matching, no screen-on, no observations. */
   var ambient = false
     set(value) {
       if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
       if (!value) guideMotion = false
+      if (promotePreview && field != value) (engine as? Media3Engine)?.setAudioFocus(!value)
       field = value
       report.ambient = value
       updateDefaultMute()
@@ -413,12 +416,12 @@ internal class PlayerController(
     loggedOutput = false
     report.bindSource(plan, path)
     report.backend = if (path.isOriginalFile) "media3-original" else "media3-${path.transport}"
-    val client = Media3Engine(context, ambient, plan.live, tile != null, output,
+    val client = Media3Engine(context, ambient && !promotePreview, plan.live, tile != null, output,
       lowLatency = plan.lowLatencySeconds != null, displaySwitchActive = displaySwitch::active,
       tunneledPlayback = tunneledPlayback, initialShaping = audioShaping, continuation = continuation, canRejectVideoTrial = {
         !recovering && readRetry == null && this.plan?.let(recovery::canRejectTrial) == true
       })
-    if (preroll) client.setAudioFocus(false)
+    if (preroll || ambient && promotePreview) client.setAudioFocus(false)
     client.onNoisyPause = { if (engine === client) wantsPlay = false }
     engine = client
     state = client.state
@@ -558,12 +561,14 @@ internal class PlayerController(
   }
 
   private fun clearPlaybackDisplay() {
-    if (ownsDisplay && displayFacts != null) host.preferDisplay(null)
+    if (ownsDisplay && !promotePreview && displayFacts != null) host.preferDisplay(null)
     displayFacts = null
     displaySwitch.clear()
   }
 
   private fun preferPlaybackDisplay() {
+    // The guide and Watch share the display's current mode as well as the decoder.
+    if (promotePreview) return
     host.preferDisplay(displayFacts, displaySwitch::requested)
   }
 

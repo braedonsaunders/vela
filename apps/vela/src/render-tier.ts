@@ -19,6 +19,11 @@ export function appDeviceFacts() {
   return screenFacts().facts;
 }
 
+export function appHasDisplayHinge(): boolean {
+  screenFacts();
+  return profile?.hingedPhone === true;
+}
+
 export function screenArtWidth(): number {
   const { screen: { width, height, scale }, facts } = screenFacts();
   const displayWidth = Math.min(3840, Math.ceil(Math.max(width, height, 960) * Math.min(2, scale)));

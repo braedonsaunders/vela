@@ -296,7 +296,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   useImperativeHandle(props.handle, () => ({
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
-      const target = nativeGuidePlaybackTarget(Surface.retainWhileCovered === true, place.channel,
+      // A touch activation already updated the native cursor. Leave its scroll position alone.
+      if (touch) return true;
+      const target = nativeGuidePlaybackTarget(Surface.retainWhileCovered === true || web, place.channel,
         { channel: nativeChannel.current, minute: time.current });
       if (target.retainPosition) {
         if (!restoreNativeFocus.current?.()) {
@@ -305,13 +307,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         return true;
       }
       const programme = rows[index.get(target.channel) ?? -1]?.programmes.find(candidate => candidate.id === place.programme);
-      enter(target.channel, programme ? programmeMinute(programme, target.minute) : undefined,
-        !touch, web ? liveLeft(model.nowMinute) : undefined, web, web);
+      enter(target.channel, programme ? programmeMinute(programme, target.minute) : undefined, !touch);
       return true;
     },
     leaveGrid() {},
     selectChannel(channel) { if (!index.has(channel)) return false; enter(channel); return true; },
-    jumpNow() { waiting.current = { kind: 'now', offset: 0 }; return applyTime(); },
+    jumpNow(channel) { waiting.current = { kind: 'now', offset: 0, channel }; return applyTime(); },
     shift(hours) {
       if (waiting.current) { waiting.current.offset += hours * 60; applyTime(); return; }
       const { from } = screenWindow();

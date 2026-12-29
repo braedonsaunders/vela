@@ -85,7 +85,7 @@ const HANDHELD_PICTURE_CHOICE = Platform.OS === 'ios' || Platform.OS === 'androi
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false, retainGuide = false): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false, retainGuide = false, initialCommandId = 0): PlaybackSession {
   const pictureChoice = isTvFormFactor() || HANDHELD_PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const selectPlayback = useMemo(() => retainGuide ? watchPlaybackSnapshot() : (state: { playback: PlaybackState }) => state.playback, [retainGuide]);
@@ -94,6 +94,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   const airDate = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.airDate : undefined);
   const settings = useVelaState(state => state.playerSettings);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [pictureInPictureWindow, setPictureInPictureWindow] = useState(false);
   // The chrome normally redraws for a report that only moves the clock once a second (snapshot-pace.ts).
   const paced = useRef<Paced | null>(null);
   const shownSnapshot = useRef<Snapshot | null>(null);
@@ -118,7 +119,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   // A transport command belongs to the session it was sent on.
   const [recoveryRefusal, setRecoveryRefusal] = useState<RecoveryRefusal>();
   const [sent, setSent] = useState<{ command: Command | undefined; on: string }>({ command: undefined, on: '' });
-  const nextId = useRef(0);
+  const nextId = useRef(initialCommandId);
   type LocalSeek = { plan: PlaybackPlan; seconds: number; until: number };
   const [localSeek, setLocalSeekState] = useState<LocalSeek>();
   const localSeekRef = useRef<LocalSeek | undefined>(undefined);
@@ -1095,6 +1096,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     // The viewer closed the picture-in-picture window of an app in the background: the watch stops as it does
     // when the app leaves the foreground, and starts again where it was when the app returns.
     onPictureInPicture: event => {
+      setPictureInPictureWindow(event.active && event.resizesWindow === true);
       if (!event.closed || external || away.current || AppState.currentState === 'active' ||
           !matchesWatch(target, vela.getState().playback.target)) return;
       suspend();
@@ -1138,6 +1140,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   return {
     chrome: {
       timeline,
+      pictureInPictureWindow,
       returnedLive,
       target: chromeTarget,
       plan: chromePlan,

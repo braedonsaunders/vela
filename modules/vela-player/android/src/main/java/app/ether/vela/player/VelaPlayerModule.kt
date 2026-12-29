@@ -263,6 +263,9 @@ class VelaPlayerModule : Module() {
     View(VelaPlayerView::class) {
       Events("onSnapshot", "onError", "onObservation", "onCommand", "onSessionCommand", "onSessionRefresh", "onPictureInPicture")
 
+      Prop("promotePreview") { view: VelaPlayerView, value: Boolean? ->
+        view.promotePreview = value ?: false
+      }
       Prop("ambient") { view: VelaPlayerView, ambient: Boolean? ->
         view.setAmbient(ambient ?: false)
       }
