@@ -6,7 +6,6 @@ import { router } from 'expo-router';
 import type { AndroidUpdater } from '@vela/core';
 import { HostContext } from '@vela/skin/src/host';
 import { AndroidUpdateNotice } from '@vela/skin/src/widgets/android-update';
-import { useLiveTile } from '@vela/skin/src/widgets/guide/live';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { Glyph } from '@vela/skin/src/widgets/guide/parts';
 import Animated from 'react-native-reanimated';
@@ -16,7 +15,7 @@ import { DocumentScreen } from '../../src/screen';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
-import { useAndroidUpdates } from '../../src/android-updates';
+import { useAndroidUpdateIdle, useAndroidUpdates } from '../../src/android-updates';
 import { watchViewerVisibility } from '../../src/data/viewer-visibility';
 
 export default function Home() {
@@ -79,19 +78,10 @@ function Announcement({ text }: { text: string }) {
 function HomeUpdateSlot({ updater, version }: { updater: AndroidUpdater; version: string }) {
   const [away, setAway] = useState(true);
   useEffect(() => watchViewerVisibility(setAway), []);
-  const busy = useVelaState(state => {
-    const playback = state.playback.phase;
-    const audio = state.audio.phase;
-    return playback === 'starting' || playback === 'preparing' || playback === 'playing' ||
-      audio === 'loading' || audio === 'buffering' || audio === 'playing' ||
-      state.disc.status === 'starting' || state.disc.status === 'active' || !!state.previews.url ||
-      (!state.downloads.hydrated && state.downloads.supported) ||
-      state.downloads.items.some(item => item.status === 'downloading' || item.status === 'queued');
-  });
-  const tile = useLiveTile();
+  const idle = useAndroidUpdateIdle();
   const host = useHost();
   const pageTop = useMeasuredPageTop(host);
-  if (pageTop === null || away || busy || tile.state === 'connecting' || tile.state === 'playing' || !!tile.plan) return null;
+  if (pageTop === null || away || !idle) return null;
   return <UpdateNoticeOnce updater={updater} version={version} pageTop={pageTop} />;
 }
 

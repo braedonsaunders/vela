@@ -10,10 +10,12 @@ import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import expo.modules.kotlin.Promise
+import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 class UpdateInstallReceiver : BroadcastReceiver() {
   override fun onReceive(context: Context, intent: Intent) {
@@ -33,7 +35,10 @@ class VelaAndroidUpdatesModule : Module() {
   private val files by lazy { UpdateFiles(context.applicationContext) }
   private var keys = emptyList<String>()
   private var enabled = false
-  @Volatile private var sessionId: Int? = null
+  private data class InstallAttempt(val request: Int, val finish: (String) -> Unit)
+
+  @Volatile private var installing: InstallAttempt? = null
+  @Volatile private var idle = false
 
   override fun definition() = ModuleDefinition {
     Name("VelaAndroidUpdates")
@@ -56,20 +61,22 @@ class VelaAndroidUpdatesModule : Module() {
     OnActivityEntersBackground { if (enabled) files.foreground(false) }
     OnDestroy {
       if (enabled) files.foreground(false)
-      sessionId?.let { id ->
-        UpdateInstallReceiver.callbacks.remove(id)
-        runCatching { manager.packageInstaller.abandonSession(id) }
-      }
+      installing?.finish?.invoke("deferred")
     }
 
     AsyncFunction("manifest") { cached: Boolean, promise: Promise -> perform(promise) { files.manifest(keys, cached) } }
+    AsyncFunction("rememberManifest") { files.rememberManifest() }
+    AsyncFunction("cachedApk") { versionCode: Int, bytes: Double, sha256: String, promise: Promise ->
+      perform(promise) { files.cachedApk(versionCode, bytes.toLong(), sha256) }
+    }
     AsyncFunction("download") { versionCode: Int, url: String, bytes: Double, sha256: String, promise: Promise ->
       perform(promise) { files.download(versionCode, url, bytes.toLong(), sha256) }
     }
     Function("progress") { files.progress }
-    AsyncFunction("inspect") { promise: Promise ->
+    AsyncFunction("inspect") { legacy: Boolean, promise: Promise ->
       perform(promise) {
-        files.candidate?.let { manager.getPackageArchiveInfo(it.path, signingFlags)?.identity() }
+        val flags = if (legacy) PackageManager.GET_SIGNATURES else signingFlags
+        files.candidate?.let { manager.getPackageArchiveInfo(it.path, flags)?.identity(legacy) }
       }
     }
     AsyncFunction("discard") { promise: Promise -> perform(promise) { files.discard(); null } }
@@ -87,7 +94,13 @@ class VelaAndroidUpdatesModule : Module() {
         catch (_: android.content.ActivityNotFoundException) { false }
       })
     }
-    AsyncFunction("install") { promise: Promise -> install(promise) }
+    Function("setIdle") { value: Boolean -> idle = value }
+    AsyncFunction("install") { request: Int, automatic: Boolean, promise: Promise ->
+      install(request, automatic, promise)
+    }
+    AsyncFunction("abandonInstall") { request: Int ->
+      installing?.takeIf { it.request == request }?.finish?.invoke("deferred")
+    }.runOnQueue(Queues.MAIN)
   }
 
   private fun perform(promise: Promise, action: () -> Any?) {
@@ -108,14 +121,17 @@ class VelaAndroidUpdatesModule : Module() {
     else Settings.Global.getInt(context.contentResolver, "install_non_market_apps", 0) == 1
   }.getOrDefault(false)
 
-  private fun install(promise: Promise) {
+  private fun install(request: Int, automatic: Boolean, promise: Promise) {
     val installer = manager.packageInstaller
     var created: Int? = null
+    var finishAttempt: ((String) -> Unit)? = null
     try {
-      check(enabled && sessionId == null)
+      check(enabled && installing == null)
       files.requireForeground()
+      if (automatic && !idle) { promise.resolve("deferred"); return }
       if (!canInstall()) { promise.resolve("blocked"); return }
-      val archive = requireNotNull(files.candidate)
+      val archive = files.candidate
+      if (archive == null || !archive.isFile) { promise.resolve("missing"); return }
       val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
         setAppPackageName(packageName)
         setSize(archive.length())
@@ -123,18 +139,22 @@ class VelaAndroidUpdatesModule : Module() {
       }
       val id = installer.createSession(params)
       created = id
-      sessionId = id
       val intent = Intent(context, UpdateInstallReceiver::class.java)
       val flags = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
       val callback = PendingIntent.getBroadcast(context, id, intent, flags)
+      val finished = AtomicBoolean()
       fun finish(result: String) {
+        if (!finished.compareAndSet(false, true)) return
         UpdateInstallReceiver.callbacks.remove(id)
         callback.cancel()
-        sessionId = null
         if (result != "success") runCatching { installer.abandonSession(id) }
+        installing = null
         promise.resolve(result)
       }
-      UpdateInstallReceiver.callbacks[id] = { status ->
+      finishAttempt = ::finish
+      installing = InstallAttempt(request, ::finish)
+      UpdateInstallReceiver.callbacks[id] = callback@{ status ->
+        if (finished.get()) return@callback
         when (status.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
           PackageInstaller.STATUS_PENDING_USER_ACTION -> {
             val confirmation = status.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
@@ -142,7 +162,8 @@ class VelaAndroidUpdatesModule : Module() {
             if (confirmation == null || activity == null) finish("failed")
             else try {
               files.requireForeground()
-              activity.startActivity(confirmation)
+              if (automatic && !idle) finish("deferred")
+              else activity.startActivity(confirmation)
             } catch (_: UpdatePaused) {
               finish("deferred")
             } catch (_: Exception) {
@@ -162,6 +183,7 @@ class VelaAndroidUpdatesModule : Module() {
             val buffer = ByteArray(64 * 1024)
             while (true) {
               files.requireForeground()
+              if (finished.get()) throw UpdatePaused()
               val read = input.read(buffer)
               if (read < 0) break
               output.write(buffer, 0, read)
@@ -170,21 +192,20 @@ class VelaAndroidUpdatesModule : Module() {
           }
         }
         files.requireForeground()
+        if (finished.get() || (automatic && !idle)) throw UpdatePaused()
         session.commit(callback.intentSender)
       }
     } catch (failure: Exception) {
-      created?.let { id ->
-        UpdateInstallReceiver.callbacks.remove(id)
-        runCatching { installer.abandonSession(id) }
-        PendingIntent.getBroadcast(context, id, Intent(context, UpdateInstallReceiver::class.java),
-          PendingIntent.FLAG_NO_CREATE or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0))?.cancel()
-      }
-      sessionId = null
-      promise.resolve(when {
+      val result = when {
         failure is UpdatePaused -> "deferred"
         !canInstall() -> "blocked"
         else -> "failed"
-      })
+      }
+      if (finishAttempt != null) finishAttempt(result)
+      else {
+        created?.let { runCatching { installer.abandonSession(it) } }
+        promise.resolve(result)
+      }
     }
   }
 }

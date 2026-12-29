@@ -1,6 +1,9 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { AppState } from 'react-native';
-import type { AndroidUpdater, AndroidUpdateState } from '@vela/core';
+import type { AndroidUpdater, AndroidUpdateState, VelaState } from '@vela/core';
+import { useVelaState } from '@vela/core/react';
+import { useLiveContext, useLiveTile } from '@vela/skin/src/widgets/guide/live';
+import { useVela } from './vela';
 import { androidUpdater } from './data/android-updates';
 
 const UpdateContext = createContext<AndroidUpdater | undefined>(undefined);
@@ -15,8 +18,40 @@ export function useAndroidUpdates() {
   return { updater, state };
 }
 
+function mediaIdle(state: VelaState) {
+  const playback = state.playback.phase;
+  const audio = state.audio.phase;
+  return playback !== 'starting' && playback !== 'preparing' && playback !== 'playing' &&
+    audio !== 'loading' && audio !== 'buffering' && audio !== 'playing' &&
+    state.disc.status !== 'starting' && state.disc.status !== 'active' && !state.previews.url &&
+    (state.downloads.hydrated || !state.downloads.supported) &&
+    !state.downloads.items.some(item => item.status === 'downloading' || item.status === 'queued');
+}
+
+function liveIdle(tile?: ReturnType<typeof useLiveTile>) {
+  return !tile || (tile.state !== 'connecting' && tile.state !== 'playing' && !tile.plan);
+}
+
+export function useAndroidUpdateIdle() {
+  const idle = useVelaState(mediaIdle);
+  const tile = useLiveTile();
+  return idle && liveIdle(tile);
+}
+
 export function AndroidUpdatesProvider({ children }: { children: ReactNode }) {
-  const [updater] = useState(androidUpdater);
+  const { store } = useVela();
+  const live = useLiveContext()?.controller;
+  const readIdle = () => mediaIdle(store.getState()) && liveIdle(live?.view().tile);
+  const latestIdle = useRef(readIdle);
+  const [updater] = useState(() => androidUpdater(() => latestIdle.current()));
+  useLayoutEffect(() => {
+    if (!updater) return;
+    latestIdle.current = () => mediaIdle(store.getState()) && liveIdle(live?.view().tile);
+    const unstore = store.subscribe(updater.activityChanged);
+    const unlive = live?.subscribe(updater.activityChanged);
+    updater.activityChanged();
+    return () => { unstore(); unlive?.(); };
+  }, [store, live, updater]);
   useEffect(() => {
     if (!updater) return;
     let checkTimer: ReturnType<typeof setInterval> | undefined;

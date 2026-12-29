@@ -5,20 +5,33 @@ import {
 
 type SignedManifest = { text: string; signatureValid: boolean };
 type Transfer = { bytes: number; sha256: string } | 'paused';
+type InstallResult = 'deferred' | 'blocked' | 'cancelled' | 'failed' | 'missing' | 'space' | 'success';
+const automaticRetryDelay = 60 * 60 * 1000;
+export const androidInstallReturnTimeout = 4_000;
+const scheduleTimeout = (run: () => void, delay: number) => {
+  const timer = setTimeout(run, delay);
+  return () => clearTimeout(timer);
+};
+const refusedFile = new Set<UpdateFailure>(['size', 'hash', 'package', 'certificate', 'version']);
 export interface AndroidUpdateHost {
   manifest(): Promise<SignedManifest>;
+  rememberManifest?(): Promise<void>;
   cachedManifest?(): Promise<SignedManifest | null>;
+  cachedApk?(update: AndroidUpdate): Promise<Transfer | null>;
   download(update: AndroidUpdate): Promise<Transfer>;
   progress(): number;
-  inspect(): Promise<AndroidInstall | null>;
+  inspect(legacy: boolean): Promise<AndroidInstall | null>;
   discard(): Promise<void>;
   canInstall(): boolean;
   openInstallSettings(): void;
-  install(): Promise<'deferred' | 'blocked' | 'cancelled' | 'failed' | 'space' | 'success'>;
+  setIdle?(idle: boolean): void;
+  install(attempt: number, automatic: boolean): Promise<InstallResult>;
+  abandonInstall?(attempt: number): Promise<void>;
 }
 export type AndroidUpdateState =
   | { phase: 'idle' | 'checking' | 'current' }
-  | { phase: 'available' | 'paused' | 'ready' | 'permission' | 'installing'; update: AndroidUpdate }
+  | { phase: 'available' | 'paused' | 'verifying' | 'permission' | 'installing'; update: AndroidUpdate }
+  | { phase: 'ready'; update: AndroidUpdate; reason?: UpdateFailure }
   | { phase: 'downloading'; update: AndroidUpdate; percent: number }
   | { phase: 'failed'; reason: UpdateFailure; retry: 'check' | 'download' | 'install'; update?: AndroidUpdate };
 
@@ -29,11 +42,33 @@ export class AndroidUpdater {
   private busy = false;
   private resumePermission = false;
   private restored = false;
+  private aboutOpen = false;
+  private cachedProbe = '';
+  private retryAfter = 0;
+  private lastIdle?: boolean;
+  private nextInstall = 0;
+  private installing?: {
+    id: number; away: boolean; ending: boolean; cancelTimer?: () => void; resolve(): void;
+  };
   private listeners = new Set<() => void>();
 
   constructor(readonly installed: AndroidInstall, private host: AndroidUpdateHost,
     private preferences: { get(key: string): string | null | undefined; set(key: string, value: string): void },
-    private now = Date.now) {}
+    private now = Date.now,
+    private isIdle = () => true,
+    private schedule = scheduleTimeout) {}
+
+  activityChanged = () => {
+    const idle = this.isIdle();
+    if (idle === this.lastIdle) return;
+    this.lastIdle = idle;
+    this.host.setIdle?.(idle);
+  };
+
+  setAboutOpen(open: boolean) {
+    this.aboutOpen = open;
+    if (open) this.probeCachedApk();
+  }
 
   snapshot = () => this.state;
   subscribe = (listener: () => void) => {
@@ -64,65 +99,89 @@ export class AndroidUpdater {
   foreground(active: boolean) {
     if (active && !this.active) this.foregroundGeneration++;
     this.active = active;
+    this.watchInstallReturn(active);
     if (!active || this.busy) return;
     const state = this.state;
     if (state.phase === 'permission' && this.resumePermission) {
       this.resumePermission = false;
       this.write('android-update.pending-permission', '');
-      if (this.host.canInstall()) void this.install(state.update);
+      if (this.host.canInstall()) {
+        if (this.isIdle()) void this.install(state.update, true);
+        else this.set({ phase: 'ready', update: state.update });
+      }
       return;
     }
     if (state.phase === 'paused') { void this.download(state.update); return; }
     if (state.phase === 'ready' || state.phase === 'permission') return;
-    if (!this.restored && state.phase === 'idle' && this.host.cachedManifest
-      && (!this.checkDue() || this.read('android-update.pending-permission'))) {
+    if (!this.restored && state.phase === 'idle' && this.host.cachedManifest) {
       this.restored = true;
       void this.restore();
-    } else void this.check(false);
+    } else {
+      this.probeCachedApk();
+      void this.check(false);
+    }
   }
 
   private checkDue() {
-    return updateCheckDue(this.lastCheck || Number(this.read('android-update.checked')), this.now());
+    return updateCheckDue(this.lastCheck || Number(this.read('android-update.checked')), this.now())
+      && this.now() >= (this.retryAfter || Number(this.read('android-update.retry-after')) || 0);
   }
 
   private async restore() {
     this.busy = true;
-    let resume: AndroidUpdate | undefined;
     try {
       const cached = await this.host.cachedManifest?.();
       if (!this.active) { this.restored = false; return; }
-      const pending = this.read('android-update.pending-permission');
-      this.write('android-update.pending-permission', '');
       if (cached) {
         const update = selectAndroidUpdate(cached.text, cached.signatureValid, this.installed, this.now());
         this.set(update ? { phase: 'available', update } : { phase: 'current' });
-        if (update && pending === update.sha256) resume = update;
       }
     } catch {
-      // Expired or unreadable cached metadata is never used. The normal check runs when due.
+      // The normal check runs when due if cached metadata cannot be used.
     } finally { this.busy = false; }
-    if (resume) await this.download(resume);
-    else void this.check(false);
+    this.probeCachedApk();
+    await this.check(false);
   }
 
   async check(manual = true) {
     if (!this.active || this.busy) return;
-    if (!manual && (this.state.phase === 'permission' || this.state.phase === 'ready' || this.state.phase === 'paused'
+    const before = this.state;
+    if (!manual && (before.phase === 'permission' || before.phase === 'ready' || before.phase === 'paused'
       || !this.checkDue())) return;
     this.busy = true;
-    this.lastCheck = this.now();
-    this.write('android-update.checked', String(this.lastCheck));
-    this.set({ phase: 'checking' });
+    if (manual) this.set({ phase: 'checking' });
     try {
       const { text, signatureValid } = await this.host.manifest();
       const update = selectAndroidUpdate(text, signatureValid, this.installed, this.now());
-      if (!update) await this.host.discard();
-      this.set(update ? { phase: 'available', update } : { phase: 'current' });
+      if (this.host.rememberManifest) await this.host.rememberManifest().catch(() => {});
+      this.lastCheck = this.now();
+      this.retryAfter = 0;
+      this.write('android-update.checked', String(this.lastCheck));
+      this.write('android-update.retry-after', '');
+      const sameApk = update && 'update' in before && before.update?.sha256 === update.sha256 &&
+        before.update.versionCode === update.versionCode;
+      if (update && sameApk && (before.phase === 'ready' || before.phase === 'permission')) {
+        this.set({ ...before, update });
+      } else this.set(update ? { phase: 'available', update } : { phase: 'current' });
     } catch (error) {
-      const reason = error instanceof UpdateError ? error.reason : 'network';
-      if (reason !== 'network') await this.host.discard().catch(() => {});
-      this.set({ phase: 'failed', reason, retry: 'check' });
+      if (manual) {
+        if (before.phase === 'ready' || before.phase === 'permission') this.cachedProbe = '';
+        const reason = error instanceof UpdateError ? error.reason : 'network';
+        this.set({ phase: 'failed', reason, retry: 'check' });
+      } else {
+        this.retryAfter = this.now() + automaticRetryDelay;
+        this.write('android-update.retry-after', String(this.retryAfter));
+      }
     } finally { this.busy = false; }
+    this.probeCachedApk();
+  }
+
+  private probeCachedApk() {
+    const { state } = this;
+    if (this.aboutOpen && this.active && !this.busy && this.host.cachedApk
+      && state.phase === 'available' && state.update.sha256 !== this.cachedProbe) {
+      void this.prepare(state.update, false);
+    }
   }
 
   progress = () => {
@@ -162,50 +221,104 @@ export class AndroidUpdater {
     if (Date.parse(update.expiresAt) <= this.now()) throw new UpdateError('expired');
   }
 
-  private async download(update: AndroidUpdate) {
+  private download(update: AndroidUpdate) {
+    return this.prepare(update, true);
+  }
+
+  private async prepare(update: AndroidUpdate, requested: boolean) {
     this.busy = true;
     const foregroundGeneration = this.foregroundGeneration;
-    this.set({ phase: 'downloading', update, percent: 0 });
     let ready = false;
     let paused = false;
+    let automatic = requested;
     try {
       this.assertFresh(update);
-      const transfer = await this.host.download(update);
+      let transfer: Transfer | null = null;
+      if (this.host.cachedApk && this.cachedProbe !== update.sha256) {
+        this.set({ phase: 'verifying', update });
+        transfer = await this.host.cachedApk(update);
+        if (transfer !== 'paused') this.cachedProbe = update.sha256;
+      }
+      if (requested && !transfer) {
+        this.set({ phase: 'downloading', update, percent: 0 });
+        transfer = await this.host.download(update);
+      }
       if (transfer === 'paused') {
-        paused = true;
-        this.set({ phase: 'paused', update });
+        paused = requested;
+        this.set({ phase: requested ? 'paused' : 'available', update });
+      } else if (!transfer) {
+        this.set({ phase: 'available', update });
       } else {
         verifyUpdateBytes(update, transfer);
-        verifyUpdatePackage(update, this.installed, await this.host.inspect());
+        let candidate = await this.host.inspect(false);
+        if (this.installed.sdk >= 28 && candidate && !candidate.certificates.length) {
+          candidate = await this.host.inspect(true) ?? candidate;
+        }
+        verifyUpdatePackage(update, this.installed, candidate);
+        automatic ||= this.read('android-update.pending-permission') === update.sha256;
         ready = true;
         this.set({ phase: 'ready', update });
       }
+      if (transfer !== 'paused') this.write('android-update.pending-permission', '');
     } catch (error) {
       const reason = error instanceof UpdateError ? error.reason : 'network';
-      if (reason !== 'network') await this.host.discard().catch(() => {});
+      if (refusedFile.has(reason)) await this.host.discard().catch(() => {});
+      this.write('android-update.pending-permission', '');
       this.set({ phase: 'failed', reason, retry: reason === 'expired' ? 'check' : 'download', update });
     } finally { this.busy = false; }
-    if (ready && this.active) await this.install(update);
-    if (paused && this.active && this.foregroundGeneration !== foregroundGeneration) void this.download(update);
+    if (ready && automatic && this.active && this.isIdle()) await this.install(update, true);
+    if (this.active && this.foregroundGeneration !== foregroundGeneration) {
+      if (paused) void this.download(update);
+      else this.probeCachedApk();
+    }
   }
 
-  private async install(update: AndroidUpdate) {
-    if (!this.active || this.busy) return;
+  private watchInstallReturn(active: boolean) {
+    const attempt = this.installing;
+    if (!attempt || attempt.ending) return;
+    if (!active) {
+      attempt.away = true;
+      attempt.cancelTimer?.();
+      attempt.cancelTimer = undefined;
+    } else if (attempt.away && !attempt.cancelTimer) {
+      attempt.cancelTimer = this.schedule(() => {
+        if (this.installing !== attempt || !this.active) return;
+        attempt.ending = true;
+        // Wait for native teardown before enabling another install. Callbacks from this attempt can
+        // no longer change the UI, even if one arrives while Android is abandoning its session.
+        void Promise.resolve().then(() => this.host.abandonInstall?.(attempt.id)).catch(() => {}).then(attempt.resolve);
+      }, androidInstallReturnTimeout);
+    }
+  }
+
+  private async install(update: AndroidUpdate, automatic = false) {
+    if (!this.active || this.busy || (automatic && !this.isIdle())) return;
     this.busy = true;
     try {
       this.assertFresh(update);
       if (!this.host.canInstall()) { this.set({ phase: 'permission', update }); return; }
       this.set({ phase: 'installing', update });
-      const result = await this.host.install();
-      if (result === 'blocked') this.set({ phase: 'permission', update });
-      else if (result === 'deferred') this.set({ phase: 'ready', update });
-      else if (result !== 'success') throw new UpdateError(result === 'failed' ? 'install' : result);
+      let resolve!: () => void;
+      const ended = new Promise<'deferred'>(done => { resolve = () => done('deferred'); });
+      const attempt = this.installing = { id: ++this.nextInstall, away: false, ending: false, resolve };
+      this.activityChanged();
+      const result = await Promise.race([this.host.install(attempt.id, automatic), ended]);
+      if (attempt.ending) await ended;
+      if (attempt.ending || result === 'deferred') this.set({ phase: 'ready', update });
+      else if (result === 'blocked') this.set({ phase: 'permission', update });
+      else if (result === 'missing') {
+        this.cachedProbe = '';
+        this.set({ phase: 'failed', reason: 'storage', retry: 'download', update });
+      } else if (result !== 'success') this.set({ phase: 'ready', update, reason: result === 'failed' ? 'install' : result });
       // On success Android replaces this process, and the next launch clears the cached APK.
     } catch (error) {
       const reason = error instanceof UpdateError ? error.reason : 'install';
-      const retry = reason === 'expired' ? 'check' : 'download';
-      await this.host.discard().catch(() => {});
-      this.set({ phase: 'failed', reason, retry, update });
-    } finally { this.busy = false; }
+      if (reason === 'expired') this.set({ phase: 'failed', reason, retry: 'check', update });
+      else this.set({ phase: 'ready', update, reason });
+    } finally {
+      this.installing?.cancelTimer?.();
+      this.installing = undefined;
+      this.busy = false;
+    }
   }
 }

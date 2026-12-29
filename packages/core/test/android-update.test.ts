@@ -4,7 +4,7 @@ import {
   showUpdateNotice, UpdateError, updateCheckDue, updateCheckInterval, verifyUpdateBytes, verifyUpdatePackage,
   type AndroidInstall, type AndroidManifest,
 } from '../src/android-update';
-import { AndroidUpdater, type AndroidUpdateHost } from '../src/android-update-controller';
+import { AndroidUpdater, androidInstallReturnTimeout, type AndroidUpdateHost } from '../src/android-update-controller';
 
 const now = Date.parse('2026-12-28T12:00:00.000Z');
 const version = '0.3.31';
@@ -94,7 +94,7 @@ test('Android updater checks once per day in the foreground and notices each ver
   expect(restarted.markNotice(version, true)).toBe(false);
 });
 
-const settle = () => new Promise<void>(resolve => queueMicrotask(() => queueMicrotask(resolve)));
+const settle = () => new Promise<void>(resolve => setTimeout(resolve, 0));
 
 test('Android updater resumes a paused download, opens permission settings, then requests installer confirmation', async () => {
   let allowed = false;
@@ -135,8 +135,8 @@ test('Android updater resumes a paused download, opens permission settings, then
   updater.foreground(true);
   await settle();
   expect(installs).toBe(1);
-  expect(updater.snapshot()).toMatchObject({ phase: 'failed', reason: 'cancelled' });
-  expect(phases).toEqual(['checking', 'available', 'downloading', 'downloading', 'paused', 'downloading', 'ready', 'permission', 'installing', 'failed']);
+  expect(updater.snapshot()).toMatchObject({ phase: 'ready', reason: 'cancelled' });
+  expect(phases).toEqual(['available', 'downloading', 'downloading', 'paused', 'downloading', 'ready', 'permission', 'installing', 'ready']);
 });
 
 test('Android updater discards a rejected APK before a retry and never invokes Android install', async () => {
@@ -165,38 +165,341 @@ test('Android updater discards a rejected APK before a retry and never invokes A
   expect(installed).toBe(false);
 });
 
-test('Android updater restores signed update information and permission intent after process restart', async () => {
-  const prefs = new Map([
-    ['android-update.checked', String(now)],
-    ['android-update.pending-permission', release.tv.sha256],
-  ]);
-  const preferences = { get: (key: string) => prefs.get(key), set: (key: string, value: string) => { prefs.set(key, value); } };
-  let checks = 0;
-  let installs = 0;
-  let downloads = 0;
+function fixture(overrides: Partial<AndroidUpdateHost> = {}, app = installed, time = () => now,
+  isIdle = () => true, schedule?: (run: () => void, delay: number) => () => void) {
   const signed = { text: JSON.stringify(release), signatureValid: true };
+  const apk = { ...app, version, versionCode: release.tv.versionCode };
+  const prefs = new Map<string, string>();
   const host: AndroidUpdateHost = {
-    manifest: async () => { checks++; return signed; },
-    cachedManifest: async () => signed,
-    download: async () => { downloads++; return release.tv; },
+    manifest: async () => signed,
+    download: async () => release.tv,
     progress: () => 100,
-    inspect: async () => ({ ...installed, version, versionCode: release.tv.versionCode }),
+    inspect: async () => apk,
     discard: async () => {},
     canInstall: () => true,
     openInstallSettings: () => {},
-    install: async () => { installs++; return 'deferred'; },
+    install: async () => 'deferred',
+    ...overrides,
   };
-  const updater = new AndroidUpdater(installed, host, preferences, () => now);
+  const preferences = { get: (key: string) => prefs.get(key), set: (key: string, value: string) => { prefs.set(key, value); } };
+  const restart = () => new AndroidUpdater(app, host, preferences, time, isIdle, schedule);
+  return { updater: restart(), restart, prefs, apk, signed, host };
+}
+
+test('Android updater waits for an explicit Install if playback starts during a download', async () => {
+  let idle = true;
+  const installs: boolean[] = [];
+  let complete!: (value: typeof release.tv) => void;
+  const transfer = new Promise<typeof release.tv>(resolve => { complete = resolve; });
+  const { updater } = fixture({
+    download: async () => transfer,
+    install: async (_, automatic) => { installs.push(automatic); return 'deferred'; },
+  }, installed, () => now, () => idle);
+
   updater.foreground(true);
   await settle();
+  updater.act();
+  idle = false;
+  complete(release.tv);
   await settle();
-  expect(checks).toBe(0);
-  expect(downloads).toBe(1);
-  expect(installs).toBe(1);
   expect(updater.snapshot().phase).toBe('ready');
-  const restarted = new AndroidUpdater(installed, host, preferences, () => now);
-  restarted.foreground(true);
+  expect(installs).toEqual([]);
+  idle = true;
+  updater.activityChanged();
+  expect(installs).toEqual([]);
+  updater.act();
   await settle();
-  expect(restarted.snapshot().phase).toBe('available');
-  expect(installs).toBe(1);
+  expect(installs).toEqual([false]);
+});
+
+test('Android updater waits for an explicit Install if playback starts during permission settings', async () => {
+  let idle = true;
+  let allowed = false;
+  let opened = 0;
+  const installs: boolean[] = [];
+  const { updater } = fixture({
+    canInstall: () => allowed,
+    openInstallSettings: () => { opened++; },
+    install: async (_, automatic) => { installs.push(automatic); return 'deferred'; },
+  }, installed, () => now, () => idle);
+  updater.foreground(true);
+  await settle();
+  updater.act();
+  await settle();
+  expect(updater.snapshot().phase).toBe('permission');
+  updater.act();
+  expect(opened).toBe(1);
+  updater.foreground(false);
+  idle = false;
+  allowed = true;
+  updater.foreground(true);
+  expect(updater.snapshot().phase).toBe('ready');
+  expect(installs).toEqual([]);
+  updater.act();
+  await settle();
+  expect(installs).toEqual([false]);
+});
+
+test('Android updater retries an automatic Wi-Fi failure after an hour and allows an earlier pressed check', async () => {
+  let time = now;
+  let online = false;
+  let calls = 0;
+  const { updater, prefs, signed, restart } = fixture({
+    manifest: async () => {
+      calls++;
+      if (!online) throw new UpdateError('network');
+      return signed;
+    },
+  }, installed, () => time);
+  updater.foreground(true);
+  await settle();
+  expect(prefs.has('android-update.checked')).toBe(false);
+  online = true;
+  time += 3_599_999;
+  const relaunched = restart();
+  relaunched.foreground(true);
+  await relaunched.check(false);
+  expect(calls).toBe(1);
+  time++;
+  await relaunched.check(false);
+  expect(calls).toBe(2);
+  expect(prefs.get('android-update.checked')).toBe(String(time));
+
+  online = false;
+  time += updateCheckInterval;
+  await relaunched.check(false);
+  expect(calls).toBe(3);
+  expect(prefs.get('android-update.checked')).toBe(String(time - updateCheckInterval));
+  online = true;
+  await relaunched.check();
+  expect(calls).toBe(4);
+  expect(prefs.get('android-update.checked')).toBe(String(time));
+});
+
+test('Android updater keeps automatic failures silent and preserves an available update and cached manifest', async () => {
+  let time = now;
+  let answer: { text: string; signatureValid: boolean } | undefined;
+  let remembered = 0;
+  let discarded = 0;
+  const { updater, signed } = fixture({
+    manifest: async () => {
+      if (!answer) throw new UpdateError('network');
+      return answer;
+    },
+    rememberManifest: async () => { remembered++; },
+    discard: async () => { discarded++; },
+  }, installed, () => time);
+  updater.foreground(true);
+  await settle();
+  expect(updater.snapshot().phase).toBe('idle');
+
+  answer = signed;
+  await updater.check();
+  const available = updater.snapshot();
+  expect(available.phase).toBe('available');
+  expect(remembered).toBe(1);
+
+  time = Date.parse(release.expiresAt);
+  const changes: string[] = [];
+  updater.subscribe(() => changes.push(updater.snapshot().phase));
+  await updater.check(false);
+  expect(updater.snapshot()).toBe(available);
+  expect(changes).toEqual([]);
+  expect(remembered).toBe(1);
+  expect(discarded).toBe(0);
+
+  await updater.check();
+  expect(updater.snapshot()).toMatchObject({ phase: 'failed', reason: 'expired' });
+  expect(remembered).toBe(1);
+  expect(discarded).toBe(0);
+});
+
+for (const [result, reason] of [['cancelled', 'cancelled'], ['failed', 'install'], ['space', 'space']] as const) {
+  test(`Android updater keeps the verified APK when Android returns ${result}`, async () => {
+    let downloaded = 0;
+    let discarded = 0;
+    let installs = 0;
+    const { updater } = fixture({
+      download: async () => { downloaded++; return release.tv; },
+      discard: async () => { discarded++; },
+      install: async () => ++installs === 1 ? result : 'deferred',
+    });
+    updater.foreground(true);
+    await settle();
+    updater.act();
+    await settle();
+    expect(updater.snapshot()).toMatchObject({ phase: 'ready', reason });
+    updater.act();
+    await settle();
+    expect(updater.snapshot()).toMatchObject({ phase: 'ready' });
+    expect(installs).toBe(2);
+    expect(downloaded).toBe(1);
+    expect(discarded).toBe(0);
+  });
+}
+
+test('Android updater abandons a silent install only after return and ignores its late result', async () => {
+  const timer: { run?: () => void } = {};
+  let delay = 0;
+  let late!: (value: 'cancelled') => void;
+  const first = new Promise<'cancelled'>(resolve => { late = resolve; });
+  const attempts: number[] = [];
+  const abandoned: number[] = [];
+  const { updater } = fixture({
+    install: id => {
+      attempts.push(id);
+      return attempts.length === 1 ? first : new Promise(() => {});
+    },
+    abandonInstall: async id => { abandoned.push(id); },
+  }, installed, () => now, () => true, (run, timeoutDelay) => {
+    timer.run = run;
+    delay = timeoutDelay;
+    return () => { timer.run = undefined; };
+  });
+  updater.foreground(true);
+  await settle();
+  updater.act();
+  await settle();
+  expect(updater.snapshot().phase).toBe('installing');
+  expect(timer.run).toBeUndefined();
+  updater.foreground(false);
+  expect(timer.run).toBeUndefined();
+  updater.foreground(true);
+  expect(delay).toBe(androidInstallReturnTimeout);
+  expect(abandoned).toEqual([]);
+  updater.foreground(false);
+  expect(timer.run).toBeUndefined();
+  updater.foreground(true);
+  timer.run?.();
+  await settle();
+  expect(abandoned).toEqual([attempts[0]!]);
+  expect(updater.snapshot().phase).toBe('ready');
+  updater.act();
+  await settle();
+  expect(attempts[0]).not.toBe(attempts[1]);
+  late('cancelled');
+  await settle();
+  expect(updater.snapshot().phase).toBe('installing');
+});
+
+test('Android updater tries legacy archive certificates only when the modern API returns none', async () => {
+  const modern = { ...installed, sdk: 28 };
+  for (const [first, fallback, expected, calls] of [
+    [[], installed.certificates, 'ready', [false, true]],
+    [[], [], 'failed', [false, true]],
+    [['different'], installed.certificates, 'failed', [false]],
+  ] as const) {
+    const inspected: boolean[] = [];
+    const { updater, apk } = fixture({
+      inspect: async legacy => {
+        inspected.push(legacy);
+        return { ...apk, certificates: [...(legacy ? fallback : first)] };
+      },
+    }, modern);
+    updater.foreground(true);
+    await settle();
+    updater.act();
+    await settle();
+    expect(inspected).toEqual([...calls]);
+    expect(updater.snapshot().phase).toBe(expected);
+    if (expected === 'failed') expect(updater.snapshot()).toMatchObject({ reason: 'certificate' });
+  }
+});
+
+test('Android updater verifies a complete cached APK only on opening About or pressing Update', async () => {
+  for (const action of ['about', 'press'] as const) {
+    let checks = 0;
+    let probes = 0;
+    let downloads = 0;
+    let installs = 0;
+    const { updater, prefs, signed } = fixture({
+      manifest: async () => { checks++; return signed; },
+      cachedManifest: async () => signed,
+      cachedApk: async () => { probes++; return release.tv; },
+      download: async () => { downloads++; return release.tv; },
+      install: async () => { installs++; return 'deferred'; },
+    });
+    prefs.set('android-update.checked', String(now));
+    updater.foreground(true);
+    await settle();
+    expect(updater.snapshot().phase).toBe('available');
+    expect(probes).toBe(0);
+    const phases: string[] = [];
+    updater.subscribe(() => phases.push(updater.snapshot().phase));
+    if (action === 'about') updater.setAboutOpen(true);
+    else updater.act();
+    await settle();
+    expect(checks).toBe(0);
+    expect(probes).toBe(1);
+    expect(downloads).toBe(0);
+    expect(installs).toBe(action === 'about' ? 0 : 1);
+    expect(phases).not.toContain('downloading');
+    expect(updater.snapshot().phase).toBe('ready');
+  }
+});
+
+test('Android updater restores permission intent after restart without reading the APK on launch', async () => {
+  let probes = 0;
+  const installs: boolean[] = [];
+  const { updater, prefs, signed } = fixture({
+    cachedManifest: async () => signed,
+    cachedApk: async () => { probes++; return release.tv; },
+    install: async (_, automatic) => { installs.push(automatic); return 'deferred'; },
+  }, installed, () => now, () => false);
+  prefs.set('android-update.checked', String(now));
+  prefs.set('android-update.pending-permission', release.tv.sha256);
+  updater.foreground(true);
+  await settle();
+  expect(updater.snapshot().phase).toBe('available');
+  expect(probes).toBe(0);
+  updater.setAboutOpen(true);
+  await settle();
+  expect(updater.snapshot().phase).toBe('ready');
+  expect(probes).toBe(1);
+  expect(prefs.get('android-update.pending-permission')).toBe('');
+  expect(installs).toEqual([]);
+});
+
+test('Android updater refuses a corrupt cached APK before asking Android to install', async () => {
+  let dismissed = 0;
+  let inspected = 0;
+  let installs = 0;
+  const { updater, signed, prefs, apk } = fixture({
+    cachedManifest: async () => signed,
+    cachedApk: async () => ({ ...release.tv, sha256: '0'.repeat(64) }),
+    inspect: async () => { inspected++; return apk; },
+    discard: async () => { dismissed++; },
+    install: async () => { installs++; return 'deferred'; },
+  });
+  prefs.set('android-update.checked', String(now));
+  updater.foreground(true);
+  await settle();
+  updater.setAboutOpen(true);
+  await settle();
+  expect(updater.snapshot()).toMatchObject({ phase: 'failed', reason: 'hash' });
+  expect(dismissed).toBe(1);
+  expect(inspected).toBe(0);
+  expect(installs).toBe(0);
+});
+
+test('Android updater offers a new download if Android evicted the already verified APK', async () => {
+  let downloads = 0;
+  let discarded = 0;
+  let installs = 0;
+  const { updater } = fixture({
+    download: async () => { downloads++; return release.tv; },
+    discard: async () => { discarded++; },
+    install: async () => ++installs === 1 ? 'missing' : 'deferred',
+  });
+  updater.foreground(true);
+  await settle();
+  updater.act();
+  await settle();
+  expect(updater.snapshot()).toMatchObject({ phase: 'failed', reason: 'storage' });
+  updater.act();
+  await settle();
+  expect(updater.snapshot().phase).toBe('ready');
+  expect(downloads).toBe(2);
+  expect(installs).toBe(2);
+  expect(discarded).toBe(0);
 });

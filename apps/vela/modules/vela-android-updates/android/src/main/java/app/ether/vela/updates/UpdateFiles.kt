@@ -28,6 +28,7 @@ internal class UpdatePaused : IOException()
 internal class UpdateFiles(private val context: Context) {
   private val directory = File(context.cacheDir, "vela-updates")
   private val channel = AtomicFile(File(context.cacheDir, "vela-update-channel"))
+  private var fetchedChannel: Pair<ByteArray, ByteArray>? = null
   @Volatile var progress = 0
     private set
   @Volatile private var connection: HttpsURLConnection? = null
@@ -86,13 +87,13 @@ internal class UpdateFiles(private val context: Context) {
         }
       }.getOrDefault(false)
     }
-    if (!cached) {
-      if (valid) saveChannel(bytes, signatureBytes) else channel.delete()
-    }
+    if (!cached) fetchedChannel = if (valid) bytes to signatureBytes else null
     return mapOf("text" to bytes.toString(Charsets.UTF_8), "signatureValid" to valid)
   }
 
-  private fun saveChannel(bytes: ByteArray, signature: ByteArray) {
+  fun rememberManifest() {
+    val (bytes, signature) = fetchedChannel ?: return
+    fetchedChannel = null
     // A cache write failure must not prevent using the freshly verified document.
     runCatching {
       val output = channel.startWrite()
@@ -125,16 +126,34 @@ internal class UpdateFiles(private val context: Context) {
       }
     }
 
+  private fun apkFile(versionCode: Int, sha256: String): File {
+    if (versionCode <= 0 || !sha256.matches(Regex("[a-f0-9]{64}"))) throw UpdateRefused("manifest")
+    return File(directory, "$versionCode-$sha256.apk")
+  }
+
+  fun cachedApk(versionCode: Int, bytes: Long, sha256: String): Any? {
+    val token = generation
+    candidate = null
+    val file = apkFile(versionCode, sha256)
+    val length = file.length()
+    if (length > bytes) throw UpdateRefused("size")
+    if (length < bytes || !file.isFile) return null
+    return try { readApk(file, token) }
+    catch (failure: IOException) {
+      if (!active || generation != token || failure is UpdatePaused) "paused" else throw failure
+    }
+  }
+
   fun download(versionCode: Int, url: String, bytes: Long, sha256: String): Any {
     val token = generation
     progress = 0
     candidate = null
     if (!url.matches(Regex("""https://github\.com/braedonsaunders/vela/releases/download/v\d+\.\d+\.\d+/Vela-\d+\.\d+\.\d+-android(tv)?\.apk""")) ||
-      versionCode <= 0 || bytes <= 0 || bytes > 2_147_483_647L || !sha256.matches(Regex("[a-f0-9]{64}"))) {
+      bytes <= 0 || bytes > 2_147_483_647L) {
       throw UpdateRefused("manifest")
     }
     if (!directory.isDirectory && !directory.mkdirs()) throw UpdateRefused("storage")
-    val file = File(directory, "$versionCode-$sha256.apk")
+    val file = apkFile(versionCode, sha256)
     directory.listFiles()?.filter { it != file }?.forEach { it.delete() }
     try {
       for (attempt in 0..2) {
@@ -152,27 +171,31 @@ internal class UpdateFiles(private val context: Context) {
           if (failure is UpdateRefused || failure is UpdatePaused || attempt == 2) throw failure
         }
       }
-      requireForeground(token)
-      val digest = MessageDigest.getInstance("SHA-256")
-      file.inputStream().buffered().use { input ->
-        val buffer = ByteArray(64 * 1024)
-        while (true) {
-          requireForeground(token)
-          val read = input.read(buffer)
-          if (read < 0) break
-          digest.update(buffer, 0, read)
-        }
-      }
-      candidate = file
-      return mapOf("bytes" to file.length(), "sha256" to digest.digest().hex())
+      return readApk(file, token)
     } catch (failure: IOException) {
       if (failure is UpdateRefused) {
-        file.delete()
+        if (failure.reason == "size") file.delete()
         throw failure
       }
       if (!active || generation != token || failure is UpdatePaused) return "paused"
       throw failure // A lost connection leaves the partial file for Range.
     }
+  }
+
+  private fun readApk(file: File, token: Int): Map<String, Any> {
+    requireForeground(token)
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().buffered().use { input ->
+      val buffer = ByteArray(64 * 1024)
+      while (true) {
+        requireForeground(token)
+        val read = input.read(buffer)
+        if (read < 0) break
+        digest.update(buffer, 0, read)
+      }
+    }
+    candidate = file
+    return mapOf("bytes" to file.length(), "sha256" to digest.digest().hex())
   }
 
   private fun transfer(file: File, url: String, offset: Long, bytes: Long, token: Int) {
@@ -255,8 +278,8 @@ internal val signingFlags: Int
 internal fun PackageInfo.code(): Long = if (Build.VERSION.SDK_INT >= 28) longVersionCode else versionCode.toLong()
 
 @Suppress("DEPRECATION")
-internal fun PackageInfo.identity(): Map<String, Any> {
-  val signatures = if (Build.VERSION.SDK_INT >= 28) signingInfo?.apkContentsSigners else this.signatures
+internal fun PackageInfo.identity(legacy: Boolean = false): Map<String, Any> {
+  val signatures = if (Build.VERSION.SDK_INT >= 28 && !legacy) signingInfo?.apkContentsSigners else this.signatures
   return mapOf(
     "version" to (versionName ?: ""),
     "versionCode" to code(),

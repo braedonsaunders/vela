@@ -66,6 +66,11 @@ function SettingsPage({ active }: { active: boolean }) {
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
   const { updater, state: updateState } = useAndroidUpdates();
+  useEffect(() => {
+    if (!active || !updater) return;
+    updater.setAboutOpen(true);
+    return () => updater.setAboutOpen(false);
+  }, [active, updater]);
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>

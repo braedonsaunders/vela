@@ -2,9 +2,13 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import { AndroidUpdater, UpdateError, type AndroidInstall, type AndroidUpdateHost, type UpdateFailure } from '@vela/core';
 import { preferences } from './preferences';
 
-type NativeUpdates = Omit<AndroidUpdateHost, 'download' | 'manifest' | 'cachedManifest'> & {
+type NativeUpdates = Omit<AndroidUpdateHost, 'download' | 'manifest' | 'cachedManifest' | 'cachedApk' | 'abandonInstall' | 'setIdle' | 'rememberManifest'> & {
   capability(): AndroidInstall | null;
   manifest(cached: boolean): Promise<Awaited<ReturnType<AndroidUpdateHost['manifest']>> | null>;
+  cachedApk(versionCode: number, bytes: number, sha256: string): ReturnType<NonNullable<AndroidUpdateHost['cachedApk']>>;
+  abandonInstall(attempt: number): Promise<void>;
+  setIdle(idle: boolean): void;
+  rememberManifest(): Promise<void>;
   download(versionCode: number, url: string, bytes: number, sha256: string): ReturnType<AndroidUpdateHost['download']>;
 };
 const nativeFailures = new Set(['manifest', 'network', 'space', 'size', 'storage', 'url']);
@@ -18,7 +22,7 @@ async function nativeResult<T>(request: Promise<T>): Promise<T> {
   }
 }
 
-export function androidUpdater() {
+export function androidUpdater(isIdle: () => boolean) {
   const native = requireOptionalNativeModule<NativeUpdates>('VelaAndroidUpdates');
   if (!native) return undefined;
   let installed: AndroidInstall | null;
@@ -31,16 +35,20 @@ export function androidUpdater() {
       if (!signed) throw new UpdateError('manifest');
       return signed;
     },
+    rememberManifest: () => native.rememberManifest(),
     cachedManifest: () => nativeResult(native.manifest(true)),
+    cachedApk: update => nativeResult(native.cachedApk(update.versionCode, update.bytes, update.sha256)),
     download: update => nativeResult(native.download(update.versionCode, update.url, update.bytes, update.sha256)),
     progress: () => native.progress(),
-    inspect: async () => {
-      try { return await native.inspect(); }
+    inspect: async legacy => {
+      try { return await native.inspect(legacy); }
       catch { throw new UpdateError('package'); }
     },
     discard: () => native.discard(),
     canInstall: () => native.canInstall(),
     openInstallSettings: () => native.openInstallSettings(),
-    install: () => native.install(),
-  }, preferences);
+    setIdle: value => native.setIdle(value),
+    install: (attempt, automatic) => native.install(attempt, automatic),
+    abandonInstall: attempt => native.abandonInstall(attempt),
+  }, preferences, Date.now, isIdle);
 }

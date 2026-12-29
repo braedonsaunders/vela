@@ -1667,6 +1667,7 @@
   "updates.downloading": "Downloading update… {percent}%",
   "updates.paused": "Update download paused.",
   "updates.resume": "Resume download",
+  "updates.verifying": "Verifying the saved update…",
   "updates.ready": "Ready to install",
   "updates.install": "Install",
   "updates.permission": "Android needs your permission to install this update from Vela.",
