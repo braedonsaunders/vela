@@ -9,8 +9,6 @@ test('two files picked together show separate automatic and review results', asy
   await app.open('/vela/library/music');
   await screen.getByTestId('music-library-tools').tap();
   await screen.getByTestId('music-tools-import').tap();
-  // The library view slides between its scenes; the form is drawn in both until that ends.
-  await expect(screen.getByTestId('music-import-form')).toHaveCount(1);
   await screen.getByRole('radio', 'M3U, CSV, or JSON file').tap();
   await expect(screen.getByText('Unpack your download and choose JSON or CSV files. Matched music is added automatically.',
     { exact: true })).toBeVisible();

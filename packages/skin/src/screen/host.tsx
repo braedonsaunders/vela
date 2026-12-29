@@ -491,7 +491,7 @@ const Draw = memo(function Draw({ host, node, ctx, runtime, route, status }: { h
     <ScreenBlockRuntimeProvider value={runtime}>
       {status !== undefined
         ? <View style={{ flex: 1, paddingTop: status }}><SkinRoot host={host} node={node} ctx={ctx} /></View>
-        : route ? <SkinRoute host={host} node={node} ctx={ctx} /> : <SkinRoot host={host} node={node} ctx={ctx} />}
+        : route ? <SkinRoute host={host} node={node} ctx={ctx} screenPage /> : <SkinRoot host={host} node={node} ctx={ctx} />}
     </ScreenBlockRuntimeProvider>
   );
 });
