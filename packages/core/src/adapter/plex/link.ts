@@ -2,7 +2,8 @@ import { VelaError } from '../errors';
 import { probeEther } from '../probe';
 import { exchangePlexAccount } from '../ether/plex';
 import type { Device, Tokens } from '../../wire';
-import { createPlexPin, pollPlexPin, discoverPlexServers, plexAccount, plexHeaders, plexHomeUsers, switchPlexHomeUser, type PlexDevice, type PlexHomeUser, type PlexResource } from './auth';
+import { createPlexPin, pollPlexPin, discoverPlexServers, plexAccount, plexHeaders, plexHomeUsers, switchPlexHomeUser, type PlexPin, type PlexDevice, type PlexHomeUser, type PlexResource } from './auth';
+import { PlexApproval, validPlexPin } from './approval';
 import { plexProfileChoices, plexServerTokens, plexViewer, type PlexProfileChoice } from './home';
 import { timeoutSignal } from '../../protocol/timeout';
 
@@ -48,42 +49,60 @@ export function plexDirect(origin: string): boolean {
 }
 
 export class PlexLink {
-  private pin?: { id: number; code: string; expiresAt: string };
+  private pin?: { code: string; browserPin?: PlexPin };
+  private approval?: PlexApproval;
   private account?: { token: string; viewer: Tokens['viewer'] };
   private resources: PlexResource[] = [];
   private exchangeKeys = new Map<string, string>();
   /** A Plex Home's members, between the PIN's approval and the viewer's choice of who signs in. */
   private home?: { token: string; users: PlexHomeUser[] };
-  constructor(private readonly device: PlexDevice) {}
+  constructor(private readonly device: PlexDevice, private readonly onForeground?: (poll: () => void) => () => void) {}
 
-  async start(): Promise<{ code: string; expiresAt: string }> {
+  async start(): Promise<{ code: string; expiresAt: string; approvalUrl?: string }> {
     this.cancel();
+    if (this.onForeground) {
+      const approval = new PlexApproval(this.device, this.onForeground);
+      this.approval = approval;
+      const info = await approval.start();
+      if (this.approval === approval) this.pin = { code: info.code };
+      return info;
+    }
     const pin = await createPlexPin(this.device);
-    if (!Number.isInteger(pin.id) || typeof pin.code !== 'string' || !pin.code || !Number.isFinite(Date.parse(pin.expiresAt))) throw new Error('Plex returned an invalid link code');
-    this.pin = { id: pin.id, code: pin.code, expiresAt: pin.expiresAt };
+    if (!validPlexPin(pin)) throw new Error('Plex returned an invalid link code');
+    this.pin = { code: pin.code, browserPin: { id: pin.id, code: pin.code, expiresAt: pin.expiresAt } };
     return { code: pin.code, expiresAt: pin.expiresAt };
   }
-  /** `at` is the foundation's clock; the data module keeps none. */
+  /** `at` is the foundation's clock for the browser's short PIN. */
   async poll(code: string, at: number): Promise<PlexLinkState> {
     if (this.account && this.pin?.code === code) return 'linked';
     if (this.home && this.pin?.code === code) return 'profiles';
     const pin = this.pin;
     if (!pin || pin.code !== code) return 'failed';
-    if (at >= Date.parse(pin.expiresAt)) { this.cancel(); return 'expired'; }
-    let result;
-    try { result = await pollPlexPin(this.device, pin); }
-    catch (error) {
-      // plex.tv forgets an expired PIN.
-      if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') { this.cancel(); return 'expired'; }
-      throw error;
+    let token: string | undefined;
+    if (this.approval) {
+      const result = await this.approval.wait();
+      if (this.pin !== pin || result.state === 'cancelled') return 'failed';
+      this.approval = undefined;
+      if (result.state === 'expired') { this.cancel(); return 'expired'; }
+      if (result.state === 'failed') throw result.error;
+      if (result.state === 'approved') token = result.token;
+    } else if (pin.browserPin) {
+      if (at >= Date.parse(pin.browserPin.expiresAt)) { this.cancel(); return 'expired'; }
+      try { token = (await pollPlexPin(this.device, pin.browserPin)).authToken; }
+      catch (error) {
+        if (this.pin !== pin) return 'failed';
+        // plex.tv forgets an expired PIN.
+        if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') { this.cancel(); return 'expired'; }
+        throw error;
+      }
     }
     if (this.pin !== pin) return 'failed';
-    if (!result.authToken) return 'waiting';
+    if (!token) return 'waiting';
     // A Plex Home asks who is watching first: each member sees the servers shared with them.
-    const users = await plexHomeUsers(this.device, result.authToken).catch(() => []);
+    const users = await plexHomeUsers(this.device, token).catch(() => []);
     if (this.pin !== pin) return 'failed';
-    if (users.length > 1) { this.home = { token: result.authToken, users }; return 'profiles'; }
-    await this.become(result.authToken);
+    if (users.length > 1) { this.home = { token, users }; return 'profiles'; }
+    await this.become(token);
     return this.pin === pin ? 'linked' : 'failed';
   }
   /** The Home's members, while the viewer chooses one. */
@@ -211,5 +230,5 @@ export class PlexLink {
     throw new VelaError({ class: 'transient', code: 'plex_server_unreachable',
       message: 'This Plex server could not be reached from here', retry: { allowed: true } }, 503);
   }
-  cancel(): void { this.pin = undefined; this.account = undefined; this.home = undefined; this.resources = []; this.exchangeKeys.clear(); }
+  cancel(): void { this.approval?.cancel(); this.approval = undefined; this.pin = undefined; this.account = undefined; this.home = undefined; this.resources = []; this.exchangeKeys.clear(); }
 }

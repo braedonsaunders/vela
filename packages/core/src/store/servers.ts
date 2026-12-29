@@ -56,6 +56,7 @@ export interface PlexChoiceOption {
 export interface PlexLinkView {
   code: string;
   linkUrl: string;
+  approvalUrl?: string;
   state: PlexLinkState;
   /** The account's servers, once linked. */
   choices: PlexChoiceOption[];
@@ -122,7 +123,10 @@ export class Servers {
     private readonly platform: VelaPlatform,
     private readonly downloads?: Downloads,
   ) {
-    session.onReset(() => void this.refresh().catch(() => {}));
+    session.onReset(kind => {
+      if (kind === 'server') this.plexCancel();
+      void this.refresh().catch(() => {});
+    });
   }
 
   private refreshRun = 0;
@@ -521,13 +525,14 @@ export class Servers {
 
   async plexStart(): Promise<void> {
     this.plexCancel();
-    const link = new PlexLink(this.session.device);
+    const link = new PlexLink(this.session.device, this.platform.onPlexForeground);
     this.plexLink = link;
     try {
       const pin = await link.start();
       if (this.plexLink !== link) return;
-      this.patch({ plex: { code: pin.code, linkUrl: PLEX_LINK_URL, state: 'waiting', choices: [] } });
-      this.schedulePlexPoll(link, pin.code);
+      this.patch({ plex: { code: pin.code, linkUrl: PLEX_LINK_URL, approvalUrl: pin.approvalUrl, state: 'waiting', choices: [] } });
+      if (this.platform.onPlexForeground) void this.plexPoll(link, pin.code);
+      else this.schedulePlexPoll(link, pin.code);
     } catch (error) {
       if (this.plexLink === link) this.patch({ plex: { code: '', linkUrl: PLEX_LINK_URL, state: 'failed', choices: [], error: signInFailure(error, 'plex') } });
     }

@@ -2,6 +2,7 @@
 // the web's sign-in link (a one-time code redeemed at start), the hand-off to the server's
 // secure origin, and sign-out. Quick Connect polling runs here, at the server's interval.
 import { createPlexPin, plexAuthUrl, pollPlexPin, plexHomeUsers, PlexAccountRefused } from '../adapter/plex/auth';
+import { PlexApproval } from '../adapter/plex/approval';
 import { PlexProfileRefusedByServer, PlexProfileWithoutServer, plexServerProfiles, switchPlexServerProfile } from '../adapter/plex/home';
 import { beginPlexHomeSignIn, exchangePlexAccount, selectPlexHomeProfile } from '../adapter/ether/plex';
 import type * as V from '../wire';
@@ -79,7 +80,7 @@ export interface AuthState {
   localProfiles?: { items: ViewerProfile[]; error: string };
   /** A directly linked Plex server's account was refused by plex.tv: switching needs Plex linked again. */
   plexRelink: boolean;
-  plex: null | { code: string; linkUrl: string; state: 'waiting' | 'expired' | 'failed' | 'profiles'; choices: never[]; profiles: V.PlexHomeProfile[] };
+  plex: null | { code: string; linkUrl: string; approvalUrl?: string; state: 'waiting' | 'expired' | 'failed' | 'profiles'; choices: never[]; profiles: V.PlexHomeProfile[] };
   quickAvailable: boolean;
   /** The server's HTTPS origin this http: page may hand its session to; '' when none. */
   secureOrigin: string;
@@ -304,6 +305,7 @@ export class Auth {
   private profileGeneration = 0;
   private quickGeneration = 0;
   private plexTimer?: ReturnType<typeof setTimeout>;
+  private plexApproval?: PlexApproval;
   private plexAuthorization?: ExternalAuthWindow;
   /** An open profile choice: Ether's selection token, or for a directly linked Plex server the
    * account that lists and switches its Home and the server's machine identifier. */
@@ -679,6 +681,8 @@ export class Auth {
     const active = !!auth.plex || auth.plexSwitching || !!this.plexAuthorization || !!this.plexSelection;
     this.plexGeneration++;
     clearTimeout(this.plexTimer);
+    this.plexApproval?.cancel();
+    this.plexApproval = undefined;
     this.plexAuthorization?.close();
     this.plexAuthorization = undefined;
     this.plexSelection = undefined;
@@ -837,6 +841,47 @@ export class Auth {
         this.patch({ error: '', plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles: answer.profiles } });
         return;
       }
+      if (!current()) return;
+      const foreground = this.platform.onPlexForeground;
+      const native = !authorization && foreground ? new PlexApproval(this.session.device, foreground) : undefined;
+      this.plexApproval = native;
+      const complete = async (token: string) => {
+        const answer = options.plexHomeSignIn
+          ? await beginPlexHomeSignIn(connection.record.origin, token, this.session.device, this.session.key())
+          : await exchangePlexAccount(connection.record.origin, token, this.session.device, this.session.key());
+        if (!current()) return;
+        if ('profiles' in answer) {
+          this.plexAuthorization?.close();
+          this.plexAuthorization = undefined;
+          this.plexSelection = { token: answer.selectionToken, expiresAt: answer.expiresAt, serverId: connection.record.id, switching: false };
+          this.patch({ plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles: answer.profiles } });
+          return;
+        }
+        await adoptViewer(connection.credentials, answer);
+        this.cancelPlex();
+        await this.finishSignIn();
+      };
+      const expired = () => {
+        this.cancelPlex();
+        this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
+      };
+      const failed = (error: unknown) => {
+        this.cancelPlex();
+        this.patch({ error: signInFailure(error, 'plex') });
+      };
+      if (native) {
+        const { code, approvalUrl } = await native.start();
+        if (!current()) return;
+        this.patch({ error: '', plex: { code, linkUrl: 'https://plex.tv/link', approvalUrl, state: 'waiting', choices: [], profiles: [] } });
+        void native.wait().then(async result => {
+          if (!current()) return;
+          this.plexApproval = undefined;
+          if (result.state === 'approved') await complete(result.token);
+          else if (result.state === 'expired') expired();
+          else if (result.state === 'failed') failed(result.error);
+        }).catch(error => { if (current()) failed(error); });
+        return;
+      }
       const pin = await createPlexPin(this.session.device, !!authorization);
       if (!current()) return;
       if (authorization?.isClosed?.()) { windowClosed(); return; }
@@ -849,42 +894,21 @@ export class Auth {
         try {
           const approved = await pollPlexPin(this.session.device, pin);
           if (!current()) return;
-          if (approved.authToken) {
-            const answer = options.plexHomeSignIn
-              ? await beginPlexHomeSignIn(connection.record.origin, approved.authToken, this.session.device, this.session.key())
-              : await exchangePlexAccount(connection.record.origin, approved.authToken, this.session.device, this.session.key());
-            if (!current()) return;
-            if ('profiles' in answer) {
-              this.plexAuthorization?.close();
-              this.plexAuthorization = undefined;
-              this.plexSelection = { token: answer.selectionToken, expiresAt: answer.expiresAt, serverId: connection.record.id, switching: false };
-              this.patch({ plex: { code: '', linkUrl: '', state: 'profiles', choices: [], profiles: answer.profiles } });
-              return;
-            }
-            await adoptViewer(connection.credentials, answer);
-            this.cancelPlex();
-            await this.finishSignIn();
-          } else if (closed) {
-            windowClosed();
-          } else if (Date.parse(pin.expiresAt) <= Date.now()) {
-            this.cancelPlex();
-            this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
-          } else this.plexTimer = setTimeout(() => void poll(), 2000);
+          if (approved.authToken) await complete(approved.authToken);
+          else if (closed) windowClosed();
+          else if (Date.parse(pin.expiresAt) <= Date.now()) expired();
+          else this.plexTimer = setTimeout(() => void poll(), 2000);
         } catch (error) {
           if (!current()) return;
-          if (closed) {
-            windowClosed();
-            return;
-          }
-          this.cancelPlex();
-          if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') {
-            this.patch({ plex: { code: '', linkUrl: '', state: 'expired', choices: [], profiles: [] } });
-          } else this.patch({ error: signInFailure(error, 'plex') });
+          if (closed) windowClosed();
+          else if (error instanceof VelaError && error.detail.code === 'plex_pin_expired') expired();
+          else failed(error);
         }
       };
       this.plexTimer = setTimeout(() => void poll(), 2000);
     } catch (error) {
       if (current()) {
+        this.plexApproval = undefined;
         authorization?.close();
         if (this.plexAuthorization === authorization) this.plexAuthorization = undefined;
         this.patch({ error: signInFailure(error, 'plex') });

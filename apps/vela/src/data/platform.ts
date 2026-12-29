@@ -205,6 +205,10 @@ export function platform(): VelaPlatform {
         ?.clearScopedOpeningLineup?.(`${serverId}|${viewerId}`);
     } }),
     device: device(),
+    onPlexForeground: listener => {
+      const subscription = AppState.addEventListener('change', state => { if (state === 'active') listener(); });
+      return () => subscription.remove();
+    },
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),
     markPlayStart: VelaPlayer.markPlayStart,
