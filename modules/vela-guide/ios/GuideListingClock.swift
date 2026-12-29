@@ -47,7 +47,7 @@ struct GuideListingClock {
                 let remaining = minutesLeft.replacingOccurrences(of: "{minutes}", with: number)
                 cell["detail"] = [remaining, parts["episode"] as? String ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
             }
-            if !touch, guideNumber(rawCell["width"], 0) >= 64, let title = rawCell["title"] as? String, !title.isEmpty {
+            if !touch, width >= 64, let title = rawCell["title"] as? String, !title.isEmpty {
                 let mark = recording.map { $0 == "conflict" ? "○ " : "● " } ?? ""
                 cell["title"] = mark + (replay ? "↺ " : "") + title
             }
