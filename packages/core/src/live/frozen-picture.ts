@@ -119,12 +119,13 @@ export class FrozenLivePicture {
   private frameQuietFrom?: number;
   private steadyVideoMs = 0;
   private replacementFrameAt?: number;
+  /** When the replacement's present run of frames, without a pause between them, began. */
+  private replacementFramesFrom?: number;
   private localRecovery = false;
   private localTries = 0;
   private localSeekAt?: number;
   private videoProven = false;
   private frameRepair = false;
-  private ignoreVideoFreezeIn?: string;
   private bufferedAhead: number | null = null;
   private movedAt?: number;
   private step?: Step;
@@ -271,11 +272,14 @@ export class FrozenLivePicture {
     const supplied = ahead === null || hasData;
     const frameAdvanceMs = this.observeFrames(running && !input.seeking ? frames : undefined, now);
     const framesAdvancing = frameAdvanceMs > 0;
-    if (framesAdvancing && this.replacing) this.replacementFrameAt = now;
+    if (framesAdvancing && this.replacing) {
+      if (now - (this.replacementFrameAt ?? -Infinity) > CONTINUOUS_MS) this.replacementFramesFrom = now;
+      this.replacementFrameAt = now;
+    }
     if (!hasData || frames === undefined || now - this.lastPositionAdvance > CONTINUOUS_MS) this.frameQuietFrom = undefined;
     else if (framesAdvancing || this.frameQuietFrom === undefined) this.frameQuietFrom = now;
     const frameStill = now - (this.frameQuietFrom ?? now);
-    const videoFrozen = positionAdvancing && this.videoProven && this.ignoreVideoFreezeIn !== this.session &&
+    const videoFrozen = positionAdvancing && this.videoProven &&
       frameStill >= VIDEO_STILL_MS;
     const advancing = framesAdvancing || (positionAdvancing && !videoFrozen);
     if (running && !input.seeking && (input.presented === true ||
@@ -323,10 +327,9 @@ export class FrozenLivePicture {
     const waited = now - (this.actedAt ?? now);
     const recentReplacementFrame = now - (this.replacementFrameAt ?? -Infinity) <= CONTINUOUS_MS;
     if (this.replacing && this.frameRepair && recentReplacementFrame && waited >= LIVE_PICTURE_TRIAL_MS &&
-        now - this.lastPositionAdvance <= CONTINUOUS_MS && this.advanced >= HEALTHY_SECONDS && this.steadyVideoMs === 0) {
-      // The replacement clock plays. A channel may have switched to a still card.
-      // A future stopped clock still gets the ordinary ladder.
-      this.ignoreVideoFreezeIn = this.session;
+        now - (this.replacementFramesFrom ?? now) >= HEALTHY_SECONDS * 1000 && now - this.lastPositionAdvance <= CONTINUOUS_MS && this.advanced >= HEALTHY_SECONDS && this.steadyVideoMs === 0) {
+      // Slow but regular frames under a running clock: the channel switched to a still card.
+      // One or two frames after a restart are not that, the picture has stopped again.
       this.step = undefined;
       this.frameRepair = false;
       this.actedAt = undefined;
@@ -378,7 +381,6 @@ export class FrozenLivePicture {
       this.steadyVideoMs += elapsed;
       if (this.steadyVideoMs >= STEADY_VIDEO_MS) {
         this.videoProven = true;
-        this.ignoreVideoFreezeIn = undefined;
       }
     } else this.steadyVideoMs = 0;
     return advanced ? elapsed : 0;

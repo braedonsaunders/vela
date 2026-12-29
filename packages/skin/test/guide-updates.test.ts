@@ -69,14 +69,19 @@ test('a list drawn before its route opens the guide follows the lineup, on every
     const launch = s.controller.open('guide', false);
     await s.advance(100);
     launch();
+    const hide = s.controller.presentChannelList();
+    // The list stays drawn while the route around it closes and opens the guide again.
     for (let visit = 1; visit <= 2; visit++) {
-      s.controller.presentChannelList();
       expect(s.listeners()).toBe(0);
       const close = s.controller.open('guide', false);
       expect(s.listeners()).toBe(1);
       close();
       expect(s.listeners()).toBe(0);
     }
+    s.controller.open('guide', false);
+    expect(s.listeners()).toBe(1);
+    hide();
+    expect(s.listeners()).toBe(0);
   } finally { s.dispose(); }
 });
 

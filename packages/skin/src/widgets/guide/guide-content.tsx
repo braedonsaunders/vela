@@ -303,9 +303,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = !small || mode === 'guide';
   const listPresented = visible && !!view.guide && (!showGrid || !rows.length);
-  useEffect(() => {
-    if (listPresented) controller.presentChannelList();
-  }, [controller, listPresented]);
+  useEffect(() => listPresented ? controller.presentChannelList() : undefined, [controller, listPresented]);
   const blankLineup = guideRowsBasis(listingRows)?.base;
   const nowLineup = useMemo(() => {
     if (showGrid || !blankLineup || shownFilter === 'listed') return undefined;

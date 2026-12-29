@@ -219,6 +219,7 @@ export class LiveController {
   private readonly unsubscribeUpdates: () => void;
   private stopLineupInterest?: () => void;
   private guidePresented = false;
+  private shownLists = 0;
   private updateTimer?: ReturnType<typeof setTimeout>;
   private fallbackLineupTimer?: ReturnType<typeof setTimeout>;
   private updateDueAt?: number;
@@ -518,7 +519,7 @@ export class LiveController {
     if (this.options.watchLineup && ids[0]) {
       this.updateViewport = undefined;
       this.updateViewportAnchor = { channel: ids[0], count: ids.length };
-      if (this.surfaces.has('guide')) this.presentChannelList();
+      this.presentGuide();
     }
     this.clearRowMotion();
     this.setRequestedGuideChannels(ids);
@@ -557,7 +558,7 @@ export class LiveController {
     if (!this.options.watchLineup) return;
     this.updateViewport = { rows, first: Math.max(0, first), count };
     this.updateViewportAnchor = undefined;
-    if (count > 0 && rows.length > 0 && this.surfaces.has('guide')) this.presentChannelList();
+    if (count > 0 && rows.length > 0) this.presentGuide();
   }
 
   /** Measure the moving edge from actual viewport reports, regardless of the input device. */
@@ -1207,17 +1208,30 @@ export class LiveController {
     this.emit();
   }
 
-  /** A drawn channel list opens the shared lineup stream. A list whose rows are already known reports
-   * itself before the route around it opens the guide, so the report is kept until then. */
-  presentChannelList(): void {
-    if (!this.options.watchLineup || this.guidePresented) return;
+  private presentGuide(): void {
+    if (!this.options.watchLineup || this.guidePresented || !this.surfaces.has('guide')) return;
     this.guidePresented = true;
     this.updateLineupInterest();
   }
 
+  /** A drawn channel list opens the shared lineup stream, for as long as it is drawn. It can be on
+   * screen before its route opens the guide, and stay there while a launch or a covered route closes
+   * and opens it again, so this holds across those and ends only with the list. */
+  presentChannelList(): () => void {
+    this.shownLists++;
+    this.updateLineupInterest();
+    let shown = true;
+    return () => {
+      if (!shown) return;
+      shown = false;
+      this.shownLists--;
+      this.updateLineupInterest();
+    };
+  }
+
   private updateLineupInterest(): void {
     const guideOnly = this.surfaces.size === 1 && this.surfaces.has('guide');
-    const presented = this.guide && (!guideOnly || this.guidePresented || this.load === 'ready' && !this.guide.tuneOrder.length);
+    const presented = this.guide && (!guideOnly || this.guidePresented || this.shownLists > 0 || this.load === 'ready' && !this.guide.tuneOrder.length);
     if (this.active && presented) this.stopLineupInterest ??= this.options.watchLineup?.();
     else {
       this.stopLineupInterest?.();

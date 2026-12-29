@@ -84,10 +84,24 @@ test('a channel that changes to a still card gets one video repair and can keep 
   const { sample } = clock();
   for (let sec = 0; sec < 27; sec++) sample({ frames: Math.min(sec, 5) * 60, position: 100 + sec });
   expect(sample({ frames: 300, position: 127 })?.step).toBe('replace');
-  const report = (sec: number, position: number) => sample({ timeline: 'replacement', frames: Math.floor(sec / 12), position });
+  const report = (sec: number, position: number) => sample({ timeline: 'replacement', frames: Math.floor(sec / 2), position });
   for (let sec = 0; sec <= 90; sec++) expect(report(sec, 200 + sec)).toBeUndefined();
-  for (let sec = 91; sec < 96; sec++) expect(sample({ timeline: 'replacement', frames: 7, position: 290 })).toBeUndefined();
-  expect(sample({ timeline: 'replacement', frames: 7, position: 290 })?.step).toBe('seek');
+  for (let sec = 91; sec < 96; sec++) expect(sample({ timeline: 'replacement', frames: 45, position: 290 })).toBeUndefined();
+  expect(sample({ timeline: 'replacement', frames: 45, position: 290 })?.step).toBe('seek');
+});
+
+test('a replacement that shows a few frames and stops under running sound is no still card', () => {
+  const { picture, sample } = clock();
+  for (let sec = 0; sec <= 27; sec++) sample({ frames: Math.min(sec, 5) * 60, position: 100 + sec });
+  expect(picture.replacing).toBe(true);
+  // Fire TV, 29 December: frames at 0, 2 and 9 s, then none while the clock ran on.
+  const steps = [];
+  for (let sec = 0; sec <= 40 && !steps.length; sec++) {
+    const action = sample({ timeline: 'replacement', frames: sec < 2 ? 12 : sec < 9 ? 14 : 15, position: 200 + sec });
+    if (action) steps.push([sec, action.step]);
+    if (sec > 3) expect(picture.moving(sec * 1000 + 28_000)).toBe(false);
+  }
+  expect(steps).toEqual([[12, 'lost']]);
 });
 
 test.each([
