@@ -371,6 +371,30 @@ test('a cancelled HTTP tune clears without showing a channel failure', async () 
   } finally { value.dispose(); }
 });
 
+test('the returning page can replace a pending focus tune from the Search guide', async () => {
+  const { value, tuned, stopped } = await tile('auto');
+  let ready: (() => void) | undefined;
+  const schedule = (run: () => void) => {
+    ready = run;
+    return () => { ready = undefined; };
+  };
+  try {
+    value.focusSelection('search', schedule);
+    const searchTune = ready;
+    expect(value.view().channelId).toBe('search');
+    value.followSelection('one', schedule, true);
+    expect(ready).toBeDefined();
+    expect(ready).not.toBe(searchTune);
+    expect(value.view().channelId).toBe('one');
+    await Promise.resolve();
+    ready?.();
+    await Promise.resolve();
+    expect(stopped).toEqual(['session-1']);
+    expect(tuned).toEqual(['one', 'one']);
+    expect(value.view().plan?.sessionId).toBe('session-2');
+  } finally { value.dispose(); }
+});
+
 test('the failure action distinguishes an exhausted stop from an unavailable channel', async () => {
   jest.useFakeTimers();
   let stopFails = true;

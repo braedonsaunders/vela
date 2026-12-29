@@ -84,18 +84,25 @@ export interface GuideDetailsSelection {
   snapshot?: GuideProgramme | null;
 }
 
+/** Search supplies the selection until this visit to the grid reports a viewer's choice. */
+export function guidePageSelection(
+  ordinary: GuideDetailsSelection, chosen: GuideDetailsSelection | undefined,
+  handOff?: { channelId: string; programmeId: string },
+): GuideDetailsSelection {
+  if (!handOff) return ordinary;
+  return chosen ?? { channel: handOff.channelId, programme: handOff.programmeId, snapshot: null };
+}
+
 /** A filter can remove the selection. Fall back within the visible lineup, without borrowing
  * a programme snapshot from the previous channel. */
-export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number | undefined, selected: GuideDetailsSelection,
-  handOff?: { channelId: string; programmeId: string }) {
+export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number | undefined, selected: GuideDetailsSelection) {
   const selectedChannel = guideRowById(rows, selected.channel);
-  const handedChannel = handOff && guideRowById(rows, handOff.channelId);
-  const channel = selectedChannel ?? handedChannel ?? (guideListedRows(rows)?.map(at => rows[at]!) ?? rows).find(row => guideClockChannel(row, epoch).nowId) ?? rows[0];
+  const channel = selectedChannel ?? (guideListedRows(rows)?.map(at => rows[at]!) ?? rows).find(row => guideClockChannel(row, epoch).nowId) ?? rows[0];
   if (!channel) return undefined;
   if (selectedChannel && !selected.programme) return { channel, programme: undefined };
   const now = guideClockChannel(channel, epoch).nowId;
   const snapshot = selectedChannel ? selected.snapshot : undefined;
-  const wanted = selectedChannel ? selected.programme : (handedChannel && handOff?.programmeId) || now;
+  const wanted = selectedChannel ? selected.programme : now;
   const programme = guideDetailsProgramme(channel, wanted, snapshot)
     ?? (snapshot === undefined ? channel.programmes.find(p => p.id === now) : undefined);
   return { channel, programme: programme && guideClockProgramme(programme, epoch) };

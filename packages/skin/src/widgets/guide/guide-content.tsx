@@ -3,7 +3,7 @@ import { documentScale } from '../../css';
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
 import { programmeSelection } from './selection';
-import { guideHeroSelection, type GuideDetailsSelection, type GuidePlaybackPlace } from './focus-selection';
+import { guideHeroSelection, guidePageSelection, type GuideDetailsSelection, type GuidePlaybackPlace } from './focus-selection';
 import { hasFlowHeader } from '../../resolve/inherit';
 import { PageHeaderBottom, usePageTop } from '../../page-header';
 // The channel guide as an app (widget `guide`, and the Live TV route): a half-height header with
@@ -94,7 +94,7 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const retained = useDeferredValue(current);
   // The mounted grid can continue to navigate its existing listings while
   // the next response renders. Opening and the full-screen handoff are urgent.
-  const view = guideRenderView(current, retained, props.focus?.day);
+  const view = guideRenderView(current, retained);
   if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   if (!view.guide) {
     if (view.load === 'failed') {
@@ -139,19 +139,41 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const side = Math.max(gutter(small, viewport.width), viewport.insets.left, viewport.insets.right);
   const listingRows = guideClockRows(model);
   const epoch = guideClockEpoch(model);
-  const [selected, setSelected] = useState<GuideDetailsSelection>(() => {
-    const original = guideRowById(listingRows, focus?.channelId || view.tunedId) ?? listingRows[0];
+  const handOff = focus?.channelId ? focus : undefined;
+  const handOffKey = useMemo(() => handOff
+    ? JSON.stringify([handOff.channelId, handOff.programmeId, handOff.minute, handOff.day]) : '', [handOff]);
+  const [selection, setSelection] = useState<{
+    key: string; ordinary: GuideDetailsSelection; handed?: GuideDetailsSelection; mode?: 'now' | 'guide';
+  }>(() => {
+    const original = guideRowById(listingRows, view.tunedId) ?? listingRows[0];
     const channel = original && guideClockChannel(original, epoch);
-    return { channel: channel?.id ?? '', programme: focus?.programmeId || channel?.nowId || '' };
+    return { key: handOffKey, ordinary: { channel: channel?.id ?? '', programme: channel?.nowId ?? '' } };
   });
+  // Section history can change the destination on this same mounted page.
+  const sameHandOff = selection.key === handOffKey;
+  if (!sameHandOff) setSelection({ key: handOffKey, ordinary: selection.ordinary });
+  const selected = guidePageSelection(selection.ordinary, sameHandOff ? selection.handed : undefined, handOff);
+  const setSelected = useCallback((next: GuideDetailsSelection) => {
+    setSelection(old => {
+      if (old.key !== handOffKey) return old;
+      const previous = handOffKey ? old.handed : old.ordinary;
+      if (previous && previous.channel === next.channel && previous.programme === next.programme &&
+        previous.snapshot !== undefined && previous.snapshot?.at === next.snapshot?.at) return old;
+      return handOffKey ? { ...old, handed: next } : { ...old, ordinary: next };
+    });
+  }, [handOffKey]);
   // The guide opens on this viewer's remembered zoom, filter and named Guide for this server
   // (through the live controller; defaults when they have none). A pick is saved when it is made.
   const [filter, setFilterState] = useState<ChannelFilter>(() => controller.guideView.filter as ChannelFilter);
   const [tab, setTabState] = useState(() => controller.guideView.tab);
   // A phone opens on what is on now; a programme handed over with its time is only in the listings.
-  const handedTime = !!focus?.channelId && focus.minute >= 0;
-  const [mode, setMode] = useState<'now' | 'guide'>(handedTime ? 'guide' : 'now');
-  useLayoutEffect(() => { if (handedTime) setMode('guide'); }, [handedTime, focus?.channelId, focus?.programmeId, focus?.minute]);
+  const handedTime = !!handOff && handOff.minute >= 0;
+  const [ordinaryMode, setOrdinaryMode] = useState<'now' | 'guide'>('now');
+  const mode = handedTime ? selection.mode ?? 'guide' : ordinaryMode;
+  const setMode = (next: 'now' | 'guide') => {
+    if (handedTime) setSelection(old => ({ ...old, mode: next }));
+    else setOrdinaryMode(next);
+  };
   const [zoom, setZoomState] = useState<Zoom>(() => controller.guideView.zoom);
   const [choiceTouched, setChoiceTouched] = useState(false);
   const heldController = useRef(controller);
@@ -194,7 +216,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const returning = visible && !wasVisible.current;
     wasVisible.current = visible;
     if (!visible) { grid.current?.leaveGrid(); return; }
-    if (returning && controller.takeGuideOpening()) {
+    if (returning && controller.takeGuideOpening() && !handOff) {
       // Mounted behind the channel it was opened under, the grid has neither landed nor taken focus.
       returnFromPlayback.current = null;
       controller.chooseDay(0);
@@ -220,21 +242,31 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [visible]);
 
   const tabOn = model.guides.some(g => g.id === tab) ? tab : '';
-  // A hand-off shows its channel whatever the filter, on its own day.
-  const handOff = focus && focus.channelId ? focus : undefined;
-  const handOffOffset = handOff && handOff.minute >= 0 ? guideDayStart(model, handOff.day ?? view.day) : 0;
-  const pageDay = useRef<number>(undefined);
-  const wasActive = useRef(false);
+  // Retained pages share the controller. Keep the ordinary day while a Search visit borrows it.
+  const visit = useRef<{ controller: LiveController; key: string; active: boolean; day?: number; ordinaryDay?: number }>(
+    { controller, key: handOffKey, active: false },
+  );
+  const sameController = visit.current.controller === controller;
+  const sameVisit = sameController && visit.current.key === handOffKey;
+  const entering = !visit.current.active || !sameVisit;
+  const ordinaryDay = sameController ? visit.current.ordinaryDay : undefined;
+  const keptDay = sameVisit ? visit.current.day : handOff ? undefined : ordinaryDay;
+  const pageDay = guidePageDay(entering, view.day, keptDay, handOff?.day);
   useLayoutEffect(() => {
-    const entering = active && !wasActive.current;
-    wasActive.current = active;
-    if (!active) return;
-    const shown = entering ? controller.view().day : view.day;
-    const day = pageDay.current = guidePageDay(entering, shown, pageDay.current, !!handOff);
+    if (!active) { visit.current.active = false; return; }
+    const shown = controller.view().day;
+    const day = entering ? pageDay : shown;
+    visit.current = { controller, key: handOffKey, active, day, ordinaryDay: handOffKey ? ordinaryDay : day };
     if (day !== shown) controller.chooseDay(day);
-  }, [active, view.day]);
-  const gridKey = useRef('');
-  if (handOff) gridKey.current = `${handOff.channelId}|${handOff.minute}`;
+    // On a reused page Back replaces the Search grid. Its initial command may have
+    // been built from the Search timeline, so place it on the restored day once that arrives.
+    if (sameController && !sameVisit && !handOffKey && day !== model.day) {
+      if (day === 0) grid.current?.jumpNow();
+      else grid.current?.jumpDay(day);
+    }
+  }, [active, controller, entering, handOffKey, model.day, ordinaryDay, pageDay, sameController, sameVisit, view.day]);
+  const handOffDay = handOff?.day ?? 0;
+  const handOffOffset = handedTime ? guideDayStart(model, handOffDay) : 0;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
   // opens on All channels instead of an empty guide; the stored choice is kept as it is.
   const { rows, fallsBack, pinned } = useMemo(() => {
@@ -260,7 +292,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       ? blankLineup.filter(channel => keeps(channel, shownFilter, shownTab) || channel.id === pinned)
       : keptGuideRows(blankLineup, shownFilter, shownTab);
   }, [showGrid, blankLineup, shownFilter, shownTab, pinned]);
-  const gridInstance = opening ? `${gridKey.current}#${opening}` : gridKey.current;
+  const gridInstance = `${handOffKey}#${opening}`;
   useEffect(() => {
     controller.setRecordingListTime(visible && !showGrid && model.startsAt !== undefined
       ? model.startsAt + model.nowMinute * 60_000 : undefined);
@@ -272,9 +304,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const nativeFold = Surface?.nativeFold === true;
   useLayoutEffect(() => { if (nativeFold) fold.value = 0; }, [nativeFold, fold, gridInstance, showGrid, phone]);
   const latestGuide = Surface?.rowBudgetMs === undefined ? undefined : controller.view().guide;
-  const currentRow = latestGuide && latestGuide.startsAt === model.startsAt && guideRowById(rows, selected.channel)
+  const currentRow = latestGuide && latestGuide.day === model.day && latestGuide.startsAt === model.startsAt && guideRowById(rows, selected.channel)
     ? guideRowById(guideClockRows(latestGuide), selected.channel) : undefined;
-  const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, selected, handOff);
+  const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, selected);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
   const followsPreview = visible && !landscape && !expanded && (showGrid || cinematic);
@@ -296,22 +328,30 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     times: phoneTimes,
     previewReserve, nativeFoldProgress: nativeFold ? fold : undefined, nativePreviewHeight: previewAvailable ? previewHeight : 0, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
   }) : undefined, [phone, phoneTimes, previewReserve, nativeFold, fold, previewAvailable, previewHeight, viewport.insets.bottom, groupPanel.gestures.rail]);
-  const previewChannel = followsPreview ? picked?.channel.id : undefined;
+  const previewChannel = followsPreview && pageDay === view.day && tile.state !== 'off' ? picked?.channel.id : undefined;
   const previewFocus = useCallback((channelId: string) => {
     if (followsPreview) controller.focusGuideSelection(channelId);
   }, [controller, followsPreview]);
-  useLayoutEffect(() => {
-    if (previewChannel) controller.followGuideSelection(previewChannel);
-  }, [controller, previewChannel]);
+  const previewVisit = useRef<{ controller: LiveController; key: string } | undefined>(undefined);
+  useEffect(() => {
+    if (!previewChannel) { previewVisit.current = undefined; return; }
+    let cancelled = false;
+    // The route opens its preview surface in an effect. Follow the page after it owns the tile.
+    queueMicrotask(() => {
+      if (cancelled) return;
+      const previous = previewVisit.current;
+      previewVisit.current = { controller, key: handOffKey };
+      controller.followGuideSelection(previewChannel, previous?.controller !== controller || previous?.key !== handOffKey);
+    });
+    return () => { cancelled = true; };
+  }, [controller, handOffKey, previewChannel]);
   const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
     if (followsPreview) controller.followGuideSelection(channel.id);
-    setSelected(old => old.channel === channel.id && old.programme === (programme?.id ?? '') &&
-      old.snapshot?.at === programme?.at && old.snapshot !== undefined
-      ? old : { channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
-  }, [controller, followsPreview]);
+    setSelected({ channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
+  }, [controller, followsPreview, setSelected]);
   useEffect(() => {
     if (!view.zapping || !view.tunedId || view.tunedId === selected.channel) return;
     if (grid.current?.selectChannel(view.tunedId)) return;
@@ -405,12 +445,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }));
   const rememberedOpening = Surface?.selfDrawn && !Surface.touch && !Surface.web && model.partialLineup
     ? guideRowById(rows, view.rememberedId)?.id : undefined;
-  const landingId = handOff?.channelId || view.tunedId || rememberedOpening || rows[0]?.id || '';
+  const landingId = handOff?.channelId || (!view.tunedId ? rememberedOpening : undefined) ||
+    picked?.channel.id || view.tunedId || rows[0]?.id || '';
   const landing = {
     minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
     channelId: landingId,
     explicit: !!handOff && handOff.minute >= 0,
     known: !!handOff || !!landingId && landingId === view.rememberedId,
+    programmeId: handOff?.programmeId,
   };
   const zoomOptions = ([0, 1, 2] as Zoom[]).map(z => {
     const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
@@ -437,9 +479,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // Keep the selection and return place in GuidePage, while freeing the native
   // lineup, artwork and drawable layers for the full-screen decoder.
   if (Surface?.releaseDuringPlayback && tile.fullscreen) return null;
-  if (handOffOffset === undefined && view.dayFailed) return <GuideStatus look={look} sectionEntry={active}
+  const waitingForHandOffDay = handedTime && pageDay === handOffDay &&
+    (model.day !== pageDay || handOffOffset === undefined);
+  if (waitingForHandOffDay && view.dayFailed) return <GuideStatus look={look} sectionEntry={active}
     text={msg('ui.theGuideCouldnTBeLoadedCheckYourConnection')} onRetry={() => controller.retry()} />;
-  if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
+  if (waitingForHandOffDay) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
   const previewContent = picked && previewAvailable ? (
@@ -696,7 +740,7 @@ interface BodyProps {
   zoom: Zoom;
   still: boolean;
   selected: { channel: string; programme: string };
-  landing: { minute: number; channelId: string; explicit: boolean; known: boolean };
+  landing: GridProps['landing'];
   gridKey: string;
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;

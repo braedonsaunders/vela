@@ -53,12 +53,12 @@ export function guideDayStart(model: Pick<GuideModel, 'day' | 'dayStarts'>, day:
   return model.dayStarts ? model.dayStarts[day] : model.day === day ? 0 : undefined;
 }
 
-/** Keep an explicit hand-off on the day chosen by its route while the visible guide catches up. */
-export function guideRenderView<T extends { guide: unknown; day: number; tile: { fullscreen: boolean } }>(
-  current: T, retained: T, handOffDay?: number,
+/** Defer listings refreshes within the same day. Day changes update the whole page together. */
+export function guideRenderView<T extends { guide: { day: number } | null; day: number; tile: { fullscreen: boolean } }>(
+  current: T, retained: T,
 ): T {
-  if (!current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen ||
-    handOffDay !== undefined && retained.day !== handOffDay) return current;
+  if (!current.guide || !retained.guide || current.day !== retained.day || current.tile.fullscreen !== retained.tile.fullscreen ||
+    current.guide.day !== retained.guide.day) return current;
   return retained;
 }
 
@@ -66,8 +66,8 @@ export function guideRenderView<T extends { guide: unknown; day: number; tile: {
  * The day a guide page asks for as it comes on screen. Pages share the controller, and another one can have
  * left it on its own day: a page keeps the day it last showed, and a new one opens at now.
  */
-export function guidePageDay(entering: boolean, shown: number, kept: number | undefined, handOff: boolean): number {
-  return entering ? kept ?? (handOff ? shown : 0) : shown;
+export function guidePageDay(entering: boolean, shown: number, kept: number | undefined, handOffDay?: number): number {
+  return entering ? kept ?? handOffDay ?? 0 : shown;
 }
 
 /** Local-day blocks can land independently. Position each one by its absolute origin. */

@@ -76,7 +76,7 @@ export interface GridProps {
   selected: { channel: string; programme: string };
   /** Where to open: a time of day, and a channel to bring into view (a search hand-off). `known` is a
    * channel the viewer had on: the guide opens there even when its listings have nothing at that time. */
-  landing: { minute: number; channelId: string; explicit: boolean; known: boolean };
+  landing: { minute: number; channelId: string; explicit: boolean; known: boolean; programmeId?: string };
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
@@ -102,7 +102,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
-  && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
+  && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch
   && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
@@ -662,12 +662,14 @@ function SharedGuideGrid(props: GridProps) {
       props.onVisible(rows.slice(range.start, range.end).map(c => c.id));
       return;
     }
-    if (nativeReady) programme = guideFocusSelection(targetChannel, minute, programme?.id).programme;
+    const opening = !initialFocus.current;
+    const handedProgramme = opening && landing.channelId === targetChannel.id ? landing.programmeId : undefined;
+    if (handedProgramme) programme = targetChannel.programmes.find(p => p.id === handedProgramme) ?? null;
+    else if (nativeReady) programme = guideFocusSelection(targetChannel, minute, programme?.id).programme;
     if (cursor.current?.channel === targetChannel.id && cursor.current.minute === minute) {
       cursor.current.programme = programme?.id;
     }
     pending.current = null;
-    const opening = !initialFocus.current;
     initialFocus.current = true;
     const gap = !programme && targetChannel.listed && !targetChannel.listingsUnavailable ? programmeGap(targetChannel, minute, model.minutes) : undefined;
     const id = programme ? cellId(programme.id, targetChannel.id) : gap ? gapId(targetChannel.id, gap.at) : `guide-empty-${targetChannel.id}`;
@@ -702,7 +704,7 @@ function SharedGuideGrid(props: GridProps) {
       if (next !== currentX()) scrollTo(next / scale, !immediate && (nativeReady || !takeFocus || !!focused));
     }
     if (nativeReady) {
-      const deferDetails = immediate || held?.snapshot();
+      const deferDetails = !handedProgramme && (immediate || held?.snapshot());
       if (deferDetails) {
         // The anchor signals the committed selection. Programme details cannot
         // contend with the urgent window and focus transaction.
@@ -714,8 +716,8 @@ function SharedGuideGrid(props: GridProps) {
         label: guideAccessibilityLabel(targetChannel, programme),
       }, offset);
       if (deferDetails) schedulePreview();
-      else props.onSelect(targetChannel, programme);
-    } else props.onSelect(targetChannel, programme);
+      else if (!handedProgramme) props.onSelect(targetChannel, programme);
+    } else if (!handedProgramme) props.onSelect(targetChannel, programme);
     if (takeFocus && nativeReady) navigation?.request('guide-grid-focus');
   };
 

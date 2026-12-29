@@ -46,28 +46,34 @@ test('a hand-off to tomorrow waits for tomorrow instead of using today\'s start'
     expect(guideDayStart(waiting.guide!, 1)).toBeUndefined();
     s.later('answer');
     await s.settle();
-    expect(guideDayStart(s.controller.view().guide!, 1)).toBe(1440);
+    const tomorrow = s.controller.view();
+    expect(guideDayStart(tomorrow.guide!, 1)).toBe(1440);
+    s.controller.chooseDay(0);
+    const returned = guideRenderView(s.controller.view(), tomorrow);
+    expect(returned.day).toBe(0);
+    expect(returned.guide?.day).toBe(0);
+    expect(returned.guide?.nowMinute).toBeGreaterThanOrEqual(0);
   } finally { s.controller.dispose(); }
 });
 
-test('a guide page opens on its own day, not on the one another page left behind', () => {
-  // Tomorrow was chosen, then the viewer went Home and opened Live TV again.
-  expect(guidePageDay(true, 1, undefined, false)).toBe(0);
-  // Search opens a page for tomorrow's programme; Back returns to the page that showed today.
-  expect(guidePageDay(true, 1, undefined, true)).toBe(1);
-  expect(guidePageDay(true, 1, 0, false)).toBe(0);
-  // While it's on screen the page follows the day the viewer picks.
-  expect(guidePageDay(false, 3, 1, true)).toBe(3);
+test('Search opens on its requested day and Back restores the ordinary page day', () => {
+  const ordinary = guidePageDay(true, 1, undefined);
+  expect(ordinary).toBe(0);
+  const handed = guidePageDay(true, ordinary, undefined, 1);
+  expect(handed).toBe(1);
+  expect(guidePageDay(false, 3, handed, 1)).toBe(3);
+  expect(guidePageDay(true, 3, ordinary)).toBe(0);
 });
 
-test('a Search hand-off uses the requested day even when the deferred guide already includes it', () => {
+test('day changes bypass deferred listings both on landing and on Back', () => {
   const today = { day: 0, guide: { day: 0, dayStarts: { 0: 0, 1: 1440 } }, tile: { fullscreen: false } };
   const tomorrow = { ...today, day: 1, guide: { ...today.guide, day: 1 } };
-  const shown = guideRenderView(tomorrow, today, 1);
+  const shown = guideRenderView(tomorrow, today);
   expect(shown.day).toBe(1);
   expect(120 + guideDayStart(shown.guide, shown.day)!).toBe(1560);
-  expect(guideRenderView(tomorrow, today)).toBe(today);
-  expect(guideRenderView(tomorrow, tomorrow, 1)).toBe(tomorrow);
+  expect(guideRenderView(today, tomorrow)).toBe(today);
+  expect(guideRenderView(today, { ...today, guide: tomorrow.guide })).toBe(today);
+  expect(guideRenderView({ ...tomorrow, guide: { ...tomorrow.guide } }, tomorrow)).toBe(tomorrow);
 });
 
 test('a day that can\'t be read says so and can be tried again', async () => {

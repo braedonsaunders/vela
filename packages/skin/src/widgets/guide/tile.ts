@@ -303,13 +303,12 @@ export class Tile {
     this.changed();
   }
 
-  /** Follow the settled guide selection without requiring the viewer to tune in. */
-  followSelection(channelId: string, schedule?: (ready: () => void) => () => void): void {
+  /** A page opening or returning replaces focus from the previous page. */
+  followSelection(channelId: string, schedule?: (ready: () => void) => () => void, replaceFocus = false): void {
     if (!this.inputs.open || this.fullscreen) return;
     if (this.awaitingGuideFocus) {
-      if (channelId !== this.target) return;
+      if (channelId !== this.target && !replaceFocus) return;
       this.awaitingGuideFocus = false;
-      return;
     }
     if (channelId === this.target) return;
     this.selectPreview(channelId);

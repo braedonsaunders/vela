@@ -202,20 +202,24 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   useEffect(() => () => clearTimeout(selectionTimer.current), []);
   const time = useRef(props.landing.minute);
   const nativeChannel = useRef(props.landing.channelId);
+  const atHandOff = useRef(!!props.landing.programmeId);
   const origin = useRef(model.startsAt);
   useEffect(() => {
     if (origin.current !== undefined && model.startsAt !== undefined) time.current += (origin.current - model.startsAt) / 60000;
     origin.current = model.startsAt;
   }, [model.startsAt]);
   const waiting = useRef<(TimeTarget & { channel?: string }) | null>(null);
-  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false) => setCommand(old => ({
-    serial: old.serial + 1, minute: minute ?? time.current, focus,
-    left: left ?? (retainPosition && !latest.current.landing.explicit ? liveGuideLeft(time.current) : undefined),
-    retainPosition, restoreSelection,
-    channel: nativeGuideCommandChannel(channel, touch, android, focus,
-      nativeChannel.current, latest.current.selected.channel, rowIndex.current),
-    startsAt: touch ? undefined : latest.current.model.startsAt,
-  }));
+  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false) => {
+    if (channel !== undefined || minute !== undefined) atHandOff.current = false;
+    setCommand(old => ({
+      serial: old.serial + 1, minute: minute ?? time.current, focus,
+      left: left ?? (retainPosition && !latest.current.landing.explicit ? liveGuideLeft(time.current) : undefined),
+      retainPosition, restoreSelection,
+      channel: nativeGuideCommandChannel(channel, touch, android, focus,
+        nativeChannel.current, latest.current.selected.channel, rowIndex.current),
+      startsAt: touch ? undefined : latest.current.model.startsAt,
+    }));
+  };
   useEffect(() => {
     if (touch) return;
     navigation?.register('guide-native-grid', { target: { requestTVFocus: () => enter(undefined, undefined, true, undefined, true) }, nativeGrid: true });
@@ -580,18 +584,26 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const exactProgramme = webActivation && e.id ? channel.programmes.find(p => p.id === e.id) : undefined;
     if (webActivation && e.id && !exactProgramme) return;
     const delta = e.startsAt !== undefined && p.model.startsAt !== undefined ? (e.startsAt - p.model.startsAt) / 60000 : 0;
-    if (nativeCursorMoved({ channel: channel.id, minute: e.minute + delta, press: e.press },
-      { channel: nativeChannel.current, minute: time.current })) controller?.viewerActive();
+    const moved = nativeCursorMoved({ channel: channel.id, minute: e.minute + delta, press: e.press },
+      { channel: nativeChannel.current, minute: time.current });
+    if (moved) controller?.viewerActive();
+    // A native surface may report the resting cursor before its programme row arrives.
+    // The route already supplied the exact programme at that position.
+    if (atHandOff.current && !moved && !e.action) {
+      if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
+      return;
+    }
     time.current = e.minute + delta;
     if (e.startsAt !== undefined) origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
-    p.onPreviewFocus(channel.id);
     const runwayRow = androidTV && controller && p.model.startsAt !== undefined
       ? nativeTvConfirmedRow(controller.tvGuideRunways(), p.model.startsAt, e.channel, time.current) : undefined;
     const listing = runwayRow ?? channel;
     const programme = (webActivation ? exactProgramme
       : e.id ? listing.programmes.find(p => p.id === e.id) : programmeOverlapping(listing, time.current)) ?? null;
     if (e.id && !programme) return;
+    atHandOff.current = false;
+    p.onPreviewFocus(channel.id);
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
     pendingSelection.current = { channel, programme };
     if (e.press || e.action === 'details') flushSelection();

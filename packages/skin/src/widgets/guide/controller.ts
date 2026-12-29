@@ -766,9 +766,9 @@ export class LiveController {
   }
 
   /** Acknowledge the focus move, or schedule a preview for selection changes without grid focus. */
-  followGuideSelection(channelId: string): void {
+  followGuideSelection(channelId: string, replaceFocus = false): void {
     if (this.disposed || !this.surfaces.get('guide')?.previews) return;
-    this.tile.followSelection(channelId, this.scheduleGuidePreview);
+    this.tile.followSelection(channelId, this.scheduleGuidePreview, replaceFocus);
   }
 
   private scheduleGuidePreview = (ready: () => void): (() => void) => {

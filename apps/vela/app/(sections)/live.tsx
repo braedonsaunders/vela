@@ -3,11 +3,11 @@
 // full watch over it or leaving releases the tile. A search hand-off (`?ch=&prog=&at=`) opens
 // the guide on that programme's day, channel and time.
 import { useLocalSearchParams } from 'expo-router';
-import { useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useContext, useMemo, useSyncExternalStore } from 'react';
 import { Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
-import { Guide, useLiveContext, useLiveSurface, useLiveView, type GuideFocus } from '@vela/skin/src/widgets/guide';
+import { Guide, useLiveContext, useLiveSurface, type GuideFocus } from '@vela/skin/src/widgets/guide';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { router } from '../../src/router';
@@ -44,22 +44,15 @@ function useGuideHeld(): boolean {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** A hand-off's channel and minute, once its day is the one the guide shows. */
+/** Keep the route's destination available while the guide changes days. */
 function useHandOff(channelId: string, programmeId: string, at: string): GuideFocus | undefined {
-  const live = useLiveContext();
-  const { day } = useLiveView(Boolean(at));
-  const archiveDays = live?.controller.catchUpOffer.maxDays ?? 0;
-  const place = useMemo(() => (at ? guideFocus(at, Date.now(), undefined, archiveDays) : null), [at, archiveDays, channelId, programmeId]);
-  const applied = useRef<{ controller: NonNullable<typeof live>['controller']; place: typeof place }>(undefined);
-  useEffect(() => {
-    if (!live || !place?.available) { applied.current = undefined; return; }
-    if (applied.current?.controller === live.controller && applied.current.place === place) return;
-    applied.current = { controller: live.controller, place };
-    live.controller.chooseDay(place.day);
-  }, [live, place]);
-  if (!channelId) return undefined;
-  if (place && (!place.available || place.day !== day)) return undefined;
-  return { channelId, programmeId, minute: place ? place.minute : -1, day: place?.day };
+  const archiveDays = useLiveContext()?.controller.catchUpOffer.maxDays ?? 0;
+  return useMemo(() => {
+    if (!channelId) return undefined;
+    const place = at ? guideFocus(at, Date.now(), undefined, archiveDays) : null;
+    if (place && !place.available) return undefined;
+    return { channelId, programmeId, minute: place?.minute ?? -1, day: place?.day };
+  }, [channelId, programmeId, at, archiveDays]);
 }
 
 const VISUALLY_HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' } as TextStyle;
