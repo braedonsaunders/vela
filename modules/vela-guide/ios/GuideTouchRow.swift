@@ -114,7 +114,8 @@ private class GuideTouchButton: UIView {
 }
 
 private final class GuideTouchChannel: GuideTouchButton {
-    private let logo = GuideTouchLogo(), number = UILabel(), name = UILabel(), favourite = UIImageView()
+    private let logo = GuideTouchLogo(), number = UILabel(), favourite = UIImageView()
+    let name = UILabel()
     private let subtitle = UILabel(), remaining = UILabel(), upcoming = UILabel()
     private let track = UIView(), fill = UIView(), separator = UIView()
     private var style = GuideTouchStyle()
@@ -342,6 +343,7 @@ final class GuideTouchRow {
     let programmes = UIView()
     private let gutter = GuideTouchChannel(), nowRow = GuideTouchChannel()
     var rail: UIView { gutter }
+    var nameLabel: UILabel { gutter.name }
     private let separator = UIView(), placeholder = GuideTouchButton()
     private let placeholderLabel = UILabel()
     private let dashed = CAShapeLayer()

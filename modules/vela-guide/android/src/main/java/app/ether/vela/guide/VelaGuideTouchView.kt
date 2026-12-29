@@ -28,6 +28,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private val onDataApplied by EventDispatcher<Map<String, Any>>()
 
   private val renderer = GuideCanvas(context).apply { touch = true }
+  private val nameMotion = GuideNameMotion(this) {
+    val index = lineup.value.index[selectedChannel] ?: -1
+    channels.getOrNull(index)?.let { renderer.nameSlot(index, it, countHeight) }
+  }
+  private var directionKey = KeyEvent.KEYCODE_UNKNOWN
   private val chrome = GuideTouchChrome(context)
   private val g = GuideTouchGeometry()
   private val accessibility = GuideTouchAccessibility(this, ::accessibilityTargets, ::accessibilityScroll)
@@ -149,7 +154,9 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   fun setSelection(value: Map<String, String>?) {
-    selectedChannel = value?.get("channel").orEmpty()
+    val channel = value?.get("channel").orEmpty()
+    if (channel != selectedChannel) nameMotion.stop()
+    selectedChannel = channel
     selectedProgramme = value?.get("programme").orEmpty()
     requestFrame()
   }
@@ -185,6 +192,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun stop() {
+    nameMotion.stop()
+    directionKey = KeyEvent.KEYCODE_UNKNOWN
     lineupDecoder.cancel()
     dataDecoder.cancel()
     groupsDecoder.cancel()
@@ -240,6 +249,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       pendingLineup = null
       lastWindow = null
     }
+    if (replacement != null || !frameData.nameMotion || old?.grid?.style != frameData.style ||
+      old?.grid?.rail != frameData.rail || old?.grid?.row != frameData.row) nameMotion.stop()
     data = next
     if (openGroupsOnReady) openGroups()
     announceAccessibility = true
@@ -323,6 +334,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
+    nameMotion.stop()
     scroller.forceFinished(true)
     flingTarget = null
     updateGeometry()
@@ -386,8 +398,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun move(nextX: Double, nextY: Double) {
-    x = nextX.coerceIn(0.0, g.maxX)
+    val left = nextX.coerceIn(0.0, g.maxX)
     val offset = nextY.coerceIn(0.0, g.maxY)
+    if (left != x || offset != y) nameMotion.stop()
+    x = left
     if (axis == GuideTouchAxis.Vertical && offset != y) verticalDrive = if (offset < y) "up" else "down"
     y = offset
     val current = data ?: return
@@ -507,6 +521,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     val wasResting = resting
     resting = pointer == -1 && scroller.isFinished && flingTarget == null
     preferHighRefresh(!resting)
+    if (!resting || g.list || !current.grid.nameMotion || directionKey != KeyEvent.KEYCODE_UNKNOWN) nameMotion.stop()
+    else nameMotion.rest(lineup.value.index[selectedChannel] ?: -1)
     accessibility.changed(resting && (!wasResting || announceAccessibility))
     if (resting) announceAccessibility = false
     reportWindow(resting)
@@ -550,7 +566,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       axis == GuideTouchAxis.Horizontal -> horizontalDrive
       else -> null
     }
-    if (window == lastWindow && drive == lastDrive && folded == reportedFold && requestedMinute == lastRequestedMinute) return
+    val day = if (g.list) null else data?.grid?.dayAt(x / g.scale)?.offset
+    if (day == reportedDay && window == lastWindow && drive == lastDrive && folded == reportedFold && requestedMinute == lastRequestedMinute) return
     if (!windowGate.take(SystemClock.uptimeMillis(), rest)) {
       if (!windowReportScheduled) {
         windowReportScheduled = true
@@ -561,13 +578,15 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(trailingWindow)
     windowReportScheduled = false
     lastWindow = window
+    reportedDay = day
     lastDrive = drive
     reportedFold = folded
     lastRequestedMinute = requestedMinute
     onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive))
+      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive, "day" to day))
   }
 
+  private var reportedDay: Int? = null
   private var windowReportScheduled = false
   private val trailingWindow = Runnable { windowReportScheduled = false; reportWindow(true) }
 
@@ -577,6 +596,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       MotionEvent.ACTION_DOWN -> {
         if (systemEdge(event)) return false
         parent?.requestDisallowInterceptTouchEvent(true)
+        nameMotion.stop()
         pointer = event.getPointerId(0)
         preferHighRefresh(true)
         downX = event.x / density
@@ -726,6 +746,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun activate(hit: Hit) {
     command = null
+    if (selectedChannel != hit.channel) nameMotion.stop()
     selectedChannel = hit.channel
     selectedProgramme = hit.cell?.id.orEmpty()
     selectedMinute = hit.minute
@@ -767,6 +788,15 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     if (active && accessibility.dispatchHoverEvent(event)) true else super.dispatchHoverEvent(event)
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+    if (event.keyCode in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) {
+      if (event.action == KeyEvent.ACTION_DOWN && directionKey != event.keyCode) {
+        directionKey = event.keyCode
+        nameMotion.stop()
+      } else if (event.action == KeyEvent.ACTION_UP && directionKey == event.keyCode) {
+        directionKey = KeyEvent.KEYCODE_UNKNOWN
+        requestFrame()
+      }
+    }
     if (ready && event.action == KeyEvent.ACTION_DOWN && diagnostics) metrics.key(event.eventTime)
     if (ready && accessibility.dispatchKeyEvent(event)) {
       if (diagnostics) requestFrame()
@@ -788,6 +818,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onFocusChanged(gainFocus: Boolean, direction: Int, previouslyFocusedRect: Rect?) {
     super.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
     accessibility.onFocusChanged(gainFocus, direction, previouslyFocusedRect)
+    if (!gainFocus) { directionKey = KeyEvent.KEYCODE_UNKNOWN; nameMotion.stop() }
   }
 
   private fun accessibilityScroll(action: Int): Boolean {

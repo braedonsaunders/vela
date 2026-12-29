@@ -72,6 +72,7 @@ private final class GuideRail: UIView {
         image.backgroundColor = guideInitialBackground
         image.contentMode = .scaleAspectFit; image.clipsToBounds = true
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
+        title.numberOfLines = 2; title.lineBreakMode = .byTruncatingTail
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true
         favourite.contentMode = .scaleAspectFit
@@ -106,7 +107,8 @@ private final class GuideRail: UIView {
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
         favourite.frame = CGRect(x: max(132, bounds.width - 24), y: (bounds.height - 14) / 2, width: 14, height: 14)
         let right = favourite.isHidden ? bounds.width - 8 : favourite.frame.minX - 6
-        title.frame = CGRect(x: 132, y: 0, width: max(0, right - 132), height: bounds.height)
+        let nameHeight = min(bounds.height, ceil(title.font.lineHeight * 2))
+        title.frame = CGRect(x: 132, y: (bounds.height - nameHeight) / 2, width: max(0, right - 132), height: nameHeight)
     }
 }
 
@@ -149,11 +151,16 @@ final class VelaGuideCollectionView: ExpoView {
     private var rail: CGFloat = 320, rulerHeight: CGFloat = 44
     private var startsAt: Double = 0, now: CGFloat = -1
     private var listingClock: GuideListingClock?
+    private let nameMotion = GuideNameMotion()
+    private var canMoveName = false
+    private var nameSlotCount = 0
+    private var calendar = GuideViewportCalendar()
     private let nowLine = UIView()
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat
         let requestedMinute: CGFloat?
         let drive: Drive?
+        let day: Int?
     }
     private enum Drive: String { case left, right }
     private var lastWindow: Window?, serial = -1
@@ -339,7 +346,9 @@ final class VelaGuideCollectionView: ExpoView {
         canvas.frame = CGRect(x: rail, y: rulerHeight, width: max(0, bounds.width - rail), height: max(0, bounds.height - rulerHeight))
         ruler.frame = CGRect(x: rail, y: 0, width: max(0, bounds.width - rail), height: rulerHeight)
         dayLabel.frame = CGRect(x: 20, y: 0, width: max(0, rail - 30), height: rulerHeight)
-        railHost.frame = CGRect(x: 0, y: rulerHeight, width: rail, height: max(0, bounds.height - rulerHeight))
+        let railFrame = CGRect(x: 0, y: rulerHeight, width: rail, height: max(0, bounds.height - rulerHeight))
+        if railHost.frame != railFrame { nameMotion.stop() }
+        railHost.frame = railFrame
         if !openingCover.isHidden { openingCover.frame = bounds }
         if let command = pendingCommand, bounds.width > 0 { pendingCommand = nil; navigate(command) }
         updateChrome(); reportWindow(); fulfillFocus()
@@ -392,7 +401,7 @@ final class VelaGuideCollectionView: ExpoView {
         let nextRow = CGFloat((data["row"] as? NSNumber)?.doubleValue ?? 96)
         let nextStart = (data["startsAt"] as? NSNumber)?.doubleValue ?? 0
         let paintGeometryChanged = nextScale != layout.scale || nextRow != layout.row || nextStart != startsAt
-        let oldStart = startsAt, oldScale = layout.scale, oldMinutes = layout.minutes
+        let oldStart = startsAt, oldScale = layout.scale, oldMinutes = layout.minutes, oldRow = layout.row
         let replacingLineup = lineupAnchor != nil
         let oldOffset = lineupAnchor?.offset ?? canvas.offset
         rail = CGFloat((data["rail"] as? NSNumber)?.doubleValue ?? 320)
@@ -410,7 +419,10 @@ final class VelaGuideCollectionView: ExpoView {
         timeLabels = Dictionary((data["ticks"] as? [[String: Any]] ?? []).map { tick in
             (Int((tick["minute"] as? NSNumber)?.doubleValue ?? 0), (tick["label"] as? String ?? "", tick["hour"] as? Bool ?? false))
         }, uniquingKeysWith: { _, b in b })
-        dayLabel.text = data["dayLabel"] as? String; nowPill.text = data["nowLabel"] as? String
+        calendar = GuideViewportCalendar(data)
+        canMoveName = data["nameMotion"] as? Bool == true
+        if !canMoveName || layout.row != oldRow { nameMotion.stop() }
+        nowPill.text = data["nowLabel"] as? String
         let palette = (data["chrome"] as? [String: Any] ?? [:]).mapValues { guideColour($0) }
         if palette != colours {
             colours = palette; colourVersion += 1
@@ -560,6 +572,7 @@ final class VelaGuideCollectionView: ExpoView {
         focusMinute = minute
         target = path(section: section, minute: minute)
         hasPosition = true
+        nameMotion.stop()
         canvas.offset = clamped(CGPoint(x: left * layout.scale, y: CGFloat(max(0, section - 1)) * layout.row))
         pendingFocus = nil
         if command["focus"] as? Bool == true { pendingFocus = next; fulfillFocus() }
@@ -643,7 +656,9 @@ final class VelaGuideCollectionView: ExpoView {
                 if diagnostics { nativeDiagnostics.key(press.timestamp) }
                 return false
             }
-            guard let direction = direction(for: press), !atEdge(direction) else { return true }
+            guard let direction = direction(for: press) else { return true }
+            nameMotion.stop()
+            guard !atEdge(direction) else { return true }
             pressDirections.insert(direction)
             beginGlide(direction, time: press.timestamp)
             return false
@@ -738,7 +753,7 @@ final class VelaGuideCollectionView: ExpoView {
         case .ended, .cancelled, .failed:
             panDirection = nil
             lastInput = (direction, CACurrentMediaTime())
-            if destination == nil { cancelMotion() }
+            if destination == nil { cancelMotion(); restName() }
         default: break
         }
     }
@@ -769,7 +784,7 @@ final class VelaGuideCollectionView: ExpoView {
         }
         if let target { emit(target, press: false) }
         flushProgramme()
-        if destination == nil { cancelMotion() }
+        if destination == nil { cancelMotion(); restName() }
     }
 
     private func startMotion(at time: CFTimeInterval) {
@@ -779,6 +794,7 @@ final class VelaGuideCollectionView: ExpoView {
     }
 
     private func startGlide() {
+        nameMotion.stop()
         guard glide == nil else { return }
         lastFrame = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
@@ -807,6 +823,7 @@ final class VelaGuideCollectionView: ExpoView {
         panDirection = nil
         selecting = false
         pressDirections.removeAll()
+        nameMotion.stop()
     }
 
     private func clamped(_ point: CGPoint) -> CGPoint {
@@ -821,6 +838,7 @@ final class VelaGuideCollectionView: ExpoView {
     private func setCursor(_ next: IndexPath) {
         guard next != target else { return }
         let previous = target
+        if previous?.section != next.section { nameMotion.stop() }
         target = next
         focusMinute = CGFloat(next.item)
         if let previous, previous.section == next.section {
@@ -922,7 +940,7 @@ final class VelaGuideCollectionView: ExpoView {
             updateChrome()
         }
         reportWindow()
-        if held == nil, destination == nil { cancelMotion() }
+        if held == nil, destination == nil { cancelMotion(); restName() }
     }
 
     private func rowHasRunway(_ row: Int, left: CGFloat, right: CGFloat) -> Bool {
@@ -1108,7 +1126,8 @@ final class VelaGuideCollectionView: ExpoView {
         // edge must be able to keep an extra loaded programme in reserve.
         let forwardRead: CGFloat = drive == .right ? 180 : 0
         let to = min(layout.minutes, ceil((canvas.offset.x + canvas.bounds.width) / layout.scale / 30) * 30 + forwardRead)
-        let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute, drive: drive)
+        let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute, drive: drive,
+                          day: calendar.day(at: startsAt + Double(canvas.offset.x / layout.scale) * 60_000)?.offset)
         guard next != lastWindow else { return }
         let time = CACurrentMediaTime()
         if time - lastWindowTime >= 0.1 {
@@ -1116,6 +1135,7 @@ final class VelaGuideCollectionView: ExpoView {
             lastWindow = next; lastWindowTime = time
             let channel = channels.indices.contains(first) ? channels[first]["id"] as? String ?? "" : ""
             var event: [String: Any] = ["first": first, "last": last, "from": from, "to": to, "channel": channel]
+            if let day = next.day { event["day"] = day }
             if let drive { event["drive"] = drive.rawValue }
             if let requestedMinute { event["requestedMinute"] = requestedMinute }
             onWindow(event)
@@ -1128,6 +1148,8 @@ final class VelaGuideCollectionView: ExpoView {
     private func updateChrome() {
         guard !channels.isEmpty else { return }
         let offset = canvas.offset, size = canvas.bounds.size
+        let day = calendar.day(at: startsAt + Double(offset.x / layout.scale) * 60_000)?.label ?? calendar.fallback
+        if dayLabel.text != day { dayLabel.text = day }
         let visibleLeft = offset.x
         CATransaction.begin(); CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -1136,6 +1158,7 @@ final class VelaGuideCollectionView: ExpoView {
         // visible slice is clipped into the viewport and exposed to VoiceOver.
         let overscan = 2
         let count = Int(ceil(size.height / layout.row)) + 2 + overscan * 2
+        nameSlotCount = count
         while rails.count < count { let v = GuideRail(); railHost.addSubview(v); rails.append(v) }
         let first = max(0, min(channels.count, Int(offset.y / layout.row) - overscan))
         while paints.count < count {
@@ -1257,6 +1280,21 @@ final class VelaGuideCollectionView: ExpoView {
         nowLine.frame = CGRect(x: now * layout.scale, y: 0, width: 1, height: CGFloat(channels.count) * layout.row)
         nowLine.isHidden = now < 0; canvas.bringSubviewToFront(nowLine)
         revealOpeningPage()
+        restName()
+    }
+
+    private func restName() {
+        guard canMoveName, enabled, window != nil, isFocused, glide == nil, held == nil,
+              destination == nil, pressDirections.isEmpty, panDirection == nil,
+              let index = target?.section, nameSlotCount > 0, rails.count >= nameSlotCount else {
+            nameMotion.stop()
+            return
+        }
+        let view = rails[index % nameSlotCount]
+        guard !view.isHidden, view.frame.minY == CGFloat(index) * layout.row,
+              view.frame.minY >= railHost.bounds.minY,
+              view.frame.maxY <= railHost.bounds.maxY else { nameMotion.stop(); return }
+        nameMotion.rest(view.title)
     }
 
     private func revealOpeningPage(allowPending: Bool = false) {

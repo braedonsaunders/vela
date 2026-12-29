@@ -1,5 +1,6 @@
+import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
-import { guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowsBasis, guideModelTrace, localeContext, msg } from '@vela/core';
+import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowsBasis, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
@@ -71,6 +72,7 @@ export interface NativeGuideProps {
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean };
+    days?: readonly GuideCalendarDay[]; nameMotion?: boolean;
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: (ReturnType<typeof nativeGuideChannels>[number] & { coverage?: GridProps['model']['loadedRanges'] })[];
     drawings: RowDrawing[];
     androidClock?: { locale: string; minutesLeft: string; watchChannel: string };
@@ -92,7 +94,7 @@ export interface NativeGuideProps {
     openOnAiring?: boolean; restoreSelection?: boolean };
   active: boolean;
   diagnostics: boolean;
-  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean } }): void;
+  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number } }): void;
   onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean } }): void;
@@ -202,6 +204,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     return { first, last: first + 12, ...((!android || touch) && { channel: rows[first]?.id }), from: initialLeft ?? Math.max(0, props.landing.minute - 60), to: props.landing.minute + 240 };
   });
   const liveViewport = useRef(viewport);
+  const reportedDay = useRef<number | undefined>(undefined);
   const tvHeldRows = useRef<{ first: number; last: number } | undefined>(undefined);
   const screenWindow = () => androidTouch || rowBudget !== undefined ? liveViewport.current : viewport;
   const lastPaintRow = useRef<number | undefined>(undefined);
@@ -341,6 +344,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const { from: drawingFrom, to: drawingTo } = drawingWindow;
   const locale = localeContext();
   const startsAt = model.startsAt ?? fallbackStart.current;
+  const firstDay = Math.min(-1, model.days[0]?.offset ?? 0);
+  const lastDay = model.days.at(-1)?.offset ?? 6;
+  const calendarDays = useMemo(() => model.startsAt === undefined ? undefined
+    : guideCalendarDays(Date.now(), firstDay, lastDay, locale).map(day => day.offset === model.day
+      ? { ...day, label: model.dayLabel } : day),
+  [model.days, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
+  const nameMotion = !props.still && !props.lite;
   const deltaRows = Surface.rowDeltas === true && !nowList;
   const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway) : undefined,
     [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings, wideTouchRunway]);
@@ -409,7 +419,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       fontScale, still, groups, insets, androidTouch) : undefined;
     const result = { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
-      count: channelCount } : touchStyle), ticks, dayLabel, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
+      count: channelCount } : touchStyle), ticks, dayLabel, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
       rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
       ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
@@ -427,7 +437,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         : listingModel.loadedRanges }) };
     if (started !== undefined) guideModelTrace('android row preparation', Math.round((performance.now() - started) * 10) / 10, payload.length);
     return result;
-  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, model.ticks, dayLabel, model.nowLabel, now, epoch, startsAt, scale, row, rail, look, small, marks, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
+  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, model.ticks, dayLabel, calendarDays, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, rail, look, small, marks, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
   const { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay } = model;
   const compatibleListings = useCallback(() => compatibleNativeGuideListings(
     { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay }, readListings(), androidTV),
@@ -518,6 +528,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const p = latest.current;
     if (!p.active) return;
     let v = nativeEvent;
+    if (!p.nowList && typeof v.day === 'number' && v.day !== reportedDay.current) {
+      reportedDay.current = v.day;
+      p.onViewportDay?.(v.day);
+    }
     if (androidTV && v.startsAt !== undefined && v.minute !== undefined) {
       const first = v.visibleFirst ?? v.first;
       const last = v.visibleLast ?? v.last;

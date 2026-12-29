@@ -249,7 +249,9 @@ internal class GuideCanvas(private val context: Context) {
       rows[i].listing = null
     }
 
-    val nextRulerKey = RulerKey(data.ticks, data.dayLabel, data.nowLabel, data.scale, data.now, listingMinute, scrollX,
+    val visibleDay = data.dayAt(from)
+    val dayLabel = (if (touch && style.small) visibleDay?.shortLabel else visibleDay?.label) ?: data.dayLabel
+    val nextRulerKey = RulerKey(data.ticks, dayLabel, data.nowLabel, data.scale, data.now, listingMinute, scrollX,
       style, fonts, width, height, ruler, rail, density, rtl)
     if (rulerKey != nextRulerKey) rulerKey = nextRulerKey
 
@@ -257,7 +259,7 @@ internal class GuideCanvas(private val context: Context) {
     now = text(data.nowLabel, fonts.now, width - rail - 16f)
     pillWidth = (now?.width ?: 0f) + 16f
     pillX = (nowX - pillWidth / 2f).coerceIn(rail, maxOf(rail, width - pillWidth))
-    day = text(data.dayLabel, fonts.day, rail - if (touch && style.small) 20f else 40f)
+    day = text(dayLabel, fonts.day, rail - if (touch && style.small) 20f else 40f)
     val start = data.ticks.binarySearchBy(from - 30.0) { it.minute }.let { if (it < 0) -it - 1 else it }
     tickCount = 0
     for (i in start until data.ticks.size) {
@@ -439,6 +441,26 @@ internal class GuideCanvas(private val context: Context) {
     if (cell.selected && drawFocus) outline(canvas, left, top, right, bottom, colours.accent, 2f, false)
   }
 
+  fun nameSlot(index: Int, channel: GuideChannel, bodyTop: Float = 0f): GuideNameSlot? {
+    if (index !in firstRow until lastRow || trial.contains("norail") || trial.contains("notext")) return null
+    val frame = rows[index - firstRow]
+    val name = frame.name ?: return null
+    val font = faces?.name ?: return null
+    if (!name.truncates(channel.name)) return null
+    val compact = style.small
+    val width = if (compact) rail - 10f else name.layoutWidth
+    val left = if (compact) 5f else 140f
+    val top = if (compact) frame.y + rowHeight - name.height - 3f
+      else frame.y + (rowHeight - (if (frame.progress >= 0f) 9f else 24f) - name.height) / 2f
+    if (top < ruler || top + name.height > height) return null
+    val colours = style.colours
+    val railColour = over(colours.rail, colours.background)
+    val background = if (frame.selected) over(colours.railOn, railColour) else railColour
+    return GuideNameSlot(channel.name, TextPaint(font).apply { textSize *= density },
+      (if (rtl) this.width - left - width else left) * density, (top + bodyTop) * density,
+      width * density, name.height * density, background)
+  }
+
   private fun drawRail(canvas: Canvas, row: RowFrame, y: Float = row.y, selected: Boolean = row.selected) {
     if (trial.contains("norail")) return
     val colours = style.colours
@@ -603,6 +625,14 @@ internal class GuideCanvas(private val context: Context) {
   private inner class Run(private val label: String, private val paint: TextPaint, private val layout: StaticLayout? = null) {
     val width = if (layout == null) paint.measureText(label) else (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
     val height = layout?.height?.toFloat() ?: (paint.descent() - paint.ascent())
+    val layoutWidth get() = layout?.width?.toFloat() ?: width
+
+    fun truncates(fullName: String): Boolean {
+      val block = layout ?: return label != fullName
+      val last = block.lineCount - 1
+      return last >= 0 && (block.getEllipsisCount(last) > 0 || block.getLineEnd(last) < fullName.length)
+    }
+
     private val baseline = -(paint.ascent() + paint.descent()) / 2f
 
     fun draw(canvas: Canvas, x: Float, centre: Float) {

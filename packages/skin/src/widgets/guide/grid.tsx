@@ -1,3 +1,4 @@
+import { useSharedGuideNameMotion } from './shared-name-motion';
 // The EPG grid: one panel that scrolls on both axes, with a time ruler that follows it sideways,
 // a channel rail that follows it down, half-hour lines, and a now line. Rows are
 // virtualized and each row draws only the programmes near the visible time, so a lineup of
@@ -73,6 +74,8 @@ export interface GridProps {
   };
   zoom: Zoom;
   still: boolean;
+  lite?: boolean;
+  onViewportDay?(day: number): void;
   selected: { channel: string; programme: string };
   /** Where to open: a time of day, and a channel to bring into view (a search hand-off). `known` is a
    * channel the viewer had on: the guide opens there even when its listings have nothing at that time. */
@@ -99,7 +102,7 @@ const HELD_TIME_LOOKAHEAD = 48 * 60;
 const HELD_TIME_NEAR = 9 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
-  a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still
+  a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still && a.lite === b.lite && a.onViewportDay === b.onViewportDay
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
@@ -122,12 +125,14 @@ function SharedGuideGrid(props: GridProps) {
   const deferredLightweight = useDeferredValue(lightweight);
   const simplifyRows = lightweight || deferredLightweight;
   useEffect(() => props.active ? startGuideFrames() : undefined, [props.active]);
-  const { look, model, rows, small, zoom, still, selected, landing, phone } = props;
+  const { look, model, rows, small, zoom, still, selected, landing, phone, active } = props;
   const phoneLayout = !!phone;
   const bottomInset = phone?.bottomInset ?? 0;
   const row = props.compact ? 44 : rowHeight(small, Platform.isTV, !!props.phone);
   const compactRail = small || props.compact;
   const rail = railWidth(compactRail, Platform.isTV);
+  const nameRoot = useRef<View>(null);
+  useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ channel: string; programme: string }>();
   // The first rows do not need the measured height. Paint them at their final
@@ -158,6 +163,25 @@ function SharedGuideGrid(props: GridProps) {
 
   const openingX = scrollable ? 0 : openingOffset.current?.x ?? 0;
   const scrollX = useSharedValue(openingX);
+  const [viewportDay, setViewportDay] = useState<number>();
+  const publishDay = useCallback((day: number) => {
+    setViewportDay(day);
+    props.onViewportDay?.(day);
+  }, [props.onViewportDay]);
+  const dayStarts = model.dayStarts;
+  const modelDay = model.day;
+  useAnimatedReaction(() => {
+    if (!active || !positioned) return undefined;
+    const minute = scrollX.value / scale;
+    let day = modelDay, latest = -Infinity;
+    if (dayStarts) for (const key in dayStarts) {
+      const at = dayStarts[key]!;
+      if (at <= minute && at > latest) { latest = at; day = Number(key); }
+    }
+    return day;
+  }, (day, previous) => {
+    if (day !== undefined && day !== previous) runOnJS(publishDay)(day);
+  }, [dayStarts, modelDay, positioned, active, scale, publishDay]);
   const scrollY = useSharedValue(0);
   const position = useRef({ x: openingX, y: 0 });
   const targetX = useSharedValue(openingX);
@@ -1033,10 +1057,11 @@ function SharedGuideGrid(props: GridProps) {
   return (
     <View
       style={{ flex: 1, minHeight: 0 }}
+      ref={nameRoot}
       onLayout={onBody}
       accessibilityLabel={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
     >
-      <Ruler viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} scrollX={scrollX} window={window} times={phone?.times} />
+      <Ruler viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} />
       {body.width > 0 ? (
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {phone ? (
