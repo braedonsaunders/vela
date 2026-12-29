@@ -16,7 +16,7 @@ import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming
 import { guideModelTrace, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus, systemTvFocus } from '../../tv-focus';
-import type { LiveController, LiveView } from './controller';
+import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
@@ -400,7 +400,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
 
   if (handOffOffset === undefined) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
-  const renderPreview = (tile: TileView, showPlayer = true) => {
+  const renderPreview = (tile: TileView) => {
     if (!picked) return null;
     const tileVisible = !landscape && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
     const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
@@ -429,7 +429,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onReplay={archive ? replay : undefined}
           recordings={controller.recordings}
         />
-        {tileVisible && showPlayer ? (
+        {tileVisible ? (
           <View style={phone ? { position: 'absolute', right: side, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 } : { position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
             <GuidePreviewPicture>
               <GuideTile
@@ -772,14 +772,14 @@ function GuideReturnFocus({ shown, grid, place, landOpening }: {
   return null;
 }
 
-function RetainedGuidePreview({ shown, render }: { shown: boolean; render(tile: TileView, showPlayer: boolean): ReactNode }) {
+function RetainedGuidePreview({ shown, render }: { shown: boolean; render(tile: TileView): ReactNode }) {
   const covered = useGuideCovered();
   const visible = shown && !covered;
   const tile = useLiveTile(true, visible);
   const last = useRef(tile);
-  const showPlayer = visible && !tile.fullscreen;
-  if (showPlayer) last.current = tile;
-  return render(last.current, showPlayer);
+  if (visible && !tile.fullscreen && !sameGuidePreview(last.current, tile)) last.current = tile;
+  const retained = last.current;
+  return useMemo(() => render(retained), [render, retained]);
 }
 
 /** The header keeps its height. Keep the existing preview player attached while its picture is hidden. */
