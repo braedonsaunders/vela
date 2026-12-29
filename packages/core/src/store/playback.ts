@@ -1823,7 +1823,7 @@ export class Playback {
       }
       await this.request(intent, 0, 0);
     };
-    this.timer = setTimeout(() => { void request(); }, seconds * 1000);
+    this.timer = setTimeout(request, seconds * 1000);
     if (sampleOutput) void this.session.hdrOutput().then(sample => { output = sample; });
     if (!this.bufferedRecovery) this.patch({ retryAfterSeconds: seconds });
   }
