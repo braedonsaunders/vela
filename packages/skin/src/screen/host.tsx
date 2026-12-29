@@ -415,7 +415,7 @@ function ScreenActionToast({ host, text }: { host: SkinHost; text: string }) {
   return (
     <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, bottom: 32 * scale, alignItems: 'center' }}>
       <Text testID="screen-toast" accessibilityLiveRegion="polite" style={{ maxWidth: 520 * scale, paddingHorizontal: 18 * scale, paddingVertical: 10 * scale, borderRadius: 12 * scale,
-        overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * scale }}>{text}</Text>
+        overflow: 'hidden', backgroundColor: ui.popover, color: ui.ink, fontSize: 14 * scale, fontWeight: '600' }}>{text}</Text>
     </View>
   );
 }
