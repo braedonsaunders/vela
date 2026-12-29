@@ -57,7 +57,7 @@ import type { SubtitleSearch } from '../media-actions';
 import { VelaError } from '../errors';
 import { EtherTransport } from './transport';
 import { randomId } from '../../protocol/id';
-import { readGuidePages } from '../../live/pages';
+import { readLineupPages, type ChannelPage, type LineupRevision } from '../../live/pages';
 import { viewerActions } from '../../discovery/models';
 import { localeContext, msg } from '../../i18n';
 import { WATCHLIST_ID, watchlistWireQuery } from '../../watchlist';
@@ -1188,11 +1188,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async guideLineup(first?: (channels: V.Channel[]) => void, prefix?: (channels: readonly V.Channel[]) => void,
-    beforePage?: () => Promise<void> | undefined): Promise<V.Channel[] | null> {
+    beforePage?: () => Promise<void> | undefined, revision?: LineupRevision): Promise<V.Channel[] | null> {
     const limit = this.lineupBatchLimit;
     if (!limit) return null;
-    return readGuidePages(cursor => this.http.request<V.Page<V.Channel>>(
-      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix, beforePage);
+    return readLineupPages(cursor => this.http.request<ChannelPage>(
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix, beforePage, revision);
   }
 
   guide(guideQuery: V.GuideQuery) {

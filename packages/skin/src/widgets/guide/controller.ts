@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { beginGuideUpdate, followsGuideUpdates, guideListingsStale, guideUpdateImmediate, guideUpdatePending, hasGuideUpdateSupport, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
+import { beginGuideUpdate, followsGuideUpdates, guideLineupReading, guideListingsStale, guideUpdateImmediate, guideUpdatePending, guideViewportLineup, hasGuideUpdateSupport, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideProgramme, type GuideRunwayModel, type RecordingOffer, type RecordingsApi, guideCalendarDays, guideFocus } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
@@ -211,6 +211,7 @@ export class LiveController {
   private pendingDay: ReturnType<typeof pendingGuideDay> | undefined;
   private precedingDay: ReturnType<typeof pendingGuideDay> | undefined;
   private readonly dayReads = new Set<string>();
+  private readonly viewportReads = new Set<string>();
   private fetchQueued = false;
   private transportReads = 0;
   private readonly landingTransportQueue: (() => void)[] = [];
@@ -218,6 +219,7 @@ export class LiveController {
   private readonly refusedDays = new Set<number>();
   private failedDay: number | undefined;
   private readonly completed = new Map<number, { key: string; read?: object }>();
+  private readonly viewportCompleted = new Map<number, { key: string; model: GuideModel }>();
   private rowMotion: { first: number; at: number; speed: number } | undefined;
   private rowRestTimer: ReturnType<typeof setTimeout> | undefined;
   private listingLatency = 300;
@@ -663,6 +665,7 @@ export class LiveController {
   }
 
   setGuideChannels(ids: string[]): void {
+    this.visibleRows = ids;
     if (this.options.watchLineup && ids[0]) {
       this.updateViewport = undefined;
       this.updateViewportAnchor = { channel: ids[0], count: ids.length };
@@ -721,6 +724,11 @@ export class LiveController {
   }
 
   setGuideUpdateViewport(rows: readonly GuideChannel[], first: number, count: number): void {
+    const ids = rows.slice(Math.max(0, first), first + count).map(row => row.id);
+    if (ids.length !== this.visibleRows?.length || ids.some((id, index) => id !== this.visibleRows?.[index])) {
+      this.visibleRows = ids;
+      if (this.viewportDuringLineup()) this.scheduleFetch(0);
+    }
     if (!this.options.watchLineup) return;
     this.updateViewport = { rows, first: Math.max(0, first), count };
     this.updateViewportAnchor = undefined;
@@ -730,9 +738,6 @@ export class LiveController {
   /** Measure the moving edge from actual viewport reports, regardless of the input device. */
   setGuideViewport(rows: readonly GuideChannel[], first: number, visible: number, drive?: GuideDrive): void {
     this.setGuideUpdateViewport(rows, first, visible);
-    if (this.options.rowBudgetMs !== undefined) {
-      this.visibleRows = rows.slice(Math.max(0, first), first + visible).map(row => row.id);
-    }
     if (drive) {
       const { start, end } = guideReadRows(first, rows.length, visible, 0, 0, drive);
       this.setRequestedGuideChannels(rows.slice(start, end).map(row => row.id));
@@ -1035,7 +1040,11 @@ export class LiveController {
     if (this.disposed || this.guideCovered) return;
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     // Coalesce to the first deadline, rather than waiting for scrolling to stop.
-    if (this.viewportTimer !== undefined) return;
+    if (this.viewportDuringLineup()) delay = 0;
+    if (this.viewportTimer !== undefined) {
+      if (delay !== 0) return;
+      this.timing.clear(this.viewportTimer);
+    }
     this.viewportTimer = this.timing.set(() => { this.viewportTimer = undefined; this.fetch(); }, delay);
   }
 
@@ -1626,6 +1635,7 @@ export class LiveController {
     this.openingLineupReady = false;
     this.openingTuneOrder = undefined;
     this.completed.clear();
+    this.viewportCompleted.clear();
     this.refusedDays.clear();
   }
 
@@ -1738,16 +1748,28 @@ export class LiveController {
     else this.transportQueue.push(run);
   });
 
+  private viewportDuringLineup(): boolean {
+    return this.surfaces.has('guide') && (!!this.updateWork || guideLineupReading(this.options.scope));
+  }
+
   /** Read the newest viewport when a slot frees up. One read per day can land independently. */
-  private fetch(): void {
+  private fetch(foreground = false): void {
     if (this.disposed || !this.now || !this.active ||
         this.guideCovered && (!this.channelListOpen || this.guide && !this.updateWork && this.updateDueAt === undefined)) return;
-    if (this.tvTimeHold) { this.fetchQueued = true; return; }
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
+    const readingGuide = this.surfaces.has('guide');
+    const landing = readingGuide ? this.touchLanding : undefined;
+    const viewportIds = landing?.ids ?? (this.visibleRows?.length ? this.visibleRows : this.guideIds);
+    const viewportLineup = foreground ? guideViewportLineup(this.options.scope, viewportIds) : undefined;
+    if (foreground && !viewportLineup) return;
+    if (!foreground && readingGuide && (landing || this.viewportDuringLineup())) this.fetch(true);
+    if (!foreground && this.tvTimeHold) { this.fetchQueued = true; return; }
     // A pending event leaves ordinary viewport reads alone until its deadline.
     // A viewport or retry wakeup at that deadline can start the same update.
-    if (!this.updateWork && !this.guideMoving && guideUpdatePending(this.options.scope)) this.scheduleGuideUpdate();
-    if (!this.updateWork && !this.guideMoving && this.updateDueAt !== undefined && this.timing.now() >= this.updateDueAt) {
+    if (!foreground && !this.updateWork && !this.guideMoving && guideUpdatePending(this.options.scope)) this.scheduleGuideUpdate();
+    if (!foreground && !this.updateWork && !this.guideMoving && this.updateDueAt !== undefined && this.timing.now() >= this.updateDueAt) {
+      // A due refresh waits for the ordinary readers. The foreground has
+      // already been dispatched from known channels, without waiting here.
       if (this.dayReads.size || this.transportReads) return;
       this.timing.clear(this.updateTimer);
       this.updateTimer = undefined;
@@ -1767,30 +1789,32 @@ export class LiveController {
         this.runway = undefined;
         this.horizontalGuideRows = undefined;
         this.completed.clear();
+        this.viewportCompleted.clear();
         this.refusedDays.clear();
       }
     }
-    const update = this.updateWork;
-    this.fetchQueued = false;
+    const update = foreground ? undefined : this.updateWork;
+    if (!foreground) this.fetchQueued = false;
     const epoch = this.readEpoch;
-    const read = this.pendingRead;
-    const readingGuide = this.surfaces.has('guide');
+    const read = foreground ? undefined : this.pendingRead;
     const visit = this.guideVisit;
     const budget = this.options.rowBudgetMs;
-    const rowWindow = this.guideIdsKey;
+    const rowWindow = foreground ? '' : this.guideIdsKey;
     const reportedWindow = this.guideRange;
     const cancelled = () => this.disposed || this.readEpoch !== epoch || (readingGuide && (visit !== this.guideVisit ||
-      budget !== undefined && !this.windowStillNeeded(rowWindow, reportedWindow)));
+      foreground && (landing ? landing !== this.touchLanding && landing.revision !== this.publishedTouchLanding
+        : viewportIds !== (this.visibleRows?.length ? this.visibleRows : this.guideIds)) ||
+      !update && (foreground || budget !== undefined) && !this.windowStillNeeded(rowWindow, reportedWindow)));
     const channels = this.channels();
     const retained = [this.tile.target, this.options.memory.get(this.rememberKey) ?? '', this.homeZap.target, this.watchZap.target, ...this.retainedIds];
     for (const id of [this.homeZap.target, this.watchZap.target]) {
       const at = guideRowIndex(channels, id);
       if (at >= 0) retained.push(channels[(at + channels.length - 1) % channels.length]!.id, channels[(at + 1) % channels.length]!.id);
     }
-    const landing = readingGuide && !update ? this.touchLanding : undefined;
+    const landingWork = foreground ? landing : undefined;
     const landingRevision = this.touchLandingRevision;
-    const base = landing?.ids ?? (readingGuide && this.guideIds.length ? this.guideIds : channels.slice(0, 48).map(c => c.id));
-    const ids = [...new Set([...base, ...retained].filter(Boolean))].sort();
+    const base = foreground ? viewportIds : readingGuide && this.guideIds.length ? this.guideIds : channels.slice(0, 48).map(c => c.id);
+    const ids = foreground ? base : [...new Set([...base, ...retained].filter(Boolean))].sort();
     const travelDays = readingGuide && this.options.nativeGuideTime && reportedWindow && this.guide?.dayStarts
       ? guideViewportDays(this.guide, reportedWindow) : undefined;
     const days = travelDays?.length ? [...travelDays] : [this.day];
@@ -1808,12 +1832,12 @@ export class LiveController {
     }
     const viewportDay = travelDays?.[0] ?? this.day;
     const landingRead = () => {
-      if (!landing || this.touchLanding !== landing) return;
+      if (!landingWork || this.touchLanding !== landingWork) return;
       this.touchLanding = undefined;
       this.scheduleFetch(0);
     };
     const view = this.guideViewState;
-    const lineupViewport = update?.read.update.channels === undefined ? undefined : {
+    const lineupViewport = update?.read.update.channels === undefined ? undefined : () => ({
       ...(this.updateViewport ?? {
         rows: channels,
         first: Math.max(0, guideRowIndex(channels, this.updateViewportAnchor?.channel ?? '')),
@@ -1823,14 +1847,14 @@ export class LiveController {
         ? (channel: Channel) => (!view.tab || !!channel.guides?.some(guide => guide.id === view.tab)) &&
           (view.filter === 'favourites' ? !!channel.favorite : !view.filter.startsWith('group:') || channel.group === view.filter.slice(6))
         : undefined,
-    };
+    });
     const openingChannel = this.homeZap.target || this.tile.target || this.options.memory.get(this.rememberKey) || '';
     // A moving native viewport can read programmes for its already-known
     // channels before the rest of the lineup finishes paging.
     const useOpeningRows = (this.options.nativeTvGuide || this.options.nativeGuideTime) && !this.openingLineupReady;
-    const opening = readingGuide && (landing || !this.guide || this.guide.partialLineup && (useOpeningRows || !this.blocks.has(this.day))) &&
+    const opening = !foreground && readingGuide && (!this.guide || this.guide.partialLineup && (useOpeningRows || !this.blocks.has(this.day))) &&
       view.filter === 'all' && !view.tab
-      ? landing || useOpeningRows && this.guide?.partialLineup ? base
+      ? useOpeningRows && this.guide?.partialLineup ? base
         : openingChannel ? [openingChannel] : []
       : undefined;
     const onLineupReady = opening && useOpeningRows ? () => {
@@ -1838,12 +1862,14 @@ export class LiveController {
       this.openingLineupReady = true;
       this.scheduleFetch(0);
     } : undefined;
-    const openingRows = readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;
+    const openingRows = !foreground && readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;
     const previousGuide = this.guide;
     const lookahead = this.guideLookahead;
-    const projectRequestedChannels = readingGuide && (this.guideIds.length > 0 || !!landing);
+    const projectRequestedChannels = readingGuide && (this.guideIds.length > 0 || foreground);
+    const slots = foreground ? this.viewportReads : this.dayReads;
 
     for (const offset of days) {
+      if (foreground && !(travelDays?.length ? travelDays.includes(offset) : offset === viewportDay)) continue;
       if (this.refusedDays.has(offset)) continue;
       const block = this.blocks.get(offset);
       const pending = this.pendingDay;
@@ -1861,12 +1887,14 @@ export class LiveController {
       const range = dayStart !== undefined && reported ? timeWindow(reported.from, reported.to, dayStart, minutes)
         : reserved ? { from: 0, to: liveEnd } : preceding ? { from: minutes - 30, to: minutes } : { from: -1, to: 0 };
       if (reserved && range.from === 0) range.to = Math.max(range.to, liveEnd);
-      const initialLineup = readingGuide && !landing && (!base.length || this.guide?.partialLineup === true && this.openingLineupReady);
+      const initialLineup = !foreground && readingGuide && (!base.length || this.guide?.partialLineup === true && this.openingLineupReady);
       const key = JSON.stringify([ids, range.from, Math.ceil(range.to / 180), this.clockUntil, projectRequestedChannels, opening, initialLineup]);
-      const done = this.completed.get(offset);
+      const done = foreground ? undefined : this.completed.get(offset);
       const revalidate = read && done?.read !== read ? read : undefined;
-      const available = block && (!block.partialLineup || opening && useOpeningRows) &&
+      const available = block && (foreground || !block.partialLineup || opening && useOpeningRows) &&
         (!block.retryAt || this.timing.now() < block.retryAt);
+      const painted = this.viewportCompleted.get(offset);
+      if (foreground && available && painted?.model === block && painted.key === key) { landingRead(); continue; }
       if (!revalidate && available && done?.key === key) {
         if (offset === viewportDay) { landingRead(); this.advanceLookahead(lookahead, previousGuide); }
         continue;
@@ -1877,13 +1905,13 @@ export class LiveController {
         if (offset === viewportDay) { landingRead(); this.advanceLookahead(lookahead, previousGuide); }
         continue;
       }
-      const slot = `${landing ? 'landing' : readingGuide ? 'guide' : 'live'}:${offset}`;
-      if (this.dayReads.size >= 2 || this.dayReads.has(slot)) { this.fetchQueued = true; continue; }
-      this.dayReads.add(slot);
+      const slot = `${landingWork ? 'landing' : foreground ? 'viewport' : readingGuide ? 'guide' : 'live'}:${offset}`;
+      if (slots.size >= 2 || slots.has(slot)) { this.fetchQueued = true; continue; }
+      slots.add(slot);
       const started = this.timing.now();
       const calendar = this.calendar;
       const zone = this.calendarZone;
-      const onDayBounds = offset === 0 ? (start: number, end: number, nextEnd: number, previousStart: number) => {
+      const onDayBounds = !foreground && offset === 0 ? (start: number, end: number, nextEnd: number, previousStart: number) => {
         this.todayBounds = { start, end, nextEnd, previousStart };
         if (this.reserveLiveDay()) {
           // Let the selected day's read acquire the lineup first.
@@ -1900,7 +1928,12 @@ export class LiveController {
         this.updateTile();
       } : undefined;
       const apply = (model: GuideModel, complete = true) => {
-        if (readingGuide && !update && (landingRevision < this.publishedTouchLanding || landing && landing !== this.touchLanding)) return;
+        if (!foreground && readingGuide && !update && landingRevision < this.publishedTouchLanding) {
+          this.fetchQueued = true;
+          return;
+        }
+        if (foreground && (model.partialLineup && this.blocks.get(offset)?.partialLineup === false ||
+            !model.partialLineup && viewportLineup !== guideViewportLineup(this.options.scope, viewportIds))) return;
         if (cancelled() || (!readingGuide && this.surfaces.has('guide') && this.guide)) return;
         const now = this.timing.now();
         if (zone !== localeContext().timeZone || calendar !== calendarDay(now, localeContext().timeZone)) {
@@ -1911,7 +1944,7 @@ export class LiveController {
         this.now = Math.max(this.now, Math.floor(now / MINUTE) * MINUTE);
         const current = advanceGuideClock(model, this.now);
         this.blocks.set(current.day, current);
-        if (landing) this.publishedTouchLanding = landing.revision;
+        if (landingWork) this.publishedTouchLanding = landingWork.revision;
         if (current.day === 0 && current.startsAt === this.pendingDay?.start) this.pendingDay = undefined;
         if (!complete) {
           if (!this.blocks.has(this.day)) return;
@@ -1923,7 +1956,8 @@ export class LiveController {
           return;
         }
         this.listingLatency = Math.max(100, now - started, this.listingLatency * 0.8);
-        this.completed.set(offset, { key, read });
+        if (foreground) this.viewportCompleted.set(offset, { key, model: current });
+        else this.completed.set(offset, { key, read });
         // The first visible model must have the selected day, even if tomorrow finishes first.
         if (!this.blocks.has(this.day)) return;
         this.rebuildTimeline();
@@ -1932,12 +1966,12 @@ export class LiveController {
         this.syncRecordingsWindow();
         this.clockUntil = Math.max(this.clockUntil, model.currentUntil ?? 0);
         this.updateLineupInterest();
-        if (offset === this.day && this.pendingRead === read) this.pendingRead = undefined;
+        if (!foreground && offset === this.day && this.pendingRead === read) this.pendingRead = undefined;
         this.updateTile();
         if (!model.partialLineup && offset === this.day && (revalidate || !previousGuide || previousGuide.partialLineup)) {
           this.rememberOpening(this.options.memory.get(this.rememberKey) ?? '');
         }
-        if (model.partialLineup ? !onLineupReady || this.openingLineupReady : !base.length && guideClockRows(model).length) {
+        if (!foreground && (model.partialLineup ? !onLineupReady || this.openingLineupReady : !base.length && guideClockRows(model).length)) {
           this.scheduleFetch();
         }
         this.armUnavailableRows();
@@ -1968,12 +2002,11 @@ export class LiveController {
       } : undefined;
       const readDay = (cached: Channel[] | undefined) => loadGuide(this.options.source, offset, this.now, this.options.scope, this.options.images, undefined, ids, range,
         { clock: () => this.timing.now(), revalidate: read, currentUntil: this.clockUntil, archive: this.catchUpOffer.archive,
-          archiveDays: this.catchUpOffer.maxDays, initialLineup, landingViewport: !!landing, opening: cached ? [openingChannel] : opening, openingRows: cached,
+          archiveDays: this.catchUpOffer.maxDays, initialLineup, viewportLineup, opening: cached ? [openingChannel] : opening, openingRows: cached,
           onOpeningLineup, onLineupReady, onFirstPage,
           beforeLineupPage: this.options.nativeTvGuide ? this.beforeTvLineupPage : undefined, projectRequestedChannels, onDayBounds, previousHalfHour: Boolean(preceding),
-          separateDays: readingGuide, scheduleRequest: landing
-            ? request => this.scheduleRequest(request, true) : this.scheduleRequest, yieldRows: this.yieldRows,
-          cancelled, lineupViewport, retain: (done || update) && !revalidate ? block : undefined,
+          separateDays: readingGuide, scheduleRequest: foreground ? request => this.scheduleRequest(request, true) : this.scheduleRequest,
+          yieldRows: this.yieldRows, cancelled, lineupViewport, retain: (foreground || done || update) && !revalidate ? block : undefined,
           rowBudgetMs: budget ?? (update ? 6 : undefined),
           ...(readingGuide && budget !== undefined && !update && { visibleRows: this.visibleRows, onVisible: (model: GuideModel) => apply(model, false) }),
         });
@@ -1982,7 +2015,7 @@ export class LiveController {
         if (!cached || !(error instanceof VelaError) || error.status !== 400) throw error;
         return readDay(undefined);
       }).then(async model => {
-        if (this.tvTimeHold) await this.tvTimeHold.done;
+        if (!foreground && this.tvTimeHold) await this.tvTimeHold.done;
         while (update && this.guideRest) await this.guideRest.done;
         if (update) {
           if (!this.active || cancelled()) update.failed = true;
@@ -2009,7 +2042,7 @@ export class LiveController {
         if (offset === this.day) this.guideReadFailed(error, readingGuide, retryDelay);
         else if (!retryDelay) this.refusedDays.add(offset);
         }).finally(() => {
-          this.dayReads.delete(slot);
+          slots.delete(slot);
           if (this.fetchQueued && this.active && !update?.failed) this.fetch();
           this.finishGuideUpdate();
           this.scheduleGuideUpdate();

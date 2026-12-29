@@ -1,5 +1,5 @@
 import { VelaError } from '../adapter/errors';
-import type { Page } from '../wire';
+import type { Channel, Page } from '../wire';
 import { guideModelTrace } from './diagnostics';
 
 async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void,
@@ -40,4 +40,18 @@ export async function readGuidePages<T>(read: (cursor?: string) => Promise<Page<
     try { return await readPages(read, first, prefix, beforePage); }
     catch (error) { if (restart === RESTARTS || !guidePagesExpired(error)) throw error; }
   }
+}
+
+/** Only this revision, when supplied, is comparable to the lineup event. */
+export type ChannelPage = Page<Channel> & { channelsRevision?: string };
+export type LineupRevision = (revision: string | undefined) => void;
+
+export function readLineupPages(read: (cursor?: string) => Promise<ChannelPage>, first?: (items: Channel[]) => void,
+  prefix?: (items: readonly Channel[]) => void, beforePage?: () => Promise<void> | undefined, revision?: LineupRevision): Promise<Channel[]> {
+  return readGuidePages(async cursor => {
+    const page = await read(cursor);
+    // A cursor restart takes its revision from the new chain, not the failed chain.
+    if (!cursor || page.channelsRevision !== undefined) revision?.(page.channelsRevision);
+    return page;
+  }, first, prefix, beforePage);
 }
