@@ -5,11 +5,11 @@ import {
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
 import type { PlaybackPlan, Snapshot, VelaPlayerViewProps } from '@vela/player-api';
 import { useGuideCovered, useLiveContext, useLiveTile } from './live';
-import { phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from './phone-picture-plan';
+import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from './phone-picture-plan';
 
 type ViewRef = ComponentRef<typeof View>;
 type Frame = { left: number; top: number; width: number; height: number };
-type Preview = { frame: Frame; radius: number; chrome: ReactNode; shown: boolean };
+type Preview = { frame: Frame; radius: number; chrome: ReactNode; shown: boolean; holdWhileHidden?: boolean };
 type Watch = { view: VelaPlayerViewProps; chrome: ReactNode; frame: { top: number; right: number; bottom: number; left: number } };
 
 const PictureContext = createContext<{
@@ -75,7 +75,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const previewShown = !!preview?.shown && !covered && !tile.fullscreen;
   const pipHeld = live?.controller.guidePictureInPictureHeld === true;
   const plan = phonePicturePlan(tile, promoted.current,
-    previewShown || pipHeld || (!!preview && !tile.muted && !covered), watch?.view.plan);
+    pipHeld || keepsGuidePreview(preview, covered, tile.muted), watch?.view.plan);
   const previewPip = !tile.fullscreen &&
     (pipHeld || automaticPreviewPiP && previewShown && tile.state === 'playing' && tile.picturePresented);
   const pipCandidate = previewPip ? plan?.sessionId : undefined;
@@ -141,8 +141,12 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
 }
 
 /** Measure after layout, including rotation. The slot never reads scroll offsets. */
-export function PhoneGuidePreviewSlot({ height, radius, shown, chrome }: {
-  height: number; radius: number; shown: boolean; chrome: ReactNode;
+export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden }: {
+  height: number;
+  radius: number;
+  shown: boolean;
+  holdWhileHidden?: boolean;
+  chrome: ReactNode;
 }) {
   const picture = usePhoneGuidePicture();
   const anchor = useRef<ViewRef>(null);
@@ -158,8 +162,8 @@ export function PhoneGuidePreviewSlot({ height, radius, shown, chrome }: {
     return () => cancelAnimationFrame(frame);
   }, [measure, shown, height, width, windowHeight]);
   useLayoutEffect(() => {
-    if (frame) picture?.setPreview({ frame, radius, chrome, shown });
-  }, [picture, frame, radius, chrome, shown]);
+    if (frame) picture?.setPreview({ frame, radius, chrome, shown, holdWhileHidden });
+  }, [picture, frame, radius, chrome, shown, holdWhileHidden]);
   useLayoutEffect(() => () => picture?.setPreview(null), [picture]);
   return <View ref={anchor} collapsable={false} onLayout={measure} style={{ height, aspectRatio: 16 / 9 }} />;
 }

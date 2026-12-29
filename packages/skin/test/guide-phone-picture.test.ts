@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
-import { phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from '../src/widgets/guide/phone-picture-plan';
+import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSnapshot } from '../src/widgets/guide/phone-picture-plan';
 import { Tile } from '../src/widgets/guide/tile';
 
 test('opening watch on the previewed channel retains the session and player reconciliation identity', async () => {
@@ -77,4 +77,22 @@ test('the root picture provider renders the app shell before a preview or watch 
   ]);
   expect(status, errors).toBe(0);
   expect(markup).toContain('<main>Vela app shell</main>');
+});
+
+test('expanding the touch guide keeps the same player even when the preview is muted', () => {
+  const Player = () => null;
+  const plan = { sessionId: 'news' } as PlaybackPlan;
+  const tile = { plan, fullscreen: false };
+  const visible = { shown: true };
+  const expanded = { shown: false, holdWhileHidden: true };
+  const normal = phonePicturePlan(tile, null, keepsGuidePreview(visible, false, true));
+  const hidden = phonePicturePlan(tile, null, keepsGuidePreview(expanded, false, true));
+  expect(normal).toBe(plan);
+  expect(hidden).toBe(plan);
+  expect(phonePicturePlayer(Player, hidden!, { sound: { muted: true } }).key)
+    .toBe(phonePicturePlayer(Player, normal!, { sound: { muted: true } }).key);
+  expect(keepsGuidePreview(expanded, false, false)).toBe(true);
+  expect(keepsGuidePreview(expanded, true, false)).toBe(false);
+  expect(keepsGuidePreview(null, false, false)).toBe(false);
+  expect(phonePicturePlan({ ...tile, plan: null }, null, keepsGuidePreview(expanded, false, false))).toBeUndefined();
 });

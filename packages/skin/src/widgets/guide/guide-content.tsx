@@ -145,11 +145,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const phone = small && !landscape;
   const phonePicture = usePhoneGuidePicture();
   const phoneLayout = env.phoneLayout === true;
-  const sharedPicture = !!phonePicture && (phoneLayout || phonePicture.supportsPreviewPiP);
   const previewEnabled = phoneLayout && controller.guidePreviewEnabled;
   const sidebar = phoneLayout && phoneGuideSidebar(landscape, viewport.height - barBottom - viewport.insets.bottom);
   const compactPhone = phoneLayout && sidebar;
   const touchGuide = host.primaryInput === 'touch' && !Platform.isTV;
+  const sharedPicture = !!phonePicture && (touchGuide || phoneLayout || phonePicture.supportsPreviewPiP);
   const touchHeader = touchGuide && !phone && !sidebar;
   const tvHeader = isTvFocus();
   const fittedHeader = touchHeader || tvHeader;
@@ -218,6 +218,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     setZoomState(next); controller.setGuideView({ zoom: next });
   }, [controller]);
   const [expanded, setExpanded] = useState(false);
+  const hiddenTouchPreview = expanded && touchGuide && sharedPicture;
+  // Expanding changes the viewport, not the channel. The next focus move or tune can take over.
+  const keepPreviewChannel = useRef(false);
+  const toggleExpanded = () => {
+    if (touchGuide && !expanded) keepPreviewChannel.current = true;
+    setExpanded(!expanded);
+  };
   const [dayReveal, setDayReveal] = useState(0);
   const grid = useRef<GridHandle>(null);
   /** Counts the times the grid opens afresh in a guide that stays mounted. */
@@ -286,7 +293,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const shownFilter = fallsBack ? 'all' as ChannelFilter : filter;
   const shownTab = fallsBack ? '' : tabOn;
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
-  const showGrid = (landscape && phoneLayout) || !small || mode === 'guide';
+  const showGrid = hiddenTouchPreview || (landscape && phoneLayout) || !small || mode === 'guide';
   const listPresented = visible && !!view.guide && (!showGrid || !rows.length);
   useEffect(() => listPresented ? controller.presentChannelList() : undefined, [controller, listPresented]);
   const blankLineup = guideRowsBasis(listingRows)?.base;
@@ -333,8 +340,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, displayed);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
+  const lastPreviewPick = useRef(picked);
+  if (picked) lastPreviewPick.current = picked;
+  const previewPick = picked ?? (keepPreviewChannel.current ? lastPreviewPick.current : undefined);
   const followsPreview = !phoneLayout && visible && (Surface?.retainWhileCovered || !tile.fullscreen) && !landscape && !expanded && (showGrid || cinematic);
-  const previewAvailable = !!picked && (fixedPreview || (showGrid || cinematic) && !expanded);
+  const previewAvailable = !!previewPick && (fixedPreview || (showGrid || cinematic) && (!expanded || hiddenTouchPreview));
   const phoneFolded = phone && !phoneLayout && folded;
   const previewReserve = useDerivedValue(() => phone && !phoneLayout && previewAvailable ? previewHeight * fold.value : 0);
   useLayoutEffect(() => {
@@ -350,14 +360,18 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const phoneTimes = phone && chosen ? msg('ui.startEnd', { start: chosen.startLabel, end: chosen.endLabel }) : '';
   const phoneGrid = useMemo<GridProps['phone']>(() => phone ? ({
     times: phoneTimes,
-    previewReserve, fixedPreview: phoneLayout, nativeFoldProgress: nativeFold ? fold : undefined, nativePreviewHeight: previewAvailable ? previewHeight : 0, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
-  }) : undefined, [phone, phoneTimes, previewReserve, phoneLayout, nativeFold, fold, previewAvailable, previewHeight, viewport.insets.bottom, groupPanel.gestures.rail]);
+    previewReserve, fixedPreview: phoneLayout, nativeFoldProgress: nativeFold ? fold : undefined, nativePreviewHeight: previewAvailable && !hiddenTouchPreview ? previewHeight : 0, bottomInset: viewport.insets.bottom, onFold: setFolded, railGesture: groupPanel.gestures.rail,
+  }) : undefined, [phone, phoneTimes, previewReserve, phoneLayout, nativeFold, fold, previewAvailable, hiddenTouchPreview, previewHeight, viewport.insets.bottom, groupPanel.gestures.rail]);
   const previewChannel = followsPreview && pageDay === view.day && tile.state !== 'off' ? picked?.channel.id : undefined;
   const previewFocus = useCallback((channelId: string) => {
-    if (followsPreview) controller.focusGuideSelection(channelId);
+    if (followsPreview) {
+      keepPreviewChannel.current = false;
+      controller.focusGuideSelection(channelId);
+    }
   }, [controller, followsPreview]);
   const previewVisit = useRef<{ controller: LiveController; key: string } | undefined>(undefined);
   useEffect(() => {
+    if (keepPreviewChannel.current) return;
     if (!previewChannel) { previewVisit.current = undefined; return; }
     let cancelled = false;
     // The route opens its preview surface in an effect. Follow the page after it owns the tile.
@@ -372,7 +386,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
 
   const select = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     guideSelection(channel.id, programme?.id ?? '');
-    if (followsPreview) controller.followGuideSelection(channel.id);
+    if (followsPreview && !keepPreviewChannel.current) controller.followGuideSelection(channel.id);
     setSelected({ channel: channel.id, programme: programme?.id ?? '', snapshot: programme });
   }, [controller, followsPreview, setSelected]);
   useEffect(() => {
@@ -396,12 +410,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       watch(channelId, programmeId);
       return;
     }
+    if (!hiddenTouchPreview) keepPreviewChannel.current = false;
     controller.preview(channelId);
     const guide = controller.view().guide;
     const row = guide && guideRowById(guideClockRows(guide), channelId);
     const channel = row && guideClockChannel(row, guideClockEpoch(guide));
     setSelected({ channel: channelId, programme: programmeId ?? channel?.nowId ?? '' });
-  }, [controller, phoneLayout, setSelected, watch]);
+  }, [controller, hiddenTouchPreview, phoneLayout, setSelected, watch]);
   const playingInPreview = tile.state === 'playing' && !tile.fullscreen ? tile.channelId : '';
   const activation = useMemo<PhoneGuideActivation | undefined>(() => previewEnabled
     ? { playing: playingInPreview, preview: msg('live.playInPreview'), watch: msg('live.watchFullScreen') } : undefined,
@@ -528,19 +543,20 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   if (waitingForHandOffDay) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
 
   const renderPreview = (tile: TileView) => {
-    if (!picked) return null;
-    const tileVisible = (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' && guideRowIndex(rows, tile.channelId) >= 0;
+    if (!previewPick) return null;
+    const tileVisible = (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' &&
+      (keepPreviewChannel.current || guideRowIndex(rows, tile.channelId) >= 0);
     const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
     const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
-      channelChrome={touchGuide || tvHeader ? (tile.channelId === picked.channel.id ? 'none' : 'name') : undefined}
+      channelChrome={touchGuide || tvHeader ? (tile.channelId === previewPick.channel.id ? 'none' : 'name') : undefined}
       small={small || sidebar} phone={phone || sidebar} folded={phoneFolded} still={still} controller={controller} onWatch={watch}
       externalPicture={sharedPicture} />;
     return (
       <>
         <GuideHero
           look={look}
-          channel={picked.channel}
-          programme={picked.programme}
+          channel={previewPick.channel}
+          programme={previewPick.programme}
           localClock={Surface?.compactListings === true}
           small={small}
           still={still}
@@ -557,7 +573,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onRequiredHeight={fitCopy ? setRequiredCopy : undefined}
           sidebar={horizontalPreview}
           phone={phone && !sidebar}
-          tileMarksLive={!touchGuide && tileVisible && tile.channelId === picked.channel.id}
+          tileMarksLive={!touchGuide && tileVisible && tile.channelId === previewPick.channel.id}
           copyTop={sidebar && tileVisible ? tileHeight + 12 : landscape ? 8 : cinematic && band.stacked ? tileHeight + band.gap : 0}
           compact={horizontalPreview || cinematic && band.stacked}
           onWatch={watch}
@@ -568,7 +584,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           <View style={fittedHeader ? { position: 'absolute', right: side, top: 0, zIndex: 2 } : sidebar ? { position: 'absolute', right: 8, top: 4, zIndex: 2 } : phone ? { position: 'absolute', right: side, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 } : { position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
             <GuidePreviewPicture>
               {sharedPicture ? <PhoneGuidePreviewSlot height={tileHeight} radius={small ? 10 : look.radiusTile}
-                shown={visible && !phoneFolded} chrome={tileChrome} /> : tileChrome}
+                shown={visible && !phoneFolded && !hiddenTouchPreview} holdWhileHidden={visible && hiddenTouchPreview} chrome={tileChrome} /> : tileChrome}
             </GuidePreviewPicture>
           </View>
         ) : null}
@@ -587,8 +603,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       { flexShrink: 0, overflow: tvHeader ? 'visible' : 'hidden', zIndex: tvHeader ? 11 : undefined },
       horizontalPreview && { width: previewWidth },
       foldStyle,
-    ]} pointerEvents={phoneFolded ? 'none' : 'auto'}
-      aria-hidden={phoneFolded} importantForAccessibility={phoneFolded ? 'no-hide-descendants' : 'auto'} {...{ inert: phoneFolded }}>
+      hiddenTouchPreview && { position: 'absolute', top: 0, left: 0, right: horizontalPreview ? undefined : 0, opacity: 0 },
+    ]} pointerEvents={phoneFolded || hiddenTouchPreview ? 'none' : 'auto'}
+      aria-hidden={phoneFolded || hiddenTouchPreview}
+      importantForAccessibility={phoneFolded || hiddenTouchPreview ? 'no-hide-descendants' : 'auto'}
+      {...{ inert: phoneFolded || hiddenTouchPreview }}>
       <View collapsable={false} style={phone && !horizontalPreview ? { position: 'absolute', top: 0, left: 0, right: 0 } : fittedHeader ? undefined : { flex: 1 }}
         onLayout={phone && !horizontalPreview ? event => setPreviewHeight(event.nativeEvent.layout.height) : undefined}>
         {previewContent}
@@ -622,8 +641,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             { value: 'guide', label: msg('live.guide'), name: msg('live.guide') },
           ]} />
           <View style={{ flexGrow: 1 }} />
-          {touchGuide && showGrid ? <IconButton look={look} label={msg('live.backToTop')}
-            glyph="arrow-up" onPress={rewind} round /> : <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
+          {touchGuide && showGrid ? <IconButton look={look} label={msg(hiddenTouchPreview ? 'live.exitFullGuide' : 'live.backToTop')}
+            glyph={hiddenTouchPreview ? 'close' : 'arrow-up'} onPress={hiddenTouchPreview ? toggleExpanded : rewind} round /> : <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />}
           <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`} glyph="sliders"
             nativeID={GUIDE_GROUP_TRIGGER} color={shownFilter === 'listed' || shownFilter.startsWith('group:') ? look.accent : look.inkSecondary}
@@ -644,7 +663,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
           <IconButton look={look} label={msg('ui.laterProgrammes')} glyph="forward-chevron" onPress={() => shift(2)} phone />
           <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
-            glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={() => setExpanded(value => !value)} phone />
+            glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />
           <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
           {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
@@ -730,7 +749,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
               glyph={expanded ? 'close' : 'layers'}
               on={expanded}
-              onPress={() => setExpanded(e => !e)}
+              onPress={toggleExpanded}
             />
             <IconButton
               look={look}
@@ -759,8 +778,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           model={model}
           rows={rows}
           nowLineup={nowLineup}
-          nowPreviewHeight={previewAvailable ? previewHeight : 0}
-          initialWidth={viewport.width - (horizontalPreview && preview ? previewWidth : 0) - (small ? 0 : 16)}
+          nowPreviewHeight={previewAvailable && !hiddenTouchPreview ? previewHeight : 0}
+          initialWidth={viewport.width - (horizontalPreview && preview && !hiddenTouchPreview ? previewWidth : 0) - (small ? 0 : 16)}
           small={small}
           compact={landscape || compactPhone}
           compactPhone={compactPhone}
