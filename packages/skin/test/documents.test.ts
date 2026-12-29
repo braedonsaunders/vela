@@ -680,7 +680,7 @@ function stillPaintBoxes(document: SkinDocument, width: number, tv = false): str
 
 // Paths name the resolved draw roots. The glass also appears in Late Night's title frame.
 // Home picks are hero scrims. The other title picks are backdrop scrims.
-const stillPaintInventory: Record<string, readonly string[]> = {
+const stillPaintInventory: Record<string, string[]> = {
   cinematic: [],
   broadcast: [],
   gallery: [],

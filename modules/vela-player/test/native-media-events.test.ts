@@ -284,7 +284,7 @@ test('a buffered original-file scrub releases its temporary seek after assigning
 test('native live repair waits for Safari to expose a seekable range before moving the clock', async () => {
   const video = Object.assign(new EventTarget(), {
     currentTime: 10, paused: false, readyState: 4, duration: Infinity, muted: true, volume: 0,
-    seekable: { length: 1, start: () => 0, end: () => 0 },
+    seekable: { length: 1, start: (): number => 0, end: (): number => 0 },
   });
   const host = createHostContext(video as unknown as HTMLVideoElement, () => {}, undefined, false, undefined, {} as never);
   clearInterval(host.lifecycle.timer);

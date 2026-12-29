@@ -43,7 +43,8 @@ test('bindings, interactive paint, motion and non-box content fail anywhere in t
 });
 
 test('hidden paint does not allocate a texture', () => {
-  for (const hide of [{ display: 'none' }, { opacity: '0' }]) {
+  const hidden: Record<string, string>[] = [{ display: 'none' }, { opacity: '0' }];
+  for (const hide of hidden) {
     expect(isStillPaint(box({ ...wall.base.style, ...hide }))).toBe(false);
     expect(isStillPaint(box({ ...fill, 'pointer-events': 'none' }, [box({ 'box-shadow': shadow, ...hide })]))).toBe(false);
   }
