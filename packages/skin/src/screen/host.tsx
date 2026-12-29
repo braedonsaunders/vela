@@ -5,7 +5,7 @@
 // here (SkinHost.screenPress) and become the fixed actions; what leaves the screen (opening a
 // page or a route, playback, links, confirmations, toasts) is the app's (ScreenAppActions).
 // Section routes, pages and W5's surface hosts all draw through ScreenView.
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/core/react';
 import { localeContext, msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
@@ -152,6 +152,8 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
   }, [doc, width, height, locale, skin, fold, scale, host.viewport.pxStep]);
 }
 
+const EMPTY_DRAW_DOCUMENT = { targetKey: '', value: undefined };
+
 export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, section = false, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
   const vela = useVela();
   const incoming = useScreenDocument(href);
@@ -159,7 +161,14 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   holding.current = holdDocument(holding.current, target, incoming.value);
   const document = incoming.value || !holding.current ? incoming : { ...incoming, value: holding.current.value };
   const previewExpired = useVelaState(state => state.screens.preview?.expired === true);
-  const { resolved, problem } = useResolved(document.value, host);
+  // Commit the route frame and subscribe to its data before compiling or mounting a cached page.
+  // The deferred document belongs to this address, including when a retained route changes page.
+  const targetKey = JSON.stringify(target);
+  const deferPage = route || !!scrollKey;
+  const drawDocument = useMemo(() => ({ targetKey, value: document.value }), [targetKey, document.value]);
+  const deferredDocument = useDeferredValue(drawDocument, deferPage ? EMPTY_DRAW_DOCUMENT : drawDocument);
+  const drawing = deferPage ? deferredDocument : drawDocument;
+  const { resolved, problem } = useResolved(drawing.targetKey === targetKey ? drawing.value : undefined, host);
   const remotePage = active && route && !section && target.kind === 'screen' && isTvFocus();
   const address = target.kind === 'screen' ? target.page : '';
   const opening = useMemo<ScreenOpening>(() => ({ time: Date.now(), repeatedAt: -Infinity }),
@@ -169,7 +178,6 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   // document is known every given param goes, so the first read does not wait for it.
   const declared = document.value?.params;
   const pageParams = declared ? Object.fromEntries(Object.entries(params).filter(([name]) => name in declared)) : params;
-  const targetKey = JSON.stringify(target);
   const paramWrites = useMemo(() => new ParamWrites(), [targetKey, href]);
   const request = useMemo(() => (active ? { target, href, params: pageParams, context, pinnedParams: paramWrites.pinsFor(pageParams) } : undefined),
     // Params and context by value: a new object with the same entries is the same page.
@@ -236,6 +244,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   if (!page || !steady.current || !samePageWithoutRev(steady.current, page)) steady.current = page;
   const drawnPage = steady.current;
   const ctx = useMemo(() => (drawnPage ? screenRoot(drawnPage, record, state, pool) : undefined), [drawnPage, record, state, pool]);
+  const loadingCtx = useMemo(() => screenRoot(LOADING, record, state, pool), [record, state, pool]);
 
   const doc = document.value;
   const navigate = useCallback((args: Record<string, string>) => {
@@ -335,16 +344,26 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     if (next) actions.setParams(next);
   }, [actions, pageKey, paramWrites, request]);
 
+  // Activation and request changes update behavior without changing the host keys every
+  // mounted control reads. Handlers called by the committed tree see the latest request.
+  const handlers = useRef({ press, pinScreenParam, allowScreenActivation, active });
+  useLayoutEffect(() => { handlers.current = { press, pinScreenParam, allowScreenActivation, active }; },
+    [press, pinScreenParam, allowScreenActivation, active]);
+  const callbacks = useMemo(() => ({
+    screenPress: (event: ScreenPress) => handlers.current.press(event),
+    pinScreenParam: (name: string, value: string) => handlers.current.pinScreenParam(name, value),
+    allowScreenActivation: () => handlers.current.allowScreenActivation(),
+  }), []);
+  const canMultiview = !!actions.multiview;
   const screenHost = useMemo<SkinHost>(() => ({
     ...host,
-    env: { ...host.env, canMultiview: !!actions.multiview, canPlay: true, isTV: isTvFormFactor(), platform: devicePlatform(),
+    env: { ...host.env, canMultiview, canPlay: true, isTV: isTvFormFactor(), platform: devicePlatform(),
       form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: isTvFormFactor(), fold: foldOpen(host.viewport) }),
       fold: foldOpen(host.viewport) ? host.viewport.fold!.posture as 'book' | 'tabletop' : '' },
-    screenPress: press,
-    pinScreenParam,
-    allowScreenActivation,
+    ...callbacks,
     screenLinkRefusal,
-  }), [host, actions.multiview, press, pinScreenParam, allowScreenActivation, screenLinkRefusal]);
+  }), [host, canMultiview, callbacks, screenLinkRefusal]);
+  const deferredHost = useDeferredValue(screenHost);
   // env.canVisualize is the app's to say (host.env.canVisualize): false where it does not say.
   // A page in an experience's shell scrolls by its root `sections`; any other root gets a second scroller.
   useEffect(() => {
@@ -355,23 +374,24 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const loadingInSections = route && resolved?.tree.kind === 'sections' && (!page || page.load === 'loading');
   const loadingNode = loadingInSections ? resolved?.loading : undefined;
   const loadingRoot = loadingInSections ? resolved?.tree : undefined;
+  const restoreScrollKey = section ? `section:${targetKey}` : undefined;
   const runtime = useMemo<ScreenBlockRuntime>(() => createScreenBlockRuntime(
-    (node, at) => <SkinNodeFor node={node as RNode} ctx={at} />,
+    (node, at) => SkinNodeFor({ node: node as RNode, ctx: at }),
     {
       requestNeeds: sources => { if (pageKey) void vela.screens.need(pageKey, sources); },
-      loadNextPage: source => { if (pageKey && active) void vela.screens.nextSourcePage(pageKey, source); },
+      loadNextPage: source => { if (pageKey && handlers.current.active) void vela.screens.nextSourcePage(pageKey, source); },
       pageTitle: title,
       loadingNode, loadingRoot,
       presentation: doc?.presentation === 'page' ? 'page' : 'section',
-      ...(scrollKey ? { scrollKey } : {}),
+      scrollKey, restoreScrollKey,
       // Blocks that hold the named element make it the preferred focus from their first frame.
       ...(firstFocus ? { focusInitial: firstFocus } : {}),
     },
-  ), [pageKey, vela, active, title, doc?.presentation, scrollKey, firstFocus, loadingNode, loadingRoot]);
+  ), [pageKey, vela, title, doc?.presentation, scrollKey, restoreScrollKey, firstFocus, loadingNode, loadingRoot]);
 
   // The element the document names first (focus.initial) takes focus once the page draws; without
   // it (a final game has no Watch button) route focus gives the first control or reading stop.
-  const initial = resolved?.focusInitial && ctx && page?.load === 'ready' ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
+  const initial = page?.load === 'ready' ? firstFocus : '';
   useEffect(() => {
     // On a TV only, as route focus: the web and touch screens never draw focus before the viewer
     // uses the keyboard (other pages leave the web's first focus to the browser).
@@ -401,7 +421,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   return (
     <PageFocusContext.Provider value={pageFocus ?? null}>
       {remotePage && <ScreenOpeningRemote opening={opening} />}
-      <Draw host={screenHost} node={node} ctx={ctx ?? screenRoot(LOADING, record, state, pool)}
+      <Draw host={deferPage ? deferredHost : screenHost} node={node} ctx={ctx ?? loadingCtx}
         runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
       {/* A confirmation must not replace the page and detach its focused control. */}
       {toast ? <ScreenActionToast host={host} text={toast} /> : null}
@@ -438,7 +458,7 @@ const LOADING: ScreenPageState = { href: '', key: '', params: {}, sources: {}, p
 /** The page's tree (its sections scroll and keep clear of the shell themselves); or, with `status`
  * (the points to keep clear at the top), its loading or failure node filling the page below the
  * shell's bar, as the built-in Sports screen drew its skeleton and failure. */
-function Draw({ host, node, ctx, runtime, route, status }: { host: SkinHost; node: RNode; ctx: ReturnType<typeof screenRoot>; runtime: ScreenBlockRuntime; route: boolean; status?: number }) {
+const Draw = memo(function Draw({ host, node, ctx, runtime, route, status }: { host: SkinHost; node: RNode; ctx: ReturnType<typeof screenRoot>; runtime: ScreenBlockRuntime; route: boolean; status?: number }) {
   return (
     <ScreenBlockRuntimeProvider value={runtime}>
       {status !== undefined
@@ -446,7 +466,7 @@ function Draw({ host, node, ctx, runtime, route, status }: { host: SkinHost; nod
         : route ? <SkinRoute host={host} node={node} ctx={ctx} /> : <SkinRoot host={host} node={node} ctx={ctx} />}
     </ScreenBlockRuntimeProvider>
   );
-}
+});
 
 /** A document this client cannot draw: a newer renderer, a block it lacks, a broken document. */
 function Refused({ host, reason, expired = false }: { host: SkinHost; reason: string; expired?: boolean }) {

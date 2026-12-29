@@ -4,8 +4,7 @@
 //   for standings tables, measuring `tableNaturalWidth + pad * 2 + px(8)` with `pad = px(16)`).
 // - Supports `stableOrder`: preserves first-seen key order while mounted so toggling a property
 //   (such as `favorite` on a team pill) never reshuffles the shelf under a TV remote.
-// - Wraps each repeated item in `ScopedRecordNode` (`useRecordReader`) so a live record push only
-//   re-renders the card whose `$record` changed.
+// - Item nodes track their own record reads, so live updates redraw only their readers.
 // - Wraps the row in a TV `FocusBand` (`TVFocusGuideView autoFocus`) for focus memory.
 import { useCallback, useMemo, useRef } from 'react';
 import { FlatList, Platform, View, type ListRenderItem, type ViewStyle } from 'react-native';
@@ -19,7 +18,6 @@ import { ClippedFocusShelf } from './focus';
 import { AROUND_OFFSET } from '../focus-style';
 import { isTvFocus } from '../tv-focus';
 import { useBlockLook } from './look';
-import { ScopedRecordNode } from './record-scope';
 import { normalizeTableData, tableNaturalWidth } from './table-fit';
 import { useScreenBlockRuntime, type ShelfBlockNode, type TableBlockNode } from './types';
 
@@ -139,7 +137,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
   const renderItem = useCallback<ListRenderItem<ShelfEntry>>(({ item }) => renderNode ? (
     <View style={item.width !== undefined ? { width: item.width } : undefined}>
       <ClippedFocusShelf.Provider value={hasFocusableItem}>
-        <ScopedRecordNode node={node.item} ctx={item.ctx} renderNode={renderNode} />
+        {renderNode(node.item, item.ctx)}
       </ClippedFocusShelf.Provider>
     </View>
   ) : null, [node.item, renderNode, hasFocusableItem]);

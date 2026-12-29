@@ -1,32 +1,33 @@
 // The `sections` layout block (`docs/plugin-screens.md` §6): vertical page scroll of sections.
 // - Isolates each section child inside an error boundary (`SectionBoundary`) so one bad section
 //   never takes down the page.
-// - Mounts the first `FIRST_SECTIONS = 3` sections on the initial frame and streams the remaining
+// - Mounts the leading section on the initial frame and streams the remaining
 //   sections one per animation frame (`useStreamedCount`).
 // - Wraps each section in a staggered entrance motion (`SectionRise`: opacity + 18px translateY, delay
 //   `min(index, 3) * 70ms`, skipped when `still` is true).
 // - Calls `requestNeeds` when a section with `needs: string[]` is about to mount.
 // - Gives standalone pages a hidden level-1 heading on the web.
 // - Wraps sections with focusable children on hosts with system focus in a `FocusBand` for per-section focus
-//   memory. `ScopedRecordNode` limits record-driven updates to the section reading the record.
-import { Component, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
+//   memory.
+import { Component, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Platform, ScrollView, Text, TVFocusGuideView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
 import { hasChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../screen/transition';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
+import { ScreenActive } from '../screen-active';
 import { InheritedContext, useHost } from '../host';
 import { guidedTvFocus, isTvFocus } from '../tv-focus';
+import { useFocusedDirectionKeys } from '../tv-keys';
 import { fill, holds, type Template } from '../resolve';
 import { inheritText } from '../text-inheritance';
 import type { Ctx, Env } from '../vocabulary';
 import { PageFocusGroup } from '../escape';
 import { FocusBand, hasFocusableChild } from './focus';
-import { FIRST_SECTIONS, initialStreamedCount, nextStreamedCount, parsePoints } from './layout-math';
+import { initialStreamedCount, nextStreamedCount, parsePoints, sectionResumeOffset } from './layout-math';
 import { sectionsContentPadding, sectionsPagePadding } from './sections-padding';
 import { boxStyle } from '../translate';
 import { PageContentWidth, useBlockLook, type BlockLook } from './look';
-import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type BlockRNodeCommon, type SectionsBlockNode } from './types';
 
 const HIDDEN_H1: TextStyle = {
@@ -50,41 +51,45 @@ export class SectionBoundary extends Component<{ name: string; children: ReactNo
   }
 }
 
-export function useStreamedCount(count: number): number {
+function useStreamedCount(count: number, active: boolean) {
   const [mounted, setMounted] = useState(() => initialStreamedCount(count));
   const leading = initialStreamedCount(count);
   const shown = Math.min(count, Math.max(mounted, leading));
+  const advance = useCallback(() => {
+    // Scroll and the next frame can both ask for this section. Advance only from the count
+    // they observed, so a queued transition cannot add another section to an urgent commit.
+    setMounted(previous => previous <= shown ? nextStreamedCount(shown, count) : previous);
+  }, [count, shown]);
   useEffect(() => {
     if (mounted > count) setMounted(count);
-    if (shown >= count) return;
-    // Give the leading sections a paint before expanding the rest.
+    if (!active || shown >= count) return;
     let next = 0;
     const frame = requestAnimationFrame(() => {
-      const expand = () => setMounted(nextStreamedCount(shown, count));
+      const expand = () => startTransition(advance);
       if (shown === leading) next = requestAnimationFrame(expand);
       else expand();
     });
     return () => { cancelAnimationFrame(frame); cancelAnimationFrame(next); };
-  }, [count, leading, mounted, shown]);
-  return shown;
+  }, [count, leading, mounted, shown, active, advance]);
+  return { shown, advance };
 }
 
-function SectionRise({ look, index, children }: { look: BlockLook; index: number; children: ReactNode }) {
-  const t = useSharedValue(look.still ? 1 : 0);
+function SectionRise({ still, index, children, onLayout }: { still: boolean; index: number; children: ReactNode; onLayout: (event: LayoutChangeEvent) => void }) {
+  const t = useSharedValue(still ? 1 : 0);
   useEffect(() => {
-    if (look.still) { t.value = 1; return; }
+    if (still) { t.value = 1; return; }
     if (t.value === 1) return;
     t.value = withDelay(
       Math.min(index, 8) * 70,
       withTiming(1, { duration: 620, easing: Easing.bezier(0.16, 1, 0.3, 1) }),
     );
     return () => cancelAnimation(t);
-  }, [look.still, index, t]);
+  }, [still, index, t]);
   const animated = useAnimatedStyle(() => ({
     opacity: t.value,
     transform: [{ translateY: (1 - t.value) * 18 }],
   }));
-  return <Animated.View style={animated}>{children}</Animated.View>;
+  return <Animated.View onLayout={onLayout} style={animated}>{children}</Animated.View>;
 }
 
 function SectionsPlaceholder({ look }: { look: BlockLook }) {
@@ -116,6 +121,27 @@ function SectionsPlaceholder({ look }: { look: BlockLook }) {
     </View>
   );
 }
+
+const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ctx, look, renderNode, directional, guided, measured }: {
+  child: SectionsBlockNode['children'][number]; id: string; index: number; loading: boolean; ctx: Ctx;
+  look: BlockLook; renderNode: NonNullable<ReturnType<typeof useScreenBlockRuntime>>['renderNode'];
+  directional: boolean; guided: boolean; measured(child: SectionsBlockNode['children'][number], height: number): void;
+}) {
+  const onLayout = useCallback((event: LayoutChangeEvent) => measured(child, event.nativeEvent.layout.height), [child, measured]);
+  const keepControls = hasChoiceControls(child);
+  const [content, placeholder] = sectionContent<ReactNode>(
+    renderNode(child, ctx),
+    loading ? <SectionsPlaceholder look={look} /> : null, loading, keepControls,
+  );
+  const rendered = <>{content}{placeholder}</>;
+  // Guided focus is already remembered inside tabs and shelves. Empty outer guides steal it.
+  const band = directional && !guided && (keepControls || !loading && hasFocusableChild(child))
+    ? <FocusBand>{rendered}</FocusBand> : rendered;
+  const body = directional ? <PageFocusGroup kind="section">{band}</PageFocusGroup> : band;
+  return <SectionBoundary name={id}>
+    <SectionRise still={look.still} index={index} onLayout={onLayout}>{body}</SectionRise>
+  </SectionBoundary>;
+});
 
 function collectNodeNeeds(node: unknown, shown?: (node: unknown) => boolean): string[] {
   if (!node || typeof node !== 'object') return [];
@@ -193,114 +219,138 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   }
   const text = inheritText(parentText, inheritedRows, host.viewport);
 
-  const held = heldSourceConditions(ctx);
-  const visibleChildren = loading ? [] : node.children.flatMap((child, index) => {
-    const visibility = sectionVisibility(child, ctx, host.env, held);
+  const held = useMemo(() => heldSourceConditions(ctx), [ctx]);
+  const env = host.env;
+  const visibleChildren = useMemo(() => loading ? [] : node.children.flatMap((child, index) => {
+    const visibility = sectionVisibility(child, ctx, env, held);
     return visibility === 'hidden' ? [] : [{ child, index, loading: visibility === 'held' }];
-  });
-  const mountedCount = useStreamedCount(visibleChildren.length);
+  }), [loading, node.children, ctx, env, held]);
+  const active = useContext(ScreenActive);
+  const { shown: mountedCount, advance } = useStreamedCount(visibleChildren.length, active);
+  const preloads = useMemo(() => embedded ? [] : node.children.flatMap(child => collectNodeNeeds(child)), [embedded, node]);
 
-  // Trigger lazy `needs` for sections that are mounted or next up to mount.
+  // Standalone pages prefetch all lazy sources once. Experience pages ask only for shown
+  // branches of the mounted and upcoming sections (music Home leaves spoken shelves alone).
   useEffect(() => {
-    if (!runtime?.requestNeeds || loading) return;
-    const upcoming = visibleChildren.slice(0, mountedCount + 1);
-    const needed = new Set<string>();
-    // An experience page reads only what its shown branches need (music Home never reads the spoken
-    // shelves); a standalone page also preloads its other sections.
-    for (const child of embedded ? [] : node.children) {
-      for (const s of collectNodeNeeds(child)) needed.add(s);
-    }
-    const shown = embedded ? (n: unknown) => sectionWhenHolds(n, ctx, host.env) : undefined;
-    for (const { child } of upcoming) {
-      for (const s of collectNodeNeeds(child, shown)) needed.add(s);
-    }
+    if (!loading && active && preloads.length) runtime?.requestNeeds?.(preloads);
+  }, [runtime, loading, active, preloads]);
+  useEffect(() => {
+    if (!embedded || !runtime?.requestNeeds || loading || !active) return;
+    const shown = (n: unknown) => sectionWhenHolds(n, ctx, env);
+    const needed = new Set(visibleChildren.slice(0, mountedCount + 1).flatMap(({ child }) => collectNodeNeeds(child, shown)));
     if (needed.size > 0) runtime.requestNeeds([...needed]);
-  }, [runtime, loading, visibleChildren.length, mountedCount, node.children, embedded, ctx, host.env]);
-
+  }, [runtime, loading, active, visibleChildren, mountedCount, embedded, ctx, env]);
   // A page in an experience's shell keeps its scroll by its key and is put back where it was once its
   // content is tall enough (a drag first leaves it where the viewer takes it).
-  const scrollKey = runtime?.scrollKey;
-  const resume = useRef(scrollKey ? pageScrollMemory.resume(scrollKey) : 0);
+  const scrollKey = runtime?.scrollKey ?? runtime?.restoreScrollKey;
+  const resume = useRef(0);
+  useLayoutEffect(() => { resume.current = scrollKey ? pageScrollMemory.resume(scrollKey) : 0; }, [scrollKey]);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const [holdOpeningExtent, setHoldOpeningExtent] = useState(false);
-  const keep = (event: NativeSyntheticEvent<NativeScrollEvent>) => { if (scrollKey) pageScrollMemory.keep(scrollKey, event.nativeEvent.contentOffset.y); };
-  const memory = scrollKey ? {
-    ref: scroller,
-    onScrollEndDrag: keep,
-    onMomentumScrollEnd: keep,
-    scrollEventThrottle: 64,
-  } : {};
+  const keep = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (active && scrollKey && resume.current === 0) pageScrollMemory.keep(scrollKey, event.nativeEvent.contentOffset.y);
+  };
 
-  if (!runtime) return null;
-
-  // Pages in an experience shell draw their own headings. A second, invisible heading
-  // with the document title would repeat the visible heading in the accessibility tree.
-  const title = embedded ? undefined : runtime.pageTitle;
+  // Keep the pending tail in the scroll extent. It has no focus targets or pointer handlers.
+  const title = embedded ? undefined : runtime?.pageTitle;
   const shown = visibleChildren.slice(0, mountedCount);
-  const staging = mountedCount < visibleChildren.length;
-  // Leave room for an opening swipe, including during the first staged content paint.
+  const tail = visibleChildren.slice(mountedCount);
+  const staging = tail.length > 0;
+  useFocusedDirectionKeys(active && directional && staging, event => {
+    if (event.eventType === 'down' && event.eventKeyAction !== 1) advance();
+  });
+  const viewportHeight = useRef(look.height - viewportTop);
+  const endPad = bottomPad + (runtime?.scrollKey?.startsWith('listen:') ? miniPlayerInset : 0);
+  const heights = useMemo(() => new Map<SectionsBlockNode['children'][number], number>(), [node, look.width, look.height, px]);
+  const measured = useCallback((child: SectionsBlockNode['children'][number], height: number) => {
+    if (height > 0) heights.set(child, height);
+  }, [heights]);
+  const restore = (height: number, hasTail: boolean) => {
+    if (resume.current <= 0 || loading || !active) return;
+    const y = sectionResumeOffset(resume.current, height, viewportHeight.current, hasTail);
+    if (y === undefined) return;
+    scroller.current?.scrollTo({ y, animated: false });
+    resume.current = 0;
+  };
+  const reserve = tail.reduce((height, { child }) => {
+    const authored = child.base.style.height ?? child.base.style['min-height'];
+    return height + (heights.get(child) ?? parsePoints(typeof authored === 'string' ? authored : undefined, px, px(260))) + gap;
+  }, 0);
   const openingHeight = look.height + px(180);
+  const tailTop = useRef<number>(0);
+  if (!runtime) return null;
   const testID = node.testId ? fill(node.testId as Template, ctx, host.env).trim() || undefined : undefined;
 
+  const scroll = (
+    <ScrollView
+      testID={testID}
+      style={{ flex: 1, marginTop: viewportTop }}
+      contentContainerStyle={{
+        paddingTop: loading ? headerClearance - viewportTop : topPad - viewportTop,
+        paddingBottom: loading ? 0 : endPad,
+        ...(loading ? {} : sidePads),
+        minHeight: loading || holdOpeningExtent ? openingHeight : undefined,
+        gap,
+      }}
+      showsVerticalScrollIndicator={!Platform.isTV}
+      ref={scroller}
+      onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; }}
+      onScrollEndDrag={scrollKey ? keep : undefined}
+      onMomentumScrollEnd={scrollKey ? keep : undefined}
+      scrollEventThrottle={staging ? 16 : 64}
+      onScroll={staging || scrollKey ? event => {
+        const { contentOffset, layoutMeasurement } = event.nativeEvent;
+        if (staging && tailTop.current > 0) {
+          const edge = tailTop.current - gap;
+          if (contentOffset.y + layoutMeasurement.height * 2 >= edge) advance();
+          // A fling can outrun the next commit. Keep one real section in reach instead of
+          // letting the entire viewport land on the unmounted tail.
+          if (contentOffset.y >= edge && edge > 0) {
+            scroller.current?.scrollTo({ y: Math.max(0, edge - layoutMeasurement.height / 2), animated: false });
+            return;
+          }
+        }
+        if (!loading) keep(event);
+      } : undefined}
+      onScrollBeginDrag={() => {
+        resume.current = 0;
+        if (loading) setHoldOpeningExtent(true);
+      }}
+      onContentSizeChange={(_width, height) => {
+        if (!loading && holdOpeningExtent && height > openingHeight) setHoldOpeningExtent(false);
+        if (!staging) restore(height, false);
+      }}
+    >
+      {loading ? runtime.renderNode(loading, ctx) : null}
+      {!loading && Platform.OS === 'web' && title ? (
+        <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={HIDDEN_H1}>
+          {title}
+        </Text>
+      ) : null}
+      {shown.map(({ child, index, loading }, idx) => {
+        const keepControls = hasChoiceControls(child);
+        const rawId = child.id ?? child.testId;
+        // A label or id bound to the changing data cannot identify a mounted control shell.
+        const id = (keepControls && typeof rawId !== 'string' ? '' : rawId
+          ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
+        return <SectionFrame key={id} id={id} child={child} index={Math.min(idx, 3)} loading={loading}
+          ctx={ctx} look={look} renderNode={runtime.renderNode} directional={directional} guided={guidedTV} measured={measured} />;
+      })}
+      {staging ? <View onLayout={({ nativeEvent: { layout } }) => {
+        tailTop.current = layout.y;
+        restore(layout.y - gap, true);
+      }} pointerEvents="none" accessible={false} accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants" style={{ height: Math.max(0, reserve - gap), overflow: 'hidden' }}>
+        <SectionsPlaceholder look={look} />
+      </View> : null}
+    </ScrollView>
+  );
   return (
     <InheritedContext.Provider value={text}>
       <PageContentWidth.Provider value={contentWidth}>
-      <ScrollView
-        testID={testID}
-        style={{ flex: 1, marginTop: viewportTop }}
-        contentContainerStyle={{
-          paddingTop: loading ? headerClearance - viewportTop : topPad - viewportTop,
-          paddingBottom: loading ? 0 : bottomPad + (scrollKey?.startsWith('listen:') ? miniPlayerInset : 0),
-          ...(loading ? {} : sidePads),
-          minHeight: loading || holdOpeningExtent ? openingHeight : undefined,
-          gap,
-        }}
-        showsVerticalScrollIndicator={!Platform.isTV}
-        {...memory}
-        onScrollBeginDrag={() => {
-          resume.current = 0;
-          if (loading) setHoldOpeningExtent(true);
-        }}
-        onContentSizeChange={(_width, height) => {
-          if (!loading && holdOpeningExtent && height > openingHeight) setHoldOpeningExtent(false);
-          if (resume.current > 0 && height > resume.current) {
-            scroller.current?.scrollTo({ y: resume.current, animated: false });
-            resume.current = 0;
-          }
-        }}
-      >
-        {loading ? runtime.renderNode(loading, ctx) : null}
-        {!loading && Platform.OS === 'web' && title ? (
-          <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={HIDDEN_H1}>
-            {title}
-          </Text>
-        ) : null}
-        {shown.map(({ child, index, loading }, idx) => {
-          const keepControls = hasChoiceControls(child);
-          const rawId = child.id ?? child.testId;
-          // A label or id bound to the changing data cannot identify a mounted control shell.
-          const id = (keepControls && typeof rawId !== 'string' ? '' : rawId
-            ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
-          const [content, placeholder] = sectionContent<ReactNode>(
-            <ScopedRecordNode key="content" node={child} ctx={ctx} renderNode={runtime.renderNode} />,
-            loading ? <SectionsPlaceholder key="loading" look={look} /> : null, loading, keepControls,
-          );
-          const rendered = <>{content}{placeholder}</>;
-          // Hosts with guided focus already remember focus in tabs and shelves. An outer
-          // guide would intercept vertical navigation when its conditional content is empty.
-          const band = !guidedTV && (keepControls || !loading && hasFocusableChild(child))
-            ? <FocusBand>{rendered}</FocusBand>
-            : rendered;
-          return (
-            <SectionBoundary key={id} name={id}>
-              <SectionRise look={look} index={Math.min(idx, FIRST_SECTIONS)}>
-                {directional ? <PageFocusGroup kind="section">{band}</PageFocusGroup> : band}
-              </SectionRise>
-            </SectionBoundary>
-          );
-        })}
-        {staging ? <SectionsPlaceholder look={look} /> : null}
-      </ScrollView>
+        {directional && TVFocusGuideView
+          ? <TVFocusGuideView style={{ flex: 1 }} trapFocusDown={staging}>{scroll}</TVFocusGuideView>
+          : scroll}
       </PageContentWidth.Provider>
     </InheritedContext.Provider>
   );

@@ -116,7 +116,7 @@ export function parsePoints(raw: string | undefined, px: (n: number) => number, 
   return parseCssLength(raw, px) ?? fallback;
 }
 
-export const FIRST_SECTIONS = 3;
+export const FIRST_SECTIONS = 1;
 
 /** Computes the initial and next streamed section counts so the first frame mounts at most `FIRST_SECTIONS`. */
 export function initialStreamedCount(total: number, first = FIRST_SECTIONS): number {
@@ -127,6 +127,13 @@ export function nextStreamedCount(mounted: number, total: number, first = FIRST_
   if (total <= first) return Math.max(0, total);
   if (mounted >= total) return total;
   return Math.max(first, mounted + 1);
+}
+
+/** Use only laid out content when restoring; the remaining extent belongs to skeletons. */
+export function sectionResumeOffset(offset: number, height: number, viewport: number, staging: boolean): number | undefined {
+  const end = Math.max(0, height - viewport);
+  if (staging && offset > end) return undefined;
+  return Math.min(offset, end);
 }
 
 /** A horizontal shelf clips at its cross-axis edges, so reserve the outset ring's clearance. */

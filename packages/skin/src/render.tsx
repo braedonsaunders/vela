@@ -459,12 +459,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   // Development: a probe (tools/perf/screen-record-push.ts) may count which nodes draw.
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
-  usePager(readsPager(node) ? ctx.row?.id : undefined);
+  usePager(ctx.row && readsPager(node) ? ctx.row.id : undefined);
   const { env, doc, nativeCollections, nativeGridIntent } = useHost();
-  const loadingLibraryNav = useContext(LoadingLibraryNav);
-  const hiddenLibraryNav = useContext(HiddenLibraryNav);
-  const surfaceSlots = useContext(SurfaceSlots);
-  const horizontal = useContext(RowScroll) !== null;
   // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
   if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
     && !use(HomeSecondaryContent)) return null;
@@ -472,14 +468,14 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (env.route === 'home' && env.tv && ctx.row && liteRender() && node.kind === 'box'
     && canSkipDisabledPager(node) && holds(node.disabled, ctx, env)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
-  if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
-  if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
+  if (node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready' && !use(LoadingLibraryNav)) return null;
+  if (node.kind === 'box' && node.base.style.position === 'sticky' && use(HiddenLibraryNav)
     && node.children.some(child => child.id === 'vela-library-views')) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {withBoxArtwork(node, ctx, artwork, <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />)}
     </View>;
   }
-  if (hiddenLibraryNav && node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget')) {
+  if (node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget') && use(HiddenLibraryNav)) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {node.kind === 'box' ? withBoxArtwork(node, ctx, artwork, <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />) : <Widget node={node} ctx={ctx} />}
     </View>;
@@ -496,7 +492,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const steadyHero = node.over === 'home.hero' && Platform.isTV;
     // Cast and Extras are already mounted. Let their native focus engine move
     // directly between controls instead of routing each move through JS.
-    const rail = horizontal && nativeGridIntent && node.over === 'row.items';
+    const rail = node.over === 'row.items' && nativeGridIntent && use(RowScroll) !== null;
+    const surfaceSlots = node.over === 'home.rows' || node.over === 'library.rows' || node.over === 'detail.related' ? use(SurfaceSlots) : null;
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
     const contexts = items(node, ctx, env, doc.document.traits?.progressFirst).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
     const draw = (c: Ctx) => {

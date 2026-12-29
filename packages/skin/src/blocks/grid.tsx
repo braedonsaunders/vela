@@ -10,7 +10,6 @@ import { boxStyle } from '../translate';
 import type { Ctx, Env } from '../vocabulary';
 import { chunkGridRows, parsePoints } from './layout-math';
 import { useBlockLook } from './look';
-import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type GridBlockNode } from './types';
 import { PillButton } from './media/parts';
 import { isTvFocus } from '../tv-focus';
@@ -85,7 +84,7 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
           onLayout={rIdx === 0 && fontScale >= LARGE_CARD_TEXT_SCALE ? measureRow : undefined}>
           {row.map(cell => (
             <View key={cell.key} style={{ flex: 1 }}>
-              <ScopedRecordNode node={node.item} ctx={cell.ctx} renderNode={runtime.renderNode} />
+              {runtime.renderNode(node.item, cell.ctx)}
             </View>
           ))}
           {row.length < columns

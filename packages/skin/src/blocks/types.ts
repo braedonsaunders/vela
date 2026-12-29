@@ -68,6 +68,8 @@ export interface ScreenBlockRuntime {
   /** Renderer 20, a page in an experience's shell: the page's key, under which `sections` keeps and
    * restores its scroll (screen/scroll-memory.ts). */
   scrollKey?: string;
+  /** Scroll memory for a route outside an experience shell. */
+  restoreScrollKey?: string;
 }
 
 const ScreenBlockRuntimeContext = createContext<ScreenBlockRuntime | null>(null);
@@ -91,6 +93,7 @@ export function createScreenBlockRuntime(
     focusInitial?: string;
     presentation?: 'section' | 'page';
     scrollKey?: string;
+    restoreScrollKey?: string;
   } = {},
 ): ScreenBlockRuntime {
   return {

@@ -21,6 +21,7 @@ import {
   marqueeScrolls,
   marqueeStep,
   nextStreamedCount,
+  sectionResumeOffset,
   parseItemWidth,
   parsePoints,
   resolveActiveTabValue,
@@ -247,13 +248,21 @@ describe('layout-math (itemWidth, streaming sections, stableOrder, tabs binding,
     expect(parsePoints(undefined, idPx, 26)).toBe(26);
   });
 
-  test('initialStreamedCount and nextStreamedCount mount first 3 sections then stream +1 per frame', () => {
-    expect(FIRST_SECTIONS).toBe(3);
-    expect(initialStreamedCount(2)).toBe(2);
-    expect(initialStreamedCount(7)).toBe(3);
+  test('initialStreamedCount and nextStreamedCount mount one section before streaming the remainder', () => {
+    expect(FIRST_SECTIONS).toBe(1);
+    expect(initialStreamedCount(0)).toBe(0);
+    expect(initialStreamedCount(7)).toBe(1);
+    expect(nextStreamedCount(1, 7)).toBe(2);
     expect(nextStreamedCount(3, 7)).toBe(4);
     expect(nextStreamedCount(4, 7)).toBe(5);
     expect(nextStreamedCount(7, 7)).toBe(7);
+  });
+
+  test('deep scroll restoration waits for a real viewport of cards', () => {
+    expect(sectionResumeOffset(1200, 1700, 750, true)).toBeUndefined();
+    expect(sectionResumeOffset(1200, 1950, 750, true)).toBe(1200);
+    expect(sectionResumeOffset(1200, 1700, 750, false)).toBe(950);
+    expect(sectionResumeOffset(1200, 500, 750, false)).toBe(0);
   });
 
   test('applyStableOrder preserves first-seen key order when items reshuffle', () => {
