@@ -5,7 +5,7 @@
 // here (SkinHost.screenPress) and become the fixed actions; what leaves the screen (opening a
 // page or a route, playback, links, confirmations, toasts) is the app's (ScreenAppActions).
 // Section routes, pages and W5's surface hosts all draw through ScreenView.
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/core/react';
 import { msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
@@ -23,6 +23,7 @@ import { resolveUi } from '../resolve/ui';
 import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
 import { ScreenBlockRuntimeProvider, createScreenBlockRuntime, samePageWithoutRev, useBlockLook, type ScreenBlockRuntime } from '../blocks';
 import { screenRoot } from './items';
+import { ParamWrites } from './param-writes';
 import { openLinkRefusal } from '../blocks/action-validation';
 import { useRemote } from '../widgets/player/remote';
 import { viewerMovedSince } from '../route-focus';
@@ -167,6 +168,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     // Params and context by value: a new object with the same entries is the same page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [active, href, JSON.stringify(target), JSON.stringify(pageParams), JSON.stringify(context ?? null)]);
+  // Before the effects of what is drawn (a tab strip pins its default in one).
+  const paramWrites = useRef(new ParamWrites());
+  useLayoutEffect(() => { if (request) paramWrites.current.drawn(request.params); }, [request]);
   const { key, page: shown } = useScreenPage(request);
   // Hidden, the page stops following its topic; what it last drew stays until it is shown again.
   const last = useRef<{ key: string; page: ScreenPageState } | null>(null);
@@ -239,10 +243,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         // `name` (documents), `param` (the tabs block) or the plain argument.
         const name = args.name || args.param || p.arg;
         if (!name || !drawnPage || !request) return;
-        const next = { ...request.params, [name]: args.value ?? '' };
-        for (const cleared of (args.clear ?? '').split(',').filter(Boolean)) delete next[cleared];
-        if (!next[name]) delete next[name];
-        actions.setParams(next);
+        actions.setParams(paramWrites.current.next(request.params, name, args.value ?? '', (args.clear ?? '').split(',').filter(Boolean)));
         return;
       }
       case 'toggle': setState(s => ({ ...s, [flag]: s[flag] === 'true' ? '' : 'true' })); return;
