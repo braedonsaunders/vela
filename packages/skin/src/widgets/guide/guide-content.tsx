@@ -395,7 +395,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     ? { channel: selectedDetails.channel, programme: guideClockProgramme(successor, epoch) }
     : selectedDetails;
   useLayoutEffect(() => {
-    if (!visible || panelOpen) return;
+    // A programme opened live can end behind the full-screen picture, so it is remembered there too.
+    if (panelOpen || !visible && returnFromPlayback.current?.replay) return;
     const programme = picked?.programme;
     if (programme?.airing && picked?.channel.id === displayed.channel &&
         (programme.id === displayed.programme || successor)) {
@@ -403,6 +404,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     } else if (!armed) liveSelection.current = undefined;
     if (successor && programme && picked) {
       setSelected({ channel: picked.channel.id, programme: programme.id, snapshot: programme });
+      if (returnFromPlayback.current?.channel === picked.channel.id && !returnFromPlayback.current.replay) {
+        returnFromPlayback.current = { channel: picked.channel.id, programme: programme.id };
+      }
       grid.current?.followAiring?.(picked.channel, programme);
     }
   }, [visible, panelOpen, displayed.channel, displayed.programme, picked, armed, successor, setSelected]);
@@ -497,7 +501,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     ? { playing: playingInPreview, preview: msg('live.playInPreview'), watch: msg('live.watchFullScreen') } : undefined,
   [previewEnabled, playingInPreview]);
   const replay = useCallback((channelId: string, programmeId: string, kind: 'catchUp' | 'startOver') => {
-    returnFromPlayback.current = { channel: channelId, programme: programmeId };
+    returnFromPlayback.current = { channel: channelId, programme: programmeId, replay: true };
+    liveSelection.current = undefined;
     if (grid.current) notePress(null, '');
     controller.playProgramme(channelId, programmeId, kind);
   }, [controller]);
