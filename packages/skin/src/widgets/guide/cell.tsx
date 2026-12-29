@@ -1,5 +1,5 @@
 import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from './geometry';
-import { landscapeGuideDetailFits } from './phone-layout';
+import { LANDSCAPE_GUIDE_COPY, landscapeGuideCopy } from './phone-layout';
 import { GUIDE_REMINDER_SIZE, reminderAccessibility } from './reminder-marks';
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
@@ -108,7 +108,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const showMarks = room === 'marks' || room === 'detail';
   const compactCopy = landscapeScale !== undefined;
   const showDetails = room === 'detail' && (landscapeScale === undefined ||
-    landscapeGuideDetailFits(height - 4, 18 * landscapeScale, 15 * landscapeScale, 2));
+    landscapeGuideCopy(height, landscapeScale).fits);
   // A past programme the archive still holds looks playable: it keeps its colour and gains a replay mark.
   const replay = p.replay === 'catchUp';
   const id = cellId(p.id, channel.id);
@@ -205,17 +205,17 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, compactCopy, 
   details?: string;
   inset: number;
 }) {
-  return <View style={{ flex: 1, justifyContent: 'center', gap: compactCopy ? 2 : small ? 3 : 4, paddingHorizontal: inset, minWidth: 0 }}>
+  return <View style={{ flex: 1, justifyContent: 'center', gap: compactCopy ? LANDSCAPE_GUIDE_COPY.gap : small ? 3 : 4, paddingHorizontal: inset, minWidth: 0 }}>
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
       {replayId === undefined ? null : <View style={{ width: small ? 11 : 12 }} testID={lightweight ? undefined : `replay-${replayId}`}>
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
       </View>}
       {mark ? <RecordDot look={look} mark={mark} size={small ? 7 : 8} /> : null}
       {reminder && !lightweight ? <Glyph name="bell" size={Platform.isTV ? GUIDE_REMINDER_SIZE / 1.3 : GUIDE_REMINDER_SIZE} color={look.accent} /> : null}
-      <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0, ...(compactCopy && { lineHeight: 18, includeFontPadding: false }) }}>{title}</Line>
+      <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0, ...(compactCopy && { lineHeight: LANDSCAPE_GUIDE_COPY.title, includeFontPadding: false }) }}>{title}</Line>
     </View>
     {hasDetails ? <View style={compactCopy ? undefined : { height: 20 }}>
-      {details === undefined ? null : <Line look={look} size={12} color={airing ? look.programmeLiveInk : look.programmeSecondary} style={compactCopy ? { lineHeight: 15, includeFontPadding: false } : undefined} tabular>{details}</Line>}
+      {details === undefined ? null : <Line look={look} size={12} color={airing ? look.programmeLiveInk : look.programmeSecondary} style={compactCopy ? { lineHeight: LANDSCAPE_GUIDE_COPY.detail, includeFontPadding: false } : undefined} tabular>{details}</Line>}
     </View> : null}
   </View>;
 });

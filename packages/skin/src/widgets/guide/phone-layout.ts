@@ -19,6 +19,18 @@ export function landscapeGuideDetailFits(height: number, title: number, detail: 
   return Math.ceil(title) + Math.ceil(detail) + gap <= height;
 }
 
+// Use the same line boxes and edge clearance in the DOM, canvas and native touch views.
+export const LANDSCAPE_GUIDE_COPY = { title: 18, detail: 15, gap: 2, edge: 2 } as const;
+
+export function landscapeGuideCopy(height: number, scale: number) {
+  const { gap, edge } = LANDSCAPE_GUIDE_COPY;
+  const title = Math.ceil(LANDSCAPE_GUIDE_COPY.title * scale);
+  const detail = Math.ceil(LANDSCAPE_GUIDE_COPY.detail * scale);
+  const fits = landscapeGuideDetailFits(height - 2 * edge, title, detail, gap);
+  const top = (height - title - (fits ? gap + detail : 0)) / 2;
+  return { fits, top, title, detail, gap };
+}
+
 export const COMPACT_PHONE_GUIDE_ROW = 44;
 export const COMPACT_PHONE_GUIDE_RULER = 32;
 

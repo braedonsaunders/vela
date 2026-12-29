@@ -28,6 +28,7 @@ struct GuideTouchStyle {
     let nowList: Bool, small: Bool, phone: Bool, reduceMotion: Bool
     let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat, leading: CGFloat, trailing: CGFloat, reserve: CGFloat
     let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool, landscapeRows: Bool, topInToolbar: Bool, compactHeader: Bool
+    let landscapeCell: [String: Any]?
     let tapLabels: [String: String]
     let identity: GuideChannelIdentity?
     let logoStar: GuideLogoStar?
@@ -52,13 +53,14 @@ struct GuideTouchStyle {
         fixedPreview = raw["fixedPreview"] as? Bool == true
         compactRows = raw["compactRows"] as? Bool == true
         landscapeRows = raw["landscapeRows"] as? Bool == true
+        landscapeCell = raw["landscapeCell"] as? [String: Any]
         topInToolbar = raw["topInToolbar"] as? Bool == true
         compactHeader = raw["compactHeader"] as? Bool == true
         let identityData = raw["identity"] as? [String: Any]
         identity = identityData.map(GuideChannelIdentity.init)
         tapLabels = raw["activation"] as? [String: String] ?? [:]
         controlRadius = guideNumber(raw["controlRadius"], 12)
-        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "landscapeRows": landscapeRows, "identity": identityData ?? [:], "logoStar": star ?? NSNull(), "favouriteLabel": favouriteLabel]
+        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "landscapeRows": landscapeRows, "landscapeCell": landscapeCell ?? [:], "identity": identityData ?? [:], "logoStar": star ?? NSNull(), "favouriteLabel": favouriteLabel]
     }
 
     func tapAction(_ channel: String) -> String? {
@@ -341,7 +343,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
     }
     private var normal = UIColor.clear, hover = UIColor.clear
     private var landscapeRows = false
-    private var titleHeight: CGFloat = 0, detailHeight: CGFloat = 0, titleGap: CGFloat = 0
+    private var titleHeight: CGFloat = 0, detailHeight: CGFloat = 0, titleGap: CGFloat = 0, copyEdge: CGFloat = 0
     private struct Interior: Equatable {
         let size: CGSize
         let leading: CGFloat
@@ -377,9 +379,12 @@ private final class GuideTouchProgramme: GuideTouchButton {
         title.textColor = palette["ink"]; detail.textColor = palette[cell.airing ? "accent" : "secondary"]
         title.textAlignment = rtl ? .right : .left; detail.textAlignment = title.textAlignment
         landscapeRows = style.landscapeRows
-        titleHeight = landscapeRows ? ceil(title.font.lineHeight) : title.font.lineHeight
-        detailHeight = cell.detail.isEmpty ? 0 : landscapeRows ? ceil(detail.font.lineHeight) : max(20, detail.font.lineHeight)
-        titleGap = detailHeight == 0 ? 0 : landscapeRows ? 2 : style.small ? 3 : 4
+        let copy = style.landscapeCell
+        titleHeight = landscapeRows ? max(ceil(title.font.lineHeight), guideNumber(copy?["title"], 0)) : title.font.lineHeight
+        detailHeight = cell.detail.isEmpty ? 0 : landscapeRows
+            ? max(ceil(detail.font.lineHeight), guideNumber(copy?["detail"], 0)) : max(20, detail.font.lineHeight)
+        titleGap = detailHeight == 0 ? 0 : landscapeRows ? guideNumber(copy?["gap"], 2) : style.small ? 3 : 4
+        copyEdge = guideNumber(copy?["edge"], 0)
         normal = palette[cell.airing ? "live" : "cell"] ?? .clear
         hover = style.colour("cellHover")
         fill.backgroundColor = palette["fill"]; underline.backgroundColor = style.colour("accent")
@@ -426,7 +431,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
         let otherBadges: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
         let badgeWidth = otherBadges + (bell.isHidden ? 0 : GuideReminderGlyph.advance)
         detail.isHidden = compact || title.isHidden ||
-            (landscapeRows && (detailHeight == 0 || titleHeight + titleGap + detailHeight > height))
+            (landscapeRows && (detailHeight == 0 || titleHeight + titleGap + detailHeight + 2 * copyEdge > height))
         let detailSpace = detail.isHidden ? 0 : detailHeight + titleGap
         let titleY = (height - titleHeight - detailSpace) / 2
         func inside(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {
@@ -459,6 +464,13 @@ final class GuideTouchRow {
     private let dashed = CAShapeLayer()
     private let programmeStrip = UIView()
     private var cells: [GuideTouchProgramme] = []
+    private var cellBox: (top: CGFloat, height: CGFloat) = (0, 0)
+
+    private func programmeBox(_ row: CGFloat, style: GuideTouchStyle) -> (top: CGFloat, height: CGFloat) {
+        let top = min(5, floor((row - 40) / 2))
+        return (guideNumber(style.landscapeCell?["top"], top),
+                guideNumber(style.landscapeCell?["height"], max(0, row - 2 * top - 1)))
+    }
     private var used = 0, version = -1, revision = -1, rtl = false
     private var clockTime: Double?
     private(set) var index = -1
@@ -548,7 +560,8 @@ final class GuideTouchRow {
         }
         gutter.highlighted(channelSelected, pointer: hovered == "")
         separator.frame = CGRect(x: 0, y: max(0, frame.height - 1), width: frame.width, height: 1)
-        let top = min(5, floor((frame.height - 40) / 2)), height = max(0, frame.height - 2 * top - 1)
+        cellBox = programmeBox(frame.height, style: style)
+        let (top, height) = cellBox
         positionProgrammes(offset: offset, selected: selected, hovered: hovered)
         let placeholderFrame = CGRect(x: empty ? 6 : 0, y: empty ? 6 : top,
             width: max(0, frame.width - (empty ? 12 : 0)), height: empty ? max(0, frame.height - 13) : height)
@@ -564,8 +577,7 @@ final class GuideTouchRow {
 
     func positionProgrammes(offset: CGFloat, selected: String, hovered: String?) {
         let bounds = programmes.bounds
-        let top = min(5, floor((bounds.height - 40) / 2))
-        let height = max(0, bounds.height - 2 * top - 1)
+        let (top, height) = cellBox
         // Cells keep their scheduled positions. Only the clipped row moves.
         // The label still gets the visible width for sticky text at either edge.
         placeholder.isHidden = !loading && !empty && spans.intersects(offset, offset + bounds.width)

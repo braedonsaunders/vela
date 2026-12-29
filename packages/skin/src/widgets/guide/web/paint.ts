@@ -10,7 +10,7 @@ import { msg } from '@vela/core';
 import { SYMBOLS } from '../../../icons';
 import { firstEndingAfter, type Cell, type Channel, type GuideEngine, type Row } from './engine';
 import { monogram, nowPillOffset, programmeBox, rulerLabelVisible } from '../geometry';
-import { landscapeGuideDetailFits } from '../phone-layout';
+import { landscapeGuideCopy, landscapeGuideDetailFits } from '../phone-layout';
 import type { GuideLook } from '../look';
 
 type Context = CanvasRenderingContext2D;
@@ -368,10 +368,14 @@ export class GuidePainter {
     const badges = title && shown >= GUIDE_COMPACT_CELL_WIDTH;
     // A low row has no room for the usual spacing, so its lines stack around the middle of the cell.
     const low = height < 44 * this.textScale;
+    const copy = engine.data?.web?.landscapeRows ? landscapeGuideCopy(height, this.textScale) : undefined;
     const detail = width > 110 * this.textScale &&
-      (!low || landscapeGuideDetailFits(height - 4, 18 * this.textScale, 15 * this.textScale, 2));
+      (copy?.fits ?? (!low || landscapeGuideDetailFits(height - 4, 18 * this.textScale, 15 * this.textScale, 2)));
     const middle = low ? top + height / 2 : engine.rowHeight / 2;
-    const labelY = middle - (detail ? (low ? 8.5 : 9) * this.textScale : 0);
+    const labelY = copy ? detail ? top + copy.top + copy.title / 2 : top + height / 2
+      : middle - (detail ? (low ? 8.5 : 9) * this.textScale : 0);
+    const detailY = copy ? top + copy.top + copy.title + copy.gap + copy.detail / 2
+      : middle + (low ? 10 : 11) * this.textScale;
     if (badges) {
       if ((cell.android?.replay ?? cell.replay) && right - textX - inset - 17 >= 2.25 * 14 * this.textScale) {
         if (this.replayGlyph) {
@@ -410,7 +414,7 @@ export class GuidePainter {
     this.text(ctx, title, textX, labelY,
       room, look.programmeInk, 14, cell.airing ? 680 : 600);
     if (detail && title)
-      this.text(ctx, cell.detail, textX, middle + (low ? 10 : 11) * this.textScale, room,
+      this.text(ctx, cell.detail, textX, detailY, room,
         cell.airing ? look.programmeLiveInk : look.programmeSecondary, 12);
     ctx.restore();
     if (selected) {

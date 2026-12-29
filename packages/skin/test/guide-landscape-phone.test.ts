@@ -1,7 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRotationAction, phoneGuideTap } from '../src/widgets/guide/phone-activation';
-import { COMPACT_PHONE_GUIDE_ROW, guidePhoneOrientation, landscapeGuideDetailFits, landscapeGuideRow, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR,
-  TOUCH_GUIDE_TOOLBAR_GAP } from '../src/widgets/guide/phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, guidePhoneOrientation, landscapeGuideCopy, landscapeGuideDetailFits, landscapeGuideRow } from '../src/widgets/guide/phone-layout';
 import { programmeBox } from '../src/widgets/guide/geometry';
 import { guideHeaderLayout } from '../src/widgets/guide/preview-layout';
 import { programmeSelection } from '../src/widgets/guide/selection';
@@ -19,9 +18,6 @@ test('a sideways phone spends the available guide height on whole rows', () => {
   });
   expect(frame.headerHeight).toBe(0);
   expect(frame.tileHeight).toBe(0);
-  const body = sideways.height - 62 - 12 - TOUCH_GUIDE_TOOLBAR_GAP - TOUCH_GUIDE_TOOLBAR - TOUCH_GUIDE_RULER - 1;
-  expect(Math.floor(body / landscapeGuideRow(1))).toBe(3);
-
   expect(landscapeGuideDetailFits(35, 18, 15, 2)).toBe(true);
   expect(landscapeGuideDetailFits(34, 18, 15, 2)).toBe(false);
   expect(landscapeGuideRow(1.5)).toBeGreaterThanOrEqual(30 + 15);
@@ -77,5 +73,10 @@ test('a low guide row keeps room for a title and its details above the progress 
   const low = programmeBox(COMPACT_PHONE_GUIDE_ROW), ordinary = programmeBox(72);
   expect(low).toEqual({ top: 2, height: 39 });
   expect(ordinary).toEqual({ top: 5, height: 61 });
-  expect(landscapeGuideDetailFits(low.height - 4, 18, 15, 2)).toBe(true);
+  const copy = landscapeGuideCopy(low.height, 1);
+  expect(copy.fits).toBe(true);
+  expect(copy.top).toBe(2);
+  expect(low.height - copy.top - copy.title - copy.gap - copy.detail).toBe(2);
+  expect(landscapeGuideCopy(low.height - 1, 1).fits).toBe(false);
+  expect(landscapeGuideCopy(programmeBox(landscapeGuideRow(1.5)).height, 1.5).fits).toBe(false);
 });

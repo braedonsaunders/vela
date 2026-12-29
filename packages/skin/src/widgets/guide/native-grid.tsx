@@ -1,6 +1,6 @@
 import { guideScaleMinutes } from './geometry';
 import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, guideRulerTickText, type GuideChannelIdentity } from './channel-layout';
-import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, landscapeGuideRow, TOUCH_GUIDE_RULER } from './phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, LANDSCAPE_GUIDE_COPY, landscapeGuideCopy, landscapeGuideRow, TOUCH_GUIDE_RULER } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
 import { guideCalendarDays, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
@@ -12,7 +12,7 @@ import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewPro
 import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
-import { liveGuideLeft, railWidth, rowHeight, programmeOverlapping, RULER, type GuideDrive } from './geometry';
+import { liveGuideLeft, railWidth, rowHeight, programmeBox, programmeOverlapping, RULER, type GuideDrive } from './geometry';
 import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
@@ -81,7 +81,7 @@ export interface NativeGuideProps {
   panelOpen?: boolean;
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
-  data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity; touch?: boolean; ruler: number };
+  data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity; touch?: boolean; ruler: number; landscapeRows?: boolean };
     days?: readonly GuideCalendarDay[]; nameMotion?: boolean; logoStar: GuideChannelStar; favouriteLabel: string;
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; naturalCorner?: boolean; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: (ReturnType<typeof nativeGuideChannels>[number] & { coverage?: GridProps['model']['loadedRanges'] })[];
     drawings: RowDrawing[];
@@ -189,7 +189,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const baseDayLabel = (touch || touchGuide) && small ? model.days.find(d => d.offset === model.day)?.label ?? '' : model.dayLabel;
   const slimCorner = touchGuide && small;
   const dayLabel = cornerCount && !slimCorner ? `${baseDayLabel} · ${cornerCount}` : baseDayLabel;
-  const ruler = compactPhone ? COMPACT_PHONE_GUIDE_RULER : touchGuide ? TOUCH_GUIDE_RULER : RULER;
+  const ruler = landscapeRows || compactPhone ? COMPACT_PHONE_GUIDE_RULER : touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const row = landscapeRows ? landscapeGuideRow(fontScale) : compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
     : (compact ? 44 : rowHeight(small || touchGuide, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
   const identity = useMemo(() => landscapeRows || props.touchGuide && (nowList || !small)
@@ -538,12 +538,17 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           ordinary ? Math.max(window.to, to) : to, false, marks, coverage, reminders)];
       }),
     ];
+    const cellBox = landscapeRows ? programmeBox(row) : undefined;
+    const copy = cellBox ? landscapeGuideCopy(cellBox.height, fontScale) : undefined;
     const touchStyle = touch ? {
       ...nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
-        fontScale, still, groups, insets, androidTouch),
-      identity, fixedPreview, compactRows: compactPhone, landscapeRows, activation, ruler, topInToolbar, compactHeader: touchGuide,
+        fontScale, still, groups, landscapeRows && insets ? { ...insets, bottom: 0 } : insets, androidTouch),
+      identity, fixedPreview, compactRows: compactPhone, landscapeRows,
+      landscapeCell: cellBox && copy ? { ...cellBox, gap: copy.gap, edge: LANDSCAPE_GUIDE_COPY.edge,
+        title: copy.title, detail: copy.detail } : undefined,
+      activation, ruler, topInToolbar, compactHeader: touchGuide,
     } : undefined;
-    const result = { logoStar: guideChannelStar, favouriteLabel: msg('live.favourite'), ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
+    const result = { logoStar: guideChannelStar, favouriteLabel: msg('live.favourite'), ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler, landscapeRows } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
       count: compactPhone || props.touchGuide ? undefined : channelCount } : touchStyle), ticks, dayLabel, naturalCorner: !!cornerCount, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),

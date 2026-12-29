@@ -136,6 +136,11 @@ internal data class GuideStyle(
   val reminderIcon: String = "",
   val reminderLabel: String = "",
   val landscapeRows: Boolean = false,
+  val landscapeCell: GuideLandscapeCell? = null,
+)
+
+internal data class GuideLandscapeCell(
+  val top: Float, val height: Float, val title: Float, val detail: Float, val gap: Float, val edge: Float,
 )
 
 internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String, val shortLabel: String)
@@ -209,12 +214,16 @@ internal fun decodeData(raw: JSONObject): GuideData {
     GuideChannelIdentity(it.dp("logoWidth", 58f), it.dp("logoHeight", 36f), it.dp("inset", 12f),
       it.dp("gap", 8f))
   }
+  val landscapeCell = touch.optJSONObject("landscapeCell")?.let {
+    GuideLandscapeCell(it.dp("top", 5f), it.dp("height", 0f), it.dp("title", 0f),
+      it.dp("detail", 0f), it.dp("gap", 2f), it.dp("edge", 2f))
+  }
   val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),
     sample.text("font"), options.text("font"), sample.dp("titleSize", 18.2f), sample.dp("detailSize", 15.6f),
     raw.text("emptyLabel"), options.text("watch"), identity,
     raw.optJSONObject("logoStar")?.let(::guideLogoStar), raw.text("favouriteLabel"),
-    sample.text("reminderIcon"), sample.text("reminderLabel"), touch.optBoolean("landscapeRows"))
+    sample.text("reminderIcon"), sample.text("reminderLabel"), touch.optBoolean("landscapeRows"), landscapeCell)
   val rows = raw.optJSONArray("rows").objects().map { row ->
     val id = row.getString("id")
     val rail = row.child("android")

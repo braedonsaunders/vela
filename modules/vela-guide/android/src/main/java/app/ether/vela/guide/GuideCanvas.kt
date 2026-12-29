@@ -399,10 +399,13 @@ internal class GuideCanvas(private val context: Context) {
     return true
   }
 
+  private val cellTop get() = style.landscapeCell?.top ?: 5f
+  private val cellBottom get() = style.landscapeCell?.let { it.top + it.height } ?: rowHeight - 6f
+
   private fun drawTimeline(canvas: Canvas, row: RowFrame) {
     if (trial.contains("norows")) return
-    val top = row.y + 5f
-    val bottom = row.y + rowHeight - 6f
+    val top = row.y + cellTop
+    val bottom = row.y + cellBottom
     drawTimelineBackground(canvas, row, top, bottom)
     var i = 0
     while (i < row.cellCount) drawCell(canvas, row.cells[i++], top, bottom)
@@ -477,11 +480,15 @@ internal class GuideCanvas(private val context: Context) {
       canvas.clipRect(left, top, right, bottom)
       var labelX = left + cell.inset
       val mid = (top + bottom) / 2f
+      val copy = style.landscapeCell
+      val gap = copy?.gap ?: 2f
+      val titleHeight = maxOf(ceil(title.height), copy?.title ?: 0f)
+      val detailHeight = maxOf(ceil(cell.detail?.height ?: 0f), copy?.detail ?: 0f)
       val detail = cell.detail?.takeIf { !style.landscapeRows ||
-        ceil(title.height) + ceil(it.height) + 2f <= bottom - top }
+        titleHeight + gap + detailHeight + 2f * (copy?.edge ?: 0f) <= bottom - top }
       val titleY = if (detail == null) mid
-        else if (style.landscapeRows) mid - (detail.height + 2f) / 2f else mid - 12f
-      val detailY = if (style.landscapeRows) mid + (title.height + 2f) / 2f else mid + 12f
+        else if (style.landscapeRows) mid - (detailHeight + gap) / 2f else mid - 12f
+      val detailY = if (style.landscapeRows) mid + (titleHeight + gap) / 2f else mid + 12f
       if (cell.replay) {
         replay(canvas, labelX + 6f, titleY)
         labelX += 17f
@@ -835,8 +842,8 @@ internal class GuideCanvas(private val context: Context) {
           row.placeholder, row.empty, row.unavailable, row.empty && row.outline, row.pendingLeft, row.pendingRight, rowHeight)
       }) { target ->
         target.translate(-rail, 0f)
-        drawTimelineBackground(target, row, 5f, rowHeight - 6f)
-        for (i in 0 until row.cellCount) drawCell(target, row.cells[i], 5f, rowHeight - 6f, drawFocus = false)
+        drawTimelineBackground(target, row, cellTop, cellBottom)
+        for (i in 0 until row.cellCount) drawCell(target, row.cells[i], cellTop, cellBottom, drawFocus = false)
         drawSeparator(target, 0f)
       }
     }
@@ -844,14 +851,14 @@ internal class GuideCanvas(private val context: Context) {
     fun focus(canvas: Canvas, row: RowFrame) {
       val cell = row.cells.getOrNull(row.selectedDrawCell)
       if (cell == null) {
-        drawGapFocus(canvas, row, row.y + 5f, row.y + rowHeight - 6f)
+        drawGapFocus(canvas, row, row.y + cellTop, row.y + cellBottom)
         return
       }
       val span = cell.right - cell.left
       outline.draw(canvas, cell.left, row.y, span, rowHeight, keyFor = {
         FocusKey(span, rowHeight, density, style)
       }) { target ->
-        outline(target, 0f, 5f, span, rowHeight - 6f, style.colours.accent, 2f, false)
+        outline(target, 0f, cellTop, span, cellBottom, style.colours.accent, 2f, false)
       }
     }
 

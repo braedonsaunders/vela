@@ -12,6 +12,7 @@ export interface TouchGuideStyle {
   fixedPreview?: boolean;
   compactRows?: boolean;
   landscapeRows?: boolean;
+  landscapeCell?: { top: number; height: number; title: number; detail: number; gap: number; edge: number };
   topInToolbar?: boolean;
   compactHeader?: boolean;
   identity?: GuideChannelIdentity;
