@@ -1995,7 +1995,7 @@ export class Playback {
       if (origin === 'viewer' && (command.kind === 'switch' || command.kind === 'tracks' || command.kind === 'seek')) {
         this.playbackSwitches.reset();
       } else if (engineFallback && command.kind === 'switch' && 'pathId' in command &&
-          !this.playbackSwitches.allow('request', active, { ...active, selectedPathId: command.pathId })) {
+          !this.playbackSwitches.allow('request', active, { ...active, selectedPathId: command.pathId }, sessionId)) {
         this.giveUp(false, 'The player could not switch to a compatible playback source.');
         return false;
       }
