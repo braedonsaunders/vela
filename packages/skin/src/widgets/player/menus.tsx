@@ -5,7 +5,7 @@ import { isTvFocus } from '../../tv-focus';
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { CommandInput, PlayerChromeState } from './context';
 import type { PlayerLook } from './look';
-import { ChoiceRow, MenuHeading, MenuRule, MenuSection, SegmentRow, VersionChoiceRow } from './menu';
+import { ChoiceRow, MenuHeading, MenuRule, MenuSection, PlayerChoices, SegmentRow, VersionChoiceRow } from './menu';
 import { adaptiveUnavailableNote, autoSelectionReasonText, automaticQualityCommand, automaticQualitySelected, nextSubtitleOffset, qualityRowState, type PlayerView, type QualityOption } from './present';
 import type { PlaybackPlan } from '@vela/player-api';
 import { convertedFrom, isAutomaticVersion, playingElsewhere, versionChoiceId, versionIsUnavailable, versionLabel, versionMenuChips, versionMenuGroups, versionReplaced, versionRowStatus, versionStereoLabel } from '../versions';
@@ -60,29 +60,31 @@ export function SubtitlesMenu({ look, view, blocked, send, overlays }: Props & {
   if (searching) return <SubtitleSearch look={look} blocked={blocked} send={send} onClose={() => setSearching(false)} />;
   return (
     <>
-      <ChoiceRow
-        look={look}
-        name={msg('ui.off')}
-        selected={off}
-        enabled={!blocked}
-        testID="player-cc-off"
-        onChoose={() => { if (!off) send({ type: 'subtitle', trackId: null }); }}
-      />
-      {view.subtitles.map(track => (
+      <PlayerChoices look={look}>
         <ChoiceRow
-          key={track.id}
           look={look}
-          name={track.name}
-          detail={track.detail}
+          name={msg('ui.off')}
+          selected={off}
           enabled={!blocked}
-          selected={view.subtitleId === track.id}
-          pending={view.pendingSubtitleId === track.id}
-          onChoose={() => {
-            if (view.pendingSubtitleId !== track.id && (view.subtitleId !== track.id || view.subtitleError))
-              send({ type: 'subtitle', trackId: track.id });
-          }}
+          testID="player-cc-off"
+          onChoose={() => { if (!off) send({ type: 'subtitle', trackId: null }); }}
         />
-      ))}
+        {view.subtitles.map(track => (
+          <ChoiceRow
+            key={track.id}
+            look={look}
+            name={track.name}
+            detail={track.detail}
+            enabled={!blocked}
+            selected={view.subtitleId === track.id}
+            pending={view.pendingSubtitleId === track.id}
+            onChoose={() => {
+              if (view.pendingSubtitleId !== track.id && (view.subtitleId !== track.id || view.subtitleError))
+                send({ type: 'subtitle', trackId: track.id });
+            }}
+          />
+        ))}
+      </PlayerChoices>
       <SubtitleSearchEntry look={look} enabled={!blocked} onOpen={() => setSearching(true)} />
       {view.subtitleError ? <MenuHeading look={look} text={view.subtitleError} /> : null}
       {view.subtitleOffset !== null && view.subtitleId !== '' ? (
@@ -220,26 +222,28 @@ export function AudioMenu({ look, view, blocked, replacing, send }: Props & { re
   const initial = Math.max(0, shown.audio.findIndex(track => track.id === shown.audioId));
   return (
     <>
-      {shown.facts.delivery?.kind === 'transcode' && shown.format.audio ? (
-        <MenuHeading look={look} text={msg('player.audio.streamFormat', { format: shown.format.audio })} />
-      ) : null}
-      {!shown.audio.length
-        ? <ChoiceRow look={look} name={msg('player.audioDefault')} selected enabled={false} onChoose={() => undefined} />
-        : shown.audio.map((track, index) => (
-          <ChoiceRow
-            key={track.id}
-            look={look}
-            name={track.name}
-            detail={track.detail}
-            enabled={!blocked || !!replacing}
-            selected={shown.audioId === track.id}
-            focus={!usedShaping.current && index === initial}
-            pending={shown.pendingAudioId === track.id}
-            onChoose={() => {
-              if (!blocked && shown.audioId !== track.id && shown.pendingAudioId !== track.id) send({ type: 'audio', trackId: track.id });
-            }}
-          />
-        ))}
+      <PlayerChoices look={look}>
+        {shown.facts.delivery?.kind === 'transcode' && shown.format.audio ? (
+          <MenuHeading look={look} text={msg('player.audio.streamFormat', { format: shown.format.audio })} />
+        ) : null}
+        {!shown.audio.length
+          ? <ChoiceRow look={look} name={msg('player.audioDefault')} selected enabled={false} onChoose={() => undefined} />
+          : shown.audio.map((track, index) => (
+            <ChoiceRow
+              key={track.id}
+              look={look}
+              name={track.name}
+              detail={track.detail}
+              enabled={!blocked || !!replacing}
+              selected={shown.audioId === track.id}
+              focus={!usedShaping.current && index === initial}
+              pending={shown.pendingAudioId === track.id}
+              onChoose={() => {
+                if (!blocked && shown.audioId !== track.id && shown.pendingAudioId !== track.id) send({ type: 'audio', trackId: track.id });
+              }}
+            />
+          ))}
+      </PlayerChoices>
       <AudioShapingRows look={look} view={shown} blocked={blocked} replacing={replacing}
         onChoose={() => { usedShaping.current = true; }} />
       <OutputSettings look={look} view={shown} blocked={blocked} send={send} />
@@ -327,7 +331,7 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
   const convertedTitle = source ? msg('player.quality.convertedFrom', { version: source }) : msg('player.quality.convertedFromCurrent');
   const hasConversions = view.qualityAuto || converted.length > 0 || !!serverStream;
   const showQuality = hasVersions && (hasConversions || originals.length > 0);
-  return [
+  const choices = [
     view.qualityExplanation ? <MenuHeading key="playing-quality-explanation" look={look} text={view.qualityExplanation} /> : null,
     autoReason ? <MenuHeading key="source-selection-reason" look={look} text={autoReason} /> : null,
     useAutomaticVersion ? <ChoiceRow key="use-auto-version" look={look} name={msg('player.version.useAutomatic')}
@@ -356,6 +360,9 @@ export function qualityMenuRows({ look, view, plan, blocked, send, switchVersion
     !view.qualities.length && !view.qualityAuto && !serverStream ? (
       <ChoiceRow key="current" look={look} name={view.quality || view.path} selected enabled={false} onChoose={() => undefined} />
     ) : null,
+  ];
+  return [
+    <PlayerChoices key="quality-choices" look={look}>{choices}</PlayerChoices>,
     ...(upscaling ? [<SegmentRow key={upscaling.id} look={look} name={upscaling.name} enabled={upscaling.enabled}
       current={upscaling.current} options={upscaling.choices} onPick={upscaling.pick} />] : []),
   ];

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { shelfLookahead, extendLazyPrefix, gridDrawn, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience } from '../src/lazy-items';
+import { shelfLookahead, extendLazyPrefix, gridDrawn, gridSpacerHeight, homeShelfScrollDelay, lazyBatch, lazyExtent, lazyHomeBatch, lazyInitialCount, lazyNear, lazyPitch, lazyReach, matchesLazyDemand, railFocusSlots, scrollAudience, searchGridAhead } from '../src/lazy-items';
 
 test('rail focus keeps its destinations across undrawn and nonfocusable slots', () => {
   const rail = railFocusSlots([true, false, true, true, false, true]);
@@ -148,6 +148,25 @@ describe('drawing ahead while scrolling and while still', () => {
     // Many scroll events measured the same count: only the first adds a batch.
     expect(gridDrawn(48, 24, 50, 900, 1000, 1.5, 24)).toBe(48);
     expect(gridDrawn(72, 72, 50, 900, 1000, 1.5, 24)).toBe(72);
+  });
+
+  test('wide Android touch search prepares two rows before they reach the viewport', () => {
+    const touch = searchGridAhead(2, true);
+    const other = searchGridAhead(2, false);
+    expect(gridDrawn(2, 2, 40, 1450, 1000, touch.reach, touch.batch)).toBe(6);
+    expect(gridDrawn(2, 2, 40, 1450, 1000, other.reach, other.batch)).toBe(2);
+    expect(gridDrawn(6, 6, 40, 1800, 1000, touch.reach, touch.batch)).toBe(6);
+  });
+
+  test('narrow Android touch search prepares three rows while the spacer is still offscreen', () => {
+    const ahead = searchGridAhead(2, false, true);
+    expect(gridDrawn(2, 2, 40, 2000, 1000, ahead.reach, ahead.batch)).toBe(8);
+    expect(gridDrawn(8, 8, 40, 2800, 1000, ahead.reach, ahead.batch)).toBe(8);
+  });
+
+  test('search can measure its sentinel without offering undrawn scroll extent', () => {
+    expect(gridSpacerHeight(20, 260, 8, true)).toBe(1);
+    expect(gridSpacerHeight(20, 260, 8, false)).toBe(5352);
   });
 
   test('a grid that grows (Show more: 50 titles to 100) draws on from where it stopped', () => {

@@ -1,3 +1,5 @@
+import { planCollection } from './collection/plan';
+import { CollectionView } from './collection/view';
 import type { ArtworkAvailability } from './artwork-failure';
 import { focusWithinTracker } from './focus-within';
 import { ImpressionClips } from './widgets/common/impression-viewport';
@@ -15,6 +17,7 @@ import { paintBackground } from './background-paint';
 import { LargeProfileMenuText, ProfileMenuTextLayout } from './profile-menu/text-layout';
 import { searchTimingEnabled } from '@vela/core';
 import { ScreenActive } from './screen-active';
+import { fitHomeHero, homeLiveMonitor, usesHeroViewport } from './home-lead';
 import { HomeSecondaryContent } from './home-secondary-content';
 import { pagerEnds, pagerStep, reportPager } from './pager-book';
 import { scrollAudience } from './lazy-items';
@@ -26,8 +29,8 @@ import { BelowPinnedToolbar, PinnedLibraryStrip, useLibraryCard } from './widget
 import { EpisodeNavigation } from './episode-navigation';
 import { inheritText as inheritFrom } from './text-inheritance';
 import { MediaFrameViewport, TitleChromeLayout } from './blocks/media/viewport';
-import { pageViewport, usePageTopForRows } from './page-header';
-import { clearFilledLabel, clearHeaderPaint, headerFill, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
+import { PageHeaderBottom, pageViewport, usePageTopForRows } from './page-header';
+import { clearFilledLabel, clearHeaderPaint, headerFill, hasHomeHero, headerSharesHero, headerTopClearance, heroBehindHeader } from './shell-header';
 import { isHeroControl, isHeroSegment, isPointerRow } from './hero-pager';
 import { holdHero } from './hero-hold';
 import { HERO_OFFSCREEN, HERO_RAIL_FOCUSED } from './hero-rotation';
@@ -35,9 +38,9 @@ import { sameOpaqueFill } from './fill-policy';
 import type { ComponentRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Children, Fragment, cloneElement, createContext, forwardRef, use, useImperativeHandle, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
-import { Animated as RNAnimated, findNodeHandle, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
+import { Animated as RNAnimated, findNodeHandle, PixelRatio, Platform, Pressable, processColor, RefreshControl, StyleSheet, TVFocusGuideView, View, type GestureResponderEvent, type HostInstance, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
-import type { Viewport } from './css';
+import { documentScale, type Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
 import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
@@ -49,7 +52,7 @@ import { useRouteFocusContext, viewerMovedSince } from './route-focus';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type Reveal } from './tv-reveal';
 import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
-import { SectionBodyFocus } from './focus-boundary';
+import { SectionBodyEntry, SectionBodyFocus } from './focus-boundary';
 import { entersSectionBody, sectionDownDestination } from './section-navigation';
 import { directionTargetEligible } from './web-direction';
 import { selectEnv, selectViewport } from './host-source';
@@ -63,7 +66,7 @@ import { itemKey as vocabularyKey, type Card, type Ctx, type Env } from './vocab
 import { itemKey, items } from './screen/items';
 import { luminance } from './screen/colour';
 import { stickyLimit, stickyOffset, type StickyLayout } from './sticky-layout';
-import { GEOMETRY, guidedScrollStyles, partition, rowGuideStyles, scrollGuide, scrollStyles } from './scroll-styles';
+import { collectionHeaderStyle, GEOMETRY, guidedScrollStyles, partition, rowGuideStyles, scrollGuide, scrollStyles } from './scroll-styles';
 import { boxPointerPolicy, pressPointerEvents } from './pointer-policy';
 import { liteRender } from './device-tier';
 import { homeViewportClipping } from './viewport-clipping';
@@ -74,7 +77,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
-import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
+import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
@@ -330,17 +333,26 @@ const NativeStickyHeader = forwardRef<{ setNextHeaderY(y: number): void }, Stick
   </RNAnimated.View>;
 });
 
-function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, ctx: Ctx, headerTop?: number) {
+function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: SkinHost, ctx: Ctx, headerTop?: number, hero?: boolean) {
   const parentText = useContext(Inherited);
   const { own, inherited } = split(rows);
   const text = selectViewport(host, 'inherited', v => inheritFrom(parentText, inherited, v, node.role === 'navigation'));
   const parentDirection = useContext(Direction);
   const pageBottom = usePageTopForRows(own, host);
+  const tvHome = host.env.isTV && host.env.route === 'home' && node !== host.doc.routes.home && !ctx.row && !ctx.card;
+  const heroFrame = tvHome && own.position !== 'absolute' && (own.height !== undefined || own['min-height'] !== undefined)
+    && (hero || hasHomeHero(node) || (!!ctx.hero && usesHeroViewport(own)));
+  const measuredHeader = heroFrame ? use(PageHeaderBottom) : undefined;
+  const liveMonitor = tvHome && !!own['aspect-ratio'] && homeLiveMonitor(node);
+  const lead = heroFrame || liveMonitor ? use(HomeLeadLayout) : undefined;
+  // The lead already carries the page's header clearance.
+  const heroPageTop = heroFrame && lead?.height && pageBottom !== undefined
+    ? Math.max(0, pageBottom - lead.height) : pageBottom;
   // A shelf card's fluid size grows with its text and changes how many cards fit.
   const translate = boxTranslation(own, text.fontSize, stableRadiusFor(node), !!ctx.row && !!ctx.card);
   const translated = selectViewport(host, 'box-style', headerTop !== undefined
     ? v => translate({ ...v, insets: { ...v.insets, top: headerTop } })
-    : pageBottom === undefined ? translate : v => translate(pageViewport(v, pageBottom)));
+    : heroPageTop === undefined ? translate : v => translate(pageViewport(v, heroPageTop)));
   const fx = translated.fx;
   let style = shrinkFor(translated.style, own, parentDirection) as typeof translated.style;
   const backing = node === host.doc.shell && liteRender() && host.env.route === 'home' ? use(ShellBacking) : undefined;
@@ -360,6 +372,25 @@ function useBoxLayout(node: Extract<RNode, { kind: 'box' }>, rows: Css, host: Sk
     if (backgroundColor !== style.backgroundColor) style = { ...style, backgroundColor };
   }
   style = usePreviewArtworkStyle(node, style);
+  if (lead?.height) {
+    if (heroFrame) {
+      // An inner artwork frame only gives up the note itself. Its parent already
+      // accounts for the shell clearance outside that frame.
+      const nestedHeight = ctx.hero && !hero ? Math.max(0, lead.height - (measuredHeader ?? 0)) : lead.height;
+      style = fitHomeHero(style, rows, nestedHeight, lead.viewportHeight) as typeof style;
+      // A literal top inset can reserve the same clearance as the header token.
+      if (!ctx.hero && pageBottom === undefined && typeof measuredHeader === 'number' && typeof style.paddingTop === 'number') {
+        style = { ...style, paddingTop: Math.max(0, style.paddingTop - Math.min(measuredHeader, lead.height)) };
+      }
+    }
+    if (liveMonitor) {
+      // The live monitor's station heading and controls sit outside the picture.
+      const chrome = 144 * documentScale(host.viewport);
+      const picture = Math.max(0, lead.viewportHeight - lead.height - chrome);
+      const limit = typeof style.maxHeight === 'number' ? Math.min(style.maxHeight, picture) : picture;
+      style = { ...style, maxHeight: limit };
+    }
+  }
   let posterRadius: number | undefined;
   if (node.cardFrame && ctx.row && host.env.route === 'home' && host.env.lite) {
     posterRadius = posterBitmapRadius(style);
@@ -524,6 +555,13 @@ const FocusWithin = createContext<ReturnType<typeof focusWithinTracker> | undefi
 /** What a box that is neither the page nor the hero has to report: nothing. */
 const skip = () => {};
 
+function FixedHeaderLayout({ height, report }: {
+  height: number; report(y: number, height: number, overlapsHome: boolean, overlay: boolean): void;
+}) {
+  useLayoutEffect(() => { report(0, height, true, false); }, [height, report]);
+  return null;
+}
+
 export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtwork: artwork, renderNode: SkinNode }: { node: Extract<RNode, { kind: 'box' }>; ctx: Ctx; route?: boolean; hero?: boolean; measure?: FitMeasure; cardExpansion?: CardExpansion; parentArtwork?: ArtworkAvailability; renderNode: RenderNode }) {
   const host = useHost();
   const measuring = useContext(Measuring);
@@ -594,11 +632,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // Subscribed here, in the route's own Box, so a grip showing or fading re-renders only this Box.
   const handleOn = route
     ? useSyncExternalStore(libraryLayout?.handleMounted.listen ?? noListen, libraryLayout?.handleMounted.get ?? isOff) : false;
-  if (route) useLayoutEffect(() => {
-    if (!libraryLayout) return;
-    libraryLayout.scrollToTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
-    return () => { libraryLayout.scrollToTop = undefined; };
-  }, [libraryLayout]);
   const homeActive = homeLayout ? use(ScreenActive) : false;
   const heroLayoutKey = hero ? useRef({}) : null;
   const lastHeroEnd = hero ? useRef<number>(undefined) : null;
@@ -645,6 +678,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const revealing = isRevealing();
   const revealHeight = route && revealing ? selectViewport(host, 'reveal-height', viewportHeight) : undefined;
   const homeRoute = !!route && env.route === 'home';
+  const tvHomeLead = homeRoute && env.isTV ? use(HomeLeadLayout) : undefined;
   const parentPosterOutline = useContext(HomePosterOutline);
   const usePosterOutline = homeRoute && liteRender() && env.tv;
   const posterOutline = !route ? null : useMemo(() => usePosterOutline
@@ -764,9 +798,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   }
   if (inHeader) clearFilledLabel(rows, colorAlpha);
   const headerTop = mainHeader ? selectViewport(host, 'header-top', viewportHeaderTop) : undefined;
-  const { own, text, fx, style: baseStyle, parentDirection, posterRadius } = useBoxLayout(node, rows, host, ctx, headerTop);
+  const { own, text, fx, style: baseStyle, parentDirection, posterRadius } = useBoxLayout(node, rows, host, ctx, headerTop, hero);
   let style = resume ? { ...baseStyle, ...heroResumePadding(baseStyle as ViewStyle) } : baseStyle;
   if (reflowAction) style = reflowTitleActionStyle(style as ViewStyle);
+  // An in-flow, fixed-height bar already has its final height in the resolved style.
+  // Publish the overlap in this commit so the opening lead does not wait for a native layout event.
+  const fixedHeaderHeight = env.isTV && env.route === 'home' && mainHeader && sharesHero && style.position === 'relative'
+    && style.flexShrink === 0 && typeof style.height === 'number' && style.minHeight === undefined
+    && style.maxHeight === undefined ? style.height : undefined;
   if (largeMenuText && node.press) {
     style = { ...style, minHeight: Math.max(Number(style.height) || 0, Number(style.minHeight) || 0), height: undefined,
       paddingLeft: Math.max(8, Number(style.paddingLeft) || 0), paddingRight: Math.max(8, Number(style.paddingRight) || 0),
@@ -834,6 +873,21 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // header offscreen when native focus reveals the game's first action.
   const pluginFrame = !!route && env.route === 'screen' && node === host.doc.pluginPage;
   const routeScroll = !!route && !clipsModal && !pluginFrame;
+  const collectionPage = env.route === 'home' || env.route === 'library' || env.route === 'title' || env.route === 'search';
+  const wideBrowse = web && !env.small && !env.landscapePhone;
+  const scrollHint = wideBrowse && collectionPage
+    && (routeScroll || !pluginFrame && !!fx.scrollY && !fx.scrollX);
+  useLayoutEffect(() => {
+    if (!scrollHint) return;
+    const element = scrollRef.current?.getNativeScrollRef?.();
+    if (!(element instanceof HTMLElement) || getComputedStyle(element).willChange !== 'auto') return;
+    // Keep native wheel easing and let the browser prepare this viewport for scrolling.
+    const previous = element.style.willChange;
+    element.style.willChange = 'scroll-position';
+    return () => {
+      if (element.style.willChange === 'scroll-position') element.style.willChange = previous;
+    };
+  }, [scrollHint]);
   const openingAtTop = opensAtTop(env.route) && (routeScroll || (!!fx.scrollY && !fx.scrollX));
   const openedEntry = useRef<string>(undefined);
   const pinAtTop = () => pinOpeningScroll(opened.current, Date.now(),
@@ -872,7 +926,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const { next, top } = libraryTop(libraryWas.current, librarySettledNow);
     libraryWas.current = next;
     if (!top) return;
-    scrollRef.current?.scrollTo({ y: 0, animated: false });
+    if (scrollRef.current) scrollRef.current.scrollTo({ y: 0, animated: false });
+    else libraryLayout?.scrollToTop?.();
     if (web && scrollRef.current) (scrollRef.current as unknown as HTMLElement).scrollTop = 0;
     // A fresh object each render: its fields are what can change.
   }, [librarySettledNow.key, librarySettledNow.status, librarySettledNow.ask]);
@@ -890,8 +945,22 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       if (pager) { pager.width = element.clientWidth; pager.contentWidth = element.scrollWidth; }
       reportPager(rowId, pagerEnds(element.scrollLeft, element.clientWidth, element.scrollWidth));
     }) : 0;
-    return () => { if (frame) cancelAnimationFrame(frame); pagers.delete(rowId); };
+    return () => { if (frame) cancelAnimationFrame(frame); if (pagers.get(rowId)?.view === view) pagers.delete(rowId); };
   }, [node.pager, fx.scrollX, rowId, pagerWidth]);
+
+  const connectNativePager = useCallback((view: Scroller) => {
+    if (!rowId) return () => {};
+    pagers.set(rowId, { view, ...pagerMetrics.current });
+    return () => { if (pagers.get(rowId)?.view === view) pagers.delete(rowId); };
+  }, [rowId]);
+  const nativePagerScroll = useCallback(({ offset: x, width, contentWidth }: { offset: number; width?: number; contentWidth?: number }) => {
+    if (!rowId || !width || contentWidth === undefined) return;
+    const metrics = { x, width, contentWidth };
+    pagerMetrics.current = metrics;
+    const pager = pagers.get(rowId);
+    if (pager) Object.assign(pager, metrics);
+    reportPager(rowId, pagerEnds(x, width, contentWidth));
+  }, [rowId]);
 
   const homeOwner = host.nativeFocusPaint && node.press ? use(HomeFocusOwner) : null;
   const homeNav = isTvFocus() && env.route === 'home' && node.press?.action === 'home'
@@ -924,8 +993,22 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   // toolbar can then never scroll the titles (Android scrolled a stuck header's laid-out place into
   // view, the route's top, and the grid drew nothing there).
   const pinIndex = routeScroll && isTvFormFactor() ? node.children.findIndex(child => pinnedToolbar(child, ctx, env)) : -1;
-  const children = node.children.map((child, i) => {
-    if (i === pinIndex) return null;
+  const nativeRail = !route && !!fx.scrollX && !fx.scrollY;
+  const nativeVertical = routeScroll || !route && !!fx.scrollY && !fx.scrollX && (env.route === 'live' || env.route === 'title');
+  const nativePlan = host.nativeCollections && (nativeVertical || nativeRail) && !measuring && !unfocusable
+    ? planCollection(node, ctx, host, text, host.viewport.width, PixelRatio.getFontScale(), nativeVertical, nativeRail,
+      (env.route !== 'home' || !routeScroll || use(HomeSecondaryContent))
+        && (env.route !== 'title' || !use(SurfaceSlots)?.titlePanels))
+    : undefined;
+  if (route) useLayoutEffect(() => {
+    if (!libraryLayout || nativePlan) return;
+    const scrollTop = () => scrollRef.current?.scrollTo({ y: 0, animated: false });
+    libraryLayout.scrollToTop ??= scrollTop;
+    return () => { if (libraryLayout.scrollToTop === scrollTop) libraryLayout.scrollToTop = undefined; };
+  }, [libraryLayout, !!nativePlan]);
+  const pinned = node.children[pinIndex];
+  const children = (tvHomeLead?.height === null ? [] : nativePlan?.header ?? node.children).map((child, i) => {
+    if (child === pinned) return null;
     if (overHero && headerFill(child)) return null;
     if (mainHeader) return <InHeader.Provider key={i} value><SkinNode node={child} ctx={ctx} artwork={artwork} /></InHeader.Provider>;
     if (stops?.has(i)) return <ReadingStop.Provider key={i} value><SkinNode node={child} ctx={ctx} artwork={artwork} /></ReadingStop.Provider>;
@@ -940,12 +1023,17 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     if (web && typeof ResizeObserver !== 'undefined' && repeat?.kind === 'repeat' && repeat.over === 'library.items'
       && !repeat.when.length && (style.rowGap === undefined || typeof style.rowGap === 'number')) {
       const cards = env.library?.model?.items ?? [];
+      // TV focus walks to Show more at the end of each page.
+      const loadNext = wideBrowse && !isTvFormFactor() && env.route === 'library' && repeat.implicitLimit
+        && env.library?.model?.more && env.library.viewLoad === 'ready';
       const item = (i: number) => {
         const context = { ...ctx, card: cards[i]!, index: i };
         return <SkinNode key={vocabularyKey(context, repeat.over)} node={repeat.item} ctx={context} />;
       };
       content = <WindowedGrid grid={fx.grid} rowGap={style.rowGap ?? 0}
-        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item} letters={env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode} />;
+        length={Math.min(cards.length, repeat.implicitLimit ? Infinity : repeat.limit)} getItem={item}
+        loadNext={loadNext ? () => host.loadMore('library', '') : undefined} pageKey={cards[0]?.id}
+        letters={env.route === 'library' && !!env.library?.letterStrip && !!use(LetterFacts).mode} />;
     } else {
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
@@ -1062,7 +1150,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const guided = pointerRow ? undefined : scrollGuide(Platform.isTV, !!route, horizontal, !!node.escape?.length);
     // A menu that scrolls is still its escape scope's guide on TV: the guide holds its place.
     const [scopeFrame, outerStyle] = guided === 'scope' ? guidedScrollStyles(scrollerStyle) : [undefined, scrollerStyle];
-    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [i > pinIndex && pinIndex >= 0 ? i - 1 : i] : []));
+    const sticky = web || horizontal ? undefined : node.children.flatMap((child, i) => (i !== pinIndex && child.base.style.position === 'sticky' && holds(child.when, ctx, env) ? [(i > pinIndex && pinIndex >= 0 ? i - 1 : i) + (route && lead ? 1 : 0)] : []));
+    // The lead (search field, Home's note) is the scroll's first child, so the document's sticky
+    // children sit one place later.
     const previewRow = horizontal && env.route === 'home' && !!ctx.row?.previewOnFocus && !liteRender();
     const onPagerScroll = (node.pager || previewRow) && rowId ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const { contentOffset, contentSize, layoutMeasurement } = e.nativeEvent;
@@ -1138,7 +1228,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && handleOn;
-    const scroller = (
+    const scroller = nativePlan ? (
+      <CollectionView key={nativePlan.key} plan={nativePlan} allowPull={!!route}
+        connectPager={connectNativePager} onPagerScroll={nativePagerScroll} style={horizontal
+        ? [outerStyle as ViewStyle, { width: '100%', height: nativePlan.height }]
+        : [ROUTE_SCROLL, outerStyle as ViewStyle]}>
+        {horizontal ? undefined : <View style={collectionHeaderStyle(contentStyle) as ViewStyle}>{content}</View>}
+      </CollectionView>
+    ) : (
       <AScroll ref={scrollRef as never} horizontal={horizontal} scrollEnabled={!pointerRow} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
         // Let the search clear button receive taps while the keyboard is open.
@@ -1158,7 +1255,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         {posterOutline && <HomePosterRing outline={posterOutline} />}
       </AScroll>
     );
-    element = horizontal ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
+    element = horizontal || nativePlan ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
+    const HomeScroll = homeRoute && !horizontal && !nativePlan ? host.nativeCollections?.HomeScroll : undefined;
+    if (HomeScroll) element = <HomeScroll style={ROUTE_SCROLL} reduceMotion={env.still} headerBottom={headerBottom}>{element}</HomeScroll>;
     if (pinIndex >= 0) {
       element = (
         <View style={[ROUTE_SCROLL, outerStyle as ViewStyle]}>
@@ -1169,7 +1268,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         </View>
       );
     }
-    if (guided === 'row') element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
+    if (guided === 'row' && !nativePlan) element = <RowGuide>{element as ReactElement<{ style: unknown }>}</RowGuide>;
     else if (guided === 'scope') {
       const Guide = AGuide as typeof AView;
       element = (
@@ -1299,10 +1398,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // A floating header can overlap the body, so geometry alone cannot find a way in.
     const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg);
     const sectionBody = entersBody ? use(SectionBodyFocus) : undefined;
+    const sectionEntry = entersBody ? use(SectionBodyEntry) : null;
     const homeEntry = entersBody && env.route === 'home' ? use(HomeEntryDestination) : undefined;
     const homeScrolled = entersBody && env.route === 'home'
       && selectEnv(env, 'flags', 'flag:keep-page-scrolled', flags => flags.includes('keep-page-scrolled'));
-    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled);
+    const nextFocusDown = sectionDownDestination(sectionBody, homeEntry, homeScrolled,
+      sectionEntry && !web ? findNodeHandle(sectionEntry as HostInstance) ?? undefined : undefined);
     const homeHeader = heroButton && env.route === 'home' ? use(HomeHeaderDestination) : undefined;
     const nextFocusUp = homeHeader ? findNodeHandle(homeHeader as HostInstance) : undefined;
     const button = press ? (
@@ -1321,6 +1422,15 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           const modifiers = event as unknown as KeyboardEvent;
+          if (key === 'ArrowDown' && sectionEntry
+            && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
+            && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey
+            && directionTargetEligible(sectionEntry as HTMLElement)) {
+            event.preventDefault();
+            event.stopPropagation();
+            (sectionEntry as HTMLElement).focus({ preventScroll: true });
+            return;
+          }
           if (key === 'ArrowDown' && entersBody && env.route === 'home' && isTvFormFactor() && !homeScrolled
             && !event.defaultPrevented && !modifiers.isComposing && !modifiers.shiftKey
             && !modifiers.altKey && !modifiers.metaKey && !modifiers.ctrlKey) {
@@ -1530,7 +1640,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   if (routeHomeFocus) element = <HomeScrollFocus.Provider value={routeHomeFocus}>{element}</HomeScrollFocus.Provider>;
   const ownReveal = routeReveal ?? (hero ? reveal : null);
   let provided: ReactNode = ownReveal ? <RevealContext.Provider value={ownReveal}>{element}</RevealContext.Provider> : element;
-  if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}>{provided}</SectionBodyFocus.Provider>;
+  if (fixedHeaderHeight !== undefined && header) {
+    provided = <><FixedHeaderLayout height={fixedHeaderHeight} report={header.setLayout} />{provided}</>;
+  }
+  if (overflowNavMenu) provided = <SectionBodyFocus.Provider value={undefined}><SectionBodyEntry.Provider value={null}>{provided}</SectionBodyEntry.Provider></SectionBodyFocus.Provider>;
   if (readingStop) provided = <ReadingStop.Provider value={false}>{provided}</ReadingStop.Provider>;
   if (ownBand !== band) provided = <Band.Provider value={ownBand}>{provided}</Band.Provider>;
   provided = <Direction.Provider value={direction}>{provided}</Direction.Provider>;

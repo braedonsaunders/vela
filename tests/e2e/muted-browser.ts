@@ -60,6 +60,7 @@ function observeWindowFocus() {
 
 export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options: {
   allowSoftwareVisualizer?: boolean;
+  disableWebGpu?: boolean;
   headersAtProxy?: boolean;
   connect?: WebOptions['connect'];
 } = {}) {
@@ -75,7 +76,9 @@ export function mutedBrowser(browser: 'chromium' | 'firefox' | 'webkit', options
     ...(options.headersAtProxy ? {} : {
       headers: { 'X-Vela-Language': 'en', 'X-Vela-Screen-Renderer': String(RENDERER_VERSION) },
     }),
-    initScripts: [mutePageMedia, ...(tracingEnabled ? [observeWindowFocus] : []), ...(options.allowSoftwareVisualizer ? [() => {
+    initScripts: [mutePageMedia, ...(options.disableWebGpu ? [() => {
+      Object.defineProperty(navigator, 'gpu', { configurable: true, value: undefined });
+    }] : []), ...(tracingEnabled ? [observeWindowFocus] : []), ...(options.allowSoftwareVisualizer ? [() => {
       // Headless CI exposes WebGL through a software adapter. Exercise the actual scene renderer,
       // picker, persistence and fallback, but do not treat its frame timings as production data.
       const getContext = HTMLCanvasElement.prototype.getContext;

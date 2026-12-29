@@ -77,7 +77,7 @@ test('actions post {page, params, args} with an idempotency key; settings put {e
   expect(seen[0]!.headers.get('idempotency-key')).toBe('k1');
   expect(await api.screenAction({ kind: 'surface', id: 'sports.alert' }, 'ether.reveal', { page: '', params: {}, args: {}, context: { 'alert.ref': 'event:a' } }, { idempotencyKey: 'k2' })).toEqual({});
   await api.setSurfaceSetting('sports.ticker', false, { idempotencyKey: 'k3' });
-  expect(seen[2]!.body).toEqual({ enabled: false, idempotencyKey: 'k3' });
+  expect(seen[2]!.body).toEqual({ enabled: false });
   expect(seen[2]!.headers.get('idempotency-key')).toBe('k3');
   expect(seen.every(r => r.headers.get('x-vela-screen-renderer') === '19')).toBe(true);
 });

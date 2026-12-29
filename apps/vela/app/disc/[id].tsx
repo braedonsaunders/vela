@@ -1,3 +1,4 @@
+import { NativeControlsButton, NativeControlsLayer, NativeControlsVolume, NativePlayerControls } from '@vela/controls-native';
 import { useIsFocused, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
@@ -377,7 +378,7 @@ function DiscFeature({ id, titleCard, play, onSnapshot, onFailure, onClose, send
     <View style={styles.stage} testID="disc-play">
       {/* The disc VM decides what follows a title. The disc contract exposes no next episode. */}
       <WatchSurface host={skin} overlay={overlay}
-        state={{ ...session.chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, playingTitle: { title: titleCard }, close: onClose, disc: actions, routeFocused: focused }}>
+        state={{ ...session.chrome, NativeControlsButton, NativeControlsLayer, NativeControlsVolume, NativePlayerControls, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title, playingTitle: { title: titleCard }, close: onClose, disc: actions, routeFocused: focused }}>
         {captionInsets => session.view.plan?.sessionId === play.plan.sessionId
           ? <DiscPicture {...session.view} metadata={{ title }} captionInsets={captionInsets} />
           : null}

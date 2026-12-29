@@ -1,9 +1,11 @@
+import { listItemForEvent } from '../../native-list-model';
+import { useNativeMixedList, type ListRow } from '../../native-list';
 // The browse toolbar's Filters, Sort and Jump panels. One compact button opens each: a popover under it
 // on a desktop web page, a sheet from the bottom of a phone, a centred panel on TV (a modal focus
 // scope the D-pad walks from its first control). Every facet, kind, watched, favourite, genre
 // and year control lives in Filters; a facet's values open in the same panel, with a way back.
 import { useEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
+import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { msg, number, type LibraryJumpBucket, type LibraryModel } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
@@ -98,6 +100,25 @@ function PanelList({ children, contentStyle }: { children: ReactNode; contentSty
     : <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }} contentContainerStyle={contentStyle}>{children}</ScrollView>;
 }
 
+type LibraryChoice = ListRow & { choose?(): void };
+
+function LibraryChoices({ items, onClose, selected, onBack, columns = 1 }: {
+  items: LibraryChoice[]; selected?: string; columns?: number; onClose(): void; onBack?(): void;
+}) {
+  const NativeList = useNativeMixedList();
+  const look = useLook();
+  const { height, fontScale } = useWindowDimensions();
+  if (!NativeList || !items.length) return null;
+  const rowHeight = look.px(44);
+  return <NativeList rows={items} selected={selected} autoFocus columns={columns} trap={false} still={look.still}
+    onClose={onBack ?? onClose} onPick={event => listItemForEvent(items, event)?.choose?.()}
+    style={{ flexShrink: 1, minHeight: 0, height: Math.min(height * 0.55, Math.ceil(items.length / columns) * rowHeight * Math.max(1, fontScale)) }}
+    look={{ height: rowHeight, centred: columns > 1, inset: look.px(1), titleSize: look.px(14), titleWeight: '550', detailSize: look.px(13),
+      font: look.text({ 'font-size': '$ui.controlFontSize' }).fontFamily, padding: look.px(12), gap: look.px(10),
+      radius: look.px(8), ink: look.ui.ink, secondary: look.ui.inkSecondary, accent: look.ui.accent,
+      focus: look.ui.controlHover, focusEdge: look.ui.accent, selected: look.ui.control }} />;
+}
+
 function PanelHeader({ title, onDone, back }: { title: string; onDone(): void; back?: { label: string; onPress(): void } }) {
   const look = useLook();
   return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -121,6 +142,7 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
 }) {
   const host = useHost();
   const look = useLook();
+  const NativeList = useNativeMixedList();
   const page = host.env.library;
   const model = page?.model;
   const locked = lockedFacet(page);
@@ -136,6 +158,53 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
       {facet.type === 'yearRange' ? <YearRange key={facet.id} facet={facet} selected={model.facetFilters?.[facet.id]?.[0]}
         onBack={() => setFacet(undefined)} onClose={onClose} /> : <FacetValues facet={facet} selected={model.facetFilters?.[facet.id] ?? []} onBack={() => setFacet(undefined)} onClose={onClose}
         onLabels={values => onLabels(facet.id, values)} />}
+    </Panel>;
+  }
+  if (NativeList) {
+    const items: LibraryChoice[] = facets.map(candidate => {
+      const chosen = model.facetFilters?.[candidate.id] ?? [];
+      const count = msg('library.facetSelected', { count: chosen.length });
+      const detail = chosen.length === 1 ? facetLabel(candidate, chosen[0]!, labels, count)
+        : chosen.length ? count : msg('library.facetAny');
+      return { id: `facet|${candidate.id}`, title: candidate.label, detail, trailing: '›', choose: () => setFacet(candidate) };
+    });
+    const heading = (id: string, title: string) => items.push({ id, title, kind: 'heading' });
+    const choice = (id: string, title: string, checked: boolean, arg = id) =>
+      items.push({ id, title, kind: 'choice', checked, choose: () => filter(arg) });
+    if (model.kinds.length > 1) {
+      heading('kind', msg('library.kind'));
+      choice('kind|', msg('library.allKinds'), !model.kindFilter);
+      for (const kind of model.kinds) choice(`kind|${kind.id}`, kind.label, model.kindFilter === kind.id);
+    }
+    if (model.canAvailability) {
+      heading('availability', msg('watchlist.availability'));
+      choice('availability|', msg('library.filter.all'), !model.availabilityFilter);
+      choice('availability|available', msg('watchlist.available'), model.availabilityFilter === 'available');
+      choice('availability|waiting', msg('watchlist.waiting'), model.availabilityFilter === 'waiting');
+    }
+    if (canPlayed || canFavorite) {
+      heading('played', msg('library.watched'));
+      if (canPlayed) {
+        choice('played|', msg('library.filter.all'), !model.playedFilter);
+        choice('played|false', msg('library.filter.unwatched'), model.playedFilter === 'false');
+        choice('played|true', msg('library.filter.watched'), model.playedFilter === 'true');
+      }
+      if (canFavorite) choice('favorite', msg('library.filter.favorites'), !!model.favoriteFilter, model.favoriteFilter ? 'favorite|' : 'favorite|true');
+    }
+    if (model.genres.length && !offers('genre')) {
+      heading('genre', msg('library.genre'));
+      choice('genre|', msg('library.anyGenre'), !model.genreFilter);
+      for (const genre of model.genres) choice(`genre|${genre.id}`, genre.label, model.genreFilter === genre.id);
+    }
+    return <Panel label={msg('library.filters')} anchor={anchor} onClose={onClose}>
+      <PanelHeader title={msg('library.filters')} onDone={onClose} />
+      <LibraryChoices items={items} onClose={onClose} />
+      {model.canYear && !offers('year') && <Section title={msg('library.year')}>
+        <ToolbarField width={120}><YearInput ctx={ctx} params={{ placeholder: 'YYYY', label: msg('library.year'), placeholderColor: look.ui.inkSecondary }} /></ToolbarField>
+      </Section>}
+      {!!active.length && <View style={{ flexDirection: 'row', justifyContent: 'flex-start' }}>
+        <Button label={msg('library.clearFilters')} quiet onPress={() => filter(clearFiltersArg(model, locked))} />
+      </View>}
     </Panel>;
   }
   return <Panel label={msg('library.filters')} anchor={anchor} onClose={onClose}>
@@ -241,6 +310,7 @@ function FacetValues({ facet, selected, onBack, onClose, onLabels }: {
   facet: LibraryFacet; selected: string[]; onBack(): void; onClose(): void; onLabels(values: Record<string, string>): void;
 }) {
   const host = useHost();
+  const NativeList = useNativeMixedList();
   const store = useVela();
   const look = useLook();
   const model = host.env.library!.model!;
@@ -275,25 +345,31 @@ function FacetValues({ facet, selected, onBack, onClose, onLabels }: {
     if (!next[facet.id]!.length) delete next[facet.id];
     host.dispatch('libraryFilter', `facets|${JSON.stringify(next)}`);
   }
+  function loadMore() {
+    if (!cursor || loading) return;
+    const request = generation.current;
+    setLoading(true);
+    void store.catalogue.libraryFacets(libraryId, facet.id, query, cursor, undefined, tab).then(page => {
+      if (request !== generation.current) return;
+      setValues(previous => [...new Map([...previous, ...page.items].map(value => [value.id, value])).values()]); setCursor(page.nextCursor);
+      labels.current(Object.fromEntries(page.items.map(v => [v.id, v.label])));
+    }).catch(() => { if (request === generation.current) setFailed(true); }).finally(() => { if (request === generation.current) setLoading(false); });
+  }
   return <>
     <PanelHeader title={facet.label} onDone={onClose} back={{ label: msg('library.filters'), onPress: onBack }} />
     <TextField accessibilityLabel={msg('library.facetSearch', { facet: facet.label })} placeholder={msg('library.facetSearch', { facet: facet.label })} placeholderTextColor={look.ui.inkSecondary} value={query} onChangeText={setQuery}
       style={[look.text({}), look.box(facetField), { flexShrink: 0 }, Platform.OS === 'web' && { fontSize: 16 }]} />
     {loading && !values.length ? <ContentLoader inline={false} /> : failed ? <View style={{ flexDirection: 'row' }}><Button label={msg('ui.tryAgain')} onPress={() => retry(v => v + 1)} /></View> : <>
       {!values.length && <Text style={look.text({ color: '$ui.inkSecondary' })}>{msg('library.facetNone')}</Text>}
-      <PanelList contentStyle={{ gap: 2 }}>
+      {NativeList ? <LibraryChoices onClose={onClose} onBack={onBack} selected={selected[0]} items={[
+        ...values.map(value => ({ id: value.id, kind: 'choice' as const, title: value.label,
+          checked: selected.includes(value.id), trailing: value.count === undefined ? undefined : number(value.count), choose: () => choose(value.id) })),
+        ...(cursor && !loading ? [{ id: 'load-more', title: msg('library.facetMore'), choose: loadMore }] : []),
+      ]} /> : <PanelList contentStyle={{ gap: 2 }}>
         {values.map(value => <ValueRow key={value.id} label={value.label} count={value.count} multi={!!facet.multi} selected={selected.includes(value.id)} onPress={() => choose(value.id)} />)}
         {loading && <ContentLoader inline />}
-        {cursor && !loading && <Button label={msg('library.facetMore')} quiet onPress={() => {
-          const request = generation.current;
-          setLoading(true);
-          void store.catalogue.libraryFacets(libraryId, facet.id, query, cursor, undefined, tab).then(page => {
-            if (request !== generation.current) return;
-            setValues(previous => [...new Map([...previous, ...page.items].map(value => [value.id, value])).values()]); setCursor(page.nextCursor);
-            labels.current(Object.fromEntries(page.items.map(v => [v.id, v.label])));
-          }).catch(() => { if (request === generation.current) setFailed(true); }).finally(() => { if (request === generation.current) setLoading(false); });
-        }} />}
-      </PanelList>
+        {cursor && !loading && <Button label={msg('library.facetMore')} quiet onPress={loadMore} />}
+      </PanelList>}
     </>}
   </>;
 }
@@ -331,6 +407,7 @@ const JUMP_PANEL_WIDTH = 416;
 /** First-character jump index in server title-sort order. Picking a letter jumps straight to its offset. */
 export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClose(): void; onJump(startOffset: number): void }) {
   const host = useHost();
+  const NativeList = useNativeMixedList();
   const look = useLook();
   const px = look.px;
   const placement = usePlacement(anchor);
@@ -356,6 +433,9 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
   };
   return <Panel label={msg('library.jumpTitle')} anchor={anchor} onClose={onClose} width={JUMP_PANEL_WIDTH}>
     <PanelHeader title={msg('library.jumpTitle')} onDone={onClose} />
+    {NativeList ? <LibraryChoices onClose={onClose} selected={preferredKey} columns={columns}
+      items={buckets.map(bucket => ({ id: bucket.key, title: bucket.label, detail: number(bucket.count),
+        testID: `library-jump-${bucket.key}`, kind: 'choice', choose: () => choose(bucket) }))} /> :
     <PanelList contentStyle={{ gap: px(JUMP_TILE_GAP), paddingVertical: px(2) }}>
       {rows.map((row, rowIndex) => <View key={rowIndex} style={{ flexDirection: 'row', gap: px(JUMP_TILE_GAP), width: '100%' }}>
         {row.map(bucket => <JumpTile key={bucket.key} bucket={bucket}
@@ -364,7 +444,7 @@ export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClos
           onPress={() => choose(bucket)} />)}
         {Array.from({ length: columns - row.length }, (_, index) => <View key={`spacer-${index}`} pointerEvents="none" style={{ flex: 1 }} />)}
       </View>)}
-    </PanelList>
+    </PanelList>}
     {!!page?.jumpStart && <View style={{ flexDirection: 'row', justifyContent: 'flex-start' }}>
       <Button testID="library-jump-top" label={msg('library.jumpTop')} quiet onPress={() => {
         host.dispatch('libraryFilter', 'start|');
@@ -380,10 +460,20 @@ export function SortPanel({ model, anchor, onClose, onJump }: {
   model: Pick<LibraryModel, 'sorts' | 'sort' | 'direction'>; anchor?: Anchor; onClose(): void; onJump?(): void;
 }) {
   const host = useHost();
+  const NativeList = useNativeMixedList();
   const current = model.sorts.find(sort => sort.id === model.sort);
   return <Panel label={msg('library.sort')} anchor={anchor} onClose={onClose} width={320}>
     <PanelHeader title={msg('library.sort')} onDone={onClose} />
-    <PanelList contentStyle={{ gap: 18 }}>
+    {NativeList ? <LibraryChoices onClose={onClose} selected={model.sort} items={[
+      { id: 'sort-heading', title: msg('library.sortBy'), kind: 'heading' },
+      ...model.sorts.map(sort => ({ id: sort.id, title: sort.label, kind: 'choice' as const, choose: () => host.dispatch('librarySort', sort.id) })),
+      ...(current?.directions.length === 2 ? [
+        { id: 'order-heading', title: msg('library.order'), kind: 'heading' as const },
+        { id: 'asc', title: msg('library.ascending'), kind: 'choice' as const, checked: model.direction === 'asc', choose: () => host.dispatch('librarySortFlip', 'asc') },
+        { id: 'desc', title: msg('library.descending'), kind: 'choice' as const, checked: model.direction === 'desc', choose: () => host.dispatch('librarySortFlip', 'desc') },
+      ] : []),
+      ...(onJump ? [{ id: 'jump', title: msg('library.jumpLabel'), testID: 'library-jump-from-sort', choose: onJump }] : []),
+    ]} /> :     <PanelList contentStyle={{ gap: 18 }}>
       <Section title={msg('library.sortBy')}>
         {model.sorts.map(sort => <Button key={sort.id} wrapLabel role="radio" label={sort.label} selected={model.sort === sort.id} onPress={() => host.dispatch('librarySort', sort.id)} />)}
       </Section>
@@ -392,6 +482,6 @@ export function SortPanel({ model, anchor, onClose, onJump }: {
         <Button wrapLabel role="radio" label={msg('library.descending')} selected={model.direction === 'desc'} onPress={() => host.dispatch('librarySortFlip', 'desc')} />
       </Section>}
       {onJump && <Button testID="library-jump-from-sort" wrapLabel label={msg('library.jumpLabel')} onPress={onJump} />}
-    </PanelList>
+    </PanelList>}
   </Panel>;
 }

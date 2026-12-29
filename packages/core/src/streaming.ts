@@ -4,16 +4,22 @@
 // starts a stream within the cap, Jellyfin caps its streaming bitrate.
 import type { ClientCapabilities } from './wire';
 
-export type StreamingQuality = 'original' | '1080p' | '720p' | '480p';
-export const STREAMING_QUALITIES: readonly StreamingQuality[] = ['original', '1080p', '720p', '480p'];
+export type StreamingQuality = 'original' | '2160p' | '1440p' | '1080p' | '720p' | '480p' | '360p' | '240p' | '144p';
+export const STREAMING_QUALITIES: readonly StreamingQuality[] = ['original', '2160p', '1440p', '1080p', '720p', '480p', '360p', '240p', '144p'];
 
 export interface StreamingLimit { maxWidth: number; maxHeight: number; /** Bits per second, video and audio. */ maxBitrate: number }
 
 /** Each capped choice's box and total rate. */
 export const STREAMING_LIMITS: Record<Exclude<StreamingQuality, 'original'>, StreamingLimit> = {
+  '2160p': { maxWidth: 3840, maxHeight: 2160, maxBitrate: 40_000_000 },
+  '1440p': { maxWidth: 2560, maxHeight: 1440, maxBitrate: 20_000_000 },
   '1080p': { maxWidth: 1920, maxHeight: 1080, maxBitrate: 10_000_000 },
   '720p': { maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 },
   '480p': { maxWidth: 854, maxHeight: 480, maxBitrate: 1_500_000 },
+  // The lowest rungs match what Jellyfin and Plex offer for very slow connections.
+  '360p': { maxWidth: 640, maxHeight: 360, maxBitrate: 720_000 },
+  '240p': { maxWidth: 426, maxHeight: 240, maxBitrate: 420_000 },
+  '144p': { maxWidth: 256, maxHeight: 144, maxBitrate: 208_000 },
 };
 
 export interface StreamingSettings {

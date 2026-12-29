@@ -6,7 +6,7 @@ import { languageLabel, msg, orderSubtitleLanguages, type RemoteSubtitle, type S
 import { useVela } from '@vela/core/react';
 import type { CommandInput } from './context';
 import type { PlayerLook } from './look';
-import { ChoiceRow, MenuHeading, VersionChoiceRow } from './menu';
+import { ChoiceRow, MenuHeading, PlayerChoices, VersionChoiceRow } from './menu';
 import { subtitleOfferFacts } from './subtitle-offers';
 
 type Languages = { languages: SubtitleLanguage[]; preferred: string[] };
@@ -85,17 +85,17 @@ export function SubtitleSearch({ look, blocked, send, onClose }: { look: PlayerL
       <ChoiceRow key={option.code} look={look} name={languageLabel(option.code, option.name)} selected={option.code === language} enabled
         onChoose={() => { setPage('results'); if (option.code !== language || !offers.length) void search(option.code); }} />
     );
-    return <>
+    return <PlayerChoices key="languages" look={look}>
       <ChoiceRow look={look} name={`‹ ${msg('player.subtitleSearch.backToResults')}`} selected={false} enabled focus={!language} onChoose={() => setPage('results')} />
       {preferred.length ? <><MenuHeading look={look} text={msg('player.subtitleSearch.yourLanguages')} />{preferred.map(row)}</> : null}
       <MenuHeading look={look} text={msg('player.subtitleSearch.allLanguages')} />
       {others.map(row)}
-    </>;
+    </PlayerChoices>;
   }
 
   const current = languages?.languages.find(option => option.code === language);
   const shown = language ? languageLabel(language, current?.name) : '';
-  return <>
+  return <PlayerChoices key="offers" look={look}>
     <ChoiceRow look={look} name={`‹ ${msg('player.subtitleSearch.back')}`} selected={false} enabled onChoose={onClose} testID="player-subtitle-search-back" />
     <ChoiceRow look={look} name={msg('player.subtitleSearch.language')} detail={shown ? `${shown} ›` : '›'} selected={false} focus
       enabled={!!languages && !downloading} onChoose={() => setPage('languages')} testID="player-subtitle-search-language" />
@@ -106,5 +106,5 @@ export function SubtitleSearch({ look, blocked, send, onClose }: { look: PlayerL
       return <VersionChoiceRow key={offer.id} look={look} name={offer.name} chips={facts.chips} status={facts.status}
         selected={false} pending={downloading === offer.id} enabled={!busy && !blocked} onChoose={() => void download(offer)} />;
     })}
-  </>;
+  </PlayerChoices>;
 }

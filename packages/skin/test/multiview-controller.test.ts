@@ -356,6 +356,41 @@ test('a refused channel change leaves the old channel playing and says why on th
   expect(mv.view().tiles[0]!.notice).toBeNull();
 });
 
+test('scores follow channel sessions through layout, trade, replacement and removal', async () => {
+  const { source } = fakeSource();
+  const tune = source.tune;
+  source.tune = async (...args) => {
+    const { channelId: _channelId, ...plan } = await tune(...args);
+    return plan;
+  };
+  const mv = new MultiviewController({ source });
+  mv.add('football'); mv.add('hockey'); mv.add('news');
+  const close = mv.open();
+  await settle();
+  const [football, hockey] = mv.view().tiles;
+  const first = football!.plan!.sessionId, second = hockey!.plan!.sessionId;
+  mv.snapshot(0, playing(first));
+  mv.snapshot(1, playing(second));
+  mv.setLiveEvent(first, { id: 'football-score', feed: 'sports' });
+  mv.setLiveEvent(second, { id: 'hockey-score', feed: 'sports' });
+  const scores = () => mv.view().tiles.map(tile => [tile.channelId, tile.liveEvent?.id ?? null]);
+  mv.setLayout('feature');
+  mv.swap(0, 'hockey');
+  expect(scores()).toEqual([['hockey', 'hockey-score'], ['football', 'football-score'], ['news', null]]);
+  mv.swap(1, 'weather');
+  mv.setLiveEvent(second, { id: 'late-hockey-score', feed: 'sports' });
+  expect(scores()).toEqual([['weather', null], ['football', 'football-score'], ['news', null]]);
+  await settle();
+  const replacement = mv.view().tiles[0]!.next!.sessionId;
+  mv.snapshot(1, playing(replacement));
+  mv.setLiveEvent(second, { id: 'late-hockey-score', feed: 'sports' });
+  expect(scores()).toEqual([['weather', null], ['football', 'football-score'], ['news', null]]);
+  mv.remove(0);
+  mv.setLiveEvent(first, { id: 'late-football-score', feed: 'sports' });
+  expect(scores()).toEqual([['weather', null], ['news', null]]);
+  close();
+});
+
 test('a tile still tuning or failed changes channel with a fresh tune', async () => {
   const { source, calls } = fakeSource(channelId => channelId === 'a' ? new Error('gone') : null);
   const mv = new MultiviewController({ source });

@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
-import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
+import { CLOCK_REDRAW_MS, QUIET_CLOCK_REDRAW_MS, clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, sameSnapshotFacts, withClock } from '../src/widgets/player/snapshot-pace';
+import { sameNativeControlsSource } from '../src/widgets/player/native-controls-contract';
+import { sameControls, type ControlProps } from '../src/widgets/player/steady-controls';
 import { present } from '../src/widgets/player/present';
 import { UP_NEXT_LEAD_MAX_SECONDS } from '../src/widgets/player/up-next-model';
 import { pictureProgress } from '../src/widgets/player/picture-progress';
@@ -206,4 +208,60 @@ test('a different session or an outstanding seek cannot provide startup progress
   expect(pictureProgress(previous, { ...presented, seekGeneration: 2 }, 1000, 1250)).toBe(-Infinity);
   expect(pictureProgress({ ...previous, seekTarget: 15 }, presented, 1000, 1250)).toBe(-Infinity);
   expect(pictureProgress(previous, { ...presented, seekTarget: 15 }, 1000, 1250)).toBe(-Infinity);
+});
+
+describe('native transport clock ownership', () => {
+  test('playback progress stays native while transport facts stay equal', () => {
+    const first = snapshot({ position: 4, duration: 80 });
+    expect(nativeClockMoved(first, snapshot({ position: 5, duration: 80, playable: [{ start: 0, end: 18 }] }), undefined)).toBe(false);
+    expect(nativeClockMoved(first, snapshot({ position: 5, duration: 81 }), undefined)).toBe(true);
+  });
+
+  test('React updates when a skip action enters or leaves its range', () => {
+    const markers = [{ kind: 'intro' as const, startSeconds: 10, endSeconds: 20 }];
+    expect(nativeClockMoved(snapshot({ position: 9 }), snapshot({ position: 10 }), markers)).toBe(true);
+    expect(nativeClockMoved(snapshot({ position: 10 }), snapshot({ position: 15 }), markers)).toBe(false);
+    expect(nativeClockMoved(snapshot({ position: 15 }), snapshot({ position: 20 }), markers)).toBe(true);
+  });
+
+  test('React can still update an accessory after a paused seek', () => {
+    const paused = snapshot({ state: 'paused', position: 15 });
+    expect(nativeClockMoved(paused, { ...paused, position: 30 }, undefined)).toBe(true);
+    expect(nativeClockMoved(paused, paused, undefined)).toBe(false);
+  });
+
+  test('Up Next still appears when playback crosses the fallback threshold', () => {
+    const shown = snapshot({ duration: 180, position: 169.5 });
+    const next = { ...shown, position: 170 };
+    const options = { plan: { sessionId: 's', durationSeconds: 180 }, shown, countdownSeconds: 10 };
+    expect(nativeClockMoved(shown, next, undefined, options)).toBe(true);
+  });
+});
+
+test('native controls drop late events after replacing the source or the watch', () => {
+  const plan = { sessionId: 'watch', sourceGeneration: 1 };
+  expect(sameNativeControlsSource(plan, { session: 'watch', source: 1 })).toBe(true);
+  expect(sameNativeControlsSource(plan, { session: 'watch', source: 0 })).toBe(false);
+  expect(sameNativeControlsSource(plan, { session: 'other', source: 1 })).toBe(false);
+  expect(sameNativeControlsSource(plan, { session: 'watch' })).toBe(false);
+});
+
+test('native controls update the React chapter selection only at a chapter boundary', () => {
+  const chapters = [{ startSeconds: 0 }, { startSeconds: 10 }];
+  expect(nativeClockMoved(snapshot({ position: 8 }), snapshot({ position: 9 }), undefined, undefined, chapters)).toBe(false);
+  expect(nativeClockMoved(snapshot({ position: 9 }), snapshot({ position: 10 }), undefined, undefined, chapters)).toBe(true);
+});
+
+test('native live toolbars keep React menu data while only the rewind clock changes', () => {
+  const base = {
+    state: { NativePlayerControls: () => null },
+    view: { position: 10, chapters: [] },
+    opened: 'audio',
+    live: { live: true, behind: 5, channelId: '3', window: { start: 0, edge: 30, seekable: true } },
+  } as unknown as ControlProps;
+  const next = { ...base, view: { ...base.view, position: 11 },
+    live: { ...base.live, behind: 6, window: { ...base.live.window!, start: 1, edge: 31 } } };
+  expect(sameControls(base, next)).toBe(true);
+  expect(sameControls(base, { ...next, live: { ...next.live, behind: 0 } })).toBe(false);
+  expect(sameControls(base, { ...next, live: { ...next.live, channelId: '4' } })).toBe(false);
 });

@@ -1,0 +1,36 @@
+package app.ether.vela.collection
+
+/** Limit outstanding grid image work, prioritising the rows most recently attached. */
+internal class GridArtworkQueue<T : Any>(private val limit: Int = 4) {
+  private data class Request(val row: Int, val start: () -> Unit)
+  private val pending = LinkedHashMap<T, Request>()
+  private val active = mutableSetOf<T>()
+
+  fun enqueue(target: T, row: Int, start: () -> Unit) {
+    pending[target] = Request(row, start)
+  }
+
+  fun finish(target: T): Boolean = pending.remove(target) != null || active.remove(target)
+
+  fun drain() {
+    while (active.size < limit) {
+      val newestRow = pending.values.lastOrNull()?.row ?: return
+      val (target, request) = pending.entries.first { it.value.row == newestRow }
+      pending.remove(target)
+      active.add(target)
+      request.start()
+    }
+  }
+}
+
+private val etherImage = Regex("^https?://[^/?#]+/vela/v0/images/")
+private val imageWidth = Regex("([?&]w=)([0-9]+)(?=&|#|$)")
+
+/** Ether's image proxy accepts a smaller width without changing its artwork identity. */
+internal fun gridArtworkURL(uri: String, pixels: Int): String {
+  if (pixels <= 0 || !etherImage.containsMatchIn(uri)) return uri
+  val query = uri.substringBefore('#')
+  val width = imageWidth.findAll(query).toList().singleOrNull()?.groups?.get(2) ?: return uri
+  val original = width.value.toIntOrNull() ?: return uri
+  return if (pixels < original) uri.replaceRange(width.range, pixels.toString()) else uri
+}

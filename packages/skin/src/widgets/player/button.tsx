@@ -3,7 +3,7 @@
 // with the ink and wears the ring too, so it reads from across the room and stands apart from
 // the play toggle, which is always filled.
 import { FocusPressable as Pressable } from '../../focus';
-import { createContext, useCallback, useContext, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Text, View, type GestureResponderEvent, type ViewStyle } from 'react-native';
 import { focusElement, focusTarget, type Focusable } from '../../escape';
 import { isFocusVisible } from '../../focus-visible';
@@ -34,6 +34,8 @@ interface Props {
   /** A word drawn beside the icon: the button widens to fit it, with the same face and focus. */
   text?: string;
   onPress?(): void;
+  nativeToggle?: { session: string; source: number };
+  onNativeToggle?(paused: boolean): void;
   onActivate?(event: GestureResponderEvent): void;
   /** The play toggle: filled with the ink. */
   primary?: boolean;
@@ -53,7 +55,73 @@ interface Props {
   buttonRef?: RefObject<Focusable | null>;
 }
 
-export function ChromeButton({
+export const NativeButtons = createContext<import('./native-controls-contract').ControlsButtonView | undefined>(undefined);
+
+export function ChromeButton(props: Props) {
+  const Surface = useContext(NativeButtons);
+  return Surface && props.testID ? <NativeChromeButton {...props} Surface={Surface} /> : <ReactChromeButton {...props} />;
+}
+
+function NativeChromeButton({
+  Surface, look, icon, leading, stepSeconds, roomy, label, text, onPress, onActivate, primary, disabled,
+  selected, compact, size, face: faceSize, preferred, testID, onFocusChange, nextFocusForward, buttonRef,
+  nativeToggle, onNativeToggle,
+}: Props & { Surface: NonNullable<React.ContextType<typeof NativeButtons>> }) {
+  const rowFocus = useContext(RowFocus);
+  const inside = useContext(OutlineInside);
+  const box = look.size(size ?? (primary ? 52 : PLAYER_BUTTON_WIDTH));
+  const face = faceSize !== undefined ? look.size(faceSize) : compact && !look.tv ? look.size(COMPACT_FACE) : box;
+  const outline = focusOutline(look.tv, look.size, face, box, inside);
+  const release = useRef<() => void>(undefined);
+  const ref = useCallback((target: React.ComponentRef<typeof View> & { focusControl(): void } | null) => {
+    release.current?.();
+    if (testID && !disabled) rowFocus?.(testID, target ? 'attach' : 'detach');
+    const handle = target && Object.assign(target, { requestTVFocus: () => target.focusControl() });
+    if (buttonRef) buttonRef.current = disabled ? null : handle;
+    release.current = !handle || disabled ? undefined : focusTarget(testID)(handle);
+  }, [buttonRef, disabled, rowFocus, testID]);
+  const contents = (ink: string) => (
+    <>
+      {leading ? leading(ink) : <PlayerIcon name={icon} stepSeconds={stepSeconds} size={look.size(text ? 18 : 22)} color={ink} />}
+      {text ? <Text numberOfLines={1} style={look.text(roomy ? 16 : 13, 600, ink)}>{text}</Text> : null}
+    </>
+  );
+  const model = useMemo(() => ({
+    ink: look.ink, accent: look.accent, hover: look.controlHover, popover: look.popover,
+    tooltip: !text, tooltipFont: look.text(12).fontFamily, tooltipSize: look.size(12),
+    label, id: testID ?? '', toggle: nativeToggle, radius: look.radiusControl,
+    face, outlineWidth: outline.width, outlineOffset: outline.offset, filled: !!primary,
+    selected: !!selected, disabled: !!disabled, tv: look.tv, still: look.still,
+  }), [look, label, text, testID, nativeToggle, face, outline.width, outline.offset, primary, selected, disabled]);
+  return (
+    <Surface ref={ref} testID={testID} preferred={!!preferred} nextForward={nextFocusForward}
+      diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} model={model}
+      style={{ width: text ? undefined : box, height: box, alignItems: 'center', justifyContent: 'center' }}
+      onControlFocus={({ nativeEvent: { focused } }) => {
+        if (testID) rowFocus?.(testID, focused ? 'focus' : 'blur');
+        onFocusChange?.(focused);
+      }}
+      onControlPress={event => {
+        if (event.nativeEvent.id !== testID) return;
+        if (event.nativeEvent.paused !== undefined && onNativeToggle) onNativeToggle(event.nativeEvent.paused);
+        else if (onActivate) onActivate(event as unknown as GestureResponderEvent);
+        else onPress?.();
+      }}>
+      <View collapsable={false} pointerEvents="none" aria-hidden style={{ alignSelf: 'stretch', height: box, justifyContent: 'center' }}>
+        <View collapsable={false} style={{
+          flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: look.size(roomy ? 10 : 6),
+          paddingHorizontal: text ? look.size(roomy ? 20 : 12) : 0, opacity: primary ? 0 : 1,
+        }}>{contents(look.ink)}</View>
+        <View collapsable={false} style={{
+          position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, justifyContent: 'center',
+          alignItems: 'center', flexDirection: 'row', gap: look.size(roomy ? 10 : 6), opacity: primary ? 1 : 0,
+        }}>{contents(look.inkInverse)}</View>
+      </View>
+    </Surface>
+  );
+}
+
+function ReactChromeButton({
   look,
   icon,
   leading,

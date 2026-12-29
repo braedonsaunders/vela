@@ -77,6 +77,10 @@ internal class PlayerController(
   /** A start-over plan's position, checked once its live window is known: live HLS may join at the edge. */
   private var pendingLiveStart: Double? = null
   private var wantsPlay = true
+  private var guideMotion = false
+  private val holdingGuidePicture get() = guideMotion && ambient && report.muted && state.hasFrame
+  private val playWhenAllowed get() = wantsPlay && !holdingGuidePicture
+  val retainingGuideFrame get() = holdingGuidePicture
   private var preroll = false
   private var displayFacts: VideoFacts? = null
   private var awaitingDisplayFacts = false
@@ -87,9 +91,11 @@ internal class PlayerController(
     set(value) {
       if (value && !field) clearPlaybackDisplay()
       if (value) MediaSessionHub.release(this)
+      if (!value) guideMotion = false
       field = value
       report.ambient = value
       updateDefaultMute()
+      updateGuidePicture()
     }
 
   /** One tile of a multiview grid: muted until a mute command, never the display's mode. */
@@ -112,6 +118,20 @@ internal class PlayerController(
 
   private fun applyOutputVolume() {
     engine?.volume(if (report.muted) 0f else report.volume.toFloat())
+    updateGuidePicture()
+  }
+
+  fun setGuideMotion(hold: Boolean) {
+    if (!ambient || guideMotion == hold) return
+    guideMotion = hold
+    updateGuidePicture()
+  }
+
+  private fun updateGuidePicture() {
+    val hold = holdingGuidePicture
+    if (report.holdingGuidePicture == hold) return
+    report.holdingGuidePicture = hold
+    engine?.play(playWhenAllowed)
   }
 
   /** Whether this view may set the display's mode: full watch only, never a preview or a tile. */
@@ -123,7 +143,7 @@ internal class PlayerController(
     wantsPlay = !enabled
     val current = engine as? Media3Engine ?: return
     current.setAudioFocus(ownsDisplay)
-    current.play(wantsPlay)
+    current.play(playWhenAllowed)
     if (ownsDisplay) {
       preferPlaybackDisplay()
       if (systemMediaControls) MediaSessionHub.claim(context, this)
@@ -247,7 +267,7 @@ internal class PlayerController(
       if (previous != null && !next.live && client != null && reload != null && path.readiness == "ready" &&
         (next.renderableSidecarIds() - previous.renderableSidecarIds()).isNotEmpty()) {
         client.load(reload, next, state.position, keepAdaptive = true)
-        client.play(wantsPlay)
+        client.play(playWhenAllowed)
         report.publish(state, pendingSeek, force = true)
         return
       }
@@ -267,10 +287,11 @@ internal class PlayerController(
       return
     }
     val firstJoin = next.live && startedLiveSession != next.sessionId
-    val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin }
+    val position = next.positionForLoad(firstJoin)
+    val recoveryAtMs = next.timeshiftRecoveryAtMs.takeIf { firstJoin && position != null }
     if (next.live) startedLiveSession = next.sessionId
     val continuation = trackContinuation?.takeIf { it.first == source }?.second
-    start(next, path, url, source, next.positionForLoad(firstJoin),
+    start(next, path, url, source, position,
       recoveryAtMs = recoveryAtMs, continuation = continuation)
     if (firstJoin && next.startOver) pendingLiveStart = next.positionSeconds
   }
@@ -408,6 +429,7 @@ internal class PlayerController(
     client.onSubtitleCues = { host.subtitles(it) }
     client.onChange = change@{
       if (engine === client && !recovering) {
+        if (guideMotion) updateGuidePicture()
         if (readRetryStarted != 0L && state.position > readRetryPosition + 10) { readRetryStarted = 0L; readRetryAttempt = 0 }
         applyTracks()
         host.assTrackSelected(client.assTrackSelected)
@@ -444,7 +466,7 @@ internal class PlayerController(
               readRetry = null
               if (engine === client) {
                 client.load(url, this.plan ?: plan, position)
-                client.play(wantsPlay)
+                client.play(playWhenAllowed)
               }
             }.also { main.postDelayed(it, wait) }
           } else {
@@ -464,7 +486,7 @@ internal class PlayerController(
     if (ownsDisplay) preferPlaybackDisplay()
     applyOutputVolume()
     client.setForeground(foreground)
-    client.play(wantsPlay)
+    client.play(playWhenAllowed)
     client.load(url, plan, position, recoveryAtMs = recoveryAtMs, windowOffset = windowOffset)
     if (ownsDisplay && systemMediaControls) MediaSessionHub.claim(context, this)
     report.publish(state, null, force = true)
@@ -679,6 +701,36 @@ internal class PlayerController(
     return awaitedSeek == null && seconds.isFinite() && seconds >= range.first && seconds < range.second
   }
 
+  private fun ownsControls(session: String, source: Int): Boolean =
+    ownsDisplay && foreground && plan?.sessionId == session && plan?.sourceGeneration == source
+
+  fun readControls(session: String, source: Int, clock: PlaybackControls.Clock): Boolean {
+    if (!ownsControls(session, source)) return false
+    val client = engine ?: return false
+    val player = client.sessionPlayer ?: return false
+    clock.position = pendingSeek ?: client.titleSeconds(player.currentPosition / 1000.0)
+    clock.duration = plan?.durationSeconds ?: state.duration ?: 0.0
+    clock.bufferStart = state.localSeekRange?.first ?: clock.position
+    clock.bufferEnd = client.titleSeconds(player.bufferedPosition / 1000.0)
+    clock.liveStart = state.live?.start ?: 0.0
+    clock.liveEdge = state.live?.edge ?: 0.0
+    clock.running = player.playWhenReady
+    clock.speed = player.playbackParameters.speed.toDouble()
+    return true
+  }
+
+  fun performControls(session: String, source: Int, action: String, seconds: Double): Boolean {
+    if (!ownsControls(session, source) || engine == null) return false
+    when (action) {
+      "seek" -> if (!seconds.isFinite()) return false else if (canSeekBuffered(seconds)) seek(seconds, preferSync = true) else requestSeek(seconds)
+      "toggle" -> perform(mapOf("type" to if (wantsPlay) "pause" else "play"))
+      "play", "pause" -> perform(mapOf("type" to action))
+      "live" -> catchUp()
+      else -> return false
+    }
+    return true
+  }
+
   /** Performs a command; a refusal's reason, or null when done. */
   private fun perform(command: Map<String, Any?>): String? {
     when (val type = command.text("type") ?: "") {
@@ -691,7 +743,7 @@ internal class PlayerController(
         if (plan?.live == true && pendingSeek == null && window != null) {
           LiveTimeline.resumeTarget(window, state.livePosition)?.let { seek(it) }
         }
-        engine?.play(true)
+        engine?.play(playWhenAllowed)
       }
       "pause" -> {
         wantsPlay = false

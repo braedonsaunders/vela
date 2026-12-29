@@ -1,0 +1,68 @@
+import { createElement, memo, useMemo, type ComponentType } from 'react';
+import { I18nManager, Platform, processColor, useWindowDimensions, type NativeSyntheticEvent, type ViewProps } from 'react-native';
+import { requireNativeViewManager, requireOptionalNativeModule } from 'expo-modules-core';
+import type { ListEvent, ListWindow, NativeListProps } from '@vela/skin/src/native-list';
+
+type ViewEvent<T> = (event: NativeSyntheticEvent<T>) => void;
+
+interface WireProps extends ViewProps {
+  data: string;
+  updates: string;
+  palette: string;
+  selected: string;
+  initialFocus: string;
+  autoFocus: boolean;
+  trap: boolean;
+  columns: number;
+  active: boolean;
+  still: boolean;
+  rtl: boolean;
+  fontScale: number;
+  bottomPadding: number;
+  statusBarTop: boolean;
+  toTop: number;
+  diagnostics: boolean;
+  dismissible: boolean;
+  observeFocus: boolean;
+  observeWindow: boolean;
+  hasRowMenu: boolean;
+  onPick: ViewEvent<ListEvent>;
+  onRowFocus?: ViewEvent<ListEvent>;
+  onRowMenu?: ViewEvent<ListEvent>;
+  onRowAction?: ViewEvent<ListEvent & { action: 'album' | 'favorite' }>;
+  onClose?: ViewEvent<unknown>;
+  onWindow?: ViewEvent<ListWindow>;
+}
+
+const native = (Platform.OS === 'android' || Platform.OS === 'ios') && requireOptionalNativeModule('VelaList');
+const Surface = native ? requireNativeViewManager<WireProps>('VelaList') : undefined;
+const colours = ['ink', 'secondary', 'accent', 'warning', 'focus', 'focusInk', 'focusEdge', 'selected', 'background', 'separator', 'imageBackground'] as const;
+const diagnostics = process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1';
+let generation = 0;
+
+export const NativeList: ComponentType<NativeListProps> | undefined = Surface ? memo(function List({
+  rows, updates, look, selected = '', initialFocus = selected, autoFocus = false, trap = autoFocus, columns = 1, active = true, still = false,
+  bottomPadding = 0, statusBarTop = false, toTop = 0, onPick, onRowMenu, onRowAction, onRowFocus, onClose, onWindow, ...view
+}: NativeListProps) {
+  const { fontScale } = useWindowDimensions();
+  const lineup = useMemo(() => {
+    const serial = ++generation;
+    return { serial, data: JSON.stringify({ generation: serial, rows }) };
+  }, [rows]);
+  const patch = useMemo(() => JSON.stringify({ base: lineup.serial, generation: ++generation, updates: updates ?? [] }), [lineup.serial, updates]);
+  const palette = useMemo(() => {
+    const paint: Record<string, unknown> = { ...look };
+    for (const key of colours) if (look[key] !== undefined) paint[key] = processColor(look[key]);
+    return JSON.stringify(paint);
+  }, [look]);
+  return createElement(Surface, {
+    ...view, data: lineup.data, updates: patch, palette, selected, initialFocus, trap, columns, active, still, autoFocus, bottomPadding, statusBarTop, toTop,
+    rtl: I18nManager.isRTL, fontScale, diagnostics, dismissible: !!onClose, observeFocus: !!onRowFocus, observeWindow: !!onWindow, hasRowMenu: !!onRowMenu,
+    onPick: event => onPick(event.nativeEvent),
+    onRowMenu: onRowMenu && (event => onRowMenu(event.nativeEvent)),
+    onRowAction: onRowAction && (event => onRowAction(event.nativeEvent)),
+    onRowFocus: onRowFocus && (event => onRowFocus(event.nativeEvent)),
+    onClose,
+    onWindow: onWindow && (event => onWindow(event.nativeEvent)),
+  });
+}) : undefined;

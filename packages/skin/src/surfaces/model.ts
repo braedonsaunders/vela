@@ -119,6 +119,11 @@ export function bandLift(drawnHeight: number, frame: Pick<OverlayFrame, 'height'
   return Math.min(Math.round(drawnHeight), Math.round(frame.height * 0.12));
 }
 
+/** Fit a corner overlay to its tile after measuring the document at the tile's width. */
+export function tileOverlayScale(availableHeight: number, drawnHeight: number): number {
+  return drawnHeight > 0 ? Math.min(1, Math.max(0, availableHeight) / drawnHeight) : 0;
+}
+
 // Context
 
 export interface PlayerFacts {

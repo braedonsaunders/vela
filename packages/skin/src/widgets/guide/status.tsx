@@ -1,5 +1,7 @@
 // The guide's honest states: loading, failed (with Try again), no channels, nothing matching.
-import { View } from 'react-native';
+import { useContext } from 'react';
+import { Platform, View } from 'react-native';
+import { RegisterSectionEntry } from '../../focus-boundary';
 import { ContentLoader } from '../common/loading';
 import { msg } from '@vela/core';
 import type { GuideLook } from './look';
@@ -12,11 +14,19 @@ interface StatusProps {
   /** A button under the text: Try again by default. */
   onRetry?: () => void;
   action?: string;
+  sectionEntry?: boolean;
 }
 
-export function GuideStatus({ look, text, busy, onRetry, action }: StatusProps) {
+export function GuideStatus({ look, text, busy, onRetry, action, sectionEntry }: StatusProps) {
+  const register = useContext(RegisterSectionEntry);
+  const loadingEntry = busy && sectionEntry ? register : null;
   return (
     <View
+      ref={loadingEntry}
+      focusable={loadingEntry ? true : undefined}
+      tabIndex={Platform.OS === 'web' && loadingEntry ? 0 : undefined}
+      accessibilityLabel={busy ? text : undefined}
+      accessibilityRole={busy ? 'progressbar' : undefined}
       style={{
         flex: 1,
         alignItems: 'center',
@@ -32,6 +42,7 @@ export function GuideStatus({ look, text, busy, onRetry, action }: StatusProps) 
       </Line>}
       {onRetry ? (
         <Press
+          sectionEntry={sectionEntry}
           label={action ?? msg('ui.tryAgain')}
           onPress={onRetry}
           style={({ hovered, focused }) => ({

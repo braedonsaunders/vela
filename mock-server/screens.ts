@@ -1037,6 +1037,8 @@ export async function screensApi(req: Request, url: URL, method: string, path: s
     if (surface[2] === 'data' && method === 'GET') return serveData(req, url, target, viewerId, fail);
     if (surface[2] === 'setting' && method === 'PUT') {
       const enabled = (body as { enabled?: unknown } | undefined)?.enabled;
+      // Ether decodes this body strictly: anything besides `enabled` is a 400.
+      if (Object.keys(body ?? {}).some(key => key !== 'enabled')) fail('request', 'invalid_request', 'Only enabled is accepted');
       if (typeof enabled !== 'boolean' || !spec.contribution.setting) fail('request', 'invalid_setting', 'enabled must be true or false');
       let settings = surfaceSettings.get(viewerId);
       if (!settings) surfaceSettings.set(viewerId, settings = new Map());

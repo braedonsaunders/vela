@@ -1,6 +1,8 @@
+import { listWindowUpdates } from '../../native-list-model';
+import { useNativeList, type ListRow, type ListWindow, type NativeListProps } from '../../native-list';
 // Phones: every channel with what is on now and next, one tap from watching. Scrolled deep, Back
 // to top (and on iOS a status-bar tap) returns to the first channel.
-import { useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type ComponentType } from 'react';
 import { FlatList, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { phonePreviewFolded } from './phone-layout';
@@ -12,23 +14,79 @@ import { msg, type GuideChannel } from '@vela/core';
 import type { GuideLook } from './look';
 import { Glyph, Line, LogoTile, Press, Progress } from './parts';
 
-export function NowList({
-  look,
-  rows,
-  onWatch,
-  onVisible,
-  handle,
-  phone,
-  still,
-}: {
+interface NowListProps {
   look: GuideLook;
   rows: GuideChannel[];
+  lineup?: GuideChannel[];
+  active?: boolean;
+  previewHeight?: number;
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
   handle?: Ref<{ toTop(): void }>;
   phone?: { previewReserve: SharedValue<number>; bottomInset: number; onFold(folded: boolean): void };
   still?: boolean;
-}) {
+}
+
+export function NowList(props: NowListProps) {
+  const NativeList = useNativeList();
+  return NativeList ? <NativeNowList {...props} Surface={NativeList} /> : <ReactNowList {...props} />;
+}
+
+function channelRow(c: GuideChannel): ListRow {
+  const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
+  return {
+    id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.logo || undefined,
+    detail: now, extra: c.nextLabel || undefined, marked: c.favorite,
+    trailing: c.nowId ? c.nowRemaining : undefined, progress: c.nowId ? c.nowProgress / 100 : undefined,
+    label: msg('ui.watchChannel', { channel: c.name }),
+  };
+}
+
+function NativeNowList({ Surface, look, rows, lineup = rows, onWatch, onVisible, handle, phone, still, active, previewHeight = 0 }:
+NowListProps & { Surface: ComponentType<NativeListProps> }) {
+  const epoch = useGuideClockEpoch(active !== false);
+  const [visible, setVisible] = useState({ first: 0, last: 11 });
+  const [folded, setFolded] = useState(false);
+  const [deep, setDeep] = useState(false);
+  const [top, setTop] = useState(0);
+  const toTop = () => setTop(serial => serial + 1);
+  useImperativeHandle(handle, () => ({ toTop }));
+  const nativeRows = useMemo(() => lineup.map(channelRow), [lineup]);
+  const updates = useMemo(() => listWindowUpdates(lineup, rows, visible.first, visible.last, 6,
+    channel => guideClockChannel(channel, epoch), channelRow),
+  [epoch, lineup, rows, visible]);
+
+  // The same row window drives listing requests and compact programme overrides.
+  useLayoutEffect(() => {
+    const start = Math.max(0, visible.first - 6);
+    onVisible(lineup.slice(start, visible.last + 7).map(channel => channel.id));
+  }, [visible, lineup, onVisible]);
+
+  const onWindow = ({ first, last, offset, height }: ListWindow) => {
+    setVisible(old => old.first === first && old.last === last ? old : { first, last });
+    if (phone) {
+      const next = phonePreviewFolded(folded, offset);
+      if (next !== folded) {
+        setFolded(next);
+        phone.onFold(next);
+      }
+    } else setDeep(deepInGuide(offset, height));
+  };
+
+  return <View style={{ flex: 1, minHeight: 0 }}>
+    <Surface rows={nativeRows} updates={updates} active={active} statusBarTop still={still} toTop={top}
+      bottomPadding={phone && folded ? previewHeight + PHONE_TOP_CLEARANCE + phone.bottomInset : 24}
+      onWindow={onWindow} onPick={({ id }) => onWatch(id)} accessibilityLabel={msg('live.onNow')}
+      style={{ flex: 1, minHeight: 0 }}
+      look={{ height: 100, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, focus: look.cell,
+        focusEdge: look.accent, separator: look.hairline, font: look.font(600).fontFamily, titleSize: 12,
+        titleWeight: '600', detailSize: 14, padding: 16, gap: 14, imageWidth: 76, imageHeight: 48,
+        imageBackground: look.logoTile, imageRadius: 10 }} />
+    {(phone ? folded : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
+  </View>;
+}
+
+function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: NowListProps) {
   const list = useRef<FlatList<GuideChannel>>(null);
   const height = useRef(0);
   const [deep, setDeep] = useState(false);

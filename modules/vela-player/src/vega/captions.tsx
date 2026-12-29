@@ -2,18 +2,18 @@ import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import type { CaptionInsets, PlaybackPlan } from '@vela/player-api';
 import { SubtitleCueIndex, type SubtitleTextCue } from '../../web/engine/universal/subtitles/text';
-import { readCaptionWindow } from './caption-window';
+import { needsVegaCaptionWindow, readCaptionWindow, vegaCaptionDocument, vegaCaptionTime } from './caption-window';
 
-export function VegaCaptions({ position, plan, insets, onError }: {
+export function VegaCaptions({ position, delay, plan, insets, onError }: {
   position(): number;
+  delay: number;
   plan?: PlaybackPlan;
   insets?: CaptionInsets;
   onError(message: string | null): void;
 }) {
-  const track = plan?.subtitleTracks.find(track => track.id === plan.selectedSubtitleTrackId);
-  const delivery = track?.delivery;
-  const url = delivery?.kind === 'external' ? delivery.url : track?.url;
-  const format = delivery?.kind === 'external' ? delivery.format : 'webvtt';
+  const { url, format } = vegaCaptionDocument(plan) ?? {};
+  const delayRef = useRef(delay);
+  delayRef.current = delay;
   const [active, setActive] = useState<SubtitleTextCue[]>([]);
   const report = useRef(onError);
   report.current = onError;
@@ -21,7 +21,7 @@ export function VegaCaptions({ position, plan, insets, onError }: {
   useEffect(() => {
     setActive([]);
     report.current(null);
-    if (!url || format === 'ass' || delivery?.kind === 'burn-in') return;
+    if (!url) return;
     let complete = false;
     let request: AbortController | undefined;
     let nextPoll = 0;
@@ -29,10 +29,10 @@ export function VegaCaptions({ position, plan, insets, onError }: {
     let previous: SubtitleTextCue[] = [];
     let index = new SubtitleCueIndex([]);
     const update = () => {
-      const now = position();
+      const now = vegaCaptionTime(position(), delayRef.current);
       if (!Number.isFinite(now)) return;
       const windowed = format === 'webvtt-window';
-      if (!complete && (windowStart < 0 || (windowed && (now < windowStart - 1 || now >= windowStart + 60)))) {
+      if (!complete && (windowStart < 0 || (windowed && needsVegaCaptionWindow(windowStart, now)))) {
         request?.abort();
         request = undefined;
         index = new SubtitleCueIndex([]);
@@ -65,7 +65,7 @@ export function VegaCaptions({ position, plan, insets, onError }: {
     update();
     const tick = setInterval(update, 250);
     return () => { request?.abort(); clearInterval(tick); };
-  }, [url, position, format, delivery?.kind]);
+  }, [url, position, format]);
 
   if (!active.length) return null;
   return <View pointerEvents="none" style={[styles.overlay, { left: insets?.left ?? 0, right: insets?.right ?? 0, bottom: 24 + (insets?.bottom ?? 0) }]}>

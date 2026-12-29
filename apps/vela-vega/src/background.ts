@@ -1,4 +1,4 @@
-import { AppState } from 'react-native';
+import { AppState } from '@amazon-devices/react-native-kepler';
 
 // The player and both TV input paths share one Kepler subscription.
 const listeners = new Set<() => void>();

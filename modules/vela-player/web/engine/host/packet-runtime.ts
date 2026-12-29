@@ -20,6 +20,7 @@ export async function activatePacketRuntime(
   position: number,
   token: Generation,
   retry?: DecoderRetry,
+  joinsLive?: boolean,
 ) {
   context.media.backend = 'webgpu';
   context.watchdog.startupDeadlineMs = 8000;
@@ -119,7 +120,7 @@ export async function activatePacketRuntime(
                   live: {
                     windowStartSeconds: context.session.current.liveWindowStart,
                     targetSeconds: context.live.targetSeconds,
-                    startAtEdge: !context.session.pendingSeek && !context.session.current.startOver,
+                    startAtEdge: joinsLive ?? (!context.session.pendingSeek && !context.session.current.startOver),
                   },
                 }
               : {}),

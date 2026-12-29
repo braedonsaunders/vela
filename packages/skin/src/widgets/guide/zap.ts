@@ -3,7 +3,7 @@
 // key never opens a session per channel passed. Watching (issue #228) tunes a single
 // step at once, with no mini guide and no wait; only steps that arrive in quick
 // succession dial, and those tune after a short pause instead.
-import type { GuideChannel } from '@vela/core';
+import { guideRowIndex, type GuideChannel } from '@vela/core';
 
 /** A step arriving within this of the previous one is a flick (or a held key repeating),
  * not a fresh single press: it dials instead of tuning at once. Longer than a held
@@ -52,16 +52,19 @@ export class Zap {
   ) {}
 
   step(step: number, from: string): void {
-    const ids = this.channels().map(c => c.id);
-    if (ids.length === 0) return;
+    const rows = this.channels();
+    if (rows.length === 0) return;
+    const beside = (id: string) => {
+      const at = guideRowIndex(rows, id);
+      return rows[at < 0 ? 0 : (((at + step) % rows.length) + rows.length) % rows.length]!.id;
+    };
     const now = this.clock.now();
     const base = this.base(from, now);
     if (this.tuneAtOnce && !this.target && now - this.lastStepAt > RAPID_STEP_MS) {
       // A single press while watching: tune the next channel at once. Nothing is
       // dialled, so the mini guide stays hidden.
       this.lastStepAt = now;
-      const at = ids.indexOf(base);
-      const next = at < 0 ? ids[0]! : ids[(((at + step) % ids.length) + ids.length) % ids.length]!;
+      const next = beside(base);
       // One channel only, and no tune under way: nowhere to step to. With a tune
       // under way, stepping back onto the playing channel tunes it again below.
       if (next === from && !this.pendingTune) return;
@@ -72,9 +75,7 @@ export class Zap {
       return;
     }
     if (!this.target) this.origin = from;
-    const at = ids.indexOf(this.target || base);
-    const next = at < 0 ? 0 : (((at + step) % ids.length) + ids.length) % ids.length;
-    this.target = ids[next]!;
+    this.target = beside(this.target || base);
     this.lastStepAt = now;
     this.clock.clearTimer(this.timer!);
     this.timer = this.clock.setTimer(() => this.commit(), this.tuneAtOnce ? DIALLED_TUNE_DELAY_MS : this.wait);

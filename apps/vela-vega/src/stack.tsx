@@ -1,7 +1,7 @@
 import { createNavigatorFactory, StackRouter, useNavigationBuilder } from '@react-navigation/native';
 import type { ReactElement, ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { routeVisibility } from './route-path';
+import { retainsVegaRoute, routeVisibility } from './route-path';
 
 export { routeVisibility };
 
@@ -16,6 +16,7 @@ function VegaStack({ children, initialRouteName, screenLayout }: {
     <NavigationContent>
       <View style={styles.root}>
         {state.routes.map((route, index) => {
+          if (!retainsVegaRoute(state.routes, state.index, index)) return null;
           const visibility = routeVisibility(state.routes, state.index, index);
           return (
             <View

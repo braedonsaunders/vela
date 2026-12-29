@@ -44,6 +44,7 @@ final class PlaybackSession {
     private var recoveryLimit: Timer?
     private var plan: VelaPlan?
     private var activeSource = ""
+    private var loadedLiveSession: String?
     /// The loaded item's clock against the title's (a server's VOD HLS may start partway into the title):
     /// the engine is given and reports item seconds; everything else here is in title seconds.
     private var timeline = MediaTimeline()
@@ -475,7 +476,8 @@ final class PlaybackSession {
         let startPosition = position ?? plan.positionSeconds
         if !plan.isLive { state.position = startPosition }
         pendingSeek = nil
-        pendingLiveStart = plan.explicitLiveStart
+        pendingLiveStart = plan.explicitLiveStart(firstLoad: loadedLiveSession != plan.sessionId, recoveryPosition: position)
+        if plan.isLive { loadedLiveSession = plan.sessionId }
         report.bindSource(plan, path: path)
         report.backend = path.isOriginalFile ? "aether-original" : "aether-hls"
         if !ambient, !preroll {
@@ -916,6 +918,43 @@ final class PlaybackSession {
         return nil
     }
 
+    private func ownsControls(session: String, source: Int) -> Bool {
+        host.attached && !ambient && !preroll && tile == nil && previewSource == nil &&
+            plan?.sessionId == session && plan?.sourceGeneration == source
+    }
+
+    /// What native controls draw from, read on the UI thread. The Mac app compiles this file without the controls.
+    struct ControlsReading {
+        let position: Double, duration: Double
+        let bufferStart: Double, bufferEnd: Double
+        let liveStart: Double, liveEdge: Double
+        let running: Bool, speed: Double
+    }
+
+    func readControls(session: String, source: Int) -> ControlsReading? {
+        guard ownsControls(session: session, source: source), let player,
+              let time = player.controlsPosition, time.isFinite else { return nil }
+        let position = reportedSeekTarget ?? timeline.titleTime(time)
+        return .init(position: position, duration: plan?.durationSeconds ?? state.duration ?? 0,
+                     bufferStart: state.localSeekRanges.first?.lowerBound ?? position,
+                     bufferEnd: player.controlsBufferEnd.map { timeline.titleTime($0) } ?? position,
+                     liveStart: state.live?.start ?? 0, liveEdge: state.live?.edge ?? 0, running: wantsPlay, speed: player.controlsRate)
+    }
+
+    func performControls(session: String, source: Int, action: String, seconds: Double) -> Bool {
+        guard ownsControls(session: session, source: source), player != nil else { return false }
+        switch action {
+        case "seek":
+            guard seconds.isFinite else { return false }
+            _ = perform(["type": "seek", "seconds": seconds, "local": true])
+        case "toggle": _ = perform(["type": wantsPlay ? "pause" : "play"])
+        case "play", "pause": _ = perform(["type": action])
+        case "live": _ = catchUp()
+        default: return false
+        }
+        return true
+    }
+
     /// Performs a command; a refusal's reason, or nil when done.
     private func perform(_ command: [String: Any]) -> String? {
         let type = command["type"] as? String ?? ""
@@ -1032,7 +1071,7 @@ final class PlaybackSession {
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
-                let position = !plan.isLive && path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
+                let position = (plan.isLive && state.loaded) || path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
                 start(plan, path: path, url: url, source: plan.sourceKey(path), position: position)
             }
         default:

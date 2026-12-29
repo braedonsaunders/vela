@@ -4,7 +4,10 @@ internal fun encoderPacedResponse(paced: String?, ranges: String?, contentLength
   paced?.let { it.trim() == "1" } ?: (ranges?.trim().equals("none", ignoreCase = true) && contentLength == null)
 
 /** Time positive reads through the last byte, excluding the request wait and EOF bookkeeping. */
-internal class MediaBodyTransfer(private val onComplete: (bytes: Long, bodyMs: Double, headersMs: Double?, paced: Boolean) -> Unit) {
+internal class MediaBodyTransfer(
+  private val onFirstByte: (() -> Unit)? = null,
+  private val onComplete: (bytes: Long, bodyMs: Double, headersMs: Double?, paced: Boolean) -> Unit,
+) {
   private val openedNs = System.nanoTime()
   private var headersMs: Double? = null
   private var paced = false
@@ -19,7 +22,10 @@ internal class MediaBodyTransfer(private val onComplete: (bytes: Long, bodyMs: D
 
   fun read(count: Int, atNs: Long = System.nanoTime()) {
     if (count <= 0) return
-    if (bytes == 0L) firstNs = atNs
+    if (bytes == 0L) {
+      firstNs = atNs
+      onFirstByte?.invoke()
+    }
     lastNs = atNs
     bytes += count
   }

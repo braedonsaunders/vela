@@ -1,4 +1,4 @@
-import { guideClockChannelById } from '@vela/core';
+import { guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockRows, keepGuideRows } from '@vela/core';
 // The live home vocabulary (docs/skin-schema.md): the channel a node is repeated
 // over (`ch.*`), the monitor (`tile.*`), the minute clock and lineup sizes, and the collections
 // `live.channels` and `live.favorites`. vocabulary.ts spreads these into the document vocabulary.
@@ -72,15 +72,17 @@ export const LIVE_VOCABULARY: Record<string, LiveAccessor> = {
 
   'env.clock': (_, e) => e.live?.clock ?? '',
   'env.liveReady': (_, e) => yes(ready(e)),
-  'env.channelCount': (_, e) => (ready(e) ? String(e.live!.guide!.channels.length) : '0'),
-  'env.favoriteCount': (_, e) => (ready(e) ? String(e.live!.guide!.channels.filter(c => c.favorite).length) : '0'),
+  'env.channelCount': (_, e) => (ready(e) ? String(guideClockRows(e.live!.guide!).length) : '0'),
+  'env.favoriteCount': (_, e) => (ready(e) ? String(keepGuideRows(guideClockRows(e.live!.guide!), 'favourites|', c => c.favorite).length) : '0'),
 };
 
 /** The channels a `repeat` over live.channels or live.favorites draws, or null for another collection. */
 export function liveCollection<C extends LiveCtx>(over: string, c: C, e: LiveEnv, limit: number): C[] | null {
   if (over !== 'live.channels' && over !== 'live.favorites') return null;
   if (!ready(e)) return [];
-  const all = e.live!.guide!.channels;
-  const list = over === 'live.favorites' ? all.filter(x => x.favorite) : all;
-  return list.slice(0, limit).map((ch, index) => ({ ...c, ch, index }));
+  const guide = e.live!.guide!;
+  const all = guideClockRows(guide);
+  const list = over === 'live.favorites' ? keepGuideRows(all, 'favourites|', x => x.favorite) : all;
+  const epoch = guideClockEpoch(guide);
+  return list.slice(0, limit).map((row, index) => ({ ...c, ch: guideClockChannel(row, epoch), index }));
 }

@@ -59,6 +59,13 @@ export function pictureFacts(video: { readyState: number; currentTime: number; s
   return { readyState: video.readyState, currentTime: video.currentTime, seeking: video.seeking, videoWidth: video.videoWidth || 1 };
 }
 
+/** Current data and an advancing clock can accompany real video on Vega before HAVE_FUTURE_DATA.
+ * Discard samples taken during a seek, pause, or a real wait with no current frame. */
+export function runningMediaTime(video: { readyState: number; currentTime: number; seeking: boolean; paused: boolean }) {
+  return video.readyState >= 2 && !video.seeking && !video.paused && Number.isFinite(video.currentTime)
+    ? video.currentTime : undefined;
+}
+
 /** The size of the picture that plays: the element's own, else what the playlist says of the playing variant. */
 export function pictureSize(video: { videoWidth: number; videoHeight: number }, active: Pick<Variant, 'width' | 'height'> | undefined) {
   const width = video.videoWidth || active?.width || 0, height = video.videoHeight || active?.height || 0;

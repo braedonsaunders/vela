@@ -7,6 +7,7 @@ export interface VegaLabBuild {
   returnTo?: string;
   startRoutes?: string;
   probeMedia?: boolean;
+  guideDiagnostics?: boolean;
 }
 
 const labBuild = require('../lab-build.json') as VegaLabBuild;
@@ -28,4 +29,5 @@ export const config = {
   startRoutes: typeof labBuild.startRoutes === 'string' ? labBuild.startRoutes : '',
   returnTo: typeof labBuild.returnTo === 'string' ? labBuild.returnTo : undefined,
   probeMedia: labBuild.probeMedia === true,
+  guideDiagnostics: labBuild.guideDiagnostics === true,
 };

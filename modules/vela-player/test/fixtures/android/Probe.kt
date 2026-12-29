@@ -159,20 +159,25 @@ fun main(args: Array<String>) {
   )
   check(PlaybackPlan.from(lowDelayPlan)?.lowLatencySeconds == 0.5)
   check(PlaybackPlan.from(lowDelayPlan - "livePolicy")?.lowLatencySeconds == null)
-  val defaultStart = lowDelayPlan + ("usesDefaultLiveStart" to true)
+  val defaultStart = lowDelayPlan + mapOf("usesDefaultLiveStart" to true, "positionSeconds" to 1100.0)
   val initial = PlaybackPlan.from(defaultStart)!!
   check(initial.usesDefaultLiveStart)
   check(!PlaybackPlan.from(lowDelayPlan)!!.usesDefaultLiveStart)
   check(!PlaybackPlan.from(lowDelayPlan + ("usesDefaultLiveStart" to "true"))!!.usesDefaultLiveStart)
   check(initial.positionForLoad(firstLiveLoad = true) == null)
-  check(initial.positionForLoad(firstLiveLoad = false) == 1200.0)
+  check(initial.positionForLoad(firstLiveLoad = false) == 1100.0)
+  val recoveredPlan = PlaybackPlan.from(lowDelayPlan + mapOf("positionSeconds" to 1080.0, "timeshiftRecoveryAtMs" to 1000.0))!!
+  check(recoveredPlan.positionForLoad(firstLiveLoad = true) == 1080.0 && recoveredPlan.timeshiftRecoveryAtMs == 1000.0)
+  val quality = PlaybackPlan.from(lowDelayPlan + mapOf("positionSeconds" to 1080.0, "sourceGeneration" to 2))!!
+  check(quality.positionForLoad(firstLiveLoad = false) == 1080.0)
+  check(PlaybackPlan.from(lowDelayPlan + mapOf("seekGeneration" to 2, "positionSeconds" to 1100.0))!!.positionForLoad(firstLiveLoad = true) == 1100.0)
   val startOver = PlaybackPlan.from(lowDelayPlan + ("live" to mapOf("mode" to "startOver")) +
     ("positionSeconds" to 0.0))!!
   check(startOver.positionForLoad(firstLiveLoad = true) == 0.0)
   val goLive = PlaybackPlan.from(defaultStart + ("joinsLiveEdge" to true) +
-    ("sourceGeneration" to 2) + ("seekGeneration" to 2))!!
+    ("sourceGeneration" to 2) + ("seekGeneration" to 2) + ("positionSeconds" to 1210.0))!!
   check(goLive.sessionId == startOver.sessionId)
-  check(goLive.positionForLoad(firstLiveLoad = false) == null)
+  check(goLive.positionForLoad(firstLiveLoad = true) == null)
 
   for (preview in listOf(false, true)) for (live in listOf(false, true)) {
     val policy = playbackBuffering(preview, live)
@@ -225,6 +230,32 @@ fun main(args: Array<String>) {
   check(carriedTrack(listOf(english, commentary), null, null, "en") == null)
   check(carriedTrack(listOf(english, english), null, "English", "en") == null)
   check(playbackBuffering(true, true).maximumMs == 20000)
+  val livePreview = playbackBuffering(true, true, fastLivePreview = true)
+  check(livePreview.startMs == 500)
+  check(livePlaylistTargetUs(5_000_000, 980_000) == 1_000_000L)
+  check(livePlaylistTargetUs(6_000_000, 5_900_000) == 6_000_000L)
+  check(livePlaylistTargetUs(10_000_000, 9_200_000) == 10_000_000L)
+  check(livePlaylistTargetUs(5_000_000, 5_200_000) == 5_000_000L)
+  check(buildsLiveReserve(5_000_000, 1_000_000))
+  check(buildsLiveReserve(5_000_000, 3_000_000))
+  check(!buildsLiveReserve(5_000_000, 5_000_000))
+  check(!buildsLiveReserve(10_000_000, 6_000_000))
+  val livePace = LiveBufferPace()
+  check(livePace.speed(LIVE_START_BUFFER_US) == 0.95f)
+  check(livePace.speed(7_499_999) == 0.95f)
+  check(livePace.speed(7_500_000) == 1f)
+  check(livePace.speed(5_000_000) == 1f)
+  check(livePace.speed(LIVE_START_BUFFER_US - 1) == 0.95f)
+  check(LiveBufferPace().speed(8_000_000) == 1f)
+  var liveClock = 0L
+  val shortWindow = LiveBufferPace { liveClock }
+  check(shortWindow.speed(4_000_000) == 0.95f)
+  liveClock += 90_000_000_000L
+  check(shortWindow.speed(6_000_000) == 1f)
+  check(shortWindow.speed(3_000_000) == 1f)
+  check(shortWindow.speed(8_000_000) == 1f)
+  check(shortWindow.speed(3_000_000) == 0.95f)
+  check(livePreview.resumeMs == 5000)
   check(playbackBuffering(true, false).maximumMs == 5000)
 
   // A subtitle downloaded mid-session is a new renderable sidecar: the prepared item is rebuilt with it.

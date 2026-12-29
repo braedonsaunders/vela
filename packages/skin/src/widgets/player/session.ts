@@ -13,7 +13,8 @@ import type { BufferedSeek, Command, Failure, PlaybackSound, RecoveryRefusal, Sn
 import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
 import { belongs, reopenAutomatic, confirmedQuality, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
-import { clockMoved, clockRedrawMs, paceSnapshot, withClock, type Paced } from './snapshot-pace';
+import { pictureProgress } from './picture-progress';
+import { clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
 import { backgroundCheckpoint, liveReturnsToEdge, stopsInBackground } from './background';
 import { useImageSubtitles } from './image-subtitles';
@@ -83,7 +84,7 @@ const HANDHELD_PICTURE_CHOICE = Platform.OS === 'ios' || Platform.OS === 'androi
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false): PlaybackSession {
   const pictureChoice = isTvFormFactor() || HANDHELD_PICTURE_CHOICE || webPicture;
   const vela = useVela();
   const playback = useVelaState(state => state.playback);
@@ -191,7 +192,19 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     pauseIntent.current = pause;
     setHeldPaused(pause === true);
   }, []);
+  const nativePlayIntent = useCallback((pause: boolean) => {
+    viewerPaused.current = pause;
+    intend(pause);
+    setRefused('');
+  }, [intend]);
+  const nativeSeekIntent = useCallback(() => {
+    presented.current = false;
+    committedSeek.current = null;
+    setRefused('');
+  }, []);
   const reported = useRef<Snapshot | null>(null);
+  /** The source whose picture React has seen move: until then the native clock is not enough (the start card waits for it). */
+  const pictureSeen = useRef('');
   const { kind, id } = target;
   const ownerRef = useRef(owner);
   ownerRef.current = owner;
@@ -933,10 +946,14 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
         ? { plan, shown: shownSnapshot.current, countdownSeconds: settings.upNextSeconds } : undefined;
       const drawn = paceSnapshot(seekLanded ? null : paced.current, next, Date.now(), redraw, upNext);
       const same = !!drawn && drawn.facts === paced.current?.facts;
+      const picture = `${next.sessionId}/${next.sourceGeneration}/${next.seekGeneration}`;
       // A report due only for the clock, with the clock where it was (a paused title), draws nothing new.
-      if (drawn && same && !clockMoved(shownSnapshot.current, next)) paced.current = drawn;
+      if (drawn && same && !(nativeControls && !statsPinned && plan && !plan.live && !plan.catchUp && pictureSeen.current === picture
+        ? nativeClockMoved(shownSnapshot.current, next, plan.markers, upNext, plan.chapters)
+        : clockMoved(shownSnapshot.current, next))) paced.current = drawn;
       else if (drawn) {
         const shown = withClock(shownSnapshot.current, next, same);
+        if (pictureProgress(shownSnapshot.current, shown, -Infinity, 0) === 0) pictureSeen.current = picture;
         paced.current = drawn;
         shownSnapshot.current = shown;
         setSnapshot(shown);
@@ -1137,6 +1154,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       chromeQuiet,
       latestSnapshot,
       landedSeeks: upNextSeek.current?.landed,
+      nativePlayIntent,
+      nativeSeekIntent,
       statsPinned,
       pinStats,
       send,

@@ -1,4 +1,5 @@
 import { expect, jest, mock, test } from 'bun:test';
+import { createRequire } from 'node:module';
 
 const Platform = { OS: 'ios', isTV: true };
 const changes = new Set<(state: string) => void>();
@@ -75,7 +76,8 @@ mock.module('@amazon-devices/react-native-kepler', () => ({
     disable() {}
   },
 }));
-mock.module('react', () => ({
+const requireFromVega = createRequire(require.resolve('../../../vela-vega/src/native'));
+mock.module(requireFromVega.resolve('react'), () => ({
   useRef: (current: unknown) => ({ current }), useCallback: (fn: Input) => fn,
   useEffect(run: () => () => void) { cleanup = run(); },
 }));

@@ -51,7 +51,8 @@ mock.module('@vela/core/react', () => ({
   useVela: () => store,
   useVelaState: (read: (state: unknown) => unknown) => read(store.getState()),
 }));
-mock.module('react-native', () => ({ Platform, AppState, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View' }));
+mock.module('react-native', () => ({ Platform, AppState, findNodeHandle() {}, Pressable: 'Pressable', Text: 'Text', View: 'View',
+  useWindowDimensions: () => ({ width: 960, height: 540, scale: 1, fontScale: 1 }) }));
 mock.module('react-native-reanimated', () => ({ default: { View: 'View' }, useAnimatedStyle: () => ({}), useSharedValue: () => ({}) }));
 mock.module('expo-image', () => ({ Image: 'Image' }));
 mock.module('../../src/host', () => ({ useHost: () => ({ image: (uri: string) => ({ uri }) }) }));
@@ -62,6 +63,7 @@ mock.module('expo-linear-gradient', () => ({ LinearGradient: 'Gradient' }));
 mock.module('../../src/motion', () => ({ easing() {} }));
 mock.module('../../src/widgets/multiview/context', () => ({ useMultiview() {} }));
 mock.module('../../src/widgets/player/button', () => ({
+  NativeButtons: { Provider: 'NativeButtons' },
   focusPlayerButton: () => false, ChromeButton() {}, OutlineInside() {}, RowFocus: { Provider: 'Row' },
 }));
 mock.module('../../src/widgets/player/chapters', () => ({ ChapterList() {}, ChapterStrip() {} }));
@@ -101,6 +103,13 @@ afterEach(() => jest.useRealTimers());
 
 function children(node: JSX.Element): JSX.Element[] {
   return react.Children.toArray(node.props.children).filter((child): child is JSX.Element => react.isValidElement(child));
+}
+/** A bar's own parts, past the provider that names its buttons. */
+const parts = (node: JSX.Element) => children(node).flatMap(child => child.type === 'NativeButtons' ? children(child) : [child]);
+/** What a component draws, past the choice between the native and the shared timeline. */
+function drawn(node: JSX.Element): JSX.Element {
+  const root = node.type(node.props) as JSX.Element;
+  return typeof root.type === 'function' ? drawn(root) : root;
 }
 
 function player(host = 'tvOS', duration = 9000, picture = false, window?: { start: number; position: number; edge: number }) {
@@ -153,11 +162,11 @@ function player(host = 'tvOS', duration = 9000, picture = false, window?: { star
       ...props, state: { playbackChoices: intervals, timeline: props.timelineOwner }, live: { live: true, window: { ...window, seekable: true },
         windowStartAt: 0, windowEdgeAt: 1000000 }, seek: props.onSeek, stepFrom: () => null,
     } as unknown as Parameters<typeof BottomBar>[0]);
-    const row = children(bar.props.children).find(child => child.props.onLayout)!;
+    const row = parts(bar.props.children).find(child => child.props.onLayout)!;
     const live = row.props.children
       .flatMap((child: JSX.Element | null) => child?.props.children ?? [])
       .find((child: JSX.Element | null) => child?.props.live?.window);
-    return children(live.type(live.props)).find(child => child.type === Scrubber)!.props;
+    return children(drawn(live)).find(child => child.type === Scrubber)!.props;
   }
   let bubble: JSX.Element | undefined, root: JSX.Element;
   let controlsMounted = true;
@@ -872,9 +881,9 @@ test('the timeline hears when the controls are hidden', () => {
       remoteTimeline: { current: null }, look: { tv: false, size: Number, text: () => ({}) },
       view: { duration: 1000, position: 100, buffered: [], chapters: [] },
     } as unknown as Parameters<typeof BottomBar>[0]);
-    const all: JSX.Element[] = children(bar.props.children).flatMap(child => [child, ...children(child)]).flatMap(child => [child, ...children(child)]);
+    const all: JSX.Element[] = parts(bar.props.children).flatMap(child => [child, ...children(child)]).flatMap(child => [child, ...children(child)]);
     const timeline = all.find(child => typeof child.type === 'function' && child.props.remoteTimeline && !child.props.source && /Timeline/.test(child.type.name))!;
-    expect(children(timeline.type(timeline.props)).find(child => child.type === Scrubber)!.props.hidden).toBe(!visible);
+    expect(children(drawn(timeline)).find(child => child.type === Scrubber)!.props.hidden).toBe(!visible);
   }
 });
 
@@ -1271,6 +1280,9 @@ test('live steps keep the last window when a bound changes before settlement', (
   }
 });
 
+/** Whether the host draws the transport clock itself (the native player controls). */
+let nativeWatch = false;
+
 // Keep the session mounted while the controls are removed. Render the real
 // session hook against a store that records the restart and view commands.
 function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
@@ -1313,7 +1325,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
     slots = sessionSlots;
     cleanups = sessionCleanups;
     cursor = 0;
-    const session = usePlaybackSession(route, undefined, undefined, false, undefined, focused);
+    const session = usePlaybackSession(route, undefined, undefined, false, undefined, focused, undefined, undefined, undefined, nativeWatch);
     ({ slots, cursor, cleanups } = saved);
     const command = session.view.command;
     if (command && !commandIds.has(command.id)) {
@@ -1452,9 +1464,9 @@ for (const os of ['ios', 'web']) {
           seek: (seconds: number) => session.chrome.send({ type: 'seek', seconds }),
           onActive: (value: boolean) => active.push(value), onPreviewClearance() {},
         } as unknown as Parameters<typeof BottomBar>[0]);
-        const row = children(bar.props.children).find(child => child.props.onLayout)!;
+        const row = parts(bar.props.children).find(child => child.props.onLayout)!;
         const timeline = children(row).find(child => child.props.remoteTimeline)!;
-        const element = children(timeline.type(timeline.props)).find(child => child.type === Scrubber)!;
+        const element = children(drawn(timeline)).find(child => child.type === Scrubber)!;
         slots = scrubberSlots;
         // React discards the previous component's hooks when its key changes.
         if (key !== undefined && key !== element.key) {
@@ -2200,10 +2212,11 @@ for (const host of ['TV', 'phone', 'web']) {
   });
 }
 
-test('session writes to the playback cursor stay identical to main', async () => {
+test('only these session writes move the playback cursor', async () => {
   const source = await Bun.file(new URL('../../src/widgets/player/session.ts', import.meta.url)).text();
   const writes = source.split('\n').filter(line => /\b(position|paused|presented)\.current\s*=[^=]/.test(line));
   expect(writes.map(line => line.trim())).toEqual([
+    'presented.current = false;', // a seek the native bar made
     'if (positionSeconds === undefined) presented.current = false;',
     'presented.current = false;',
     'position.current = 0;',
@@ -3109,3 +3122,22 @@ for (const host of tvHosts) {
     expect(w.back()).toEqual({ position: 280, paused: true });
   });
 }
+
+test('native controls: React sees the first picture move, so the slow-start card can end, then the clock stays native', () => {
+  let now = 1_000_000;
+  const clock = spyOn(Date, 'now').mockImplementation(() => now);
+  nativeWatch = true;
+  try {
+    const { report, renderSession } = watch(0, false);
+    const shown = () => renderSession().chrome.snapshot?.position;
+    const tick = (position: number) => { now += 1_100; report(position); return shown(); };
+    report(0, true);
+    expect(tick(0)).toBe(0);
+    expect(tick(1.1)).toBe(1.1);
+    expect(tick(2.2)).toBe(1.1);
+    expect(tick(3.3)).toBe(1.1);
+  } finally {
+    nativeWatch = false;
+    clock.mockRestore();
+  }
+});

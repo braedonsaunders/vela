@@ -20,10 +20,12 @@ export function rowFocusDestination(
 export function moveWebRowFocus(target: HTMLElement, key: string): boolean {
   if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(key)) return false;
   const currentRow = target.closest<HTMLElement>('[data-vela-row]');
-  if (!currentRow) return false;
-  const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-vela-row]')).filter(row =>
-    !row.closest('[aria-hidden="true"]') && row.querySelector('[data-vela-row-item]'),
-  );
+  if (!currentRow || currentRow.closest('[aria-hidden="true"]')) return false;
+  // A held horizontal key only needs the current shelf's cards.
+  const rows = key === 'ArrowLeft' || key === 'ArrowRight' ? [currentRow]
+    : Array.from(currentRow.ownerDocument.querySelectorAll<HTMLElement>('[data-vela-row]')).filter(row =>
+      !row.closest('[aria-hidden="true"]') && row.querySelector('[data-vela-row-item]'),
+    );
   const row = rows.indexOf(currentRow);
   const items = rows.map(node => Array.from(node.querySelectorAll<HTMLElement>('[data-vela-row-item]')));
   const item = items[row]?.indexOf(target) ?? -1;

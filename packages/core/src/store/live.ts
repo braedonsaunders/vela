@@ -1,10 +1,11 @@
 // Live TV: a day of the channel guide, and what a channel is airing now (the player's title).
 // Offered only by a server with the LiveTv capability; elsewhere every read fails honestly.
 import type * as V from '../wire';
-import { hasEventStream, hasLiveRecordings, hasLiveTv, hasMultiview, hasTileReplan } from '../adapter/capabilities';
+import { hasClientDeclaration, hasEventStream, hasLiveRecordings, hasLiveTv, hasMultiview, hasTileReplan } from '../adapter/capabilities';
 import type { RecordingOffer, RecordingsApi } from '../live/recordings';
 import { followSession } from '../protocol/events';
 import { randomId } from '../protocol/id';
+import { VelaError } from '../adapter/errors';
 import type { Connection } from '../adapter/connection';
 import type { TransportCommand } from '../adapter';
 import type { Images } from '../discovery/artwork';
@@ -25,7 +26,7 @@ export const initialLive: LiveState = { guide: {} };
 import { catchUpOffer, type CatchUpOffer } from '../live/timeshift';
 export interface LiveTvAccess {
   api: GuideApi & {
-    startPlayback(request: V.PlaybackRequest, signal?: AbortSignal): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
+    startPlayback(request: V.PlaybackRequest, signal?: AbortSignal, mark?: (event: string) => void): Promise<V.PlaybackPlan | V.PlaybackPreparing>;
     command(sessionId: string, command: TransportCommand): Promise<V.PlaybackPlan>;
   };
   client: V.ClientCapabilities;
@@ -71,31 +72,53 @@ export class Live {
 
   /** The selected server's live TV, or null when it offers none. Read again after a session change. */
   async access(): Promise<LiveTvAccess | null> {
+    const epoch = this.session.epoch;
     const connection = await this.session.ready();
+    if (epoch !== this.session.epoch) return null;
     const adapter = connection.adapter;
     if (!hasLiveTv(adapter)) return null;
-    const features = this.session.features ?? (await adapter.viewerLiveFeatures?.()) ?? (await adapter.describe()).features;
-    if (features.liveTV?.available !== true) return null;
-    const tokens = await this.session.tokens(connection);
+    const viewerFeatures = this.session.features ?? await adapter.viewerLiveFeatures?.();
+    if (epoch !== this.session.epoch) return null;
+    const features = viewerFeatures ?? (await adapter.describe()).features;
+    if (epoch !== this.session.epoch || features.liveTV?.available !== true) return null;
+    const previewMode = features.livePreview?.available === false ? 'off' : features.livePreview?.mode ?? 'auto';
+    if (previewMode === 'auto' && hasClientDeclaration(adapter)) {
+      // Let the first guide days and client declaration start independently.
+      // Playback still waits for the same declared session before sending its tune.
+      void this.session.negotiate(adapter).catch(() => undefined);
+    }
+    const [tokens, client, images] = await Promise.all([
+      this.session.tokens(connection), this.session.declared('embedded'), connection.images(),
+    ]);
+    if (epoch !== this.session.epoch) return null;
     const server = this.playback.server;
     const recordingFeature = features.liveRecording;
     const recordingV2 = (recordingFeature?.version ?? 0) >= 2;
     const bodylessDelete = recordingV2 && recordingFeature?.bodylessDelete === true;
+    const current = <T>(read: () => Promise<T>): Promise<T> => {
+      if (epoch !== this.session.epoch) return Promise.reject(new VelaError({
+        class: 'transient', code: 'guide_closed', message: 'Guide closed', retry: { allowed: false },
+      }, 499));
+      return read();
+    };
+    const lineup: GuideApi['guideLineup'] = adapter.guideLineup?.bind(adapter);
+    const window = adapter.guideWindow?.bind(adapter);
     return {
       api: {
-        channels: (cursor, limit) => adapter.channels(cursor, limit),
-        guideLineup: adapter.guideLineup?.bind(adapter),
-        guide: query => adapter.guide(query),
-        guideWindow: adapter.guideWindow?.bind(adapter),
-        startPlayback: (request, signal) => server.startPlayback(request, signal),
+        channels: (cursor, limit) => current(() => adapter.channels(cursor, limit)),
+        guideLineup: lineup ? (...args) => current(() => lineup(...args)) : undefined,
+        guide: query => current(() => adapter.guide(query)),
+        guideWindow: window ? query => current(() => window(query)) : undefined,
+        guideWindowCapacity: () => epoch === this.session.epoch ? adapter.guideWindowCapacity?.() : undefined,
+        startPlayback: (request, signal, mark) => server.startPlayback(request, signal, mark),
         command: (sessionId, command) => server.command(sessionId, command),
       },
       // The guide owns one session through preview, Watch and Back. Plan it for the
       // embedded engine so the preview can render both before and after Watch.
-      client: await this.session.declared('embedded'),
+      client,
       scope: `${connection.record.id}|${tokens?.viewer.id ?? ''}`,
-      images: await connection.images(),
-      previewMode: features.livePreview?.available === false ? 'off' : features.livePreview?.mode ?? 'auto',
+      images,
+      previewMode,
       catchUp: catchUpOffer(features),
       ...(hasMultiview(adapter) && features.multiview?.available ? {
         multiview: {

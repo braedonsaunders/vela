@@ -9,7 +9,7 @@ mock.module('react-native', () => ({ Platform: { OS: 'web' } }));
 mock.module('react-native-reanimated', () => ({ cubicBezier: (...values: number[]) => values }));
 mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
-const { scrollStyles } = await import('../src/scroll-styles');
+const { collectionHeaderStyle, scrollStyles } = await import('../src/scroll-styles');
 const { resolveDocument } = await import('../src/resolve');
 const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
 type RNode = import('../src/resolve').RNode;
@@ -32,6 +32,12 @@ describe('scrollStyles', () => {
     const [content, scroller] = scrollStyles({ minHeight: '100%', position: 'relative' }, true, true);
     expect(content).toEqual({ minHeight: '100%' });
     expect(scroller).toEqual({ position: 'relative' });
+  });
+
+  test('a native collection header keeps its padding and leaves room for the grid', () => {
+    const [content] = scrollStyles({ minHeight: 1119, paddingTop: 26, rowGap: 12 }, true, false);
+    expect(collectionHeaderStyle(content)).toEqual({ paddingTop: 26, rowGap: 12 });
+    expect(content.minHeight).toBe(1119);
   });
 
   test('a scroll box inside a page, and a native route, keep their height on the scroll view', () => {

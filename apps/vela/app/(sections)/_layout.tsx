@@ -12,7 +12,8 @@ import Calendar from './calendar';
 import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
-import { FocusBoundary, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
+import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
+import type { Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
 import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
@@ -121,6 +122,7 @@ function SectionsContent() {
   const sceneFacts = useRef({ focused, key });
   sceneFacts.current = { focused, key };
   const [bodyFocus, setBodyFocus] = useState<number>();
+  const [liveEntry, setLiveEntry] = useState<Focusable | null>(null);
   const publishBodyFocus = useCallback(() => {
     const guide = sectionBodyGuide(guides.current, {
       focused: sceneFacts.current.focused,
@@ -139,7 +141,9 @@ function SectionsContent() {
     const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
-      <View style={style}>{scenes}</View>
+      <RegisterSectionEntry.Provider value={setLiveEntry}>
+        <View style={style}>{scenes}</View>
+      </RegisterSectionEntry.Provider>
     </SurfaceToastLayer>;
   }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, shell]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
@@ -149,7 +153,9 @@ function SectionsContent() {
         <ScreenActive.Provider value={focused}>
           <SkipToContent />
           <SectionBodyFocus.Provider value={bodyFocus}>
-            <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+            <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
+              <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+            </SectionBodyEntry.Provider>
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>

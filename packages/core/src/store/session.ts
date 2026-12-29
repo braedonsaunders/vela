@@ -2,6 +2,7 @@
 // record, the device identity, the client declaration (negotiation), stored-session validation
 // and the epoch every answer is tagged with. When the session or the selected server changes,
 // the epoch moves on and every slice drops what it read under the old one.
+import { dropGuideScopes } from '../live/guide';
 import type * as V from '../wire';
 import type { ServerAdapter } from '../adapter';
 import { advertise, capabilitiesOf } from '../adapter/advertise';
@@ -95,6 +96,8 @@ export class Session {
       if (!this.clientValue) this.setMedia(media);
     });
   }
+
+  get homeProjectionBudgetMs(): number | undefined { return this.platform.homeProjectionBudgetMs; }
 
   /** Attach the Plex relocation coordinator (wired once by createVela). */
   setRelocator(relocator: PlexRelocatorHandle): void {
@@ -244,6 +247,7 @@ export class Session {
     }
     this.signingIn = undefined;
     this.negotiation = undefined;
+    this.clearCapabilities();
     for (const listener of [...this.resetListeners]) listener('session');
   }
 
@@ -268,12 +272,17 @@ export class Session {
     this.signingIn = undefined;
     this.validation = undefined;
     this.negotiation = undefined;
+    this.clearCapabilities();
+    for (const listener of [...this.resetListeners]) listener('server', refused);
+  }
+
+  private clearCapabilities(): void {
     this.features = undefined;
+    this.featuresRead = undefined;
     this.ownerRevision = undefined;
     this.ownerRead = undefined;
     this.publishOwnerFeatures?.(ownerFeatures());
     this.searchCapabilities = undefined;
-    for (const listener of [...this.resetListeners]) listener('server', refused);
   }
 
   /** The connection for one record. A record whose address changed gets a new connection. */
@@ -395,6 +404,7 @@ export class Session {
       try { listener(id); } catch (error) { if (!bestEffort) throw error; failed ??= { error }; }
     }
     this.connections.delete(id);
+    dropGuideScopes(id);
     new ViewerRoster(this.platform.secrets, id, true).clear();
     this.serverSessionChanged(id);
     return failed;
@@ -536,8 +546,10 @@ export class Session {
 
   /** Declare the client to a server that tailors plans to it, once per session and declaration. */
   async negotiate(api: ServerAdapter, mark?: (event: string) => void): Promise<void> {
+    const openingEpoch = this.epoch;
     mark?.('capabilities_wait');
     await this.media;
+    this.check(openingEpoch, 'negotiation');
     mark?.('capabilities_ready');
     if (!hasClientDeclaration(api)) return;
     for (;;) {

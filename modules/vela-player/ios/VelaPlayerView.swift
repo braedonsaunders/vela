@@ -1,8 +1,9 @@
 // Expo is a thin host for the shared Apple playback session.
 import ExpoModulesCore
 import UIKit
+import VelaControls
 
-final class VelaPlayerView: ExpoView {
+final class VelaPlayerView: ExpoView, PlaybackControlsSource {
     let onMediaAuthorization = EventDispatcher()
     let onSnapshot = EventDispatcher()
     let onError = EventDispatcher()
@@ -28,6 +29,8 @@ final class VelaPlayerView: ExpoView {
     }
     override func didMoveToWindow() {
         super.didMoveToWindow()
+        if window == nil { PlaybackControls.remove(self) }
+        else { PlaybackControls.add(self) }
         #if os(iOS)
         // iOS takes the view out of its window when the app leaves the foreground. That is not the viewer
         // leaving the page: a watch plays on behind the home screen (UIBackgroundModes audio) or in its
@@ -59,6 +62,19 @@ final class VelaPlayerView: ExpoView {
     }
     #endif
     override func layoutSubviews() { super.layoutSubviews(); session.layout() }
+    func readControls(session id: String, source: Int) -> PlaybackControls.Clock? {
+        guard window != nil else { return nil }
+        guard let reading = session.readControls(session: id, source: source) else { return nil }
+        return .init(position: reading.position, duration: reading.duration,
+                     bufferStart: reading.bufferStart, bufferEnd: reading.bufferEnd,
+                     liveStart: reading.liveStart, liveEdge: reading.liveEdge,
+                     running: reading.running, speed: reading.speed)
+    }
+
+    func performControls(session id: String, source: Int, action: String, seconds: Double) -> Bool {
+        window != nil && session.performControls(session: id, source: source, action: action, seconds: seconds)
+    }
+
     func commitProps() { session.commitProps() }
     func setAmbient(_ value: Bool) { session.setAmbient(value) }
     func setSystemMediaControls(_ value: Bool) { session.setSystemMediaControls(value) }

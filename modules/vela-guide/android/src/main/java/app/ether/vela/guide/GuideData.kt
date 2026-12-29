@@ -1,0 +1,295 @@
+package app.ether.vela.guide
+
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Locale
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+
+internal data class GuideChannel(
+  val id: String,
+  val name: String,
+  val number: String,
+  val logo: String,
+  val group: String,
+  val favourite: Boolean,
+  val monogram: String,
+)
+
+internal class GuideLineup(val channels: List<GuideChannel>) {
+  val index = HashMap<String, Int>(channels.size).apply {
+    for (i in channels.indices) put(channels[i].id, i)
+  }
+}
+
+internal data class GuideCell(
+  override val start: Double,
+  override val end: Double,
+  val title: String,
+  val detail: String,
+  val label: String,
+  val tone: Int,
+  val airing: Boolean,
+  val replay: Boolean,
+  val recording: String,
+  val id: String = "",
+  val clock: GuideCellClock? = null,
+) : GuideInterval {
+  fun accessibilityLabel(channel: String): String {
+    val parts = clock ?: return label.ifEmpty { channel }
+    return listOf(channel, parts.name, parts.startLabel, parts.endLabel).filter { it.isNotEmpty() }.joinToString(". ")
+  }
+}
+
+internal data class GuideCellClock(val name: String, val startLabel: String, val endLabel: String, val episode: String,
+  val replayUntil: Double?, val details: Boolean)
+
+internal data class GuideClockCopy(val locale: String, val minutesLeft: String, val watchChannel: String) {
+  fun watch(channel: String): String = watchChannel.replace("{channel}", channel)
+}
+
+internal data class GuideRow(
+  val id: String,
+  val startsAt: Long,
+  val from: Double,
+  val to: Double,
+  val loaded: Boolean,
+  val listed: Boolean,
+  val unavailable: Boolean,
+  val favourite: Boolean,
+  val group: String,
+  val progress: Float?,
+  val intervals: GuideIntervals<GuideCell>,
+  val coverage: List<GuideTimeRange> = emptyList(),
+) {
+  fun originIn(origin: Long): Double = (startsAt - origin) / 60_000.0
+}
+
+internal data class GuideTick(val minute: Double, val label: String, val hour: Boolean)
+
+internal data class GuideColours(
+  val background: Int = 0xff090b0e.toInt(),
+  val surface: Int = 0xff15191e.toInt(),
+  val rail: Int = background,
+  val railOn: Int = surface,
+  val hourLine: Int = 0x16ffffff,
+  val halfLine: Int = 0x08ffffff,
+  val separator: Int = 0x18ffffff,
+  val logo: Int = 0x18ffffff,
+  val ink: Int = -1,
+  val secondary: Int = 0xffb3b7ba.toInt(),
+  val accent: Int = -1,
+  val now: Int = 0xffef4444.toInt(),
+  val ruler: Int = background,
+  val cell: Int = 0x18ffffff,
+  val selected: Int = 0x32ffffff,
+  val track: Int = separator,
+  val nowPill: Int = now,
+  val nowInk: Int = -1,
+  val edge: Int = separator,
+  val edgeStrong: Int = edge,
+  val live: Int = cell,
+  val fill: Int = 0x20ffffff,
+  val programmeInk: Int = ink,
+  val programmeLiveInk: Int = ink,
+  val programmeSecondary: Int = secondary,
+)
+
+internal data class GuideStyle(
+  val colours: GuideColours = GuideColours(),
+  val small: Boolean = false,
+  val radius: Float = 8f,
+  val logoRadius: Float = 8f,
+  val font: String = "",
+  val mediumFont: String = "",
+  val boldFont: String = "",
+  val titleFont: String = mediumFont,
+  val detailFont: String = font,
+  val titleSize: Float = 18.2f,
+  val detailSize: Float = 15.6f,
+  val emptyLabel: String = "",
+  val watch: String = "",
+)
+
+internal data class GuideData(
+  val rows: List<GuideRow>,
+  val ticks: List<GuideTick>,
+  val dayLabel: String,
+  val nowLabel: String,
+  val startsAt: Long,
+  val minutes: Double,
+  val scale: Float,
+  val row: Float,
+  val rail: Float,
+  val ruler: Float,
+  val now: Double,
+  val style: GuideStyle,
+  val loadedRanges: List<GuideTimeRange>?,
+  val delivery: Int = 0,
+  val delta: GuideRowDelta? = null,
+  val clockCopy: GuideClockCopy? = null,
+  val clockAt: Double? = null,
+  val lineupGeneration: Long = 0,
+  val travelStartAt: Long? = null,
+  val travelEndAt: Long? = null,
+) {
+  val listingMinute get() = clockAt?.let { (it - startsAt) / 60_000.0 } ?: now
+}
+
+internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(json))
+
+internal fun decodeLineup(raw: JSONArray): GuideLineup = GuideLineup(raw.objects().map {
+  val name = it.text("name")
+  GuideChannel(it.getString("id"), name, it.text("number"), it.text("logo"),
+    it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()))
+})
+
+internal fun decodeData(json: String): GuideData = decodeData(JSONObject(json))
+
+internal fun decodeData(raw: JSONObject): GuideData {
+  val startsAt = raw.getLong("startsAt")
+  val scale = raw.dp("scale", 4f).coerceAtLeast(0.01f)
+  val drawings = raw.optJSONArray("drawings").objects().associateBy { it.getString("channelId") }
+  val chrome = raw.child("chrome")
+  val options = raw.child("android")
+  val extra = options.child("colours")
+  val sample = raw.optJSONObject("drawingStyle") ?: drawings.values.firstOrNull() ?: JSONObject()
+  val drawing = sample.child("colours")
+  val colours = GuideColours(
+    background = chrome.colour("background"), surface = chrome.colour("surface"),
+    rail = chrome.colour("rail"), railOn = chrome.colour("railOn"), separator = chrome.colour("separator"),
+    hourLine = extra.colour("hourLine"), halfLine = extra.colour("halfLine"),
+    logo = chrome.colour("logo"), ink = chrome.colour("ink"), secondary = chrome.colour("secondary"),
+    accent = chrome.colour("accent"), now = extra.colour("nowLine"), ruler = extra.colour("ruler"),
+    cell = extra.colour("cell"), selected = extra.colour("selected"), track = extra.colour("track"),
+    nowPill = extra.colour("nowPill"), nowInk = extra.colour("nowInk"), edge = extra.colour("edge"),
+    edgeStrong = extra.colour("edgeStrong"), live = drawing.colour("live"), fill = drawing.colour("fill"),
+    programmeInk = drawing.colour("ink", chrome.colour("ink")),
+    programmeLiveInk = drawing.colour("accent", chrome.colour("ink")),
+    programmeSecondary = drawing.colour("secondary", chrome.colour("secondary")),
+  )
+  val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
+    options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),
+    sample.text("font"), options.text("font"), sample.dp("titleSize", 18.2f), sample.dp("detailSize", 15.6f),
+    raw.text("emptyLabel"), options.text("watch"))
+  val rows = raw.optJSONArray("rows").objects().map { row ->
+    val id = row.getString("id")
+    val rail = row.child("android")
+    val drawingRow = drawings[id]
+    val from = (drawingRow?.optDouble("originX", 0.0) ?: 0.0) / scale
+    val to = from + (drawingRow?.optDouble("width", 0.0) ?: 0.0) / scale
+    val labels = drawingRow?.optJSONArray("cells").objects().associateBy { it.getString("id") }
+    val cells = row.optJSONArray("cells").objects().mapNotNull { cell ->
+      val at = cell.getDouble("at")
+      val span = cell.getDouble("span")
+      if (!at.isFinite() || !span.isFinite() || span <= 0) return@mapNotNull null
+      val label = labels[cell.getString("id")] ?: JSONObject()
+      val flags = label.child("android")
+      val tone = label.colour("tone")
+      val opacity = if (flags.optBoolean("dimTone")) 0.5f else 0.9f
+      val clock = label.optJSONObject("clock")?.let {
+        GuideCellClock(it.text("name"), it.text("startLabel"), it.text("endLabel"), it.text("episode"),
+          it.optDouble("replayUntil").takeIf(Double::isFinite), it.optBoolean("details"))
+      }
+      val dimmedTone = if (clock == null) (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24) else tone
+      GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
+        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), cell.getString("id"), clock)
+    }.sortedBy { it.start }
+    GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
+      rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),
+      GuideIntervals(cells), row.optJSONArray("coverage").objects().map {
+        GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
+      })
+  }
+  return GuideData(rows, raw.optJSONArray("ticks").objects().map {
+    GuideTick(it.getDouble("minute"), it.text("label"), it.optBoolean("hour"))
+  }.sortedBy { it.minute }, raw.text("dayLabel").uppercase(Locale.getDefault()), raw.text("nowLabel"), startsAt,
+    raw.getDouble("minutes").coerceAtLeast(1.0), scale,
+    raw.dp("row", 96f).coerceAtLeast(1f), raw.dp("rail", 320f), options.dp("ruler", 44f),
+    raw.optDouble("now", -1.0), style, raw.optJSONArray("loadedRanges")?.objects()?.map {
+      GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
+    }, raw.optInt("delivery"), raw.optJSONObject("rowDelta")?.let {
+      val keep = it.getJSONObject("keep")
+      GuideRowDelta(it.getInt("base"), keep.keys().asSequence().associateWith { id -> keep.getInt(id) })
+    }, raw.optJSONObject("androidClock")?.let {
+      GuideClockCopy(it.getString("locale"), it.getString("minutesLeft"), it.getString("watchChannel"))
+    }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
+    raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L })
+}
+
+/** Retain nearby rows for reversals without holding every channel previously visited. */
+internal fun <T> trimGuideRows(rows: MutableMap<String, T>, value: GuideData, lineup: GuideLineup) {
+  val delta = value.delta ?: return
+  val positions = (delta.keep.keys.asSequence() + value.rows.asSequence().map { it.id }).mapNotNull(lineup.index::get)
+  var first = Int.MAX_VALUE
+  var last = -1
+  for (at in positions) {
+    first = minOf(first, at)
+    last = maxOf(last, at)
+  }
+  if (last < 0) return
+  rows.keys.retainAll { id -> lineup.index[id]?.let { it >= first - 72 && it <= last + 72 } == true }
+}
+
+private fun JSONArray?.objects(): List<JSONObject> =
+  if (this == null) emptyList() else List(length()) { getJSONObject(it) }
+
+private fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
+private fun JSONObject.child(name: String): JSONObject = optJSONObject(name) ?: JSONObject()
+private fun JSONObject.dp(name: String, fallback: Float): Float = optDouble(name, fallback.toDouble()).toFloat()
+private fun JSONObject.colour(name: String, fallback: Int = 0): Int = optLong(name, fallback.toLong()).toInt()
+
+private val parser = Executors.newFixedThreadPool(2)
+private val main = Handler(Looper.getMainLooper())
+
+/** One running decode and one replaceable input per prop, independent of the bridge and UI. */
+internal class GuideDecoder<T>(
+  private val decode: (String) -> T,
+  private val applyCompleted: Boolean,
+  private val apply: (T) -> Unit,
+) {
+  constructor(decode: (String) -> T, apply: (T) -> Unit) : this(decode, false, apply)
+
+  private data class Input(val generation: Long, val json: String)
+
+  private var generation = 0L // UI thread only.
+  private var cancelledThrough = 0L
+  private val pending = AtomicReference<Input>()
+  private val running = AtomicBoolean()
+
+  fun submit(json: String) {
+    pending.set(Input(++generation, json))
+    schedule()
+  }
+
+  fun cancel() {
+    cancelledThrough = ++generation
+    pending.set(null)
+  }
+
+  private fun schedule() {
+    if (!running.compareAndSet(false, true)) return
+    parser.execute {
+      try {
+        while (true) {
+          val input = pending.getAndSet(null) ?: break
+          try {
+            val value = decode(input.json)
+            main.post {
+              if (guideDecodeCanApply(input.generation, generation, cancelledThrough, applyCompleted)) apply(value)
+            }
+          } catch (error: Exception) {
+            Log.w("VelaGuide", "Invalid guide JSON (${error.javaClass.simpleName})")
+          }
+        }
+      } finally {
+        running.set(false)
+        if (pending.get() != null) schedule()
+      }
+    }
+  }
+}

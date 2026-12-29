@@ -8,6 +8,11 @@ export function notePreviewActivity(): void {
   for (const listener of listeners) listener();
 }
 
+/** Back can return to Live TV without delivering a preview input event. */
+export function notePreviewNavigation(previousPath: string, path: string): void {
+  if (previousPath.startsWith('/watch/') && path === '/live') notePreviewActivity();
+}
+
 export function watchPreviewActivity(update: (recent: boolean) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const check = () => {

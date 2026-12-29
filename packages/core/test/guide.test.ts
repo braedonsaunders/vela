@@ -1,8 +1,8 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
-import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, sameGuideClockDay, type GuideApi } from '../src/live/guide';
-import { guideClockProgramme, guideClockRows, guideProgrammeAt } from '../src/live/guide-clock';
+import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, loadGuideRunway, sameGuideClockDay, type GuideApi } from '../src/live/guide';
+import { guideClockProgramme, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
 const MINUTE = 60_000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
@@ -41,6 +41,122 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 // The guide caches listings per scope; each test reads its own.
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
+
+for (const status of [404, 503]) {
+  test(`Android TV runway uses paged listings when the wide endpoint returns ${status}`, async () => {
+    const channels = [channel(1), channel(2)];
+    const { api, guideQueries } = fakeApi(channels, [
+      programme('c1', 'first', NOW, NOW + HOUR),
+      programme('c1', 'second', NOW + HOUR, NOW + 2 * HOUR),
+      programme('c1', 'tomorrow', NOW + 23 * HOUR, NOW + DAY),
+    ], 1);
+    api.guideWindowCapacity = () => ({ maxChannels: 64, maxWindowMinutes: 1560 });
+    api.guideWindow = async () => { throw new VelaError({ class: 'request', code: 'unavailable', message: 'Wide endpoint unavailable', retry: { allowed: true } }, status); };
+    const result = await loadGuideRunway(api, scope(), NOW, 0, { channels, from: NOW - 2 * HOUR, until: NOW + DAY }, { clock: () => NOW });
+    expect(guideClockRows(result).map(row => [row.listingsLoaded, row.programmes.map(p => p.id)])).toEqual([
+      [true, ['first', 'second', 'tomorrow']], [true, []],
+    ]);
+    expect(guideQueries.some(q => q.cursor === '1')).toBe(true);
+    expect(guideQueries.every(q => Date.parse(q.until) - Date.parse(q.from) <= 6 * HOUR)).toBe(true);
+  });
+}
+
+test('Android TV runway ticks stay on the local half-hour across midnight', async () => {
+  const channels = [channel(1)];
+  const { api } = fakeApi(channels, []);
+  const from = NOW - 2 * HOUR;
+  const runway = await loadGuideRunway(api, scope(), NOW, 1, { channels, from, until: NOW + DAY }, {});
+  expect(runway.startsAt).toBe(from);
+  expect(runway.ticks[0]?.minute).toBe(20);
+  expect(runway.ticks.find(tick => tick.id === String(MIDNIGHT + DAY))?.hour).toBe(true);
+  expect(runway.ticks.every(tick => Number(tick.id) % (30 * MINUTE) === 0)).toBe(true);
+});
+
+test('publishes visible listings before the runway and retains their projected rows', async () => {
+  const channels = Array.from({ length: 4 }, (_, index) => channel(index));
+  const { api, guideQueries } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));
+  const cache = scope();
+  let first: ReturnType<typeof guideClockRows> | undefined;
+  let yielded = 0;
+  const result = await loadGuide(api, 0, NOW, cache, undefined, undefined, channels.map(c => c.id), undefined, {
+    rowBudgetMs: 0, visibleRows: ['c2', 'c3'],
+    onVisible(model) { first = guideClockRows(model); },
+    async yieldRows() { yielded++; },
+  });
+  const rows = guideClockRows(result);
+  expect(first?.filter(row => row.listingsLoaded).map(row => row.id)).toEqual(['c2', 'c3']);
+  expect(rows.every(row => row.listingsLoaded)).toBe(true);
+  expect(rows[2] === first?.[2]).toBe(true);
+  expect(rows[3] === first?.[3]).toBe(true);
+  expect(yielded).toBeGreaterThanOrEqual(2);
+  const reads = guideQueries.length;
+  const repeated = await loadGuide(api, 0, NOW, cache, undefined, undefined, channels.map(c => c.id));
+  expect(guideClockRows(repeated).every((row, index) => row === rows[index])).toBe(true);
+  expect(guideQueries).toHaveLength(reads);
+});
+
+test('stops deferred runway projection when the caller closes the visible window', async () => {
+  const channels = Array.from({ length: 4 }, (_, index) => channel(index));
+  const { api } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));
+  let cancelled = false;
+  let visible = false;
+  await expect(loadGuide(api, 0, NOW, scope(), undefined, undefined, channels.map(c => c.id), undefined, {
+    rowBudgetMs: 8, visibleRows: ['c0'],
+    cancelled: () => cancelled,
+    onVisible(model) {
+      visible = guideClockRows(model).filter(row => row.listingsLoaded).length === 1;
+      cancelled = true;
+    },
+  })).rejects.toMatchObject({ status: 499 });
+  expect(visible).toBe(true);
+});
+
+test('a budgeted guide clock releases the preceding viewport snapshots', async () => {
+  const channels = Array.from({ length: 20 }, (_, index) => channel(index));
+  const { api } = fakeApi(channels, channels.map(({ id }) => programme(id, id, NOW, NOW + HOUR)));
+  const key = scope();
+  async function scroll() {
+    const previous: WeakRef<Awaited<ReturnType<typeof loadGuide>>>[] = [];
+    let current: Awaited<ReturnType<typeof loadGuide>> | undefined;
+    for (const { id } of channels) {
+      if (current) previous.push(new WeakRef(current));
+      current = await loadGuide(api, 0, NOW, key, undefined, undefined, [id], undefined, {
+        rowBudgetMs: 8, projectRequestedChannels: true, retain: current,
+      });
+    }
+    return { current: current!, previous };
+  }
+  const { current, previous } = await scroll();
+  for (let poll = 0; poll < 4; poll++) {
+    await Bun.sleep(0);
+    Bun.gc(true);
+  }
+  // Conservative roots can keep a few completed promises alive. The prior
+  // clock retained every viewport, even those at the start of a long hold.
+  expect(previous.filter(ref => ref.deref() === undefined).length).toBeGreaterThan(previous.length / 2);
+  const later = advanceGuideClock(current, NOW + MINUTE);
+  expect(guideClockRows(later)).toBe(guideClockRows(current));
+  expect(later.channels[19]?.nowRemaining).toBe('59 min left');
+});
+
+test('a skipped Santiago midnight starts at the first instant of the selected date', async () => {
+  const { api } = fakeApi([channel(1)], []);
+  const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'America/Santiago', utcOffset: -180 });
+  const now = Date.parse('2026-09-06T15:00:00Z');
+  const today = await loadGuide(api, 0, now, scope(), undefined, locale);
+  const yesterday = await loadGuide(api, -1, now, scope(), undefined, locale, undefined, undefined, { archiveDays: 1 });
+  expect(today.startsAt).toBe(Date.parse('2026-09-06T04:00:00Z'));
+  expect(today.minutes).toBe(1380);
+  expect(yesterday.startsAt! + yesterday.minutes * MINUTE).toBe(today.startsAt!);
+});
+
+test('a repeated Havana midnight starts at its first occurrence', async () => {
+  const { api } = fakeApi([channel(1)], []);
+  const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'America/Havana', utcOffset: -300 });
+  const guide = await loadGuide(api, 0, Date.parse('2020-11-01T15:00:00Z'), scope(), undefined, locale);
+  expect(guide.startsAt).toBe(Date.parse('2020-11-01T04:00:00Z'));
+  expect(guide.minutes).toBe(1500);
+});
 
 describe('loadGuide window', () => {
   test('today spans the local day, with now, landing, ticks and a week of days', async () => {
@@ -87,15 +203,16 @@ describe('loadGuide window', () => {
     await expect(loadGuide(api, day, NOW, scope())).rejects.toThrow('Invalid guide day');
   });
 
-  test('a spring-forward day is 23 hours; a fall-back day is capped at the 24-hour window', async () => {
+  test('local days keep 23 or 25 hours while every request fits the protocol window', async () => {
     const locale = JSON.stringify({ locale: 'en', formatLocale: 'en-US', resolvedLocale: 'en', timeZone: 'America/New_York', utcOffset: -300 });
     const { api, guideQueries } = fakeApi([channel(1)], []);
     const spring = await loadGuide(api, 0, Date.parse('2026-03-08T15:00:00Z'), scope(), undefined, locale);
     expect(spring.minutes).toBe(23 * 60);
     expect(guideQueries[0]).toMatchObject({ from: '2026-03-08T05:00:00.000Z', until: '2026-03-09T04:00:00.000Z' });
     const autumn = await loadGuide(api, 0, Date.parse('2026-11-01T15:00:00Z'), scope(), undefined, locale);
-    expect(autumn.minutes).toBe(24 * 60);
-    expect(autumn.ticks).toHaveLength(48);
+    expect(autumn.minutes).toBe(25 * 60);
+    expect(autumn.ticks).toHaveLength(50);
+    expect(guideQueries.at(-1)).toMatchObject({ from: '2026-11-02T04:00:00.000Z', until: '2026-11-02T05:00:00.000Z' });
   });
 });
 
@@ -202,6 +319,39 @@ describe('loadGuide pagination failures', () => {
 });
 
 describe('channel metadata revalidation', () => {
+  test('a fresh wire response with identical channels and listings retains projected rows', async () => {
+    const entries = [programme('c1', 'show', NOW, NOW + HOUR, { genres: ['News'] })];
+    const base = fakeApi([channel(1, { guides: [{ id: 'news', name: 'News' }] })], entries);
+    const api: GuideApi = {
+      channels: async (...args) => structuredClone(await base.api.channels(...args)),
+      guide: async q => structuredClone(await base.api.guide(q)),
+    };
+    const key = scope();
+    const load = (revalidate?: object) => loadGuide(api, 0, NOW, key, undefined, undefined, ['c1'],
+      { from: 840, to: 900 }, { revalidate, rowBudgetMs: 8 });
+    const first = guideClockRows(await load())[0]!;
+    expect(guideClockRows(await load({}))[0]).toBe(first);
+    entries[0] = { ...entries[0]!, name: 'Updated programme' };
+    const changed = guideClockRows(await load({}))[0]!;
+    expect(changed).not.toBe(first);
+    expect(changed.programmes[0]?.name).toBe('Updated programme');
+  });
+
+  test('extending coverage keeps the prepared cells within its overlapping time window', async () => {
+    const { api } = fakeApi([channel(1)], [
+      programme('c1', 'overlap', NOW, NOW + 20 * MINUTE),
+      programme('c1', 'next', NOW + HOUR, NOW + 2 * HOUR),
+    ]);
+    const key = scope();
+    const at = async (to: number) => guideClockRows(await loadGuide(api, 0, NOW, key, undefined, undefined,
+      ['c1'], { from: 840, to }, { rowBudgetMs: 8 }))[0]!;
+    const first = await at(870);
+    const extended = await at(990);
+    expect(first.programmes).toHaveLength(1);
+    expect(extended.programmes).toHaveLength(2);
+    expect(extended.programmes[0]).toBe(first.programmes[0]);
+  });
+
   test('clock ticks and full-watch identity reuse the guide lineup', async () => {
     const { api, channelCursors } = fakeApi([channel(1)], []);
     const key = scope();
@@ -288,19 +438,6 @@ describe('loadGuide projection', () => {
     expect(c1).toMatchObject({ now: 'p1-b', nowId: 'p1-b', next: 'p1-c', nowProgress: 16.7, nowRemaining: '50 min left', nowGenre: 'Evening News' });
     // The invalid programme is dropped.
     expect(model.channels.find(c => c.id === 'c2')!.programmes.map(p => p.id)).toEqual(['p2-a']);
-  });
-
-  test('cells link to their neighbours across and between rows', async () => {
-    const { api } = fakeApi(channels, programmes);
-    const model = await loadGuide(api, 0, NOW, scope());
-    const [c2, c1] = model.channels;
-    const football = c2!.programmes[0]!;
-    expect(football).toMatchObject({ leftId: '', rightId: '', upId: '' });
-    // 13:00 falls inside p1-a (00:00–14:00) on the row below.
-    expect(football.downId).toBe('guide-p1-a');
-    expect(c1!.programmes[1]).toMatchObject({ leftId: 'guide-p1-a', rightId: 'guide-p1-c', upId: 'guide-p2-a', downId: '' });
-    // Nothing overlaps 15:00 above p1-c, so the nearest start wins.
-    expect(c1!.programmes[2]!.upId).toBe('guide-p2-a');
   });
 
   test('genre tones are stable palette slots', async () => {
@@ -450,6 +587,26 @@ test('a narrower time request reuses retained complete coverage without clipping
   expect(narrow.channels[0]?.programmes[0]?.span).toBe(120);
 });
 
+test('a clock snapshot leaves the lineup lazy until a caller reads its channels', async () => {
+  const initial = await loadGuide(fakeApi([channel(1)], []).api, 0, NOW, scope());
+  let rowPasses = 0;
+  const rows = new Proxy(guideClockRows(initial), {
+    get(target, property, receiver) {
+      if (property === 'map') rowPasses++;
+      return Reflect.get(target, property, receiver);
+    },
+  });
+  const model = { ...initial, channels: rows };
+  const snapshot = guideClockSnapshot(model, NOW + MINUTE, { nowMinute: model.nowMinute + 1, nowLabel: '', landing: 0 });
+  expect(guideClockRows(snapshot)).toBe(rows);
+  expect(Object.keys(snapshot)).toContain('channels');
+  expect(rowPasses).toBe(0);
+
+  const copied = { ...snapshot };
+  expect(copied.channels).toBe(snapshot.channels);
+  expect(rowPasses).toBe(1);
+});
+
 test('clock ticks reuse programme artwork while updating progress and labels', async () => {
   const { api } = fakeApi([channel(1)], [
     programme('c1', 'First', NOW - 30 * MINUTE, NOW + 30 * MINUTE, {
@@ -524,4 +681,13 @@ test('programme art keeps the fit of the image selected for the guide', async ()
   const projected = model.channels[0]?.programmes[0];
   expect(projected?.art).toBe('/still');
   expect(projected?.artFit).toBe('contain');
+});
+
+test('whole-hour ticks follow local time after Lord Howe advances by half an hour', async () => {
+  const { api } = fakeApi([channel(1)], []);
+  const locale = JSON.stringify({ locale: 'en', formatLocale: 'en', resolvedLocale: 'en', timeZone: 'Australia/Lord_Howe', utcOffset: 660 });
+  const guide = await loadGuide(api, 0, Date.parse('2026-10-04T06:00:00Z'), scope(), undefined, locale);
+  const tick = (utc: string) => guide.ticks.find(value => value.id === String(Date.parse(utc)));
+  expect(tick('2026-10-03T15:30:00Z')).toMatchObject({ label: '2:30 AM', hour: false });
+  expect(tick('2026-10-03T16:00:00Z')).toMatchObject({ label: '3:00 AM', hour: true });
 });

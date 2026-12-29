@@ -1,15 +1,24 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from './guide';
+import { guideRowById } from './guide-rows';
 
 type ProgrammeClock = Pick<GuideProgramme, 'airing' | 'ended' | 'progress' | 'remainingLabel' | 'startsLabel' | 'startsInLabel' | 'replay' | 'archiveRange'>;
 type ChannelClock = Pick<GuideChannel, 'now' | 'next' | 'nowId' | 'nowEnds' | 'nowProgress' | 'nowRemaining' | 'nextLabel' | 'nowArt' | 'nowEpisode' | 'nowGenre' | 'nowStartOver'>;
+export type GuideProgrammeFacts = readonly [start: number, end: number, episode: string, season: number, episodeNumber: number, replayUntil: number];
 const programmes = new WeakMap<GuideProgramme, (now: number) => ProgrammeClock>();
+const rawProgrammes = new WeakMap<GuideProgramme, GuideProgrammeFacts>();
 const channels = new WeakMap<GuideChannel, (now: number) => ChannelClock>();
 const channelViews = new WeakMap<GuideChannel, { now: number; value: GuideChannel }>();
 const snapshots = new WeakMap<GuideModel, { source: GuideModel; now: number }>();
 
-export function trackGuideProgramme(programme: GuideProgramme, clock: (now: number) => ProgrammeClock): GuideProgramme {
+export function trackGuideProgramme(programme: GuideProgramme, clock: (now: number) => ProgrammeClock,
+  facts?: GuideProgrammeFacts): GuideProgramme {
   programmes.set(programme, clock);
+  if (facts) rawProgrammes.set(programme, facts);
   return programme;
+}
+
+export function guideProgrammeFacts(programme: GuideProgramme): GuideProgrammeFacts | undefined {
+  return rawProgrammes.get(programme);
 }
 
 export function trackGuideChannel(channel: GuideChannel, clock: (now: number) => ChannelClock): GuideChannel {
@@ -17,28 +26,34 @@ export function trackGuideChannel(channel: GuideChannel, clock: (now: number) =>
   return channel;
 }
 
+export function copyGuideChannelClock(from: GuideChannel, to: GuideChannel): GuideChannel {
+  const clock = channels.get(from);
+  return clock ? trackGuideChannel(to, clock) : to;
+}
+
 // The timeline translates geometry across days. Carry the original absolute times with it.
 export function placeGuideProgramme(programme: GuideProgramme, offset: number): GuideProgramme {
   const placed = Object.defineProperties({} as GuideProgramme, Object.getOwnPropertyDescriptors(programme));
   placed.at += offset;
   const clock = programmes.get(programme);
-  return clock ? trackGuideProgramme(placed, clock) : placed;
+  return clock ? trackGuideProgramme(placed, clock, rawProgrammes.get(programme)) : placed;
 }
 
 export function placeGuideChannel(channel: GuideChannel, listed: boolean, entries: GuideProgramme[]): GuideChannel {
-  const placed = { ...channel, listed, programmes: entries };
-  const clock = channels.get(channel);
-  return clock ? trackGuideChannel(placed, clock) : placed;
+  const placed = Object.defineProperties({} as GuideChannel, {
+    ...Object.getOwnPropertyDescriptors(channel),
+    ...Object.getOwnPropertyDescriptors({ listed, programmes: entries }),
+  });
+  return copyGuideChannelClock(channel, placed);
 }
 
 export function guideClockProgramme(programme: GuideProgramme, now: number | undefined): GuideProgramme {
   const clock = programmes.get(programme);
   if (!clock || now === undefined) return programme;
   const current = clock(now);
-  return {
+  return trackGuideProgramme({
     id: programme.id, name: programme.name, summary: programme.summary,
     at: programme.at, span: programme.span, rating: programme.rating, genre: programme.genre, tone: programme.tone,
-    leftId: programme.leftId, rightId: programme.rightId, upId: programme.upId, downId: programme.downId,
     get startLabel() { return programme.startLabel; },
     get endLabel() { return programme.endLabel; },
     get durationLabel() { return programme.durationLabel; },
@@ -49,9 +64,9 @@ export function guideClockProgramme(programme: GuideProgramme, now: number | und
     get remainingLabel() { return current.remainingLabel; },
     get startsInLabel() { return current.startsInLabel; },
     get startsLabel() { return current.startsLabel; },
-    replay: current.replay,
+    replay: current.replay, seriesEligible: programme.seriesEligible,
     archiveRange: current.archiveRange,
-  };
+  }, clock, rawProgrammes.get(programme));
 }
 
 export function guideClockChannel(channel: GuideChannel, now: number | undefined): GuideChannel {
@@ -62,8 +77,7 @@ export function guideClockChannel(channel: GuideChannel, now: number | undefined
   let current: ChannelClock | undefined;
   let entries: GuideProgramme[] | undefined;
   const read = () => current ??= clock(now);
-  const value = {
-    ...channel,
+  const fields = {
     get now() { return read().now; },
     get next() { return read().next; },
     get nowId() { return read().nowId; },
@@ -77,6 +91,10 @@ export function guideClockChannel(channel: GuideChannel, now: number | undefined
     get nowStartOver() { return read().nowStartOver; },
     get programmes() { return entries ??= channel.programmes.map(programme => guideClockProgramme(programme, now)); },
   };
+  const value = Object.defineProperties({} as GuideChannel, {
+    ...Object.getOwnPropertyDescriptors(channel),
+    ...Object.getOwnPropertyDescriptors(fields),
+  });
   channelViews.set(channel, { now, value });
   return value;
 }
@@ -94,14 +112,14 @@ export function guideClockRows(model: GuideModel): GuideChannel[] {
 }
 
 export function guideClockChannelById(model: GuideModel | null | undefined, id: string): GuideChannel | undefined {
-  const channel = model && guideClockRows(model).find(row => row.id === id);
+  const channel = model && guideRowById(guideClockRows(model), id);
   return channel ? guideClockChannel(channel, guideClockEpoch(model)) : undefined;
 }
 
 /** What a channel shows at a moment (epoch milliseconds), which a rewound picture leaves in the past.
  * Undefined where the loaded listings do not reach: never the programme on air in its place. */
 export function guideProgrammeAt(model: GuideModel | null | undefined, id: string, at: number): { name: string; episode: string; endLabel: string } | undefined {
-  const channel = model && guideClockRows(model).find(row => row.id === id);
+  const channel = model && guideRowById(guideClockRows(model), id);
   if (!channel) return undefined;
   const airing = channels.get(channel)?.(at);
   if (airing?.now) return { name: airing.now, episode: airing.nowEpisode, endLabel: airing.nowEnds };
@@ -117,10 +135,13 @@ export function guideClockSnapshot<T extends GuideModel>(model: T, now: number, 
   const source = guideClockSource(model);
   const rows = source.channels;
   let projected: GuideChannel[] | undefined;
-  const snapshot = {
-    ...source as T, ...labels,
-    get channels() { return projected ??= rows.map(row => guideClockChannel(row, now)); },
-  };
+  const snapshot = Object.defineProperty({ ...source as T, ...labels }, 'channels', {
+    // The native Babel preset lowers a spread with an inline getter to
+    // Object.assign, which would eagerly project the whole lineup each minute.
+    enumerable: true,
+    configurable: true,
+    get() { return projected ??= rows.map(row => guideClockChannel(row, now)); },
+  });
   snapshots.set(snapshot, { source, now });
   return snapshot;
 }

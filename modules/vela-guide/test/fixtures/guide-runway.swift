@@ -1,0 +1,128 @@
+import Foundation
+
+@main
+struct GuideRunwayProbe {
+    static func main() {
+        let drawing: [String: Any] = ["originX": 0, "cells": [
+            ["x": 2, "width": 56], ["x": 62, "width": 26],
+            ["x": 92, "width": 56], ["x": 212, "width": 56],
+        ]]
+        let spans = GuideLoadedSpans(drawing)
+        precondition(spans.edge(at: 54, forward: true) == 90, "Reserve the last known cell before a gap")
+        precondition(spans.edge(at: 102, forward: false) == 60, "Reserve the first known cell behind the viewport")
+        precondition(spans.edge(at: 180, forward: true) == nil, "Do not bridge an unknown interval")
+        precondition(spans.intersects(55, 65))
+        precondition(!spans.intersects(160, 200))
+        precondition(GuideLoadedSpans([:]).edge(at: 0, forward: true) == nil)
+        let shifted = spans.shifted(by: 1440)
+        precondition(shifted.edge(at: 1494, forward: true) == 1530)
+        precondition(shifted.edge(at: 1620, forward: true) == nil)
+        precondition(!shifted.intersects(55, 65))
+
+        var waiting = GuideRunwayWait()
+        precondition(!waiting.mayPass(edge: 90, now: 0))
+        precondition(!waiting.mayPass(edge: 90.5, now: 0.59), "Subpixel changes do not move the loaded edge")
+        precondition(!waiting.mayPass(edge: 150, now: 0.60), "Give new listings time to extend the runway")
+        precondition(!waiting.mayPass(edge: 150, now: 1.19))
+        precondition(waiting.mayPass(edge: 150, now: 1.21), "A dead server must not stop navigation indefinitely")
+        waiting.reset()
+        precondition(!waiting.mayPass(edge: nil, now: 2))
+        precondition(waiting.mayPass(edge: nil, now: 2.61))
+        televisionTravel()
+        televisionSelection()
+        rowDeliveries()
+        listingClock()
+    }
+
+    static func televisionSelection() {
+        let cursor = GuideLineupCursor(channel: "b", row: 1)
+        precondition(cursor.restoredRow(in: ["b": 2, "a": 1, "c": 0], count: 3) == 2)
+        precondition(cursor.restoredRow(in: ["a": 0, "c": 1], count: 2) == 1)
+        precondition(cursor.restoredRow(in: ["c": 0], count: 1) == 0)
+        precondition(cursor.restoredRow(in: [:], count: 0) == nil)
+        precondition(cursor.restoredRow(in: ["b": 0], count: 1) == 0)
+        let previous = ["a", "b", "c", "d"]
+        precondition(cursor.restoredRow(in: ["a": 2, "c": 0, "d": 1], count: 3, previousCount: previous.count) { previous[$0] } == 0)
+        precondition(cursor.restoredRow(in: ["d": 0, "x": 1], count: 2, previousCount: previous.count) { previous[$0] } == 0)
+
+        let announced = GuideItem(id: "episode-a", minute: 59.5, span: 0.5)
+        let adjacent = GuideItem(id: "episode-b", minute: 60, span: 30)
+        let items = GuideItems([announced, adjacent], minutes: 180)
+        precondition(items.accessibilityItem(announced: announced)?.id == announced.id,
+                     "A fractional programme at the visible edge activates its own ID")
+        let moved = GuideItem(id: announced.id, minute: 120, span: 30)
+        precondition(GuideItems([adjacent, moved], minutes: 180).accessibilityItem(announced: announced)?.minute == 120)
+        let replacement = GuideItem(id: "episode-c", minute: announced.minute, span: announced.span)
+        precondition(GuideItems([replacement, adjacent], minutes: 180).accessibilityItem(announced: announced) == nil,
+                     "A replacement at the old minute never receives the announcement's activation")
+        let gap = items[0]
+        precondition(gap.id.isEmpty && items.accessibilityItem(announced: gap)?.minute == 0)
+        let filled = GuideItem(id: "new", minute: 0, span: 59.5)
+        precondition(GuideItems([filled, announced], minutes: 180).accessibilityItem(announced: gap) == nil)
+    }
+
+    static func televisionTravel() {
+        let row: CGFloat = 96, scale: CGFloat = 6
+        for frames in [60, 120] {
+            let elapsed = 1 / Double(frames)
+            var down: CGFloat = 0, right: CGFloat = 0
+            for frame in 0..<(frames * 5) {
+                let heldFor = Double(frame) * elapsed
+                down += GuideTVDirection.down.distance(elapsed: elapsed, heldFor: heldFor, row: row, scale: scale)
+                right += GuideTVDirection.right.distance(elapsed: elapsed, heldFor: heldFor, row: row, scale: scale)
+            }
+            precondition(down / row >= 40, "Cover at least eight rows per second")
+            precondition(right / scale >= 360, "Cover at least six hours in five seconds")
+        }
+        let up = GuideTVDirection.up.distance(elapsed: 1, heldFor: 1, row: row, scale: scale)
+        precondition(abs(up + 38.4) < 0.001, "A delayed frame cannot advance an entire row")
+        precondition(GuideTVDirection.left.step == -1 && !GuideTVDirection.right.vertical)
+        let content = CGSize(width: 9600, height: 1000000)
+        let viewport = CGSize(width: 1600, height: 600)
+        let left: CGFloat = 2473.5
+        let next = guideViewportOffset(CGPoint(x: left, y: 2000000), content: content, viewport: viewport)
+        precondition(next.x == left, "Vertical motion keeps the clock position")
+        precondition(next.y == 999400, "Clamp to the last full viewport")
+    }
+
+    static func rowDeliveries() {
+        var receiver = GuideRowDelivery()
+        let first: [String: Any] = [
+            "rowDelta": ["base": 0, "keep": [:] as [String: Int]],
+            "rows": [["id": "a"]], "drawings": [["channelId": "a"]],
+        ]
+        precondition(receiver.resolve(first, delivery: 1, lineup: 3) != nil)
+        let next: [String: Any] = [
+            "rowDelta": ["base": 1, "keep": ["a": 1]], "rows": [["id": "b"]],
+        ]
+        let accepted = receiver.resolve(next, delivery: 3, lineup: 3)
+        let rows = accepted?["rows"] as? [[String: Any]] ?? []
+        let drawings = accepted?["drawings"] as? [[String: Any]] ?? []
+        precondition(Set(rows.compactMap { $0["id"] as? String }) == ["a", "b"])
+        precondition(drawings.first?["rowRevision"] as? Int == 1)
+        let invalid: [String: Any] = ["rowDelta": ["base": 3, "keep": ["a": 2]]]
+        precondition(receiver.resolve(invalid, delivery: 4, lineup: 3) == nil)
+        precondition(receiver.resolve(next, delivery: 5, lineup: 4) == nil)
+        precondition(receiver.resolve(first, delivery: 6, lineup: 4) != nil)
+    }
+
+    static func listingClock() {
+        let data: [String: Any] = [
+            "androidClock": ["locale": "en-CA", "minutesLeft": "{minutes} min left", "watchChannel": "Watch {channel}"],
+            "startsAt": 0, "clockAt": 900_000, "scale": 4,
+        ]
+        let clock = GuideListingClock(data)!
+        let cell: [String: Any] = [
+            "x": 2, "width": 116, "title": "Programme", "detail": "6:00–6:30",
+            "clock": ["details": true, "episode": "Episode 1", "replayUntil": 3_600_000],
+            "android": ["recording": "conflict"],
+        ]
+        let result = (clock.drawing(["originX": 0, "cells": [cell]], touch: false)["cells"] as? [[String: Any]])?.first
+        precondition(result?["airing"] as? Bool == true)
+        precondition((result?["elapsed"] as? NSNumber)?.doubleValue == 60)
+        precondition(result?["detail"] as? String == "15 min left · Episode 1")
+        precondition(result?["title"] as? String == "○ Programme")
+        precondition(clock.touchFacts(["name": "Test", "loaded": true, "listed": true, "cells": [["at": 0, "span": 30]]])["watch"] as? String == "Watch Test")
+        precondition(GuideListingClock.accessibilityLabel(channel: "Test", name: "Programme", start: "6:00", end: "7:00", legacy: "") == "Test. Programme. 6:00. 7:00")
+    }
+}

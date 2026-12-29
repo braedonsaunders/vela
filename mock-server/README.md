@@ -410,3 +410,12 @@ client reports playback ended. DVD and HDMV open directly to their menus for
 both start modes. The mock includes its generated artwork and media. To
 regenerate them, run `python3 mock-server/scripts/make-disc-media.py` with
 Pillow 10.1 or newer and FFmpeg with libx264.
+### Raster artwork for device benchmarks
+
+Start the mock with `VELA_MOCK_RASTER_ART=1 bun mock-server/main.ts` to serve
+the existing fixture artwork at the requested sizes as quality-85 JPEGs. The
+default is SVG. The mock gives the JPEGs distinct advertised URLs so device
+caches can keep both formats. `VELA_MOCK_RASTER_ART_ROOT` overrides the cache
+directory, which defaults to `raster-artwork/` under the mock media root.
+Browse the measurement surfaces once, or request their artwork URLs, to fill
+the persistent cache before recording a timed run.

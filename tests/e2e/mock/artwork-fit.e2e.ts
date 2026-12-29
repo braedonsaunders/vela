@@ -19,9 +19,8 @@ describe('On Now channel artwork', () => {
     const art = await logo.evaluate((image: HTMLImageElement) => {
       const { objectFit, objectPosition } = getComputedStyle(image);
       const { width, height } = image.getBoundingClientRect();
-      // The Expo image fills the inset wrapper, which is contained by the skin's full art frame.
-      const inset = image.parentElement!.parentElement!;
-      const frame = inset.parentElement!.getBoundingClientRect();
+      // Home's browser image is inset directly inside the skin's full art frame.
+      const frame = image.parentElement!.getBoundingClientRect();
       return { objectFit, objectPosition, ratio: image.naturalWidth / image.naturalHeight,
         letterboxed: width / height < image.naturalWidth / image.naturalHeight,
         padding: { x: Math.round(frame.width - width), y: Math.round(frame.height - height) } };

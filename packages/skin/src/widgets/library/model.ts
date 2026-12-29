@@ -57,6 +57,7 @@ export interface CollectionPage {
   model?: CollectionModel;
   rowsPage?: CollectionRowsModel & { rows: Row[] };
   moreLoading: boolean;
+  moreFailed?: boolean;
 }
 
 /** Which list a repeated option (`opt.*`) comes from. */

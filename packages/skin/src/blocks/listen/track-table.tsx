@@ -1,11 +1,13 @@
+import { useHost } from '../../host';
+import { useNativeMixedList, type ListEvent, type ListRow } from '../../native-list';
 // The `trackTable` block's engine: a tracklist. Number (a play control on hover, a live meter on the
 // track playing), cover, title and artist, album, the heart, duration and the row's menu.
 // Double-click or Enter plays from that track; right-click or long-press opens the menu at the
 // pointer, ⋯ opens it beside the row. A document styles its parts (trackTable.*) and may replace
 // a row's drawing (the trackTable.row template); the row keeps its press, menu and focus. Long
 // lists draw their first rows with the page and the rest over the next frames.
-import { useEffect, useRef, useState, type ComponentRef } from 'react';
-import { Platform, Text, View, type ViewStyle } from 'react-native';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { Platform, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
 import { clock, isUnreleased, msg, number, releaseLabel, type Card } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { currentInQueue } from '@vela/core';
@@ -42,7 +44,129 @@ export interface TrackListOptions {
   reorder?: boolean;
 }
 
-export function TrackList({ tracks: given, options: givenOptions = {} }: { tracks: Card[]; options?: TrackListOptions }) {
+interface TrackListProps { tracks: Card[]; options?: TrackListOptions }
+const defaultOptions: TrackListOptions = {};
+
+export function TrackList(props: TrackListProps) {
+  const Surface = useNativeMixedList();
+  return Surface ? <NativeTrackList {...props} Surface={Surface} /> : <ReactTrackList {...props} />;
+}
+
+function NativeTrackList({ tracks, options = defaultOptions, Surface }: TrackListProps & {
+  Surface: NonNullable<ReturnType<typeof useNativeMixedList>>;
+}) {
+  const host = useHost();
+  const app = useMusic();
+  const m = useMediaLook();
+  const tv = musicTV();
+  const { fontScale } = useWindowDimensions();
+  const active = useVelaState(s => currentInQueue(s.audio.queue)?.id);
+  const favoritesAllowed = useVelaState(s => s.ownerFeatures.favoritesAllowed);
+  const titlePart = usePart('trackTable.title').text;
+  const artistPart = usePart('trackTable.artist').text;
+  const normal = usePart('trackTable.row').box;
+  const lit = usePart('trackTable.row', { focus: true, hover: true }).box;
+  const current = usePart(['trackTable.row', 'trackTable.activeRow']).box;
+  const headPart = usePart('trackTable.header');
+  const sheet = m.look.sheetPx;
+  const rowHeight = typeof normal?.height === 'number' ? normal.height : sheet(tv ? 72 : options.covers ? 60 : 52);
+  const images = host.image;
+  const liked = app.liked;
+  const { playlist, covers, discs, position, album, albumAirDate, source } = options;
+  const data = useMemo(() => {
+    const rows: ListRow[] = [];
+    const entries = new Map<string, number>();
+    const first = new Map<string, string>();
+    const audio: Card[] = [];
+    const playable = new Map<string, number>();
+    const groups = discs ? discGroups(tracks) : [{ disc: 0, indices: tracks.map((_, index) => index) }];
+    for (const group of groups) {
+      if (group.disc) rows.push({ id: `disc:${group.disc}:${rows.length}`, title: msg('media.ui.disc', { disc: number(group.disc) }), kind: 'heading' });
+      for (const index of group.indices) {
+        const track = tracks[index]!;
+        const id = playlist?.entryIds[index] ? `entry:${playlist.entryIds[index]}` : `track:${index}:${track.id}`;
+        entries.set(id, index);
+        if (!first.has(track.id)) first.set(track.id, id);
+        const date = track.airDate || albumAirDate;
+        const unreleased = isUnreleased(date);
+        const release = date === albumAirDate ? '' : releaseLabel(date);
+        if (track.media?.audio && !unreleased) {
+          playable.set(id, audio.length);
+          audio.push(track);
+        }
+        const image = covers && track.poster ? images(track.poster) : undefined;
+        const artist = track.media?.byline;
+        const albumName = album && m.width >= 1100 && !tv ? track.media?.parents.find(parent => parent.role === 'album')?.name : undefined;
+        const marked = favoritesAllowed && liked(track.id);
+        const explicit = track.media?.facts.some(fact => fact.label === 'Explicit' && fact.value !== 'false');
+        rows.push({ id, kind: 'track', title: track.name, testID: `music-track-${track.id}`,
+          leading: number(position || !track.media?.index ? index + 1 : track.media.index),
+          detail: [explicit ? 'E' : undefined, artist].filter(Boolean).join(' · '),
+          album: albumName,
+          extra: release || (unreleased ? msg('release.notOutYet') : undefined),
+          trailing: track.media?.clockLabel || (track.durationSeconds ? clock(track.durationSeconds) : undefined),
+          image: typeof image === 'object' ? image.uri : undefined, marked,
+          favoriteAction: favoritesAllowed && !m.small && !tv
+            ? msg(marked ? 'cardMenu.unlikeSong' : 'cardMenu.likeSong') : undefined,
+          label: [track.name, artist, release || (unreleased ? msg('release.notOutYet') : track.media?.clockLabel)].filter(Boolean).join(', '),
+          accessory: !tv ? msg('cardMenu.actionsFor', { title: track.name }) : undefined,
+        });
+      }
+    }
+    return { rows, entries, first, playable, audio };
+  }, [tracks, playlist, covers, discs, position, album, albumAirDate, images, liked, m.width, m.small, tv, favoritesAllowed]);
+  const selected = active ? data.first.get(active) : undefined;
+  const openMenu = ({ id, x, y, width, height }: ListEvent) => {
+    const index = data.entries.get(id);
+    if (index === undefined) return;
+    const track = tracks[index]!;
+    const airDate = track.airDate || albumAirDate;
+    const entryId = playlist?.entryIds[index];
+    app.menu({ card: airDate && airDate !== track.airDate ? { ...track, airDate } : track,
+      mode: tv ? 'tv' : 'touch', anchor: { kind: 'card', rect: { left: x, top: y, right: x + width, bottom: y + height } },
+      entry: playlist && entryId ? { playlistId: playlist.id, entryId } : undefined });
+  };
+  if (!tracks.length) return null;
+  return <View testID="music-tracklist" accessibilityRole="list">
+    {m.small || options.header === false ? null : <View style={[{ flexDirection: 'row', alignItems: 'center', gap: sheet(16),
+      paddingHorizontal: sheet(16), height: sheet(36), marginBottom: sheet(8) },
+      m.box({ 'border-bottom': '1px solid $ui.glassEdge' }), headPart.box]}>
+      <Text style={[head(m), { width: sheet(28), textAlign: 'center' }, headPart.text]}>#</Text>
+      <Text style={[head(m), { flex: 1 }, headPart.text]}>{msg('music.title')}</Text>
+      <Glyph symbol="clock" size={16} color={m.ui.inkQuiet} />
+      <View style={{ width: sheet(32) }} />
+    </View>}
+    <Surface rows={data.rows} selected={selected} still={m.look.still} onRowMenu={openMenu}
+      onRowAction={({ id, action }) => {
+        const index = data.entries.get(id);
+        const track = index === undefined ? undefined : tracks[index];
+        if (!track) return;
+        if (action === 'favorite') app.like(track, !app.liked(track.id));
+        else {
+          const album = track.media?.parents.find(parent => parent.role === 'album');
+          if (album) app.go({ kind: 'title', id: album.id });
+        }
+      }}
+      onPick={({ id }) => {
+        const index = data.playable.get(id);
+        if (index !== undefined) app.play(data.audio, index, source, false, undefined, true);
+      }}
+      style={{ height: Math.min(m.height * 0.75, data.rows.length * rowHeight * Math.max(1, fontScale)) }}
+      look={{ height: rowHeight, padding: sheet(tv ? 16 : 8), gap: sheet(tv ? 16 : 12),
+        radius: typeof normal?.borderRadius === 'number' ? normal.borderRadius : sheet(tv ? 12 : 8),
+        ink: typeof titlePart?.color === 'string' ? titlePart.color : m.ui.ink,
+        secondary: typeof artistPart?.color === 'string' ? artistPart.color : m.ui.inkQuiet,
+        accent: m.ui.accent, focus: typeof lit?.backgroundColor === 'string' ? lit.backgroundColor : m.ui.control,
+        focusEdge: m.ui.ink, selected: typeof current?.backgroundColor === 'string' ? current.backgroundColor : alpha(m.ui.accent, 0.1),
+        font: titlePart?.fontFamily ?? m.text({ 'font-size': '15px' }).fontFamily,
+        titleSize: titlePart?.fontSize ?? sheet(tv ? 20 : 15), titleWeight: String(titlePart?.fontWeight ?? '550'),
+        detailSize: artistPart?.fontSize ?? sheet(13),
+        imageWidth: covers ? sheet(42) : 0, imageHeight: covers ? sheet(42) : 0, imageRadius: sheet(4),
+        imageBackground: m.ui.glass }} />
+  </View>;
+}
+
+function ReactTrackList({ tracks: given, options: givenOptions = defaultOptions }: TrackListProps) {
   // A dragged playlist row moves at once; the list read again from the server replaces it.
   const [moved, setMoved] = useState<{ from: Card[]; tracks: Card[]; entryIds: string[] } | null>(null);
   const local = moved && moved.from === given ? moved : null;

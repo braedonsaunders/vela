@@ -1,3 +1,4 @@
+import { useNativeMixedList, type ListRow } from '../../native-list';
 // A control's menu: a compact glass panel over the control bar with the menu's name above a
 // radio list. On TV focus starts on the active choice and stays inside until the menu closes.
 import { lastInput } from '../../tv-focus';
@@ -7,10 +8,11 @@ import { focusStyle } from '../../focus-style';
 import { InsetFocusRing } from '../../focus-ring';
 import { BlurView } from 'expo-blur';
 import { Children, createContext, Fragment, isValidElement, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type ComponentRef } from 'react';
-import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type GestureResponderEvent, type LayoutChangeEvent, type TextStyle } from 'react-native';
+import { Modal, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent, type TextStyle } from 'react-native';
 import { PlayerIcon, type PlayerIconName } from './icons';
 import type { PlayerLook } from './look';
 import { segmentColors } from './segment-colors';
+import { segmentsScroll } from './segment-row';
 import { Spinner } from './spinner';
 import { useHost } from '../../host';
 import { watchWidth } from './fold-layout';
@@ -21,6 +23,7 @@ import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 
 const ReturnScroll = createContext<RefObject<ComponentRef<typeof ScrollView> | null> | null>(null);
 const LARGE_MENU_TEXT_SCALE = 1.5;
+const ChoiceRoom = createContext<number | undefined>(undefined);
 
 /** Keeps focus inside on TV; a plain view elsewhere (react-native-web has no focus guide). */
 function FocusTrap({ children }: { children: ReactNode }) {
@@ -65,6 +68,7 @@ export function MenuPanel({
   onPanelLayout?(width: number, height: number): void;
 }) {
   const { viewport } = useHost();
+  const NativeList = useNativeMixedList();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [anchor, setAnchor] = useState<{ left: number; top: number; width: number } | null>(null);
   useEffect(() => {
@@ -97,7 +101,9 @@ export function MenuPanel({
     const current = enabled.find(row => row.matches('[aria-checked="true"], [aria-selected="true"]'));
     (current ?? enabled.find(row => row.dataset.testid !== 'player-menu-back') ?? enabled[0])?.focus();
   }, [name, child, more, focus]);
-  const rows = native && wide ? Children.toArray(children).flatMap<ReactNode>(row => {
+  const panelChildren = !NativeList ? Children.toArray(children).flatMap(row =>
+    isValidElement<PlayerChoicesProps>(row) && row.type === PlayerChoices ? Children.toArray(row.props.children) : [row]) : children;
+  const rows = native && wide ? Children.toArray(panelChildren).flatMap<ReactNode>(row => {
     if (!isValidElement<MenuSectionProps>(row) || row.type !== MenuSection) {
       rowIndex++;
       return [row];
@@ -108,7 +114,7 @@ export function MenuPanel({
     rowIndex += 1 + sectionRows.length;
     return [<MenuHeading key={row.key} look={look} text={row.props.title} sticky />,
       ...sectionRows.map(child => <Fragment key={`${row.key}:${isValidElement(child) ? child.key : String(child)}`}>{child}</Fragment>)];
-  }) : children;
+  }) : panelChildren;
   const back = child ? <MenuAction look={look} icon="back" label={msg('ui.back')} testID="player-menu-back" onPress={() => onBack()} /> : null;
   const panel = (
     <View
@@ -160,7 +166,9 @@ export function MenuPanel({
           contentContainerStyle={{ paddingTop: look.size(3), paddingHorizontal: look.size(8), paddingBottom: look.size(8) }}>
           {!tight ? back : null}
           {child && !tight ? <MenuRule look={look} /> : null}
-          {focus ? <ReturnScroll.Provider value={scroll}>{rows}</ReturnScroll.Provider> : rows}
+          <ChoiceRoom.Provider value={Math.max(look.size(44), Math.min(maxHeight, anchor?.top ?? maxHeight) - look.size(child ? 92 : 52))}>
+            {focus ? <ReturnScroll.Provider value={scroll}>{rows}</ReturnScroll.Provider> : rows}
+          </ChoiceRoom.Provider>
         </ScrollView>
       </FocusTrap>
     </View>
@@ -241,10 +249,76 @@ interface Choice {
   /** The engine is switching to it. */
   pending?: boolean;
   enabled: boolean;
-  onChoose(event: GestureResponderEvent): void;
+  onChoose(): void;
   testID?: string;
   /** Overrides selection when several rows can be current or none is selected. */
   focus?: boolean;
+}
+
+interface PlayerChoicesProps {
+  look: PlayerLook;
+  children: ReactNode;
+  trap?: boolean;
+}
+
+function playerChoices(children: ReactNode, parent = ''): { row: ListRow; choose?(): void; preferred?: boolean }[] {
+  return Children.toArray(children).flatMap((child, i) => {
+    if (!isValidElement(child)) return [];
+    const id = `${parent}/${child.key ?? i}`;
+    if (child.type === Fragment) return playerChoices((child.props as { children?: ReactNode }).children, id);
+    if (child.type === MenuSection) {
+      const { title, children } = child.props as MenuSectionProps;
+      return [{ row: { id, title, kind: 'heading' } }, ...playerChoices(children, id)];
+    }
+    if (child.type === MenuHeading) return [{ row: { id, title: (child.props as { text: string }).text, kind: 'heading' } }];
+    if (child.type === MenuRule) return [{ row: { id, title: '', kind: 'heading' } }];
+    if (child.type !== ChoiceRow && child.type !== VersionChoiceRow) return [];
+    const props = child.props as Choice;
+    const version = child.type === VersionChoiceRow ? child.props as VersionChoice : null;
+    const facts = version?.chips.map(chip => chip === '3D' ? version.stereoLabel ?? chip : chip).join(' · ');
+    const detail = version ? [facts, version.status].filter(Boolean).join(' · ') : props.detail;
+    return [{
+      row: { id: props.testID ?? id, testID: props.testID, title: props.name, detail, kind: 'choice',
+        checked: props.selected, disabled: !props.enabled, pending: props.pending },
+      preferred: props.enabled && (props.focus ?? props.selected),
+      choose: props.onChoose,
+    }];
+  });
+}
+
+/** Native choices live inside the existing panel, along with its separate buttons and fields. */
+export function PlayerChoices({ look, children, trap = false }: PlayerChoicesProps) {
+  const NativeList = useNativeMixedList();
+  if (!NativeList) return <>{children}</>;
+  const choices = playerChoices(children);
+  if (!choices.length) return null;
+  const selected = choices.find(choice => choice.row.checked)?.row.id;
+  const initialFocus = choices.find(choice => choice.preferred)?.row.id;
+  return <PlayerList look={look} rows={choices.map(choice => choice.row)} selected={selected}
+    initialFocus={initialFocus} trap={trap} onPick={({ id, index }) => {
+      const choice = choices[index];
+      (choice?.row.id === id ? choice : choices.find(item => item.row.id === id))?.choose?.();
+    }} />;
+}
+
+export function PlayerList({ look, rows, selected, initialFocus, trap = false, onPick }: {
+  look: PlayerLook; rows: readonly ListRow[]; selected?: string; initialFocus?: string; trap?: boolean;
+  onPick: import('../../native-list').NativeListProps['onPick'];
+}) {
+  const NativeList = useNativeMixedList();
+  const room = useContext(ChoiceRoom);
+  const { height, fontScale } = useWindowDimensions();
+  if (!NativeList || !rows.length) return null;
+  const rowHeight = look.size(48);
+  return <NativeList rows={rows} selected={selected} initialFocus={initialFocus} autoFocus trap={trap}
+    still={look.still} onPick={onPick}
+    style={{ height: Math.min(room ?? height * 0.55, rows.length * rowHeight * Math.max(1, fontScale)) }}
+    look={{ height: rowHeight, radius: look.size(12), padding: look.size(12), gap: look.size(12),
+      ink: look.ink, secondary: look.inkQuiet, accent: look.accent,
+      focus: look.tv ? look.ink : look.controlHover, focusInk: look.tv ? look.inkInverse : undefined,
+      focusEdge: look.tv ? undefined : look.accent, selected: look.control,
+      font: look.text(14, 500, look.ink).fontFamily, titleSize: look.size(14), titleWeight: '500',
+      detailSize: look.size(12), check: 'leading' }} />;
 }
 
 /** One choice: a check on the active item (a spinner while the engine switches), its name and one muted detail. */
@@ -426,26 +500,35 @@ interface Segments {
 /** One setting as a row of segments, the current one filled. */
 export function SegmentRow({ initial, look, name, options, current, enabled, onPick }: Segments) {
   const largeText = useWindowDimensions().fontScale >= LARGE_MENU_TEXT_SCALE;
+  // Up to five choices share the line. More (streaming quality's nine) keep one line that scrolls
+  // sideways, each choice as wide as its label: squeezed, each label broke over several lines, and
+  // wrapped, the row took three; either way a phone in landscape lost the next row below the menu.
+  const many = segmentsScroll(options.length, largeText);
+  const segments = options.map(option => (
+    <Segment
+      key={option.value}
+      look={look}
+      label={option.label}
+      preferred={initial && option.value === current}
+      largeText={largeText}
+      many={many}
+      on={option.value === current}
+      enabled={enabled}
+      onPress={() => onPick(option.value)}
+    />
+  ));
   return (
     <View style={{ gap: look.size(6), paddingHorizontal: look.size(12), paddingVertical: look.size(6) }}>
       <Text style={look.text(12, 400, look.inkQuiet)}>{name}</Text>
       <View
         accessibilityRole="radiogroup"
         accessibilityLabel={name}
-        style={{ flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: look.size(2), padding: look.size(3), borderRadius: look.size(11), backgroundColor: look.control }}
+        style={many ? { borderRadius: look.size(11), backgroundColor: look.control, overflow: 'hidden' }
+          : { flexDirection: 'row', flexWrap: largeText ? 'wrap' : 'nowrap', gap: look.size(2), padding: look.size(3), borderRadius: look.size(11), backgroundColor: look.control }}
       >
-        {options.map(option => (
-          <Segment
-            key={option.value}
-            look={look}
-            label={option.label}
-            preferred={initial && option.value === current}
-            largeText={largeText}
-            on={option.value === current}
-            enabled={enabled}
-            onPress={() => onPick(option.value)}
-          />
-        ))}
+        {many
+          ? <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: look.size(2), padding: look.size(3) }}>{segments}</ScrollView>
+          : segments}
       </View>
     </View>
   );
@@ -456,6 +539,7 @@ function Segment({
   look,
   label,
   largeText,
+  many,
   on,
   enabled,
   onPress,
@@ -464,6 +548,7 @@ function Segment({
   label: string;
   preferred?: boolean;
   largeText: boolean;
+  many: boolean;
   on: boolean;
   enabled: boolean;
   onPress(): void;
@@ -487,6 +572,7 @@ function Segment({
       style={{
         ...(largeText
           ? { maxWidth: '100%', minHeight: look.size(30), paddingHorizontal: look.size(8), paddingVertical: look.size(4) }
+          : many ? { minHeight: look.size(30), paddingHorizontal: look.size(10), paddingVertical: look.size(4) }
           : { flex: 1, minHeight: look.size(30), paddingVertical: look.size(4) }),
         minWidth: 0,
         alignItems: 'center',

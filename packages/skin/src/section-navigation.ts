@@ -48,6 +48,6 @@ export function entersSectionBody(action: Action | undefined, arg: string): bool
 }
 
 /** At the top of Home, enter the visible hero without revealing a remembered shelf card. */
-export function sectionDownDestination(body: number | undefined, hero: number | undefined, scrolled: boolean): number | undefined {
-  return scrolled ? body : hero ?? body;
+export function sectionDownDestination(body: number | undefined, hero: number | undefined, scrolled: boolean, entry?: number): number | undefined {
+  return entry ?? (scrolled ? body : hero ?? body);
 }

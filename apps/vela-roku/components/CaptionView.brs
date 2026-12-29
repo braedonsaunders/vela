@@ -25,6 +25,8 @@ sub configureCaptions(plan as object)
     clearCaptions()
     for each track in itemsOrEmpty(plan.subtitleTracks)
         if track.id = plan.selectedSubtitleTrackId and track.delivery <> invalid and track.delivery.kind = "external"
+            format = track.delivery.format
+            if format <> "webvtt" and format <> "webvtt-window" then return
             url = resourceUrl(m.origin, track.delivery.url)
             if url <> ""
                 m.captionTrack = { url: url, windowed: track.delivery.format = "webvtt-window", cues: [], retryAt: 0, complete: false }
@@ -41,7 +43,7 @@ sub fetchCaptions()
     track.retryAt = now + 3
     url = track.url
     if track.windowed
-        from = m.playing.position - 10
+        from = subtitleCueTime(m.playing.position, m.playing.subtitleDelay) - 10
         if from < 0 then from = 0
         url = cueWindow(url, from)
     end if
@@ -72,7 +74,7 @@ sub captionPosition()
     if m.captionTrack = invalid or m.playing = invalid or not m.playing.started then return
     updatePlayerPosition()
     if m.playing.seekTarget <> invalid then return
-    body = cueText(m.captionTrack.cues, m.playing.position)
+    body = cueText(m.captionTrack.cues, subtitleCueTime(m.playing.position, m.playing.subtitleDelay))
     y = 905
     if m.playing.visible or hasSkip(playerActions()) then y = 662
     m.caption.translation = [230, y]

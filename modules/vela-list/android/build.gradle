@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+group = 'app.ether.vela.list'
+version = '0.1.0'
+
+android {
+  namespace 'app.ether.vela.list'
+}
+
+dependencies {
+  implementation 'androidx.core:core:1.16.0'
+  implementation 'androidx.recyclerview:recyclerview:1.4.0'
+  implementation 'com.github.bumptech.glide:glide:5.0.5'
+  implementation 'com.facebook.react:react-android'
+}

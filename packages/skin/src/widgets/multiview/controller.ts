@@ -708,10 +708,11 @@ export class MultiviewController {
     const next = tile.next;
     if (!next) return;
     const old = tile.plan;
+    const channelChanged = tile.previousChannelId !== null || (old && next.channelId !== old.channelId);
     tile.next = null;
     tile.handover = false;
     tile.previousChannelId = null;
-    if (old && next.channelId !== old.channelId) tile.liveEvent = null;
+    if (channelChanged) tile.liveEvent = null;
     tile.plan = next;
     tile.playing = playing;
     tile.playingSince = playing ? Date.now() : 0;
@@ -794,7 +795,7 @@ export class MultiviewController {
         buffering: tile.playing && tile.buffering,
         muted: tile.muted,
         command: tile.command,
-        liveEvent: tile.liveEvent,
+        liveEvent: tile.previousChannelId === null ? tile.liveEvent : null,
         notice: tile.notice,
       })),
       layout: settleLayout(this.chosenLayout, this.tiles.length),

@@ -1,6 +1,9 @@
 // The scroll container opts in with a neighbour count supplied by the skin. Use RN's logical
 // child list to expose the clipped destinations before Android runs its normal focus search.
 module.exports = `
+  private fun velaHomeScroll(view: android.view.View): Boolean =
+    (view.getTag(com.facebook.react.R.id.view_tag_native_id) as? String)?.startsWith("vela-focus-clip:") == true
+
   private val velaClippedChildren = com.facebook.react.views.view.ReactViewManager()
 
   private fun velaExposeFocusNeighbours(focused: android.view.View?) {

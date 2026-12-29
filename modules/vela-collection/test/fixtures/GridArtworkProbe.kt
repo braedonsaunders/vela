@@ -1,0 +1,53 @@
+package app.ether.vela.collection
+
+fun main() {
+  check(gridPosterAhead(4, 13, 2, 20163, 1).toList() == (14..19).toList())
+  check(gridPosterAhead(5, 13, 2, 20163, -1).toList() == (0..3).toList())
+  check(gridPosterAhead(12, 17, 3, 20, 1).toList() == listOf(18, 19))
+  check(gridPosterAhead(0, 5, 3, 20, -1).isEmpty())
+  check(gridVisibleEdge(800, 600, 24, forward = false) == 776)
+  check(gridVisibleEdge(800, 600, 24, forward = true) == 1376)
+  check(collectionReadyStep(20, 1000f, 0) == 0)
+  check(collectionReadyStep(20, 1000f, 100) == 5)
+  check(collectionReadyStep(20, 1000f, 400) == 20)
+  check(collectionReadyStep(20, 1000f, 1) == 1)
+  val started = mutableListOf<String>()
+  val queue = GridArtworkQueue<String>(2)
+  queue.enqueue("old", 1) { started += "old" }
+  queue.enqueue("near-a", 2) { started += "near-a" }
+  queue.enqueue("near-b", 2) { started += "near-b" }
+  queue.enqueue("gone", 3) { started += "gone" }
+  queue.finish("gone")
+  queue.drain()
+  check(started == listOf("near-a", "near-b"))
+  queue.enqueue("next", 3) { started += "next" }
+  queue.drain()
+  check(started.size == 2)
+  queue.finish("near-a")
+  queue.drain()
+  check(started.last() == "next")
+  queue.finish("near-b")
+  queue.drain()
+  check(started.last() == "old")
+
+  val artwork = "http://server:7867/vela/v0/images/poster?asset=one&w=600#card"
+  check(gridArtworkURL(artwork, 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card")
+  check(gridArtworkURL(artwork, 700) == artwork)
+  check(gridArtworkURL("$artwork&w=400", 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card&w=400")
+  val other = "http://server:7867/artwork/one?w=600"
+  check(gridArtworkURL(other, 238) == other)
+  val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
+  check(gridArtworkURL(ambiguous, 238) == ambiguous)
+
+  val pressed = CardPressIdentity(1, Position("movies", 4), "A")
+  check(pressed.heldAction(1, "A") == pressed)
+  check(pressed.heldAction(1, "B") == null)
+  check(pressed.heldAction(2, "A") == null)
+  check(pressed.heldAction(1, null) == null)
+  check(pressed.heldAction(null, "A") == null)
+
+  val motion = CollectionHoldMotion(0)
+  check(motion.pixels(10, 150f) == 1)
+  check(motion.pixels(20, 150f) == 2)
+  check(motion.pixels(120, 150f) == 6)
+}

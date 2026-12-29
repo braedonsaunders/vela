@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { appearanceAsset, chosenSkin, installedDocument } from '../src/installed';
+import { appearanceAsset, chosenSkin, installedDocument, installedDocumentInSteps } from '../src/installed';
 import type { AppearanceModel } from '../../core/src/appearance';
 const origin = 'https://ether.test';
 test('appearance assets stay within the selected origin and allowlisted tree', () => {
@@ -51,4 +51,16 @@ test('a skin this device resolved before is made safe without resolving again', 
   const unresolvable = { schema: 1, id: 'x', name: 'x', swatches: [], renderer: 999 };
   expect(() => installedDocument(unresolvable, origin)).toThrow();
   expect(installedDocument(unresolvable, origin, true).id).toBe('x');
+});
+
+test('staged validation keeps the same rules and cancels before resolving a departed server’s skin', async () => {
+  const doc = { schema: 1, renderer: 16, id: 'owner', name: 'Owner', swatches: [] };
+  const options = { signal: new AbortController().signal };
+  expect(await installedDocumentInSteps(doc, origin, options)).toEqual(installedDocument(doc, origin));
+  const unresolvable = { ...doc, renderer: 999 };
+  await expect(installedDocumentInSteps(unresolvable, origin, options)).rejects.toThrow('needs renderer');
+  const abort = new AbortController();
+  const pending = installedDocumentInSteps(unresolvable, origin, { signal: abort.signal });
+  abort.abort();
+  await expect(pending).rejects.toThrow('Skin validation cancelled');
 });

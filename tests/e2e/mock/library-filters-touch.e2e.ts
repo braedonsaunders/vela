@@ -82,7 +82,9 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
 
         const heading = await page.getByRole('heading', { name: 'Movies', exact: true }).boundingBox();
         const poster = await page.locator('[data-vela-library-grid] [data-testid^="title-"]').first().boundingBox();
-        const firstTab = await page.getByRole('tab', { name: 'Recommendations', exact: true }).boundingBox();
+        // The responsive toolbar can have a second copy outside the viewport here too: measure the onscreen one.
+        const tabs = await Promise.all((await page.getByRole('tab', { name: 'Recommendations', exact: true }).all()).map(tab => tab.boundingBox()));
+        const firstTab = tabs.find(tab => tab && tab.width > 0 && tab.y >= 0 && tab.y < 1920 && tab.x >= 0 && tab.x < 1200);
         const header = await page.getByRole('navigation', { name: 'Main', exact: true }).boundingBox();
         if (!heading || !header || !poster || !firstTab) throw new Error('Lounge library chrome is hidden');
         expect(heading.y - header.y - header.height).toBeGreaterThanOrEqual(24);

@@ -15,7 +15,7 @@ import { mediaAttachmentKey } from '@vela/player-api';
 import { readPosition, readDuration, readFrameMetrics } from './position';
 import { advancePreparedRecovery, failPlayback, failRecovery } from './recovery';
 import { requestSwitch, sendQueuedSeek } from './authorizations';
-import { joinsLiveEdge, liveJoinPosition } from './live-join';
+import { liveJoinPosition, usesLivePlaylistStart } from './live-join';
 import { applySubtitle, describeAddedSubtitles } from './subtitles';
 import { applyNativeAudio } from './platform';
 import { playMedia, pauseMedia, retirePlayIntent } from './transport';
@@ -123,10 +123,12 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     (session.sourceGeneration > pending.source || session.seekGeneration > pending.seek);
   const previousRung = pipeline?.adaptiveVod && !context.quality.manual && !pending ? pipeline.current : undefined;
   const newSession = session.id !== context.session.current?.id;
-  const initialLiveSeek = newSession && session.timeshift && (session.seekGeneration ?? 0) > 0;
   const at = handoff ? Math.max(pending.position, readPosition(context)) : (session.position ?? 0);
+  const firstLiveLoad = context.session.presentedLiveSession !== session.id && !handoff;
+  const joinsLive = usesLivePlaylistStart(session, at, firstLiveLoad);
+  const initialLiveSeek = newSession && session.live && !session.startOver && !joinsLive;
   const position = liveJoinPosition(session, at, context.live.targetSeconds,
-    initialLiveSeek || (intentionalLiveSeek && !session.startOver));
+    initialLiveSeek || (intentionalLiveSeek && !session.startOver), firstLiveLoad);
   const recovery = !!handoff && pending.recovery;
   context.session.pendingSwitch = undefined;
   context.session.droppedSwitch = undefined;
@@ -249,7 +251,7 @@ export async function loadSession(context: HostContext, session: PlaybackSession
     context.session.pendingSeek = { position, startedAt: performance.now(), authorized: true };
   }
   await activateSource(context, resumeVodRung(previous, session, previousRung, source), position, recovery, true, undefined,
-    joinsLiveEdge(session, at));
+    joinsLive);
 }
 export function updateSession(context: HostContext, session: PlaybackSession) {
   if (session.id !== context.session.current?.id) throw new Error('Cannot update a different session');

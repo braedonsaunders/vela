@@ -107,6 +107,46 @@ test('guide selection follows on the tile and respects Tune in and fullscreen', 
   expect(clicked.tuned).toEqual(['two']);
 });
 
+test('the opening preview tunes the remembered channel while programme windows wait', async () => {
+  const tuned: string[] = [], stopped: string[] = [];
+  const listings = Promise.withResolvers<void>();
+  const controller = new LiveController({
+    scope: 'preview-before-programmes', memory: { get: () => 'two', set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({
+        items: ['one', 'two'].map((id, index) => ({
+          id, name: id, number: String(index + 1), kind: 'tv', favorite: false, artwork: [],
+        })),
+        continuation: 'exhausted',
+      }),
+      guide: async q => {
+        await listings.promise;
+        return { from: q.from, until: q.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async id => { tuned.push(id); return { ...plan(id), channelId: id }; },
+      stop: async value => { stopped.push(value.sessionId); },
+    },
+  });
+  controller.setCanPreview(true);
+  const close = controller.open('guide');
+  try {
+    await Bun.sleep(0);
+    expect(controller.view().guide).toBeNull();
+    expect(tuned).toEqual(['two']);
+    expect(controller.view().tile.plan?.sessionId).toBe('two');
+    listings.resolve();
+    await Bun.sleep(0);
+    expect(controller.view().load).toBe('ready');
+    expect(tuned).toEqual(['two']);
+    expect(stopped).toEqual([]);
+  } finally {
+    close();
+    controller.dispose();
+    listings.resolve();
+  }
+  expect(stopped).toEqual(['two']);
+});
+
 test('a listings-only guide has no ambient tune and releases a preview or full watch when it takes over', async () => {
   const tuned: string[] = [], stopped: string[] = [];
   const controller = new LiveController({
@@ -288,24 +328,28 @@ test('rapid guide focus updates the tile immediately, aborts a pending tune and 
   }, () => {}, () => {});
   try {
     value.update({ open: true, order: ['holiday', 'sports', 'chroma'], remembered: '', quiet: false, canPreview: true });
-    value.focusSelection('sports');
+    value.focusSelection('sports', schedule);
     expect(pendingSignal?.aborted).toBe(true);
     expect(value.view()).toMatchObject({ channelId: 'sports', state: 'connecting', plan: null });
-    value.focusSelection('chroma');
+    const sportsDeadline = settleFocus;
+    value.focusSelection('chroma', schedule);
+    const chromaDeadline = settleFocus;
+    expect(chromaDeadline).toBeDefined();
+    expect(chromaDeadline).not.toBe(sportsDeadline);
     value.followSelection('sports', schedule);
-    expect(settleFocus).toBeUndefined();
+    expect(settleFocus).toBe(chromaDeadline);
     expect(value.view()).toMatchObject({ channelId: 'chroma', state: 'connecting', plan: null });
     first.resolve(plan('late-holiday'));
     await Promise.resolve();
     await Promise.resolve();
     expect(stopped).toEqual(['late-holiday']);
     expect(tuned).toEqual(['holiday']);
-    value.followSelection('chroma', schedule);
-    expect(tuned).toEqual(['holiday']);
     settleFocus?.();
     await Promise.resolve();
     expect(tuned).toEqual(['holiday', 'chroma']);
     expect(value.view().plan?.channelId).toBe('chroma');
+    value.followSelection('chroma', schedule);
+    expect(settleFocus).toBe(chromaDeadline);
   } finally { value.dispose(); }
 });
 

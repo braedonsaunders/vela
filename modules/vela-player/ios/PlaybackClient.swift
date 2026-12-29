@@ -1056,6 +1056,10 @@ final class PlaybackClient {
         }
     }
 
+    var controlsPosition: Double? { engine.map { subtitleMediaTime($0) } }
+    var controlsBufferEnd: Double? { engine?.clock.bufferedPosition }
+    var controlsRate: Double { Double(rate) }
+
     private func subtitleMediaTime(_ engine: AetherEngine) -> Double {
         if engine.videoRoute == .remoteBypass, let itemTime = engine.currentAVPlayer?.currentTime().seconds,
            itemTime.isFinite { return itemTime }

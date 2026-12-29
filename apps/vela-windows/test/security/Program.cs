@@ -304,3 +304,95 @@ Expect(load.PresentedVideo(true, uhd.RootElement, "hevc") == null && load.Confir
     "Stopped load has no presented size or output facts");
 
 Console.WriteLine("Windows security and playback checks passed.");
+
+{
+    var clockLanding = new LiveTimeline.Landing(348, 724, 725);
+    Expect(clockLanding.ClockOrigin(348.125) == 376, "The fMP4 clock can retain the offset within the playlist");
+    Expect(clockLanding.ClockOrigin(0.125) == 724, "The opening segment can also start a fresh clock");
+    var liveOpeningPlaylist = "#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n" +
+        string.Concat(Enumerable.Range(0, 24).Select(i => $"#EXTINF:10,\nseg-{i}.ts\n"));
+    foreach (var (generation, source, first, cursor, recovery, mode, expectedPosition, expectedSegment)
+        in new (int, int, bool, int, double?, string, double?, int)[]
+    {
+        (1, 1, true, 120, null, "adaptive", null, 210),
+        (1, 2, true, 120, null, "adaptive", 120, 120),
+        (1, 1, false, 120, null, "adaptive", 120, 120),
+        (1, 1, true, 120, 1000, "adaptive", 120, 120),
+        (2, 1, true, 126, null, "adaptive", 126, 120),
+        (2, 1, true, 240, null, "adaptive", null, 210),
+        (2, 1, true, 244, null, "adaptive", null, 210),
+        (1, 1, true, 0, null, "startOver", 0, 0),
+    })
+    {
+        using var json = JsonSerializer.SerializeToDocument(new
+        {
+            seekGeneration = generation,
+            sourceGeneration = source,
+            positionSeconds = cursor,
+            timeshiftRecoveryAtMs = recovery,
+            live = new { mode, liveEdgeSeconds = 240 },
+        });
+        var requested = LiveTimeline.RequestedLiveStart(json.RootElement, first);
+        Expect(requested == expectedPosition, $"Live cursor for {mode} source {source}, seek {generation} at {cursor}");
+        if (mode == "startOver")
+        {
+            Expect(LiveTimeline.DemuxerOptions(json.RootElement).Last().Value == "live_start_index=0",
+                "Start over opens from the EVENT playlist start");
+            continue;
+        }
+        var startup = new LiveTimeline.Startup(json.RootElement.GetProperty("live"), requested);
+        startup.Apply(liveOpeningPlaylist, "0", "0");
+        Expect(startup.Selected?.SegmentStart == expectedSegment,
+            $"Playlist segment for generation {generation} at {cursor}");
+    }
+}
+
+{
+    // A channel is timeshifted by its current plan: the one it opens with has nothing published yet.
+    foreach (var (plan, expected) in new[]
+    {
+        ("""{"channelId":"c1","live":{"mode":"adaptive"}}""", false),
+        ("""{"channelId":"c1","live":{"mode":"adaptive","timeshift":{"maxMinutes":60},"liveEdgeSeconds":56}}""", true),
+        ("""{"live":{"mode":"startOver","timeshift":{"maxMinutes":60}}}""", false),
+        ("{}", false),
+    })
+    {
+        using var json = JsonDocument.Parse(plan);
+        Expect(LiveTimeline.IsTimeshifted(json.RootElement) == expected, $"Timeshifted: {plan}");
+    }
+    // The live latency follows the segments published, not the ceiling announced.
+    static string Playlist(params string[] seconds) => "#EXTM3U\n#EXT-X-TARGETDURATION:5\n" + string.Concat(seconds.Select(s => $"#EXTINF:{s},\na.m4s\n"));
+    using var bare = JsonDocument.Parse("{}");
+    foreach (var (listing, segment, latency) in new (string, double?, double)[]
+    {
+        (Playlist("5.000", "1.000", "2.000000000", "2.002000000"), 2.002, 6.006),
+        (Playlist("1.000", "2.000"), 2, 6),
+        (Playlist("4", "5", "4"), 5, 15),
+        (Playlist(), 5, 15),
+        ("#EXTM3U\n", null, 6),
+    })
+    {
+        var measured = LiveTimeline.SegmentSeconds(listing);
+        Expect(measured == segment && Math.Abs(LiveTimeline.Latency(bare.RootElement, measured) - latency) < 0.001, $"Live latency for {listing}");
+    }
+}
+
+{
+    // A server move of a timeshifted channel lands inside what mpv holds, or reopens the stream.
+    var held = new LiveWindow(0, 56, 12, 4, "buffer");
+    foreach (var (window, position, wanted, edge, expected, what) in new (LiveWindow?, double, double, double, double?, string)[]
+    {
+        (held, 34, 58, 58, 44, "Go live after a short pause"),
+        (held, 44, 58, 58, 44, "Go live while live"),
+        (held, 34, 358, 358, null, "Go live after a pause longer than the buffer"),
+        (held, 44, 20, 58, 20, "Rewind inside the buffer"),
+        (held with { Start = 30 }, 44, 20, 58, null, "Rewind to before the buffer"),
+        (held, 44, 200, 400, null, "Beyond the buffer but not live"),
+        (held with { Start = null }, 44, 20, 58, null, "Unknown buffer start"),
+        (null, 44, 20, 58, null, "Unknown buffer"),
+    })
+    {
+        using var json = JsonSerializer.SerializeToDocument(new { positionSeconds = wanted, live = new { liveEdgeSeconds = edge } });
+        Expect(LiveTimeline.ServerSeekTarget(window, position, json.RootElement) == expected, what);
+    }
+}

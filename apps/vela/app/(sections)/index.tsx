@@ -1,7 +1,11 @@
-import { useContext, useEffect } from 'react';
+import { useContext, useEffect, useMemo } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
-import { useLiveSurface } from '@vela/skin';
+import { useHost, useLiveSurface } from '@vela/skin';
+import { useLook } from '@vela/skin/src/widgets/common/look';
+import { Glyph } from '@vela/skin/src/widgets/guide/parts';
+import Animated from 'react-native-reanimated';
+import { declaredPageTop, useMeasuredPageTop } from '@vela/skin/src/page-header';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { DocumentScreen } from '../../src/screen';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
@@ -14,6 +18,9 @@ export default function Home() {
   const focused = useSectionFocus() ?? false;
   const { store } = vela;
   const compatibilityError = useVelaState(state => state.home.code === 'unsupported_client_build' ? state.home.error : '');
+  const announcement = useVelaState(state => state.appearance.value?.announcement ?? '');
+  // The same element while the text is unchanged, so the route keeps its memo and its scroll.
+  const lead = useMemo(() => announcement ? <Announcement text={announcement} /> : null, [announcement]);
   // Focus names the surface for the next ambient lifecycle event.
   useEffect(() => focused ? store.ambient.show({ kind: 'home' }) : undefined, [focused, store]);
   // A live home (`live.home`) holds the preview tile and listings only while home is the
@@ -25,5 +32,32 @@ export default function Home() {
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
     </View>;
-  } : undefined} />;
+  } : undefined} lead={lead} />;
+}
+
+/** The owner's note, first in Home's own scroll so it moves away with the page: a small glass
+ * capsule in the middle, as wide as its words, so it needs no skin's side margin and covers little
+ * of the artwork. It takes no focus, so a TV remote moves straight to the rows. A skin's hero may
+ * draw its artwork over the top of the page, so the note is raised above it. */
+function Announcement({ text }: { text: string }) {
+  const host = useHost();
+  const look = useLook();
+  const pageTop = useMeasuredPageTop(host);
+  if (pageTop === null) return null;
+  const padding = look.box({ padding: '14px 18px 6px' });
+  const declaredTop = declaredPageTop(host);
+  const topPadding = typeof padding.paddingTop === 'number' ? padding.paddingTop : 0;
+  // Keep the skin's spacing wherever the capsule already clears the measured bar.
+  const marginTop = declaredTop + topPadding >= pageTop ? declaredTop : pageTop;
+  const capsule = look.layer({ 'max-width': '760px', padding: '9px 20px 9px 12px', 'border-radius': '22px', 'background-color': '$ui.glass',
+    border: '1px solid $ui.glassEdge', 'backdrop-filter': 'blur(24px)', 'flex-direction': 'row', 'align-items': 'flex-start', gap: '11px' });
+  return <Animated.View accessibilityRole="summary" pointerEvents="none" style={[{ zIndex: 1, alignItems: 'center' },
+    padding, { marginTop }, look.motion('velaEnter0')]}>
+    <View testID="home-announcement" style={[capsule.style, { overflow: 'hidden', flexShrink: 1 }]}>
+      <View style={look.box({ 'flex-shrink': '0', width: '26px', height: '26px', 'border-radius': '999px', 'align-items': 'center', 'justify-content': 'center', 'background-color': '$ui.glassEdge' })}>
+        <Glyph name="bell" size={look.px(14)} color={look.ui.accent} />
+      </View>
+      <Text style={[look.text({ 'font-size': '15px', 'line-height': '1.4', 'font-weight': '500' }), look.box({ 'padding-top': '2.5px' }), { flexShrink: 1 }]}>{text}</Text>
+    </View>
+  </Animated.View>;
 }

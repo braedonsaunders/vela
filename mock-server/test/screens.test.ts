@@ -359,8 +359,10 @@ describe('on a frozen clock', () => {
     const data = await c.json(`/surfaces/sports.scorebug/data${query({ 'p.event': `event:${NFL}` })}`) as V.ScreenData;
     expect(data.sources.game).toEqual({ event: { $record: `event:${NFL}` }, detail: { $record: `detail:${NFL}` } });
     expect(((await c.json(`/surfaces/sports.scorebug/data${query({ 'p.event': 'event:sports:sports:nope' })}`)) as V.ScreenData).errors).toEqual({ game: { code: 'not_found' } });
-    const put = await fetch(`${mock.url}/vela/v0/surfaces/sports.scorebug/setting`, { method: 'PUT', headers: { ...c.headers(), 'Idempotency-Key': 'set-1' }, body: JSON.stringify({ enabled: false, idempotencyKey: 'set-1' }) });
-    expect(put.status).toBe(204);
+    const save = (body: object, key: string) => fetch(`${mock.url}/vela/v0/surfaces/sports.scorebug/setting`, { method: 'PUT', headers: { ...c.headers(), 'Idempotency-Key': key }, body: JSON.stringify(body) });
+    // As Ether: a field besides `enabled` is refused.
+    expect((await save({ enabled: false, idempotencyKey: 'set-1' }, 'set-1')).status).toBe(400);
+    expect((await save({ enabled: false }, 'set-2')).status).toBe(204);
     expect(((await c.json('/bootstrap')) as V.Bootstrap).surfaces![0]!.setting!.enabled).toBe(false);
     expect((await c.get('/surfaces/sports.nope/document')).status).toBe(404);
   });

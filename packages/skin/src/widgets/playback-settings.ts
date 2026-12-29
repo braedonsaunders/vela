@@ -5,7 +5,7 @@ import { msg, SEEK_STEP_SECONDS, SKIP_MODES, STREAMING_QUALITIES, UP_NEXT_SECOND
 
 export interface SettingChoice { value: string; label: string }
 
-const STREAMING_LABELS: Record<StreamingQuality, string> = { original: 'player.streaming.original', '1080p': '1080p', '720p': '720p', '480p': '480p' };
+const STREAMING_LABELS: Record<StreamingQuality, string> = { original: 'player.streaming.original', '2160p': '4K', '1440p': '1440p', '1080p': '1080p', '720p': '720p', '480p': '480p', '360p': '360p', '240p': '240p', '144p': '144p' };
 
 export function streamingChoices(): SettingChoice[] {
   return STREAMING_QUALITIES.map(value => ({ value, label: value === 'original' ? msg(STREAMING_LABELS[value]) : STREAMING_LABELS[value] }));

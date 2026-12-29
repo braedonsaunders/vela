@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { readGuideWindow } from '../src/live/bulk';
-import { loadGuide, type GuideApi } from '../src/live/guide';
+import { loadGuide, warmGuideListings, type GuideApi } from '../src/live/guide';
 import { VelaError } from '../src/adapter/errors';
 import type { Channel, GuideWindowRequest, GuideWindowResponse, Programme } from '../src/wire';
 
@@ -11,6 +11,38 @@ const answer = (q: GuideWindowRequest, unavailable: string[] = [], expiry = NOW 
   channels: q.channelIds.map(channelId => ({ channelId, state: unavailable.includes(channelId) ? 'unavailable' : 'ready', programmes: [] })),
 });
 const dense = (maxChannels: number, maxWindowMinutes: number) => new VelaError({ class: 'request', code: 'guide_window_too_dense', message: 'Dense', retry: { allowed: false }, suggest: { maxChannels, maxWindowMinutes } }, 400);
+
+test('the TV runway warms only selected rows and shares the resulting queries with subsequent reads', async () => {
+  const requests: GuideWindowRequest[] = [];
+  const api: GuideApi = {
+    channels: async () => ({
+      items: ['one', 'two'].map(id => ({ id, name: id, number: id, kind: 'tv', artwork: [], favorite: false })),
+      continuation: 'exhausted',
+    }),
+    guide: async () => { throw new Error('Unexpected legacy guide read'); },
+    guideWindowCapacity: () => ({ maxChannels: 100, maxWindowMinutes: 180 }),
+    guideWindow: async request => { requests.push(request); return answer(request); },
+  };
+  const start = NOW + 30 * MINUTE;
+  const end = start + 360 * MINUTE;
+  await warmGuideListings(api, 'runway-bulk', NOW, start, end, ['one'], undefined, () => NOW);
+  expect(requests.length).toBeGreaterThan(1);
+  expect(requests.every(request => request.channelIds.join() === 'one' &&
+    Date.parse(request.until) - Date.parse(request.from) <= 180 * MINUTE)).toBe(true);
+  const count = requests.length;
+  await warmGuideListings(api, 'runway-bulk', NOW, start, end, ['one'], undefined, () => NOW);
+  expect(requests).toHaveLength(count);
+
+  requests.length = 0;
+  api.guideWindowCapacity = () => ({ maxChannels: 100, maxWindowMinutes: 720 });
+  const twelveHours = start + 720 * MINUTE;
+  await warmGuideListings(api, 'runway-wide', NOW, start, twelveHours, ['one'], undefined, () => NOW);
+  expect(requests).toEqual([{
+    channelIds: ['one'],
+    from: new Date(start).toISOString(),
+    until: new Date(twelveHours).toISOString(),
+  }]);
+});
 
 test('absent capability falls back; missing or misordered rows never become loaded', async () => {
   expect(await readGuideWindow({}, query)).toBeNull();

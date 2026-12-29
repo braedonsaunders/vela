@@ -61,6 +61,7 @@ internal sealed class Playback : IDisposable
     bool liveBehind, startupLiveSeek;
     double? liveSeekTarget;
     LiveTimeline.Startup? liveStartup;
+    string? loadedLiveSession;
     static JsonElement Get(JsonElement e, string k) => e.ValueKind == JsonValueKind.Object && e.TryGetProperty(k, out var v) ? v : default;
     static string? Str(JsonElement e, string k) => Get(e,k).ValueKind == JsonValueKind.String ? Get(e,k).GetString() : null;
     static double Num(JsonElement e,string k) => Get(e,k).TryGetDoubleSafe();
@@ -214,7 +215,11 @@ internal sealed class Playback : IDisposable
             bool retry = source == key && attachmentKey == nextAttachment && !LiveTimeline.IsLive(plan)
                 && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
             double start = retry ? vodSeekTarget ?? lastPosition : Num(plan, "positionSeconds");
-            bool opening = retry || source != key || attachmentKey != nextAttachment;
+            // The server moved a timeshifted channel: follow it inside mpv's buffer, or open the stream there.
+            bool moved = source == key && attachmentKey == nextAttachment && seek != seekKey && LiveTimeline.IsTimeshifted(plan);
+            double livePosition = moved ? Read("time-pos") + offset : 0;
+            double? moveTo = moved ? LiveTimeline.ServerSeekTarget(ReadLiveWindow(), livePosition, plan) : null;
+            bool opening = retry || source != key || attachmentKey != nextAttachment || moved && moveTo == null;
             if (opening)
             {
                 load.Clear();
@@ -234,8 +239,9 @@ internal sealed class Playback : IDisposable
                 if (Get(path, "original").ValueKind == JsonValueKind.True) MatchDisplay(OriginalFrameRate(path), OriginalHdr(path));
                 // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
                 var live = Get(plan, "live");
-                liveStartup = Str(path, "transport") == "hls" && Get(live, "timeshift").ValueKind == JsonValueKind.Object && !LiveTimeline.IsStartOver(plan)
-                    ? new(live, Num(plan, "seekGeneration") > 0 ? Num(plan, "positionSeconds") : null) : null;
+                var sessionId = Str(plan, "sessionId");
+                liveStartup = Str(path, "transport") == "hls" && LiveTimeline.IsTimeshifted(plan)
+                    ? new(live, LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
                 var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
@@ -250,6 +256,7 @@ internal sealed class Playback : IDisposable
                 }
                 var url = Url(pathUrl, liveStartup, watchdog);
                 load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
+                if (LiveTimeline.IsLive(plan)) loadedLiveSession = sessionId;
                 // keep-open pauses mpv at EOF. Replacing that file must restore the viewer's intent.
                 mpv.TrySet("pause", controls.Paused ? "yes" : "no");
             }
@@ -266,6 +273,7 @@ internal sealed class Playback : IDisposable
                     vodSeekTarget = !LiveTimeline.IsLive(plan) && (!opening || start > offset) ? start : null;
                 if (opening && !retry) lastPosition = start;
                 seek = seekKey;
+                if (!opening && moveTo is double moment && Math.Abs(moment - livePosition) > 0.25) LiveSeek(moment, startup: true);
             }
 
             // Fullscreen and picture-in-picture belong to the page and the window, never the session.
@@ -471,7 +479,7 @@ internal sealed class Playback : IDisposable
 
     /// <summary>The live window now, on the axis of the reported position.</summary>
     LiveWindow? ReadLiveWindow() =>
-        LiveTimeline.Read(plan, mpv.Node("demuxer-cache-state"), offset, planReceivedAt, DateTime.UtcNow, proxy?.TargetDurationSeconds);
+        LiveTimeline.Read(plan, mpv.Node("demuxer-cache-state"), offset, planReceivedAt, DateTime.UtcNow, proxy?.SegmentSeconds);
 
     /// <summary>A live plan's play, pause, seek and catchUp stay in mpv, inside the window it holds; none becomes
     /// a session command (positions here are on mpv's timeline, not the server's). A refusal, or null when done.</summary>
@@ -631,11 +639,12 @@ internal sealed class Playback : IDisposable
             }
             if (liveStartup?.Selected is { } startupLanding)
             {
-                offset = startupLanding.SegmentStart;
+                double openingClock = Read("time-pos");
+                offset = liveStartup.ClockOrigin ??= startupLanding.ClockOrigin(openingClock);
                 if (!liveStartup.Placed)
                 {
-                    double relative = startupLanding.Position - startupLanding.SegmentStart;
-                    if (relative > 0 && Math.Abs(Read("time-pos") - relative) > 0.1)
+                    double relative = startupLanding.Position - offset;
+                    if (startupLanding.Position > startupLanding.SegmentStart && Math.Abs(openingClock - relative) > 0.1)
                     {
                         var window = ReadLiveWindow();
                         bool cached = window?.Start is double start && window.Edge is double edge && startupLanding.Position >= start && startupLanding.Position < edge;

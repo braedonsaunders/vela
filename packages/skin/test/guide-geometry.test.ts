@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideProgramme } from '@vela/core';
-import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, railWidth, rowHeight, nowPillOffset, openingLeft, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
+import { dayChipOffset, guideColumn, guideColumnMinute, guidePaints, guideRowGaps, guideRowProgrammes, guideScrollCommandReady, guideScrollLayoutReady, leftFor, liveGuideLeft, railWidth, rowHeight, nowPillOffset, openingGuideTop, openingLeft, programmeFocusFrame, programmeOverlapping, rebasedGuideLeft, rulerLabelVisible, visibleGuideRows } from '../src/widgets/guide/geometry';
 
 test('a remembered filter matching nothing falls back to all channels, and a matching one does not', () => {
   const channel = (id: string, extra: object = {}) => ({ id, programmes: [], guideIds: [], favorite: false, listed: true, ...extra }) as unknown as import('@vela/core').GuideChannel;
@@ -62,21 +62,29 @@ test('the first frame of a prepended day keeps the current programme inside the 
   expect(guideColumnMinute(guideColumn((1080 + 1440) * 6, 6), 2520, 0)).toBe(after);
 });
 
-test('opening at 00:30 recenters once yesterday supplies the missing lead-in', () => {
-  const firstLeft = leftFor(30, 150, 1440);
-  expect(firstLeft).toBe(0);
-  const left = rebasedGuideLeft(firstLeft, 1440, 150, 2880, 1470);
-  expect(left).toBe(1420);
-  const frame = programmeFocusFrame(1440 * 6, 140 * 6, left * 6, 900, 1);
-  expect(frame.left).toBe(1440 * 6);
-  expect(frame.width).toBeGreaterThan(0);
+test('the first measured viewport fills around channel 3 and at the end of a page', () => {
+  const row = 96, height = row * 5;
+  expect(openingGuideTop(2, row, 100, height)).toBe(row);
+  expect(openingGuideTop(99, row, 100, height)).toBe(95 * row);
+  expect(openingGuideTop(2, row, 3, height)).toBe(0);
 });
 
-test('at 01:32 another prepend preserves the opening and a browsed time in the same coordinates', () => {
+test('live opens at the preceding half-hour and a prepend preserves its clock time', () => {
+  const now = 18 * 60 + 47;
+  const firstLeft = liveGuideLeft(now);
+  expect(firstLeft).toBe(18 * 60);
+  expect(now - firstLeft).toBe(47);
+  expect(liveGuideLeft(12)).toBe(0);
+  expect(rebasedGuideLeft(firstLeft, 0, 180, 1440)).toBe(firstLeft);
+  const before = 1440;
+  expect(rebasedGuideLeft(firstLeft, before, 180, 2880)).toBe(firstLeft + before);
+  expect(now + before - rebasedGuideLeft(firstLeft, before, 180, 2880)).toBe(47);
+});
+
+test('a browsed clock time is preserved across a shorter DST day and zoom change', () => {
   const shortDay = 1380;
-  expect(rebasedGuideLeft(42, shortDay, 150, 2820, shortDay + 92)).toBe(shortDay + 42);
-  expect(rebasedGuideLeft(12, shortDay, 150, 2820)).toBe(shortDay + 12);
-  expect(rebasedGuideLeft(shortDay + 12, -shortDay, 150, 1440)).toBe(12);
+  expect(rebasedGuideLeft(12, shortDay, 270, 2820)).toBe(shortDay + 12);
+  expect(rebasedGuideLeft(shortDay + 12, -shortDay, 120, 1440)).toBe(12);
 });
 
 test('the midnight boundary belongs to the new programme on each row', () => {

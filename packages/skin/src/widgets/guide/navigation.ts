@@ -53,6 +53,24 @@ export function coversRange(ranges: readonly { from: number; to: number }[], fro
   return end >= to;
 }
 
+/** Prime 12 hours once, then extend in six-hour blocks at the halfway point. */
+export function guideRunwayHorizon(edge: number, end?: number, drive?: string): number | undefined {
+  const hour = 3_600_000;
+  if (drive === 'rest') return end === undefined ? edge + 12 * hour : undefined;
+  if (drive !== 'right') return undefined;
+  if (end === undefined) return edge + 12 * hour;
+  return end - edge <= 3 * hour ? end + 6 * hour : undefined;
+}
+
+/** Reuse the published part of a touch runway when the requested horizon changes. */
+export function retainedGuideNearRange(visible: { from: number; to: number },
+  horizon: { from: number; to: number }, published?: { from: number; to: number }) {
+  return {
+    from: Math.max(horizon.from, Math.min(visible.from, published?.from ?? visible.from)),
+    to: Math.min(horizon.to, Math.max(visible.to, published?.to ?? visible.to)),
+  };
+}
+
 /** Reuse native programme views without changing the slot of any programme still visible. */
 export class ProgrammeSlots {
   private readonly slots = new Map<string, number>();

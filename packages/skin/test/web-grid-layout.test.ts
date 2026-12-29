@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { drawnRows, gridOffsets, gridRowAt, gridWindow } from '../src/web-grid-layout';
+import { drawnRows, gridNeedsPage, gridOffsets, gridRowAt, gridWindow } from '../src/web-grid-layout';
 
 test('variable measured rows preserve their place between estimated rows', () => {
   const offsets = gridOffsets(4, new Map([[1, 50], [3, 200]]), 100, 12);
@@ -29,4 +29,13 @@ test('the row after the focused one is drawn before the scroll catches up', () =
   // The ends clip, and a focus beyond a shortened list draws nothing extra.
   expect(drawnRows({ start: 0, end: 9 }, 2, 3)).toEqual([0, 1, 2]);
   expect(drawnRows({ start: 0, end: 9 }, 7, 3)).toEqual([0, 1, 2]);
+});
+
+test('pagination starts before the last row and waits for a usable scrolled viewport', () => {
+  const offsets = gridOffsets(20, new Map(), 100, 0);
+  expect(gridNeedsPage(offsets, 1000, 300)).toBe(false);
+  expect(gridNeedsPage(offsets, 1250, 300)).toBe(true);
+  expect(gridNeedsPage(offsets, 0, 1000)).toBe(false);
+  expect(gridNeedsPage(offsets, 1800, 0)).toBe(false);
+  expect(gridNeedsPage([0], 100, 300)).toBe(false);
 });

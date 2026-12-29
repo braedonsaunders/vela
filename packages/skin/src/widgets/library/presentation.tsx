@@ -124,7 +124,8 @@ export function LibraryTabStrip({ tabs, activeId, select, compact = false }: {
   const back = tabs.length > 1 && pinned ? region : null;
   // Down from the selected tab returns to the card Back left (the web does this in the region).
   const returning = useSyncExternalStore(back?.subscribe ?? noSubscription, () => back?.returning());
-  const returnDown = Platform.OS !== 'web' && returning?.node ? findNodeHandle(returning.node as never) ?? undefined : undefined;
+  const returnDown = Platform.OS !== 'web' && returning?.nativeNode
+    ? findNodeHandle(returning.nativeNode as never) ?? undefined : undefined;
   const tabRef = useMemo(() => {
     let unregister: (() => void) | undefined;
     // React Native Web's merged refs forward null on detach and discard returned cleanups.

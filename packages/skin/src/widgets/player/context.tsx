@@ -59,6 +59,10 @@ export interface PlayQueue {
 }
 
 export interface PlayerChromeState {
+  NativeControlsVolume?: React.ComponentType<import('./native-controls-contract').NativeControlsVolumeProps> & { remoteAdjustable?: true };
+  NativeControlsLayer?: React.ComponentType<import('./native-controls-contract').NativeControlsLayerProps>;
+  NativeControlsButton?: import('./native-controls-contract').ControlsButtonView;
+  NativePlayerControls?: React.ComponentType<import('./native-controls-contract').NativePlayerControlsProps & React.RefAttributes<React.ComponentRef<typeof import('react-native').View>>>;
   timeline?: import('./timeline').PlaybackTimeline;
   /** The same watch is waiting for its server-shaped replacement plan. */
   audioShapingReplacing?: boolean;
@@ -115,6 +119,8 @@ export interface PlayerChromeState {
    * the next episode, cleared when the watch is left. */
   statsPinned?: boolean;
   pinStats?(pinned: boolean): void;
+  nativePlayIntent?(paused: boolean): void;
+  nativeSeekIntent?(seconds: number): void;
   send(command: CommandInput): void;
   switchVersion(versionId: string): void;
   useAutomaticVersion?(): void;

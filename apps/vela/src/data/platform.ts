@@ -64,7 +64,7 @@ const tvFacts: TvHostFacts = {
   recoverRouteFocus: androidTv ? nativeRouteFocus?.recoverRouteFocus : undefined,
   nativeFocusOutline: androidTv ? androidFocusOutline : undefined,
   focusAwareClipping: androidTv ? neighbours => ({
-    nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: true,
+    nativeID: `vela-focus-clip:${neighbours}`, removeClippedSubviews: false,
   }) : undefined,
   scrollFollowsChildFocus: Platform.OS === 'android',
 };
@@ -86,7 +86,11 @@ setPlayerFocusHost(appleTv
     }
   : { requestFocus: preferFocus, onBackground: androidTv ? onBackground : undefined });
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
-else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
+else if (playerFocusMoves) onPlayerFocusMove(move => {
+  // Native lists keep the remote's presses to themselves; their focus moves say the viewer is here.
+  notePreviewActivity();
+  reportFocusMove(move);
+});
 noteInput(Platform.isTV ? 'remote' : 'touch');
 if (Platform.isTV) {
   const noteRemote = ({ eventType }: { eventType: string }) => {
@@ -94,8 +98,10 @@ if (Platform.isTV) {
     noteInput('remote');
     notePreviewActivity();
   };
-  if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
-  else TVEventHandler.addListener(noteRemote);
+  if (androidTv) {
+    DeviceEventEmitter.addListener('velaAndroidTVKey', noteRemote);
+    DeviceEventEmitter.addListener('velaAndroidTVActivity', notePreviewActivity);
+  } else TVEventHandler.addListener(noteRemote);
 }
 // Lab remote trace: the native host's own lines, then every remote event as it reaches JavaScript,
 // before any screen's handler. Flushed lines align to native with the bracketed clock line.
@@ -193,6 +199,10 @@ export function platform(): VelaPlatform {
     etherOrigin: config.server || (__DEV__ ? DEVELOPMENT_SERVER : undefined),
     secrets,
     playbackPreferences: preferences,
+    ...(androidTv && { clearGuideOpening: (serverId: string, viewerId: string) => {
+      requireOptionalNativeModule<{ clearScopedOpeningLineup?(scope: string): void }>('VelaGuide')
+        ?.clearScopedOpeningLineup?.(`${serverId}|${viewerId}`);
+    } }),
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),

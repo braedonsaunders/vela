@@ -33,6 +33,7 @@ node -e '
   if (process.argv[2]) out.skin = process.argv[2];
   if (process.argv[3]) out.returnTo = process.argv[3];
   if (process.argv[4] === "1") out.probeMedia = true;
+  if (process.env.VELA_VEGA_GUIDE_DIAGNOSTICS === "1") out.guideDiagnostics = true;
   fs.writeFileSync("lab-build.json", JSON.stringify(out, null, 2) + "\n");
 ' "$SERVER" "$SKIN" "$RETURN_TO" "$PROBE_MEDIA"
 

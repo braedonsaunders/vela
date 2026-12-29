@@ -35,11 +35,14 @@ test('native HLS caption choices start Off and control the browser text track', 
       const track = element.addTextTrack('captions', 'CC1', 'en');
       track.mode = 'showing';
       track.addCue(new VTTCue(0, 1000, 'Native HLS caption fixture'));
+      const text = element.addTextTrack('subtitles', 'HLS text', 'es');
+      text.mode = 'showing';
+      text.addCue(new VTTCue(0, 1000, 'Native HLS WebVTT fixture'));
     });
-    const read = () => video.evaluate((element: HTMLVideoElement) => {
-      const track = Array.from(element.textTracks).find(candidate => candidate.label === 'CC1');
+    const read = (label = 'CC1') => video.evaluate((element: HTMLVideoElement, label) => {
+      const track = Array.from(element.textTracks).find(candidate => candidate.label === label);
       return { mode: track?.mode, active: track?.activeCues?.length ?? 0 };
-    });
+    }, label);
     const button = screen.getByTestId('player-cc-button');
     const off = screen.getByTestId('player-cc-off');
     const caption = screen.getByRole('radio', 'English, CC', { exact: true });
@@ -52,8 +55,15 @@ test('native HLS caption choices start Off and control the browser text track', 
     await expect(caption).toHaveAttribute('aria-checked', 'true');
     await expect.poll(read).toEqual({ mode: 'showing', active: 1 });
     await app.screenshot('native-hls-caption-selected');
+    const nativeText = page.getByRole('radio', { name: /HLS text/ });
+    await expect.poll(() => read('HLS text')).toEqual({ mode: 'disabled', active: 0 });
+    await nativeText.press('Enter');
+    await expect.poll(() => nativeText.getAttribute('aria-checked')).toBe('true');
+    await expect.poll(() => read('HLS text')).toEqual({ mode: 'showing', active: 1 });
+    await expect.poll(() => page.getByRole('radiogroup', { name: /^Subtitle delay/ }).count()).toBe(0);
     await off.press('Enter');
     await expect(off).toHaveAttribute('aria-checked', 'true');
+    await expect.poll(() => read('HLS text')).toEqual({ mode: 'disabled', active: 0 });
     await expect.poll(read).toEqual({ mode: 'disabled', active: 0 });
   } finally {
     await app.open('/vela/');

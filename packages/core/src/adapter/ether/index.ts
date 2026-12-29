@@ -109,6 +109,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   private readonly http: EtherTransport;
   private guideWindowLimits: V.ServerCapabilities['liveGuideWindow'];
   private lineupBatchLimit: number | undefined;
+  private hasViewerLiveCapabilities = false;
   private readonly credentials: Credentials;
   readonly independentHomeBootstrap = true;
   readonly publicDescription = true;
@@ -127,6 +128,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   resetOptionalCapabilities(): void {
     this.guideWindowLimits = undefined;
     this.lineupBatchLimit = undefined;
+    this.hasViewerLiveCapabilities = false;
     this.personSupport = this.librarySupport = 'unknown';
     this.personProbe = undefined;
     this.missingPeople.clear();
@@ -361,7 +363,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
 
   private watchOrderAvailable?: boolean;
 
-  private applyLiveCapabilities(capabilities: V.ServerCapabilities) {
+  private applyLiveCapabilities(capabilities: V.ServerCapabilities, viewer = true) {
+    // Server descriptions are public. They can omit the signed-in viewer's
+    // guide endpoints, and may arrive during a lineup read.
+    if (!viewer && this.hasViewerLiveCapabilities) return;
+    this.hasViewerLiveCapabilities = viewer;
     this.guideWindowLimits = capabilities.liveGuideWindow;
     const batch = capabilities.features?.liveLineupBatch;
     this.lineupBatchLimit = batch?.available === true && Number.isInteger(batch.maxLimit) && batch.maxLimit > 100
@@ -382,7 +388,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     }
     const answer = await this.description.answer;
     this.watchOrderAvailable = answer.features?.watchOrderNextUp?.available === true;
-    this.applyLiveCapabilities(answer);
+    this.applyLiveCapabilities(answer, false);
     return answer;
   }
 
@@ -1170,16 +1176,21 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
   }
 
-  async guideLineup(): Promise<V.Channel[] | null> {
+  async guideLineup(first?: (channels: V.Channel[]) => void, prefix?: (channels: readonly V.Channel[]) => void,
+    beforePage?: () => Promise<void> | undefined): Promise<V.Channel[] | null> {
     const limit = this.lineupBatchLimit;
     if (!limit) return null;
     return readGuidePages(cursor => this.http.request<V.Page<V.Channel>>(
-      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED));
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix, beforePage);
   }
 
   guide(guideQuery: V.GuideQuery) {
     const path = `/live/guide${query({ ...guideQuery, channelIds: guideQuery.channelIds?.join(',') })}`;
     return this.http.request<V.GuideResponse>('GET', path, undefined, CACHED);
+  }
+
+  guideWindowCapacity(): V.ServerCapabilities['liveGuideWindow'] {
+    return this.guideWindowLimits;
   }
 
   async guideWindow(request: V.GuideWindowRequest): Promise<V.GuideWindowResponse | null> {
@@ -1217,7 +1228,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async setSurfaceSetting(id: string, enabled: boolean, mutation: V.Mutation): Promise<void> {
-    await this.http.request<unknown>('PUT', `/surfaces/${segment(id)}/setting`, { enabled, idempotencyKey: mutation.idempotencyKey }, { headers: { ...this.screenHeaders, 'Idempotency-Key': mutation.idempotencyKey } });
+    // Ether refuses any field but `enabled` here, so the key travels in the header only.
+    await this.http.request<unknown>('PUT', `/surfaces/${segment(id)}/setting`, { enabled }, { headers: { ...this.screenHeaders, 'Idempotency-Key': mutation.idempotencyKey } });
   }
 
   streamScreens(live: ScreenStreamQuery, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void> {

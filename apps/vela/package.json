@@ -12,9 +12,12 @@
   "dependencies": {
     "@vela/protocol": "workspace:*",
     "@react-native-masked-view/masked-view": "0.3.2",
+    "@vela/collection-native": "workspace:*",
+    "@vela/controls-native": "workspace:*",
     "@vela/core": "workspace:*",
     "@vela/fold": "workspace:*",
     "@vela/guide-native": "workspace:*",
+    "@vela/list-native": "workspace:*",
     "@vela/player": "workspace:*",
     "@vela/search-native": "workspace:*",
     "@vela/skin": "workspace:*",

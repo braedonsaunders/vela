@@ -127,3 +127,12 @@ for (const shell of ['electron', 'windows'] as const) {
     expect(sent.at(-1)?.kind).toBe('dispose');
   });
 }
+
+test('full screen outlives the player, so the next episode stays in it until the viewer leaves', () => {
+  const { node } = page('windows');
+  let left = 0;
+  Object.assign(document, { fullscreenElement: {}, exitFullscreen: async () => { left += 1; } });
+  createWindowsPlayerHost(node, {}).dispose();
+  createWindowsPlayerHost(node, {}).dispose();
+  expect(left).toBe(0);
+});

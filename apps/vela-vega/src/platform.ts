@@ -35,6 +35,7 @@ export function platform(): VelaPlatform {
     secrets,
     device: { name: 'Fire TV Stick 4K Select', platform: 'vega' },
     appVersion: config.appVersion,
+    homeProjectionBudgetMs: 8,
     // Vega's React Native fetch buffers the body until the HTTP response finishes.
     streamingPlaybackEvents: false,
     media: VelaPlayer.capabilities(),

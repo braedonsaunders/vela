@@ -1,8 +1,9 @@
+import { useNativeList } from '../../native-list';
 // The in-player mini guide: while the viewer flicks channels in live watch, the channel being
 // dialled between its neighbours, with what is on now and next. Pressing the card tunes it now.
-import { View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import Animated, { FadeInLeft, FadeOutLeft } from 'react-native-reanimated';
-import { msg, type GuideChannel } from '@vela/core';
+import { guideClockChannel, guideClockEpoch, guideClockRows, guideRowIndex, msg, type GuideChannel } from '@vela/core';
 import { useLiveContext, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { Line, LogoTile, Press, Progress } from './parts';
@@ -10,16 +11,18 @@ import { Line, LogoTile, Press, Progress } from './parts';
 /** Drawn by the player chrome over live watch; it shows itself only while a channel is being dialled. */
 export function MiniGuide({ playingId, small, still }: { playingId: string; small: boolean; still: boolean }) {
   const look = useGuideLook();
+  const NativeList = useNativeList();
+  const { fontScale } = useWindowDimensions();
   const live = useLiveContext();
   const view = useLiveView();
-  const channels = view.guide?.channels ?? [];
+  // Only the three channels drawn are read at the current minute; the lineup can hold thousands.
+  const channels = view.watchZap && view.guide ? guideClockRows(view.guide) : [];
   if (!live || !view.watchZap || channels.length === 0) return null;
-  const at = Math.max(
-    0,
-    channels.findIndex(c => c.id === view.watchZap),
-  );
+  const at = Math.max(0, guideRowIndex(channels, view.watchZap));
   const n = channels.length;
-  const around = n < 3 ? channels : [channels[(at - 1 + n) % n]!, channels[at]!, channels[(at + 1) % n]!];
+  const epoch = guideClockEpoch(view.guide);
+  const around = (n < 3 ? channels : [channels[(at - 1 + n) % n]!, channels[at]!, channels[(at + 1) % n]!])
+    .map(channel => guideClockChannel(channel, epoch));
   return (
     <Animated.View
       entering={still ? undefined : FadeInLeft.duration(260)}
@@ -28,7 +31,21 @@ export function MiniGuide({ playingId, small, still }: { playingId: string; smal
       accessibilityLiveRegion="polite"
       style={{ gap: 8, width: small ? '100%' : 400 }}
     >
-      {around.map(c =>
+      {NativeList ? <NativeList
+        rows={around.map(c => ({
+          id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.id === view.watchZap ? c.logo || undefined : undefined,
+          detail: c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings')),
+          extra: c.id === view.watchZap ? c.nextLabel : undefined, disabled: c.id !== view.watchZap,
+          label: msg('ui.watchChannel', { channel: c.name }), marked: c.id === playingId,
+          progress: c.id === view.watchZap && c.nowId ? c.nowProgress / 100 : undefined,
+        }))}
+        selected={view.watchZap} still={still}
+        style={{ height: around.length * 80 * Math.max(1, fontScale) }}
+        look={{ height: 80, inset: 4, radius: 14, padding: 14, gap: 12, imageWidth: 88, imageHeight: 54, imageRadius: 10,
+          imageBackground: look.logoTile, ink: look.ink, secondary: look.inkSecondary, accent: look.accent,
+          background: look.glass, selected: look.glass, separator: look.hairline, focus: look.glass,
+          focusEdge: look.accent, font: look.font(600).fontFamily, titleSize: 15, titleWeight: '600', detailSize: 12 }}
+        onPick={() => live.controller.commitWatchZap()} /> : around.map(c =>
         c.id === view.watchZap ? (
           <DialledCard
             key={c.id}

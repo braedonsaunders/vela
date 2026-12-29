@@ -30,7 +30,7 @@ export function Ruler({ look, model, scale, rail, small, scrollX, window, viewpo
   const width = model.minutes * scale;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const dayName = small ? (model.days.find(d => d.offset === model.day)?.label ?? '') : model.dayLabel;
-  const minute = useGuideMinute(model.nowMinute);
+  const minute = useGuideMinute(model);
   const rested = useSharedValue(1);
   const timesWidth = useSharedValue(0);
   useAnimatedReaction(() => scrollX.value, (at, before) => {

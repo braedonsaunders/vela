@@ -6,6 +6,7 @@
 const { withMainActivity } = require('expo/config-plugins');
 const nativeFocusOutline = require('./android-native-focus-outline');
 const focusAwareClipping = require('./android-focus-aware-clipping');
+const homeScroll = require('./android-home-scroll');
 
 module.exports = function withAndroidTVKeys(config) {
   return withMainActivity(config, mod => {
@@ -13,6 +14,8 @@ module.exports = function withAndroidTVKeys(config) {
     const marker = '  // Vela Android TV hardware events';
     if (mod.modResults.contents.includes(marker)) return mod;
     const traceNavigation = process.env.VELA_PERF_NAVIGATION === '1';
+    const previewHttpTrace = process.env.VELA_PREVIEW_HTTP_TRACE === '1' && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'
+      ? require('./android-playback-http-trace') : '';
     const navigationTrace = traceNavigation ? `
   // Measurement builds collect the OS events before dispatch. Dump after the input and settle window.
   private val velaNavSamples = mutableListOf<String>()
@@ -34,6 +37,7 @@ module.exports = function withAndroidTVKeys(config) {
 ${navigationTrace}
 ${nativeFocusOutline}
 ${focusAwareClipping}
+${homeScroll}
   private fun isVelaHeroButton(view: android.view.View?): Boolean {
     val id = view?.getTag(com.facebook.react.R.id.view_tag_native_id) as? String
     return id?.startsWith("vela-hero-action:") == true
@@ -451,6 +455,14 @@ ${focusAwareClipping}
 
   private val velaNavigationPresses = android.util.SparseLongArray()
 
+  private fun noteVelaNativeRemoteActivity(event: android.view.KeyEvent) {
+    if (!event.isCanceled && hasWindowFocus() &&
+      (event.action == android.view.KeyEvent.ACTION_UP ||
+        event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount == 0)) {
+      reactHost?.currentReactContext?.emitDeviceEvent("velaAndroidTVActivity", null)
+    }
+  }
+
   private fun dispatchVelaNavigationKey(event: android.view.KeyEvent, type: String): Boolean {
     val context = reactHost?.currentReactContext ?: return false
     val key = event.keyCode
@@ -507,9 +519,48 @@ ${focusAwareClipping}
   override fun onDialogKeyUp(keyCode: Int, event: android.view.KeyEvent): Boolean =
     consumesDialogKey(keyCode) || super.onDialogKeyUp(keyCode, event)
 
+  private val velaGuidePresses = android.util.SparseLongArray()
+  private var velaListSelectDown = false
+
   override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
     if (event.action == android.view.KeyEvent.ACTION_DOWN || event.action == android.view.KeyEvent.ACTION_UP) {
+      if (velaDispatchHomeScroll(event)) return true
+      val listSelect = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER ||
+          event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
+          event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+      val releaseListSelect = listSelect && event.action == android.view.KeyEvent.ACTION_UP && velaListSelectDown
+      if (releaseListSelect) velaListSelectDown = false
+      var listOwner = currentFocus
+      while (listOwner != null) {
+        if (listOwner is app.ether.vela.list.VelaListView) {
+          if (listOwner.handleListKey(event)) {
+            if (listSelect && event.action == android.view.KeyEvent.ACTION_DOWN) velaListSelectDown = true
+            return true
+          }
+          if (event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT ||
+              event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT) return super.dispatchKeyEvent(event)
+          break
+        }
+        listOwner = listOwner.parent as? android.view.View
+      }
+      // The down can close its list synchronously. Its up still belongs to the old selection.
+      if (releaseListSelect || (listSelect && velaListSelectDown && event.repeatCount > 0)) return true
       if (dispatchVelaSearchKey(event)) return true
+      app.ether.vela.player.PlaybackControls.observeKey(window.decorView, event)
+      if (currentFocus is app.ether.vela.player.PlaybackControls.KeyOwner) {
+        when (event.keyCode) {
+          android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN,
+          android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT,
+          android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER,
+          android.view.KeyEvent.KEYCODE_NUMPAD_ENTER -> {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN)
+              app.ether.vela.player.PlaybackControls.noteKey(event.eventTime)
+            return super.dispatchKeyEvent(event)
+          }
+        }
+      }
       val type = when (event.keyCode) {
         android.view.KeyEvent.KEYCODE_DPAD_UP -> "up"
         android.view.KeyEvent.KEYCODE_DPAD_DOWN -> "down"
@@ -537,6 +588,13 @@ ${focusAwareClipping}
         android.view.KeyEvent.KEYCODE_CHANNEL_DOWN -> "channelDown"
         else -> null
       }
+      // A native collection owns D-pad and select while one of its cards has focus.
+      // Media keys and Back keep their existing dispatch paths.
+      if (currentFocus?.getTag(com.facebook.react.R.id.view_tag_native_id) == "vela-native-collection-card" &&
+        (type == "up" || type == "down" || type == "left" || type == "right" || type == "select" || type == "discMenu")) {
+        noteVelaNativeRemoteActivity(event)
+        return super.dispatchKeyEvent(event)
+      }
       if (!isVelaTelevision()) {
         when (type) {
           "up", "down", "left", "right", "select" ->
@@ -552,6 +610,30 @@ ${focusAwareClipping}
             return dispatchVelaMediaKey(event, type) || super.dispatchKeyEvent(event)
         }
         val focused = currentFocus
+        // The guide owns these presses on the UI thread. Even if Select or Up has
+        // moved focus, don't deliver the remainder of that press to another control.
+        when (type) {
+          "up", "down", "left", "right", "select" -> {
+            val key = event.keyCode
+            val guide = focused as? app.ether.vela.guide.VelaGuideView
+            val down = event.action == android.view.KeyEvent.ACTION_DOWN
+            if (down && event.repeatCount == 0) {
+              velaGuidePresses.delete(key)
+              if (guide?.hasGuideFocus() == true) velaGuidePresses.put(key, event.downTime)
+            }
+            val owned = velaGuidePresses.get(key, -1L) == event.downTime
+            if (!down) velaGuidePresses.delete(key)
+            if (guide?.hasGuideFocus() == true) {
+              noteVelaNativeRemoteActivity(event)
+              super.dispatchKeyEvent(event)
+              return true
+            }
+            if (owned) {
+              noteVelaNativeRemoteActivity(event)
+              return true
+            }
+          }
+        }
         // Keep Vela's directional navigation out of the input method's key path.
         if (type in listOf("up", "down", "left", "right", "select") && velaIsKeyboardVisible())
           return super.dispatchKeyEvent(event)
@@ -570,12 +652,17 @@ ${focusAwareClipping}
           && app.ether.vela.player.WindowFocus.revive(window.decorView)) return true
         // A press moves from where focus is on screen: a control focused as its row was drawn may not be
         // there yet (it is brought on screen before the next frame), and the scroll would jump past it.
-        if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "up" || type == "down") && focused != null
-          && velaScrollAround(focused, android.view.View.FOCUS_DOWN) != null) {
-          if (focused.width > 0 && focused.height > 0) {
-            focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN && (type == "up" || type == "down") && focused != null) {
+          val scroll = velaScrollAround(focused, android.view.View.FOCUS_DOWN)
+          if (scroll != null) {
+            // Repeated focus moves already animate their reveal. Only recover an
+            // entirely hidden Home card so moving shelves can finish each frame.
+            val moveImmediately = !velaHomeScroll(scroll) || !focused.getGlobalVisibleRect(android.graphics.Rect())
+            if (moveImmediately && focused.width > 0 && focused.height > 0) {
+              focused.requestRectangleOnScreen(android.graphics.Rect(0, 0, focused.width, focused.height), true)
+            }
+            velaExposeFocusNeighbours(focused)
           }
-          velaExposeFocusNeighbours(focused)
         }
         val lazyDirection = when (type) {
           "down" -> android.view.View.FOCUS_DOWN
@@ -664,6 +751,15 @@ ${focusAwareClipping}
           velaHeldPresses = 0
         }
         if (keyDown && focused != null && heroDirection != null && velaLeavesRow(focused, heroDirection)) return true
+        if (keyDown && focused != null && type == "down") {
+          val scroll = velaScrollAround(focused, android.view.View.FOCUS_DOWN) as? android.view.ViewGroup
+          if (scroll != null && velaHomeScroll(scroll)) {
+            val next = android.view.FocusFinder.getInstance().findNextFocus(scroll, focused, android.view.View.FOCUS_DOWN)
+            // A paging boundary has no destination yet. Keep the last visible
+            // shelf in place instead of letting ScrollView scroll onto the spacer.
+            if (next == null || next === scroll) return true
+          }
+        }
         if (directional && keyDown && focused != null) velaArmFocusMove(focused, type)
       }
     }
@@ -695,7 +791,7 @@ ${focusAwareClipping}
         requestFocus()
       }
     }`;
-    mod.modResults.contents = mod.modResults.contents.replace(superCreate, match => `${match}\n${openingFocus}`);
+    mod.modResults.contents = mod.modResults.contents.replace(superCreate, match => `${previewHttpTrace}${match}\n${openingFocus}`);
     return mod;
   });
 };

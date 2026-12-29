@@ -1,57 +1,165 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, placeGuideChannel, placeGuideProgramme } from '@vela/core';
+import { guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
+  const start = guide.dayStarts?.[0];
+  const minute = guide.startsAt === undefined ? -1 : (now - guide.startsAt) / 60000;
+  const reservedNow = !today && start !== undefined && minute >= start && minute < guide.minutes ? minute : -1;
   return guideClockSnapshot(guide, now, {
     nowLabel: selected.nowLabel,
-    nowMinute: today && today.nowMinute >= 0 ? (guide.dayStarts?.[0] ?? 0) + today.nowMinute : -1,
+    nowMinute: today && today.nowMinute >= 0 ? (start ?? 0) + today.nowMinute : reservedNow,
     landing: (guide.dayStarts?.[selected.day] ?? 0) + selected.landing,
   });
 }
 
-const rows = new WeakMap<GuideChannel, { parts: (GuideChannel | undefined)[]; offsets: number[]; value: GuideChannel }>();
+import { coversRange } from './navigation';
 
-/** Contiguous local-day blocks, each expressed in its own minutes. */
-export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number): GuideModel & { dayStarts: Record<number, number> } {
+/** Tomorrow has geometry before its displayed time has an answer. Use the regular row placeholder. */
+export function guideTailPending(model: GuideModel, from: number, to: number): boolean {
+  const start = model.dayStarts?.[1] ?? (model.nowMinute >= 0 && model.day < 0 ? model.dayStarts?.[0] : undefined);
+  const end = Math.min(to, model.minutes);
+  const today = model.dayStarts?.[0];
+  if (model.day === 0 && model.dayStarts?.[-1] !== undefined && today !== undefined && from < today &&
+    !coversRange(model.loadedRanges ?? [], from, Math.min(end, today))) return true;
+  return start !== undefined && end > Math.max(from, start) &&
+    !coversRange(model.loadedRanges ?? [], Math.max(from, start), end);
+}
+
+export interface GuideDayBounds { start: number; end: number; nextEnd: number; previousStart?: number }
+type PendingGuideDay = { start: number; end: number; ticks: GuideModel['ticks'] };
+
+export function pendingGuideDay(bounds: Pick<GuideDayBounds, 'end' | 'nextEnd'>): PendingGuideDay {
+  const { end: start, nextEnd: end } = bounds;
+  return { start, end, ticks: guideTicks(start, end) };
+}
+
+const rows = new WeakMap<GuideChannel, { parts: (GuideChannel | undefined)[]; offsets: number[]; value: GuideChannel }>();
+const placedCells = new WeakMap<GuideProgramme, { offset: number; value: GuideProgramme }>();
+
+function timelineCell(programme: GuideProgramme, offset: number): GuideProgramme {
+  if (!offset) return programme;
+  const placed = placedCells.get(programme);
+  if (placed?.offset === offset) return placed.value;
+  const value = placeGuideProgramme(programme, offset);
+  placedCells.set(programme, { offset, value });
+  return value;
+}
+
+/**
+ * Where a day starts on the timeline, or undefined until it's part of it. The selected day can still be loading
+ * while another day's listings are shown, so the selection alone doesn't make minute 0 its start.
+ */
+export function guideDayStart(model: Pick<GuideModel, 'day' | 'dayStarts'>, day: number): number | undefined {
+  return model.dayStarts ? model.dayStarts[day] : model.day === day ? 0 : undefined;
+}
+
+/** Keep an explicit hand-off on the day chosen by its route while the visible guide catches up. */
+export function guideRenderView<T extends { guide: unknown; day: number; tile: { fullscreen: boolean } }>(
+  current: T, retained: T, handOffDay?: number,
+): T {
+  if (!current.guide || !retained.guide || current.tile.fullscreen !== retained.tile.fullscreen ||
+    handOffDay !== undefined && retained.day !== handOffDay) return current;
+  return retained;
+}
+
+/**
+ * The day a guide page asks for as it comes on screen. Pages share the controller, and another one can have
+ * left it on its own day: a page keeps the day it last showed, and a new one opens at now.
+ */
+export function guidePageDay(entering: boolean, shown: number, kept: number | undefined, handOff: boolean): number {
+  return entering ? kept ?? (handOff ? shown : 0) : shown;
+}
+
+/** Local-day blocks can land independently. Position each one by its absolute origin. */
+export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
+  previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
   const ordered = [...blocks.entries()].sort(([a], [b]) => a - b);
   if (!ordered.length) throw new Error('An empty guide has no timeline');
   const starts: Record<number, number> = {};
+  const first = ordered[0]!;
+  const prepend = previous && first[0] === 0 && first[1].startsAt === previous.end ? previous : undefined;
+  const origin = prepend?.start ?? first[1].startsAt;
+  if (prepend) starts[-1] = 0;
   let minutes = 0;
-  for (const [day, block] of ordered) { starts[day] = minutes; minutes += block.minutes; }
+  for (const [day, block] of ordered) {
+    const start = origin !== undefined && block.startsAt !== undefined ? (block.startsAt - origin) / 60000 : minutes;
+    starts[day] = start;
+    minutes = start + block.minutes;
+  }
+  const last = ordered.at(-1)![0];
+  const pendingStart = pending && last <= 0 && origin !== undefined && pending.start === origin + minutes * 60000
+    ? minutes : undefined;
+  if (pendingStart !== undefined && pending) {
+    starts[last + 1] = pendingStart;
+    minutes += (pending.end - pending.start) / 60000;
+  }
   const base = blocks.get(selected) ?? ordered[0]![1];
   const baseRows = guideClockRows(base);
-  const indexed = ordered.map(([day, block]) => ({
-    offset: starts[day]!, block, channels: indexedChannels(block),
-  }));
+  const indexed = ordered.map(([day, block]) => ({ offset: starts[day]!, block }));
   const now = indexed.find(({ block }) => block.nowMinute >= 0);
   const guide = {
-    ...guideClockSource(base), day: selected, days: base.days, dayLabel: base.dayLabel, minutes, dayStarts: starts, startsAt: ordered[0]![1].startsAt,
+    ...guideClockSource(base), day: selected, days: base.days, dayLabel: base.dayLabel, minutes, dayStarts: starts, startsAt: origin,
     loadedRanges: indexed.flatMap(({ offset, block }) => (block.loadedRanges ?? [{ from: 0, to: block.minutes }]).map(range => ({ from: range.from + offset, to: range.to + offset }))),
     nowMinute: now ? now.offset + now.block.nowMinute : -1,
     landing: (starts[base.day] ?? 0) + base.landing,
-    ticks: indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
-    channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : baseRows.map(channel => {
-      const parts = indexed.map(({ channels }) => channels.get(channel.id));
-      const offsets = indexed.map(({ offset }) => offset);
-      const previous = rows.get(channel);
-      if (previous && previous.parts.length === parts.length && parts.every((part, i) => part === previous.parts[i] && offsets[i] === previous.offsets[i])) return previous.value;
-      const value = placeGuideChannel(channel, parts.some(part => part?.listed),
-        parts.flatMap((part, i) => (part?.programmes ?? []).map(p => placeGuideProgramme(p, offsets[i]!))).reduce<GuideProgramme[]>((merged, p) => {
-          const last = merged[merged.length - 1];
-          if (last?.id === p.id && Math.abs(last.at + last.span - p.at) < 0.01) last.span += p.span;
-          else merged.push(p);
-          return merged;
-        }, []));
-      rows.set(channel, { parts, offsets, value });
-      return value;
-    }),
+    ticks: [
+      ...(prepend?.ticks ?? []),
+      ...indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
+      ...(pendingStart === undefined || !pending ? [] : pending.ticks.map(t => ({ ...t, minute: t.minute + pendingStart }))),
+    ],
+    channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : joinDays(baseRows, indexed),
   };
   const epoch = guideClockEpoch(base);
   return epoch === undefined ? guide : timelineClock(guide, base, blocks.get(0), epoch);
 }
 
-function indexedChannels(block: GuideModel) {
-  return new Map(guideClockRows(block).map(channel => [channel.id, channel]));
+function joinDays(baseRows: GuideChannel[], days: { offset: number; block: GuideModel }[]): GuideChannel[] {
+  const offsets = days.map(({ offset }) => offset);
+  const lists = days.map(({ block }) => guideClockRows(block));
+  const basis = guideRowsBasis(baseRows);
+  const others = lists.map(guideRowsBasis);
+  // Days of one lineup share its order: only the channels a day has listings for are joined.
+  if (basis && others.every(other => other !== undefined)) {
+    const changed = new Set<number>();
+    for (const other of others) {
+      if (!other) continue;
+      for (const at of other.changed) {
+        const position = other.base === basis.base ? at : basis.index.get(other.base[at]!.id);
+        if (position !== undefined) changed.add(position);
+      }
+    }
+    const joined = basis.base.slice();
+    for (const at of changed) {
+      const channel = baseRows[at]!;
+      const parts = lists.map((list, i) => {
+        const other = others[i]!;
+        const position = other.base === basis.base ? at : other.index.get(channel.id);
+        return position === undefined ? undefined : list[position];
+      });
+      joined[at] = joinChannel(channel, parts, offsets);
+    }
+    setGuideRowsBasis(joined, { base: basis.base, changed, index: basis.index });
+    return joined;
+  }
+  const indexed = lists.map(list => new Map(list.map(channel => [channel.id, channel])));
+  return baseRows.map(channel => joinChannel(channel, indexed.map(channels => channels.get(channel.id)), offsets));
+}
+
+function joinChannel(channel: GuideChannel, parts: (GuideChannel | undefined)[], offsets: number[]): GuideChannel {
+  const previous = rows.get(channel);
+  if (previous && previous.parts.length === parts.length && parts.every((part, i) => part === previous.parts[i] && offsets[i] === previous.offsets[i])) return previous.value;
+  const value = placeGuideChannel(channel, parts.some(part => part?.listed),
+    parts.flatMap((part, i) => (part?.programmes ?? []).map(p => timelineCell(p, offsets[i]!))).reduce<GuideProgramme[]>((merged, p) => {
+      const last = merged[merged.length - 1];
+      if (last?.id === p.id && Math.abs(last.at + last.span - p.at) < 0.01) {
+        const extended = placeGuideProgramme(last, 0);
+        extended.span += p.span;
+        merged[merged.length - 1] = extended;
+      } else merged.push(p);
+      return merged;
+    }, []));
+  rows.set(channel, { parts, offsets, value });
+  return value;
 }
 
 /** Include adjacent days only inside the server's seven-day window. */

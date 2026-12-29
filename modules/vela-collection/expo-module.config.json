@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["VelaCollectionModule"] },
+  "android": { "modules": ["app.ether.vela.collection.VelaCollectionModule"] }
+}

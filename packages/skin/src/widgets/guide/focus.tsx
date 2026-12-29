@@ -1,9 +1,9 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Platform } from 'react-native';
 import { useLiveContext } from './live';
 import { androidGuidePress, remoteDirection } from './navigation';
 import type { Focusable } from '../../escape';
-import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
+import { capturesTvRemote, guidedTvFocus, remoteEventSource } from '../../tv-focus';
 import { useDirectionQuiet, useRemote, pressed } from '../player/remote';
 import { heldGuideDirection } from './held-direction';
 import { holdBack } from '../../menu-key';
@@ -30,12 +30,16 @@ interface Navigation {
   escape(): void;
   /** Up from the first channel on a TV: focus the top bar. */
   top(): void;
+  /** An open menu owns the remote from the press that opens it: a direction that arrives before the menu is
+   * drawn must not reach the grid behind it. */
+  menu(open: boolean): void;
   /** Back to top: the guide goes back to its first channel at now; focus stays where it is. */
   rewind(): void;
 }
 export const GuideRegion = createContext<'header' | 'toolbar'>('header');
 export function GuideToolbar({ children }: { children: ReactNode }) { return <GuideRegion.Provider value="toolbar">{children}</GuideRegion.Provider>; }
 export const GuideNavigation = createContext<Navigation | null>(null);
+export const GuideNativeFocus = createContext<{ target?: number; setTarget(target?: number): void } | null>(null);
 export const useGuideNavigation = () => useContext(GuideNavigation);
 const HeldDirection = createContext<ReturnType<typeof heldGuideDirection> | null>(null);
 export const useHeldGuideDirection = () => useContext(HeldDirection);
@@ -55,6 +59,8 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
   const held = useMemo(heldGuideDirection, []);
   useEffect(() => held.clear, [held]);
   const nativeGuide = useLiveContext()?.GuideSurface !== undefined;
+  const [gridTag, setGridTag] = useState<number | undefined>();
+  const nativeFocus = useMemo(() => ({ target: active ? gridTag : undefined, setTarget: setGridTag }), [active, gridTag]);
   const enabled = useRef(active); enabled.current = active;
   const latest = useRef(enter); latest.current = enter;
   const moveSelection = useRef(moveFromSelection); moveSelection.current = moveFromSelection;
@@ -82,7 +88,7 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
   useEffect(() => stopRepeat, []);
   const state = useMemo(() => {
     const entries = new Map<string, Entry>();
-    let current = '', blurredFrom = '', pending = '', toolbar = '', gridOwned = false;
+    let current = '', blurredFrom = '', pending = '', toolbar = '', gridOwned = false, menuOpen = false;
     const move = (id: string, entry: Entry) => {
       if (entry.target.requestTVFocus) {
         entry.target.requestTVFocus();
@@ -134,12 +140,15 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
       inGrid() { return gridOwned; },
       escape() { stopRepeat(); escaping.current.escape(); },
       top() { stopRepeat(); escaping.current.top(); },
+      menu(open) { menuOpen = open; if (open) stopRepeat(); },
       rewind() { stopRepeat(); escaping.current.rewind(); },
     };
     return { navigation, deactivate() { current = ''; blurredFrom = ''; pending = ''; gridOwned = false; holdGridBack(false); leaving.current(); }, externalFocus(target: EventTarget | null) {
+      if (target instanceof Element && target.closest('[data-vela-guide-surface]')) return;
       if (target === document.body || [...entries.values()].some(entry => entry.target === target)) return;
       if (gridOwned || current || blurredFrom) { pending = ''; leaving.current(); } current = ''; blurredFrom = ''; gridOwned = false;
     }, quiet(sequence: number) { entries.get(current)?.quiet?.(sequence); }, key(key: string, sequence?: number, repeat?: boolean) {
+      if (menuOpen) return true;
       const entry = entries.get(current);
       if (!entry) return false;
       if (entry.key) entry.key(key, () => {}, sequence, repeat);
@@ -177,5 +186,7 @@ export function GuideFocusScope({ children, enter, leave, moveFromSelection, esc
     if (pressed(event) && !state.key(key) && remoteEventSource() === 'android' &&
         (!event.focus || event.focus === 'none')) moveSelection.current?.(key);
   });
-  return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>{children}</GuideNavigation.Provider></HeldDirection.Provider>;
+  return <HeldDirection.Provider value={held}><GuideNavigation.Provider value={state.navigation}>
+    <GuideNativeFocus.Provider value={guidedTvFocus() && nativeGuide ? nativeFocus : null}>{children}</GuideNativeFocus.Provider>
+  </GuideNavigation.Provider></HeldDirection.Provider>;
 }

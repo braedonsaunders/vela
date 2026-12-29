@@ -2,7 +2,7 @@ sub startPlayer(detail as object, position as double)
     m.playing = {
         detail: detail, position: position, sequence: 0, elapsed: 0
         message: "Preparing playback…", operation: "start playback"
-        index: 0, menu: "", offset: 0, visible: true, retries: 0
+        index: 0, menu: "", offset: 0, subtitleDelay: 0.0, visible: true, retries: 0
         closing: false, finalSent: false, started: false, failed: false, completed: false, foundEpisode: false
     }
     if detail.title.kind = "episode"
@@ -49,6 +49,21 @@ function schedulePlayerStartRetry(result as object) as boolean
     return true
 end function
 
+function playerStartPosition(plan as object, firstLoad as boolean) as dynamic
+    position = numberOr(plan.positionSeconds, 0)
+    if plan.live = invalid and plan.channelId = invalid then return position
+    if plan.live = invalid then return invalid
+    if plan.live.mode = "startOver" then return position
+    edge = plan.live.liveEdgeSeconds
+    if edge <> invalid
+        if position >= edge then return invalid
+    end if
+    recovering = plan.timeshiftRecoveryAtMs <> invalid
+    if firstLoad and numberOr(plan.seekGeneration, 1) <= 1 and numberOr(plan.sourceGeneration, 1) <= 1 and not recovering then return invalid
+    if edge <> invalid or recovering then return position
+    return invalid
+end function
+
 sub applyPlan(plan as object)
     player = m.playing
     path = selectedHls(plan)
@@ -64,7 +79,8 @@ sub applyPlan(plan as object)
     end if
     player.origin = numberOr(path.timelineOriginSeconds, 0)
     player.position = numberOr(plan.positionSeconds, 0)
-    player.seekTarget = player.position
+    player.seekTarget = playerStartPosition(plan, player.loadedSession <> plan.sessionId)
+    player.loadedSession = plan.sessionId
     player.seekReadySince = invalid
     player.seekClock = CreateObject("roTimespan")
     player.started = false
@@ -73,8 +89,10 @@ sub applyPlan(plan as object)
     content.title = player.detail.title.name
     content.url = url
     content.streamFormat = "hls"
-    content.PlayStart = player.position - player.origin
-    if content.PlayStart < 0 then content.PlayStart = 0
+    if player.seekTarget <> invalid
+        content.PlayStart = player.seekTarget - player.origin
+        if content.PlayStart < 0 then content.PlayStart = 0
+    end if
     configureCaptions(plan)
     m.video.control = "stop"
     m.video.setCertificatesFile("common:/certs/ca-bundle.crt")
@@ -379,6 +397,12 @@ function playerActions() as object
             end if
             entries.Push(action(name, "track", command))
         end for
+        if player.menu = "subtitles" and m.captionTrack <> invalid
+            delay = player.subtitleDelay
+            if delay > -600 then entries.Push(action("Earlier  0.5 s", "subtitle-delay", delay - 0.5))
+            if delay < 600 then entries.Push(action("Later  0.5 s", "subtitle-delay", delay + 0.5))
+            entries.Push(action("Reset subtitle delay (" + Str(delay).Trim() + " s)", "subtitle-delay", 0.0))
+        end if
         entries.Push(action("Back to controls", "controls"))
         return entries
     end if
@@ -462,6 +486,11 @@ function playerKey(key as string) as boolean
                 finishPlayer(entry.kind = "finish-next", true)
             else if entry.kind = "exit"
                 finishPlayer(player.completed = true, false)
+            else if entry.kind = "subtitle-delay"
+                player.subtitleDelay = entry.data
+                clearPartialCaptions()
+                fetchCaptions()
+                captionPosition()
             else if entry.kind = "track"
                 player.menu = ""
                 player.index = 0

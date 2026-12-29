@@ -177,7 +177,7 @@ export function snapshotHost(context: HostContext): Snapshot {
       (subtitleId === null && !subtitleError ? context.tracks.subtitle : null),
     chapters: context.session.current?.chapters ?? [],
     subtitleError,
-    subtitleStyle: nativeCaption ? null : context.tracks.subtitleStyle,
+    subtitleStyle: nativeCaption || context.tracks.nativeTrack || burned ? null : context.tracks.subtitleStyle,
     subtitleStyleAvailable:
       !!context.tracks.overlay &&
       !burned && !nativeCaption &&

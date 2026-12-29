@@ -115,10 +115,23 @@ describe('Vega Live TV playlist refresh & DVR state', () => {
     expect(shakaStartTime(live, 0, 100)).toBeNull();
     // Ether's fresh plan is generation 1 at the live edge (124): join, never wait past the last piece.
     expect(shakaStartTime(makePlan({ seekGeneration: 1, positionSeconds: 124 }), 124, 100)).toBeNull();
+    expect(shakaStartTime(makePlan({ seekGeneration: 1, positionSeconds: 112 }), 112, 100)).toBeNull();
+    expect(shakaStartTime(makePlan({ seekGeneration: 2, positionSeconds: 126 }), 126, 100)).toBeNull();
     expect(shakaStartTime(makePlan({ seekGeneration: 2, positionSeconds: 124 }), 124, 100)).toBeNull();
     expect(shakaStartTime(makePlan({ seekGeneration: 2, positionSeconds: 112 }), 112, 100)).toBe(12);
     expect(shakaStartTime(makePlan({ live: { mode: 'startOver', windowStartSeconds: 100, liveEdgeSeconds: 300 } }), 100, 100)).toBe(0);
-    expect(shakaStartTime(makePlan({ live: undefined, positionSeconds: 45 }), 45, 0)).toBe(45);
+    expect(shakaStartTime(makePlan({ live: undefined, channelId: undefined, positionSeconds: 45 }), 45, 0)).toBe(45);
+  });
+
+  test('a generation-one quality change or reload keeps the watched position', () => {
+    const paused = makePlan({ seekGeneration: 1, sourceGeneration: 1, positionSeconds: 120,
+      live: { mode: 'adaptive', liveEdgeSeconds: 240 } });
+    expect(shakaStartTime(paused, 120, 0)).toBeNull();
+    expect(shakaStartTime({ ...paused, sourceGeneration: 2 }, 120, 0)).toBe(120);
+    expect(shakaStartTime(paused, 120, 0, false)).toBe(120);
+    expect(shakaStartTime(paused, 240, 0, false)).toBeNull();
+    // The local cursor is still behind the current playlist, despite exceeding the plan's old edge.
+    expect(shakaStartTime(paused, 360, 100, false, true)).toBe(260);
   });
 
   test('builds LiveSnapshot from Shaka seekRange and falls back to server edge before metadata', () => {

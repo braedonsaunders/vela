@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
-import { featureBand, ladderHeight, layoutsFor, neighbour, settleLayout, slotRects, type Rect } from '../src/widgets/multiview/layout';
+import { captionMetrics, captionRects, featureBand, ladderHeight, layoutsFor, neighbour, settleLayout, slotRects, type Rect } from '../src/widgets/multiview/layout';
+import { sheetScale } from '../src/tv-scale';
 
 const TV = { width: 1920, height: 1080 };
 const inside = (rect: Rect, size = TV) => rect.x >= 0 && rect.y >= 0 && rect.x + rect.width <= size.width + 1e-6 && rect.y + rect.height <= size.height + 1e-6;
@@ -64,6 +65,43 @@ test('side by side tiles and their captions stand together in the middle', () =>
 test('a screen too short for the column keeps every tile on it', () => {
   const square = { width: 1000, height: 600 };
   for (const rect of slotRects('feature', 4, square, 10)) expect(inside(rect, square)).toBe(true);
+});
+
+test('TV caption boxes fit beside their video at every interface size', () => {
+  for (const size of [{ width: 960, height: 540 }, TV]) {
+    for (const ui of ['small', 'normal', 'large'] as const) {
+      const scale = sheetScale(size.height, ui);
+      const gap = 14 * scale;
+      for (const count of [2, 3, 4]) {
+        for (const layout of layoutsFor(count)) {
+          const fontScale = 1.5;
+          const metrics = captionMetrics(layout, true, scale, fontScale);
+          const { height, logoHeight, logoPadding, logoSize, padding, titleLine, detailLine, textGap } = metrics;
+          expect(padding * 2 + logoHeight).toBeLessThanOrEqual(height + 1e-6);
+          expect(logoSize * 1.3 * fontScale).toBeLessThan(logoHeight - 2 * logoPadding - 2);
+          expect(padding * 2 + (titleLine + detailLine) * fontScale + textGap).toBeLessThanOrEqual(height + 1e-6);
+          const pictures = slotRects(layout, count, size, gap, height);
+          const captions = captionRects(layout, pictures, size, gap, height);
+          expect(captions).toHaveLength(count);
+          for (const rect of pictures) expect(inside(rect, size) && sixteenNine(rect)).toBe(true);
+          for (const rect of captions) {
+            expect(inside(rect, size)).toBe(true);
+            expect(pictures.some(picture => overlaps(picture, rect))).toBe(false);
+          }
+        }
+      }
+    }
+  }
+});
+
+test('feature keeps the bottom small picture above the caption even when height limits the column', () => {
+  const size = { width: 960, height: 300 };
+  const gap = 14, height = 112;
+  const [big, , , bottom] = slotRects('feature', 4, size, gap, height);
+  const band = featureBand(size, gap, height);
+  expect(bottom!.y + bottom!.height).toBeCloseTo(big!.y + big!.height);
+  expect(band.y - (bottom!.y + bottom!.height)).toBeCloseTo(gap);
+  expect(inside(band, size)).toBe(true);
 });
 
 test('a lone tile fills the screen', () => {

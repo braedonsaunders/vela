@@ -29,9 +29,13 @@ export interface VelaPlatform {
   secrets: SecretStore;
   /** Local playback preferences, without session credentials. */
   playbackPreferences?: SecretStore;
+  /** Remove a signed-out viewer's persisted opening guide rows. */
+  clearGuideOpening?(serverId: string, viewerId: string): void;
   /** This device as servers list it ("Apple TV", "tvos"). */
   device: { name: string; platform: string };
   appVersion: string;
+  /** Time to spend preparing Home cards before letting the host process input and paint. */
+  homeProjectionBudgetMs?: number;
   /** What the player plays (`VelaPlayer.capabilities()`); sign-in does not wait for it. */
   media: MediaCapabilities | Promise<MediaCapabilities>;
   playbackScreenSize?(): { width: number; height: number } | undefined;

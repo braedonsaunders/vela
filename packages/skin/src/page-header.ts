@@ -3,8 +3,9 @@ import { points, type Viewport } from './css';
 import type { SkinHost } from './host';
 import { headerInsetOf } from './resolve/inherit';
 
-/** The top navigation's measured bottom in the coordinates of the shell's page slot. */
-export const PageHeaderBottom = createContext<number | undefined>(undefined);
+/** The top navigation's measured bottom in the coordinates of the shell's page slot.
+ * Null means the shell has a header whose first layout is pending. */
+export const PageHeaderBottom = createContext<number | null | undefined>(undefined);
 export const pageHeaderInset = 'env(vela-page-header-bottom)';
 
 export function declaredPageTop(host: Pick<SkinHost, 'doc' | 'env' | 'viewport'>): number {
@@ -19,6 +20,12 @@ export function declaredPageTop(host: Pick<SkinHost, 'doc' | 'env' | 'viewport'>
 
 export function usePageTop(host?: SkinHost): number {
   return useContext(PageHeaderBottom) ?? (host ? declaredPageTop(host) : 0);
+}
+
+/** A lead that must appear in its final position can wait for the first layout. */
+export function useMeasuredPageTop(host: SkinHost): number | null {
+  const bottom = useContext(PageHeaderBottom);
+  return bottom === undefined ? declaredPageTop(host) : bottom;
 }
 
 export function usePageTopForRows(rows: Record<string, string>, host: SkinHost): number | undefined {

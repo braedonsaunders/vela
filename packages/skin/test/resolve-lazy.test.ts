@@ -41,6 +41,25 @@ test('a lazy route is resolved once, when first read', () => {
   expect(lazy.routes.title).toBe(first);
 });
 
+test('eager viewport validation reuses compiled styles without losing responsive values', () => {
+  const node = { type: 'text', text: 'Progress', style: { width: '{card.progressPct}%' },
+    small: { 'font-size': '16px' }, wide: { 'font-size': '24px' } } as const;
+  const doc = {
+    ...cinematicDoc,
+    slots: { ...cinematicDoc.slots, home: { type: 'box', children: [node, { ...node }] } },
+  } as SkinDocument;
+  const resolve = prepareDocument(doc);
+  const small = resolve(390).routes.home;
+  const wide = resolve(1920).routes.home;
+  if (small?.kind !== 'box' || wide?.kind !== 'box') throw new Error('Expected the Home box');
+  const smallText = small.children[0]!;
+  const wideText = wide.children[0]!;
+  expect(smallText.base.style['font-size']).toBe('16px');
+  expect(wideText.base.style['font-size']).toBe('24px');
+  expect(wideText.base.style.width).toBe(smallText.base.style.width);
+  expect(wideText.base.style.width).toBe(wide.children[1]!.base.style.width);
+});
+
 test('a lazy route that cannot be resolved is left out, not thrown at its reader', () => {
   const broken = { ...cinematicDoc, routes: { ...(cinematicDoc as SkinDocument).routes, search: { type: 'use', template: 'nope' } } } as SkinDocument;
   expect(() => resolveDocument(broken, 1920, 'en')).toThrow('Unknown template nope');

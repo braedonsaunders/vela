@@ -23,7 +23,9 @@ const aliases = new Map(Object.entries({
   '@vela/skin': '../../packages/skin/src/index.ts',
   '@vela/fold': '../../modules/vela-fold/src/index.web.ts',
   '@vela/top-shelf': '../../modules/vela-top-shelf/src/index.web.ts',
-  '@vela/guide-native': './src/optional',
+  '@vela/collection-native': './src/collection',
+  '@vela/controls-native': './src/controls',
+  '@vela/guide-native': './src/guide',
   '@vela/search-native': './src/optional',
   '@vela/vega-shaka': './dist/shaka/runtime.js',
   '@vela/player': '../../modules/vela-player/src/vega/index.ts',
@@ -65,7 +67,9 @@ module.exports = mergeConfig(defaults, {
       if (name === '@vela/protocol' || name.startsWith('@vela/protocol/')) {
         return context.resolveRequest(context, resolveProtocol(name), platform);
       }
-      const shared = name.startsWith('.') && sharedFiles.get(path.resolve(path.dirname(context.originModulePath), name));
+      const requested = name.startsWith('.') && path.resolve(path.dirname(context.originModulePath), name);
+      const shared = requested === local('../../modules/vela-list/src') ? './src/collection' :
+        requested && sharedFiles.get(requested);
       if (shared || aliases.has(name)) return context.resolveRequest(context, local(shared || aliases.get(name)), platform);
       if (name.startsWith('@vela/skin/src/')) return context.resolveRequest(context, path.join(root, 'packages/skin', name.slice('@vela/skin/'.length)), platform);
       if (name.startsWith('react-native/Libraries/') || name.startsWith('react-native/src/')) {

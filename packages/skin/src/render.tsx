@@ -39,7 +39,7 @@ import { opensWithFocus } from './opening-scroll';
 import { Box, PlainBox, PreviewCardBox, focusableWithin, selectable } from './render-box';
 import { Icon, ImageNode, Slot, TextNode, Widget } from './render-leaf';
 import { HorizontalIntentRepeat, LAZY_REPEATS, LazyRepeat } from './render-repeat';
-import { ChangeCount, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf, web } from './render-shared';
+import { ChangeCount, HomeLeadLayout, Host, InstantContent, LetterFacts, Leaving, NavFit, PaintBoundary, ROOT_CONTEXT, RouteLayout, RouteLead, RowScroll, ShellHeader, SurfaceSlots, detailRoute, lazyRepeats, layoutValue, sameGridLane, screenPress, scrollListeners, type GridLane, type RouteLayoutValue, uiOf, web } from './render-shared';
 import { CompactHeroCopy, FullWidthSection, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, ReflowTitleActions, ShellBacking } from './render-shared';
 import { LetterOverlay, useLetterFacts } from './widgets/library/letter-overlay';
 import { entersLetterStrip } from './widgets/library/jump-model';
@@ -112,6 +112,8 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
     ? { ...shell, ...layout, setLayout: reportHeader, hero, paint } : null,
   [shell, layout, reportHeader, hero, paint]);
   const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
+  const HomeFocusScope = fullWidthSection ? host.nativeCollections?.HomeFocusScope : undefined;
+  const content = <SkinNode node={node} ctx={ctx} />;
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
@@ -123,7 +125,7 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
                   <HomeEntryControl.Provider value={registerHomeEntry}>
                     <HomeEntryDestination.Provider value={homeEntry}>
                       <ShellBacking.Provider value={backingColor}>
-                        <SkinNode node={node} ctx={ctx} />
+                        {HomeFocusScope ? <HomeFocusScope style={{ flex: 1 }}>{content}</HomeFocusScope> : content}
                       </ShellBacking.Provider>
                     </HomeEntryDestination.Provider>
                   </HomeEntryControl.Provider>
@@ -151,6 +153,22 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const compactHero = host.env.route === 'home' && host.env.small && fontScale > 2;
   const opening = useRouteFocus(opensWithFocus(host.env.route, Platform.isTV, Platform.OS));
   const focus = openingFocus && !searchEntry ? opening : null;
+  const measureLead = !!lead && host.env.isTV && host.env.route === 'home' && !host.env.query;
+  const tvLead = measureLead && host.env.load === 'ready' ? lead : null;
+  const [measuredLead, setMeasuredLead] = useState<{ node: ReactNode; height: number }>();
+  const shellHeader = tvLead ? use(ShellHeader) : null;
+  const flowHeader = shellHeader && !shellHeader.overlayBottom && !(shellHeader.hero && shellHeader.flowHeight) ? shellHeader.height : 0;
+  const leadViewportHeight = host.viewport.height - flowHeader;
+  const leadHeight = tvLead && measuredLead?.node === tvLead ? measuredLead.height : null;
+  const leadLayout = useMemo(() => tvLead ? { height: leadHeight, viewportHeight: leadViewportHeight } : undefined, [tvLead, leadHeight, leadViewportHeight]);
+  const leadPending = !!tvLead && leadHeight === null;
+  useLayoutEffect(() => leadPending ? holdForDrawing() : undefined, [leadPending]);
+  const routeLead = tvLead ? <View pointerEvents="none" style={{ zIndex: 1, opacity: leadPending ? 0 : undefined }}
+    onLayout={({ nativeEvent: { layout: { height } } }) => {
+      if (height > 0) setMeasuredLead(old => old?.node === tvLead && old.height === height ? old : { node: tvLead, height });
+    }}>
+    {tvLead}
+  </View> : measureLead ? null : lead;
   const episodeNav = useMemo(episodeNavigation, []);
   const loading = useRef<SkinHost | null>(null);
   const gridWaiting = useRef(false);
@@ -244,6 +262,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
     </View>
   ) : null;
   const PressScope = host.env.route === 'library' ? libraryPressScope() : undefined;
+  const warmHomePages = liteRender() || !!host.nativeCollections?.HomeFocusScope;
   const letters = (!systemTvFocus() || PressScope) && host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
     && host.env.library?.letterStrip && letterMode && host.doc.libraryLetters;
   const content = (
@@ -253,7 +272,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><LetterFacts.Provider value={letterFacts}>
-          <RouteLead.Provider value={searchEntry ? <SearchField /> : lead}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
+          <RouteLead.Provider value={searchEntry ? <SearchField /> : routeLead}><HomeLeadLayout.Provider value={leadLayout}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load === 'loading' ? (
@@ -261,7 +280,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
                 ) : <SkinNode node={node} ctx={rootCtx} route />}
               </HiddenLibraryNav.Provider>
             </InstantContent.Provider>
-          </ReflowTitleActions.Provider></CompactHeroCopy.Provider></RouteLead.Provider>
+          </ReflowTitleActions.Provider></CompactHeroCopy.Provider></HomeLeadLayout.Provider></RouteLead.Provider>
             {letters && <LetterOverlay><SkinNode node={letters} ctx={ROOT_CONTEXT} /></LetterOverlay>}
           </LetterFacts.Provider></RouteLayout.Provider>
         </RouteFocusContext.Provider></EpisodeNavigation.Provider>
@@ -270,8 +289,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
         <SkeletonCover key={cover ? 'held' : 'leaving'} host={(cover ?? leaving)!} node={node} ground={ground}
           leaving={!cover} onGone={clearLeaving} />
       ) : null}
-      {liteRender() && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
-        ? <HomeWarmup host={host} /> : null}
+      {warmHomePages && active && host.env.route === 'home' && host.env.load === 'ready' && !cover && !leaving && !host.env.query
+        ? <HomeWarmup host={host} warmArtwork={liteRender()} /> : null}
       {showSlowHome ? (
         <View style={StyleSheet.absoluteFill}>
           <Host.Provider value={host}><Widget node={HOME_SLOW_NODE} ctx={ROOT_CONTEXT} /></Host.Provider>
@@ -440,7 +459,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(readsPager(node) ? ctx.row?.id : undefined);
-  const { env, doc, nativeGridIntent } = useHost();
+  const { env, doc, nativeCollections, nativeGridIntent } = useHost();
   const loadingLibraryNav = useContext(LoadingLibraryNav);
   const hiddenLibraryNav = useContext(HiddenLibraryNav);
   const surfaceSlots = useContext(SurfaceSlots);
@@ -489,13 +508,25 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
       return <SkinNode key={key} node={item} ctx={context} hero={node.over === 'home.hero'} />;
     };
     const seasonEpisodes = node.over === 'detail.episodes' && env.detail?.title[0]?.kind === 'season';
-    const repeat = !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
+    // Native shelves prepare their own cards. Keep the loaded shelf frames
+    // available to vertical focus even while an adjacent page is still arriving.
+    const nativeHomeRows = node.over === 'home.rows' && env.tv && !!nativeCollections;
+    const windowShelves = nativeHomeRows && nativeCollections?.windowHomeShelves === true;
+    const repeat = windowShelves ? { axis: 'y' as const, first: 2, batch: 1 }
+      : !nativeHomeRows && !node.items && (seasonEpisodes || lazyRepeats()) ? LAZY_REPEATS[node.over] : undefined;
     const homeShelf = env.route === 'home' && (node.over === 'home.rows' || node.over === 'row.items');
+    // Some native scrollers move during a held key before the next focus target mounts.
+    const clampToDrawnShelves = homeShelf && nativeCollections?.clampHomeScroll === true;
     const lazy = repeat && {
       ...repeat,
-      viewportOnly: homeShelf && liteRender(),
-      quietAfterScroll: homeShelf,
+      windowShelves,
+      viewportOnly: homeShelf && liteRender() && !clampToDrawnShelves,
+      quietAfterScroll: homeShelf && !clampToDrawnShelves,
+      reserveSpace: !clampToDrawnShelves,
       laterShelf: node.over === 'row.items' && !!ctx.row && ctx.index > 0,
+      // Authored rails left to the document renderer also need a populated
+      // leading viewport before the vertical Home scroll passes them.
+      eagerFirst: windowShelves || homeShelf && node.over === 'row.items' && env.tv && !!nativeCollections,
     };
     if (rail) {
       const positions = contexts.map(context => railFocusable(node.item, context, env));

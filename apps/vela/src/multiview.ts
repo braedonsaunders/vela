@@ -1,3 +1,4 @@
+import { guideClockChannelById } from '@vela/core';
 // Multiview for the signed-in server: one MultiviewController per server and viewer with live TV,
 // disposed when either changes. "Add to multiview" anywhere adds a channel and opens /multiview.
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
@@ -43,7 +44,7 @@ export function useMultiviewController(store: Store, session: number | null, liv
       if (!current || !access) return;
       made = new MultiviewController({
         source: multiviewSource(access),
-        channelName: id => live.view().guide?.channels.find(channel => channel.id === id)?.name ?? '',
+        channelName: id => guideClockChannelById(live.view().guide, id)?.name ?? '',
         report: (operation, error) => { if (__DEV__) console.warn(`[vela-multiview] ${operation}`, error instanceof Error ? error.message : error); },
         startSilent: quietPlayback(),
       });

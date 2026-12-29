@@ -1142,7 +1142,7 @@ export class Catalogue {
     const known = this.box.get().collections[id];
     if (!restart && (known?.load === 'loading' || (known?.load === 'ready' && !more))) return;
     const previous = more ? this.collectionReads.get(id) : undefined;
-    if (more && (previous?.continuation !== 'more' || known?.load !== 'ready')) return;
+    if (more && (previous?.continuation !== 'more' || !known?.value)) return;
     this.collectionRequests.get(id)?.abort();
     const request = new AbortController();
     this.collectionRequests.set(id, request);

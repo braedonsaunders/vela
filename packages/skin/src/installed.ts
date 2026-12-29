@@ -1,7 +1,7 @@
 import type { SkinDocument } from '@vela/protocol/skin';
 import type { AppearanceModel, PackEntryModel } from '../../core/src/appearance';
 import { uiDefaults } from './resolve/ui-defaults';
-import { resolveDocument } from './resolve';
+import { prepareDocument } from './resolve';
 import { portabilityReport } from './resolve/portability';
 import { faceStyle, faceWeight } from './font-face';
 
@@ -27,6 +27,37 @@ export function installedDigest(json: string, rendererVersion: number): string {
  * before, installedDigest), it is also resolved at a phone's, a desktop's and a TV's width: a
  * TV box spent most of a second of its launch doing that for each installed skin. */
 export function installedDocument(value: unknown, origin: string, resolved = false): SkinDocument {
+  const doc = scopedDocument(value, origin);
+  if (!resolved) for (const _ of validationStages(doc)) { /* Complete every validation stage. */ }
+  return doc;
+}
+
+/** Let the app paint and service input between complete viewport validations. */
+export async function installedDocumentInSteps(
+  value: unknown, origin: string, options: { resolved?: boolean; signal: AbortSignal },
+): Promise<SkinDocument> {
+  const doc = scopedDocument(value, origin);
+  if (!options.resolved) {
+    const stages = validationStages(doc);
+    for (;;) {
+      await new Promise<void>(resume => setTimeout(resume, 0));
+      if (options.signal.aborted) throw new Error('Skin validation cancelled');
+      if (stages.next().done) break;
+    }
+  }
+  return doc;
+}
+
+function* validationStages(doc: SkinDocument): Generator<void> {
+  const resolve = prepareDocument(doc);
+  for (const width of [390, 1440, 1920]) {
+    resolve(width);
+    yield;
+  }
+  if (portabilityReport(doc).some(f => f.level === 'error')) throw new Error('Nonportable skin');
+}
+
+function scopedDocument(value: unknown, origin: string): SkinDocument {
   if (!value || typeof value !== 'object' || JSON.stringify(value).length > 1024 * 1024) throw new Error('Invalid skin');
   // JSON data only. Static image/font sources are scoped; renderer bindings continue to use
   // trusted catalogue artwork. CSS URLs are forbidden (images belong in image nodes).
@@ -54,9 +85,6 @@ export function installedDocument(value: unknown, origin: string, resolved = fal
     if (!font || typeof font.family !== 'string' || !Array.isArray(font.files)) throw new Error('Invalid skin font');
     for (const file of font.files) if (faceWeight(file?.weight) === undefined || faceStyle(file?.style) === undefined) throw new Error('Invalid skin font');
   }
-  if (resolved) return doc;
-  for (const width of [390, 1440, 1920]) resolveDocument(doc, width, 'en');
-  if (portabilityReport(doc).some(f => f.level === 'error')) throw new Error('Nonportable skin');
   return doc;
 }
 

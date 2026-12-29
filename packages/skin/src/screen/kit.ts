@@ -173,17 +173,18 @@ export function kitTemplates(ui: UiTokens, scale = 1): Record<string, Node> {
           } },
       ],
     },
+    // The badge keeps its width; the line beside it is the one that is cut.
     'vela:liveBadge': {
       type: 'box', label: msg('live.liveBadge'),
-      style: { 'flex-direction': 'row', 'align-items': 'center', gap: '6px', 'background-color': '$ui.live', 'border-radius': '5px', padding: '2.5px 7px' },
-      states: [{ when: on('small'), style: { 'flex-direction': 'row', 'align-items': 'center', gap: '4px', 'background-color': '$ui.live', 'border-radius': '5px', padding: '1.5px 5px' } }],
+      style: { 'flex-direction': 'row', 'align-items': 'center', gap: '6px', 'background-color': '$ui.live', 'border-radius': '5px', padding: '2.5px 7px', 'flex-shrink': '0' },
+      states: [{ when: on('small'), style: { 'flex-direction': 'row', 'align-items': 'center', gap: '4px', 'background-color': '$ui.live', 'border-radius': '5px', padding: '1.5px 5px', 'flex-shrink': '0' } }],
       children: [
         { type: 'box', style: { width: '6px', height: '6px' }, states: [{ when: on('small'), style: { width: '5px', height: '5px' } }], children: [
           { type: 'box', motion: 'kit:ripple', when: [{ test: 'env.still', not: true }], style: { position: 'absolute', inset: '0px', 'border-radius': '3px', 'background-color': liveInk } },
           { type: 'box', style: { position: 'absolute', inset: '0px', 'border-radius': '3px', 'background-color': liveInk } },
         ] },
-        { type: 'text', text: msg('live.liveBadge'), a11y: { hidden: true }, style: text(11, 800, liveInk, { 'letter-spacing': '0.8px' }),
-          states: [{ when: on('small'), style: text(9.5, 800, liveInk, { 'letter-spacing': '0.8px' }) }] },
+        { type: 'text', text: msg('live.liveBadge'), a11y: { hidden: true }, style: text(11, 800, liveInk, { 'letter-spacing': '0.8px', 'white-space': 'nowrap' }),
+          states: [{ when: on('small'), style: text(9.5, 800, liveInk, { 'letter-spacing': '0.8px', 'white-space': 'nowrap' }) }] },
       ],
     },
     'vela:switch': {

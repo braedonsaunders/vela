@@ -363,7 +363,9 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     };
   }, [current, earlier, browseQuery, facetTitle, card, selectedTab?.id, selectedTab?.card, layout, usableView, requestedView, extras, rowsPart, collectionsPart, genresPart, canRecommend, liveAvailable, tabQuery, liveFilter, liveState, liveKey, jumpEligible, heldJump, answerKey, topRequest]);
 
-  const failed = current?.load === 'failed';
+  // Keep the loaded cards and their manual Show more action if a continuation fails.
+  // The failed viewLoad stops the automatic fetch until the viewer retries.
+  const failed = current?.load === 'failed' && !current.value?.items.length;
   const load: Env['load'] = failed ? 'failed' : page.model ? 'ready' : 'loading';
 
   const more = useCallback(() => {

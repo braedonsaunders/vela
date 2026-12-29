@@ -857,7 +857,9 @@ export class Screens {
     const before = this.box.get().screens.settings[id];
     this.set('settings', settings => ({ ...settings, [id]: enabled }));
     try {
-      await (await this.api()).setSurfaceSetting(id, enabled, { idempotencyKey: this.session.key() });
+      const api = await this.api();
+      if (epoch !== this.session.epoch) return;
+      await api.setSurfaceSetting(id, enabled, { idempotencyKey: this.session.key() });
     } catch (error) {
       if (epoch === this.session.epoch) this.set('settings', settings => {
         const { [id]: _gone, ...rest } = settings;
@@ -1041,8 +1043,21 @@ export class Screens {
           ? target.kind === 'surface' && target.id === frame.surface
           : target.kind === 'screen' && target.id === frame.screen && target.page === frame.page);
       };
-      // Two open pages of one target (rare): the frame is for the one shown last.
-      const match = [...this.entries].filter(owner).sort(([, a], [, b]) => b.shownAt - a.shownAt)[0];
+      const owners = [...this.entries].filter(owner);
+      // A surface frame carries only its document id. For contextual instances the data
+      // read has the channel/event, so use the frame as a signal to re-read that source.
+      // Score changes still arrive immediately as record frames keyed by event.
+      if (frame.surface !== undefined && owners.some(([key]) => key !== `surface:${frame.surface}`)) {
+        for (const [key, entry] of owners) {
+          const page = this.page(key);
+          if (page?.load !== 'ready' || page.pending[frame.source] ||
+              !(frame.source in page.sources || frame.source in page.errors) ||
+              frame.rev <= (entry.revs.get(frame.source) ?? 0) || sameJSON(page.sources[frame.source], frame.value)) continue;
+          void this.read(key, [frame.source]);
+        }
+        return;
+      }
+      const match = owners.sort(([, a], [, b]) => b.shownAt - a.shownAt)[0];
       if (!match) return;
       const [key, entry] = match;
       if (frame.rev <= (entry.revs.get(frame.source) ?? 0)) return;

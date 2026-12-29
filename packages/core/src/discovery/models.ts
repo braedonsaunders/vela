@@ -8,7 +8,7 @@ import type { Card, DetailModel, HeroAction, HomeModel, Person, PreviewGrant, Ra
 import { loudnessOf } from '../audio/sound';
 import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
-import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext } from '../i18n';
+import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext, withLocale } from '../i18n';
 import { dateText } from '../i18n/date';
 import { pluginLevelsOf } from '../plugin-levels';
 import { extraPlayback, hiddenExtra } from '../trailer-embed';
@@ -337,7 +337,7 @@ function rowLabel(name: string): string {
 
 /** A row as the skins read it. Presentation values Vela does not know read as a standard shelf; a
  * plugin surface's row (a stub in page order) keeps its plugin, surface and library, never its id's parts. */
-export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2560): Row {
+export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2560, items?: Card[]): Row {
   if (isSurfaceRow(row)) {
     const library = text(row.library);
     return { id: text(row.id) ?? `surface:${row.surface}`, name: typeof row.name === 'string' ? row.name : '', purpose: 'recommendation', receipt: '', items: [], nextCursor: '',
@@ -353,7 +353,7 @@ export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2
     ...(name !== row.name ? { sourceName: row.name } : {}),
     purpose: row.purpose,
     receipt: row.receiptToken,
-    items: (row.items ?? []).map(item => entry(item, images, artWidth)),
+    items: items ?? (row.items ?? []).map(item => entry(item, images, artWidth)),
     nextCursor: row.nextCursor ?? '',
     continuation: row.continuation,
     ...(row.collectionId ? { collectionId: row.collectionId } : {}),
@@ -424,12 +424,54 @@ export function viewerAvatar(avatar: ArtworkRef | undefined, images?: Images): s
   } catch { return ''; }
 }
 
-export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' | 'showHomeMedia'>, images?: Images, artWidth = 2560): HomeModel {
+type HomeBootstrap = Bootstrap & Pick<HomeModel, 'homeMediaExcludes' | 'showHomeMedia'>;
+
+export function homeModel(data: HomeBootstrap, images?: Images, artWidth = 2560): HomeModel {
+  return assembleHome(data, images, (data.heroes ?? []).map(hero => card(hero.title, hero.receiptToken, images, artWidth)),
+    data.rows.flatMap(row => isSurfaceRow(row) || row.items?.length > 0 ? [feedRow(row, images, artWidth)] : []));
+}
+
+/** Project a bounded batch of cards between input and paint tasks. The store still publishes a
+ * complete home, so its progress ledger and shelf membership see one coherent layout. */
+export async function homeModelInSlices(data: HomeBootstrap, images: Images | undefined, artWidth: number,
+  budgetMs: number, signal: AbortSignal): Promise<HomeModel> {
+  const locale = localeContext();
+  const hero: Card[] = [];
+  const rows: Row[] = [];
+  let deadline = performance.now() + budgetMs;
+  const pause = async () => {
+    await new Promise<void>(resolve => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+    deadline = performance.now() + budgetMs;
+  };
+  signal.throwIfAborted();
+  for (const choice of data.heroes ?? []) {
+    hero.push(withLocale(locale, () => card(choice.title, choice.receiptToken, images, artWidth)));
+    if (performance.now() >= deadline) await pause();
+  }
+  for (const row of data.rows) {
+    if (isSurfaceRow(row)) {
+      rows.push(feedRow(row, images, artWidth));
+      continue;
+    }
+    if (!row.items?.length) continue;
+    const cards: Card[] = [];
+    for (const item of row.items) {
+      cards.push(withLocale(locale, () => entry(item, images, artWidth)));
+      if (performance.now() >= deadline) await pause();
+    }
+    rows.push(feedRow(row, images, artWidth, cards));
+  }
+  return assembleHome(data, images, hero, rows);
+}
+
+function assembleHome(data: HomeBootstrap, images: Images | undefined, hero: Card[], rows: Row[]): HomeModel {
   // Every candidate, in rank order: Home shows the first six the viewer does not leave out.
   const heroes = data.heroes ?? [];
   const previews: PreviewGrant[] = [];
   const features = data.capabilities.features;
   const surfaces = surfaceContributions(data.surfaces);
+  const titleRows = data.rows.filter((row): row is WireRow => !isSurfaceRow(row));
   return {
     viewer: data.viewer.name,
     ...(data.homeMediaExcludes && { homeMediaExcludes: data.homeMediaExcludes }),
@@ -437,14 +479,14 @@ export function homeModel(data: Bootstrap & Pick<HomeModel, 'homeMediaExcludes' 
     viewerAvatar: viewerAvatar(data.viewer.avatar, images),
     defaultSkinId: data.defaultSkinId,
     skins: data.capabilities.skins.map(s => s.id),
-    hero: heroes.map(hero => card(hero.title, hero.receiptToken, images, artWidth)),
-    heroActions: heroes.map(hero => heroAction(hero, data.rows.filter((row): row is WireRow => !isSurfaceRow(row)))),
+    hero,
+    heroActions: heroes.map(choice => heroAction(choice, titleRows)),
     heroPreviewIds: heroes.filter(hero => hero.previewOnFocus === true).map(hero => hero.title.id),
     previews,
     // A row with nothing in it (no shows to continue, say) is a heading over an empty shelf: left out.
     // A plugin's Home-row surface keeps its place, drawn by the Home-row host from its document.
     // A plugin's surface row keeps its place in page order; its host draws it (or nothing).
-    rows: data.rows.flatMap(row => isSurfaceRow(row) || row.items?.length > 0 ? [feedRow(row, images, artWidth)] : []),
+    rows,
     nextCursor: data.nextCursor ?? '',
     liveAvailable: features.liveTV.available,
     libraryLiveAvailable: features.libraryLive?.available ?? false,

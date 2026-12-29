@@ -12,6 +12,7 @@ struct VelaPlan: Decodable {
     let sourceGeneration: Int
     let seekGeneration: Int
     let positionSeconds: Double
+    let timeshiftRecoveryAtMs: Double?
     let durationSeconds: Double?
     let paths: [VelaPlanPath]
     let selectedVersionId: String?
@@ -40,17 +41,18 @@ struct VelaPlan: Decodable {
         return seconds
     }
 
-    /// A plan names the live edge as its position for a viewer who has not watched yet, and after Go live.
-    /// That edge is already old by the time the manifest is opened, and nothing is published past it:
-    /// let the live player pick its start from the current manifest.
-    private var joinsLiveEdge: Bool {
-        guard live?.mode != "startOver", let edge = live?.liveEdgeSeconds else { return false }
-        return positionSeconds >= edge
-    }
-
-    var explicitLiveStart: Double? {
-        guard isLive, !joinsLiveEdge, live?.mode == "startOver" || seekGeneration > 0 else { return nil }
-        return positionSeconds
+    /// Ether's first live plan can carry a cursor from an earlier view of the playlist.
+    func explicitLiveStart(firstLoad: Bool, recoveryPosition: Double? = nil) -> Double? {
+        guard isLive else { return nil }
+        // A retry uses the player's current clock. The live edge in the plan may predate that clock.
+        if let recoveryPosition, recoveryPosition.isFinite { return recoveryPosition }
+        let position = positionSeconds
+        if live?.mode == "startOver" { return position }
+        let edge = live?.liveEdgeSeconds.flatMap { $0.isFinite ? $0 : nil }
+        if let edge, position >= edge { return nil }
+        let recovering = timeshiftRecoveryAtMs?.isFinite == true
+        if firstLoad && seekGeneration <= 1 && sourceGeneration <= 1 && !recovering { return nil }
+        return position.isFinite && (edge != nil || recovering) ? position : nil
     }
 
     var mediaIdentity: String { "\(sessionId):\(sourceGeneration):\(seekGeneration):\(revision):\(selectedPathId)" }

@@ -1,7 +1,7 @@
 'use strict';
 const http = require('node:http');
 const { randomBytes } = require('node:crypto');
-const { timeshiftLanding } = require('./logic');
+const { playlistSegmentSeconds, timeshiftLanding } = require('./logic');
 function inScope(address, grant) {
   try {
     const url = new URL(address, grant.origin), origin = new URL(grant.origin);
@@ -14,8 +14,8 @@ function inScope(address, grant) {
 }
 async function createProxy(grant) {
   const secret = randomBytes(24).toString('hex'), routes = new Map(), reverse = new Map(), requests = new Set();
-  // The newest media playlist's EXT-X-TARGETDURATION: the live segment length, for the live latency.
-  let base, closed = false, targetDuration = null;
+  // How long the newest media playlist's segments run, for the live latency.
+  let base, closed = false, segmentSeconds = null;
   const register = (address, startup) => {
     const url = new URL(address, grant.origin).href;
     if (!inScope(url, grant)) throw new Error('Media outside access grant');
@@ -56,8 +56,7 @@ async function createProxy(grant) {
       if (playlist && req.method !== 'HEAD' && response.ok) {
         let text = await response.text();
         if (text.length > 4*1024*1024 || !text.startsWith('#EXTM3U')) throw new Error('Invalid playlist');
-        const target = Number(/^#EXT-X-TARGETDURATION:\s*(\d+(?:\.\d+)?)\s*$/m.exec(text)?.[1]);
-        if (target > 0 && target <= 60) targetDuration = target;
+        segmentSeconds = playlistSegmentSeconds(text) ?? segmentSeconds;
         if (startup) {
           const landing = timeshiftLanding(text, response.headers, startup.live, startup.requested);
           if (landing) {
@@ -91,6 +90,6 @@ async function createProxy(grant) {
     routes.get(reverse.get(url.href)).subtitleWindow = window;
     return route;
   }
-  return { register, registerSubtitleWindow, targetDuration: () => targetDuration, close() { closed = true; for (const c of requests) c.abort(); routes.clear(); reverse.clear(); server.closeAllConnections(); server.close(); } };
+  return { register, registerSubtitleWindow, segmentSeconds: () => segmentSeconds, close() { closed = true; for (const c of requests) c.abort(); routes.clear(); reverse.clear(); server.closeAllConnections(); server.close(); } };
 }
 module.exports = { inScope, createProxy };

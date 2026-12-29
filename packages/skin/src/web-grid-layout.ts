@@ -26,6 +26,11 @@ export function gridWindow(offsets: readonly number[], top: number, height: numb
   };
 }
 
+/** Fetch before the viewer runs through the overscan and reaches the last row. */
+export function gridNeedsPage(offsets: readonly number[], top: number, height: number): boolean {
+  return offsets.length > 1 && top > 0 && height > 0 && offsets.at(-1)! - top <= height * 2.5;
+}
+
 /** The rows to draw, in order: those near the view, and the focused row with one on each side, so a
  * press that comes before the scroll has caught up still finds the next row and never leaps past it. */
 export function drawnRows(range: { start: number; end: number }, focused: number, rows: number): number[] {

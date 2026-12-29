@@ -2,11 +2,12 @@ import { ConfirmActionContext, ConfirmDialog, useConfirmationRequests } from '@v
 import { documentScale } from '@vela/skin/src/css';
 import { titleFrameRoom } from '@vela/skin/src/resolve/vela-base/title-layout';
 import type { DiagnosticPlayback } from '@vela/protocol/types';
+import { nativeCollections } from '@vela/collection-native';
 import { tileArtwork } from './tile-artwork';
 import { useKeyboardInset } from '@vela/skin/src/keyboard-viewport';
 import { SearchHistoryProvider } from './search-history';
 import { allowsOfflineRoute, isPlayableDownload, opensMediaPage, searchServers } from '@vela/core';
-import { appearanceAsset, installedDigest, installedDocument, chosenSkin, packDocument } from '@vela/skin/src/installed';
+import { appearanceAsset, installedDigest, installedDocumentInSteps, chosenSkin, packDocument } from '@vela/skin/src/installed';
 import type { SkinDocument } from '@vela/protocol/skin';
 // The app's state for its routes: the core store (sessions, servers, catalogue, search, playback,
 // live TV) under core's provider, the built-in skin documents, and the host each route draws
@@ -39,7 +40,11 @@ import { focusElement } from '@vela/skin/src/escape';
 import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
-import { GuideRowDrawing, GuideSurface } from '@vela/guide-native';
+import { NativeList } from '../../../modules/vela-list/src';
+import { NativeListContext, NativeMixedListContext } from '@vela/skin/src/native-list';
+import { GuideRowDrawing, PagePaintSurface, writeGuideTrace } from '@vela/guide-native';
+import { useGuideSurface } from './data/guide-surface';
+import { setGuideTraceSink } from '@vela/core';
 import { useBackHeld } from '@vela/skin/src/menu-key';
 import { useDispatcher } from './actions';
 import { adjacentSeasonIds, warmSeasons } from './detail-season';
@@ -166,6 +171,7 @@ const ABOUT_APP = aboutApp();
 const SIGNED_OUT_ROUTES = ['/sign-in', '/connect', '/sign-in-preview'];
 /** Apple TV: the system's in-app search opens Search (system-search.ts). */
 const appleTv = Platform.OS === 'ios' && Platform.isTV;
+if (writeGuideTrace) setGuideTraceSink(writeGuideTrace);
 
 /**
  * The core store belongs to the JavaScript runtime, not to a mount of the app's tree. On Android,
@@ -283,6 +289,7 @@ async function start(store: Store): Promise<void> {
 
 function AppProvider({ store, children, consoleUrl }: { store: Store; children: ReactNode; consoleUrl?: string }) {
   useLayoutEffect(() => watchViewerVisibility(away => store.playback.setViewerVisible(!away)), [store]);
+  const GuideSurface = useGuideSurface();
   // Pages and the player subscribe to their own values; player ticks must not
   // redraw the shell and every retained catalogue section behind the video.
   const selectHostState = useMemo(createHostStateSelector, []);
@@ -295,7 +302,8 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useLibraryOrders(store);
   useLibraryViews(store);
   useGuideViews(store);
-  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null, state.home.value?.liveAvailable);
+  const { controller: live, pending: liveSettling } = useLiveController(store, signedIn ? auth.revision : null,
+    state.home.value?.liveAvailable, GuideSurface?.rowBudgetMs);
   const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
   useRouteSession(state);
@@ -335,15 +343,21 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // The providers wrap the app whether or not they have a value: wrapping on sign-in would remount
   // every route under them (a watch route would start its session again).
   return (
-    <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
-      <MultiviewProvider value={multiview}>
-        <ServersProvider value={signedIn ? serverSwitch : null}>
-          <AppHost store={store} state={state} live={live}>
-            {children}
-          </AppHost>
-        </ServersProvider>
-      </MultiviewProvider>
-    </LiveProvider>
+    <NativeListContext.Provider value={NativeList}>
+      {/* On Apple TV the remote's focus gets into a native list neither from React's controls nor in a modal. */}
+      <NativeMixedListContext.Provider value={Platform.OS === 'ios' && Platform.isTV ? undefined : NativeList}>
+        <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
+          nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
+          <MultiviewProvider value={multiview}>
+            <ServersProvider value={signedIn ? serverSwitch : null}>
+              <AppHost store={store} state={state} live={live}>
+                {children}
+              </AppHost>
+            </ServersProvider>
+          </MultiviewProvider>
+        </LiveProvider>
+      </NativeMixedListContext.Provider>
+    </NativeListContext.Provider>
   );
 }
 
@@ -437,12 +451,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const insets = useMemo(() => ({ top: safeArea.top, right: 0, bottom: safeArea.bottom, left: 0 }), [safeArea.top, safeArea.bottom]);
   // The guide reads its own controller. Let its input update before a listings
   // response propagates the live vocabulary through the whole app host.
-  const liveView = useDeferredValue(useLiveBindings());
+  const pathname = usePathname();
+  const liveView = useDeferredValue(useLiveBindings(!live?.budgetedGuide || pathname !== '/live'));
   const multiviewContext = useMultiview();
-  const previewActive = usePreviewActivity();
+  const previewActive = usePreviewActivity(pathname);
   useLayoutEffect(() => live?.setAmbientAllowed(previewActive), [live, previewActive]);
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
-  const pathname = usePathname();
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);
   /** Whether the viewer chose the document (`?skin=`, the picker); else the server's default applies. */
@@ -531,22 +545,36 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     };
   }, [store, session]);
   useEffect(() => {
-    let cancelled = false;
+    const abort = new AbortController();
     setInstalled([]);
-    void Promise.all((appearance?.docs ?? []).filter(ref => !DOCUMENTS.some(d => d.id === ref.id)).map(async ref => {
-      try {
-        const value = await store.appearance.document(ref.url);
-        // A document resolved on this device before is not resolved at every width again.
-        const known = `skin-resolved.${ref.id}`;
-        const digest = installedDigest(JSON.stringify(value) ?? '', RENDERER_VERSION);
-        const resolved = preferences.get(known) === digest;
-        const doc = installedDocument(value, origin, resolved);
-        if (doc.id !== ref.id) throw new Error('Skin id mismatch');
-        if (!resolved) void preferences.set(known, digest);
-        return doc;
-      } catch { console.info('Ignored invalid installed skin', ref.id); return null; }
-    })).then(docs => { if (!cancelled) setInstalled(docs.filter((d): d is SkinDocument => d !== null)); });
-    return () => { cancelled = true; };
+    const downloads = (appearance?.docs ?? []).filter(ref => !DOCUMENTS.some(d => d.id === ref.id)).map(ref =>
+      store.appearance.document(ref.url).then(value => ({ ref, value }), () => null));
+    // Keep downloads concurrent but validate one skin at a time. A burst of
+    // synchronous viewport resolutions can starve the TV's JS watchdog.
+    void (async () => {
+      const docs: SkinDocument[] = [];
+      for (const download of downloads) {
+        const entry = await download;
+        if (abort.signal.aborted) return;
+        if (!entry) continue;
+        const { ref, value } = entry;
+        try {
+          const known = `skin-resolved.${ref.id}`;
+          const digest = installedDigest(JSON.stringify(value) ?? '', RENDERER_VERSION);
+          const resolved = preferences.get(known) === digest;
+          const doc = await installedDocumentInSteps(value, origin, { resolved, signal: abort.signal });
+          if (abort.signal.aborted) return;
+          if (doc.id !== ref.id) throw new Error('Skin id mismatch');
+          if (!resolved) void preferences.set(known, digest);
+          docs.push(doc);
+        } catch {
+          if (abort.signal.aborted) return;
+          console.info('Ignored invalid installed skin', ref.id);
+        }
+      }
+      if (!abort.signal.aborted) setInstalled(docs);
+    })();
+    return () => abort.abort();
   }, [appearance, origin, store]);
   const documents = useMemo(() => [...DOCUMENTS, ...installed, ...(appearance?.packs ?? []).flatMap(pack => {
     const base = DOCUMENTS.find(d => d.id === pack.engine || (pack.engine === 'cinematic' && d === DOCUMENTS[0]));
@@ -877,6 +905,9 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       } : undefined,
       image,
       tileArtwork: env.lite ? tileArtwork : undefined,
+      nativeCollections,
+      pagePaint: PagePaintSurface,
+      collectionDiagnostics: process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1',
       openRow: previous?.host.openRow ?? (row => {
         if (row.items.some(item => item.kind === 'channel')) { router.push('/live'); return; }
         store.rows.seed(rowAsRead(store.getState().home.value, row, route === 'home'), route === 'home');

@@ -21,4 +21,9 @@ test('native rows use shared time geometry and retain complete programme bounds 
   expect(drawing.cells[1]!.label).toContain('News');
   expect(drawing.cells[1]!.label).toContain('Sports');
   expect(drawing.cells[1]).not.toHaveProperty('ended');
+
+  const touch = rowDrawing({ id: 'channel', name: 'Sports' } as GuideChannel, programmes,
+    6, 96, { from: 120, to: 300 }, 150, look, false, undefined, true, true, false);
+  expect(touch.cells[0]!.android?.label).toContain('Sports. Sport. 1 PM');
+  expect(touch.cells[0]!.label).toBe('');
 });

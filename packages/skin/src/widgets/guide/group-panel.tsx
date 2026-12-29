@@ -130,7 +130,7 @@ export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bott
             <Line look={look} size={16} heading={2} weight={650} style={{ flex: 1 }}>{msg('live.filter')}</Line>
             <IconButton look={look} label={msg('ui.close')} glyph="close" onPress={() => settle(false)} />
           </View>
-          <GuideMenuItems look={look} lines={3} options={channelFilterOptions(groups)} selected={filter} onPick={value => {
+          <GuideMenuItems look={look} lines={3} active={open} maxWidth={width} room={Number.MAX_SAFE_INTEGER} onClose={() => settle(false)} options={channelFilterOptions(groups)} selected={filter} onPick={value => {
             settle(false);
             onPick(value);
           }} />

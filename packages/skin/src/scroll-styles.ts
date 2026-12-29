@@ -24,6 +24,12 @@ export function scrollStyles(style: Record<string, unknown>, route: boolean, web
   return [content, scroller];
 }
 
+/** A collection lays out its cards separately, so the route minimum cannot size its header. */
+export function collectionHeaderStyle(content: Record<string, unknown>): Record<string, unknown> {
+  const { minHeight: _minHeight, ...header } = content;
+  return header;
+}
+
 /** The rows that size and place a box, which a wrapper around it (a mask, a TV focus guide) takes
  * over from it. */
 export const GEOMETRY = new Set(['position', 'top', 'right', 'bottom', 'left', 'zIndex', 'width', 'height', 'minWidth', 'minHeight', 'maxWidth', 'maxHeight',

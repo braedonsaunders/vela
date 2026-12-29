@@ -60,3 +60,7 @@ function cueWindow(url as string, position as double) as string
     if Instr(1, url, "?") > 0 then separator = "&"
     return url + separator + "from_ms=" + stamp
 end function
+
+function subtitleCueTime(position as double, delay as double) as double
+    return position - delay
+end function

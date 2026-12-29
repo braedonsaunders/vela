@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { sectionBack } from '../../vela/src/section-route';
 import { coveredByPlayback } from '../../vela/src/covered-by-playback';
-import { formatVegaPathname, isSectionScreen, resolveVegaHref, routeVisibility, sectionNavigationState, vegaRoutes, vegaRouteSegments } from '../src/route-path';
+import { formatVegaPathname, isSectionScreen, resolveVegaHref, retainsVegaRoute, routeVisibility, sectionNavigationState, vegaRoutes, vegaRouteSegments } from '../src/route-path';
 
 test('Vega reports active route templates so the shared playback boundary can cover and restore sections', () => {
   expect(vegaRouteSegments('/sign-in')).toEqual(['(auth)', 'sign-in']);
@@ -46,6 +46,19 @@ describe('routeVisibility', () => {
     expect(routeVisibility(stack, 2, 1)).toBe('hidden');
     expect(routeVisibility(stack, 2, 0)).toBe('hidden');
   });
+});
+
+test('Vega retains its live guide under playback and releases older guides after switching sections', () => {
+  const guide = { name: '/live' };
+  const watch = { name: '/watch/[id]' };
+  const home = { name: '/' };
+  const title = { name: '/title/[id]' };
+  expect(retainsVegaRoute([guide, watch], 1, 0)).toBe(true);
+  expect(retainsVegaRoute([guide, title], 1, 0)).toBe(true);
+  expect(retainsVegaRoute([guide, home], 1, 0)).toBe(false);
+  expect(retainsVegaRoute([guide, home, watch], 2, 0)).toBe(false);
+  expect(retainsVegaRoute([guide, home, guide], 2, 0)).toBe(false);
+  expect(retainsVegaRoute([guide, home, guide], 2, 2)).toBe(true);
 });
 
 test('resolves the shared Calendar and disc routes', () => {

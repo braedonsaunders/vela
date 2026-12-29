@@ -21,3 +21,10 @@ test('Down enters the hero at the top and uses the section guide after scrolling
   expect(sectionDownDestination(1, undefined, false)).toBe(1);
   expect(sectionDownDestination(undefined, undefined, false)).toBeUndefined();
 });
+
+test('Down uses the current live page entry as loading gives way to the toolbar', () => {
+  const rememberedScene = 1;
+  expect(sectionDownDestination(rememberedScene, undefined, false, 2)).toBe(2);
+  expect(sectionDownDestination(rememberedScene, undefined, false, 3)).toBe(3);
+  expect(sectionDownDestination(rememberedScene, undefined, false, undefined)).toBe(rememberedScene);
+});

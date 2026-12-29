@@ -170,6 +170,9 @@ export const LetterFacts = createContext<LetterFactsValue>({ coarse: false });
 /** What a host draws first in a route's own scroll, before the document's nodes (SkinRoute's `lead`). */
 export const RouteLead = createContext<ReactNode>(null);
 
+/** TV Home reserves the measured height of its lead before mounting the hero. */
+export const HomeLeadLayout = createContext<{ height: number | null; viewportHeight: number } | undefined>(undefined);
+
 export const HomeScrollFocus = createContext<HomeFocus | null>(null);
 
 /** A horizontal row's scroll, which its lazily drawn items hear of (LazyRepeat). */

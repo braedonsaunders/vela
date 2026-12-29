@@ -185,7 +185,7 @@ internal class PlaybackPlan(
   val startOver: Boolean
     get() = live && liveMode == "startOver"
 
-  /** A confirmed edge join also applies when Start over already loaded this session. */
+  /** Only the first load ignores the opening cursor of an untouched session. */
   fun positionForLoad(firstLiveLoad: Boolean): Double? =
     positionSeconds.takeUnless { joinsLiveEdge || (firstLiveLoad && usesDefaultLiveStart) }
 

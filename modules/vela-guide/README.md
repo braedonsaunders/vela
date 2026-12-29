@@ -1,4 +1,6 @@
-# Apple TV guide
+# Native channel guide
+
+## Apple TV
 
 The optional `GuideSurface` hosts a two-axis UICollectionView on tvOS. UIKit owns
 focus, touch momentum, directional holds, scrolling and cell reuse. Focus targets
@@ -21,7 +23,7 @@ Stable lineup metadata crosses the bridge once, independently of programme
 updates. Visible row drawings and geometry use an opaque JSON prop decoded off
 main, with generations rejecting stale decodes. Presentation updates coalesce
 until a gesture settles. Native geometry retention is bounded to 256 channels.
-Android and web retain the shared RN guide.
+Phones and web use the shared React Native guide.
 
 The react-native-tvos hosting root retains an explicit preferred focus target.
 Crossing into UIKit uses that root's public preferred-focus contract after view
@@ -48,3 +50,26 @@ generation, bitmap readiness and placeholder alpha, plus cell focus, selection a
 background configuration. These are UI state samples, not GPU presentation times.
 Selecting an airing programme opens full screen immediately on all platforms;
 browsing only changes details, and returning retains the selected programme/time.
+
+## Android TV and Fire TV
+
+Android TV uses a single Expo view with a hardware canvas. The focused view
+handles D-pad and activation on the UI thread. A critically damped scroll
+follows selection in the same band as the shared grid. Android focus search
+and the toolbar's Down target enter the surface. Back belongs to the guide
+page, and Up from the first channel requests the top navigation.
+
+Lineup and listing payloads are decoded independently on a background executor.
+The view keeps an ID index for the lineup and retains up to 256 rows of listing
+geometry. It prepares text for the visible cells and rail in a bounded cache
+before drawing. Glide loads logos for visible channels after motion settles.
+
+Android reports at most one selection update per 100 ms and one viewport
+update per 150 ms during a hold. Key release flushes the selection, and end of
+motion flushes the viewport. Select uses the native selection at press time.
+With guide diagnostics enabled, the VelaGuide log tag records key event and
+canvas draw uptimes. The frame summary reports draws and the longest interval
+between draws, in milliseconds.
+
+The navigation math and event gates in `GuideNavigation.kt` use only Kotlin
+types. The module follows the app's existing Expo Android setup.

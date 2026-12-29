@@ -39,6 +39,31 @@ test('bootstrap advertises bulk reads and different POST bodies never share URL-
   expect(await adapter.guideWindow(query)).toBeNull();
 });
 
+test.each(['legacy', 'bulk'] as const)('only recent %s listing answers retain their bodies for ETag revalidation', async kind => {
+  const guide = kind === 'legacy' ? 'GET /vela/v0/live/guide' : 'POST /vela/v0/live/guide/window';
+  const seen = routeFetch({
+    'GET /vela/v0/bootstrap': { capabilities: { liveGuideWindow: { maxChannels: 128, maxWindowMinutes: 180 } }, rows: [] },
+    [guide]: (request: Seen) => request.headers.has('If-None-Match')
+      ? new Response(null, { status: 304 })
+      : Response.json({ items: [], continuation: 'exhausted' }, { headers: { ETag: '"listing"' } }),
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
+  await adapter.home();
+  const read = (index: number) => {
+    const window = { ...query, channelIds: [`channel-${index}`] };
+    return kind === 'legacy' ? adapter.guide(window) : adapter.guideWindow(window);
+  };
+  const first = await read(0);
+  const second = await read(1);
+  for (let index = 2; index < 32; index++) await read(index);
+  expect(await read(0)).toBe(first);
+  await read(32);
+  expect(await read(0)).toBe(first);
+  expect(seen.at(-1)!.headers.get('If-None-Match')).toBe('"listing"');
+  expect(await read(1)).not.toBe(second);
+  expect(seen.at(-1)!.headers.has('If-None-Match')).toBe(false);
+});
+
 test('capability reads made together while a page loads share one request', async () => {
   const seen = routeFetch({ 'GET /vela/v0/capabilities': {} });
   const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
@@ -75,6 +100,32 @@ test('opening the guide batches the viewer lineup when advertised', async () => 
   expect(model.channels).toHaveLength(1090);
   expect(model.channels[0]).toMatchObject({ id: '1089', favorite: true });
   expect(seen.filter(call => call.url.pathname.endsWith('/live/channels'))).toHaveLength(1);
+});
+
+test('a public description cannot replace the signed-in guide capabilities', async () => {
+  routeFetch({
+    'GET /vela/v0/bootstrap': {
+      capabilities: {
+        liveGuideWindow: { maxChannels: 128, maxWindowMinutes: 180 },
+        features: { liveLineupBatch: { available: true, maxLimit: 2048 } },
+      },
+      rows: [],
+    },
+    'GET /vela/v0/capabilities': { features: {} },
+    'GET /vela/v0/live/channels': ({ url }: Seen) => {
+      expect(url.search).toBe('?compact=1&limit=2048');
+      return { items: [], continuation: 'exhausted' };
+    },
+    'POST /vela/v0/live/guide/window': { channels: [], validUntil: query.until },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'vega');
+  await adapter.home();
+  await adapter.describe();
+  expect(await adapter.guideLineup()).toEqual([]);
+  expect((await adapter.guideWindow(query))?.channels).toEqual([]);
+  adapter.resetOptionalCapabilities();
+  await adapter.describe();
+  expect(await adapter.guideLineup()).toBeNull();
 });
 
 test('opening the guide on an older Ether reads legacy pages', async () => {

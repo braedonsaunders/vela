@@ -25,19 +25,16 @@ function scrollPosition(opener: BrowserLocator) {
   });
 }
 
-function guideScrollPosition(guide: BrowserLocator, advance = false) {
-  return guide.evaluate((section, advance) => {
-    const timeline = Array.from(section.querySelectorAll('div')).find(node =>
+function guideScrollPosition(guide: BrowserLocator) {
+  return guide.evaluate(section => {
+    const canvasScroll = section.querySelector<HTMLElement>('.vela-guide-canvas-scroll');
+    const timeline = canvasScroll ?? Array.from(section.querySelectorAll('div')).find(node =>
       node.scrollWidth > node.clientWidth && /auto|scroll/.test(getComputedStyle(node).overflowX));
-    const rows = Array.from(timeline?.querySelectorAll('div') ?? []).find(node =>
+    const rows = canvasScroll ?? Array.from(timeline?.querySelectorAll('div') ?? []).find(node =>
       node.scrollHeight > node.clientHeight && /auto|scroll/.test(getComputedStyle(node).overflowY));
     if (!timeline || !rows) return null;
-    if (advance) {
-      timeline.scrollLeft += 120;
-      rows.scrollTop += 120;
-    }
     return [timeline.scrollLeft, rows.scrollTop] as const;
-  }, advance);
+  });
 }
 
 for (const origin of cases) {
@@ -76,9 +73,17 @@ for (const origin of cases) {
         // The shell opener can be visible before the guide has landed at noon.
         await expect.poll(async () => (await guideScrollPosition(guide))?.[0] ?? 0).toBeGreaterThan(0);
         const before = (await guideScrollPosition(guide))!;
-        guideScroll = (await guideScrollPosition(guide, true))!;
-        expect(guideScroll[0]).toBe(before[0] + 120);
-        expect(guideScroll[1]).toBeGreaterThan(before[1]);
+        const box = (await guide.boundingBox())!;
+        await page.mouse.move(box.x + box.width * 0.75, box.y + box.height * 0.65);
+        await page.mouse.wheel(120, 120);
+        await expect.poll(async () => (await guideScrollPosition(guide))?.[0]).toBe(before[0] + 120);
+        await expect.poll(async () => (await guideScrollPosition(guide))?.[1] ?? 0).toBeGreaterThan(before[1]);
+        // The canvas parks its programme buttons until it has committed the native wheel offset.
+        const canvas = guide.locator('.vela-guide-canvas-scroll');
+        if (await canvas.count()) {
+          await canvas.locator('button[data-testid^="guide-programme-"][tabindex="0"]').first().waitFor({ state: 'visible' });
+        }
+        guideScroll = await guideScrollPosition(guide);
       }
       const address = await locationPath();
       const scroll = await scrollPosition(opener);

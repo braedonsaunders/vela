@@ -1,13 +1,32 @@
 import type { PlaybackPlan } from '@vela/player-api';
 
-/** The broadcast clock can point beyond the playlist. An edge join always uses
- * the playlist default, while a fresh tune without an edge does so on first load. */
+interface LiveStart {
+  firstLoad: boolean;
+  seekGeneration?: number;
+  sourceGeneration?: number;
+  recoveryAtMs?: number;
+  position: number;
+  edge?: number;
+}
+
+/** Only an untouched session's first source can carry a stale opening cursor. */
+export function liveStartDecision({ firstLoad, seekGeneration, sourceGeneration, recoveryAtMs, position, edge }: LiveStart):
+  'initial' | 'edge' | undefined {
+  const knownEdge = edge !== undefined && Number.isFinite(edge);
+  if (knownEdge && position >= edge) return 'edge';
+  const recovering = Number.isFinite(recoveryAtMs);
+  if (firstLoad && (seekGeneration ?? 1) <= 1 && (sourceGeneration ?? 1) <= 1 && !recovering) return 'initial';
+  if (Number.isFinite(position) && (knownEdge || recovering)) return undefined;
+  return 'edge';
+}
+
 export function liveStart(plan: Pick<PlaybackPlan,
-  'channelId' | 'live' | 'positionSeconds' | 'seekGeneration'> & { timeshiftRecoveryAtMs?: number }): 'initial' | 'edge' | undefined {
-  if ((!plan.live && !plan.channelId) || plan.live?.mode === 'startOver' ||
-    Number.isFinite(plan.timeshiftRecoveryAtMs)) return undefined;
-  const edge = plan.live?.liveEdgeSeconds;
-  if (edge !== undefined && Number.isFinite(edge) && plan.positionSeconds === edge) return 'edge';
-  // Ether starts at generation 1. Local adapters start at 0.
-  if (plan.seekGeneration <= 1) return 'initial';
+  'channelId' | 'live' | 'positionSeconds' | 'seekGeneration'> &
+  Partial<Pick<PlaybackPlan, 'sourceGeneration'>> & { timeshiftRecoveryAtMs?: number },
+  firstLoad = true, position = plan.positionSeconds): 'initial' | 'edge' | undefined {
+  if ((!plan.live && !plan.channelId) || plan.live?.mode === 'startOver') return undefined;
+  return liveStartDecision({
+    firstLoad, position, seekGeneration: plan.seekGeneration, sourceGeneration: plan.sourceGeneration,
+    recoveryAtMs: plan.timeshiftRecoveryAtMs, edge: plan.live?.liveEdgeSeconds,
+  });
 }

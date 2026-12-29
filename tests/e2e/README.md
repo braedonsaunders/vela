@@ -21,6 +21,18 @@ Use `--headed` to run the same gate with a visible browser. To check the
 shared sign-in helper in a shorter run, select `tests/e2e/mock/film.e2e.ts`.
 Each Film case signs in with a fresh mock grant.
 
+## Real-LAB Chromium live timing on macOS
+
+Chromium 159 on macOS can advance muted AAC playback at about half speed in headless mode, even with playable media buffered. For a clock comparison on that host, run the LAB showcase check in headed Chromium and select the same browser media pipeline used by the headless run. Keep the dedicated viewer in the release harness.
+
+```sh
+VELA_E2E_LAB_CHROMIUM_MSE=1 caffeinate -di npx --no-install e2e run \
+  --strict-cache --workers 1 --retries 0 --headed --target chromium \
+  tests/e2e/specs/live-tv.e2e.ts
+```
+
+This mode needs the repository-pinned full Chromium build. The check still waits two minutes and requires the LIVE badge at the end.
+
 ## Firefox Film playback smoke
 
 Run from the repository root after installing the frozen workspace dependencies.

@@ -76,6 +76,21 @@ test('renders WebVTT against title time and refreshes signed windows', () => {
   `)).toBe('true\nHello & goodbye\nSecond line\ntrue\n/captions.vtt?sig=abc&from_ms=65250');
 });
 
+test('subtitle delay shifts cues on the title clock and is offered only for a Vela text document', () => {
+  expect(evaluate(`
+    print subtitleCueTime(70.0, 5.0) = 65
+    print subtitleCueTime(60.0, -5.0) = 65
+    m.playing = { completed: false, failed: false, menu: "subtitles", subtitleDelay: 5.0, plan: { subtitleTracks: [] } }
+    m.captionTrack = invalid
+    print playerActions().Count()
+    m.captionTrack = { url: "/captions.vtt" }
+    entries = playerActions()
+    print entries[1].data = 4.5
+    print entries[2].data = 5.5
+    print entries[3].data = 0
+  `)).toBe('true\ntrue\n2\ntrue\ntrue\ntrue');
+});
+
 test('only flagged credits with a next episode end playback', () => {
   expect(evaluate(`
     m.video = { state: "playing" }

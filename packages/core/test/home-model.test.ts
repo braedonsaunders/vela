@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { homeModel, viewerAvatar } from '../src/discovery/models';
+import { homeModel, homeModelInSlices, viewerAvatar } from '../src/discovery/models';
 import type { Bootstrap } from '../src/wire';
 
 const feature = { available: false };
@@ -16,6 +16,24 @@ const bootstrap = (rows: unknown[]) =>
   }) as unknown as Bootstrap;
 
 describe('homeModel', () => {
+  test('the budgeted Home model yields while matching the complete shelf projection', async () => {
+    const data = bootstrap([row('resume', [channel('a'), channel('b')]), row('next-up', []), row('latest', [channel('c')])]);
+    const controller = new AbortController();
+    let yielded = false;
+    const reading = homeModelInSlices(data, undefined, 2560, 0, controller.signal);
+    setTimeout(() => { yielded = true; }, 0);
+    expect(await reading).toEqual(homeModel(data));
+    expect(yielded).toBe(true);
+  });
+
+  test('an interrupted Home projection leaves the result unpublished', async () => {
+    const data = bootstrap([row('resume', [channel('a'), channel('b')])]);
+    const controller = new AbortController();
+    const reading = homeModelInSlices(data, undefined, 2560, 0, controller.signal);
+    controller.abort();
+    await expect(reading).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
   test('leaves out a row with nothing in it', () => {
     const model = homeModel(bootstrap([row('resume', [channel('a')]), row('nextup', []), row('latest', [channel('b')])]));
     expect(model.rows.map(r => r.id)).toEqual(['resume', 'latest']);

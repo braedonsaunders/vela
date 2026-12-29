@@ -209,7 +209,6 @@ export function createWindowsPlayerHost(node: HTMLElement, initial: VelaPlayerPr
       document.removeEventListener('fullscreenchange', bounds);
       unsubscribe();
       restore();
-      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
       send({ kind: 'dispose', id });
     },
   };

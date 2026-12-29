@@ -43,7 +43,9 @@ export default {
   targets: [
     {
       name: 'chromium',
-      engine: mutedBrowser('chromium'),
+      engine: mutedBrowser('chromium', {
+        disableWebGpu: process.env.VELA_E2E_LAB_CHROMIUM_MSE === '1',
+      }),
       app,
     },
     {

@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { PlexAdapter } from '../src/adapter/plex';
 import { decidedQuality } from '../src/adapter/plex/media';
-import { cappedClient, DEFAULT_STREAMING, streamingLimit, streamingSettings, withinStreamingCap } from '../src/streaming';
+import { cappedClient, DEFAULT_STREAMING, STREAMING_LIMITS, STREAMING_QUALITIES, streamingLimit, streamingSettings, withinStreamingCap } from '../src/streaming';
 import { PlayerSettings, initialPlayerSettings, storedPlayerSettings } from '../src/store/player-settings';
 import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
@@ -23,6 +23,23 @@ describe('streaming settings', () => {
     expect(DEFAULT_STREAMING).toEqual({ wifi: 'original', mobile: '720p' });
     expect(streamingLimit(DEFAULT_STREAMING, false)).toBeNull();
     expect(streamingLimit(DEFAULT_STREAMING, true)).toEqual({ maxWidth: 1280, maxHeight: 720, maxBitrate: 4_000_000 });
+  });
+
+  test('from 4K down to 144p, each choice asks for less than the one before', () => {
+    const [first, ...capped] = STREAMING_QUALITIES;
+    expect(first).toBe('original');
+    expect(capped).toEqual(['2160p', '1440p', '1080p', '720p', '480p', '360p', '240p', '144p']);
+    capped.forEach((quality, i) => {
+      if (quality === 'original') throw new Error('original is listed twice');
+      const limit = STREAMING_LIMITS[quality];
+      expect(`${limit.maxHeight}p`).toBe(quality);
+      expect(streamingLimit({ wifi: quality, mobile: 'original' }, false)).toEqual(limit);
+      expect(streamingSettings({ wifi: quality, mobile: quality })).toEqual({ wifi: quality, mobile: quality });
+      const above = capped[i - 1];
+      if (!above || above === 'original') return;
+      expect(limit.maxBitrate).toBeLessThan(STREAMING_LIMITS[above].maxBitrate);
+      expect(limit.maxWidth).toBeLessThan(STREAMING_LIMITS[above].maxWidth);
+    });
   });
 
   test('stored settings are read defensively', () => {

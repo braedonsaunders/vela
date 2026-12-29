@@ -7,6 +7,7 @@ import type { LiveSnapshot } from '../../web/engine/model';
 import type { Playlist, Segment } from '../../web/engine/hls';
 import { playlistChanged } from '../../web/engine/hls';
 import { behindLive, liveLag } from '../../web/engine/live-behind';
+import { liveStart } from '../live-start';
 
 export interface LiveWindowState {
   windowStartSeconds: number | null;
@@ -93,17 +94,9 @@ export function serverLiveEdge(plan: PlaybackPlan, nowMs = Date.now()): number |
  * - For Live TV with an explicit timeshift or start-over offset inside the DVR window,
  *   returns `Math.max(0, startingPosition - origin)`.
  */
-export function shakaStartTime(plan: PlaybackPlan, startingPosition: number, origin: number): number | null {
-  if (!plan.live) return Math.max(0, startingPosition - origin);
-  // The edge is no explicit offset: a plan names it for a viewer who has not watched yet, and after Go live.
-  if (plan.live.mode !== 'startOver' && plan.live.liveEdgeSeconds !== undefined && startingPosition >= plan.live.liveEdgeSeconds) return null;
-  if (plan.live.mode === 'startOver' || plan.seekGeneration > 0) {
-    return Math.max(0, startingPosition - origin);
-  }
-  if (Number.isFinite(plan.live.behindLiveSeconds) && plan.live.behindLiveSeconds! > 2 && startingPosition > origin) {
-    return Math.max(0, startingPosition - origin);
-  }
-  return null;
+export function shakaStartTime(plan: PlaybackPlan, startingPosition: number, origin: number, firstLoad = true, localRetry = false): number | null {
+  if (!localRetry && liveStart(plan, firstLoad, startingPosition) !== undefined) return null;
+  return Math.max(0, startingPosition - origin);
 }
 
 /** Builds a LiveSnapshot directly from Shaka's live `seekRange()` plus Ether's server plan. */

@@ -1,4 +1,5 @@
 // Mute and the slider share their implementation in the toolbar and in its Volume menu.
+import type { NativeControlsVolumeProps } from './native-controls-contract';
 import { View } from 'react-native';
 import { useTrackScrub } from './use-track-scrub';
 import { msg } from '@vela/core';
@@ -13,6 +14,8 @@ interface Props {
   send(command: CommandInput): void;
   onActive(active: boolean): void;
   slider: boolean;
+  showMutedLevel?: boolean;
+  NativeSlider?: React.ComponentType<NativeControlsVolumeProps>;
 }
 
 const SLIDER_WIDTH = 104;
@@ -23,7 +26,7 @@ export function volumeSliderWidth(look: PlayerLook) {
   return look.size(SLIDER_WIDTH) + look.size(SLIDER_MARGIN) + look.size(VOLUME_GAP);
 }
 
-export function Volume({ look, view, send, onActive, slider }: Props) {
+export function Volume({ look, view, send, onActive, slider, NativeSlider, showMutedLevel }: Props) {
   const silent = view.muted || view.volume <= 0;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(VOLUME_GAP) }}>
@@ -35,7 +38,16 @@ export function Volume({ look, view, send, onActive, slider }: Props) {
         testID="player-mute"
         onPress={() => send({ type: 'mute', muted: !view.muted })}
       />
-      {slider ? (
+      {slider && NativeSlider ? (
+        <NativeSlider level={showMutedLevel ? view.volume : silent ? 0 : view.volume} label={msg('ui.volume')}
+          track={look.size(4)} knob={look.size(12)} trackColor={look.trackStrong} ink={look.ink}
+          testID="player-volume" style={{ width: look.size(SLIDER_WIDTH), height: look.size(22), marginRight: look.size(SLIDER_MARGIN) }}
+          onVolume={({ nativeEvent: { value, phase } }) => {
+            if (phase === 'begin') onActive(true);
+            else if (phase === 'end' || phase === 'cancel') onActive(false);
+            if (phase !== 'cancel') send({ type: 'volume', value });
+          }} />
+      ) : slider ? (
         <Slider look={look} level={view.muted ? 0 : view.volume} send={send} onActive={onActive} />
       ) : null}
     </View>

@@ -357,7 +357,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
   const bridgedPlan = useMemo(() => {
     if (!plan) return undefined;
     const start = liveStart(plan);
-    return { ...plan, playActionId: props.playActionId, usesDefaultLiveStart: start !== undefined, joinsLiveEdge: start === 'edge' };
+    return { ...plan, playActionId: props.playActionId, usesDefaultLiveStart: start !== undefined,
+      joinsLiveEdge: liveStart(plan, false) === 'edge' };
   }, [plan, props.playActionId]);
   return createElement(NativeView, {
     ref: nativeView,

@@ -152,7 +152,10 @@ internal class AdaptiveVod(private val targetBytes: Int) {
     }
   }
 
-  fun loadControl(buffering: PlaybackBuffering, allocator: DefaultAllocator, backBufferMs: Int): LoadControl = object : DefaultLoadControl(
+  fun loadControl(
+    buffering: PlaybackBuffering, allocator: DefaultAllocator, backBufferMs: Int,
+    liveStartupReserveUs: () -> Long,
+  ): LoadControl = object : DefaultLoadControl(
     allocator,
     buffering.minimumMs, buffering.minimumMs, buffering.maximumMs, buffering.maximumMs,
     buffering.startMs, buffering.startMs, buffering.resumeMs, buffering.resumeMs,
@@ -245,7 +248,10 @@ internal class AdaptiveVod(private val targetBytes: Int) {
 
     override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
       val current = active(parameters)
-      if (current == null) return super.shouldStartPlayback(parameters)
+      if (current == null) {
+        if (!parameters.rebuffering && parameters.bufferedDurationUs < liveStartupReserveUs()) return false
+        return super.shouldStartPlayback(parameters)
+      }
       current.rebuffer(parameters.lastRebufferRealtimeMs)
       val start = when {
         allocator.totalBytesAllocated >= targetBytes && parameters.bufferedDurationUs > 0 -> true

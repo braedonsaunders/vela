@@ -1,29 +1,43 @@
+import { liveStartDecision } from '../../../src/live-start';
+
 interface LiveJoin {
   live?: boolean;
   startOver?: boolean;
   liveEdge?: number;
   liveWindowStart?: number;
+  seekGeneration?: number;
+  sourceGeneration?: number;
+  timeshiftRecoveryAtMs?: number;
 }
 
-/** Whether a plan's position is the live edge itself: nobody has watched yet, or the viewer went live. */
-export function joinsLiveEdge(session: LiveJoin, at: number): boolean {
-  return !!session.live && !session.startOver && session.liveEdge !== undefined && at >= session.liveEdge;
+/** Whether an opening should use the current playlist rather than the server plan cursor. */
+export function usesLivePlaylistStart(session: LiveJoin, at: number, firstLoad = true): boolean {
+  return !!session.live && !session.startOver && liveStartDecision({
+    firstLoad, position: at, edge: session.liveEdge,
+    seekGeneration: session.seekGeneration, sourceGeneration: session.sourceGeneration, recoveryAtMs: session.timeshiftRecoveryAtMs,
+  }) !== undefined;
+}
+
+/** Estimate the opening for state and telemetry. The media backend joins the actual playlist. */
+export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: number, sought: boolean, firstLoad = true): number {
+  const { liveEdge, liveWindowStart } = session;
+  const atEdge = usesLivePlaylistStart(session, at, firstLoad);
+  if (liveEdge === undefined || !Number.isFinite(liveEdge)) return atEdge ? 0 : at;
+  const belowWindow = sought && !session.startOver && liveWindowStart !== undefined && at < liveWindowStart;
+  return atEdge || belowWindow ? Math.max(liveWindowStart ?? 0, liveEdge - targetSeconds) : at;
 }
 
 /**
- * Where a session's media opens. A plan names the live edge for a viewer who has not watched yet, and
- * so does Go live. Nothing is published past it: opened there, the player would drop the newest segment
- * and wait for the next one with nothing in hand. Start the live latency target behind it instead.
- *
- * After a seek (`sought`) a position below the window has slid out of the playlist, so it joins the
- * edge too. Without one, a fresh tune at zero already does: the pipeline picks the start itself.
+ * WebKit can report a live range without an end just after the metadata. A seek there may be ignored, which leaves
+ * the player at the far end of the window, so the join then uses the server's live position (`planned`).
  */
-export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: number, sought: boolean): number {
-  const { liveEdge, liveWindowStart } = session;
-  if (liveEdge === undefined) return at;
-  const atEdge = joinsLiveEdge(session, at) || (sought && at >= liveEdge);
-  const belowWindow = sought && !session.startOver && liveWindowStart !== undefined && at < liveWindowStart;
-  return atEdge || belowWindow ? Math.max(liveWindowStart ?? 0, liveEdge - targetSeconds) : at;
+export function nativeLiveEdgeStart(seekable: Pick<TimeRanges, 'length' | 'start' | 'end'>, targetSeconds: number, planned?: number): number | null {
+  for (let i = seekable.length - 1; i >= 0; i--) {
+    const start = seekable.start(i), end = seekable.end(i);
+    if (end === Infinity) return planned === undefined || !Number.isFinite(planned) ? null : Math.max(start, planned);
+    if (start < end) return nativeLiveStart(end - targetSeconds, seekable);
+  }
+  return null;
 }
 
 /**
@@ -33,7 +47,13 @@ export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: n
  * or it can start at the far end of the window.
  */
 export function nativeLiveStart(target: number, seekable: Pick<TimeRanges, 'length' | 'start' | 'end'>): number | null {
-  const last = seekable.length - 1;
-  if (last < 0 || seekable.end(last) <= seekable.start(0)) return null;
-  return Math.max(seekable.start(0), Math.min(target, seekable.end(last)));
+  let latest: number | null = null;
+  for (let i = 0; i < seekable.length; i++) {
+    const start = seekable.start(i), end = seekable.end(i);
+    if (start >= end) continue;
+    // A hole has no media to seek to. Join the next range towards live.
+    if (target <= end) return Math.max(start, target);
+    latest = end;
+  }
+  return latest;
 }

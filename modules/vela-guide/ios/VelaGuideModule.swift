@@ -2,22 +2,46 @@ import ExpoModulesCore
 import UIKit
 import React
 
+private let openingKey = "vela.guide.opening-lineup"
+private let recentOpeningScopes = "vela.guide.recent-opening-scopes"
+
 public final class VelaGuideModule: Module {
     public func definition() -> ModuleDefinition {
         Name("VelaGuide")
+        Constant("supportsGuideRowDeltas") { true }
+        Function("writeGuideTrace") { (line: String) in GuideNativeDiagnostics.trace(line) }
+        Function("readOpeningLineup") { UserDefaults.standard.string(forKey: openingKey) }
+        Function("writeOpeningLineup") { (value: String) in
+            guard value.utf8.count <= 64 * 1024 else { return }
+            UserDefaults.standard.set(value, forKey: openingKey)
+        }
+        Function("readScopedOpeningLineup") { (scope: String) -> String? in
+            guard scope.utf8.count <= 512 else { return nil }
+            return UserDefaults.standard.string(forKey: "\(openingKey).viewer.\(scope)")
+        }
+        Function("writeScopedOpeningLineup") { (scope: String, value: String) in
+            guard scope.utf8.count <= 512, value.utf8.count <= 64 * 1024 else { return }
+            let storage = UserDefaults.standard
+            let recent = storage.stringArray(forKey: recentOpeningScopes) ?? []
+            storage.set(value, forKey: "\(openingKey).viewer.\(scope)")
+            guard recent.last != scope else { return }
+            let scopes = recent.filter { $0 != scope } + [scope]
+            for expired in scopes.dropLast(4) { storage.removeObject(forKey: "\(openingKey).viewer.\(expired)") }
+            storage.set(Array(scopes.suffix(4)), forKey: recentOpeningScopes)
+        }
         View(VelaGuideRowView.self) {
             Events("onFocusProgramme", "onPressProgramme")
             Prop("drawing") { (view: VelaGuideRowView, drawing: [String: Any]) in view.drawRow(drawing) }
             Prop("selected") { (view: VelaGuideRowView, id: String) in view.select(id) }
         }
         View(VelaGuideCollectionView.self) {
-            Events("onWindow", "onProgramme", "onExit")
+            Events("onWindow", "onProgramme", "onExit", "onDataApplied")
             // Keep the large, stable lineup opaque to Expo's recursive per-update prop conversion.
-            Prop("lineup") { (view: VelaGuideCollectionView, json: String) in
-                guard let data = json.data(using: .utf8), let channels = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
-                view.setChannels(channels)
-            }
+            Prop("lineup") { (view: VelaGuideCollectionView, json: String) in view.setLineupJSON(json) }
             Prop("data") { (view: VelaGuideCollectionView, json: String) in view.setDataJSON(json) }
+            #if os(iOS)
+            Prop("selection") { (view: VelaGuideCollectionView, state: [String: String]) in view.setSelection(state) }
+            #endif
             Prop("command") { (view: VelaGuideCollectionView, command: [String: Any]) in view.navigate(command) }
             Prop("diagnostics") { (view: VelaGuideCollectionView, enabled: Bool) in view.diagnostics = enabled }
             Prop("active") { (view: VelaGuideCollectionView, active: Bool) in view.setActive(active) }
@@ -52,7 +76,7 @@ let guideInitialBackground = UIColor(red: 9 / 255, green: 11 / 255, blue: 14 / 2
 let guideInitialSurface = UIColor(red: 21 / 255, green: 25 / 255, blue: 30 / 255, alpha: 1)
 
 private let fonts = NSCache<NSString, UIFont>()
-private func face(_ family: String?, size: NSNumber, weight: String) -> UIFont {
+func guideFont(_ family: String?, size: NSNumber, weight: String) -> UIFont {
     let key = "\(family ?? "")|\(size)|\(weight)" as NSString
     if let cached = fonts.object(forKey: key) { return cached }
     let font = RCTFont.update(nil, withFamily: family, size: size, weight: weight, style: nil, variant: nil, scaleMultiplier: 1)
@@ -74,11 +98,11 @@ private struct Cell {
     }
 }
 
-private final class ProgrammeElement: UIAccessibilityElement {
+final class ProgrammeElement: UIAccessibilityElement {
     var focus: (() -> Void)?
-    var press: (() -> Void)?
+    var press: (() -> Bool)?
     override func accessibilityElementDidBecomeFocused() { super.accessibilityElementDidBecomeFocused(); focus?() }
-    override func accessibilityActivate() -> Bool { press?(); return true }
+    override func accessibilityActivate() -> Bool { press?() ?? false }
 }
 
 /** One passive view per recycled row. Bitmaps are prepared away from the UI thread. */
@@ -86,7 +110,9 @@ final class VelaGuideRowView: ExpoView {
     let onFocusProgramme = EventDispatcher()
     let onPressProgramme = EventDispatcher()
     private let picture = CALayer(), ring = CALayer()
-    private let lifted = CALayer(), liftedText = CALayer()
+    private let lifted = CALayer(), liftedFill = CALayer(), liftedText = CALayer()
+    private let focusShadow = CALayer()
+    var focusFill = UIColor.white.withAlphaComponent(0.055).cgColor
     private var labels: [(cell: Cell, clip: CALayer, text: CALayer)] = []
     private var labelPool: [(clip: CALayer, text: CALayer)] = []
     private var cells: [Cell] = []
@@ -95,6 +121,7 @@ final class VelaGuideRowView: ExpoView {
     private var visibleViewport: CGRect?
     private var externalScrollX: CGFloat?
     private var originX: CGFloat = 0
+    private var paintedOriginX: CGFloat = 0
     private var radius: CGFloat = 0
     private weak var scroll: UIScrollView?
     private var observation: NSKeyValueObservation?
@@ -109,7 +136,13 @@ final class VelaGuideRowView: ExpoView {
         layer.addSublayer(picture)
         ring.backgroundColor = UIColor.clear.cgColor
         ring.borderWidth = 2
+        layer.addSublayer(focusShadow)
+        focusShadow.shadowColor = UIColor.black.cgColor
+        focusShadow.shadowOpacity = 0.3
+        focusShadow.shadowRadius = 2
+        focusShadow.shadowOffset = .zero
         layer.addSublayer(lifted)
+        lifted.addSublayer(liftedFill)
         lifted.addSublayer(liftedText)
         lifted.masksToBounds = true
         layer.addSublayer(ring)
@@ -152,25 +185,26 @@ final class VelaGuideRowView: ExpoView {
             let safe = viewport.insetBy(dx: min(6, viewport.width / 4), dy: 3)
             let rect = cell.rect.intersection(safe)
             guard !rect.isNull, rect.width > 0, rect.height > 0 else {
-                ring.isHidden = true; lifted.isHidden = true; CATransaction.commit(); return
+                ring.isHidden = true; lifted.isHidden = true; focusShadow.isHidden = true; CATransaction.commit(); return
             }
             let scale: CGFloat = UIAccessibility.isReduceMotionEnabled ? 1 : 1.045
-            let sx = min(scale, safe.width / rect.width), sy = min(scale, safe.height / rect.height)
-            let centre = CGPoint(x: max(safe.minX + rect.width * sx / 2, min(safe.maxX - rect.width * sx / 2, rect.midX)),
-                                 y: max(safe.minY + rect.height * sy / 2, min(safe.maxY - rect.height * sy / 2, rect.midY)))
-            // Encode the bounded centre as an anchor so edge tiles grow inward
-            // throughout the spring, without jumping sideways at focus entry.
-            let anchor = CGPoint(
-                x: sx > 1 ? max(0, min(1, 0.5 - (centre.x - rect.midX) / (rect.width * (sx - 1)))) : 0.5,
-                y: sy > 1 ? max(0, min(1, 0.5 - (centre.y - rect.midY) / (rect.height * (sy - 1)))) : 0.5)
+            let sy = min(scale, safe.height / rect.height)
+            let halfHeight = rect.height * sy / 2
+            let centreY = max(safe.minY + halfHeight, min(safe.maxY - halfHeight, rect.midY))
+            // Grow into free vertical space and keep both time boundaries fixed.
+            let anchorY = sy > 1 ? max(0, min(1, 0.5 - (centreY - rect.midY) / (rect.height * (sy - 1)))) : 0.5
+            let anchor = CGPoint(x: 0.5, y: anchorY)
             let position = CGPoint(x: rect.minX + anchor.x * rect.width, y: rect.minY + anchor.y * rect.height)
             ring.anchorPoint = anchor; lifted.anchorPoint = anchor
             ring.bounds = CGRect(origin: .zero, size: rect.size); ring.position = position; ring.cornerRadius = radius; ring.isHidden = false
-            ring.backgroundColor = UIColor.white.withAlphaComponent(0.055).cgColor
-            ring.shadowColor = UIColor.black.cgColor; ring.shadowOpacity = 0.3
-            ring.shadowRadius = 2; ring.shadowOffset = .zero
-            ring.shadowPath = UIBezierPath(roundedRect: ring.bounds, cornerRadius: radius).cgPath
+            focusShadow.anchorPoint = anchor
+            focusShadow.bounds = ring.bounds
+            focusShadow.position = position
+            focusShadow.shadowPath = UIBezierPath(roundedRect: ring.bounds, cornerRadius: radius).cgPath
+            focusShadow.isHidden = false
             lifted.bounds = CGRect(origin: .zero, size: rect.size); lifted.position = position; lifted.cornerRadius = radius
+            liftedFill.frame = lifted.bounds
+            liftedFill.backgroundColor = focusFill
             lifted.contents = picture.contents
             lifted.contentsRect = CGRect(x: rect.minX / max(1, picture.bounds.width), y: rect.minY / max(1, picture.bounds.height), width: rect.width / max(1, picture.bounds.width), height: rect.height / max(1, picture.bounds.height))
             lifted.isHidden = picture.contents == nil
@@ -179,8 +213,8 @@ final class VelaGuideRowView: ExpoView {
                 liftedText.frame = CGRect(x: 12, y: cell.rect.minY - rect.minY, width: entry.text.bounds.width, height: entry.text.bounds.height)
                 liftedText.contentsScale = entry.text.contentsScale
             } else { liftedText.contents = nil }
-            for surface in [ring, lifted] {
-                let transform = CATransform3DMakeScale(sx, sy, 1)
+            for surface in [ring, lifted, focusShadow] {
+                let transform = CATransform3DMakeScale(1, sy, 1)
                 if !changed && !CATransform3DEqualToTransform(surface.transform, transform) {
                     surface.removeAnimation(forKey: "focusLift")
                 }
@@ -191,54 +225,66 @@ final class VelaGuideRowView: ExpoView {
                     spring.duration = spring.settlingDuration; surface.add(spring, forKey: "focusLift")
                 }
             }
-        } else { ring.isHidden = true; lifted.isHidden = true; liftedText.contents = nil }
+        } else { ring.isHidden = true; lifted.isHidden = true; focusShadow.isHidden = true; liftedText.contents = nil }
         CATransaction.commit()
+        guard !accessibilityElementsHidden else { return }
         for case let element as ProgrammeElement in accessibilityElements ?? [] {
             element.accessibilityTraits = element.accessibilityIdentifier == id ? [.button, .selected] : .button
         }
     }
 
     private func refreshAccessibility() {
+        guard !accessibilityElementsHidden else { return }
         accessibilityElements = cells.map { cell -> ProgrammeElement in
             let element = ProgrammeElement(accessibilityContainer: self)
             element.accessibilityIdentifier = cell.id; element.accessibilityLabel = cell.label
             element.accessibilityFrameInContainerSpace = cell.rect; element.accessibilityTraits = cell.id == selected ? [.button, .selected] : .button
             element.focus = { [weak self] in self?.onFocusProgramme(["id": cell.id]) }
-            element.press = { [weak self] in self?.onPressProgramme(["id": cell.id]) }
+            element.press = { [weak self] in
+                guard let self else { return false }
+                self.onPressProgramme(["id": cell.id])
+                return true
+            }
             return element
         }
     }
 
-    func drawRow(_ raw: [String: Any]) {
+    func drawRow(_ raw: [String: Any], scale: CGFloat? = nil, showsPendingFrame: Bool = false) {
         generation += 1
         let token = generation
         work?.cancel()
         let width = max(1, (raw["width"] as? NSNumber)?.doubleValue ?? 1)
         let height = max(1, (raw["height"] as? NSNumber)?.doubleValue ?? 1)
         let nextOrigin = (raw["originX"] as? NSNumber)?.doubleValue ?? 0
-        let retainPicture = channel == (raw["channelId"] as? String ?? "") && originX == nextOrigin
-            && picture.bounds.size == CGSize(width: width, height: height) && picture.contents != nil
+        let nextChannel = raw["channelId"] as? String ?? ""
+        let retainPicture = channel == nextChannel && picture.bounds.height == height && picture.contents != nil
         originX = nextOrigin
         radius = (raw["radius"] as? NSNumber)?.doubleValue ?? 0
         let r = radius
-        let nextChannel = raw["channelId"] as? String ?? ""
         let palette = raw["colours"] as? [String: Any] ?? [:]
         let colors = palette.mapValues(guideColour)
         let nextCells = (raw["cells"] as? [[String: Any]] ?? []).map { Cell($0, height: height) }
         let titleSize = (raw["titleSize"] as? NSNumber) ?? 18.2
         let detailSize = (raw["detailSize"] as? NSNumber) ?? 15.6
-        let titleFont = face(raw["font"] as? String, size: titleSize, weight: "600")
-        let boldFont = face(raw["boldFont"] as? String, size: titleSize, weight: "700")
-        let detailFont = face(raw["font"] as? String, size: detailSize, weight: "400")
-        let displayScale = window?.screen.scale ?? 2
+        let titleFont = guideFont(raw["font"] as? String, size: titleSize, weight: "600")
+        let boldFont = guideFont(raw["boldFont"] as? String, size: titleSize, weight: "700")
+        let detailFont = guideFont(raw["font"] as? String, size: detailSize, weight: "400")
+        let displayScale = max(1, scale ?? window?.screen.scale ?? 2)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        backgroundColor = colors["background"] ?? guideInitialBackground
+        backgroundColor = showsPendingFrame ? .clear : colors["background"] ?? guideInitialBackground
+        lifted.backgroundColor = showsPendingFrame ? (colors["background"] ?? guideInitialBackground).cgColor : nil
         // withAlphaComponent(0.5) used to turn the skin's 4.5% white tint into
         // 50% white every time a bitmap was replaced. Placeholders are opaque surface.
-        if !retainPicture { picture.contents = nil }
-        picture.backgroundColor = (colors["surface"] ?? guideInitialSurface).cgColor
-        picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
-        if !retainPicture {
+        picture.backgroundColor = (showsPendingFrame ? UIColor.clear : colors["surface"] ?? guideInitialSurface).cgColor
+        if retainPicture {
+            // A new drawing window can have a different origin. Keep the
+            // current programme pixels at their absolute time until it paints.
+            let shift = paintedOriginX - nextOrigin
+            picture.frame.origin.x = shift
+            for entry in labels { entry.clip.frame = entry.cell.rect.offsetBy(dx: shift, dy: 0) }
+        } else {
+            picture.contents = nil
+            picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
             for entry in labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
             labels.removeAll(keepingCapacity: true)
         }
@@ -251,8 +297,10 @@ final class VelaGuideRowView: ExpoView {
         let job = DispatchWorkItem { [weak self] in
             let format = UIGraphicsImageRendererFormat(); format.scale = displayScale; format.opaque = false; format.preferredRange = .standard
             let image = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).image { ctx in
-                (colors["background"] ?? guideInitialBackground).setFill()
-                ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                if !showsPendingFrame {
+                    (colors["background"] ?? guideInitialBackground).setFill()
+                    ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+                }
                 (colors["edge"] ?? .clear).setFill()
                 ctx.fill(CGRect(x: 0, y: height - 1, width: width, height: 1))
                 for cell in nextCells {
@@ -282,13 +330,15 @@ final class VelaGuideRowView: ExpoView {
                     (cell.title as NSString).draw(in: CGRect(x: 0, y: y, width: size.width, height: titleHeight + 1), withAttributes: title)
                     if !cell.detail.isEmpty { (cell.detail as NSString).draw(in: CGRect(x: 0, y: y + titleHeight + 5, width: size.width, height: detailFont.lineHeight + 1), withAttributes: detail) }
                 }
-                return (cell, texture.preparingForDisplay()?.cgImage ?? texture.cgImage, texture.size)
+                return (cell, texture.cgImage, texture.size)
             }
-            let background = image.preparingForDisplay()?.cgImage ?? image.cgImage
+            let background = image.cgImage
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.generation == token else { return }
                 if self.scroll == nil { self.observeScroll() }
                 CATransaction.begin(); CATransaction.setDisableActions(true)
+                self.paintedOriginX = nextOrigin
+                self.picture.frame = CGRect(x: 0, y: 0, width: width, height: height)
                 self.picture.contents = background
                 for entry in self.labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
                 self.labels.removeAll(keepingCapacity: true)
@@ -296,7 +346,7 @@ final class VelaGuideRowView: ExpoView {
                     let (cell, texture, size) = entry
                     if index == self.labelPool.count {
                         let clip = CALayer(), text = CALayer()
-                        clip.addSublayer(text); self.layer.insertSublayer(clip, below: self.lifted)
+                        clip.addSublayer(text); self.layer.insertSublayer(clip, below: self.focusShadow)
                         self.labelPool.append((clip, text))
                     }
                     let (clip, text) = self.labelPool[index]
@@ -306,11 +356,15 @@ final class VelaGuideRowView: ExpoView {
                     self.labels.append((cell, clip, text))
                 }
                 self.positionLabels(); self.select(self.selected, refresh: true); CATransaction.commit()
+                self.onPictureReady?()
             }
         }
         work = job
         DispatchQueue.global(qos: .userInitiated).async(execute: job)
     }
+
+    var onPictureReady: (() -> Void)?
+    var hasPicture: Bool { picture.contents != nil }
 
     var frameState: [String: Any] {
         ["channel": channel, "generation": generation, "ready": picture.contents != nil,
@@ -320,12 +374,19 @@ final class VelaGuideRowView: ExpoView {
 
     func setVisibleOffset(_ x: CGFloat, viewport: CGRect) {
         guard externalScrollX != x || visibleViewport != viewport else { return }
-        externalScrollX = x; visibleViewport = viewport; positionLabels()
+        let shifted = externalScrollX != x
+        externalScrollX = x; visibleViewport = viewport
+        if shifted { positionLabels() }
         if !selected.isEmpty { select(selected, refresh: true) }
     }
 
+    func hasProgrammes(in viewport: CGRect) -> Bool {
+        if cells.contains(where: { $0.rect.maxX > viewport.minX && $0.rect.minX < viewport.maxX }) { return true }
+        return labels.contains { $0.clip.frame.maxX > viewport.minX && $0.clip.frame.minX < viewport.maxX }
+    }
+
     private func positionLabels() {
-        let left = (externalScrollX ?? scroll?.contentOffset.x ?? originX) - originX
+        let left = (externalScrollX ?? scroll?.contentOffset.x ?? originX) - paintedOriginX
         CATransaction.begin(); CATransaction.setDisableActions(true)
         for entry in labels {
             let shift = min(max(0, left - entry.cell.rect.minX), max(0, entry.cell.rect.width - 1))

@@ -1,4 +1,5 @@
 {
-  "platforms": ["apple"],
-  "apple": { "modules": ["VelaGuideModule"] }
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["VelaGuideModule"] },
+  "android": { "modules": ["app.ether.vela.guide.VelaGuideModule"] }
 }

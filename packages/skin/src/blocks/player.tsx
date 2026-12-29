@@ -4,6 +4,7 @@
 // - At most one `player` block is active per page.
 // - ALWAYS MUTED in preview: never emits audio on its own.
 // - Pressing the preview dispatches `play` `{ channel: channelId }` to tune into full-screen playback.
+import { guideClockChannelById } from '@vela/core';
 import { useCallback, useEffect, useId, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
@@ -78,7 +79,7 @@ export function PlayerBlock({ node, ctx }: { node: PlayerBlockNode; ctx: Ctx }) 
     channelEntry?.value && typeof channelEntry.value === 'object'
       ? (channelEntry.value as Record<string, unknown>)
       : undefined;
-  const guideChannel = liveView.guide?.channels.find(c => c.id === channelId);
+  const guideChannel = guideClockChannelById(liveView.guide, channelId);
   const channelName = (typeof channelRecord?.name === 'string' && channelRecord.name) || guideChannel?.name || channelId;
   const channelNumber = (typeof channelRecord?.number === 'string' && channelRecord.number) || guideChannel?.number || '';
 

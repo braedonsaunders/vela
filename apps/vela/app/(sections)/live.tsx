@@ -23,7 +23,10 @@ export default function Live() {
   const active = useSectionFocus() ?? false;
   useReturnFocus(active);
   const held = useGuideHeld();
-  useLiveSurface('guide', active && !!host && !held, interactive && vela.viewerReady && host?.env.landscapePhone !== true);
+  // Fetch listings while the page resolves its skin. Only the ready page owns the preview.
+  const listingsActive = active && vela.viewerReady && !held;
+  useLiveSurface('guide', listingsActive, false);
+  useLiveSurface('guide', listingsActive && interactive && !!host && host.env.landscapePhone !== true);
   const focus = useHandOff(ch, prog, at);
   if (!host || held) return <View style={{ flex: 1 }} />;
   // The page's own heading: the guide's programme titles are the headings below it.
@@ -56,7 +59,7 @@ function useHandOff(channelId: string, programmeId: string, at: string): GuideFo
   }, [live, place]);
   if (!channelId) return undefined;
   if (place && (!place.available || place.day !== day)) return undefined;
-  return { channelId, programmeId, minute: place ? place.minute : -1 };
+  return { channelId, programmeId, minute: place ? place.minute : -1, day: place?.day };
 }
 
 const VISUALLY_HIDDEN = { position: 'absolute', width: 1, height: 1, overflow: 'hidden', opacity: 0, pointerEvents: 'none' } as TextStyle;

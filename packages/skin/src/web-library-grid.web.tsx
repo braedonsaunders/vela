@@ -1,14 +1,17 @@
-import { useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import type { GridLane } from './render-shared';
 import { titleGridColumns } from './title-text';
-import { drawnRows, gridOffsets, gridRowAt, gridWindow } from './web-grid-layout';
+import { drawnRows, gridNeedsPage, gridOffsets, gridRowAt, gridWindow } from './web-grid-layout';
 
 export interface Props {
   grid: { gap: number; count?: number; min?: number };
   rowGap: number;
   length: number;
   getItem(index: number): ReactElement;
+  /** Request the next page when scrolling nears the end of the current one. */
+  loadNext?(): void;
+  pageKey?: string;
   drawn?(): void;
   visibleItem?(index: number): void;
   enterLetters?(): boolean | undefined;
@@ -43,13 +46,35 @@ function controls(row: HTMLElement): HTMLElement[] {
     .filter(control => control.tabIndex >= 0 && !control.matches(':disabled, [aria-disabled="true"]') && control.getClientRects().length);
 }
 
+const GridRow = memo(function GridRow({ index, first, count, top, gap, cell, getItem, bind }: {
+  index: number; first: number; count: number; top: number; gap: number; cell: number;
+  getItem: Props['getItem']; bind(index: number, node: HTMLDivElement | null): void;
+}) {
+  const ref = useCallback((node: HTMLDivElement | null) => bind(index, node), [bind, index]);
+  return <div ref={ref} data-vela-grid-row={index}
+    style={{ position: 'absolute', top, insetInline: 0, display: 'flex', columnGap: gap }}>
+    {Array.from({ length: count }, (_, column) => {
+      const item = getItem(first + column);
+      return <View key={item.key} style={{ width: cell, flexShrink: 0 }}>{item}</View>;
+    })}
+  </div>;
+});
+
 /** Keep real cells in the viewport plus overscan. A measured row contributes its real height
  * even after it unmounts. The last focused row stays available for return from a title or menu. */
-export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleItem, enterLetters, lane, coveredTop }: Props) {
+export function WebLibraryGrid({ grid, rowGap, length, getItem, loadNext, pageKey, drawn, visibleItem, enterLetters, lane, coveredTop }: Props) {
   const track = useRef<HTMLDivElement>(null);
   const parents = useRef<HTMLElement | null>(null);
   const observer = useRef<ResizeObserver | null>(null);
   const rows = useRef(new Map<number, HTMLDivElement>());
+  const bindRow = useCallback((index: number, node: HTMLDivElement | null) => {
+    const previous = rows.current.get(index);
+    if (previous) observer.current?.unobserve(previous);
+    if (node) {
+      rows.current.set(index, node);
+      observer.current?.observe(node);
+    } else rows.current.delete(index);
+  }, []);
   const pendingFocus = useRef<{ row: number; backwards: boolean } | null>(null);
   const [width, setWidth] = useState(0);
   const [range, setRange] = useState({ start: 0, end: 3 });
@@ -74,6 +99,8 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleIt
   };
   const currentWidth = useRef(width);
   currentWidth.current = width;
+  const pagination = useRef({ length, loadNext, pageKey });
+  pagination.current = { length, loadNext, pageKey };
 
   useLayoutEffect(() => {
     const node = track.current;
@@ -81,7 +108,8 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleIt
     const scroller = parents.current = scrollParent(node);
     const target = scroller === document.scrollingElement ? window : scroller;
     const rtl = !!lane && getComputedStyle(node).direction === 'rtl';
-    let frame = 0;
+    let frame = 0, scrolling = false;
+    let requested: { length: number; pageKey?: string } | undefined;
     lane?.(null);
     const update = () => {
       const box = node.getBoundingClientRect();
@@ -97,11 +125,19 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleIt
       if (visibleItem) visibleItem(gridRowAt(offsets, top + covered(scroller)) * columns);
       const next = gridWindow(offsets, top, scroller.clientHeight);
       setRange(old => old.start === next.start && old.end === next.end ? old : next);
+      const page = pagination.current;
+      if (scrolling && page.loadNext && gridNeedsPage(offsets, top, scroller.clientHeight)
+        && (page.length !== requested?.length || page.pageKey !== requested?.pageKey)) {
+        requested = { length: page.length, pageKey: page.pageKey };
+        page.loadNext();
+      }
+      scrolling = false;
     };
     const schedule = () => {
       if (frame) return;
       frame = requestAnimationFrame(() => { frame = 0; update(); });
     };
+    const onScroll = () => { scrolling = true; schedule(); };
     const resize = new ResizeObserver(entries => {
       const actual = currentWidth.current;
       const changed = entries.filter(entry => entry.target !== node && entry.target !== scroller && entry.contentRect.height > 0);
@@ -124,14 +160,14 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleIt
     resize.observe(node);
     if (scroller !== node) resize.observe(scroller);
     for (const row of rows.current.values()) resize.observe(row);
-    target.addEventListener('scroll', schedule, { passive: true });
+    target.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', schedule);
     update();
     return () => {
       cancelAnimationFrame(frame);
       resize.disconnect();
       observer.current = null;
-      target.removeEventListener('scroll', schedule);
+      target.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', schedule);
       lane?.(undefined);
     };
@@ -195,20 +231,8 @@ export function WebLibraryGrid({ grid, rowGap, length, getItem, drawn, visibleIt
       if (row) setPinned(Number(row.dataset.velaGridRow));
     }}
     style={{ position: 'relative', alignSelf: 'stretch', height: width ? offsets.at(-1) : 0, overflowAnchor: 'none' }}>
-    {width > 0 && visible.map(index =>
-      <div key={index} data-vela-grid-row={index}
-        ref={node => {
-          const previous = rows.current.get(index);
-          if (previous) observer.current?.unobserve(previous);
-          if (node) { rows.current.set(index, node); observer.current?.observe(node); }
-          else rows.current.delete(index);
-        }}
-        style={{ position: 'absolute', top: offsets[index], insetInline: 0, display: 'flex', columnGap: grid.gap }}>
-        {Array.from({ length: Math.min(columns, length - index * columns) }, (_, column) => {
-          const item = getItem(index * columns + column);
-          return <View key={item.key} style={{ width: cell, flexShrink: 0 }}>{item}</View>;
-        })}
-      </div>
-    )}
+    {width > 0 && visible.map(index => <GridRow key={index} index={index} first={index * columns}
+      count={Math.min(columns, length - index * columns)} top={offsets[index]!} gap={grid.gap}
+      cell={cell} getItem={getItem} bind={bindRow} />)}
   </div>;
 }

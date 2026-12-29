@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { notePreviewActivity, watchPreviewActivity } from '../src/preview-activity';
+import { notePreviewActivity, notePreviewNavigation, watchPreviewActivity } from '../src/preview-activity';
 
 test('ambient playback expires after one idle minute and wakes only on input', () => {
   const originalSet = globalThis.setTimeout, originalClear = globalThis.clearTimeout, originalNow = Date.now;
@@ -33,8 +33,13 @@ test('ambient playback expires after one idle minute and wakes only on input', (
     advance(600_000);
     expect(states.at(-1)).toBe(false);
     expect(timers.size).toBe(0);
-    notePreviewActivity();
+    notePreviewNavigation('/live', '/live');
+    notePreviewNavigation('/watch/channel-101', '/');
+    expect(states.at(-1)).toBe(false);
+    notePreviewNavigation('/watch/channel-101', '/live');
     expect(states.at(-1)).toBe(true);
+    advance(60_000);
+    expect(states.at(-1)).toBe(false);
   } finally {
     close();
     globalThis.setTimeout = originalSet;

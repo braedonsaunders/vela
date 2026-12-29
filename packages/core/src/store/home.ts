@@ -8,7 +8,7 @@ import { hasClientDeclaration, hasLateLibraries, needsHomeChannelProbe, type Lat
 import { advertise } from '../adapter/advertise';
 import { supersededRow, VelaError } from '../adapter/errors';
 import { artworkURL } from '../discovery/artwork';
-import { card, entry, feedRow, homeModel, isSurfaceRow } from '../discovery/models';
+import { card, entry, feedRow, homeModel, homeModelInSlices, isSurfaceRow } from '../discovery/models';
 import { adoptHome, homeWatched, matchRows, progressRow, reconcileShelves, recorded, type Watched } from '../discovery/progress';
 import { Membership } from './home-membership';
 import { later, observations, place } from './home-progress';
@@ -406,7 +406,9 @@ export class Home {
       if (signal.aborted) return;
       this.session.check(epoch, 'home');
       const images = await ticket.wait(connection.images());
-      const model = homeModel(bootstrap, images, this.artWidth());
+      const budget = this.session.homeProjectionBudgetMs;
+      const model = budget === undefined ? homeModel(bootstrap, images, this.artWidth())
+        : await homeModelInSlices(bootstrap, images, this.artWidth(), budget, signal);
       if (signal.aborted || !ticket.current()) return;
       if ((generation < this.stopped || generation < this.published) && this.box.get().home.value) {
         this.cover(model.rows, generation);
@@ -991,7 +993,10 @@ export class Home {
     const images = await connection.images();
     signal.throwIfAborted();
     const capabilities = advertise(connection.adapter, bootstrap.capabilities);
-    let fresh = homeModel({ ...bootstrap, capabilities }, images, this.artWidth());
+    const data = { ...bootstrap, capabilities };
+    const budget = this.session.homeProjectionBudgetMs;
+    let fresh = budget === undefined ? homeModel(data, images, this.artWidth())
+      : await homeModelInSlices(data, images, this.artWidth(), budget, signal);
     const shown = this.box.get().home.value?.rows ?? [];
     const coversShown = () => keepDepth ? matchRows(shown, fresh.rows).size >= shown.length : fresh.rows.length >= shown.length;
     for (let page = 1; page < HOME_PAGES && fresh.nextCursor && !coversShown(); page++) {

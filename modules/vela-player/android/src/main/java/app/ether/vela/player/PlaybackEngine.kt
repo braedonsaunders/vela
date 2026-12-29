@@ -18,17 +18,21 @@ import androidx.media3.common.*
 import androidx.media3.common.text.CueGroup
 import androidx.media3.decoder.ffmpeg.FfmpegLibrary
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LivePlaybackSpeedControl
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.exoplayer.mediacodec.MediaCodecRenderer.DecoderInitializationException
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
@@ -116,7 +120,7 @@ internal class Media3Engine(
   }
   private val backBufferMs = if (preview || shared || live) 0 else 15_000
   private var bufferStart: Double? = null
-  private val buffering = playbackBuffering(preview || shared, live, lowLatency)
+  private val buffering = playbackBuffering(preview || shared, live, lowLatency, fastLivePreview = preview)
   private val subtitleDelay = SubtitleDelay()
   /** Only full-screen TV video is eligible. The codec decision is held for the loaded item. */
   private val tunnels = !preview && !shared && context.resources.configuration.uiMode and Configuration.UI_MODE_TYPE_MASK == Configuration.UI_MODE_TYPE_TELEVISION
@@ -173,7 +177,73 @@ internal class Media3Engine(
   private var audioFallbackPending = false
   private var released = false
   @Volatile private var videoEnded = false
+  @Volatile private var previewStartup: PreviewStartup? = null
   private val sidecars = SidecarFiles { file -> main.post { sidecarFailed(file) } }
+  private val mediaDataSource = ScopedMediaDataSource.Factory(grant, received,
+    bodyTransfer = { spec ->
+      val startup = previewStartup
+      if (startup != null && !startup.segmentLogged) {
+        MediaBodyTransfer(onFirstByte = {
+          if (startup.firstBytes.size < 24) {
+            startup.firstBytes.putIfAbsent(spec.uri to spec.position, SystemClock.elapsedRealtime())
+          }
+        }) { _, _, _, _ -> }
+      } else adaptiveVod.item?.let {
+        it.ladder.initRequested(spec.uri.path)
+        it.throughput.open(spec)
+      }
+    },
+    isOriginal = { it == originalUri },
+    sidecars = sidecars,
+  )
+  private val subtitleParsers = SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } })
+  private val mediaErrors = object : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
+      if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
+      val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
+      // The controller owns bounded retries for HTTP refusals, including Retry-After.
+      return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
+    }
+  }
+  private val defaultMediaSources = DefaultMediaSourceFactory(mediaDataSource, extractors)
+    .setSubtitleParserFactory(subtitleParsers)
+    .setLoadErrorHandlingPolicy(mediaErrors)
+
+  @Volatile private var liveCadence: LivePlaylistCadence? = null
+  private var appliedLivePace = 1f
+  private var hasManualSpeed = false
+  private val liveOffsetControl = DefaultLivePlaybackSpeedControl.Builder().build()
+  private val liveSpeed = object : LivePlaybackSpeedControl by liveOffsetControl {
+    override fun getTargetLiveOffsetUs(): Long =
+      if (liveCadence?.pace != null) liveOffsetControl.targetLiveOffsetUs else C.TIME_UNSET
+
+    override fun getAdjustedPlaybackSpeed(liveOffsetUs: Long, bufferedDurationUs: Long): Float =
+      liveCadence?.pace?.speed(bufferedDurationUs) ?: 1f
+  }
+
+  private val mediaSources = object : MediaSource.Factory by defaultMediaSources {
+    override fun createMediaSource(item: MediaItem): MediaSource {
+      val config = item.localConfiguration
+      // Media3's default factory attaches sidecar tracks and preserves their format ids.
+      if (plan?.live != true || config?.mimeType != MimeTypes.APPLICATION_M3U8 ||
+          config.subtitleConfigurations.isNotEmpty() ||
+          plan?.lowLatencySeconds != null) {
+        liveCadence = null
+        return defaultMediaSources.createMediaSource(item)
+      }
+      val cadence = LivePlaylistCadence()
+      liveCadence = cadence
+      val pacedItem = item.buildUpon().setLiveConfiguration(
+        item.liveConfiguration.buildUpon().setMinPlaybackSpeed(0.95f).build(),
+      ).build()
+      return HlsMediaSource.Factory(mediaDataSource)
+        .setSubtitleParserFactory(subtitleParsers)
+        .setLoadErrorHandlingPolicy(mediaErrors)
+        .setPlaylistParserFactory(cadence)
+        .createMediaSource(pacedItem)
+    }
+  }
+
   private val player = ExoPlayer.Builder(context,
     VelaRenderersFactory(context,
       preferDolbyVision = !preview && !output.baseLayer,
@@ -213,26 +283,11 @@ internal class Media3Engine(
     // Media3 releases both locks on pause, background pause and engine release.
     .setWakeMode(C.WAKE_MODE_NETWORK)
     .setTrackSelector(startupSelector ?: selector)
-    .setMediaSourceFactory(DefaultMediaSourceFactory(ScopedMediaDataSource.Factory(grant, received,
-      bodyTransfer = { spec ->
-        adaptiveVod.item?.let {
-          it.ladder.initRequested(spec.uri.path)
-          it.throughput.open(spec)
-        }
-      },
-      isOriginal = { it == originalUri },
-      sidecars = sidecars,
-    ), extractors)
-      .setSubtitleParserFactory(SidecarSubtitleParsers(unreadable = { id -> main.post { subtitleUnavailable(id) } }))
-      .setLoadErrorHandlingPolicy(object : DefaultLoadErrorHandlingPolicy() {
-        override fun getRetryDelayMsFor(info: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-          if (sidecars.owns(info.loadEventInfo.dataSpec.uri.toString())) return SidecarFiles.retryDelayMs(info.errorCount)
-          val refused = generateSequence(info.exception as Throwable?) { it.cause }.filterIsInstance<MediaHttpFailure>().firstOrNull()
-          // The controller owns bounded retries for HTTP refusals, including Retry-After.
-          return if (refused != null && transientMediaHttpStatus(refused.status)) C.TIME_UNSET else super.getRetryDelayMsFor(info)
-        }
-      }))
-    .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs))
+    .setMediaSourceFactory(mediaSources)
+    .setLivePlaybackSpeedControl(liveSpeed)
+    .setLoadControl(adaptiveVod.loadControl(buffering, allocator, backBufferMs) {
+      if (liveCadence?.pace != null) LIVE_START_BUFFER_US else 0L
+    })
     .build()
   override val liveWindowSeconds: Double get() = player.duration.takeIf { it > 0 }?.div(1000.0) ?: Double.NaN
   override val sessionPlayer: Player get() = player
@@ -283,6 +338,11 @@ internal class Media3Engine(
 
   private var tracedVideoLoad = false
 
+  private class PreviewStartup(val actionId: String) {
+    val firstBytes = ConcurrentHashMap<Pair<Uri, Long>, Long>()
+    @Volatile var segmentLogged = false
+  }
+
   private fun trace(event: String, vararg facts: Pair<String, Any?>, time: AnalyticsListener.EventTime? = null,
                     atMs: Long = time?.realtimeMs ?: SystemClock.elapsedRealtime()) {
     val source = plan ?: return
@@ -328,6 +388,23 @@ internal class Media3Engine(
     player.addAnalyticsListener(object : AnalyticsListener {
       override fun onVideoDecoderReleased(eventTime: AnalyticsListener.EventTime, decoderName: String) {
         Log.i("vela-media3", "video decoder released decoder=$decoderName positionMs=${eventTime.eventPlaybackPositionMs}")
+      }
+    })
+    if (preview) player.addAnalyticsListener(object : AnalyticsListener {
+      override fun onRenderedFirstFrame(eventTime: AnalyticsListener.EventTime, output: Any, renderTimeMs: Long) {
+        trace("rendered_first_frame", time = eventTime, atMs = renderTimeMs)
+      }
+      override fun onLoadCompleted(eventTime: AnalyticsListener.EventTime, loadEventInfo: LoadEventInfo,
+                                   mediaLoadData: MediaLoadData) {
+        val startup = previewStartup ?: return
+        if (startup.segmentLogged || mediaLoadData.dataType != C.DATA_TYPE_MEDIA || loadEventInfo.bytesLoaded <= 0) return
+        val spec = loadEventInfo.dataSpec
+        val firstByte = startup.firstBytes[spec.uri to spec.position]
+        startup.segmentLogged = true
+        startup.firstBytes.clear()
+        PlayStartLog.mark(startup.actionId, "preview_first_media_loaded", eventTime.realtimeMs,
+          "requestMs" to loadEventInfo.elapsedRealtimeMs - loadEventInfo.loadDurationMs,
+          "firstByteMs" to firstByte, "bytes" to loadEventInfo.bytesLoaded)
       }
     })
     if (!preview) player.addAnalyticsListener(object : AnalyticsListener {
@@ -588,6 +665,11 @@ internal class Media3Engine(
     windowedSubtitle(null)
     imageWindow.set(null)
     this.plan = plan
+    liveCadence = null
+    if (appliedLivePace != 1f) {
+      appliedLivePace = 1f
+      player.playbackParameters = PlaybackParameters.DEFAULT
+    }
     tracedVideoLoad = false
     originalUri = url.takeIf { plan?.selectedPath?.isOriginalFile == true }
     timeline = MediaTimeline.of(plan)
@@ -608,6 +690,7 @@ internal class Media3Engine(
     videoTrial.reset()
     loggedLiveWindow = false
     startupHasFrame = false
+    previewStartup = if (preview) plan?.playActionId?.let(::PreviewStartup) else null
     val builder = MediaItem.Builder().setUri(url).setTag(plan?.selectedPath?.qualityBitrate)
     val adaptivePolicy = plan?.adaptiveVod?.takeUnless { preview || shared }
     val resume = continuation ?: adaptiveContinuation().takeIf { keepAdaptive }
@@ -623,7 +706,7 @@ internal class Media3Engine(
       }
       builder.setMediaId(id)
     }
-    // Disable Media3's automatic live offset correction; explicit seeks still work.
+    // Keep the normal live path at source speed. The HLS factory enables pacing for eligible sources.
     if (plan?.live == true) builder.setLiveConfiguration(
       MediaItem.LiveConfiguration.Builder()
         .setTargetOffsetMs(plan.lowLatencySeconds?.times(1000)?.toLong()?.coerceAtLeast(250) ?: 18_000)
@@ -795,6 +878,18 @@ internal class Media3Engine(
     state.adaptiveBody = adaptive?.throughput?.latestBody?.let { mapOf("bytes" to it.bytes, "bps" to it.rateBps) }
     state.warmRung = adaptive?.ladder?.warmHint?.let { mapOf("variant" to it.variant, "attempt" to it.attempt) }
     val window = if (plan?.live == true) currentWindow() else null
+    // Media3 cannot invoke its live speed controller without PROGRAM-DATE-TIME.
+    // The same buffer-based rule works without a wall clock on those playlists.
+    if (!hasManualSpeed) {
+      val pace = liveCadence?.pace
+      val speed = if (pace != null && window?.isDynamic == true && window.windowStartTimeMs == C.TIME_UNSET) {
+        if (player.isPlaying) pace.speed(player.totalBufferedDuration * 1000L) else appliedLivePace
+      } else 1f
+      if (speed != appliedLivePace) {
+        appliedLivePace = speed
+        player.playbackParameters = PlaybackParameters(speed)
+      }
+    }
     val requested = timeshiftSeek
     if (requested != null) {
       if (window == null || window.durationMs <= 0) return
@@ -1039,6 +1134,8 @@ internal class Media3Engine(
   }
 
   override fun speed(value: Double) {
+    hasManualSpeed = value != 1.0
+    appliedLivePace = 1f
     updateTunneling(value.toFloat())
     player.playbackParameters = PlaybackParameters(value.toFloat())
   }

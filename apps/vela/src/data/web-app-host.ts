@@ -3,6 +3,8 @@ import type { TvHostFacts } from '@vela/skin/src/tv-focus';
 /** Facts supplied before the shared bundle starts in an installed web app. */
 export interface WebAppHost {
   name: string;
+  /** Opt out of the canvas guide on a host with an incompatible compositor. */
+  guideCanvas?: boolean;
   pointer: boolean;
   tv: TvHostFacts;
   externalAuthPopup: boolean;

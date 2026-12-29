@@ -1,4 +1,4 @@
-import { guideClockChannel, guideClockProgramme, type GuideChannel, type GuideProgramme } from '@vela/core';
+import { guideClockChannel, guideClockProgramme, guideListedRows, guideRowById, guideRowIndex, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { programmeOverlapping } from './geometry';
 import { gapStep, programmeMinute } from './navigation';
 
@@ -66,6 +66,8 @@ export function guideAccessibilityLabel(channel?: GuideChannel, programme?: Guid
 export function airingGuideRow(rows: readonly GuideChannel[], preferred: number, minute: number): number {
   const channel = rows[preferred];
   if (!channel || (!channel.listingsLoaded && !channel.listingsUnavailable) || programmeOverlapping(channel, minute)) return preferred;
+  const listed = guideListedRows(rows);
+  if (listed) return listed.find(at => programmeOverlapping(rows[at]!, minute)) ?? preferred;
   const airing = rows.findIndex(row => programmeOverlapping(row, minute));
   return airing < 0 ? preferred : airing;
 }
@@ -86,9 +88,9 @@ export interface GuideDetailsSelection {
  * a programme snapshot from the previous channel. */
 export function guideHeroSelection(rows: readonly GuideChannel[], epoch: number | undefined, selected: GuideDetailsSelection,
   handOff?: { channelId: string; programmeId: string }) {
-  const selectedChannel = rows.find(row => row.id === selected.channel);
-  const handedChannel = rows.find(row => row.id === handOff?.channelId);
-  const channel = selectedChannel ?? handedChannel ?? rows.find(row => guideClockChannel(row, epoch).nowId) ?? rows[0];
+  const selectedChannel = guideRowById(rows, selected.channel);
+  const handedChannel = handOff && guideRowById(rows, handOff.channelId);
+  const channel = selectedChannel ?? handedChannel ?? (guideListedRows(rows)?.map(at => rows[at]!) ?? rows).find(row => guideClockChannel(row, epoch).nowId) ?? rows[0];
   if (!channel) return undefined;
   if (selectedChannel && !selected.programme) return { channel, programme: undefined };
   const now = guideClockChannel(channel, epoch).nowId;
@@ -103,7 +105,7 @@ export type GuidePlaybackPlace = Pick<GuideSelection, 'channel' | 'programme'>;
 
 /** Restore on the tuned channel even when its original programme leaves the listings window. */
 export function playbackGuideSelection(rows: readonly GuideChannel[], place: GuidePlaybackPlace, minute: number) {
-  const index = rows.findIndex(channel => channel.id === place.channel);
+  const index = guideRowIndex(rows, place.channel);
   const channel = rows[index];
   if (!channel) return undefined;
   const programme = channel.programmes.find(candidate => candidate.id === place.programme)

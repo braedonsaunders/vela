@@ -7,7 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { MOTION, Presence, useLast } from '../../presence';
-import { catchUpPictureTime, clock, guideProgrammeAt, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
+import { catchUpPictureTime, clock, guideClockChannelById, guideProgrammeAt, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
 import type { PlaybackPlan, Snapshot } from '@vela/player-api';
 import { liveBehind, liveNotices, liveWaiting, liveWatchKey, LONG_WAIT_MS, MiniGuide, useLiveContext, useLiveView } from '../guide';
 import { ChromeButton } from './button';
@@ -151,7 +151,7 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     send?.({ type: 'seek', seconds: placeAt });
   }, [placeAt, plan?.sessionId]);
   const windowStartAt = Number.isFinite(archiveStart) ? archiveStart : windowEdgeAt - ((window?.edge ?? 0) - (window?.start ?? 0)) * 1000;
-  const guideChannel = channelId ? view.guide?.channels.find(c => c.id === channelId) : undefined;
+  const guideChannel = channelId ? guideClockChannelById(view.guide, channelId) : undefined;
   const offer = controller?.catchUpOffer;
   const canStartOver = !archived && isLive && !window?.delayed && !seeking && !!offer?.archive && !!guideChannel?.nowStartOver && !!guideChannel.nowId;
   // Listings start on the minute, and a second's step must not look the guide up again.

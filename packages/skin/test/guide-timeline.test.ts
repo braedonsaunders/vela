@@ -52,3 +52,33 @@ test('prefetching one channel in another day reuses every unchanged timeline row
   expect(first.channels[0]!.programmes.map(p => p.at)).toEqual([0, 1440]);
   expect(second.channels[1]!.programmes).toHaveLength(1);
 });
+
+test('a day landing before an intervening day keeps its absolute position', () => {
+  const start = Date.parse('2026-11-01T04:00:00Z');
+  const today = { ...block(0, 1500), startsAt: start };
+  const tomorrow = { ...block(1), startsAt: start + 1500 * 60000 };
+  const after = { ...block(2), startsAt: start + (1500 + 1440) * 60000 };
+  const first = timeline(new Map([[0, today], [2, after]]), 0);
+  const complete = timeline(new Map([[0, today], [1, tomorrow], [2, after]]), 0);
+  expect(first.dayStarts[2]).toBe(2940);
+  expect(first.dayStarts[2]).toBe(complete.dayStarts[2]);
+  expect(first.minutes).toBe(complete.minutes);
+});
+
+test('a changed part of a timeline row keeps its existing cells and never extends the source cell', () => {
+  const cell = (id: string, at: number, span: number) => ({ id, at, span }) as GuideModel['channels'][number]['programmes'][number];
+  const row = (programmes: GuideModel['channels'][number]['programmes']) =>
+    ({ id: 'a', listed: true, programmes }) as GuideModel['channels'][number];
+  const crossing = cell('crossing', 1410, 30);
+  const secondHalf = cell('crossing', 0, 30);
+  const stable = cell('stable', 30, 30);
+  const today = { ...block(0), channels: [row([crossing])] };
+  const tomorrow = { ...block(1), channels: [row([secondHalf, stable])] };
+  const first = timeline(new Map([[0, today], [1, tomorrow]]), 0).channels[0]!.programmes;
+  const extendedDay = { ...tomorrow, channels: [row([secondHalf, stable, cell('later', 60, 30)])] };
+  const second = timeline(new Map([[0, today], [1, extendedDay]]), 0).channels[0]!.programmes;
+  expect(crossing.span).toBe(30);
+  expect(first[0]?.span).toBe(60);
+  expect(second[0]?.span).toBe(60);
+  expect(second[1]).toBe(first[1]);
+});

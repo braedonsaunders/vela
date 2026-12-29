@@ -10,6 +10,8 @@ import { matchesLibrarySearch } from './library-search';
 import { byTitle, JUMP_KEYS, jumpIndex, jumpStart } from './library-jump';
 import { pluginLibraryEntries, pluginLibraryOverflow, pluginLibrarySearch, pluginPlatformDetail } from './plugin-library-search';
 import { renderArtwork } from './artwork';
+import { rasterArtworkCache } from './raster-artwork';
+import { join } from 'node:path';
 import { previewSessions, stopPreview, trailerPreview } from './previews';
 import { libraries as fixtureLibraries, libraryEntries as fixtureLibraryEntries } from '@vela/protocol/fixtures/libraries';
 import { createHmac } from 'node:crypto';
@@ -44,7 +46,8 @@ function duringSessionOutage(session: Session, media = false): boolean {
 }
 
 const scaleCount = Number(process.env.VELA_MOCK_GUIDE_SCALE);
-const scaleFixture = scaleCount === 1000 || scaleCount === 10000 ? scaleGuide(scaleCount) : undefined;
+const scaleFixture = Number.isInteger(scaleCount) && scaleCount >= 100 && scaleCount <= 50000
+  ? scaleGuide(scaleCount, Math.max(1, Number(process.env.VELA_MOCK_GUIDE_GROUPS) || 1), Number(process.env.VELA_MOCK_GUIDE_SHORTEST) || 5) : undefined;
 const logoFallbackChannel: V.Channel = {
   id: 'channel-logo-fallback', number: '3000', name: 'Signal Network', kind: 'tv', favorite: false,
   artwork: [{
@@ -181,6 +184,9 @@ const discRows: V.Row[] = discMenusEnabled ? [{
 // Music, books and audiobooks (docs/media-kinds.md). VELA_MOCK_OLD=1 is a server from before them,
 // and the VELA_MOCK_LAB=1 preset mirrors a lab server's video-only libraries.
 const mediaEnabled = process.env.VELA_MOCK_OLD !== '1' && process.env.VELA_MOCK_LAB !== '1';
+const rasterArtwork = process.env.VELA_MOCK_RASTER_ART === '1'
+  ? rasterArtworkCache(process.env.VELA_MOCK_RASTER_ART_ROOT ?? join(mediaRoot, 'raster-artwork'))
+  : undefined;
 // Sports: its plugin screens and surfaces (screens.ts) and multiview.
 if (sportsEnabled) Object.assign(capabilities.features, { multiview: { available: true, maxTiles: 4 } });
 Object.assign(capabilities.features, catchUpFeature());
@@ -257,18 +263,25 @@ let prepareCounterLaunch = false;
 let counterSource: CounterSource = 'local';
 const isMedia = (libraryId: string) => mediaEnabled && isMediaLibrary(libraryId);
 /** A library's entries; media libraries list the root level, or `level` when a tab names one. */
+/** Opt-in: a movie library as large as a big server's, made from the fixture titles. */
+const libraryScale = Math.min(50000, Math.max(0, Number(process.env.VELA_MOCK_LIBRARY_SCALE) || 0));
+const scaledTitles: V.Title[] = Array.from({ length: libraryScale }, (_, index) => {
+  const source = titles[index % titles.length]!;
+  return { ...source, id: `scaled-${index}`, name: `${source.name} ${index + 1}` };
+});
+const scaledEntries: V.RowEntry[] = scaledTitles.map(title => ({ id: title.id, kind: 'title', title, receiptToken: '' }));
 const libraryEntries = (id: string, level?: string): V.RowEntry[] => {
   if (gamesFixture?.id === id) return pluginLibraryEntries(level);
   if (isMedia(id)) return mediaLibraryEntries(id, level) ?? [];
   return [
     ...fixtureLibraryEntries(labPreset ? id === '1' ? 'movies' : id === '2' || id === '4' ? 'shows' : id : id),
-    ...((labPreset ? id === '1' : id === 'movies') ? [...discEntries, ...foldedEntries] : []),
+    ...((labPreset ? id === '1' : id === 'movies') ? [...discEntries, ...foldedEntries, ...scaledEntries] : []),
   ];
 };
 const fixtureCollectionId = '00000000000000010011c37937e08001';
 const fixtureCollectionOrder = [titles[2]!.id, titles[0]!.id, titles[1]!.id];
 const findMediaTitle = (id: string) => mediaEnabled ? mediaTitle(id) : undefined;
-const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id);
+const findTitle = (id: string): V.Title | undefined => allTitles.find(title => title.id === id) ?? findMediaTitle(id) ?? (id.startsWith('scaled-') ? scaledTitles[Number(id.slice(7))] : undefined);
 const libraryLiveItems = Array.from({ length: 75 }, (_, index): V.LibraryLiveItem => ({
   id: `stream-${index + 1}`, title: ['Conference keynote', 'City harbour camera', 'Creator Q&A'][index % 3]!,
   subtitle: ['Main stage', 'Waterfront', 'Community stream'][index % 3]!, badge: index % 2 ? 'Public webcam' : 'LIVE',
@@ -292,7 +305,14 @@ function issue(device: V.Device, profile: { id: string; name: string } = { id: v
 function tokens(g: Grant): V.Tokens { return { accessToken: g.access, refreshToken: g.refresh, expiresAt: new Date(g.expires).toISOString(), viewer: { ...g.viewer, policyRevision: viewer.policyRevision } }; }
 if (process.env.VELA_MOCK_TOKEN) { const t = issue({ id: 'vela-dev', name: 'Development', platform: 'web', appVersion: '0.1' }); const g = access.get(t.accessToken)!; access.delete(g.access); g.access = process.env.VELA_MOCK_TOKEN; access.set(g.access, g); }
 function authenticate(req: Request): Grant {
-  const g = access.get(req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '');
+  const bearer = req.headers.get('authorization')?.replace(/^Bearer /, '') ?? '';
+  const deviceId = req.headers.get('x-vela-device-id');
+  // VELA_MOCK_KEEP_SESSIONS=1: a device stays signed in when the mock restarts with other settings.
+  if (process.env.VELA_MOCK_KEEP_SESSIONS === '1' && bearer && deviceId && !access.has(bearer)) {
+    const kept = access.get(issue({ id: deviceId, name: 'Kept device', platform: 'web', appVersion: '0.1' }).accessToken)!;
+    access.delete(kept.access); kept.access = bearer; access.set(bearer, kept);
+  }
+  const g = access.get(bearer);
   if (!g || g.revoked || g.expires <= Date.now() || req.headers.get('x-vela-device-id') !== g.device.id) fail('auth', 'unauthorized', 'Valid bearer and X-Vela-Device-Id required');
   return g;
 }
@@ -752,12 +772,21 @@ function homeRows(g: Grant, url: URL, surfaces: V.SurfaceRow[] = [], snapshot = 
   const firstItems = new URL(url); firstItems.search = '';
   return { ...result, items: result.items.map(row => 'kind' in row ? row : minted(homeRow(g, row, firstItems), row.id, snapshot)) };
 }
+function fixtureJson(data: unknown) {
+  return JSON.stringify(data, rasterArtwork ? (key, value: unknown) =>
+    key === 'url' && typeof value === 'string' && value.startsWith('/vela/v0/artwork/')
+      ? `${value}${value.includes('?') ? '&' : '?'}raster=1`
+      : value : undefined);
+}
+
 function cached(req: Request, data: unknown, scope: string): Response {
-  const body = JSON.stringify(data), etag = `"${mac(scope + body)}"`;
+  const body = fixtureJson(data), etag = `"${mac(scope + body)}"`;
   const headers = { ETag: etag, 'Cache-Control': 'private, max-age=0, must-revalidate', Vary: 'Authorization, X-Vela-Device-Id', 'Content-Type': 'application/json' };
   return new Response(req.headers.get('if-none-match') === etag ? null : body, { status: req.headers.get('if-none-match') === etag ? 304 : 200, headers });
 }
-const json = (data: unknown) => Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
+const json = (data: unknown) => rasterArtwork
+  ? new Response(fixtureJson(data), { headers: { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' } })
+  : Response.json(data, { headers: { 'Cache-Control': 'no-store' } });
 // VELA_MOCK_COLD=1: a title's first detail read is partial (its extras still being made), as
 // Ether answers a title it is still filling: pending parts, refreshAfterMs, never cached.
 const coldServed = new Set<string>();
@@ -1000,6 +1029,10 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
   if (method === 'POST' && path === '/auth/refresh') {
     if (faults.refreshStallMs > 0) await Bun.sleep(Math.min(faults.refreshStallMs, 600_000));
     if (Date.now() < refreshFailureUntil) refreshFailure();
+    if (process.env.VELA_MOCK_KEEP_SESSIONS === '1' && body.refreshToken && body.device?.id && !refresh.has(body.refreshToken)) {
+      const kept = access.get(issue({ id: body.device.id, name: 'Kept device', platform: 'web', appVersion: '0.1' }).accessToken)!;
+      refresh.delete(kept.refresh); kept.refresh = body.refreshToken; refresh.set(kept.refresh, kept);
+    }
     const g = refresh.get(body.refreshToken); if (!g || g.revoked || g.device.id !== body.device?.id) fail('auth', 'invalid_refresh', 'Refresh invalid');
     access.delete(g.access); refresh.delete(g.refresh); g.access = crypto.randomUUID(); g.refresh = crypto.randomUUID(); g.expires = Date.now() + 3600000; access.set(g.access, g); refresh.set(g.refresh, g); return json(tokens(g));
   }
@@ -1430,7 +1463,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     });
     if (from !== null) items = items.slice(jumpStart(items.map(e => e.kind === 'title' ? e.title.name : ''), from));
     const query = [tab?.id, sort, direction, kind, genre?.trim().toLowerCase(), year, q.get('played'), q.get('favorite'), q.get('query'), q.get('limit') ?? '50', collectionId, ...(from !== null ? [from] : [])];
-    const scope = `library:${library.id}:${viewer.policyRevision}:${mac(JSON.stringify([query, q.getAll('query'), [...q].filter(([key]) => key.startsWith('facet.')), items]))}`;
+    const scope = `library:${library.id}:${viewer.policyRevision}:${mac(JSON.stringify([query, q.getAll('query'), [...q].filter(([key]) => key.startsWith('facet.')), libraryScale ? items.length : items]))}`;
     items = items.map(i => ({ ...i, receiptToken: receipt(g, `library:${scope}:${i.id}`) }));
     const paging = new URL(url);
     if (tab?.kind === 'view') paging.searchParams.set('limit', '6');
@@ -2544,7 +2577,13 @@ async function dispatch(req: Request): Promise<Response> {
     if (art[1] === 'title-1-7' && (kind === 'poster' && faults.fixturePoster404 || kind === 'backdrop' && faults.fixtureBackdrop404)) {
       return new Response(null, { status: 404, headers: { 'Cache-Control': 'no-store' } });
     }
-    return new Response((mediaEnabled ? renderCover(art[1]!, kind, width) : undefined) ?? renderArtwork(art[1]!, kind, width), { headers: { 'Content-Type': 'image/svg+xml', 'Cache-Control': url.searchParams.has('grant') ? 'private, no-store' : 'public, max-age=86400' } });
+    const svg = (mediaEnabled ? renderCover(art[1]!, kind, width) : undefined) ?? renderArtwork(art[1]!, kind, width);
+    return new Response(rasterArtwork ? await rasterArtwork(svg) : svg, {
+      headers: {
+        'Content-Type': rasterArtwork ? 'image/jpeg' : 'image/svg+xml',
+        'Cache-Control': url.searchParams.has('grant') ? 'private, no-store' : 'public, max-age=86400',
+      },
+    });
   }
   const logo = req.method === 'GET' ? sportsLogo(url.pathname) : undefined;
   if (logo) return logo;
@@ -2574,6 +2613,8 @@ async function dispatch(req: Request): Promise<Response> {
   if ((req.method === 'POST' && (/^\/vela\/v0\/titles\/[^/]+\/download\/prepare$/.test(url.pathname)
     || /^\/vela\/v0\/downloads\/[^/]+\/grant$/.test(url.pathname)))
     || (req.method === 'DELETE' && /^\/vela\/v0\/downloads\/[^/]+$/.test(url.pathname))) return api(req, url, body);
+  // As Ether: saving a surface's switch is a plain PUT, outside the idempotency layer.
+  if (req.method === 'PUT' && /^\/vela\/v0\/surfaces\/[^/]+\/setting$/.test(url.pathname)) return api(req, url, body);
   // Plugin-screen mutations may carry the key as Ether's Idempotency-Key header (the header wins).
   const headerKey = req.headers.get('idempotency-key');
   const switching = req.method === 'POST' && url.pathname === '/vela/v0/profiles/switch';

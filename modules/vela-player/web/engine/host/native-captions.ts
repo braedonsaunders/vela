@@ -2,12 +2,17 @@ import type { HostContext } from './state';
 
 function nativeCaptions(context: HostContext) {
   if (context.media.backend !== 'native-hls' || context.media.runtime) return [];
-  return Array.from(context.surface.video.textTracks ?? [])
-    .filter(track => track.kind === 'captions')
-    .map((track, index) => ({
-      track,
-      fact: { id: `native-hls-cc-${index}`, label: track.label, language: track.language, codec: 'closed-captions' },
-    }));
+  const tracks = Array.from(context.surface.video.textTracks ?? []);
+  const entries = (kind: 'captions' | 'subtitles', prefix: string, codec: string) =>
+    tracks.filter(track => track.kind === kind && track !== context.tracks.nativeTrack?.track)
+      .map((track, index) => ({
+        track,
+        fact: { id: `${prefix}-${index}`, label: track.label, language: track.language, codec },
+      }));
+  return [
+    ...entries('captions', 'native-hls-cc', 'closed-captions'),
+    ...entries('subtitles', 'native-hls-text', 'webvtt'),
+  ];
 }
 
 export function captionChoices(context: HostContext) {

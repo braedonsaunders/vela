@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { AlertFrame, SurfaceContribution } from '@vela/protocol/screen';
 import {
   bandLift, overlayBox, overlayContext, overlayVisible, playerOverlays, surfaceApplies, surfaceEnabled, toastBox, toastContext,
-  toastRemaining, toastSeconds, toastStack, toastSurface,
+  tileOverlayScale, toastRemaining, toastSeconds, toastStack, toastSurface,
 } from '../src/surfaces/model';
 
 const doc = { href: '/vela/v0/surfaces/x/document', renderer: 19 };
@@ -36,6 +36,12 @@ describe('when', () => {
 });
 
 describe('player overlays', () => {
+  test('a tile fits the measured corner overlay without enlarging it', () => {
+    expect(tileOverlayScale(120, 0)).toBe(0);
+    expect(tileOverlayScale(0, 160)).toBe(0);
+    expect(tileOverlayScale(120, 160)).toBe(0.75);
+    expect(tileOverlayScale(160, 120)).toBe(1);
+  });
   test('switches: what the viewer set here wins, then Ether, then the default', () => {
     expect(surfaceEnabled(scorebug)).toBe(true);
     expect(surfaceEnabled(ticker)).toBe(false);

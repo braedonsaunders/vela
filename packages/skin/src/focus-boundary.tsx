@@ -1,10 +1,14 @@
 import { createContext, useCallback, useEffect, useRef, type ComponentRef, type Ref } from 'react';
 import { findNodeHandle, Platform, TVFocusGuideView, View, type ViewProps } from 'react-native';
+import type { Focusable } from './escape';
 import { checkRouteFocusOnEntry } from './route-focus-recovery';
 import { routeFocusRecovery, tvFocus, type TvFocusGuideRef } from './tv-focus';
 
 /** Native destination for Down from the shell's navigation into the active section. */
 export const SectionBodyFocus = createContext<number | undefined>(undefined);
+/** A section with a stable entry control can give Down an explicit destination. */
+export const SectionBodyEntry = createContext<Focusable | null>(null);
+export const RegisterSectionEntry = createContext<((target: Focusable | null) => void) | null>(null);
 
 /** A skin can supply the route's preferred control inside its focus boundary. */
 export const PreferredRouteFocus = createContext<((target: number | undefined) => void) | null>(null);

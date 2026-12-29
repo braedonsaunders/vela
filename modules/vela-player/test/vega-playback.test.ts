@@ -1,11 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
 import type { PlaybackPlan } from '../../../packages/player-api/src/types';
 import { mediaReference, mediaRequest, mediaURL, setBrokerOrigin, setMediaAccess } from '../src/vega/media-access';
-import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, titleTime, variantForQuality } from '../src/vega/timeline';
+import { fileHlsFallback, fileOpenTimeout, mediaTime, pictureFacts, pictureSize, qualityForVariant, runningMediaTime, titleTime, variantForQuality } from '../src/vega/timeline';
 import { askWithinBitrateLimit } from '../src/vega/decoding-query';
 import { decodedVideoFrame } from '../web/engine/first-video-frame';
 import { SeekLanding } from '../web/engine/seek-landing';
-import { readCaptionWindow } from '../src/vega/caption-window';
+import { needsVegaCaptionWindow, readCaptionWindow, vegaCaptionDocument, vegaCaptionTime } from '../src/vega/caption-window';
 import { QUIET_SECONDS } from '../../../packages/core/src/store/stall';
 
 const origin = 'https://ether.example';
@@ -19,6 +19,43 @@ test('a reissued HLS presentation keeps its offset out of the decoder clock', ()
   expect(mediaTime(96, 90)).toBe(6);
   expect(mediaTime(87, 90)).toBe(0);
   expect(titleTime(6, 90)).toBe(96);
+});
+
+test('Vega offsets the title-time lookup without changing the media or seek clock', () => {
+  const origin = 60;
+  const item = 9;
+  expect(vegaCaptionTime(titleTime(item, origin), 5)).toBe(64);
+  expect(vegaCaptionTime(titleTime(item, origin), -5)).toBe(74);
+  expect(mediaTime(69, origin)).toBe(item);
+});
+
+test('delayed captions let the first window load before the first cue is due', () => {
+  const time = vegaCaptionTime(0.25, 5);
+  expect(time).toBeLessThan(0);
+  expect(needsVegaCaptionWindow(0, time)).toBe(false);
+  expect(needsVegaCaptionWindow(30, time)).toBe(true);
+  expect(needsVegaCaptionWindow(0, 60)).toBe(true);
+});
+
+test('Vega exposes delay only for a text document it can draw', () => {
+  const selected = (delivery: NonNullable<PlaybackPlan['subtitleTracks'][number]['delivery']>) => ({
+    selectedSubtitleTrackId: 'en',
+    subtitleTracks: [{ id: 'en', delivery }],
+  }) as PlaybackPlan;
+  const url = '/sessions/media/grant/en.vtt';
+  expect(vegaCaptionDocument(selected({ kind: 'external', url, format: 'webvtt-window' })))
+    .toEqual({ url, format: 'webvtt-window' });
+  expect(vegaCaptionDocument(selected({ kind: 'burn-in' }))).toBeUndefined();
+  expect(vegaCaptionDocument(selected({ kind: 'embedded' }))).toBeUndefined();
+});
+
+test('Vega can report a running clock with current data and ignores seeks and pauses', () => {
+  const playing = { readyState: 2, currentTime: 12.5, seeking: false, paused: false };
+  expect(runningMediaTime(playing)).toBe(12.5);
+  expect(runningMediaTime({ ...playing, seeking: true, currentTime: 75 })).toBeUndefined();
+  expect(runningMediaTime({ ...playing, paused: true })).toBeUndefined();
+  expect(runningMediaTime({ ...playing, readyState: 1 })).toBeUndefined();
+  expect(runningMediaTime({ ...playing, currentTime: Number.NaN })).toBeUndefined();
 });
 
 test('a rebased Vega seek to 100 accepts a stable landing at 96 after 750 ms', () => {

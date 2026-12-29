@@ -33,6 +33,12 @@ export function OpenOnLaunch({ settings, live, viewerReady }: {
   const pending = useRef(openingSettings.destination === 'live');
 
   useEffect(() => {
+    // Restore the saved viewer first, then warm listings behind the launch screen.
+    if (!pending.current || openingSettings.resumeLastChannel || interactive || !viewerReady || !live) return;
+    if (path === '/' || path === '/sign-in') return live.open('guide', false);
+  }, [path, interactive, viewerReady, live, openingSettings]);
+
+  useEffect(() => {
     if (path !== '/' && path !== '/sign-in' && path !== '/connect') pending.current = false;
     if (!pending.current || path !== '/' || !interactive || !viewerReady || !live) return;
     let current = true;

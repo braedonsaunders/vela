@@ -38,6 +38,7 @@ export function useCollectionPage(id: string, playlist = false, rowId?: string):
     rowsPage: layout?.collection ? { ...layout.collection, rows: layout.rows } : undefined,
     model: current?.value,
     moreLoading: !!current?.value && current.load === 'loading',
+    moreFailed: !!current?.value && current.load === 'failed',
   }), [current, layout]);
   const load: Env['load'] = part?.load === 'failed' ? 'failed' : layout ? 'ready'
     : origin && part?.load !== 'ready' ? 'loading' : current?.load === 'failed' ? 'failed' : current?.value ? 'ready' : 'loading';

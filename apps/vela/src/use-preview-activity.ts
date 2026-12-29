@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import { watchViewerVisibility } from './data/viewer-visibility';
-import { watchPreviewActivity } from './preview-activity';
+import { notePreviewNavigation, watchPreviewActivity } from './preview-activity';
 
-export function usePreviewActivity(): boolean {
+export function usePreviewActivity(path: string): boolean {
   const [recent, setRecent] = useState(false);
   const [away, setAway] = useState(true);
   const [blurred, setBlurred] = useState(false);
+  const previousPath = useRef(path);
+  useLayoutEffect(() => {
+    notePreviewNavigation(previousPath.current, path);
+    previousPath.current = path;
+  }, [path]);
   useEffect(() => watchPreviewActivity(setRecent), []);
   useEffect(() => watchViewerVisibility(setAway), []);
   useEffect(() => {

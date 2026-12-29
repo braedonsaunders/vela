@@ -87,6 +87,7 @@ export interface PlaybackSession {
   live?: boolean;
   startOver?: boolean;
   timeshift?: boolean;
+  timeshiftRecoveryAtMs?: number;
   liveWindowStart?: number;
   liveEdge?: number;
   liveMaxDrift?: number;

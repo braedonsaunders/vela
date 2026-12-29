@@ -1,0 +1,5 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": { "modules": ["VelaListModule"] },
+  "android": { "modules": ["app.ether.vela.list.VelaListModule"] }
+}

@@ -17,7 +17,10 @@ export const PinnedLibraryStrip = createContext(false);
 export const BelowPinnedToolbar = createContext(false);
 
 /** A library card, with the button that last took its focus. */
-export interface LibraryCard { node: Focusable | null }
+export interface LibraryCard {
+  node: Focusable | null;
+  nativeNode: Focusable | null;
+}
 
 export const LibraryBackContext = createContext<{
   tab(tab: Focusable): () => void;
@@ -33,14 +36,18 @@ export const LibraryBackContext = createContext<{
 } | null>(null);
 
 /** A library card's own focus and blur, for its Back to the selected tab; undefined outside a ten-foot library. */
-export function useLibraryCard(card: boolean): { focus(node: Focusable | null): void; blur(): void } | undefined {
+export function useLibraryCard(card: boolean): { focus(node: Focusable | null, nativeNode?: Focusable | null): void; blur(): void } | undefined {
   const region = useContext(LibraryBackContext);
   const back = card ? region : null;
-  const [key] = useState<LibraryCard>(() => ({ node: null }));
+  const [key] = useState<LibraryCard>(() => ({ node: null, nativeNode: null }));
   // A card removed while focused gets no blur.
   useEffect(() => back ? () => back.remove(key) : undefined, [back, key]);
   return back ? {
-    focus: node => { key.node = node; back.focus(key); },
+    focus: (node, nativeNode = node) => {
+      key.node = node;
+      key.nativeNode = nativeNode;
+      back.focus(key);
+    },
     blur: () => back.blur(key),
   } : undefined;
 }

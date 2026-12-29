@@ -41,6 +41,8 @@ export interface PendingSwitch {
 export interface HostSessionState {
   readonly controller: SessionController;
   current?: PlaybackSession;
+  /** Remains set through source reloads. An opening retry before playback has no observed cursor. */
+  presentedLiveSession?: string;
   pendingSwitch?: PendingSwitch;
   /** A switch given up while its media played on (switch-wait.ts): no longer awaited, but the
    * server may still answer it, and that answer is handed off where the media then is. */

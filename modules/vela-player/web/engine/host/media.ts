@@ -13,7 +13,7 @@ import type { HostContext } from './state';
 import { releaseOverlay, applySubtitle } from './subtitles';
 import { resetProgress, recordPlaybackProgress } from './watchdog';
 import { bindMedia, detachMedia } from './native-events';
-import { nativeLiveStart } from './live-join';
+import { nativeLiveEdgeStart, usesLivePlaylistStart } from './live-join';
 import { nativeOriginSeconds, nativeSeekTime, readPosition } from './position';
 import { publishHostState, emitHostEvent } from './events';
 import { usesPacketRuntime, backendFor } from './quality';
@@ -68,8 +68,13 @@ export async function activateSource(
   recovery = false,
   initial = false,
   retry?: DecoderRetry,
-  joinsLive = false,
+  joinsLive?: boolean,
 ) {
+  if (joinsLive === undefined && context.session.current?.live) {
+    // Local source reloads of presented media already have a cursor from the actual stream.
+    joinsLive = context.session.presentedLiveSession !== context.session.current.id &&
+      usesLivePlaylistStart(context.session.current, position);
+  }
   if (initial && originalRefreshPending(context, context.session.controller.token())) {
     context.session.controller.suspend();
     return;
@@ -140,7 +145,7 @@ export async function activateSource(
     });
     cancelled(token.signal);
     if (usesPacketRuntime(context, source)) {
-      await activatePacketRuntime(context, source, position, token, retry);
+      await activatePacketRuntime(context, source, position, token, retry, joinsLive);
       return;
     }
     if (source.delivery === 'hls' && backendFor(context, source) === 'mse') {
@@ -164,7 +169,7 @@ export async function activateSource(
       pipeline.initialRenditionId = context.quality.manual ?? source.initialRenditionId;
       pipeline.liveTargetSeconds = context.live.targetSeconds;
       pipeline.lowDelay = !!context.session.current?.lowDelay;
-      pipeline.startLiveAtEdge = !context.session.pendingSeek && !context.session.current?.startOver;
+      pipeline.startLiveAtEdge = joinsLive ?? (!context.session.pendingSeek && !context.session.current?.startOver);
       pipeline.liveWindowStart = context.session.current?.liveWindowStart ?? null;
       pipeline.maxLiveDrift = context.session.current?.liveMaxDrift ?? 45;
       pipeline.abr.manual = context.quality.manual;
@@ -172,8 +177,9 @@ export async function activateSource(
       pipeline.openingBudget = source.openingBudget ?? 0;
       pipeline.adaptiveVod = !live && source.adaptive === true;
       pipeline.startupPositionPending = 'ManagedMediaSource' in globalThis &&
-        (live ? !!context.session.pendingSeek : position === 0);
-      const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], position, live, token.signal, source.url, positioned);
+        // A live join has no seek to settle, but WebKit can still freeze when play starts before its first media.
+        (live ? !!context.session.pendingSeek || !!joinsLive : position === 0);
+      const run = (positioned?: () => void) => pipeline.run(source.renditions ?? [], joinsLive ? 0 : position, live, token.signal, source.url, positioned);
       if (pipeline.startupPositionPending) {
         initialPosition = new Promise<void>((resolve, reject) => {
           let placed = false;
@@ -240,6 +246,8 @@ export async function activateSource(
       if (context.media.backend === 'file') context.media.nativeFileStartedAt = performance.now();
       context.surface.video.src = attached;
     }
+    const joinAt = (seekable: TimeRanges) => nativeLiveEdgeStart(seekable, context.live.targetSeconds,
+      context.session.current?.liveEdge === undefined ? undefined : nativeSeekTime(position, context.media.nativeOrigin));
     await Promise.all([metadata(context, token), initialPosition]);
     cancelled(token.signal);
     if (context.media.backend === 'native-hls' && context.session.current?.live) {
@@ -254,8 +262,8 @@ export async function activateSource(
         }
         // Its range can still be a point then. Starting a long window at its far end is worse than a short wait.
         const patience = performance.now() + 3000;
-        while (joinsLive && position - liveWindowStart > context.live.targetSeconds && !video.error
-            && nativeLiveStart(0, video.seekable) === null && performance.now() < patience)
+        while (joinsLive && !video.error
+            && joinAt(video.seekable) === null && performance.now() < patience)
           await delay(50, token.signal);
         if (video.error) return; // The native error listener owns recovery.
       }
@@ -277,11 +285,11 @@ export async function activateSource(
       context.media.pipeline.startupPositionPending = false;
     }
     context.surface.video.playbackRate = context.playback.speed;
-    if (context.media.backend !== 'mse' && (position > 0 || context.session.current?.startOver)) {
+    if (context.media.backend !== 'mse' && (position > 0 || joinsLive || context.session.current?.startOver)) {
       const video = context.surface.video;
       const target = nativeSeekTime(position, context.media.nativeOrigin);
       const at = joinsLive && context.media.backend === 'native-hls'
-        ? nativeLiveStart(target, video.seekable)
+        ? joinAt(video.seekable)
         : context.media.backend === 'native-hls' && !context.session.current?.live && Number.isFinite(video.duration)
           ? finiteTailTarget(target, 0, video.duration)
           : target;

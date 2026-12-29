@@ -1,0 +1,20 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.ether.vela'
+version = '0.1.0'
+
+android {
+  namespace 'app.ether.vela.guide'
+}
+
+dependencies {
+  implementation project(':vela-player')
+  implementation 'com.facebook.react:react-android'
+  implementation 'androidx.customview:customview:1.2.0'
+  implementation 'androidx.recyclerview:recyclerview:1.4.0'
+  // Expo Image provides Glide in the app. Keep the compile API aligned with its version.
+  compileOnly 'com.github.bumptech.glide:glide:5.0.5'
+}

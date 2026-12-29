@@ -136,7 +136,7 @@ test('a channel window is the newest cached range on the position axis', () => {
   const { liveWindow, liveLatency } = require('../logic');
   const plan = { channelId: 'c1', live: { mode: 'adaptive', windowStartSeconds: 1200, liveEdgeSeconds: 4800 } };
   const cacheState = { 'seekable-ranges': [{ start: 2, end: 9 }, { start: 20, end: 320 }] };
-  expect(liveWindow({ plan, cacheState, origin: 100, receivedAt: 0, now: 0, targetDuration: 4 }))
+  expect(liveWindow({ plan, cacheState, origin: 100, receivedAt: 0, now: 0, segmentSeconds: 4 }))
     .toEqual({ start: 120, edge: 420, latency: 12, segment: 4, source: 'seekable' });
   expect(liveWindow({ plan, cacheState: { 'seekable-ranges': [] }, receivedAt: 0, now: 0 })).toBeNull();
   expect(liveWindow({ plan: {}, cacheState, receivedAt: 0, now: 0 })).toBeNull();
@@ -146,7 +146,7 @@ test('a channel window is the newest cached range on the position axis', () => {
 test('a Start over window runs from the programme start to the edge grown since the plan arrived', () => {
   const { liveWindow } = require('../logic');
   const plan = { live: { mode: 'startOver', windowStartSeconds: 0, liveEdgeSeconds: 600 } };
-  expect(liveWindow({ plan, cacheState: { 'seekable-ranges': [{ start: 0, end: 90 }] }, receivedAt: 1000, now: 31000, targetDuration: 4 }))
+  expect(liveWindow({ plan, cacheState: { 'seekable-ranges': [{ start: 0, end: 90 }] }, receivedAt: 1000, now: 31000, segmentSeconds: 4 }))
     .toEqual({ start: 0, edge: 630, latency: 12, segment: 4, source: 'server' });
   expect(liveWindow({ plan, cacheState: { 'seekable-ranges': [{ start: 500, end: 640 }] }, receivedAt: 0, now: 0 })?.edge).toBe(640);
 });
@@ -177,7 +177,42 @@ test('live seeks clamp into the window; catch up goes to the edge less the laten
   expect(resumeTarget(window, 60)).toBe(105);
   expect(resumeTarget(window, 150)).toBeNull();
 });
-test('proxy keeps the media playlist target duration for the live latency', async () => {
+test('a server move of a timeshifted channel lands inside what mpv holds, or reopens the stream', () => {
+  const { serverSeekTarget } = require('../logic');
+  const window = { start: 0, edge: 56, latency: 12, segment: 4 };
+  const at = (positionSeconds: number, liveEdgeSeconds = 58) => ({ positionSeconds, live: { liveEdgeSeconds } });
+  // Go live after a short pause: the server answers position = edge.
+  expect(serverSeekTarget(window, 34, at(58))).toBe(44);
+  // Already live: nothing to move.
+  expect(serverSeekTarget(window, 44, at(58))).toBe(44);
+  // mpv stopped reading during a long pause: its newest moment is no longer live.
+  expect(serverSeekTarget(window, 34, at(358, 358))).toBeNull();
+  // A rewind inside the buffer, and one to before it.
+  expect(serverSeekTarget(window, 44, at(20))).toBe(20);
+  expect(serverSeekTarget({ ...window, start: 30 }, 44, at(20))).toBeNull();
+  // Beyond what mpv holds, but not live either.
+  expect(serverSeekTarget(window, 44, at(200, 400))).toBeNull();
+  expect(serverSeekTarget({ ...window, start: null }, 44, at(20))).toBeNull();
+  expect(serverSeekTarget(null, 44, at(20))).toBeNull();
+});
+test('a channel is timeshifted by its current plan, not by the plan it opened with', () => {
+  const { isTimeshifted } = require('../logic');
+  // Nothing published yet: the server leaves the window out.
+  expect(isTimeshifted({ channelId: 'c1', live: { mode: 'adaptive' } })).toBe(false);
+  expect(isTimeshifted({ channelId: 'c1', live: { mode: 'adaptive', timeshift: { maxMinutes: 60 }, liveEdgeSeconds: 56 } })).toBe(true);
+  expect(isTimeshifted({ live: { mode: 'startOver', timeshift: { maxMinutes: 60 } } })).toBe(false);
+  expect(isTimeshifted({})).toBe(false);
+});
+test('the live latency follows the segments published, not the ceiling announced', () => {
+  const { liveLatency, playlistSegmentSeconds } = require('../logic');
+  const playlist = (...seconds: number[]) => `#EXTM3U\n#EXT-X-TARGETDURATION:5\n${seconds.map((s, i) => `#EXTINF:${s.toFixed(9)},\n${i}.m4s\n`).join('')}`;
+  expect(playlistSegmentSeconds(playlist(5, 1, 2, 2.002))).toBe(2.002);
+  expect(liveLatency({}, playlistSegmentSeconds(playlist(1, 2, 2)))).toBe(6);
+  expect(liveLatency({}, playlistSegmentSeconds(playlist(4, 5, 4)))).toBe(15);
+  expect(playlistSegmentSeconds(playlist())).toBe(5);
+  expect(playlistSegmentSeconds('#EXTM3U\n')).toBeNull();
+});
+test('proxy keeps the media playlist segment length for the live latency', async () => {
   const http = await import('node:http');
   const server = http.createServer((req, res) => {
     res.setHeader('content-type','application/vnd.apple.mpegurl');
@@ -186,9 +221,9 @@ test('proxy keeps the media playlist target duration for the live latency', asyn
   await new Promise<void>(resolve => server.listen(0,'127.0.0.1',resolve));
   const proxy = await createProxy({origin:`http://127.0.0.1:${(server.address() as AddressInfo).port}`,pathPrefix:'/live',headers:{}});
   try {
-    expect(proxy.targetDuration()).toBeNull();
+    expect(proxy.segmentSeconds()).toBeNull();
     await (await fetch(proxy.register('/live/index.m3u8'))).text();
-    expect(proxy.targetDuration()).toBe(6);
+    expect(proxy.segmentSeconds()).toBe(6);
   } finally { proxy.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)); }
 });
 
@@ -229,4 +264,23 @@ test('switches between embedded, off, and external subtitles through one applied
     ['set_property', 'sid', 7], ['sub-add', 'local:/captions.vtt', 'select'],
     ['set_property', 'sid', 'no'], ['sub-add', 'local:/captions.vtt', 'select'],
   ]);
+});
+
+test('a new live plan starts at the playlist edge unless it names a viewer seek or Start over', () => {
+  const { requestedLiveStart, timeshiftLanding, liveClockOrigin } = require('../logic');
+  const plan = { seekGeneration: 1, sourceGeneration: 1, positionSeconds: 120, live: { mode: 'adaptive', liveEdgeSeconds: 240 } };
+  const playlist = '#EXTM3U\n#EXT-X-MEDIA-SEQUENCE:0\n' +
+    Array.from({ length: 24 }, (_, i) => `#EXTINF:10,\nseg-${i}.ts\n`).join('');
+  const headers = new Headers({ 'X-Ether-Live-Media-Sequence': '0', 'X-Ether-Live-Window-Start': '0' });
+  expect(timeshiftLanding(playlist, headers, plan.live, requestedLiveStart(plan, true)).position).toBe(210);
+  expect(timeshiftLanding(playlist, headers, plan.live, requestedLiveStart({ ...plan, sourceGeneration: 2 }, true)).position).toBe(120);
+  expect(requestedLiveStart(plan, false)).toBe(120);
+  const landing = { offset: 348, segmentStart: 724, position: 725 };
+  expect(liveClockOrigin(landing, 348.125)).toBe(376);
+  expect(liveClockOrigin(landing, 0.125)).toBe(724);
+  expect(requestedLiveStart({ ...plan, timeshiftRecoveryAtMs: 1000 }, true)).toBe(120);
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2 }, true)).toBe(120);
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 240 }, false)).toBeNull();
+  expect(requestedLiveStart({ ...plan, seekGeneration: 2, positionSeconds: 244 }, false)).toBeNull();
+  expect(requestedLiveStart({ ...plan, positionSeconds: 0, live: { mode: 'startOver' } }, true)).toBe(0);
 });

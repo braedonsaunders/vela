@@ -29,10 +29,12 @@ for (const minute of [30, 92]) {
       if (!scroller) return Infinity;
       // The default three-hour zoom fits the visible timeline. Check that
       // yesterday has been prepended before checking the scroll offset.
-      const width = scroller.getBoundingClientRect().width;
+      const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
+      const width = scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0);
       const pixelsPerMinute = width / 180;
       if (scroller.scrollWidth + 1 < 2880 * pixelsPerMinute) return Infinity;
-      return Math.abs(scroller.scrollLeft - ((1440 + minute) * pixelsPerMinute - width / 3));
+      // Live opens with the half hour before now at the left edge.
+      return Math.abs(scroller.scrollLeft - (1440 + Math.floor((minute - 30) / 30) * 30) * pixelsPerMinute);
     }, minute);
     const onScreen = (row: number, requireFocus = false) => cell(row).evaluate((tile, requireFocus) => {
       let scroller = tile.parentElement;
@@ -71,6 +73,44 @@ for (const minute of [30, 92]) {
       await expect.poll(anchorError).toBeLessThanOrEqual(1);
       await expect.poll(() => onScreen(2)).toBe(true);
       await expect.poll(() => heading.innerText()).toBe('Midnight programme 2');
+    } finally {
+      expect(await setFixture(0)).toBe(true);
+    }
+  });
+}
+
+for (const minute of [22 * 60 + 49, 23 * 60 + 55]) {
+  test(`the guide opens around now ${1440 - minute} minutes before midnight and stays there`, async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    await page.setViewportSize({ width: 1200, height: 800 });
+    const midnight = await page.evaluate(() => new Date(2026, 11, 4).getTime());
+    const setFixture = (epochMinute: number) => browser.evaluate(value => fetch('/__admin/faults', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ guideMidnightEpochMinute: value }),
+    }).then(response => response.ok), epochMinute);
+    expect(await setFixture(midnight / 60_000 + 1440)).toBe(true);
+    await page.clock.setFixedTime(midnight + minute * 60_000);
+    const tomorrow = page.getByTestId(`guide-programme-channel-1|${encodeURIComponent(`channel-1:${midnight + 1440 * 60_000}`)}`);
+    // The clock time at the left edge, whichever days are already in the timeline.
+    const leftEdge = () => tomorrow.evaluate(tile => {
+      let scroller = tile.parentElement;
+      while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
+        scroller = scroller.parentElement;
+      if (!scroller) return -1;
+      const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
+      const width = scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0);
+      return Math.round(scroller.scrollLeft / (width / 180)) % 1440;
+    });
+    const expected = Math.floor((minute - 30) / 30) * 30;
+    try {
+      await app.open('/vela/live');
+      await expect.poll(leftEdge).toBe(expected);
+      // Yesterday and tomorrow arrive after the first page: neither may move it.
+      for (let i = 0; i < 6; i += 1) {
+        await page.waitForTimeout(500);
+        expect(await leftEdge()).toBe(expected);
+      }
     } finally {
       expect(await setFixture(0)).toBe(true);
     }

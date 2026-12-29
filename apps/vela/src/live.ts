@@ -3,10 +3,21 @@
 // the watch route with `kind=channel`.
 import { router } from './router';
 import { useEffect, useState } from 'react';
+import { Platform } from 'react-native';
+import { requireOptionalNativeModule } from 'expo-modules-core';
 import { viewerGuideView, type ArchiveRange, type Vela as Store } from '@vela/core';
 import { sampleUIFrames } from '@vela/player';
 import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
 import { preferences } from './data/preferences';
+import { notePreviewActivity } from './preview-activity';
+
+const androidTv = Platform.OS === 'android' && Platform.isTV;
+const openingLineup = Platform.OS === 'ios' || androidTv ? requireOptionalNativeModule<{
+  readOpeningLineup?(): string | null;
+  writeOpeningLineup?(value: string): void;
+  readScopedOpeningLineup?(scope: string): string | null;
+  writeScopedOpeningLineup?(scope: string, value: string): void;
+}>('VelaGuide') : null;
 
 // A player action updates the current route. Each request can start a fresh session even when it
 // names the same programme again after Go live.
@@ -35,7 +46,7 @@ function openCatchUp(channelId: string, programmeId: string, from: 'start' | und
 
 /** `session` changes with the server and viewer (the auth revision); null while signed out. `pending`
  * is true until this session either has its controller or turns out to have none. */
-export function useLiveController(store: Store, session: number | null, offered?: boolean): { controller: LiveController | null; pending: boolean } {
+export function useLiveController(store: Store, session: number | null, offered?: boolean, rowBudgetMs?: number): { controller: LiveController | null; pending: boolean } {
   const [entry, setEntry] = useState<{ session: number; controller: LiveController | null } | null>(null);
   useEffect(() => {
     if (process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS !== '1') return;
@@ -55,12 +66,22 @@ export function useLiveController(store: Store, session: number | null, offered?
         if (!access) return setEntry({ session, controller: null });
         made = new LiveController({
           source: liveSource(access.api, access.client),
+          rowBudgetMs,
+          nativeTvGuide: androidTv && rowBudgetMs === undefined,
           scope: access.scope,
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,
+          ...(openingLineup ? { openingMemory: {
+            read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
+            write: (value: string) => {
+              if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, value);
+              else openingLineup.writeOpeningLineup?.(value);
+            },
+          } } : {}),
           guideView: viewerGuideView(store.getState()),
           onGuideView: change => store.guideViews.remember(change),
+          onActivity: notePreviewActivity,
           openWatch,
           catchUp: access.catchUp,
           ...(access.catchUp.archive ? { openCatchUp } : {}),
@@ -75,7 +96,7 @@ export function useLiveController(store: Store, session: number | null, offered?
       made?.dispose();
       setEntry(null);
     };
-  }, [store, session, withheld]);
+  }, [store, session, withheld, rowBudgetMs]);
   const settled = session === null || withheld || entry?.session === session;
   return { controller: !withheld && entry?.session === session ? entry.controller : null, pending: !settled };
 }

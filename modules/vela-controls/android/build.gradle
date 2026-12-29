@@ -1,0 +1,17 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.ether.vela.controls'
+version = '0.1.0'
+
+android {
+  namespace 'app.ether.vela.controls'
+}
+
+dependencies {
+  implementation project(':vela-player')
+  implementation 'com.github.bumptech.glide:glide:5.0.5'
+  implementation 'com.facebook.react:react-android'
+}

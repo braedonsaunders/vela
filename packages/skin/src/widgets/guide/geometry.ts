@@ -1,6 +1,6 @@
 // Guide grid geometry in points. Zoom fits the selected duration between the channel rail and
 // the right edge of the timeline. Phones keep one scale.
-import type { GuideChannel, GuideProgramme } from '@vela/core';
+import { keepGuideRows, type GuideChannel, type GuideProgramme } from '@vela/core';
 import { fittingLines } from '../../vertical-fit';
 
 export type Zoom = 0 | 1 | 2;
@@ -11,6 +11,8 @@ export const RULER = 44;
 export function isLandscapePhone(width: number, height: number, largeDevice = false): boolean {
   return !largeDevice && width > height && width <= 1000 && height > 0 && height < 500;
 }
+
+export const GUIDE_TIME_RESERVE = 120;
 
 const ZOOM_MINUTES = [270, 180, 120] as const;
 
@@ -32,6 +34,35 @@ export function gutter(small: boolean, width: number): number {
   return small ? 16 : Math.max(28, width * 0.04);
 }
 
+/** The largest visible time span at a zoom, before a surface reports its measured width. */
+export function guideVisibleMinutes(zoom: Zoom, width = 640): number {
+  return width < 640 ? Math.max(30, (width - railWidth(true)) / minuteWidth(true, zoom, width)) : ZOOM_MINUTES[zoom];
+}
+
+export type GuideDrive = 'rest' | 'up' | 'down' | 'left' | 'right';
+
+/** Only channels near the viewport are drawn; reads lead movement by a full queued round trip. */
+export function guideReadRows(first: number, count: number, visible: number, speed: number, latency: number, drive?: GuideDrive) {
+  if (drive) {
+    // A remote hold starts moving before a request can complete. Keep a runway
+    // while at rest, then spend the same bounded batch in the direction of motion.
+    const anchor = Math.floor(first / 10) * 10;
+    const time = drive === 'left' || drive === 'right';
+    const behind = time ? 4 : drive === 'up' ? 70 : drive === 'rest' ? 20 : 12;
+    const ahead = time ? 4 : drive === 'up' ? 12 : drive === 'rest' ? 64 : 72;
+    return {
+      start: Math.max(0, anchor - behind),
+      end: Math.min(count, anchor + visible + ahead + 9),
+    };
+  }
+  const lead = Math.min(Math.max(12, 79 - visible), Math.max(12, Math.ceil(Math.abs(speed) * (2 * latency + 200) / 1000)));
+  const anchor = (speed < 0 ? Math.ceil(first / 10) : Math.floor(first / 10)) * 10;
+  return {
+    start: Math.max(0, anchor - (speed < 0 ? lead : 12)),
+    end: Math.min(count, anchor + visible + (speed > 0 ? lead : 12) + 9),
+  };
+}
+
 /** The minute to show at the panel's left edge so `minute` sits a third of the way across. */
 export function leftFor(minute: number, visibleMinutes: number, dayMinutes: number): number {
   return Math.max(0, Math.min(dayMinutes - visibleMinutes, minute - visibleMinutes / 3));
@@ -42,10 +73,19 @@ export function openingLeft(left: number, minute: number, visible: number, total
   return minute >= left && minute < left + visible ? left : leftFor(minute, visible, total);
 }
 
-/** Recenter the live opening after its time origin changes, or preserve the browsed time. */
-export function rebasedGuideLeft(left: number, added: number, visible: number, total: number, opening?: number): number {
-  if (opening !== undefined) return leftFor(opening, visible, total);
+/** Open with at least the previous half-hour of listings in view. */
+export function liveGuideLeft(now: number): number {
+  return Math.max(0, Math.floor((now - 30) / 30) * 30);
+}
+
+/** Keep the same clock time at the left edge when the origin or scale changes. */
+export function rebasedGuideLeft(left: number, added: number, visible: number, total: number): number {
   return Math.max(0, Math.min(total - visible, left + added));
+}
+
+/** Keep a row above the opening channel when there is room and fill the viewport at the end. */
+export function openingGuideTop(index: number, row: number, count: number, viewport: number): number {
+  return Math.max(0, Math.min((index - 1) * row, count * row - viewport));
 }
 
 /** Quantize painting to half-hours without moving the scroll position. */
@@ -128,9 +168,17 @@ export type ChannelFilter = 'all' | 'favourites' | 'listed' | `group:${string}`;
 /** The rows for a remembered filter and tab, falling back to All channels when none match
  * (no favourites left, or a named Guide that is gone), so the guide never opens empty. The
  * stored choice itself is left alone. */
+/** The channels a filter keeps. The whole lineup comes back as it is; a group or a named Guide is
+ * picked once per lineup, and only "with listings" reads what each answer brings. */
+export function keptGuideRows(channels: GuideChannel[], filter: ChannelFilter, tab: string): GuideChannel[] {
+  if (filter === 'all' && !tab) return channels;
+  const keep = (channel: GuideChannel) => keeps(channel, filter, tab);
+  return filter === 'listed' ? channels.filter(keep) : keepGuideRows(channels, `${filter}|${tab}`, keep);
+}
+
 export function visibleGuideRows(channels: GuideChannel[], filter: ChannelFilter, tab: string): GuideChannel[] {
-  const filtered = channels.filter(c => keeps(c, filter, tab));
-  return filtered.length || !channels.length ? filtered : channels;
+  const kept = keptGuideRows(channels, filter, tab);
+  return kept.length ? kept : channels;
 }
 
 export function keeps(channel: GuideChannel, filter: ChannelFilter, tab: string): boolean {

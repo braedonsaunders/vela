@@ -1,3 +1,4 @@
+import { NativeControlsButton, NativeControlsLayer, NativeControlsVolume, NativePlayerControls } from '@vela/controls-native';
 import { fetch as fetchMedia } from 'expo/fetch';
 import { useVelaState } from '@vela/core/react';
 // The watch route: a title, a channel (`?kind=channel`) or an extra (`?kind=extra`) played full
@@ -135,7 +136,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const focused = useIsFocused();
   const playerView = useRef<PlayerViewHandle>(null);
   const bufferedSeek = useCallback((seek: BufferedSeek) => playerView.current?.bufferedSeek?.(seek), []);
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek, !!NativePlayerControls);
   const handoffFrom = useVelaState(state => state.playback.handoffFrom);
   const stageReplacement = focused && !owned && target.kind === 'title' && sessionHandoffSupported();
   useEffect(() => stageReplacement ? store.playback.enableSessionHandoff() : undefined, [stageReplacement, store]);
@@ -165,11 +166,12 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const channels = liveView.guide?.channels;
   // A programme from the archive flicks channels too: up and down tune the neighbours live.
   useLiveWatch(focused && (target.kind === 'channel' || target.kind === 'programme'));
+  const liveController = live?.controller;
   useEffect(() => {
-    if (!live || target.kind !== 'channel' || !focused || !id) return;
-    live.controller.enterWatch(id);
-    return () => { setTimeout(() => live.controller.leaveWatch(id), 0); };
-  }, [live, focused, target.kind, id]);
+    if (!liveController || target.kind !== 'channel' || !focused || !id) return;
+    liveController.enterWatch(id);
+    return () => { setTimeout(() => liveController.leaveWatch(id), 0); };
+  }, [liveController, focused, target.kind, id]);
   const openingTune = useRef(launch === '1');
   const openingOutcome = liveLaunchOutcome(tile, session.chrome.failure);
   useEffect(() => {
@@ -368,7 +370,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   if (!skin) return <View style={styles.stage} />;
   return (
     <ScopedBackProvider value={scopedHost}>
-      <RouteSurface host={skin} state={{ ...chrome, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
+      <RouteSurface host={skin} state={{ ...chrome, NativeControlsButton, NativeControlsLayer, NativeControlsVolume, NativePlayerControls, liveScrubSeek: liveScrubSeek(session.view), pipSupported: VelaPlayer.pipSupported?.(session.view), title: holdingPicture ? oldPlan?.title || msg('ui.nowPlaying') : title, close, cast, nextEpisode, nextEpisodePending, playQueue, endReturn, startVersion, useAutomatic, autoplaySleepEnded: !!sessionId && sleepingEnd.current === sessionId, routeFocused: focused, backExits: launch === '1', episode: playingCard?.kind === 'episode',
         playingTitle: target.kind === 'title' && !holdingPicture ? {
           title: detailTitle, card: startingCard, showId: parentShowId, show: showDetail?.title[0],
         } : undefined,

@@ -96,7 +96,7 @@ internal object PlayerCapabilities {
     val size = maximumVideoSize(decoders)
     mapOf(
       // What the server's HLS may carry when an original cannot be played.
-      "containers" to listOf("mp4"),
+      "containers" to listOf("mp4", "mpegts"),
       "videoCodecs" to video,
       "audioCodecs" to listOf("aac", "ac3", "eac3"),
       "subtitleFormats" to listOf("webvtt", "srt", "ass", "ssa", "pgs", "tx3g"),

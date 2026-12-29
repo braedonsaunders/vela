@@ -7,6 +7,27 @@ export interface Rect { x: number; y: number; width: number; height: number }
 export const MAX_TILES = 4;
 const ASPECT = 16 / 9;
 
+/** Reserve a known two-line caption box. The video owns the plugin overlays. */
+export function captionMetrics(layout: MultiviewLayout, tv: boolean, scale: number, fontScale: number, minimumHeight = tv ? 112 : 64) {
+  const compact = layout === 'feature' || layout === 'grid';
+  const px = (n: number) => n * scale;
+  const logoWidth = px(tv ? compact ? 48 : 112 : compact ? 44 : 60);
+  const logoHeight = px(tv ? compact ? 36 : 66 : compact ? 28 : 36);
+  const logoPadding = px(compact ? 2 : 6);
+  const logoSize = px(tv ? compact ? 12 : 13 : 10);
+  const padding = px(tv ? compact ? 9 : 14 : compact ? 6 : 8);
+  const gap = px(tv ? compact ? 8 : 16 : compact ? 6 : 10);
+  const textGap = px(tv ? 4 : 2);
+  const titleSize = px(tv ? 13 : 12);
+  const detailSize = px(tv ? 12 : 11);
+  const titleLine = px(tv ? 24 : 17);
+  const detailLine = px(tv ? 22 : 16);
+  const textHeight = (titleLine + detailLine) * Math.max(1, fontScale) + textGap;
+  const minimum = layout === 'grid' ? 0 : px(minimumHeight);
+  const height = Math.max(minimum, Math.max(logoHeight, textHeight) + padding * 2);
+  return { height, logoWidth, logoHeight, logoPadding, logoSize, padding, gap, textGap, titleSize, detailSize, titleLine, detailLine };
+}
+
 /** The layouts a number of tiles can take, the first being the default. */
 export function layoutsFor(count: number): MultiviewLayout[] {
   if (count <= 1) return ['single'];
@@ -29,8 +50,7 @@ function fit(x: number, y: number, width: number, height: number): Rect {
 
 /** Each slot's rect, in display order, for `count` tiles on a screen of `size` with `gap` between and
  * around tiles. `feature` is one large tile with the rest stacked beside it (1 big + up to 3 small).
- * `caption` is the height of what is on each tile, drawn under the tiles of `split` and `feature`:
- * the tiles and their captions stand together in the middle of the screen. */
+ * `caption` is the height reserved below landscape tiles. */
 export function slotRects(layout: MultiviewLayout, count: number, size: Size, gap: number, caption = 0): Rect[] {
   const { width: W, height: H } = size;
   const n = Math.max(0, Math.min(MAX_TILES, count));
@@ -47,11 +67,12 @@ export function slotRects(layout: MultiviewLayout, count: number, size: Size, ga
   if (layout === 'grid') {
     const w = (W - gap * 3) / 2;
     const h = (H - gap * 3) / 2;
+    const pictureHeight = Math.max(0, h - (caption > 0 ? caption + gap : 0));
     return Array.from({ length: n }, (_, i) => {
       const col = i % 2, row = Math.floor(i / 2);
       // Three tiles: the third sits centred on the bottom row.
       const x = n === 3 && i === 2 ? (W - w) / 2 : gap + col * (w + gap);
-      return fit(x, gap + row * (h + gap), w, h);
+      return fit(x, gap + row * (h + gap), w, pictureHeight);
     });
   }
   const { big, side } = featureFrame(size, gap, caption);
@@ -84,26 +105,34 @@ function portraitRects(layout: MultiviewLayout, n: number, size: Size, gap: numb
 function featureFrame(size: Size, gap: number, caption: number): { big: Rect; side: Rect[]; band: Rect } {
   const { width: W, height: H } = size;
   const below = caption > 0 ? caption + gap : 0;
-  // Heights match when the big tile is three small ones and their two gaps tall.
-  let small = (W - 3 * gap - (2 * gap) * ASPECT) / 4;
-  let bigW = 3 * small + 2 * gap * ASPECT;
-  const tallest = H - 2 * gap - below;
-  if (bigW / ASPECT > tallest) {
-    const scale = tallest / (bigW / ASPECT);
-    small *= scale;
-    bigW *= scale;
-  }
+  const tallest = Math.max(0, H - 2 * gap - below);
+  const columnWidth = Math.max(0, W - 3 * gap);
+  const sideGap = Math.min(gap, tallest / 2, columnWidth / (2 * ASPECT));
+  // Keep the gaps in both constraints, including when caption space limits the height.
+  const small = Math.min((columnWidth - 2 * sideGap * ASPECT) / 4, (tallest - 2 * sideGap) * ASPECT / 3);
+  const bigW = 3 * small + 2 * sideGap * ASPECT;
   const bigH = bigW / ASPECT, smallH = small / ASPECT;
   const left = (W - (bigW + gap + small)) / 2;
   const top = Math.max(gap, (H - bigH - below) / 2);
   const big = { x: left, y: top, width: bigW, height: bigH };
-  const side = [0, 1, 2].map(i => ({ x: left + bigW + gap, y: top + i * (smallH + gap), width: small, height: smallH }));
+  const side = [0, 1, 2].map(i => ({ x: left + bigW + gap, y: top + i * (smallH + sideGap), width: small, height: smallH }));
   return { big, side, band: { x: left, y: top + bigH + gap, width: bigW + gap + small, height: caption } };
 }
 
 /** The band under the feature layout's tiles, `caption` tall. */
 export function featureBand(size: Size, gap: number, caption: number): Rect {
   return featureFrame(size, gap, caption).band;
+}
+
+/** The same reserved space used to fit the picture hosts, in slot order. */
+export function captionRects(layout: MultiviewLayout, pictures: Rect[], size: Size, gap: number, height: number): Rect[] {
+  if (height <= 0 || pictures.length < 2 || size.height > size.width) return [];
+  if (layout === 'feature') {
+    const band = featureBand(size, gap, height);
+    const width = Math.max(0, (band.width - gap * (pictures.length - 1)) / pictures.length);
+    return pictures.map((_, i) => ({ x: band.x + i * (width + gap), y: band.y, width, height }));
+  }
+  return pictures.map(picture => ({ x: picture.x, y: picture.y + picture.height + gap, width: picture.width, height }));
 }
 
 /** Stream heights a tile asks for: the smallest that covers its on-screen height in device pixels. */

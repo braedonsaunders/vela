@@ -52,6 +52,17 @@ export function isSectionScreen(name: string): boolean {
   return Object.hasOwn(sectionNames, name);
 }
 
+/** Keep the live guide under detail and watch routes to restore focus on Back.
+ * A different section owns the screen once chosen, so its hidden guide can release its lineup. */
+export function retainsVegaRoute(routes: readonly { name: string }[], activeIndex: number, index: number): boolean {
+  if (index === activeIndex || routes[index]?.name !== '/live') return true;
+  for (let at = activeIndex; at > index; at--) {
+    const name = routes[at]?.name;
+    if (name && isSectionScreen(name)) return false;
+  }
+  return index < activeIndex;
+}
+
 /** Match Expo Router's unexpanded file segments for the active screen. */
 export function vegaRouteSegments(name: string): string[] {
   const segments = name.slice(1).split('/').filter(Boolean);
