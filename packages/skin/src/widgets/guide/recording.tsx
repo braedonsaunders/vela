@@ -54,8 +54,8 @@ const LABELS: Record<RecordingAction, string> = {
 };
 
 /** The header's recording actions for the selected programme; nothing when it cannot be recorded. */
-export function RecordingPills({ look, programme, recordings, note = true, phone = false, choiceWidth, choiceGap = 4, remote = false }: {
-  look: GuideLook; programme: GuideProgramme; recordings: LiveRecordings | undefined; note?: boolean; phone?: boolean; choiceWidth?: number; choiceGap?: number; remote?: boolean;
+export function RecordingPills({ look, programme, recordings, note = true, phone = false, choiceWidth, choiceGap = 4, remote = false, combined = false }: {
+  look: GuideLook; programme: GuideProgramme; recordings: LiveRecordings | undefined; note?: boolean; phone?: boolean; choiceWidth?: number; choiceGap?: number; remote?: boolean; combined?: boolean;
 }) {
   const view = useRecordingsView(recordings);
   const [widths, setWidths] = useState<Partial<Record<RecordingAction, number>>>({});
@@ -72,7 +72,7 @@ export function RecordingPills({ look, programme, recordings, note = true, phone
     else void recordings.cancel(programme.id);
   };
   const mark = recordingMark(recording);
-  const fit = choiceWidth === undefined ? undefined : fitGuideRecordings(choiceWidth,
+  const fit = combined && actions.length > 1 ? 'menu' : choiceWidth === undefined ? undefined : fitGuideRecordings(choiceWidth,
     actions.map(action => widths[action] ?? Infinity), choiceGap);
   const options = actions.map(action => ({
     value: action,
@@ -88,7 +88,7 @@ export function RecordingPills({ look, programme, recordings, note = true, phone
         <RecordPill key={index} look={look} action={action} busy={busy} phone={fit ? !remote && fit === 'single' : phone}
           touch={fit !== undefined && !remote} onPress={() => run(action)} />
       ))}
-      {fit ? <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
+      {fit && !(combined && actions.length > 1) ? <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
         style={{ position: 'absolute', opacity: 0, flexDirection: 'row', width: 4096 }}>
         {actions.map(action => <View key={action} style={{ flexShrink: 0 }} onLayout={event => {
           const width = event.nativeEvent.layout.width;

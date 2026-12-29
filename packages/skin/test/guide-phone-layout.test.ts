@@ -3,7 +3,7 @@ import { guideChannelIdentity, guideChannelName, guideChannelRail, guideRulerLab
 import { guideNameLines } from '../src/widgets/guide/name-motion';
 import { phoneGuideTap, guideTapLabel } from '../src/widgets/guide/phone-activation';
 import { guideScaleMinutes, guideBand, gutter, rowHeight, rulerTimesOffset, RULER } from '../src/widgets/guide/geometry';
-import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, fitGuideRecordings, guideDaysFit, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, touchGuidePicture, fitGuideRecordings, guideDaysFit, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
 
 describe('upright phone guide', () => {
   test('the preview grows with the phone and leaves one line for the actions', () => {
@@ -135,4 +135,12 @@ test('ruler label spacing keeps tick marks and drops alternate text at the first
   expect(guideRulerLabelStride(93 / 30)).toBe(2);
   expect([30, 60, 90, 120].filter(minute => guideRulerShowsLabel(minute, 2))).toEqual([60, 120]);
   expect(guideRulerLabelStride(1)).toBe(4);
+});
+
+
+test('the preview can grow on the Fold only out of width and height left after seven rows', () => {
+  expect(touchGuidePicture(108, 651, 680, 68)).toEqual({ header: 148, picture: 148 });
+  expect(touchGuidePicture(108, 651, 600, 68)).toEqual({ header: 124, picture: 124 });
+  expect(touchGuidePicture(108, 651, 565, 68)).toEqual({ header: 108, picture: 108 });
+  expect(touchGuidePicture(108, 300, 680, 68)).toEqual({ header: 108, picture: 40 });
 });

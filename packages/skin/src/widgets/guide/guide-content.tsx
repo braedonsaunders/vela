@@ -19,7 +19,7 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
-import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter } from './geometry';
+import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { GuideTile } from './header-tile';
@@ -37,7 +37,7 @@ import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
 import { guideReturnClock } from './return-time';
 import { phoneGuideTap, type PhoneGuideActivation } from './phone-activation';
-import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TV_GUIDE_HEADER_ESTIMATE } from './phone-layout';
+import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, touchGuidePicture } from './phone-layout';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
 /** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
@@ -487,10 +487,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * (sidebar && !landscape ? 0.34 : 0.25)));
   const [contentHeight, setContentHeight] = useState(tvHeader ? TV_GUIDE_HEADER_ESTIMATE : TOUCH_GUIDE_HEADER_ESTIMATE);
-  const tileHeight = fittedHeader ? contentHeight : sidebar ? Math.floor((previewWidth - 16) * 9 / 16) : phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
+  const touchPicture = touchGuidePicture(contentHeight, viewport.width - 2 * side,
+    viewport.height - Math.max(top, barBottom) - viewport.insets.bottom - TOUCH_GUIDE_TOOLBAR - TOUCH_GUIDE_RULER - 1,
+    rowHeight(true));
+  const tileHeight = touchHeader ? touchPicture.picture : tvHeader ? contentHeight : sidebar ? Math.floor((previewWidth - 16) * 9 / 16) : phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const [requiredCopy, setRequiredCopy] = useState(0);
   const fitCopy = !fittedHeader && !phone && cinematic && !landscape && !band.stacked && !!picked?.programme;
-  const headerHeight = fittedHeader ? contentHeight : phone ? PHONE_PREVIEW_HEIGHT : cinematic
+  const headerHeight = touchHeader ? touchPicture.header : tvHeader ? contentHeight : phone ? PHONE_PREVIEW_HEIGHT : cinematic
     ? fitCopy ? guideHeaderHeight(band.height, requiredCopy, small ? 12 : 8) : band.height
     : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
   const foldStyle = useAnimatedStyle(() => ({
@@ -537,7 +540,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
 
   const renderPreview = (tile: TileView) => {
     if (!previewPick) return null;
-    const tileVisible = (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' &&
+    const tileVisible = tileHeight > 0 && (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' &&
       (keepPreviewChannel.current || guideRowIndex(rows, tile.channelId) >= 0);
     const tunedName = guideRowById(listingRows, tile.channelId)?.name ?? '';
     const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
@@ -595,6 +598,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     <Animated.View collapsable={false} style={[
       { flexShrink: 0, overflow: tvHeader ? 'visible' : 'hidden', zIndex: tvHeader ? 11 : undefined },
       horizontalPreview && { width: previewWidth },
+      touchHeader && tile.state !== 'off' && { minHeight: touchPicture.header },
       foldStyle,
       hiddenTouchPreview && { position: 'absolute', top: 0, left: 0, right: horizontalPreview ? undefined : 0, opacity: 0 },
     ]} pointerEvents={phoneFolded || hiddenTouchPreview ? 'none' : 'auto'}

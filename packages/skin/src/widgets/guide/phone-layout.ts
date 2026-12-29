@@ -49,3 +49,16 @@ export function fitGuideRecordings(width: number, labels: readonly number[], gap
 export function guideDaysFit(width: number, fixed: number, days: number): boolean {
   return fixed + days <= width;
 }
+
+
+/** The compact copy needs a full Watch target, a replay target and one recording trigger. */
+const MIN_GUIDE_COPY_WIDTH = 220;
+const MIN_VISIBLE_GUIDE_ROWS = 7;
+const MAX_GUIDE_HEADER_GROWTH = 40;
+
+export function touchGuidePicture(content: number, contentWidth: number, roomAboveRows: number, rowHeight: number) {
+  const heightForWidth = Math.max(0, Math.floor((contentWidth - MIN_GUIDE_COPY_WIDTH - 8) * 9 / 16));
+  const rowLimit = roomAboveRows - MIN_VISIBLE_GUIDE_ROWS * rowHeight;
+  const header = Math.max(content, Math.min(content + MAX_GUIDE_HEADER_GROWTH, rowLimit, heightForWidth));
+  return { header, picture: Math.min(header, heightForWidth) };
+}

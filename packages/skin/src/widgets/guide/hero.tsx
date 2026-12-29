@@ -197,7 +197,7 @@ function RemoteProgrammeCopy({ look, channel, programme, spacious, onWatch, onRe
       {replay ? <View onLayout={event => setReplayWidth(event.nativeEvent.layout.width)}>
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
       </View> : null}
-      <RecordingPills look={look} programme={programme} recordings={recordings} note={false}
+      <RecordingPills look={look} programme={programme} recordings={recordings} note={false} combined
         choiceWidth={Math.max(0, width - (watch ? watchWidth + gap : 0) - (replay ? replayWidth + gap : 0))} choiceGap={gap} remote />
     </View>
   </>;
@@ -231,7 +231,7 @@ function TouchHeaderActions({ look, channel, programme, onWatch, onReplay, recor
         <IconButton phone look={look} glyph="replay" label={msg(kind === 'startOver' ? 'catchUp.startOver' : 'catchUp.watch')}
           testID={kind === 'startOver' ? 'guide-start-over' : 'guide-replay'} onPress={() => onReplay(channel.id, programme.id, kind)} />
       </View> : null}
-      {programme ? <RecordingPills look={look} programme={programme} recordings={recordings} note={false}
+      {programme ? <RecordingPills look={look} programme={programme} recordings={recordings} note={false} combined
         choiceWidth={Math.max(0, width - (watch ? primary + 4 : 0) - (replay ? replayWidth + 4 : 0))} /> : null}
     </View>
   );
