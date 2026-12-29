@@ -178,7 +178,7 @@ final class CollectionArtwork {
                 guard !lifetime.isCancelled else { return }
                 let image = read()
                 guard !lifetime.isCancelled else { return }
-                if diagnostics { Self.mark("decoded", artwork, preview: preview) }
+                if diagnostics { Self.mark(image == nil ? "decode-failed" : "decoded", artwork, preview: preview) }
                 finish(image)
             }
         }
@@ -193,9 +193,9 @@ final class CollectionArtwork {
             let network = collectionSignposts.beginInterval("Download artwork", id: collectionSignposts.makeSignpostID())
             let task = URLSession.shared.downloadTask(with: request) { file, response, _ in
                 collectionSignposts.endInterval("Download artwork", network)
-                if diagnostics { Self.mark("bytes-complete", artwork, preview: preview) }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                 guard !lifetime.isCancelled, let file, (200..<300).contains(status) else { finish(nil); return }
+                if diagnostics { Self.mark("bytes-complete", artwork, preview: preview) }
                 // Take ownership before returning to URLSession. Never hold its callback queue while decoding.
                 let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("vela-art-" + id.uuidString)
                 do { try FileManager.default.moveItem(at: file, to: temporary) }
