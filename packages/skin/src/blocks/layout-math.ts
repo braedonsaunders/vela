@@ -129,6 +129,14 @@ export function nextStreamedCount(mounted: number, total: number, first = FIRST_
   return Math.max(first, mounted + 1);
 }
 
+/** A horizontal shelf clips at its cross-axis edges, so reserve the outset ring's clearance. */
+export function shelfFocusPadding(style: { padding?: number | string; paddingVertical?: number | string;
+  paddingTop?: number | string; paddingBottom?: number | string }, clearance: number) {
+  const vertical = style.paddingVertical ?? style.padding;
+  const edge = (value: number | string | undefined) => typeof value === 'string' ? value : Math.max(value ?? 0, clearance);
+  return { paddingTop: edge(style.paddingTop ?? vertical), paddingBottom: edge(style.paddingBottom ?? vertical) };
+}
+
 /**
  * Applies `stableOrder` to a list of items: records the first-seen index of each key in `seen`
  * and sorts items by their first-seen order so toggling a property (e.g. `favorite`) does not

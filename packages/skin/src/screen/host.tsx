@@ -13,7 +13,7 @@ import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
 import { documentScale, fixedInterfaceScale } from '../css';
 import { responsiveWidth } from '../tv-pixel-scale';
-import { isTvFormFactor } from '../tv-focus';
+import { isTvFocus, isTvFormFactor } from '../tv-focus';
 import type { ScreenPress, SkinHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { focusElement } from '../escape';
@@ -24,6 +24,9 @@ import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
 import { ScreenBlockRuntimeProvider, createScreenBlockRuntime, samePageWithoutRev, useBlockLook, type ScreenBlockRuntime } from '../blocks';
 import { screenRoot } from './items';
 import { openLinkRefusal } from '../blocks/action-validation';
+import { useRemote } from '../widgets/player/remote';
+import { viewerMovedSince } from '../route-focus';
+import { allowsScreenActivation } from './opening-activation';
 
 /** Where a `navigate` goes: a page of a plugin screen, or one of the app's built-in routes. */
 export type ScreenDestination =
@@ -99,6 +102,23 @@ function without(args: Record<string, string>, ...names: string[]): Record<strin
   return Object.fromEntries(Object.entries(args).filter(([name]) => !names.includes(name)));
 }
 
+interface ScreenOpening {
+  time: number;
+  repeatedAt: number;
+  settled: boolean;
+}
+
+function ScreenOpeningRemote({ opening }: { opening: ScreenOpening }) {
+  useRemote(event => {
+    if (event.eventType === 'longSelect' || event.eventType === 'select' && (event.repeatCount ?? 0) > 0) {
+      opening.repeatedAt = Date.now();
+    } else if (event.eventType === 'select' && event.eventKeyAction === 0) {
+      opening.repeatedAt = -Infinity;
+    }
+  });
+  return null;
+}
+
 /** A document resolved for this viewport and skin, or why it cannot be drawn. */
 function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolved?: ResolvedScreen; problem: string } {
   const { width, height } = host.viewport;
@@ -135,6 +155,10 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const document = useScreenDocument(href);
   const previewExpired = useVelaState(state => state.screens.preview?.expired === true);
   const { resolved, problem } = useResolved(document.value, host);
+  const remotePage = active && route && !section && target.kind === 'screen' && isTvFocus();
+  const address = target.kind === 'screen' ? target.page : '';
+  const opening = useMemo<ScreenOpening>(() => ({ time: Date.now(), repeatedAt: -Infinity, settled: false }),
+    [active, target.id, address]);
   // Only the params the page declares are read (an address may carry other keys); before the
   // document is known every given param goes, so the first read does not wait for it.
   const declared = document.value?.params;
@@ -214,8 +238,8 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
       case 'setParam': {
         // `name` (documents), `param` (the tabs block) or the plain argument.
         const name = args.name || args.param || p.arg;
-        if (!name || !drawnPage) return;
-        const next = { ...drawnPage.params, [name]: args.value ?? '' };
+        if (!name || !drawnPage || !request) return;
+        const next = { ...request.params, [name]: args.value ?? '' };
         for (const cleared of (args.clear ?? '').split(',').filter(Boolean)) delete next[cleared];
         if (!next[name]) delete next[name];
         actions.setParams(next);
@@ -275,7 +299,13 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         // A skin action pressed inside a screen (none in documents Ether validates).
         host.dispatch(p.action, p.arg);
     }
-  }, [actions, doc, host, navigate, drawnPage, pageKey, vela, screenLinkRefusal]);
+  }, [actions, doc, host, navigate, drawnPage, request, pageKey, vela, screenLinkRefusal]);
+
+  const allowScreenActivation = useCallback(() => {
+    if (!active || remotePage && !allowsScreenActivation(Date.now(), opening.time, opening.repeatedAt)) return false;
+    opening.settled = true;
+    return true;
+  }, [active, opening, remotePage]);
 
   const screenHost = useMemo<SkinHost>(() => ({
     ...host,
@@ -283,8 +313,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
       form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: isTvFormFactor(), fold: foldOpen(host.viewport) }),
       fold: foldOpen(host.viewport) ? host.viewport.fold!.posture as 'book' | 'tabletop' : '' },
     screenPress: press,
+    allowScreenActivation,
     screenLinkRefusal,
-  }), [host, actions.multiview, press, screenLinkRefusal]);
+  }), [host, actions.multiview, press, allowScreenActivation, screenLinkRefusal]);
   // env.canVisualize is the app's to say (host.env.canVisualize): false where it does not say.
   // A page in an experience's shell scrolls by its root `sections`; any other root gets a second scroller.
   useEffect(() => {
@@ -311,11 +342,16 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   useEffect(() => {
     // On a TV only, as route focus: the web and touch screens never draw focus before the viewer
     // uses the keyboard (other pages leave the web's first focus to the browser).
-    if (!initial || !active || !Platform.isTV) return;
+    if (!initial || !active || !isTvFocus()) return;
+    if (opening.settled) return;
     let tries = 0;
-    const timer = setInterval(() => { if (focusElement(initial) || ++tries > 20) clearInterval(timer); }, 100);
+    const timer = setInterval(() => {
+      if (!opening.settled && !viewerMovedSince(opening.time) && !focusElement(initial) && ++tries <= 20) return;
+      opening.settled = true;
+      clearInterval(timer);
+    }, 100);
     return () => clearInterval(timer);
-  }, [initial, active]);
+  }, [initial, active, opening]);
   // A Studio preview whose token is no longer live: one message for the whole tab (core's flag).
   if (previewExpired) return quiet ? null : <Refused host={host} reason="" expired />;
   // A document that failed to read again keeps drawing the one it had (core keeps it ready).
@@ -331,7 +367,10 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const status = page.load !== 'ready';
   const statusInset = page.load === 'loading' ? statusTop : 0;
   const node = page.load === 'failed' ? resolved.failure : page.load === 'loading' ? resolved.loading : resolved.tree;
-  const drawn = <Draw host={screenHost} node={node} ctx={ctx} runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />;
+  const drawn = <>
+    {remotePage && <ScreenOpeningRemote opening={opening} />}
+    <Draw host={screenHost} node={node} ctx={ctx} runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
+  </>;
   if (!toast) return drawn;
   const scale = fixedInterfaceScale(host.viewport);
   const ui = resolveUi(host.doc.document.ui);

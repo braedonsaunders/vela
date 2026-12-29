@@ -3,13 +3,14 @@ import type { Focusable } from '../src/escape';
 import { firstFocus } from '../src/first-focus';
 import { openingPressSince } from '../src/route-focus-policy';
 
-function setup() {
+function setup(autonomousFocus = true) {
   const moves: Focusable[] = [];
   const pending = new Set<() => void>();
   let viewerMoved = false;
   let time = 0;
   let active: Focusable | undefined;
   const focus = firstFocus({
+    autonomousFocus,
     now: () => time,
     move: target => { moves.push(target); },
     viewerMovedSince: () => viewerMoved,
@@ -51,6 +52,27 @@ test('another control taking focus on its own leaves the opening retry active', 
   focus.focused({});
   runTimers();
   expect(moves).toEqual([primary, primary]);
+});
+
+test('browser focus on Disc menu settles the opening even after Play was requested', () => {
+  const { focus, moves, runTimers, setActive } = setup(false);
+  const play = {};
+  const discMenu = {};
+  focus.primaryLaidOut(play, true);
+  focus.focused(play);
+  setActive(discMenu);
+  focus.focused(discMenu);
+  runTimers();
+  focus.primaryLaidOut(play, true);
+  expect(moves).toEqual([play]);
+});
+
+test('browser focus on Disc menu also wins before Play is laid out', () => {
+  const { focus, moves, runTimers } = setup(false);
+  focus.focused({});
+  focus.primaryLaidOut({}, true);
+  runTimers();
+  expect(moves).toEqual([]);
 });
 
 test('a viewer move before primary layout leaves focus with the viewer', () => {

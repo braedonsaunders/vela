@@ -89,7 +89,7 @@ function SectionsPlaceholder({ look }: { look: BlockLook }) {
   const { px } = look;
   const cardWidth = look.small ? Math.min(px(272), look.width * 0.74) : px(look.tv ? 300 : 286);
   return (
-    <View style={{ paddingHorizontal: look.gutter, gap: px(14) }}>
+    <View accessibilityRole="progressbar" accessibilityState={{ busy: true }} style={{ paddingHorizontal: look.gutter, gap: px(14) }}>
       <View
         style={{
           width: px(180),
@@ -188,7 +188,17 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   }
   const text = inheritText(parentText, inheritedRows, host.viewport);
 
-  const visibleChildren = node.children.filter(child => sectionWhenHolds(child, ctx, host.env));
+  const page = ctx.screen?.page;
+  const inTransition = page?.changing?.some(name => page.pending[name]);
+  // Check the previous values only to reserve the section's place. Its content always reads the
+  // current scope, even when a condition that normally hides empty sections would hide loading.
+  const held = inTransition && ctx.screen
+    ? { ...ctx, screen: { ...ctx.screen, page: { ...ctx.screen.page, changing: undefined } } }
+    : undefined;
+  const visibleChildren = node.children.flatMap((child, index) => {
+    if (sectionWhenHolds(child, ctx, host.env)) return [{ child, index, loading: false }];
+    return held && sectionWhenHolds(child, held, host.env) ? [{ child, index, loading: true }] : [];
+  });
   const mountedCount = useStreamedCount(visibleChildren.length);
 
   // Trigger lazy `needs` for sections that are mounted or next up to mount.
@@ -202,7 +212,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
       for (const s of collectNodeNeeds(child)) needed.add(s);
     }
     const shown = embedded ? (n: unknown) => sectionWhenHolds(n, ctx, host.env) : undefined;
-    for (const child of upcoming) {
+    for (const { child } of upcoming) {
       for (const s of collectNodeNeeds(child, shown)) needed.add(s);
     }
     if (needed.size > 0) runtime.requestNeeds([...needed]);
@@ -253,17 +263,18 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
             {title}
           </Text>
         ) : null}
-        {shown.map((child, idx) => {
+        {shown.map(({ child, index, loading }, idx) => {
           const rawId = (child as { id?: Template; testId?: Template })?.id ?? (child as { testId?: Template })?.testId;
-          const id = (rawId ? fill(rawId, ctx, host.env).trim() : '') || `section-${idx}`;
-          const rendered = <ScopedRecordNode node={child} ctx={ctx} renderNode={runtime.renderNode} />;
+          const id = (rawId ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
+          const rendered = loading ? <SectionsPlaceholder look={look} />
+            : <ScopedRecordNode node={child} ctx={ctx} renderNode={runtime.renderNode} />;
           return (
             <SectionBoundary key={id} name={id}>
               <SectionRise look={look} index={Math.min(idx, FIRST_SECTIONS)}>
                 {/* Android offers autoFocus guides to FocusFinder even when conditional
                     content leaves them empty. Tabs and shelves retain focus at the row
                     level without an outer guide intercepting vertical navigation. */}
-                {!guidedTV && hasFocusableChild(child)
+                {!guidedTV && !loading && hasFocusableChild(child)
                   ? <FocusBand>{rendered}</FocusBand>
                   : rendered}
               </SectionRise>

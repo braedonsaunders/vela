@@ -5,7 +5,7 @@
 // a missing path reads ''. A hole naming an unknown root or pipe refuses the document instead.
 import type { Accessor, Ctx, Env } from '../vocabulary';
 import { pipe, type Pipe } from './pipes';
-import { RANGES, deref, text, walk, type RecordReader } from './scope';
+import { RANGES, deref, screenSource, text, walk, type RecordReader } from './scope';
 import { number as formatNumber, plural as pluralForm } from '../../../core/src/i18n';
 
 /** A compiled template: literal text, or text with holes (resolve.ts's Template). */
@@ -69,7 +69,7 @@ export function pathValue(path: string, scope: HoleScope): Value {
       if (!id) throw new Error(`A source path names its source: {${path}}`);
       if (path[0] === '$pending') return c => c.screen?.page.pending[id] === true;
       if (path[0] === '$error') return c => c.screen?.page.errors[id] ?? '';
-      return c => walk(c.screen?.page.sources[id], path, reader(c));
+      return c => walk(screenSource(c.screen, id), path, reader(c));
     }
     case 'param': return c => walk(c.screen?.page.params, rest, reader(c));
     case 'state': return c => walk(c.screen?.state, rest, reader(c));
