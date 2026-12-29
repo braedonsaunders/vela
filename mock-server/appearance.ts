@@ -1,3 +1,4 @@
+import { followReminders, liveReminderFeature } from './live-reminders';
 // The server's appearance: its default skin, the owner's force flag and its installed
 // runtime skin packs, with the viewer-level event stream that pushes changes live.
 // Ether's equivalent is the Vela Apps card (docs/skin-distribution.md).
@@ -92,17 +93,21 @@ export function publishLineup(channels: boolean, listings: boolean, range?: Excl
 }
 
 /** The viewer's appearance stream, optionally also carrying lineup revisions. */
-export function serverEvents(req: Request, authorized: () => boolean): Response {
+export function serverEvents(req: Request, authorized: () => boolean, viewer?: { id: string; deviceId: string }): Response {
   const wantsLineup = new URL(req.url).searchParams.get('lineup') === '1' && process.env.VELA_MOCK_LINEUP_EVENTS !== '0';
+  const wantsReminders = new URL(req.url).searchParams.get('reminders') === '1' && viewer && liveReminderFeature()?.available;
   const encoder = new TextEncoder();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
+  let unwatchReminders: (() => void) | undefined;
   let lineupTimer: ReturnType<typeof setTimeout> | undefined;
   let lastLineup = 0;
   let pendingListings = false;
   let range: Exclude<V.LineupEvent['listings'], 'all' | undefined> | undefined;
   const close = () => {
     clearInterval(heartbeat);
+    unwatchReminders?.();
+    unwatchReminders = undefined;
     clearTimeout(lineupTimer);
     req.signal.removeEventListener('abort', close);
     lineupListeners.delete(lineupChanged);
@@ -132,6 +137,10 @@ export function serverEvents(req: Request, authorized: () => boolean): Response 
   const stream = new ReadableStream<Uint8Array>({ start(c) {
     controller = c; listeners.add(c); c.enqueue(encode(state));
     if (wantsLineup) { lineupListeners.add(lineupChanged); sendLineup(); }
+    if (wantsReminders && viewer) unwatchReminders = followReminders(viewer, event => {
+      if (!authorized()) { close(); return; }
+      try { c.enqueue(encoder.encode(`event: reminder\ndata: ${JSON.stringify(event)}\n\n`)); } catch { close(); }
+    }, close);
     heartbeat = setInterval(() => { if (!authorized()) close(); else c.enqueue(encoder.encode(': keepalive\n\n')); }, 15000);
     req.signal.addEventListener('abort', close, { once: true });
   }, cancel: close });
