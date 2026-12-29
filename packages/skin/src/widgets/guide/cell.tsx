@@ -70,6 +70,17 @@ function nearViewportEdge(props: CellProps): boolean {
     || p.at + p.span > props.visibleFrom + props.visibleWidth / props.scale - 30;
 }
 
+function labelRoom({ programme, scale, visibleFrom, visibleWidth, small }: CellProps) {
+  const left = (programme.at - visibleFrom) * scale + 2;
+  const width = Math.max(2, programme.span * scale - 4);
+  const shown = Math.min(visibleWidth, left + width) - Math.max(0, left);
+  const fontSize = (small ? 13 : 14) * (Platform.isTV ? 1.3 : 1);
+  if (!guideCellTitleFits(shown, fontSize)) return 'empty';
+  if (shown < GUIDE_COMPACT_CELL_WIDTH) return 'title';
+  if (shown < 110) return 'marks';
+  return 'detail';
+}
+
 function metaLine(p: GuideProgramme): string {
   const when = p.airing ? p.remainingLabel : msg('ui.startEnd', { start: p.startLabel, end: p.endLabel });
   return [when, p.episode].filter(Boolean).join(' · ');
@@ -88,10 +99,10 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const top = Math.min(5, Math.floor((row - 40) / 2));
   const height = row - 2 * top - 1;
   const elapsed = p.airing ? Math.max(0, Math.min(width, (nowMinute - p.at) * scale)) : 0;
-  const cellWidth = Math.max(2, width - 4);
-  const fontSize = (small ? 13 : 14) * (Platform.isTV ? 1.3 : 1);
-  const labelled = guideCellTitleFits(cellWidth, fontSize);
-  const showMarks = cellWidth >= GUIDE_COMPACT_CELL_WIDTH;
+  const room = labelRoom(props);
+  const labelled = room !== 'empty';
+  const showMarks = room === 'marks' || room === 'detail';
+  const showDetails = room === 'detail';
   // A past programme the archive still holds looks playable: it keeps its colour and gains a replay mark.
   const replay = p.replay === 'catchUp';
   const id = cellId(p.id, channel.id);
@@ -153,8 +164,8 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         />
       ) : null}
       {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
-        replayId={showMarks && replay ? p.id : undefined} mark={showMarks ? mark : undefined} inset={guideCellInset(cellWidth)}
-        lightweight={lightweight} hasDetails={width > 110} details={!lightweight && width > 110 ? metaLine(p) : undefined} /> : null}
+        replayId={showMarks && replay ? p.id : undefined} mark={showMarks ? mark : undefined} inset={guideCellInset(showMarks ? GUIDE_COMPACT_CELL_WIDTH : 0)}
+        lightweight={lightweight} hasDetails={showDetails} details={!lightweight && showDetails ? metaLine(p) : undefined} /> : null}
       {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
         borderWidth: 2, borderRadius: look.radiusCell, borderColor: look.accent,
       }]} /> : null}
@@ -166,6 +177,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.onFocus === b.onFocus && a.onBlur === b.onBlur && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
   && a.programme.at === b.programme.at && a.programme.span === b.programme.span
+  && labelRoom(a) === labelRoom(b)
   && (!Platform.isTV || nearViewportEdge(a) === nearViewportEdge(b))
   && a.programme.episode === b.programme.episode && a.programme.tone === b.programme.tone
   && a.programme.replay === b.programme.replay && a.programme.ended === b.programme.ended

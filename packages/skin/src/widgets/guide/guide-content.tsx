@@ -461,9 +461,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       (current?.channel.id === channelId ? current.programme?.id : undefined) ?? '' };
     // The grid restores its own focus on return. The shell's last press can still be the Live TV tab.
     if (grid.current) notePress(null, '');
-    const promote = (phoneLayout || tvPromote) && phonePicture?.promote(channelId);
+    const promote = sharedPicture && phonePicture?.promote(channelId);
     controller.watch(channelId, Surface?.retainWhileCovered, promote);
-  }, [controller, Surface, phoneLayout, phonePicture, tvPromote]);
+  }, [controller, Surface, sharedPicture, phonePicture]);
   const watchPreview = useCallback(() => {
     const playing = controller.view().tile;
     if (!tvPromote || playing.fullscreen || playing.state !== 'playing' || !playing.channelId) return false;

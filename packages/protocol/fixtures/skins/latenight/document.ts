@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.42';
+const id = 'latenight', version = '1.0.43';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -99,7 +99,7 @@ const nav: Node = { type: 'box', role: 'navigation', when: [{ test: 'env.viewer'
           { type: 'text', when: [{ test: 'env.section', is: 'eq', value: 'live' }], text: '{s:live}', style: osdText('32px', '$rec') },
           { type: 'repeat', over: 'nav.destinations', item: { type: 'text', when: [{ test: 'dest.on' }, { test: 'dest.kind', is: 'ne', value: 'live' }], text: '1{index.label}', style: { ...osdText('32px'), 'font-variant-numeric': 'tabular-nums' } } },
           // The set's clock, when the server's guide gives one.
-          { type: 'text', when: [{ test: 'env.clock' }], text: '{env.clock}', role: 'timer', label: '{env.clock}', style: { ...osdText('22px', '$ink-dim'), 'margin-left': '10px', 'font-variant-numeric': 'tabular-nums' }, small: { display: 'none' } },
+          { type: 'text', when: [{ test: 'env.clock' }], text: '{env.clock}', role: 'timer', label: '{env.clock}', style: { ...osdText('clamp(15px, 2.1vw, 22px)', '$ink-dim'), 'margin-left': 'clamp(4px, 0.8vw, 10px)', 'font-variant-numeric': 'tabular-nums' }, small: { display: 'none' } },
         ] },
         { type: 'box', press: { action: 'search' }, label: '{s:search}', style: { position: 'relative', display: 'flex', 'align-items': 'center', 'justify-content': 'center', width: '40px', height: '40px', 'box-sizing': 'border-box', 'border-radius': '4px', border: '1px solid $edge', 'background-color': '$glass', color: '$ink', 'flex-shrink': '0' },
           hover: { 'background-color': '$glass-hi' }, focus: { 'background-color': '$vcr-blue', 'border-color': '$ink' },
