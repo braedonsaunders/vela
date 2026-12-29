@@ -122,8 +122,10 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
   const HomeFocusScope = fullWidthSection ? host.nativeCollections?.HomeFocusScope : undefined;
   const path = useMemo(() => pageOnly ? shellPagePath(node) : null, [node, pageOnly]);
+  // A page drawn inside the shell keeps the header edge the shell measured for it.
+  const outerTop = useContext(PageHeaderBottom);
   const content = <ShellPageOnly.Provider value={path}>
-    <PageHeaderBottom.Provider value={pageOnly ? 0 : openTop}>
+    <PageHeaderBottom.Provider value={pageOnly ? 0 : openTop ?? outerTop}>
       <SkinNode node={node} ctx={ctx} />
     </PageHeaderBottom.Provider>
   </ShellPageOnly.Provider>;
