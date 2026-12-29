@@ -2,6 +2,9 @@ import { expect, spyOn, test } from 'bun:test';
 import { guideClockRows, guideUpdatePending, VelaError } from '@vela/core';
 import { closeGuideUpdateStream, dropGuideScopes, receiveGuideUpdate } from '../../core/src/live/guide';
 import type { Channel } from '@vela/protocol/types';
+import { followAppearance } from '../../core/src/appearance';
+import { readEvents } from '../../core/src/protocol/sse';
+import { nativeGuideMoving, nativeTouchChannelCount } from '../src/widgets/guide/native-data';
 import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
 
 const row = (id: string): Channel => ({ id, number: id, name: id, kind: 'tv', artwork: [], favorite: false });
@@ -108,6 +111,43 @@ test('On now updates the lineup immediately at rest on a first and second visit'
       close();
     }
   } finally { random.mockRestore(); s.dispose(); }
+});
+
+test.each(['on now', 'grid', 'rail', 'TV groups'] as const)('wire lineup revision rereads the active %s lineup', async surface => {
+  const scope = `wire-lineup-${surface}`;
+  const s = fixture(scope);
+  const encoder = new TextEncoder();
+  let wire!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = followAppearance('https://fixture.example',
+    onEvent => readEvents(new Response(new ReadableStream({ start(controller) { wire = controller; } })), onEvent), 0,
+    () => {}, () => ({ documents: [], origin: '' }),
+    (event, snapshot) => receiveGuideUpdate(scope, event, snapshot));
+  const publish = (rev: string) => wire.enqueue(encoder.encode(
+    `event: lineup\ndata: ${JSON.stringify({ type: 'lineup', channelsRevision: rev })}\n\n`));
+  try {
+    if (surface === 'rail') s.controller.open('watch', false);
+    else s.controller.open('guide', false);
+    if (surface === 'on now') s.controller.presentChannelList();
+    publish('initial');
+    await s.advance(6000);
+    const before = s.server.reads;
+    expect(s.order()).toEqual(['1', '2', '3']);
+    s.controller.setGuideMotion(nativeGuideMoving({ drive: surface === 'on now' ? null : 'rest' }));
+    s.server.rows = [...s.server.rows, { ...row('4'), group: 'New group' }];
+    publish('added');
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before + 1);
+    const model = s.controller.view().guide!;
+    expect(model.tuneOrder).toEqual(['1', '2', '3', '4']);
+    expect(nativeTouchChannelCount(guideClockRows(model).length)).toBe('4 channels');
+    expect(model.groups).toContain('New group');
+    s.server.rows = s.server.rows.slice(0, -1);
+    publish('removed');
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before + 2);
+    expect(s.order()).toEqual(['1', '2', '3']);
+    expect(s.controller.view().guide?.groups).not.toContain('New group');
+  } finally { wire.close(); await stream; s.dispose(); }
 });
 
 test('lineup stream defers inactive changes and replaces the open guide at rest', async () => {

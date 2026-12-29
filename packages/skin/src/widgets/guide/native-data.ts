@@ -5,6 +5,11 @@ import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
 import { prefetchRows } from './navigation';
 
+/** Native event maps may carry a null drive when the viewport is at rest. */
+export function nativeGuideMoving({ moving, drive }: { moving?: boolean | null; drive?: string | null }): boolean {
+  return moving ?? (drive != null && drive !== 'rest');
+}
+
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
   return rows.map(c => {
