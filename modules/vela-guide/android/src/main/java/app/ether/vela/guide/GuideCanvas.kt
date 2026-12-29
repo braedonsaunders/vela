@@ -178,20 +178,28 @@ internal class GuideCanvas(private val context: Context) {
       frame.listing = row
       frame.selected = selectedRow
       frame.favourite = row?.favourite ?: channel.favourite
-      val nameWidth = rail - 16f - 42f - 12f - 58f - 12f - 14f - if (frame.favourite) 15f else 0f
+      val identity = style.identity
+      val nameStart = identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
+      val nameWidth = rail - nameStart - (identity?.inset ?: 14f) - if (frame.favourite) 15f else 0f
       frame.fitLogo(bitmap, railTileWidth(), railTileHeight())
-      val splitTile = style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
+      val splitTile = identity == null && style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
       val numberWidth = if (splitTile) (railTileWidth(split = true) - 8f) / 2f else 42f
       val numberFace = when {
         splitTile -> fonts.splitNumber
         style.small -> fonts.smallNumber
         else -> fonts.number
       }
-      frame.number = text(channel.number, numberFace, numberWidth)
-      frame.name = if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
+      frame.number = when {
+        identity == null -> text(channel.number, numberFace, numberWidth)
+        identity.badges(channel.number) -> text(channel.number, fonts.badge, identity.badgeWidth - 2f)
+        else -> null
+      }
+      frame.displayName = identity?.name(channel.name, channel.number) ?: channel.name
+      frame.name = if (identity != null) text(frame.displayName, fonts.name, nameWidth, 2)
+        else if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
-      val progress = if (style.small) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
+      val progress = if (style.small && identity == null) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
         intervals.cells.getOrNull(intervals.at(listingMinute - rowOrigin))?.let { cell ->
           ((listingMinute - rowOrigin - cell.start) * 100 / (cell.end - cell.start)).toFloat()
         }
@@ -210,7 +218,7 @@ internal class GuideCanvas(private val context: Context) {
       frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed && selectedTimeAvailable)
       val subtitle = if (row?.loaded == true && !row.listed && selectedTimeAvailable) data.style.emptyLabel
         else row?.group ?: channel.group
-      frame.subtitle = if (style.small || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
+      frame.subtitle = if (style.small && identity == null || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
       frame.unavailable = row?.unavailable == true
       frame.placeholder = previousWindow || row != null && !row.unavailable &&
         (!row.loaded || frame.selected && !selectedTimeAvailable || !touch && coverage == null)
@@ -484,46 +492,49 @@ internal class GuideCanvas(private val context: Context) {
     val frame = rows[index - firstRow]
     val name = frame.name ?: return null
     val font = faces?.name ?: return null
-    if (!name.truncates(channel.name)) return null
-    val compact = style.small
+    if (!name.truncates(frame.displayName)) return null
+    val identity = style.identity
+    val compact = style.small && identity == null
     val width = if (compact) rail - 10f else name.layoutWidth
-    val left = if (compact) 5f else 140f
+    val left = if (compact) 5f else identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
     val top = if (compact) frame.y + rowHeight - name.height - 3f
       else frame.y + (rowHeight - (if (frame.progress >= 0f) 9f else 24f) - name.height) / 2f
     if (top < ruler || top + name.height > height) return null
     val colours = style.colours
     val railColour = over(colours.rail, colours.background)
     val background = if (frame.selected) over(colours.railOn, railColour) else railColour
-    return GuideNameSlot(channel.name, TextPaint(font).apply { textSize *= density },
+    return GuideNameSlot(frame.displayName, TextPaint(font).apply { textSize *= density },
       (if (rtl) this.width - left - width else left) * density, (top + bodyTop) * density,
       width * density, name.height * density, background)
   }
 
   private fun railTileWidth(split: Boolean = false): Float = when {
+    style.identity != null -> style.identity!!.logoWidth
     split -> minOf(72f, rail - 10f)
     style.small && touch -> minOf(60f, rail - 10f)
     style.small -> 64f
     else -> 58f
   }
 
-  private fun railTileHeight(): Float = if (style.small && touch) minOf(32f, rowHeight * 0.5f)
+  private fun railTileHeight(): Float = style.identity?.logoHeight ?: if (style.small && touch) minOf(32f, rowHeight * 0.5f)
     else if (style.small) 40f else 36f
 
   private fun drawRail(canvas: Canvas, row: RowFrame, y: Float = row.y, selected: Boolean = row.selected) {
     if (trial.contains("norail")) return
     val colours = style.colours
     val small = style.small
-    val compactTouch = touch && small
+    val identity = style.identity
+    val compactTouch = touch && small && identity == null
     val middle = y + rowHeight / 2f
     if (selected) rect(canvas, 0f, y, rail, y + rowHeight, colours.railOn)
     rect(canvas, 0f, y + rowHeight - 1f, rail, y + rowHeight, colours.separator)
     val bitmap = row.bitmap
     val number = row.number
     val monogram = row.monogram
-    val splitTile = small && monogram != null && number != null
+    val splitTile = identity == null && small && monogram != null && number != null
     val tileWidth = railTileWidth(splitTile)
     val tileHeight = railTileHeight()
-    val tileLeft = if (small) (rail - tileWidth) / 2f else 70f
+    val tileLeft = identity?.inset ?: if (small) (rail - tileWidth) / 2f else 70f
     val tileCentre = if (compactTouch) y + 3f + tileHeight / 2f else middle
     val top = tileCentre - tileHeight / 2f
     round(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, style.logoRadius, colours.logo)
@@ -544,6 +555,12 @@ internal class GuideCanvas(private val context: Context) {
     }
     if (number != null) {
       when {
+        identity != null -> {
+          val plateLeft = if (rtl) tileLeft + 1f else tileLeft + tileWidth - identity.badgeWidth - 1f
+          val plateTop = top + tileHeight - identity.badgeHeight - 1f
+          round(canvas, plateLeft, plateTop, plateLeft + identity.badgeWidth, plateTop + identity.badgeHeight, 3f, identity.plate)
+          number.draw(canvas, plateLeft + (identity.badgeWidth - number.width) / 2f, plateTop + identity.badgeHeight / 2f)
+        }
         splitTile -> number.draw(canvas, tileLeft + tileWidth * 0.75f - number.width / 2f, tileCentre)
         small -> number.draw(canvas, tileLeft + tileWidth - number.width - 3f, top + tileHeight - 9f)
         else -> number.draw(canvas, 58f - number.width, middle)
@@ -561,23 +578,25 @@ internal class GuideCanvas(private val context: Context) {
       }
       return
     }
+    val nameLeft = identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
+    val endPadding = identity?.inset ?: 14f
     val supportingHeight = if (row.progress >= 0f) 9f else 24f
     val nameY = middle - supportingHeight / 2f
-    name.draw(canvas, 140f, nameY)
+    name.draw(canvas, nameLeft, nameY)
     if (row.favourite) {
       val starCanvas = canvas.save()
-      canvas.translate(140f + name.width + 10f, nameY)
+      canvas.translate(nameLeft + name.width + 10f, nameY)
       paint.color = colours.accent
       canvas.drawPath(star, paint)
       canvas.restoreToCount(starCanvas)
     }
     val under = nameY + name.height / 2f
     if (row.progress >= 0f) {
-      val barWidth = maxOf(0f, rail - 154f)
-      round(canvas, 140f, under + 7f, 140f + barWidth, under + 9f, 1f, colours.track)
-      round(canvas, 140f, under + 7f, 140f + barWidth * row.progress, under + 9f, 1f, colours.accent)
+      val barWidth = maxOf(0f, rail - nameLeft - endPadding)
+      round(canvas, nameLeft, under + 7f, nameLeft + barWidth, under + 9f, 1f, colours.track)
+      round(canvas, nameLeft, under + 7f, nameLeft + barWidth * row.progress, under + 9f, 1f, colours.accent)
     } else {
-      row.subtitle?.draw(canvas, 140f, under + 14f)
+      row.subtitle?.draw(canvas, nameLeft, under + 14f)
     }
   }
 
@@ -711,6 +730,7 @@ internal class GuideCanvas(private val context: Context) {
     val liveDetail = face(style.detailFont, 400, style.detailSize, c.programmeLiveInk, true)
     val name = face(style.mediumFont, 620, if (touch) (if (style.small) 11f else 14f) else 14f * 1.3f, c.ink, multiline = true)
     val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
+    val badge = face(style.boldFont, 650, style.identity?.numberSize ?: 10f, style.identity?.ink ?: c.ink, true)
     val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
     val splitNumber = face(style.boldFont, 700, 12f, c.ink, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
@@ -899,6 +919,7 @@ internal class GuideCanvas(private val context: Context) {
     var favourite = false
     var progress = -1f
     var number: Run? = null
+    var displayName = ""
     var name: Run? = null
     var subtitle: Run? = null
     var monogram: Run? = null

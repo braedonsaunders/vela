@@ -1,3 +1,4 @@
+import { guideChannelIdentity, guideChannelRail } from './channel-layout';
 import { useSharedGuideNameMotion } from './shared-name-motion';
 // The EPG grid: one panel that scrolls on both axes, with a time ruler that follows it sideways,
 // a channel rail that follows it down, half-hour lines, and a now line. Rows are
@@ -142,14 +143,16 @@ function SharedGuideGrid(props: GridProps) {
   const row = props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
   const rulerHeight = props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : props.touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const compactRail = small || props.compact;
-  const rail = touchGuideRail(railWidth(compactRail, Platform.isTV), props.touchGuide);
+  const ordinaryRail = touchGuideRail(railWidth(compactRail && (!props.touchGuide || small), Platform.isTV), props.touchGuide);
   const nameRoot = useRef<ComponentRef<typeof View>>(null);
-  useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ channel: string; programme: string }>();
   // The first rows do not need the measured height. Paint them at their final
   // coordinates, then extend the row window once the native layout arrives.
   const body = layout ?? { width: props.initialWidth, height: rulerHeight + 2 * row };
+  const channelIdentity = useMemo(() => props.touchGuide && !small ? guideChannelIdentity(false, false) : undefined, [props.touchGuide, small]);
+  const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity);
+  useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const scale = minuteWidth(small, zoom, body.width - rail);
   const width = model.minutes * scale;
   const [canvasWidth, setCanvasWidth] = useState(0);
@@ -1110,6 +1113,7 @@ function SharedGuideGrid(props: GridProps) {
       }}
     >
       <RailCell
+        identity={channelIdentity}
         look={look}
         channel={c}
         lightweight={simplifyRows}
@@ -1130,7 +1134,7 @@ function SharedGuideGrid(props: GridProps) {
       onLayout={onBody}
       accessibilityLabel={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
     >
-      <Ruler height={rulerHeight} viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} channelCount={props.cornerCount ? rows.length : undefined} />
+      <Ruler height={rulerHeight} viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} separateLabels={props.touchGuide} channelCount={props.cornerCount ? rows.length : undefined} />
       {body.width > 0 ? (
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {phone ? (

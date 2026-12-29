@@ -1,9 +1,11 @@
+import { guideChannelIdentity, guideChannelName, type GuideChannelIdentity } from './channel-layout';
+import { GuideChannelBadge } from './rail';
 import { listWindowUpdates } from '../../native-list-model';
 import { useNativeList, type ListRow, type ListWindow, type NativeListProps } from '../../native-list';
 // Phones: every channel with what is on now and next, one tap from watching. Scrolled deep, Back
 // to top (and on iOS a status-bar tap) returns to the first channel.
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type ComponentType } from 'react';
-import { FlatList, View } from 'react-native';
+import { FlatList, View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
 import { guideTapLabel, type PhoneGuideActivation } from './phone-activation';
 import { COMPACT_PHONE_GUIDE_ROW, phonePreviewFolded } from './phone-layout';
@@ -19,6 +21,7 @@ interface NowListProps {
   look: GuideLook;
   activation?: PhoneGuideActivation;
   compactPhone?: boolean;
+  touchGuide?: boolean;
   rows: GuideChannel[];
   lineup?: GuideChannel[];
   active?: boolean;
@@ -32,7 +35,7 @@ interface NowListProps {
 
 export function NowList(props: NowListProps) {
   const NativeList = useNativeList();
-  return NativeList ? <NativeNowList {...props} Surface={NativeList} /> : <ReactNowList {...props} />;
+  return NativeList && !props.touchGuide ? <NativeNowList {...props} Surface={NativeList} /> : <ReactNowList {...props} />;
 }
 
 function channelRow(c: GuideChannel, activation?: PhoneGuideActivation, compactPhone?: boolean): ListRow {
@@ -89,8 +92,11 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
   </View>;
 }
 
-function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still, activation, compactPhone }: NowListProps) {
+function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still, activation, compactPhone, touchGuide }: NowListProps) {
   const list = useRef<FlatList<GuideChannel>>(null);
+  const { fontScale } = useWindowDimensions();
+  const identity = useMemo(() => touchGuide ? guideChannelIdentity(true, !!compactPhone, fontScale) : undefined,
+    [touchGuide, compactPhone, fontScale]);
   const height = useRef(0);
   const [deep, setDeep] = useState(false);
   const [phoneDeep, setPhoneDeep] = useState(false);
@@ -147,7 +153,7 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still, ac
       contentContainerStyle={phone ? undefined : { paddingBottom: 24 }}
       ListFooterComponent={phone ? <Animated.View style={footer} /> : undefined}
       accessibilityLabel={msg('live.onNow')}
-      renderItem={({ item }) => <NowRow look={look} channel={item} activation={activation} compactPhone={compactPhone} onWatch={onWatch} />}
+      renderItem={({ item }) => <NowRow look={look} channel={item} identity={identity} activation={activation} compactPhone={compactPhone} onWatch={onWatch} />}
     />
     {(phone && !phone.fixedPreview ? phoneDeep : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
     </View>
@@ -157,15 +163,17 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still, ac
 function NowRow({
   look,
   channel,
-  onWatch, activation, compactPhone,
+  onWatch, activation, compactPhone, identity,
 }: {
   look: GuideLook;
   channel: GuideChannel;
+  identity?: GuideChannelIdentity;
   activation?: PhoneGuideActivation;
   compactPhone?: boolean;
   onWatch(channelId: string): void;
 }) {
   const c = guideClockChannel(channel, useGuideClockEpoch());
+  const badge = identity && c.number.length > 0 && c.number.length <= identity.badgeCharacters;
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
@@ -173,29 +181,31 @@ function NowRow({
       onPress={() => onWatch(c.id)}
       style={({ pressed, focused }) => ({
         flexDirection: 'row',
-        gap: 14,
+        gap: identity?.gap ?? 14,
         alignItems: 'center',
         height: compactPhone ? COMPACT_PHONE_GUIDE_ROW : undefined,
         paddingVertical: compactPhone ? 0 : 12,
-        paddingHorizontal: 16,
+        paddingHorizontal: identity?.inset ?? 16,
         borderBottomWidth: 1,
         borderBottomColor: look.hairline,
         backgroundColor: pressed ? look.cell : 'transparent',
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      <LogoTile look={look} logo={c.logo} name={c.name} width={compactPhone ? 48 : 76} height={compactPhone ? 28 : 48} radius={10} size={15} />
-      <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        {!compactPhone && <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
-          <Line look={look} size={12} color={look.inkQuiet} tabular>
-            {c.number}
-          </Line>
-          <Line look={look} size={12} weight={600} color={look.inkSecondary} style={{ flexShrink: 1 }}>
-            {c.name}
+      <View>
+        <LogoTile look={look} logo={c.logo} name={c.name} width={identity?.logoWidth ?? (compactPhone ? 48 : 76)}
+          height={identity?.logoHeight ?? (compactPhone ? 28 : 48)} radius={10} size={15} />
+        {badge ? <GuideChannelBadge look={look} number={c.number} identity={identity} /> : null}
+      </View>
+      <View style={{ flex: 1, minWidth: 0, gap: identity && compactPhone ? 0 : 4 }}>
+        {(!compactPhone || identity) && <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+          {!identity ? <Line look={look} size={12} color={look.inkQuiet} tabular>{c.number}</Line> : null}
+          <Line look={look} size={identity && compactPhone ? 11 : 12} weight={600} color={look.inkSecondary} lines={identity ? 2 : 1} style={{ flexShrink: 1 }}>
+            {identity ? guideChannelName(c.name, c.number, identity) : c.name}
           </Line>
           {c.favorite ? <Glyph name="star-fill" size={9} color={look.accent} /> : null}
         </View>}
-        <Line look={look} lines={compactPhone ? 1 : undefined} size={16} weight={c.now ? 640 : 500} color={c.now ? look.ink : look.inkQuiet}>
+        <Line look={look} lines={compactPhone ? 1 : undefined} size={identity && compactPhone ? 13 : 16} weight={c.now ? 640 : 500} color={c.now ? look.ink : look.inkQuiet}>
           {now}
         </Line>
         {c.nowId && !compactPhone ? (

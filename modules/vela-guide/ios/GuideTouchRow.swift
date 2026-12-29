@@ -10,6 +10,25 @@ func guideX(_ x: CGFloat, _ width: CGFloat, _ container: CGFloat, _ rtl: Bool) -
     rtl ? container - x - width : x
 }
 
+struct GuideChannelIdentity {
+    let logoWidth: CGFloat, logoHeight: CGFloat, inset: CGFloat, gap: CGFloat
+    let numberSize: CGFloat, badgeWidth: CGFloat, badgeHeight: CGFloat
+    let badgeCharacters: Int
+
+    init(_ raw: [String: Any]) {
+        logoWidth = guideNumber(raw["logoWidth"], 58); logoHeight = guideNumber(raw["logoHeight"], 36)
+        inset = guideNumber(raw["inset"], 12); gap = guideNumber(raw["gap"], 8)
+        numberSize = guideNumber(raw["numberSize"], 10)
+        badgeWidth = guideNumber(raw["badgeWidth"], 42); badgeHeight = guideNumber(raw["badgeHeight"], 12)
+        badgeCharacters = raw["badgeCharacters"] as? Int ?? 0
+    }
+
+    func badges(_ number: String) -> Bool { !number.isEmpty && number.utf16.count <= badgeCharacters }
+    func name(_ name: String, number: String) -> String {
+        number.utf16.count > badgeCharacters ? "\(number) · \(name)" : name
+    }
+}
+
 struct GuideTouchStyle {
     let appearance: NSDictionary
     private let colours: [String: UIColor]
@@ -19,6 +38,7 @@ struct GuideTouchStyle {
     let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat, leading: CGFloat, trailing: CGFloat, reserve: CGFloat
     let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool, topInToolbar: Bool, compactHeader: Bool
     let tapLabels: [String: String]
+    let identity: GuideChannelIdentity?
 
     init(_ raw: [String: Any] = [:], chrome: [String: Any] = [:]) {
         let palette = chrome.merging(raw["colours"] as? [String: Any] ?? [:], uniquingKeysWith: { _, touch in touch })
@@ -37,9 +57,11 @@ struct GuideTouchStyle {
         compactRows = raw["compactRows"] as? Bool == true
         topInToolbar = raw["topInToolbar"] as? Bool == true
         compactHeader = raw["compactHeader"] as? Bool == true
+        let identityData = raw["identity"] as? [String: Any]
+        identity = identityData.map(GuideChannelIdentity.init)
         tapLabels = raw["activation"] as? [String: String] ?? [:]
         controlRadius = guideNumber(raw["controlRadius"], 12)
-        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows]
+        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "identity": identityData ?? [:]]
     }
 
     func tapAction(_ channel: String) -> String? {
@@ -159,11 +181,11 @@ private final class GuideTouchChannel: GuideTouchButton {
         number.textColor = style.colour(style.phone ? "secondary" : style.small && !now ? "ink" : "quiet")
         number.textAlignment = style.phone && !now ? .center : (now != rtl ? .left : .right)
         name.text = channel["name"] as? String
-        name.font = style.font(now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
-        name.numberOfLines = now ? 1 : 2; name.textAlignment = rtl ? .right : .left
+        name.font = style.font(now && style.compactRows && style.identity != nil ? 11 : now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
+        name.numberOfLines = now && style.identity == nil ? 1 : 2; name.textAlignment = rtl ? .right : .left
         subtitle.text = facts?[now ? "now" : "group"] as? String
         let airing = facts?["airing"] as? Bool == true
-        subtitle.font = style.font(now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
+        subtitle.font = style.font(now && style.compactRows && style.identity != nil ? 13 : now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
         subtitle.textColor = style.colour(now && airing ? "ink" : "quiet"); subtitle.textAlignment = name.textAlignment
         remaining.text = facts?["remaining"] as? String
         upcoming.text = facts?["next"] as? String
@@ -176,7 +198,19 @@ private final class GuideTouchChannel: GuideTouchButton {
         track.backgroundColor = style.colour("track"); fill.backgroundColor = style.colour("accent")
         progress = min(100, max(0, guideNumber(facts?["progress"], 0))) / 100
         subtitle.isHidden = !now && (style.small || !track.isHidden)
-        name.isHidden = style.small && !now
+        if let identity = style.identity {
+            name.text = identity.name(channelName ?? "", number: number.text ?? "")
+            number.font = style.font(identity.numberSize, 650)
+            number.textAlignment = .center
+            number.textColor = style.colour("numberInk")
+            number.backgroundColor = style.colour("numberPlate")
+            number.layer.cornerRadius = min(3, style.controlRadius)
+            number.clipsToBounds = true
+        } else {
+            number.backgroundColor = .clear
+            number.layer.cornerRadius = 0
+        }
+        name.isHidden = style.small && !now && style.identity == nil
         separator.backgroundColor = style.colour("separator")
         setNeedsLayout()
     }
@@ -195,7 +229,38 @@ private final class GuideTouchChannel: GuideTouchButton {
             return CGRect(x: guideX(x, width, w, rtl), y: y, width: width, height: height)
         }
         separator.frame = CGRect(x: 0, y: h - 1, width: w, height: 1)
-        if now && style.compactRows {
+        if let identity = style.identity {
+            logo.frame = box(identity.inset, (h - identity.logoHeight) / 2, identity.logoWidth, identity.logoHeight)
+            if identity.badges(number.text ?? "") {
+                let width = min(identity.badgeWidth, number.intrinsicContentSize.width + 6)
+                number.frame = CGRect(x: logo.frame.maxX - width - 1, y: logo.frame.maxY - identity.badgeHeight - 1,
+                                      width: width, height: identity.badgeHeight)
+            } else { number.frame = .zero }
+            let x = identity.inset + identity.logoWidth + identity.gap
+            let width = max(0, w - x - identity.inset)
+            let nameWidth = max(0, width - (favourite.isHidden ? 0 : 15))
+            let nameHeight = min(2 * name.font.lineHeight, name.sizeThatFits(CGSize(width: nameWidth, height: h)).height)
+            if now {
+                let title = subtitle.font.lineHeight
+                let tail = remaining.isHidden || style.compactRows ? 0 : remaining.font.lineHeight + 4
+                let upNext = upcoming.isHidden || style.compactRows ? 0 : upcoming.font.lineHeight + 4
+                let header = min(nameHeight, max(name.font.lineHeight, h - title - 4))
+                let y = max(0, (h - header - title - tail - upNext - 3) / 2)
+                name.frame = box(x, y, nameWidth, header)
+                favourite.frame = box(x + nameWidth + 5, y, 9, 9)
+                subtitle.frame = box(x, name.frame.maxY + 3, width, title)
+                let remainingWidth = min(width / 2, remaining.intrinsicContentSize.width)
+                remaining.frame = box(x + width - remainingWidth, subtitle.frame.maxY + 4, remainingWidth, max(0, tail - 4))
+                track.frame = tail > 0 ? box(x, subtitle.frame.maxY + 3 + tail / 2, width - remainingWidth - 8, 2) : .zero
+                upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
+            } else {
+                let y = max(0, (h - nameHeight - (track.isHidden ? 24 : 9)) / 2)
+                name.frame = box(x, y, nameWidth, nameHeight)
+                favourite.frame = box(x + nameWidth + 5, y + (name.font.lineHeight - 10) / 2, 10, 10)
+                subtitle.frame = box(x, name.frame.maxY + 4, width, 20)
+                track.frame = box(x, name.frame.maxY + 7, width, 2)
+            }
+        } else if now && style.compactRows {
             logo.frame = box(8, (h - 28) / 2, 48, 28)
             subtitle.frame = box(64, 0, w - 72, h)
             for view in [name, number, favourite, remaining, upcoming, track] { view.frame = .zero }

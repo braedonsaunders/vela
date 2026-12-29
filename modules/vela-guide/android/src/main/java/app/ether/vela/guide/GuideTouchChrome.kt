@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.text.Layout
+import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
 import android.util.LruCache
@@ -33,6 +35,7 @@ internal class GuideTouchChrome(private val context: Context) {
   private var radius = 0f
   private var topLabel: Label? = null
   private var count: Label? = null
+  private var identity: GuideChannelIdentity? = null
 
   fun prepare(data: GuideTouchData, g: GuideTouchGeometry, channels: List<GuideChannel>,
     facts: Map<String, GuideTouchFacts>, logos: GuideLogos, y: Double, density: Float, selected: String) {
@@ -43,6 +46,7 @@ internal class GuideTouchChrome(private val context: Context) {
       scale = data.fontScale
     }
     colours = current.colours
+    identity = current.identity
     popover = data.popover
     radius = if (data.phone) 22f else data.controlRadius
     this.density = density
@@ -51,8 +55,8 @@ internal class GuideTouchChrome(private val context: Context) {
     ruler = g.header
     rtl = g.rtl
     rowHeight = g.row
-    logoHalfHeight = if (data.compactRows) 14f else 24f
-    titleY = if (data.compactRows) 0.64f else 0.40f
+    logoHalfHeight = identity?.logoHeight?.div(2f) ?: if (data.compactRows) 14f else 24f
+    titleY = if (data.compactRows) 0.77f else if (identity != null) 0.49f else 0.40f
     count = label(data.count, 12f, colours.secondary, width - 24f)
     topLabel = label(if (data.phone) "↑" else data.top, if (data.phone) 20f else 14f, colours.ink, width - 40f)
     val topWidth = if (data.phone) 44f else maxOf(44f, (topLabel?.width ?: 0f) + 24f)
@@ -71,12 +75,16 @@ internal class GuideTouchChrome(private val context: Context) {
         val item = listRows[visible++]
         item.y = (g.rowTop(index) - y).toFloat() + ruler
         item.selected = selected == channel.id
-        val textWidth = width - 122f
-        item.number = label(channel.number, 12f, colours.secondary, minOf(60f, textWidth / 3))
+        val layout = identity
+        val textWidth = width - (layout?.let { it.inset * 2f + it.logoWidth + it.gap } ?: 122f)
+        item.number = if (layout == null) label(channel.number, 12f, colours.secondary, minOf(60f, textWidth / 3))
+          else if (layout.badges(channel.number)) label(channel.number, layout.numberSize, layout.ink, layout.badgeWidth - 2f, true)
+          else null
         val favourite = info?.favourite ?: channel.favourite
-        item.name = label(channel.name, 12f, colours.secondary,
-          textWidth - (item.number?.width ?: 0f) - if (favourite) 24f else 6f, true)
-        item.title = label(info?.now.orEmpty(), 16f, colours.ink, textWidth, info?.airing == true)
+        val name = layout?.name(channel.name, channel.number) ?: channel.name
+        val nameWidth = textWidth - (if (layout == null) item.number?.width ?: 0f else 0f) - if (favourite) 24f else 6f
+        item.name = label(name, if (data.compactRows && layout != null) 11f else 12f, colours.secondary, nameWidth, true, if (layout == null) 1 else 2)
+        item.title = label(info?.now.orEmpty(), if (data.compactRows && layout != null) 13f else 16f, colours.ink, textWidth, info?.airing == true)
         item.remaining = label(if (data.compactRows) "" else info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
         item.next = label(if (data.compactRows) "" else info?.next.orEmpty(), 12f, colours.secondary, textWidth)
         item.progress = (info?.progress ?: 0f).coerceIn(0f, 100f) / 100f
@@ -99,33 +107,44 @@ internal class GuideTouchChrome(private val context: Context) {
       val y = item.y
       if (item.selected) block(canvas, 0f, y, width, y + rowHeight, 0f, colours.railOn)
       val centreY = y + rowHeight / 2
-      block(canvas, 16f, centreY - logoHalfHeight, 92f, centreY + logoHalfHeight, 7f, colours.logo)
+      val layout = identity
+      val logoX = layout?.inset ?: 16f
+      val logoWidth = layout?.logoWidth ?: 76f
+      val textX = if (layout == null) 106f else logoX + logoWidth + layout.gap
+      val logoCentre = logoX + logoWidth / 2f
+      block(canvas, logoX, centreY - logoHalfHeight, logoX + logoWidth, centreY + logoHalfHeight, 7f, colours.logo)
       val bitmap = item.bitmap
       if (bitmap != null) {
-        val fit = minOf(64f / bitmap.width, (logoHalfHeight * 1.5f) / bitmap.height)
+        val fit = minOf((logoWidth - 12f) / bitmap.width, (logoHalfHeight * 1.5f) / bitmap.height)
         val halfW = bitmap.width * fit / 2
         val halfH = bitmap.height * fit / 2
-        val centre = if (rtl) width - 54f else 54f
+        val centre = if (rtl) width - logoCentre else logoCentre
         image.set(centre - halfW, centreY - halfH, centre + halfW, centreY + halfH)
         paint.color = -1
         canvas.drawBitmap(bitmap, null, image, paint)
-      } else item.monogram?.let { draw(canvas, it, 54f - it.width / 2, centreY) }
-      val nameX = 106f + (item.number?.let { it.width + 6f } ?: 0f)
-      val headerY = y + rowHeight * 0.17f
-      draw(canvas, item.number, 106f, headerY)
+      } else item.monogram?.let { draw(canvas, it, logoCentre - it.width / 2, centreY) }
+      val nameX = textX + (if (layout == null) item.number?.let { it.width + 6f } ?: 0f else 0f)
+      val headerY = y + rowHeight * if (layout == null) 0.17f else 0.26f
+      if (layout == null) draw(canvas, item.number, textX, headerY)
+      else item.number?.let { number ->
+        val left = if (rtl) logoX + 1f else logoX + logoWidth - layout.badgeWidth - 1f
+        val top = centreY + logoHalfHeight - layout.badgeHeight - 1f
+        block(canvas, left, top, left + layout.badgeWidth, top + layout.badgeHeight, 3f, layout.plate)
+        draw(canvas, number, left + (layout.badgeWidth - number.width) / 2f, top + layout.badgeHeight / 2f)
+      }
       draw(canvas, item.name, nameX, headerY)
       draw(canvas, item.favourite, nameX + (item.name?.width ?: 0f) + 6f, headerY)
-      draw(canvas, item.title, 106f, y + rowHeight * titleY)
+      draw(canvas, item.title, textX, y + rowHeight * titleY)
       val remaining = item.remaining
       if (remaining != null) {
         val trackY = y + rowHeight * 0.65f
-        val right = maxOf(106f, width - 24f - remaining.width)
-        block(canvas, 106f, trackY - 1f, right, trackY + 1f, 1f, colours.track)
-        block(canvas, 106f, trackY - 1f, 106f + (right - 106f) * item.progress,
+        val right = maxOf(textX, width - 24f - remaining.width)
+        block(canvas, textX, trackY - 1f, right, trackY + 1f, 1f, colours.track)
+        block(canvas, textX, trackY - 1f, textX + (right - textX) * item.progress,
           trackY + 1f, 1f, colours.accent)
         draw(canvas, remaining, width - 16f - remaining.width, trackY)
       }
-      draw(canvas, item.next, 106f, y + rowHeight * 0.86f)
+      draw(canvas, item.next, textX, y + rowHeight * 0.86f)
       block(canvas, 0f, y + rowHeight - 1, width, y + rowHeight, 0f, colours.separator)
     }
     canvas.restoreToCount(save)
@@ -160,9 +179,9 @@ internal class GuideTouchChrome(private val context: Context) {
     canvas.drawRoundRect(if (rtl) width - right else left, top, if (rtl) width - left else right, bottom, r, r, paint)
   }
 
-  private fun label(value: String, size: Float, ink: Int, maxWidth: Float, bold: Boolean = false): Label? {
+  private fun label(value: String, size: Float, ink: Int, maxWidth: Float, bold: Boolean = false, lines: Int = 1): Label? {
     if (value.isEmpty() || maxWidth < 8) return null
-    val key = LabelKey(value, size, ink, maxWidth.toInt(), bold)
+    val key = LabelKey(value, size, ink, maxWidth.toInt(), bold, lines)
     labels.get(key)?.let { return it }
     val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
       color = ink
@@ -171,15 +190,27 @@ internal class GuideTouchChrome(private val context: Context) {
         (if (bold) guideStyle?.mediumFont else guideStyle?.font).orEmpty().ifEmpty { "sans-serif" },
         if (bold) 620 else 400, false, context.assets)
     }
-    return Label(TextUtils.ellipsize(value, textPaint, maxWidth, TextUtils.TruncateAt.END).toString(), textPaint)
+    val layout = if (lines > 1) StaticLayout.Builder.obtain(value, 0, value.length, textPaint, maxWidth.toInt())
+      .setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(lines)
+      .setEllipsize(TextUtils.TruncateAt.END).build() else null
+    return Label(if (layout == null) TextUtils.ellipsize(value, textPaint, maxWidth, TextUtils.TruncateAt.END).toString() else value,
+      textPaint, layout)
       .also { labels.put(key, it) }
   }
 
-  private data class LabelKey(val text: String, val size: Float, val ink: Int, val width: Int, val bold: Boolean)
-  private class Label(val text: String, val paint: TextPaint) {
-    val width = paint.measureText(text)
+  private data class LabelKey(val text: String, val size: Float, val ink: Int, val width: Int, val bold: Boolean, val lines: Int)
+  private class Label(val text: String, val paint: TextPaint, val layout: StaticLayout?) {
+    val width = layout?.let { (0 until it.lineCount).maxOfOrNull(it::getLineWidth) } ?: paint.measureText(text)
     private val baseline = -(paint.ascent() + paint.descent()) / 2
-    fun draw(canvas: Canvas, x: Float, y: Float) = canvas.drawText(text, x, y + baseline, paint)
+    fun draw(canvas: Canvas, x: Float, y: Float) {
+      if (layout == null) canvas.drawText(text, x, y + baseline, paint)
+      else {
+        val save = canvas.save()
+        canvas.translate(x, y - layout.height / 2f)
+        layout.draw(canvas)
+        canvas.restoreToCount(save)
+      }
+    }
   }
 
   private class ListRow {

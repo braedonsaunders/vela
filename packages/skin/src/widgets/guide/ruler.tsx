@@ -1,7 +1,8 @@
+import { guideRulerLabelStride, guideRulerShowsLabel } from './channel-layout';
 // The time ruler over the grid: half-hour ticks with labels, hours stronger, and the now pill.
 // It follows the timeline's horizontal scroll; the corner above the rail names the day.
 import { useEffect, useMemo, useState } from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
 import { guideCalendarDays, localeContext, type GuideModel } from '@vela/core';
 import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, rulerTimesOffset, type GuidePaintWindow } from './geometry';
@@ -19,6 +20,7 @@ interface RulerProps {
   rail: number;
   viewportWidth: number;
   small: boolean;
+  separateLabels?: boolean;
   viewportDay?: number;
   channelCount?: number;
   scrollX: SharedValue<number>;
@@ -30,8 +32,10 @@ interface RulerProps {
 const PILL_WIDTH = 88;
 const REST_MS = 450;
 
-export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, channelCount, times = '', height = RULER }: RulerProps) {
+export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, channelCount, separateLabels, times = '', height = RULER }: RulerProps) {
   const width = model.minutes * scale;
+  const { fontScale } = useWindowDimensions();
+  const labelStride = separateLabels ? guideRulerLabelStride(scale, fontScale) : 1;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const day = viewportDay ?? model.day;
   const locale = localeContext();
@@ -114,9 +118,9 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
                     backgroundColor: tick.hour ? look.edgeStrong : look.edge,
                   }}
                 />
-                <TickLabel look={look} label={tick.label} hour={tick.hour} tick={tick.minute}
+                {guideRulerShowsLabel(tick.minute, labelStride) ? <TickLabel look={look} label={tick.label} hour={tick.hour} tick={tick.minute}
                   now={minute} scale={scale} viewportWidth={viewportWidth} scrollX={scrollX}
-                  rested={rested} timesWidth={timesWidth} />
+                  rested={rested} timesWidth={timesWidth} /> : null}
               </View>
             );
           })}

@@ -859,7 +859,7 @@ function GuideBody(props: BodyProps) {
   if (!props.showGrid && Surface?.touch) return <NativeGuideGrid {...props} Surface={Surface} handle={null} nowHandle={props.nowList} nowList />;
   if (!props.showGrid) return <NowList handle={props.nowList} look={look} rows={rows}
     onWatch={props.onWatch} onVisible={props.onVisible} phone={props.phone} still={props.still}
-    active={props.active} compactPhone={props.compactPhone} activation={props.activation} lineup={props.nowLineup} previewHeight={props.nowPreviewHeight} />;
+    active={props.active} compactPhone={props.compactPhone} touchGuide={props.touchGuide} activation={props.activation} lineup={props.nowLineup} previewHeight={props.nowPreviewHeight} />;
   return (
     <View
       style={{

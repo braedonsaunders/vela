@@ -9,8 +9,9 @@ import { resolveUi } from '../src/resolve/ui';
 import { tenFootUnit, tvPixelScale } from '../src/tv-pixel-scale';
 import { playerPalette } from '../src/widgets/player/palette';
 import { fitTransportControls, phoneControlLayout } from '../src/widgets/player/phone-layout';
-import { guideBand, gutter, rowHeight, RULER } from '../src/widgets/guide/geometry';
-import { TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
+import { guideBand, gutter, railWidth, rowHeight, RULER } from '../src/widgets/guide/geometry';
+import { guideChannelRail } from '../src/widgets/guide/channel-layout';
+import { touchGuideRail, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
 
 mock.module('react-native', () => ({ Platform: { OS: 'web', isTV: false } }));
 const { points } = await import('../src/css');
@@ -87,8 +88,17 @@ for (const skin of documents) {
     const mouseShell = points(inset.wide, { viewport: mouseViewport, axis: 'y', fontSize: 14 }) ?? 0;
     const mouseTop = mouseShell + (flow ? 0 : 12);
     const mouseHeader = cinematic ? guideBand(1440, 900, flow ? 0 : mouseTop, gutter(false, 1440)).height : 161;
+    const rails = sizes.map(([width]) => {
+      const small = width < 640;
+      const gridWidth = width - (small ? 0 : 16);
+      const before = touchGuideRail(railWidth(small), true);
+      const after = guideChannelRail(before, gridWidth, !small);
+      if (!small) expect(after / gridWidth).toBeLessThanOrEqual(0.30);
+      return `${before}→${after}`;
+    });
+    cells.push(`${Math.round(railWidth(false, true) * unit)} unchanged`);
     cells.push(`${mouseHeader + 56} / ${Math.round(mouseTop + mouseHeader + 56 + RULER + 1)}`);
-    report.push(`| ${skin.name} | ${cells.join(' | ')} |`);
+    report.push(`| ${skin.name} | ${cells.join(' | ')} | ${rails.join(', ')} |`);
   });
 }
 

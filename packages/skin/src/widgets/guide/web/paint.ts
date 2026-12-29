@@ -1,3 +1,4 @@
+import { guideChannelName } from '../channel-layout';
 import { guideNameLines } from '../name-motion';
 import type { NameSlot } from './name-motion';
 import { viewportGuideDay } from '../viewport-day';
@@ -201,9 +202,10 @@ export class GuidePainter {
       ctx.strokeRect(2, 2, rail - 4, rowHeight - 4);
     }
     const small = engine.data?.web?.small;
-    const logoWidth = small ? 64 : 58, logoHeight = small ? 40 : 36;
-    const logoX = small ? (rail - logoWidth) / 2 : 70, logoY = (rowHeight - logoHeight) / 2;
-    if (!small) {
+    const identity = engine.data?.web?.identity;
+    const logoWidth = identity?.logoWidth ?? (small ? 64 : 58), logoHeight = identity?.logoHeight ?? (small ? 40 : 36);
+    const logoX = identity?.inset ?? (small ? (rail - logoWidth) / 2 : 70), logoY = (rowHeight - logoHeight) / 2;
+    if (!small && !identity) {
       ctx.font = this.font(400, 12);
       this.text(ctx, channel.number, 58 - this.measure(ctx, channel.number), rowHeight / 2, 42, look.inkQuiet, 12);
     }
@@ -231,15 +233,27 @@ export class GuidePainter {
       ctx.font = this.font(750, 13);
       this.text(ctx, letters, logoX + (logoWidth - this.measure(ctx, letters)) / 2, rowHeight / 2, logoWidth - 8, look.inkSecondary, 13, 750);
     }
-    if (small) {
+    if (identity && channel.number && channel.number.length <= identity.badgeCharacters) {
+      ctx.font = this.font(650, identity.numberSize);
+      const plateWidth = Math.min(identity.badgeWidth, this.measure(ctx, channel.number) + 6);
+      const left = this.rtl ? logoX + 1 : logoX + logoWidth - plateWidth - 1;
+      const top = logoY + logoHeight - identity.badgeHeight - 1;
+      round(ctx, left, top, plateWidth, identity.badgeHeight, Math.min(3, look.radiusControl));
+      ctx.fillStyle = look.ink;
+      ctx.fill();
+      this.text(ctx, channel.number, left + (plateWidth - this.measure(ctx, channel.number)) / 2,
+        top + identity.badgeHeight / 2, plateWidth - 2, look.inkInverse, identity.numberSize, 650, true);
+    }
+    if (small && !identity) {
       ctx.font = this.font(700, 12);
       this.text(ctx, channel.number, logoX + logoWidth - this.measure(ctx, channel.number) - 3,
         logoY + logoHeight - 8, logoWidth - 6, look.ink, 12, 700);
       return;
     }
-    const nameX = 140, room = rail - nameX - 14;
+    const nameX = identity ? identity.inset + logoWidth + identity.gap : 140;
+    const room = rail - nameX - (identity?.inset ?? 14);
     const nameWidth = room - (row?.favourite ? 16 : 0);
-    const block = this.nameBlock(ctx, channel.name, nameWidth);
+    const block = this.nameBlock(ctx, identity ? guideChannelName(channel.name, channel.number, identity) : channel.name, nameWidth);
     const centre = rowHeight / 2 - 4 * this.textScale;
     const halfLine = block.second ? 8 * this.textScale : 0;
     this.text(ctx, block.first, nameX, centre - halfLine, nameWidth, look.ink, 14, 620);
@@ -270,17 +284,19 @@ export class GuidePainter {
 
   nameSlot(engine: GuideEngine, index: number): NameSlot | undefined {
     const channel = engine.channels[index], look = this.look;
-    if (!channel || !look || !this.fontsReady || engine.data?.web?.small) return;
+    if (!channel || !look || !this.fontsReady || engine.data?.web?.small && !engine.data.web.identity) return;
     const top = engine.ruler + index * engine.rowHeight - engine.y;
     if (top < engine.ruler || top + engine.rowHeight > engine.height) return;
-    const inset = 140;
-    const width = engine.rail - inset - 14 - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
-    const block = this.nameBlock(this.ctx, channel.name, width);
+    const identity = engine.data?.web?.identity;
+    const inset = identity ? identity.inset + identity.logoWidth + identity.gap : 140;
+    const width = engine.rail - inset - (identity?.inset ?? 14) - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
+    const name = identity ? guideChannelName(channel.name, channel.number, identity) : channel.name;
+    const block = this.nameBlock(this.ctx, name, width);
     if (!block.overflow) return;
     const centre = engine.rowHeight / 2 - 4 * this.textScale;
     const height = (block.second ? 34 : 18) * this.textScale;
     return {
-      name: channel.name, left: this.rtl ? engine.width - inset - width : inset,
+      name, left: this.rtl ? engine.width - inset - width : inset,
       width, height, top: top + centre - height / 2, font: this.font(620, 14), colour: look.ink,
       background: index === engine.index || this.hovered?.index === index && this.hovered.rail ? look.railOn : look.rail,
       alignRight: this.rtl,
@@ -498,7 +514,7 @@ export class GuidePainter {
     rect(ctx, look.edge, 0, ruler - 1, width, 1);
     const visibleDay = viewportGuideDay(data.days, data.startsAt, x / engine.scale);
     const dayLabel = (data.web?.small ? visibleDay?.shortLabel : visibleDay?.label) ?? data.dayLabel;
-    this.text(ctx, dayLabel.toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
+    this.text(ctx, data.naturalCorner ? dayLabel : dayLabel.toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
     ctx.font = this.font(650, 12);
     const pillWidth = this.measure(ctx, data.nowLabel) + 16;
     const pillHeight = 23 * this.textScale;
@@ -509,7 +525,7 @@ export class GuidePainter {
       rect(ctx, tick.hour ? look.edgeStrong : look.edge, rail + at, ruler - (tick.hour ? 10 : 6), 1, tick.hour ? 10 : 6);
       const labelLeft = at + 10;
       const labelWidth = 82 * this.textScale;
-      if (labelLeft + labelWidth <= width - rail && (data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)))
+      if (tick.label && labelLeft + labelWidth <= width - rail && (data.now < 0 || rulerLabelVisible(labelLeft, labelWidth, pin, pillWidth)))
         this.text(ctx, tick.label, rail + labelLeft, ruler / 2, labelWidth,
           tick.hour ? look.ink : look.inkQuiet, 12, tick.hour ? 650 : 500, true);
     }
