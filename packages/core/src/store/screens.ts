@@ -6,7 +6,7 @@
 // draws at once) and is then forgotten with the records nobody else reads.
 import type * as V from '../wire';
 import { hasPluginScreens, type PluginScreens } from '../adapter/capabilities';
-import { localeContext } from '../i18n';
+import { localeContext, msg } from '../i18n';
 import { backoffMs } from '../live/events';
 import { eagerSources, isLazy, sourcesToReread } from '../screens/deps';
 import { changedParams, cleanParams, pageKey, sameScreenPlugin, sameTarget, serverContext, type PageRequest, type ScreenTarget } from '../screens/keys';
@@ -87,6 +87,8 @@ interface Entry {
   timer?: ReturnType<typeof setInterval>;
   /** Timed-out sources being read again: attempts so far, and the pending timers. */
   timeouts: Map<string, number>;
+  openingAttempts?: number;
+  openingRetry?: ReturnType<typeof setTimeout>;
   retryTimers: Set<ReturnType<typeof setTimeout>>;
   /** Live `vela.*` sources this page follows while shown (source name -> stop following). */
   live: Map<string, () => void>;
@@ -261,7 +263,10 @@ export class Screens {
     } catch (error) {
       if (!current()) return;
       if (previewExpired(error)) this.expirePreview();
-      if (!previous?.value) this.set('documents', documents => ({ ...documents, [href]: failed(error, previous) }));
+      if (!previous?.value) {
+        this.set('documents', documents => ({ ...documents, [href]: failed(error, previous, msg('screen.unavailable')) }));
+        for (const [key, entry] of this.entries) if (entry.request.href === href) this.retryOpening(key, entry);
+      }
     }
   }
 
@@ -376,7 +381,8 @@ export class Screens {
         this.invalidateRead(key, entry, 'refresh');
         this.setPage(key, page => ({ ...page, href: request.href }));
       }
-      if (entry.stale === 'refresh') this.refreshStale(key, entry);
+      if (entry.stale === 'refresh' || entry.stale === 'answer' && this.page(key)?.changing?.length) this.refreshStale(key, entry);
+      else if (!entry.opened && this.page(key)?.load === 'failed') void this.retry(key);
       else if (!entry.opened && entry.hiddenAt && now - entry.hiddenAt > RESHOW_GRACE_MS && this.page(key)?.load !== 'loading') this.refresh(key);
       else if (switchingParams && prior.pinReads?.size) {
         // A tap can return to an already cached address, including the implicit default.
@@ -389,6 +395,10 @@ export class Screens {
     }
     const entering = !entry.opened && !switchingParams && request.target.kind === 'screen';
     entry.opened++;
+    if (entry.opened === 1) {
+      entry.openingAttempts = 0;
+      if (entry.timeouts.size && !entry.retryTimers.size) void this.read(key, [...entry.timeouts.keys()], true);
+    }
     entry.shownAt = ++this.order;
     entry.hiddenAt = 0;
     void this.loadDocument(request.href, entering);
@@ -414,7 +424,7 @@ export class Screens {
     for (const [name, rev] of seed.revs) entry.revs.set(name, rev);
     const changed = changedParams(previous.params, entry.request.params);
     const document = this.documentOf(seed);
-    const held = [...Object.keys(previous.sources), ...Object.keys(previous.errors)];
+    const held = [...Object.keys(previous.sources), ...Object.keys(previous.errors), ...Object.keys(previous.pending)];
     const viewerChanged = pins?.length ? changed.filter(name => !pins.includes(name) || !!previous.params[name]) : changed;
     const byDeps = sourcesToReread(document, viewerChanged, held, entry.lazy);
     const pinReads = new Set(seed.pinReads);
@@ -449,6 +459,8 @@ export class Screens {
     entry.hiddenAt = Date.now();
     entry.hiddenOrder = ++this.order;
     if (entry.timer) { clearInterval(entry.timer); entry.timer = undefined; }
+    clearTimeout(entry.openingRetry);
+    entry.openingRetry = undefined;
     // A hidden page stops following its live sources (a re-show follows them again).
     this.unbindLive(entry);
     this.evict();
@@ -473,7 +485,35 @@ export class Screens {
     if (entry.timer || !entry.opened) return;
     const seconds = this.documentOf(entry)?.refresh;
     if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return;
-    entry.timer = setInterval(() => this.refresh(key), Math.max(MIN_REFRESH_S, seconds) * 1000);
+    entry.timer = setInterval(() => { void this.refreshDocumentAndData(key, entry); }, Math.max(MIN_REFRESH_S, seconds) * 1000);
+  }
+
+  /** Revalidate the published document even when the host's bootstrap href stays the same.
+   * A changed document restarts the source read itself, using the new declarations. */
+  private async refreshDocumentAndData(key: string, entry: Entry): Promise<void> {
+    const href = entry.request.href;
+    const before = this.documentOf(entry);
+    await this.loadDocument(href, true);
+    if (this.entries.get(key) === entry && entry.opened && entry.request.href === href &&
+        (!before || this.documentOf(entry) === before)) this.refresh(key);
+  }
+
+  /** Recover failed opening reads on the same backoff as sources. The failure stays actionable
+   * while waiting, and closing the page cancels its scheduled work. */
+  private retryOpening(key: string, entry: Entry): void {
+    if (this.entries.get(key) !== entry || !entry.opened || entry.openingRetry ||
+        isBuiltInHref(entry.request.href) || this.session.screenPreview) return;
+    const document = this.box.get().screens.documents[entry.request.href];
+    const page = this.page(key);
+    const docFailed = document?.load === 'failed' && (document.status === undefined || document.failure === 'temporary');
+    const dataFailed = page?.load === 'failed' && !['not_found', 'update_required', 'preview_expired'].includes(page.failure ?? '');
+    const attempts = entry.openingAttempts ?? 0;
+    if ((!docFailed && !dataFailed) || attempts >= this.timeoutRetryMs.length) return;
+    entry.openingRetry = setTimeout(() => {
+      entry.openingRetry = undefined;
+      entry.openingAttempts = attempts + 1;
+      void this.retry(key).then(() => this.retryOpening(key, entry));
+    }, this.timeoutRetryMs[attempts]);
   }
 
   /** Read again what the page shows: its eager sources and the lazy ones it asked for. */
@@ -505,7 +545,7 @@ export class Screens {
 
   private refreshStale(key: string, entry: Entry): void {
     const marker = entry.invalidatedAt;
-    if (entry.stale !== 'refresh' || entry.refreshingAt === marker) return;
+    if (!entry.stale || entry.refreshingAt === marker) return;
     entry.refreshingAt = marker;
     const document = this.documentOf(entry);
     const names = document && [...entry.lazy].some(name => isLazy(document, name)) ? eagerSources(document, entry.lazy) : undefined;
@@ -526,16 +566,21 @@ export class Screens {
   }
 
   /** Read again what failed: the whole page when its first read did, else the given sources or every failed one. */
-  retry(key: string, sources?: readonly string[]): Promise<void> {
+  async retry(key: string, sources?: readonly string[]): Promise<void> {
     const page = this.page(key);
     const entry = this.entries.get(key);
-    if (!page || !entry) return Promise.resolve();
+    if (!page || !entry) return;
+    const document = this.box.get().screens.documents[entry.request.href];
+    const reads: Promise<void>[] = [];
+    if (!sources?.length && document?.load === 'failed') reads.push(this.loadDocument(entry.request.href, true));
     if (page.load === 'failed') {
       this.setPage(key, current => ({ ...current, load: 'loading' }));
-      return this.read(key);
+      reads.push(this.read(key));
+    } else {
+      const names = sources?.length ? [...sources] : Object.keys(page.errors);
+      if (names.length) reads.push(this.read(key, names));
     }
-    const names = sources?.length ? [...sources] : Object.keys(page.errors);
-    return names.length ? this.read(key, names) : Promise.resolve();
+    await Promise.all(reads);
   }
 
   /**
@@ -739,7 +784,9 @@ export class Screens {
     const seq = ++this.seq;
     const named = sources ? [...new Set(sources)] : undefined;
     if (named) for (const name of named) entry.seq.set(name, seq); else entry.whole = seq;
-    const marked = named ?? Object.keys(this.page(key)?.sources ?? {}).filter(name => !isLazy(this.documentOf(entry), name) && !this.isLocalSource(entry, name));
+    const before = this.page(key);
+    const marked = named ?? [...new Set([...Object.keys(before?.sources ?? {}), ...(before?.changing ?? [])])]
+      .filter(name => !isLazy(this.documentOf(entry), name) && !this.isLocalSource(entry, name));
     if (marked.length && !quiet) this.setPage(key, page => ({ ...page, pending: { ...page.pending, ...Object.fromEntries(marked.map(name => [name, true])) } }));
     const valid = () => epoch === this.session.epoch && this.entries.get(key) === entry && seq > (entry.invalidatedAt ?? 0);
     // An answer for a source is current unless a later read asked for it (by name, or as a whole
@@ -766,13 +813,15 @@ export class Screens {
           retrying.add(name);
         } else entry.timeouts.delete(name);
       }
-      for (const name of Object.keys(answered)) if (current(name)) entry.timeouts.delete(name);
+      for (const name of Object.keys(answered)) if (current(name) && !retrying.has(name)) entry.timeouts.delete(name);
       for (const name of marked) if (current(name) && !retrying.has(name)) entry.pinReads?.delete(name);
       this.setPage(key, page => {
         const values = { ...page.sources }, pending = { ...page.pending }, failures = { ...page.errors };
         let continuations = page.continuations;
         for (const [name, value] of Object.entries(answered)) {
-          if (!current(name)) continue;
+          // Ether can answer with a partial value alongside its error. A changed source is
+          // usable once the replacement succeeds, so keep its picker options and mask its rows.
+          if (!current(name) || (page.changing?.includes(name) && Object.hasOwn(errors, name))) continue;
           // An unchanged answer keeps the value's identity, so nothing reading it draws again.
           const first = entry.continuations?.get(name);
           if (!(first && sameJSON(first.first, value)) && !sameJSON(values[name], value)) {
@@ -787,12 +836,14 @@ export class Screens {
           if (!current(name) || retrying.has(name)) continue;
           failures[name] = typeof error?.code === 'string' && error.code ? error.code : 'unavailable';
         }
+        for (const name of marked) if (current(name) && page.changing?.includes(name) &&
+          !Object.hasOwn(answered, name) && !Object.hasOwn(errors, name)) failures[name] = 'unavailable';
         for (const name of [...marked, ...Object.keys(answered), ...Object.keys(errors)]) if (current(name)) delete pending[name];
         // What a page held before the viewer's change says something untrue (no games for a team
         // followed since): while its reread is being retried, the document can tell that it is waiting.
         for (const name of retrying) if (!quiet || entry.stale || page.pending[name] || page.changing?.includes(name)) pending[name] = true;
         const topic = typeof data?.live?.topic === 'string' && data.live.topic ? data.live.topic : page.topic;
-        const changing = page.changing?.filter(name => !Object.hasOwn(answered, name) || !current(name));
+        const changing = page.changing?.filter(name => !Object.hasOwn(answered, name) || Object.hasOwn(errors, name) || !current(name));
         return { ...page, sources: values, pending, errors: failures, continuations, changing, load: 'ready', rev: Math.max(page.rev, rev), ...(topic ? { topic } : {}) };
       });
       this.track(key);
@@ -813,9 +864,11 @@ export class Screens {
         // The first read failing fails the page (its `failure` node draws); later ones fail their
         // sources. A 404 (the page no longer visible to the viewer, or no variant for this
         // renderer) fails the page whenever it comes.
-        if ((page.load !== 'ready' && !named) || code === 'not_found' || code === 'update_required' || code === 'preview_expired') return { ...page, pending, load: 'failed', error: message(error), failure: code };
+        if ((page.load !== 'ready' && !named) || code === 'not_found' || code === 'update_required' || code === 'preview_expired') return { ...page, pending, load: 'failed', error: message(error, msg('screen.unavailable')), failure: code };
         return { ...page, pending, errors: failures };
       });
+      this.readDependents(key, entry, marked);
+      this.retryOpening(key, entry);
     }
   }
 
@@ -907,10 +960,24 @@ export class Screens {
       undo?.();
       if (epoch !== this.session.epoch) return answer ?? {};
       const affected = [...this.entries].filter(([, other]) => sameScreenPlugin(target, other.request.target));
-      for (const [otherKey, other] of affected) this.invalidateRead(otherKey, other, otherKey === key ? 'answer' : 'refresh');
+      const refreshed = actionRefresh(answer);
+      const named = [...new Set([...refreshed, ...Object.keys(answer?.sources ?? {})])];
+      for (const [otherKey, other] of affected) {
+        this.invalidateRead(otherKey, other, otherKey === key ? 'answer' : 'refresh');
+        // Only what the answer names is known to be out of date; the rest stays drawn while it
+        // is read again, so a star pressed on a game does not empty the page behind it.
+        const own = otherKey === key && other.opened;
+        this.setPage(otherKey, page => {
+          const stale = named.filter(name => own ? refreshed.includes(name)
+            : (name in page.sources || name in page.errors) && !this.isLocalSource(other, name));
+          const changing = [...new Set([...(page.changing ?? []), ...stale])];
+          if (!changing.length) return page;
+          return { ...page, changing, pending: { ...page.pending, ...Object.fromEntries(changing.map(name => [name, true])) } };
+        });
+      }
       this.apply(key, answer ?? {});
       this.shareAnswer(entry, affected, answer ?? {});
-      for (const [otherKey, other] of affected) if (other.opened) this.refreshStale(otherKey, other);
+      for (const [otherKey, other] of affected) if (other.opened && otherKey !== key) this.refreshStale(otherKey, other);
       return answer ?? {};
     } catch (error) {
       undo?.();
@@ -952,13 +1019,16 @@ export class Screens {
     if (!document || !Object.keys(sources).length || Object.keys(serverContext(from.request.context)).length) return;
     for (const [key, entry] of affected) {
       const page = this.page(key);
-      if (entry === from || !page || !sameTarget(entry.request.target, from.request.target)) continue;
+      if (entry === from || !page || entry.request.href !== from.request.href ||
+          !sameTarget(entry.request.target, from.request.target) || Object.keys(serverContext(entry.request.context)).length) continue;
       const names = Object.keys(sources);
       const differing = new Set(sourcesToReread(document, changedParams(from.request.params, entry.request.params), names, entry.lazy));
       const shared = names.filter(name => !differing.has(name) && (name in page.sources || name in page.errors));
       if (!shared.length) continue;
       this.setPage(key, page => ({ ...page,
         sources: { ...page.sources, ...Object.fromEntries(shared.map(name => [name, sameJSON(page.sources[name], sources[name]) ? page.sources[name] : sources[name]])) },
+        changing: page.changing?.filter(name => !shared.includes(name)),
+        pending: Object.fromEntries(Object.entries(page.pending).filter(([name]) => !shared.includes(name))),
         errors: Object.fromEntries(Object.entries(page.errors).filter(([name]) => !shared.includes(name))),
       }));
       this.track(key);
@@ -982,7 +1052,7 @@ export class Screens {
       this.track(key);
       if (entry) this.readDependents(key, entry, Object.keys(sources));
     }
-    const refresh = Array.isArray(answer.refresh) ? answer.refresh.filter((name): name is string => typeof name === 'string' && !!name) : [];
+    const refresh = actionRefresh(answer);
     if (refresh.length) void this.read(key, refresh);
   }
 
@@ -1219,6 +1289,7 @@ export class Screens {
     this.refused = undefined;
     for (const entry of this.entries.values()) {
       if (entry.timer) clearInterval(entry.timer);
+      clearTimeout(entry.openingRetry);
       for (const timer of entry.retryTimers) clearTimeout(timer);
       this.unbindLive(entry);
     }
@@ -1230,7 +1301,7 @@ export class Screens {
     const preview = this.box.get().screens.preview;
     this.box.update('screens', () => ({ ...initialScreens, preview }));
     for (const [key, entry] of open) {
-      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, invalidatedAt: undefined, stale: undefined, refreshingAt: undefined,
+      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, invalidatedAt: undefined, stale: undefined, refreshingAt: undefined, openingRetry: undefined, openingAttempts: undefined,
         lazy: new Set(), revs: new Map(), refs: new Set(), timer: undefined, timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map(), continuations: undefined };
       this.entries.set(key, fresh);
       if (isBuiltInHref(entry.request.href)) this.builtIn(entry.request.href);
@@ -1270,6 +1341,10 @@ function failureCode(error: unknown): string {
   if (code === 'update_required') return code;
   if (status === 404) return 'not_found';
   return typeof code === 'string' && code ? code : 'unavailable';
+}
+
+function actionRefresh(answer: V.ScreenActionAnswer | undefined): string[] {
+  return Array.isArray(answer?.refresh) ? answer.refresh.filter(name => typeof name === 'string' && !!name) : [];
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

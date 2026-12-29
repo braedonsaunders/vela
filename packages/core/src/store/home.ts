@@ -975,7 +975,7 @@ export class Home {
       maxWaitSeconds: 60,
       retryTransient: error => error instanceof VelaError
         ? (error.status >= 500 && error.status < 600) || (error.status === 409 && error.detail.code === 'bootstrap_changed')
-        : error instanceof TypeError,
+        : error instanceof TypeError || error instanceof SyntaxError,
     });
   }
 

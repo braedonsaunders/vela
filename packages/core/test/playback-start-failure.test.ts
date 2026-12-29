@@ -144,6 +144,7 @@ test('a title Ether is still preparing keeps waiting with each answer\'s message
 test('startRefusal carries the server\'s message and class, or a fallback', () => {
   expect(startRefusal(refused({ allowed: false }))).toEqual({ message: 'The connection to the Live TV provider failed.', code: 'network', errorClass: 'source' });
   expect(startRefusal(new Error('boom'), 'x')).toEqual({ message: 'boom', code: '', errorClass: '' });
+  expect(startRefusal(new TypeError('Network request failed'), 'x').message).toBe('x');
   expect(startRefusal('weird', 'Playback failed').message).toBe('Playback failed');
 });
 

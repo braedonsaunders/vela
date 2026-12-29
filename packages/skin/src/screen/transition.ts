@@ -1,4 +1,5 @@
-import { holds, type RNode } from '../resolve';
+import { holds, screenNodeReads, type RNode } from '../resolve';
+import type { ScreenPageState } from '../../../core/src/screens/types';
 import type { Ctx, Env } from '../vocabulary';
 
 const controls = new WeakMap<RNode, boolean>();
@@ -17,14 +18,20 @@ export function hasChoiceControls(node: RNode): boolean {
 export function heldSourceConditions(ctx: Ctx): Ctx | undefined {
   const screen = ctx.screen;
   if (!screen?.page.changing?.some(name => screen.page.pending[name])) return;
-  return { ...ctx, screen: { ...screen, page: { ...screen.page, changing: undefined } } };
+  // Only use values for still-loading sections to place placeholders. A terminal failure
+  // must stay masked even when another section starts loading.
+  const changing = screen.page.changing.filter(name => !screen.page.pending[name]);
+  return { ...ctx, screen: { ...screen, page: { ...screen.page, changing } } };
 }
 
 /** The held scope is for visibility only. All actual content still reads the current scope. */
 export function sectionVisibility(node: RNode, ctx: Ctx, env: Env, held: Ctx | undefined): 'shown' | 'held' | 'hidden' {
   if (holds(node.when, ctx, env)) {
     // Masked sources are unknown, so a negated condition must not reveal an empty branch early.
-    return held && !holds(node.when, held, env) ? 'hidden' : 'shown';
+    if (!held) return 'shown';
+    if (!holds(node.when, held, env)) return 'hidden';
+    const reads = screenNodeReads.get(node);
+    return ctx.screen?.page.changing?.some(name => ctx.screen?.page.pending[name] && reads?.has(name)) ? 'held' : 'shown';
   }
   return held && holds(node.when, held, env) ? 'held' : 'hidden';
 }
@@ -39,4 +46,16 @@ export function heldChoiceControls(node: RNode, ctx: Ctx, env: Env): boolean {
   if (!ctx.screen?.page.changing?.length || !hasChoiceControls(node)) return false;
   const held = heldSourceConditions(ctx);
   return !!held && holds(node.when, held, env);
+}
+
+/** Failed sources with no current value get a retry even when the document only declares empty content. */
+export function failedScreenSources(page: ScreenPageState): string[] {
+  return Object.keys(page.errors).filter(name => !page.pending[name] &&
+    (page.changing?.includes(name) || !Object.hasOwn(page.sources, name)));
+}
+
+/** Whether the page draws its own retry now; the host then adds none beside it. */
+export function hasVisibleRetry(node: RNode, ctx: Ctx | undefined, env: Env): boolean {
+  if (!ctx || !holds(node.when, ctx, env) || (node.kind !== 'box' && node.kind !== 'sections')) return false;
+  return (node.kind === 'box' && node.press?.action === 'retry') || node.children.some(child => hasVisibleRetry(child, ctx, env));
 }

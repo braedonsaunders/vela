@@ -254,9 +254,18 @@ export class Appearance {
     if (parsed.origin !== this.origin && parsed.origin !== this.builtInOrigin) throw new Error('Foreign skin origin');
     const path = parsed.pathname;
     if (path.startsWith('/vela/skins/') && path.endsWith('/document.json')) {
-      const response = await fetch(`${this.builtInOrigin}${path}`);
-      if (!response.ok) throw new Error(`Built-in skin document ${path}: ${response.status}`);
-      return response.json();
+      const url = `${this.builtInOrigin}${path}`;
+      const decode = async (response: Response) => {
+        if (!response.ok) throw new Error(`Built-in skin document ${path}: ${response.status}`);
+        const value = await response.json();
+        if (value?.schema !== 1) throw new SyntaxError('Unreadable skin document');
+        return value;
+      };
+      const response = await fetch(url);
+      if (!response.ok) return decode(response);
+      try { return await decode(response); } catch {
+        return decode(await fetch(url, { cache: 'reload' }));
+      }
     }
     if (!path.startsWith('/vela/v0/appearance/skins/')) throw new Error('Skin document outside the appearance tree');
     const adapter = this.session.selected().adapter;

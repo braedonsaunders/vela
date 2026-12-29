@@ -165,3 +165,42 @@ test('rows lists (Home pages, a library\'s rows) say the renderer, since they ma
   await api.libraryRows('music', 'mixed', true);
   expect(seen.filter(r => r.url.pathname.endsWith('/rows')).map(r => r.headers.get('x-vela-screen-renderer'))).toEqual(['19', '19']);
 });
+
+test('an unreadable document body bypasses the HTTP cache, replacing its validator', async () => {
+  const path = '/vela/v0/screens/sports/pages/index/document';
+  let calls = 0;
+  const seen = routeFetch({ ['GET ' + path]: () => {
+    switch (++calls) {
+      case 1: return Response.json(DOC, { headers: { ETag: '"old"' } });
+      case 2: return new Response('{"tree":', { headers: { ETag: '"damaged"' } });
+      case 3: return Response.json({ ...DOC, version: '3' }, { headers: { ETag: '"new"' } });
+      default: return new Response(null, { status: 304 });
+    }
+  } });
+  const api = adapter();
+  await api.screenDocument(path);
+  expect((await api.screenDocument(path)).version).toBe('3');
+  expect((await api.screenDocument(path)).version).toBe('3');
+  expect(seen.map(request => request.headers.get('if-none-match'))).toEqual([null, '"old"', null, '"new"']);
+  expect(seen[2]!.headers.get('cache-control')).toBe('no-cache');
+});
+
+test('page data and skins recover from an empty HTTP body, without replaying a mutation', async () => {
+  const data = { rev: 1, sources: {}, records: {} };
+  const skin = { schema: 1, renderer: 19, id: 'test', name: 'Test', swatches: [] };
+  const dataPath = '/vela/v0/screens/sports/pages/index/data';
+  const skinPath = '/appearance/skins/test/document';
+  const calls: number[] = [0, 0];
+  const seen = routeFetch({
+    ['GET ' + dataPath]: () => ++calls[0]! === 1 ? new Response('') : data,
+    ['GET /vela/v0' + skinPath]: () => ++calls[1]! === 1 ? new Response('') : skin,
+    'POST /vela/v0/screens/sports/actions/follow': () => new Response(''),
+  });
+  const api = adapter();
+  const target = { kind: 'screen', id: 'sports', page: 'index' } as const;
+  expect(await api.screenData(target, { params: {}, tz: 'UTC' })).toEqual(data);
+  expect(await api.skinDocument(skinPath)).toEqual(skin as never);
+  await expect(api.screenAction(target, 'follow', { page: 'index', params: {}, args: {} },
+    { idempotencyKey: 'test' })).rejects.toThrow();
+  expect(seen.map(request => request.headers.get('cache-control'))).toEqual([null, 'no-cache', null, 'no-cache', null]);
+});

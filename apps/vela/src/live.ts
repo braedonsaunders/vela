@@ -17,6 +17,7 @@ const openingLineup = Platform.OS === 'ios' || androidTv ? requireOptionalNative
   writeOpeningLineup?(value: string): void;
   readScopedOpeningLineup?(scope: string): string | null;
   writeScopedOpeningLineup?(scope: string, value: string): void;
+  clearScopedOpeningLineup?(scope: string): void;
 }>('VelaGuide') : null;
 
 // A player action updates the current route. Each request can start a fresh session even when it
@@ -75,6 +76,11 @@ export function useLiveController(store: Store, session: number | null, offered?
           memory: preferences,
           ...(openingLineup ? { openingMemory: {
             read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
+            clear: () => {
+              if (openingLineup.clearScopedOpeningLineup) openingLineup.clearScopedOpeningLineup(access.scope);
+              else if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, 'null');
+              else openingLineup.writeOpeningLineup?.('null');
+            },
             write: (value: string) => {
               if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, value);
               else openingLineup.writeOpeningLineup?.(value);

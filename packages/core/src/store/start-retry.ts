@@ -6,6 +6,7 @@ import { catchUpErrorMessage } from '../live/timeshift';
 import { VelaError } from '../adapter/errors';
 import { unreleasedMessage } from '../release-date';
 import { msg } from '../i18n';
+import { message } from './state';
 
 /** Total attempts (the first included) when the server does not say. */
 const DEFAULT_ATTEMPTS = 3;
@@ -135,5 +136,5 @@ export function startRefusal(error: unknown, fallback = '', airDate?: string): S
     const message = code === 'title_unreleased' ? unreleasedMessage(airDate) : versionReason || catchUpErrorMessage(code) || refusalWords(code) || own || fallback;
     return { message, code, errorClass };
   }
-  return { message: error instanceof Error && error.message ? error.message : fallback, code: '', errorClass: '' };
+  return { message: message(error, fallback), code: '', errorClass: '' };
 }

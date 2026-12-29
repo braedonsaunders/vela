@@ -8,17 +8,19 @@
 import { memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { useScreenDocument, useScreenPage, useVela, useVelaState } from '@vela/core/react';
-import { localeContext, msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
+import { displayErrorMessage, localeContext, msg, screenDocumentHref, type ScreenTarget } from '@vela/core';
 import type { ScreenDocument, SurfaceContext } from '@vela/protocol/screen';
 import type { ScreenPageState } from '../../../core/src/screens/types';
 import { documentScale, fixedInterfaceScale } from '../css';
 import { responsiveWidth } from '../tv-pixel-scale';
 import { isTvFocus, isTvFormFactor } from '../tv-focus';
 import type { ScreenPress, SkinHost } from '../host';
-import { fill, type RNode } from '../resolve';
+import { fill, holds, type RNode } from '../resolve';
 import { ScreenActive } from '../screen-active';
 import { createPageFocus, focusElement, PageFocusContext } from '../escape';
 import { formFactor, resolveScreenForView, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
+import { FocusPressable } from '../focus';
+import { failedScreenSources, hasVisibleRetry } from './transition';
 import { devicePlatform, foldOpen } from './platform';
 import { resolveUi } from '../resolve/ui';
 import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
@@ -142,7 +144,7 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
       lastGood.current = { id, resolved };
       return { resolved, problem: '' };
     } catch (error) {
-      const problem = error instanceof Error ? error.message : String(error);
+      const problem = displayErrorMessage(error, msg('screen.unavailable'));
       if (lastGood.current?.id === id) {
         console.warn(`${id}: the new document cannot be drawn, the last one stays: ${problem}`);
         return { resolved: lastGood.current.resolved, problem: '' };
@@ -156,7 +158,7 @@ const EMPTY_DRAW_DOCUMENT = { targetKey: '', value: undefined };
 
 export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, section = false, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
   const vela = useVela();
-  const incoming = useScreenDocument(href);
+  const incoming = useScreenDocument(href, !active);
   const holding = useRef<HeldDocument<NonNullable<typeof incoming.value>> | undefined>(undefined);
   holding.current = holdDocument(holding.current, target, incoming.value);
   const document = incoming.value || !holding.current ? incoming : { ...incoming, value: holding.current.value };
@@ -189,7 +191,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   // Hidden, the page stops following its topic; what it last drew stays until it is shown again.
   const last = useRef<{ key: string; page: ScreenPageState } | null>(null);
   if (shown) last.current = { key, page: shown };
-  const held = shown ?? last.current?.page;
+  const held = shown ?? (!active || last.current?.key === key ? last.current?.page : undefined);
   // The host's client-only context joins what the page was opened with (it changes without a new read).
   const page = useMemo(() => (held && local ? { ...held, context: { ...held.context, ...local } } : held),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -357,12 +359,12 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const canMultiview = !!actions.multiview;
   const screenHost = useMemo<SkinHost>(() => ({
     ...host,
-    env: { ...host.env, canMultiview, canPlay: true, isTV: isTvFormFactor(), platform: devicePlatform(),
+    env: { ...host.env, load: page?.load ?? 'loading', error: page?.error ?? '', canMultiview, canPlay: true, isTV: isTvFormFactor(), platform: devicePlatform(),
       form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: isTvFormFactor(), fold: foldOpen(host.viewport) }),
       fold: foldOpen(host.viewport) ? host.viewport.fold!.posture as 'book' | 'tabletop' : '' },
     ...callbacks,
     screenLinkRefusal,
-  }), [host, canMultiview, callbacks, screenLinkRefusal]);
+  }), [host, page?.load, page?.error, canMultiview, callbacks, screenLinkRefusal]);
   const deferredHost = useDeferredValue(screenHost);
   // env.canVisualize is the app's to say (host.env.canVisualize): false where it does not say.
   // A page in an experience's shell scrolls by its root `sections`; any other root gets a second scroller.
@@ -409,20 +411,32 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   if (previewExpired) return quiet ? null : <Refused host={host} reason="" expired />;
   // A document that failed to read again keeps drawing the one it had (core keeps it ready).
   const statusTop = route && document.value?.presentation === 'section' ? look.barTop : 0;
+  const retryDocument = () => {
+    if (pageKey && incoming.load === 'failed') void vela.screens.retry(pageKey);
+    else void vela.screens.loadDocument(href, true);
+  };
   const reason = problem || (document.load === 'failed' && !resolved ? document.error : '');
-  if (reason) return <>{quiet ? null : refused ? refused(reason) : <Refused host={host} reason={reason} />}</>;
+  if (reason) return quiet ? null : refused
+    ? <>{refused(reason)}<ScreenRetry host={host} retry={retryDocument} /></>
+    : <Refused host={host} reason={reason} retry={retryDocument} />;
   if (quiet && (!resolved || !ctx || !page || page.load !== 'ready')) return null;
-  if (!resolved) return <ScreenLoadingShelf host={host} inset={section ? look.barTop : 0} />;
+  // A page already read only waits for its own drawing: no placeholder flashes on a quick device.
+  if (!resolved) return <ScreenLoadingShelf host={host} inset={section ? look.barTop : 0} waitMs={document.value ? DRAWING_GRACE_MS : 0} />;
   // Keep the same sections scroller mounted from its opening placeholder through the first answer.
   const status = !loadingInSections && page?.load !== 'ready';
   const statusInset = page?.load === 'failed' ? 0 : statusTop;
   const node = page?.load === 'failed' ? resolved.failure
     : status ? resolved.loading : resolved.tree;
+  const missingRetry = page?.load === 'failed' && !hasVisibleRetry(node, ctx, screenHost.env);
+  const failedSources = page?.load === 'ready' && !hasVisibleRetry(node, ctx, screenHost.env) ? failedScreenSources(page) : [];
   return (
     <PageFocusContext.Provider value={pageFocus ?? null}>
       {remotePage && <ScreenOpeningRemote opening={opening} />}
       <Draw host={deferPage ? deferredHost : screenHost} node={node} ctx={ctx ?? loadingCtx}
         runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
+      {!quiet && missingRetry && <ScreenRetry host={host} retry={() => { void vela.screens.retry(pageKey); }} />}
+      {!quiet && failedSources.length > 0 &&
+        <ScreenRetry host={host} retry={() => { void vela.screens.retry(pageKey, failedSources); }} />}
       {/* A confirmation must not replace the page and detach its focused control. */}
       {toast ? <ScreenActionToast host={host} text={toast} /> : null}
     </PageFocusContext.Provider>
@@ -440,7 +454,15 @@ function ScreenActionToast({ host, text }: { host: SkinHost; text: string }) {
   );
 }
 
-function ScreenLoadingShelf({ host, inset }: { host: SkinHost; inset: number }) {
+const DRAWING_GRACE_MS = 150;
+
+function ScreenLoadingShelf({ host, inset, waitMs }: { host: SkinHost; inset: number; waitMs: number }) {
+  const [shown, setShown] = useState(waitMs === 0);
+  useEffect(() => {
+    if (shown) return;
+    const timer = setTimeout(() => setShown(true), waitMs);
+    return () => clearTimeout(timer);
+  }, [shown, waitMs]);
   const { width } = host.viewport;
   const skin = host.doc.document;
   const layoutWidth = responsiveWidth(width, host.viewport.tvInterfaceSize !== undefined);
@@ -448,7 +470,7 @@ function ScreenLoadingShelf({ host, inset }: { host: SkinHost; inset: number }) 
   return (
     <View testID="screen-document-loading" accessibilityRole="progressbar" accessibilityLabel={msg('ui.findingTitles')}
       style={{ flex: 1, paddingTop: inset, overflow: 'hidden' }}>
-      <SkinRoot host={host} node={tree} />
+      {shown && <SkinRoot host={host} node={tree} />}
     </View>
   );
 }
@@ -469,7 +491,7 @@ const Draw = memo(function Draw({ host, node, ctx, runtime, route, status }: { h
 });
 
 /** A document this client cannot draw: a newer renderer, a block it lacks, a broken document. */
-function Refused({ host, reason, expired = false }: { host: SkinHost; reason: string; expired?: boolean }) {
+function Refused({ host, reason, expired = false, retry }: { host: SkinHost; reason: string; expired?: boolean; retry?: () => void }) {
   const ui = resolveUi(host.doc.document.ui);
   const scale = fixedInterfaceScale(host.viewport);
   const update = /renderer|update|needs /i.test(reason);
@@ -483,8 +505,22 @@ function Refused({ host, reason, expired = false }: { host: SkinHost; reason: st
       <Text style={{ color: ui.ink, fontSize: 18 * scale, fontWeight: '700', textAlign: 'center' }}>
         {msg(update ? 'screen.updateRequired' : 'screen.unavailable')}
       </Text>
-      <Text style={{ color: ui.inkQuiet, fontSize: 14 * scale, textAlign: 'center' }}>{reason}</Text>
+      {reason !== msg('screen.unavailable') &&
+        <Text style={{ color: ui.inkQuiet, fontSize: 14 * scale, textAlign: 'center' }}>{reason}</Text>}
+      {retry && <ScreenRetry host={host} retry={retry} />}
     </View>
   );
 }
 
+
+function ScreenRetry({ host, retry }: { host: SkinHost; retry(): void }) {
+  const ui = resolveUi(host.doc.document.ui);
+  const scale = fixedInterfaceScale(host.viewport);
+  return (
+    <FocusPressable accessibilityRole="button" testID="screen-retry" onPress={retry}
+      style={{ alignSelf: 'center', paddingHorizontal: 20 * scale, paddingVertical: 12 * scale,
+        borderRadius: 24 * scale, backgroundColor: ui.popover }}>
+      <Text style={{ color: ui.ink, fontSize: 16 * scale, fontWeight: '600' }}>{msg('ui.tryAgain')}</Text>
+    </FocusPressable>
+  );
+}

@@ -1099,7 +1099,7 @@ test('Android TV opens with saved rows while it verifies the lineup', async () =
     nativeTvGuide: true, timing: time.timing, scope,
     memory: { get: () => removed.id, set: () => {} }, openWatch: () => {},
     openingMemory: {
-      read: () => JSON.stringify({ scope, filter: 'all', anchor: removed.id, rows: [removed] }), write: () => {},
+      read: () => JSON.stringify({ scope, filter: 'all', anchor: removed.id, rows: [removed] }), write: () => {}, clear: () => {},
     },
     source: {
       channels: async () => { await loading; return { items: [current], continuation: 'exhausted' }; },
@@ -1157,5 +1157,31 @@ test('Android TV refreshes an expired runway without waiting for the viewer to s
     await time.advance(2 * MINUTE);
     expect(wideReads).toBe(3);
     expect(read()).toEqual([]);
+  } finally { close(); controller.dispose(); }
+});
+
+test('a damaged opening lineup is cleared and the guide opens with the server lineup', async () => {
+  const time = clock();
+  const channel = { id: 'one', name: 'One', number: '1', kind: 'tv' as const, favorite: false, artwork: [] };
+  let cache: string | null = '{"rows":';
+  let cleared = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-damaged-${++sequence}`, openWatch: () => {},
+    memory: { get: () => channel.id, set: () => {} },
+    openingMemory: {
+      read: () => cache, write: value => { cache = value; },
+      clear: () => { cache = null; cleared++; },
+    },
+    source: {
+      channels: async () => ({ items: [channel], continuation: 'exhausted' }),
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(500);
+    expect(cleared).toBe(1);
+    expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([channel.id]);
   } finally { close(); controller.dispose(); }
 });

@@ -1,7 +1,7 @@
 import { playedActions } from '../card-context-actions';
 import { episodeSpoilerCard } from '../episode-spoilers';
 // Capability-backed title mutations shown on every built-in title surface.
-import { downloadOfferReason, downloadPercent, formatDownloadBytes, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type DownloadOptions, type TitleActions as Actions, type WatchRequest } from '@vela/core';
+import { displayErrorMessage, downloadOfferReason, downloadPercent, formatDownloadBytes, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type DownloadOptions, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
@@ -454,7 +454,7 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
     } catch (error) {
       if (vela.getState().auth.revision !== revision) return;
       setFailed(true);
-      onError(error instanceof Error ? error.message : 'Could not start the download');
+      onError(displayErrorMessage(error, msg('media.ui.loadFailed')));
     } finally {
       if (choice) setChoices(null);
       setBusy(false);

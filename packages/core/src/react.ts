@@ -35,9 +35,9 @@ export function useVelaState<T>(select: (state: VelaState) => T): T {
 const IDLE: Loadable<ScreenDocument> = { load: 'idle', error: '' };
 
 /** A screen or surface document by href, read once. */
-export function useScreenDocument(href: string | undefined): Loadable<ScreenDocument> {
+export function useScreenDocument(href: string | undefined, read = true): Loadable<ScreenDocument> {
   const vela = useVela();
-  useEffect(() => { if (href) void vela.screens.loadDocument(href); }, [vela, href]);
+  useEffect(() => { if (href && read) void vela.screens.loadDocument(href); }, [vela, href, read]);
   return useVelaState(state => (href ? state.screens.documents[href] : undefined) ?? IDLE);
 }
 

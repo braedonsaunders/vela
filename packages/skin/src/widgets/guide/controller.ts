@@ -104,7 +104,7 @@ export interface LiveOptions {
   previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
-  openingMemory?: { read(): string | null; write(value: string): void };
+  openingMemory?: { read(): string | null; write(value: string): void; clear(): void };
   /** This viewer's remembered guide view on this server, if any (defaults when absent). */
   guideView?: GuideViewChoice;
   /** A guide view change made on screen, to be remembered for this viewer on this server. */
@@ -1131,7 +1131,7 @@ export class LiveController {
     const rows = guideOpeningRows(this.options.scope, anchor, filter === 'all' ? undefined : filter.slice(6));
     if (!rows) return;
     const value = JSON.stringify({ scope: this.options.scope, filter, anchor, rows });
-    if (storage.read() !== value) storage.write(value);
+    try { if (storage.read() !== value) storage.write(value); } catch { /* Opening memory is optional. */ }
   }
 
   private rememberedOpening(anchor: string): Channel[] | undefined {
@@ -1139,13 +1139,18 @@ export class LiveController {
     const filter = this.openingFilter();
     if (!storage || !filter) return;
     try {
-      const saved = JSON.parse(storage.read() ?? 'null') as {
+      const raw = storage.read();
+      if (raw === null || raw === 'null') return;
+      const saved = JSON.parse(raw) as {
         scope?: string; filter?: string; anchor?: string; rows?: Channel[];
       } | null;
-      if (saved?.scope === this.options.scope && saved.filter === filter && saved.anchor === anchor &&
+      if (typeof saved?.scope === 'string' && typeof saved.filter === 'string' && typeof saved.anchor === 'string' &&
           Array.isArray(saved.rows) && saved.rows.length > 0 && saved.rows.length <= 30 &&
-          saved.rows.every(row => typeof row?.id === 'string' && typeof row.name === 'string' && Array.isArray(row.artwork))) return saved.rows;
+          saved.rows.every(row => typeof row?.id === 'string' && typeof row.name === 'string' && Array.isArray(row.artwork))) {
+        return saved.scope === this.options.scope && saved.filter === filter && saved.anchor === anchor ? saved.rows : undefined;
+      }
     } catch { /* A damaged cache cannot prevent opening the server's lineup. */ }
+    try { storage.clear(); } catch { /* The server read still proceeds. */ }
   }
 
   private watchNow(channelId: string, replace: boolean): void {

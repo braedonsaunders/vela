@@ -2,11 +2,11 @@ import { expect, test } from 'bun:test';
 import { createElement } from 'react';
 import type { ScreenDocument } from '@vela/protocol/screen';
 import type { TabsNode } from '@vela/protocol/skin';
-import { fill } from '../src/resolve';
+import { fill, screenNodeReads } from '../src/resolve';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { pageFocusTarget } from '../src/route-focus-policy';
 import { screenItems, screenRoot } from '../src/screen/items';
-import { hasChoiceControls, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
+import { failedScreenSources, hasChoiceControls, hasVisibleRetry, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
 import type { Ctx, Env } from '../src/vocabulary';
 import { resolveActiveTabValue, shelfFocusPadding } from '../src/blocks/layout-math';
 import { allowsScreenActivation } from '../src/screen/opening-activation';
@@ -109,3 +109,37 @@ function sectionFixture() {
   const answered = screenRoot({ ...page, params: { choice: 'b' }, sources: { ...page.sources, results: { rows: [] } } }, () => undefined);
   return { env, full, empty, ctx, pending, answered };
 }
+
+
+test('a timed-out choice shows its empty branch and retry while another source is loading', () => {
+  const { env, full, empty, pending } = sectionFixture();
+  const screen = pending.screen!;
+  const page = { ...screen.page, changing: ['results', 'other'], pending: { other: true },
+    errors: { results: 'timeout', other: 'timeout' } };
+  const failed = { ...pending, screen: { ...screen, page } };
+  const held = heldSourceConditions(failed);
+  expect(screenSource(held?.screen, 'results')).toBeUndefined();
+  expect(sectionVisibility(full, failed, env, held)).toBe('hidden');
+  expect(sectionVisibility(empty, failed, env, held)).toBe('shown');
+  expect(failedScreenSources(page)).toEqual(['results']);
+});
+
+
+test('an unconditional section that reads an invalidated source shows a placeholder', () => {
+  const { env, full, pending } = sectionFixture();
+  const section = { ...full, when: [] };
+  screenNodeReads.set(section, new Set(['results']));
+  expect(sectionVisibility(section, pending, env, heldSourceConditions(pending))).toBe('held');
+  const unrelated = { ...section };
+  screenNodeReads.set(unrelated, new Set(['viewer']));
+  expect(sectionVisibility(unrelated, pending, env, heldSourceConditions(pending))).toBe('shown');
+});
+
+test('a page drawing its own retry needs no second one, and one behind a false condition does not count', () => {
+  const { env, full, empty, ctx } = sectionFixture();
+  const retry = { ...full, when: [], press: { action: 'retry' } } as typeof full;
+  const tree = (child: typeof full) => ({ ...full, when: [], children: [child] }) as typeof full;
+  expect(hasVisibleRetry(tree(retry), ctx, env)).toBe(true);
+  expect(hasVisibleRetry(tree({ ...retry, when: empty.when } as typeof full), ctx, env)).toBe(false);
+  expect(hasVisibleRetry(tree(full), ctx, env)).toBe(false);
+});

@@ -137,3 +137,5 @@ export * from './android-update-controller';
 
 export { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, LIVE_PICTURE_TRIAL_MS, type LivePictureAction } from './live/frozen-picture';
 export { LiveReconnect, sourceSilent } from './store/silent-source';
+
+export { message as displayErrorMessage } from './store/state';

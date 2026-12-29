@@ -78,18 +78,22 @@ export function builtInDocuments(origin: string, rendererVersion: number): Promi
   const key = JSON.stringify([origin, rendererVersion]);
   const pending = builtInRequests.get(key);
   if (pending) return pending;
-  const request = fetchBounded(
+  const read = (cache?: RequestCache) => fetchBounded(
     `${origin}/vela/skins/catalog.json`,
-    {},
+    { cache },
     async (response, onCancel) => {
       if (response.status === 404) return [];
       if (!response.ok) throw new Error(`Built-in skin catalog: ${response.status}`);
       const catalog = await readJsonBody(response, onCancel) as { documents?: Listed[] };
-      const listed = Array.isArray(catalog?.documents) ? catalog.documents : [];
-      return listed.filter(d => typeof d?.renderer === 'number' && d.renderer <= rendererVersion).slice(0, 32);
+      if (!Array.isArray(catalog?.documents)) throw new SyntaxError('Unreadable skin catalog');
+      return catalog.documents.filter(d => typeof d?.renderer === 'number' && d.renderer <= rendererVersion).slice(0, 32);
     },
     BUILT_IN_CATALOG_TIMEOUT_MS,
-  ).catch(() => {
+  );
+  const request = read().catch(error => {
+    if (!(error instanceof SyntaxError)) throw error;
+    return read('reload');
+  }).catch(() => {
     // The app can launch with its bundled appearance and retry on a later load.
     builtInRequests.delete(key);
     return [];

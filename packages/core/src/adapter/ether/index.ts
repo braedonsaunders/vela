@@ -68,7 +68,9 @@ import { parseEtherJumpIndex } from './jump-index';
 import type { LibraryJumpBucket } from '../../models';
 
 const CACHED = { cacheable: true };
-const BOOTSTRAP_CACHED = { cacheable: true, persistent: true };
+const bootstrapBody = (value: unknown) => Array.isArray((value as Partial<V.Bootstrap> | null)?.rows);
+const jsonRecord = (value: unknown) => !!value && typeof value === 'object' && !Array.isArray(value);
+const BOOTSTRAP_CACHED = { cacheable: true, persistent: true, accepts: bootstrapBody };
 /** Past every cache, ours and the platform's (RequestOptions.fresh). */
 const FRESH = { fresh: true };
 const PUBLIC = { auth: false };
@@ -413,7 +415,14 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   async skinDocument(path: string) {
-    return this.http.request<SkinDocument>('GET', path, undefined, { cacheable: true, auth: !!(await this.credentials.get()) });
+    return this.http.request<SkinDocument>('GET', path, undefined, {
+      cacheable: true, auth: !!(await this.credentials.get()),
+      accepts: value => {
+        const doc = value as Partial<SkinDocument> | null;
+        return doc?.schema === 1 && typeof doc.id === 'string' && typeof doc.name === 'string' &&
+          Number.isInteger(doc.renderer) && Array.isArray(doc.swatches);
+      },
+    });
   }
 
   async titleActions(id: string, opening = false): Promise<TitleActions> {
@@ -578,7 +587,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     } catch (error) {
       const expired = error instanceof VelaError && error.status === 409 && error.detail.code === 'cursor_expired';
       if (!expired) throw error;
-      const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...FRESH, signal, headers: this.screenHeaders });
+      const answer = await this.http.request<V.Bootstrap>('GET', '/bootstrap', undefined, { ...FRESH, accepts: bootstrapBody, signal, headers: this.screenHeaders });
       if (answer.capabilities) this.applyLiveCapabilities(answer.capabilities);
       return answer;
     }
@@ -1207,7 +1216,13 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   async screenDocument(href: string, signal?: AbortSignal, fresh = false): Promise<V.ScreenDocument> {
     const path = this.http.boundPath(href);
     if (!path) throw new VelaError({ class: 'request', code: 'invalid_document_href', message: 'A screen document must come from this server.', retry: { allowed: false } }, 400);
-    return this.http.request<V.ScreenDocument>('GET', path, undefined, { cacheable: !this.screenPreview() && !fresh, fresh, signal, headers: this.screenHeaders });
+    return this.http.request<V.ScreenDocument>('GET', path, undefined, {
+      cacheable: !this.screenPreview(), fresh, signal, headers: this.screenHeaders,
+      accepts: value => {
+        const doc = value as Partial<V.ScreenDocument> | null;
+        return doc?.kind === 'screen' && doc.schema === 1 && Number.isFinite(doc.renderer) && jsonRecord(doc.tree) && jsonRecord(doc.sources);
+      },
+    });
   }
 
   screenData(target: ScreenTarget, read: ScreenDataRead, signal?: AbortSignal): Promise<V.ScreenData> {
@@ -1217,7 +1232,11 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     for (const [name, value] of Object.entries(read.context ?? {})) params.set(`p.${name}`, value);
     for (const [name, value] of Object.entries(read.params)) params.set(`p.${name}`, value);
     if (read.tz) params.set('tz', read.tz);
-    return this.http.request<V.ScreenData>('GET', `${screenBase(target)}/data${queryString(params)}`, undefined, { signal, headers: this.screenHeaders });
+    return this.http.request<V.ScreenData>('GET', `${screenBase(target)}/data${queryString(params)}`, undefined, {
+      signal, headers: this.screenHeaders,
+      accepts: value => typeof (value as Partial<V.ScreenData> | null)?.rev === 'number'
+        && jsonRecord((value as Partial<V.ScreenData>).sources),
+    });
   }
 
   screenAction(target: ScreenTarget, action: string, request: V.ScreenActionRequest, mutation: V.Mutation): Promise<V.ScreenActionAnswer> {
