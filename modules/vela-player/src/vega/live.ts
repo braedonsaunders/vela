@@ -94,8 +94,8 @@ export function serverLiveEdge(plan: PlaybackPlan, nowMs = Date.now()): number |
  * - For Live TV with an explicit timeshift or start-over offset inside the DVR window,
  *   returns `Math.max(0, startingPosition - origin)`.
  */
-export function shakaStartTime(plan: PlaybackPlan, startingPosition: number, origin: number, firstLoad = true): number | null {
-  if (liveStart(plan, firstLoad, startingPosition) !== undefined) return null;
+export function shakaStartTime(plan: PlaybackPlan, startingPosition: number, origin: number, firstLoad = true, localRetry = false): number | null {
+  if (!localRetry && liveStart(plan, firstLoad, startingPosition) !== undefined) return null;
   return Math.max(0, startingPosition - origin);
 }
 

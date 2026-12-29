@@ -81,18 +81,42 @@ internal fun guideTimeStep(intervals: GuideIntervals<*>?, minute: Double, direct
 
 internal data class GuideTimeRange(val from: Double, val to: Double)
 
+/** Union confirmed windows in the coordinates of the incoming row. */
+internal fun mergeGuideCoverage(previous: List<GuideTimeRange>, current: List<GuideTimeRange>, offset: Double): List<GuideTimeRange> {
+  if (previous.isEmpty()) return current
+  if (offset == 0.0 && current.isEmpty()) return previous
+  val merged = mutableListOf<GuideTimeRange>()
+  val ranges = (previous.map { GuideTimeRange(it.from + offset, it.to + offset) } + current).sortedBy { it.from }
+  for (range in ranges) {
+    val last = merged.lastOrNull()
+    if (last != null && range.from <= last.to + 0.01) {
+      if (range.to > last.to) merged[merged.lastIndex] = last.copy(to = range.to)
+    } else merged.add(range)
+  }
+  return merged
+}
+
 internal fun guideTimeAvailable(minute: Double, total: Double, ranges: List<GuideTimeRange>?): Boolean =
   minute >= 0 && minute < total && (ranges == null || ranges.any { minute >= it.from && minute < it.to })
 
-/** Keep earlier time windows. A refreshed programme replaces intersecting older intervals. */
-internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>, current: GuideIntervals<T>): GuideIntervals<T> {
-  if (current.cells.isEmpty()) return previous
+/** Keep earlier windows outside the confirmed answer, including across pending deliveries. */
+internal fun <T : GuideInterval> mergeGuideIntervals(previous: GuideIntervals<T>, current: GuideIntervals<T>,
+  confirmed: List<GuideTimeRange> = emptyList(), key: ((T) -> String)? = null): GuideIntervals<T> {
+  if (current.cells.isEmpty() && confirmed.isEmpty()) return previous
+  val replaced = key?.let { current.cells.mapTo(hashSetOf(), it) }
   val old = previous.cells.filter { cell ->
     val next = current.cells.getOrNull(current.firstEndingAfter(cell.start))
-    next == null || next.start >= cell.end
+    (replaced == null || key(cell) !in replaced) &&
+      (next == null || next.start >= cell.end) && confirmed.none { it.from < cell.end && it.to > cell.start }
   }
   return if (old.isEmpty()) current else GuideIntervals((old + current.cells).sortedBy { it.start })
 }
+
+internal fun guideClippedProgramme(previous: GuideInterval, current: GuideInterval,
+  previousStart: String?, previousEnd: String?, start: String?, end: String?): GuideTimeRange? =
+  if (start != null && end != null && start == previousStart && end == previousEnd &&
+    previous.start <= current.end + 0.01 && current.start <= previous.end + 0.01)
+    GuideTimeRange(minOf(previous.start, current.start), maxOf(previous.end, current.end)) else null
 
 internal fun guideTravelSpeed(repeatMs: Long): Double =
   6_000.0 / repeatMs.coerceIn(45L, 100L)
@@ -164,11 +188,19 @@ internal class GuideRunwayGate {
   }
 }
 
-internal fun guideRunwayStep(speed: Double, runway: Double, seconds: Double, waiting: Boolean): Double {
-  // Brake at a constant rate as the viewport approaches the remaining coverage.
-  val approachSpeed = sqrt(2 * 480.0 * runway)
-  return if (waiting) minOf(speed * seconds, approachSpeed * seconds, runway)
-    else minOf(speed, maxOf(30.0, approachSpeed)) * seconds
+/** Ease into a continuous crawl when the server runs out of confirmed time. */
+internal class GuideHorizontalTravel {
+  private var speed: Double? = null
+
+  fun reset() { speed = null }
+
+  fun step(requested: Double, runway: Double, seconds: Double): Double {
+    val target = minOf(requested, maxOf(30.0, sqrt(2 * 480.0 * runway)))
+    val previous = speed ?: requested
+    val next = target + (previous - target) * exp(-12 * seconds)
+    speed = next
+    return next * seconds
+  }
 }
 
 internal fun bandOffset(position: Double, size: Double, offset: Double, viewport: Double, total: Double): Double {

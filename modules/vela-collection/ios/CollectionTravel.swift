@@ -15,6 +15,25 @@ func collectionGlideOffset(from origin: CGFloat, through ready: CGFloat, at spee
     return origin + min(remaining, step * pace)
 }
 
+public struct BrowseHoldClock {
+    private var last: Double
+    private var release: Double?
+
+    public init(start: Double) { last = start }
+
+    public mutating func end(at now: Double) {
+        if release == nil { release = now }
+    }
+
+    public mutating func tick(at now: Double) -> (interval: Double, elapsed: Double, ended: Bool)? {
+        let interval = now - last
+        guard interval > 0 else { return nil }
+        last = now
+        let throttle = release.map { 1 - min(1, max(0, now - $0) / 0.12) } ?? 1
+        return (interval, min(0.04, interval) * throttle, throttle == 0)
+    }
+}
+
 enum HomeGlideVisibility: Int {
     case hidden, partial, full
 
@@ -31,12 +50,13 @@ func homeGlideVisibleBounds(_ bounds: CGRect, coveredFromTop: CGFloat) -> CGRect
                   width: bounds.width + 1, height: bounds.height - top + 1)
 }
 
-struct HomeGlideFocusChoice<T> {
-    private(set) var target: T?
+public struct BrowseFocusChoice<T> {
+    public init() {}
+    public private(set) var target: T?
     private var visibility = HomeGlideVisibility.hidden
     private var distance = CGFloat.infinity
 
-    mutating func consider(_ item: T, frame: CGRect, in viewport: CGRect, distance: CGFloat) {
+    public mutating func consider(_ item: T, frame: CGRect, in viewport: CGRect, distance: CGFloat) {
         let candidate = HomeGlideVisibility(frame: frame, in: viewport)
         guard candidate != .hidden,
               candidate.rawValue > visibility.rawValue || (candidate == visibility && distance < self.distance) else { return }
@@ -45,7 +65,7 @@ struct HomeGlideFocusChoice<T> {
         self.distance = distance
     }
 
-    func handoff(outlined: T?, frame: CGRect?, in viewport: CGRect) -> T? {
+    public func handoff(outlined: T?, frame: CGRect?, in viewport: CGRect) -> T? {
         if let outlined, let frame, HomeGlideVisibility(frame: frame, in: viewport) != .hidden { return outlined }
         return target
     }

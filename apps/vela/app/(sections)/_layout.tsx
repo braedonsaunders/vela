@@ -157,7 +157,7 @@ function SectionsContent() {
           <SkipToContent />
           <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
             <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
-              <SectionPressScope.Provider value={sectionPressScope}>
+              <SectionPressScope.Provider value={retainGuide ? sectionPressScope : undefined}>
                 <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
               </SectionPressScope.Provider>
             </SectionBodyEntry.Provider>

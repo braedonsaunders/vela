@@ -105,6 +105,7 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     var initialFocus = ""
     var active = true
     var autoFocus = false
+    private var revealPending = false
     var trap = false
     var columns = 1
     var still = false
@@ -148,6 +149,10 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     override func layoutSubviews() {
         super.layoutSubviews()
         collection.frame = bounds
+        if revealPending, bounds.height > 0 {
+            revealPending = false
+            if let preferred { reveal(preferred) }
+        }
         acquireFocus()
         requestWindow()
     }
@@ -239,7 +244,10 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             pendingPatch = nil
             applyPatch(patch)
         }
-        if initial, let preferred, !initialFocus.isEmpty { reveal(preferred) }
+        // Rows can arrive before the list has a height: centring one then would leave the first row half hidden.
+        if initial, let preferred, !initialFocus.isEmpty {
+            if bounds.height > 0 { reveal(preferred) } else { revealPending = true; setNeedsLayout() }
+        }
         requestWindow()
         if !tookFocus { acquireFocus() }
     }

@@ -130,6 +130,8 @@ describe('Vega Live TV playlist refresh & DVR state', () => {
     expect(shakaStartTime({ ...paused, sourceGeneration: 2 }, 120, 0)).toBe(120);
     expect(shakaStartTime(paused, 120, 0, false)).toBe(120);
     expect(shakaStartTime(paused, 240, 0, false)).toBeNull();
+    // The local cursor is still behind the current playlist, despite exceeding the plan's old edge.
+    expect(shakaStartTime(paused, 360, 100, false, true)).toBe(260);
   });
 
   test('builds LiveSnapshot from Shaka seekRange and falls back to server edge before metadata', () => {

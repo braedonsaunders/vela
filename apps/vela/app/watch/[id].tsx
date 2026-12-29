@@ -17,7 +17,7 @@ import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } 
 import type { BufferedSeek, PlayerViewHandle } from '@vela/player-api';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
-import { initialWatchMute, useLiveContext, useLivePending, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
+import { initialWatchMute, useLiveContext, useLivePending, useLiveView, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
 import { episodeSpoilerCard, playbackSuccessorSpoilerCard } from '@vela/skin/src/episode-spoilers';
 import { removalIsBack } from '@vela/skin/src/back-holds';
 import { backFromNavigation, nextTitleLabel, playQueueEpisodes, ScopedBackProvider, useBackHeld, useNextEpisodes, useScopedBack, useScopedBackHost, useNextTitle, usePlaybackSession, WatchSurface, type NextEpisode, type PlayQueue } from '@vela/skin/src/widgets/player';
@@ -142,13 +142,17 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const target = useMemo(() => ({ ...targetOf(kind, id, libraryId, tab, channelId, from, showId, startAt, durationSeconds), ...(kind !== 'channel' && kind !== 'extra' && kind !== 'library-live' && startPosition(positionSeconds) !== undefined ? { positionSeconds: startPosition(positionSeconds) } : {}), ...(mediaSourceId ? { mediaSourceId } : {}), ...(audioTrackId ? { audioTrackId } : {}), ...(versionId ? { versionId } : {}) }), [kind, id, libraryId, tab, mediaSourceId, audioTrackId, positionSeconds, versionId, channelId, from, showId, startAt, durationSeconds]);
   const live = useLiveContext();
   const livePending = useLivePending();
+  const retainGuide = live?.GuideSurface?.retainWhileCovered === true;
+  const liveView = useLiveView(!retainGuide && (target.kind === 'channel' || target.kind === 'programme'));
   // A channel's session is the live controller's: its plan, its refusal (or a retry on the
   // server's terms) and Try again all come from the tile tuned to this channel. While the controller
   // is still being made the page waits for it: starting the channel itself would ask for it twice.
-  const tile = useWatchTile(target.kind === 'channel' ? live?.controller : undefined, id);
+  const retainedTile = useWatchTile(retainGuide && target.kind === 'channel' ? live?.controller : undefined, id);
+  const tile = retainGuide ? retainedTile : liveView.tile.channelId === id ? liveView.tile : null;
   const owned = target.kind === 'channel' && (live || livePending) ? {
     plan: tile?.plan ?? null,
     presented: tile?.presented,
+    picturePresented: tile?.picturePresented,
     initialSound: { muted: initialWatchMute(tile) },
     defaultMuted: tile?.fullscreen ? false : undefined,
     failure: tile?.failure ?? null,
@@ -164,7 +168,7 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const focused = useIsFocused();
   const playerView = useRef<PlayerViewHandle>(null);
   const bufferedSeek = useCallback((seek: BufferedSeek) => playerView.current?.bufferedSeek?.(seek), []);
-  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek, !!NativePlayerControls);
+  const session = usePlaybackSession(target, owned, pictureInPicture, webPicture, playbackRequest, focused, playActionId, fetchMedia, bufferedSeek, !!NativePlayerControls, retainGuide);
   const handoffFrom = useVelaState(state => state.playback.handoffFrom);
   const stageReplacement = focused && !owned && target.kind === 'title' && sessionHandoffSupported();
   useEffect(() => stageReplacement ? store.playback.enableSessionHandoff() : undefined, [stageReplacement, store]);
@@ -372,7 +376,10 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     ? { title: detailTitle, nextKnown: next !== undefined, open: openAfterEnd } : undefined;
 
   const liveChannelId = session.view.plan?.channelId || (target.kind === 'channel' ? id : '');
-  const channelLabel = useWatchChannelLabel(live?.controller, liveChannelId || (target.kind === 'programme' ? target.channelId : ''), !!liveChannelId);
+  const labelChannelId = liveChannelId || (target.kind === 'programme' ? target.channelId : '');
+  const retainedLabel = useWatchChannelLabel(live?.controller, retainGuide ? labelChannelId : '', !!liveChannelId);
+  const channel = !retainGuide && labelChannelId ? liveView.guide?.channels.find(c => c.id === labelChannelId) : undefined;
+  const channelLabel = retainGuide ? retainedLabel : channel ? liveChannelId ? `${channel.number} · ${channel.name}` : channel.name : '';
   const title = liveChannelId && channelLabel
     ? channelLabel
     : target.kind === 'programme'

@@ -1,13 +1,16 @@
-import { guideClockEpoch, guideClockProgramme, type GuideProgramme } from '@vela/core';
+import { guideClockEpoch, guideClockProgramme, type GuideModel, type GuideProgramme } from '@vela/core';
 import { useMemo, useSyncExternalStore } from 'react';
 import { useLiveContext } from './live';
 
-import { guideMinute } from './content';
+import { guideMinute, shownGuideMinute } from './content';
 
 /** Subscribe at the marker, so clock changes never invalidate the grid or its rows. */
-export function useGuideMinute(fallback: number, enabled = true): number {
+export function useGuideMinute(shown: number | GuideModel, enabled = true): number {
   const live = useLiveContext();
-  const read = () => guideMinute(live?.controller.view().guide?.nowMinute ?? fallback);
+  const read = () => {
+    const guide = live?.controller.view().guide;
+    return guideMinute(typeof shown === 'number' ? guide?.nowMinute ?? shown : shownGuideMinute(guide, shown));
+  };
   return useSyncExternalStore(enabled ? live?.controller.subscribe ?? noClock : noClock, read, read);
 }
 

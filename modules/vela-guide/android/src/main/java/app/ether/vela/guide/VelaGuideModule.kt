@@ -1,13 +1,34 @@
 package app.ether.vela.guide
 
+import android.content.Context
 import android.graphics.drawable.Drawable
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.sharedobjects.SharedRef
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class VelaGuideModule : Module() {
+  private val openingLineups get() = appContext.reactContext?.getSharedPreferences("guide_opening", Context.MODE_PRIVATE)
+
   override fun definition() = ModuleDefinition {
     Name("VelaGuide")
+
+    Function("readScopedOpeningLineup") { scope: String ->
+      openingLineups?.getString("viewer.$scope", null)
+    }
+    Function("clearScopedOpeningLineup") { scope: String ->
+      openingLineups?.let { storage ->
+        val recent = storage.getString("recent", null)?.split('\n').orEmpty().filter { it != scope }
+        storage.edit().remove("viewer.$scope").putString("recent", recent.joinToString("\n")).apply()
+      }
+    }
+    Function("writeScopedOpeningLineup") { scope: String, value: String ->
+      if (scope.length <= 512 && value.toByteArray().size <= 64 * 1024) openingLineups?.let { storage ->
+        val recent = storage.getString("recent", null)?.split('\n').orEmpty().filter { it != scope } + scope
+        val edit = storage.edit().putString("viewer.$scope", value)
+        for (expired in recent.dropLast(4)) edit.remove("viewer.$expired")
+        edit.putString("recent", recent.takeLast(4).joinToString("\n")).apply()
+      }
+    }
 
     View(VelaGuideView::class) {
       Events("onWindow", "onProgramme", "onExit", "onDataApplied")

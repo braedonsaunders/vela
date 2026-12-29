@@ -134,9 +134,14 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     private var edge: String?
     private var glideLink: CADisplayLink?
     private weak var glideView: UICollectionView?
-    private var glideHeading: UIFocusHeading = []
-    private var glideTime: CFTimeInterval = 0
-    private var glideReleased: CFTimeInterval?
+    private var glideDirection: BrowseDirection?
+    private let glideAnchor = BrowseFocusAnchor()
+    private weak var glideCard: CollectionCell?
+    private var glidePosition: CollectionPosition?
+    private var glideCrossAxis: CGFloat = 0
+    private var glideSpeed: CGFloat = 0
+    private var glideTrace: BrowseGlideTrace?
+    private var glideClock: BrowseHoldClock?
     private var glideLane: String?
     private var glideScrollWasEnabled = true
     private var glideOffset: CGPoint?
@@ -522,9 +527,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             guard let first = items.min(), let last = items.max(), lane.total > 0 else { continue }
             var speed = 0
             #if os(tvOS)
-            if glideView === rail && glideReleased == nil {
-                if glideHeading == .down { speed = max(1, lane.columns) * 7 }
-                if glideHeading == .right { speed = model.rtl ? -4 : 4 }
+            if glideView === rail, let direction = glideDirection {
+                let sign = Int(direction.sign)
+                speed = direction.horizontal ? sign * (model.rtl ? -4 : 4) : sign * max(1, lane.columns) * 7
             }
             #else
             speed = rail.rangeLead
@@ -533,8 +538,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             requestCards(lane, first: first, last: last, speed: speed)
         }
         #if os(tvOS)
-        if glideView === outer {
-            let front = outer.bounds.offsetBy(dx: 0, dy: outer.bounds.height)
+        if glideView === outer, let direction = glideDirection {
+            let lookahead = max(outer.bounds.height, glideSpeed * 0.7)
+            let front = outer.bounds.union(outer.bounds.offsetBy(dx: 0, dy: lookahead * direction.sign))
             for attributes in outerGeometry.layoutAttributesForElements(in: front) {
                 let lane = model.lanes[attributes.indexPath.item]
                 guard lane.total > 0 else { continue }
@@ -626,44 +632,55 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
 
     @objc private func remoteGlide(_ note: Notification) {
         guard let event = note.object as? [String: Any], let type = event["eventType"] as? String,
-              let action = event["eventKeyAction"] as? Int else { return }
-        let heading: UIFocusHeading
-        switch type {
-        case "longDown": heading = .down
-        case "longRight": heading = .right
-        default: return
-        }
+              let direction = BrowseDirection(event: type), let action = event["eventKeyAction"] as? Int else { return }
         if action != 0 {
-            if glideHeading == heading { glideReleased = CACurrentMediaTime() }
+            if glideDirection == direction { glideClock?.end(at: CACurrentMediaTime()) }
             return
         }
         guard glideLink == nil, let model, !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled,
-              let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
-              focus.isDescendant(of: self), window != nil else { return }
-        let rail = (focus as? CollectionCell)?.position.flatMap { self.rail($0.lane) }
+              let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? CollectionCell,
+              let position = focus.position, focus.isDescendant(of: self), window != nil,
+              let lane = laneIndices[position.lane].map({ model.lanes[$0] }) else { return }
         let scroll: UICollectionView
-        if heading == .right {
-            guard let rail, rail.geometry.rail else { return }
+        if direction.horizontal {
+            guard let rail = rail(position.lane), rail.geometry.rail else { return }
             scroll = rail
         } else {
             guard model.horizontal != true else { return }
             scroll = scroller
         }
-        if let rail, let lane = rail.lane {
-            retryAtVisibleEdge(rail, advance: heading == .right ? 1 : max(1, lane.columns))
-        }
+        guard direction.remaining(in: scroll) > 0.5 else { return }
+        let frame = scroll.convert(focus.bounds, from: focus)
+        glideCrossAxis = direction.crossAxis(of: CGPoint(x: frame.midX, y: frame.midY))
+        glideSpeed = direction.horizontal ? (lane.cardWidth + lane.columnGap) * 4
+            : (lane.cardHeight + lane.rowGap + (layered ? lane.heading?.height ?? 0 : 0)) * 5
+        glideDirection = direction
         glideView = scroll
         glideScrollWasEnabled = scroll.isScrollEnabled
         scroll.setContentOffset(scroll.contentOffset, animated: false)
         glideOffset = scroll.contentOffset
         scroll.isScrollEnabled = false
         glideLane = (scroll as? CollectionRail)?.lane?.id
-        glideHeading = heading
-        glideTime = CACurrentMediaTime()
+        glideAnchor.interrupt = { [weak self] press in
+            guard let self, press.type == .menu || press.type == .select else { return false }
+            let selected = self.stopGlide(restore: true)
+            return press.type == .select && self.press(selected, menu: false)
+        }
+        guard glideAnchor.park(in: self, coverShell: true) else { stopGlide(); return }
+        poseGlide(focus)
+        glideClock = BrowseHoldClock(start: CACurrentMediaTime())
+        if BrowseGlideTrace.enabled { glideTrace = BrowseGlideTrace(direction.horizontal ? "rail" : layered ? "shelves" : "grid") }
         let link = CADisplayLink(target: self, selector: #selector(advanceGlide(_:)))
         glideLink = link
         link.add(to: .main, forMode: .common)
         scheduleRange()
+    }
+
+    override func focusItems(in rect: CGRect) -> [any UIFocusItem] {
+        if glideDirection != nil {
+            return glideAnchor.superview === self && rect.intersects(glideAnchor.frame) ? [glideAnchor] : []
+        }
+        return super.focusItems(in: rect)
     }
 
     func restoreHeldViewport(_ scroll: UIScrollView) -> Bool {
@@ -680,82 +697,81 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     @objc private func advanceGlide(_ link: CADisplayLink) {
         let interval = collectionSignposts.beginInterval("Advance held direction", id: collectionSignposts.makeSignpostID())
         defer { collectionSignposts.endInterval("Advance held direction", interval) }
-        guard let scroll = glideView, let model, window != nil, !model.reduceMotion,
-              !UIAccessibility.isReduceMotionEnabled, scroll.isDescendant(of: self),
-              (scroll as? CollectionRail)?.lane?.id == glideLane,
-              let focus = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView,
-              focus.isDescendant(of: scroll) else { stopGlide(); return }
-        let now = link.timestamp
-        let elapsed = min(0.040, max(0, now - glideTime))
-        glideTime = now
-        let throttle = glideReleased.map { max(0, 1 - (now - $0) / 0.12) } ?? 1
-        guard throttle > 0 else { stopGlide(); return }
-        let across = glideHeading == .right
-        let speed: CGFloat
-        if let rail = scroll as? CollectionRail, let lane = rail.lane {
-            speed = across ? (lane.cardWidth + lane.columnGap) * 4 : (lane.cardHeight + lane.rowGap) * 5
-        } else if let lane = (focus as? CollectionCell)?.position.flatMap({ laneIndices[$0.lane] }).map({ model.lanes[$0] }) {
-            speed = (lane.cardHeight + (lane.heading?.height ?? 0) + lane.rowGap) * 5
-        } else {
-            speed = scroll.bounds.height
+        guard let scroll = glideView, let direction = glideDirection, let model, window != nil,
+              !model.reduceMotion, !UIAccessibility.isReduceMotionEnabled, glideAnchor.isFocused,
+              scroll.isDescendant(of: self), (scroll as? CollectionRail)?.lane?.id == glideLane else {
+            stopGlide()
+            return
         }
-        let bounds = scroll.bounds
-        let origin = across ? bounds.minX : bounds.minY
-        let maximum = across ? scroll.contentSize.width - bounds.width : scroll.contentSize.height - bounds.height
-        let runway = min(maximum, origin + speed * 0.35)
-        guard runway > origin else { return }
-        let ready = loadedOffset(before: runway, in: scroll, across: across)
-        let offset = collectionGlideOffset(from: origin, through: ready, at: speed, elapsed: elapsed * throttle)
-        guard offset > origin else { return }
-        let next = across ? bounds.offsetBy(dx: offset - origin, dy: 0) : bounds.offsetBy(dx: 0, dy: offset - origin)
-        let frame = scroll.convert(focus.bounds, from: focus)
-        if !next.contains(CGPoint(x: frame.midX, y: frame.midY)) {
-            // Transfer before the focused card leaves the viewport. Use an already
-            // attached target, so the focus engine has no scroll of its own to run.
-            let cells = scroll === outer ? visibleRails().flatMap { $0.visibleCells } : scroll.visibleCells
-            var target: CollectionCell?
-            var bestDistance = CGFloat.infinity
-            for case let cell as CollectionCell in cells {
-                guard cell.canBecomeFocused, cell !== focus, let position = cell.position, card(position) != nil else { continue }
-                let rect = scroll.convert(cell.bounds, from: cell)
-                let center = CGPoint(x: rect.midX, y: rect.midY)
-                guard bounds.contains(center), next.contains(center) else { continue }
-                let distance = across ? abs(center.x - next.midX) + 2 * abs(center.y - frame.midY)
-                    : abs(center.y - next.midY) + 2 * abs(center.x - frame.midX)
-                if distance < bestDistance { target = cell; bestDistance = distance }
-            }
-            guard let candidate = target else { return }
-            requestFocus(candidate)
-            guard candidate.isFocused, scroll.bounds.origin == bounds.origin else { return }
+        guard let frame = glideClock?.tick(at: link.timestamp) else { return }
+        guard !frame.ended else {
+            glideTrace?.append(frame.interval, 0, "released")
+            stopGlide(restore: true)
+            return
         }
-        glideOffset = next.origin
-        scroll.setContentOffset(next.origin, animated: false)
+        let viewport = scroll.bounds
+        let remaining = direction.remaining(in: scroll)
+        let runway = min(remaining, glideSpeed * 0.35)
+        let ready = loadedDistance(runway, in: scroll, direction: direction)
+        let step = collectionGlideOffset(from: 0, through: ready, at: glideSpeed, elapsed: frame.elapsed)
+        if step > 0 {
+            let offset = direction.point(viewport.origin, advancing: step)
+            glideOffset = offset
+            scroll.setContentOffset(offset, animated: false)
+        }
+        let moved = direction.axis(of: scroll.bounds.origin) - direction.axis(of: viewport.origin)
+        glideTrace?.append(frame.interval, moved, abs(moved) > 0.05 ? "moved" : remaining < 0.5 ? "d" : "a")
+        if let glideCard, glideCard.position == glidePosition,
+           scroll.bounds.contains(scroll.convert(glideCard.bounds, from: glideCard)) { return }
+        poseGlide(glideChoice(in: scroll, direction: direction).target)
     }
 
-    private func loadedOffset(before proposed: CGFloat, in scroll: UICollectionView, across: Bool) -> CGFloat {
+    private func loadedDistance(_ proposed: CGFloat, in scroll: UICollectionView, direction: BrowseDirection) -> CGFloat {
+        guard proposed > 0 else { return 0 }
         let viewport = scroll.bounds
-        let far = across ? viewport.maxX : viewport.maxY
-        let span = across ? viewport.width : viewport.height
-        let near = across ? viewport.minX : viewport.minY
-        let distance = proposed - near
-        let incoming = across ? CGRect(x: far, y: viewport.minY, width: distance, height: viewport.height)
-            : CGRect(x: viewport.minX, y: far, width: viewport.width, height: distance)
-        if let rail = scroll as? CollectionRail {
-            let edge = rail.geometry.layoutAttributesForElements(in: incoming)
-                .filter { !rail.hasFinishedPicture(at: $0.indexPath.item) }
-                .map { across ? $0.frame.minX : $0.frame.minY }.min()
-            return edge.map { max(near, min(proposed, $0 - span)) } ?? proposed
+        let far = direction.edge(of: viewport, ahead: true)
+        let start = direction.sign > 0 ? far : far - proposed
+        let incoming = direction.horizontal
+            ? CGRect(x: start, y: viewport.minY, width: proposed, height: viewport.height)
+            : CGRect(x: viewport.minX, y: start, width: viewport.width, height: proposed)
+        func distance(_ frame: CGRect) -> CGFloat {
+            max(0, (direction.edge(of: frame, ahead: false) - far) * direction.sign)
         }
-        guard let model else { return near }
-        for attributes in outerGeometry.layoutAttributesForElements(in: incoming) {
-            let lane = model.lanes[attributes.indexPath.item]
-            let first = firstCard(in: lane)
-            let end = min(lane.total, first + shelfCardCount(lane, width: viewport.width))
-            if (first..<end).contains(where: { cards[lane.id]?[$0] == nil }) {
-                return max(near, min(proposed, attributes.frame.minY - span))
+        if let rail = scroll as? CollectionRail {
+            return rail.geometry.layoutAttributesForElements(in: incoming).reduce(proposed) { limit, attribute in
+                rail.hasFinishedPicture(at: attribute.indexPath.item) ? limit : min(limit, distance(attribute.frame))
             }
         }
-        return proposed
+        guard let model else { return 0 }
+        return outerGeometry.layoutAttributesForElements(in: incoming).reduce(proposed) { limit, attribute in
+            let lane = model.lanes[attribute.indexPath.item]
+            let first = firstCard(in: lane)
+            let end = min(lane.total, first + shelfCardCount(lane, width: viewport.width))
+            return (first..<end).contains { cards[lane.id]?[$0] == nil } ? min(limit, distance(attribute.frame)) : limit
+        }
+    }
+
+    private func glideChoice(in scroll: UICollectionView, direction: BrowseDirection) -> BrowseFocusChoice<CollectionCell> {
+        let viewport = scroll.bounds
+        let center = CGPoint(x: viewport.midX, y: viewport.midY)
+        let cells = scroll === outer ? visibleRails().flatMap { $0.visibleCells } : scroll.visibleCells
+        var choice = BrowseFocusChoice<CollectionCell>()
+        for case let cell as CollectionCell in cells {
+            guard let position = cell.position, card(position) != nil, cell.canBecomeFocused else { continue }
+            let frame = scroll.convert(cell.bounds, from: cell)
+            let point = CGPoint(x: frame.midX, y: frame.midY)
+            let distance = abs(direction.axis(of: point) - direction.axis(of: center))
+                + 2 * abs(direction.crossAxis(of: point) - glideCrossAxis)
+            choice.consider(cell, frame: frame, in: viewport, distance: distance)
+        }
+        return choice
+    }
+
+    private func poseGlide(_ card: CollectionCell?) {
+        if glideCard !== card, glideCard?.position == glidePosition { glideCard?.pose(false) }
+        glideCard = card
+        glidePosition = card?.position
+        card?.pose(true)
     }
 
     private func firstCard(in lane: CollectionLane) -> Int {
@@ -775,37 +791,41 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         return Int(ceil(width / max(1, cardWidth + lane.columnGap))) + 1
     }
 
-    private func stopGlide() {
+    @discardableResult
+    private func stopGlide(restore: Bool = false) -> CollectionCell? {
+        var target: CollectionCell?
+        if restore, glideAnchor.isFocused, let scroll = glideView, let direction = glideDirection {
+            let outlined = glideCard.flatMap { cell -> CollectionCell? in
+                guard let position = cell.position, position == glidePosition, card(position) != nil,
+                      cell.isDescendant(of: scroll) else { return nil }
+                return cell
+            }
+            target = glideChoice(in: scroll, direction: direction)
+                .handoff(outlined: outlined, frame: outlined.map { scroll.convert($0.bounds, from: $0) }, in: scroll.bounds)
+        }
+        glideTrace?.finish()
+        glideTrace = nil
         glideLink?.invalidate()
         glideLink = nil
         glideOffset = nil
         glideView?.isScrollEnabled = glideScrollWasEnabled
         glideView = nil
         glideLane = nil
-        glideHeading = []
-        glideReleased = nil
+        glideDirection = nil
+        glideClock = nil
+        glideAnchor.unpark()
+        poseGlide(nil)
+        if let target { requestFocus(target) }
+        glideAnchor.removeFromSuperview()
+        return target
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [scroller] }
 
     private func requestFocus(_ view: UIView) {
-        guard let system = UIFocusSystem.focusSystem(for: view) else { return }
         focusRedirect = true
         defer { focusRedirect = false }
-        var ancestor = view.superview
-        while let current = ancestor {
-            if let root = current as? RCTSurfaceHostingProxyRootView {
-                root.reactPreferredFocusEnvironments = nil
-                root.reactPreferredFocusedView = view
-                root.setNeedsFocusUpdate()
-                root.updateFocusIfNeeded()
-                if root.reactPreferredFocusedView === view { root.reactPreferredFocusedView = nil }
-                break
-            }
-            ancestor = current.superview
-        }
-        system.requestFocusUpdate(to: view)
-        system.updateFocusIfNeeded()
+        BrowseFocusAnchor.request(view)
     }
 
     func shouldMoveFocus(in rail: CollectionRail, context: UICollectionViewFocusUpdateContext) -> Bool {
@@ -883,9 +903,9 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
         guard super.shouldUpdateFocus(in: context) else { return false }
         let heading = context.focusHeading
-        if !focusRedirect, glideLink != nil, !heading.isEmpty {
-            if heading.contains(glideHeading) { return false }
-            stopGlide()
+        if !focusRedirect, glideLink != nil, let direction = glideDirection, !heading.isEmpty {
+            if heading.contains(direction.heading) { return false }
+            stopGlide(restore: true)
         }
         return true
     }
@@ -935,10 +955,18 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         DispatchQueue.main.asyncAfter(deadline: .now() + max(0, 0.10 - (CACurrentMediaTime() - lastFocusTime)), execute: work)
     }
 
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if glideLink != nil, presses.contains(where: { $0.type == .menu || $0.type == .select }) {
+            stopGlide(restore: true)
+        }
+        super.pressesBegan(presses, with: event)
+    }
+
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         edge = nil
-        if presses.contains(where: { ($0.type == .downArrow && glideHeading == .down)
-            || ($0.type == .rightArrow && glideHeading == .right) }) { glideReleased = CACurrentMediaTime() }
+        if let direction = glideDirection, presses.contains(where: { BrowseDirection(press: $0) == direction }) {
+            glideClock?.end(at: CACurrentMediaTime())
+        }
         let unhandled = presses.filter { press in
             press.type != .playPause || !self.press(currentCard, menu: false)
         }

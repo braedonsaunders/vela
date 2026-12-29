@@ -11,11 +11,23 @@ test('a link to a live channel asks the server for it once', async ({ app, brows
   page.on('request', request => {
     if (request.method() === 'POST' && request.url().endsWith('/playback')) asked.push(request.url());
   });
+  await page.addInitScript(() => {
+    if (!('ManagedMediaSource' in window)) return;
+    const early: number[] = [];
+    Object.assign(window, { playedBeforeMedia: early });
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      if (this.currentSrc.startsWith('blob:') && !this.buffered.length) early.push(this.currentTime);
+      return play.call(this);
+    };
+  });
   // The page and the live controller become ready in either order, so one load proves little.
   for (let load = 1; load <= 6; load++) {
     await app.open('/vela/watch/channel-2?kind=channel');
     await waitForVideoPlayback(browser, screen);
     expect(asked.length).toBe(load);
+    // WebKit can freeze for good when play starts before the first media has arrived.
+    expect(await page.evaluate(() => (window as unknown as { playedBeforeMedia?: number[] }).playedBeforeMedia ?? [])).toEqual([]);
   }
   await app.open('/vela/');
 });
@@ -34,7 +46,7 @@ test('the browser\'s own HLS player joins a rewindable channel near live, no fur
     Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
       ...clock, set(this: HTMLMediaElement, value: number) {
         const { seekable } = this;
-        if (!seekable.length || value > seekable.end(seekable.length - 1)) past.push(value);
+        if (!Number.isFinite(value) || !seekable.length || value > seekable.end(seekable.length - 1)) past.push(value);
         clock.set!.call(this, value);
       },
     });

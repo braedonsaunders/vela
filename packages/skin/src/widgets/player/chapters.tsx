@@ -1,4 +1,4 @@
-import { useNativeList } from '../../native-list';
+import { useNativeMixedList } from '../../native-list';
 import { listItemForEvent } from '../../native-list-model';
 // Chapters as a strip over the timeline: one card per chapter with its start time and name,
 // the one playing marked and filling as it plays. Choosing a card seeks to its start. The
@@ -24,7 +24,7 @@ interface Props {
 
 /** In the menu, use its vertical scroller so even long titles have the full panel width. */
 export function ChapterList({ look, view, disabled, onSeek }: Props) {
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const current = chapterAt(view.chapters, view.position);
   const [entry] = useState(() => view.chapters[current]?.id);
   const choices = useMemo(() => NativeList ? view.chapters.map(chapter => ({

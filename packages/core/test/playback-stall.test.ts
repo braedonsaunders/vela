@@ -7,8 +7,11 @@ import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
 import type { PlaybackPlan, PlaybackRequest, PlayerObservation, SessionCommand } from '../src/wire';
 import { VelaError } from '../src/adapter/errors';
+import { STREAMING_LIMITS } from '../src/streaming';
 
 const S = 1000;
+const uhd = { width: 3840, height: 2160 };
+const hdLimit = STREAMING_LIMITS['1080p'];
 /** Feed samples one second apart from `from`, returning the watch and the clock after the last. */
 function feed(samples: StallSample[], watch = stallWatch(0), from = 0) {
   let now = from;
@@ -303,7 +306,8 @@ test("an engine's own recovery is not progress: waiting-state flips, reloads tha
 
 /** A Playback on fake timers and a fake server; `run` gets it, `advance` and the requests and stops seen. */
 async function withPlayback(options: {
-  web?: boolean; diagnostics?: DiagnosticRing; devicePlatform?: string; measuresDirectDelivery?: boolean; historyBps?: number; echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean }, run: (h: {
+  web?: boolean; diagnostics?: DiagnosticRing; devicePlatform?: string; measuresDirectDelivery?: boolean; historyBps?: number; echo?: boolean; remuxSource?: string; duration?: number; endFailures?: number; transcode?: boolean; adaptive?: boolean; maxBitrate?: number; seekConflict?: boolean;
+  uhd?: 'supported' | 'refused' | 'ignored' | 'ended' | 'unavailable' | 'offline-once' }, run: (h: {
   playback: Playback; box: StateBox<VelaState>; advance: (ms: number, blocked?: boolean) => Promise<void>; now: () => number;
   requests: string[]; starts: PlaybackRequest[]; bitrateCaps: (number | undefined)[]; startPositions: number[]; stops: string[]; switches: string[]; switchTargets: number[]; observations: PlayerObservation[];
 }) => Promise<void>) {
@@ -332,25 +336,46 @@ async function withPlayback(options: {
     const bitrateCaps: (number | undefined)[] = [];
     const switchTargets: number[] = [], startPositions: number[] = [];
     const path = options.transcode || options.adaptive ? { id: 'transcode', kind: 'transcode', transport: 'hls', adaptive: options.adaptive }
-      : { id: 'direct', kind: 'direct', original: true, transport: 'file', sourceId: 'source', readiness: 'ready' };
+      : { id: 'direct', kind: 'direct', original: true, transport: 'file', sourceId: 'source', readiness: 'ready',
+        ...(options.uhd ? { originalVideo: uhd } : {}) };
+    const capped = new Map<string, { width: number; height: number; bitrate: number }>();
+    const unavailable = new Set<string>();
+    const tracks = new Map<string, { audioTrackId?: string; subtitleTrackId?: string | null }>();
     const remuxed = new Set<string>();
     const ended = new Set<string>();
     let seekGeneration = 0;
     let sessions = 0;
     const revisions = new Map<string, number>();
     const plan = (id: string) => ({ sessionId: id, revision: revisions.get(id) ?? 1, state: ended.has(id) ? 'ended' : 'playing',
-      titleId: 'allen', durationSeconds: options.duration, positionSeconds: 2468, audioTracks: [], subtitleTracks: [],
+      titleId: 'allen', durationSeconds: options.duration, positionSeconds: 2468,
+      audioTracks: options.uhd ? [{ id: 'french', kind: 'audio', language: 'fra', name: 'French', codec: 'aac' }] : [],
+      subtitleTracks: options.uhd ? [{ id: 'english', kind: 'subtitle', language: 'eng', name: 'English', codec: 'srt' }] : [],
+      selectedAudioTrackId: tracks.get(id)?.audioTrackId, selectedSubtitleTrackId: tracks.get(id)?.subtitleTrackId ?? null,
       sourceGeneration: (revisions.get(id) ?? 1) - 1, seekGeneration,
-      selectedPathId: remuxed.has(id) ? 'remux' : path.id,
-      paths: [path,
+      selectedPathId: capped.has(id) ? 'smaller' : remuxed.has(id) ? 'remux' : path.id,
+      paths: [capped.has(id) ? { id: 'smaller', kind: 'transcode', transport: 'hls', sourceId: 'source',
+        readiness: unavailable.has(id) ? 'unavailable' : 'ready',
+        originalVideo: uhd, quality: capped.get(id) } : path,
         ...(options.remuxSource ? [{ id: 'remux', kind: 'remux', transport: 'hls', readiness: 'on-demand', sourceId: options.remuxSource }] : [])] } as unknown as PlaybackPlan);
     const adapter = {
       startPlayback: async (request: PlaybackRequest) => {
         starts.push(request);
         bitrateCaps.push(request.client.maxBitrate);
         startPositions.push(request.positionSeconds ?? 0);
-        requests.push(`s${++sessions}`);
-        return plan(requests.at(-1)!);
+        const id = `s${++sessions}`;
+        const { maxWidth, maxHeight, maxBitrate } = request.client;
+        if (options.uhd && maxWidth && maxHeight && maxBitrate) {
+          if (options.uhd === 'refused') throw new VelaError({ class: 'request', code: 'not_playable',
+            message: 'Transcoding unavailable', retry: { allowed: false } }, 422);
+          if (options.uhd === 'offline-once' && sessions === 2) throw new Error('offline');
+          if (options.uhd === 'ended') ended.add(id);
+          if (options.uhd === 'unavailable') unavailable.add(id);
+          if (options.uhd === 'supported' || options.uhd === 'offline-once' || options.uhd === 'unavailable') {
+            capped.set(id, { width: maxWidth, height: maxHeight, bitrate: maxBitrate });
+          }
+        }
+        requests.push(id);
+        return plan(id);
       },
       // A server echoing the player (as Ether and the mock do): each observation a new revision, and
       // its "buffering" the plan's "recovering".
@@ -364,6 +389,10 @@ async function withPlayback(options: {
             currentGenerations: { sourceGeneration: 0, seekGeneration } }, 409);
           return { ...plan(id), positionSeconds: command.positionSeconds };
         }
+        return plan(id);
+      },
+      changeTracks: async (id: string, command: Extract<SessionCommand, { kind: 'tracks' }>) => {
+        tracks.set(id, command);
         return plan(id);
       },
       switchPath: async (id: string, command: { pathId: string; atSeconds: number }) => {
@@ -422,6 +451,193 @@ test.each([
     await playback.start(target);
     expect(bitrateCaps.at(-1)).toBe(4_000_000);
     await playback.stop();
+  });
+});
+
+function bufferedPicture(playback: Playback, sessionId: string, position: number, ahead = 12) {
+  playback.snapshot({ sessionId, position, state: 'playing', live: null, videoPresented: true,
+    bufferAheadSeconds: ahead, audioTrackId: 'french', subtitleTrackId: 'english' });
+}
+
+test.each([0, 70])('a second buffered stall caps the picture, even after %s seconds of good playback', async played => {
+  await withPlayback({ uhd: 'supported' }, async ({ playback, box, advance, starts, stops }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    bufferedPicture(playback, 's1', 53);
+    await advance(11 * S);
+    expect(starts.map(start => start.client.maxHeight)).toEqual([undefined, undefined]);
+    for (let second = 0; second <= played; second++) {
+      bufferedPicture(playback, 's2', 53 + second);
+      if (second < played) await advance(S);
+    }
+    await advance((played ? 10 : 20) * S);
+    expect(stops).toEqual(['s1', 's2']);
+    expect(starts).toHaveLength(2);
+    await advance(S);
+    expect(starts[2]?.client).toMatchObject(hdLimit);
+    expect(starts[2]?.positionSeconds).toBe(53 + played);
+    expect(playback.hasAutomaticDisplayLimit('s3')).toBe(true);
+    expect(box.get().playback.plan).toMatchObject({ selectedPathId: 'smaller',
+      selectedAudioTrackId: 'french', selectedSubtitleTrackId: 'english' });
+
+    // Even new drop evidence on this watch cannot schedule another step down.
+    for (let second = 0; second <= 14; second++) {
+      playback.snapshot({ sessionId: 's3', state: 'playing', live: null, videoPresented: true, position: 53 + played + second,
+        video: { width: 1920, height: 1080 }, droppedFrames: second * 10, totalFrames: second * 24, bufferAheadSeconds: 12 },
+      { width: 1280, height: 720 });
+      if (second < 14) await advance(S);
+    }
+    expect(starts).toHaveLength(3);
+    await playback.stop();
+  });
+});
+
+test('a 1080p picture that played well gets the ordinary restart budget at the same limit', async () => {
+  await withPlayback({ uhd: 'supported' }, async ({ playback, box, advance, starts }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    bufferedPicture(playback, 's1', 53);
+    await advance(11 * S);
+    bufferedPicture(playback, 's2', 54);
+    await advance(21 * S);
+    for (let second = 0; second <= 70; second++) {
+      bufferedPicture(playback, 's3', 54 + second);
+      if (second < 70) await advance(S);
+    }
+    await advance(11 * S);
+    expect(starts).toHaveLength(4);
+    expect(starts[3]?.client).toMatchObject(hdLimit);
+    expect(starts[3]?.positionSeconds).toBe(124);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', plan: { selectedPathId: 'smaller' } });
+    await playback.stop();
+  });
+});
+
+test('a smaller picture that never presents runs out of ordinary restarts', async () => {
+  await withPlayback({ uhd: 'supported' }, async ({ playback, box, advance, starts }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    bufferedPicture(playback, 's1', 53);
+    await advance(11 * S);
+    for (let second = 0; second <= 70; second++) {
+      bufferedPicture(playback, 's2', 53 + second);
+      if (second < 70) await advance(S);
+    }
+    await advance(11 * S);
+    for (const [id, quiet] of [['s3', 20], ['s4', 40]] as const) {
+      playback.snapshot({ sessionId: id, live: null, state: 'loading', position: 0, videoPresented: false,
+        bufferAheadSeconds: 12, receivedMediaBytes: 1_000_000 });
+      await advance((quiet + 1) * S);
+    }
+    expect(starts).toHaveLength(4);
+    expect(starts.slice(2).map(start => start.client.maxHeight)).toEqual([1080, 1080]);
+    expect(starts.slice(2).map(start => start.positionSeconds)).toEqual([123, 123]);
+    expect(box.get().playback).toMatchObject({ phase: 'failed', errorCode: 'playback_stalled' });
+  });
+});
+
+async function playWithDrops(playback: Playback, advance: (ms: number) => Promise<void>, sessionId: string, position: number,
+  display: { width: number; height: number }) {
+  for (let second = 0; second <= 13; second++) {
+    playback.snapshot({ sessionId, live: null, state: 'playing', videoPresented: true, position: position + second,
+      video: uhd, droppedFrames: second * 10, totalFrames: second * 24, audioTrackId: 'french', subtitleTrackId: 'english',
+    }, display);
+    if (second < 13) await advance(S);
+  }
+}
+
+for (const display of [uhd, { width: 1280, height: 720 }]) {
+  test.each(['refused', 'ignored', 'ended', 'unavailable'] as const)(
+    `the original resumes once when the drop fallback is %s on a ${display.height}p display`, async failure => {
+      await withPlayback({ uhd: failure }, async ({ playback, box, advance, starts, requests, stops }) => {
+        await playback.start({ kind: 'title', id: 'allen' });
+        await playWithDrops(playback, advance, 's1', 53, display);
+        await advance(2 * S);
+        expect(starts).toHaveLength(3);
+        expect(starts[1]?.client).toMatchObject(display === uhd ? hdLimit : { maxWidth: display.width, maxHeight: display.height });
+        expect(starts[2]?.client.maxHeight).toBeUndefined();
+        expect(starts[2]?.positionSeconds).toBe(66);
+        expect(starts[2]?.idempotencyKey).not.toBe(starts[1]?.idempotencyKey);
+        const restored = requests.at(-1)!;
+        expect(box.get().playback).toMatchObject({ phase: 'playing', sessionId: restored,
+          plan: { selectedPathId: 'direct', selectedAudioTrackId: 'french', selectedSubtitleTrackId: 'english' } });
+        expect(stops).toEqual(failure === 'ignored' || failure === 'unavailable' ? ['s1', 's2'] : ['s1']);
+        await playWithDrops(playback, advance, restored, 66, display);
+        await advance(2 * S);
+        expect(starts).toHaveLength(3);
+        await playback.stop();
+      });
+    },
+  );
+}
+
+test('a drop fallback that cannot reach the server retries the same smaller request', async () => {
+  await withPlayback({ uhd: 'offline-once' }, async ({ playback, box, advance, starts }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    await playWithDrops(playback, advance, 's1', 53, uhd);
+    await advance(3 * S);
+    expect(starts).toHaveLength(3);
+    expect(starts[1]?.client).toMatchObject(hdLimit);
+    expect(starts[2]).toEqual(starts[1]);
+    expect(box.get().playback).toMatchObject({ phase: 'playing', plan: { selectedPathId: 'smaller' } });
+    await playback.stop();
+  });
+});
+
+test.each(['empty buffer after a buffered stall', 'explicit version', 'explicit source', 'explicit quality', 'streaming cap'] as const)(
+  'two 4K stalls follow ordinary recovery with %s', async choice => {
+    const maxBitrate = choice === 'streaming cap' ? 12_000_000 : undefined;
+    await withPlayback({ uhd: 'supported', maxBitrate }, async ({ playback, box, advance, starts }) => {
+      await playback.start({ kind: 'title', id: 'allen',
+        ...(choice === 'explicit version' ? { versionId: 'chosen' } : {}),
+        ...(choice === 'explicit source' ? { mediaSourceId: 'source' } : {}) });
+      if (choice === 'explicit quality') playback.markQualityChoice('s1');
+      for (const [index, seconds] of [11, 21, 41].entries()) {
+        bufferedPicture(playback, `s${index + 1}`, 53, choice === 'empty buffer after a buffered stall' && index > 0 ? 0 : 12);
+        await advance(seconds * S);
+      }
+      expect(starts.map(start => start.client.maxHeight)).toEqual([undefined, undefined, undefined]);
+      expect(starts.map(start => start.client.maxBitrate)).toEqual([maxBitrate, maxBitrate, maxBitrate]);
+      expect(box.get().playback.phase).toBe('failed');
+    });
+  },
+);
+
+test('a second buffered stall can step down after an intervening connection stall spent the usual budget', async () => {
+  await withPlayback({ uhd: 'supported' }, async ({ playback, advance, starts }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    for (const [index, seconds] of [11, 21, 41].entries()) {
+      bufferedPicture(playback, `s${index + 1}`, 53, index === 1 ? 0 : 12);
+      await advance(seconds * S);
+    }
+    expect(starts.slice(0, 3).map(start => start.client.maxHeight)).toEqual([undefined, undefined, undefined]);
+    expect(starts[3]?.client).toMatchObject(hdLimit);
+    await playback.stop();
+  });
+});
+
+test('a buffered restart that receives media but never presents also steps down', async () => {
+  await withPlayback({ uhd: 'supported' }, async ({ playback, advance, starts }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    bufferedPicture(playback, 's1', 53);
+    await advance(11 * S);
+    playback.snapshot({ sessionId: 's2', live: null, state: 'loading', position: 0, videoPresented: false,
+      bufferAheadSeconds: 0, receivedMediaBytes: 1_000_000 });
+    await advance(21 * S);
+    expect(starts[2]?.client).toMatchObject(hdLimit);
+    expect(starts[2]?.positionSeconds).toBe(53);
+    await playback.stop();
+  });
+});
+
+test.each(['refused', 'ignored'] as const)('a smaller picture that is %s ends in the failed state', async uhd => {
+  await withPlayback({ uhd }, async ({ playback, box, advance, starts, stops }) => {
+    await playback.start({ kind: 'title', id: 'allen' });
+    bufferedPicture(playback, 's1', 53);
+    await advance(11 * S);
+    bufferedPicture(playback, 's2', 54);
+    await advance(90 * S);
+    expect(starts).toHaveLength(3);
+    expect(starts[2]?.client).toMatchObject(hdLimit);
+    expect(stops).toEqual(uhd === 'ignored' ? ['s1', 's2', 's3'] : ['s1', 's2']);
+    expect(box.get().playback).toMatchObject({ phase: 'failed', plan: null, target: { positionSeconds: 54 } });
   });
 });
 

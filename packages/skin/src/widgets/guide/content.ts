@@ -29,6 +29,19 @@ export function guideMinute(minute: number): number {
 }
 
 
+/**
+ * The current minute on the timeline being shown. While the guide moves to another day, the live answer
+ * and the shown timeline can start on different days: one day's minute is not the other's.
+ */
+export function shownGuideMinute(live: Pick<GuideModel, 'nowMinute' | 'startsAt'> | null | undefined,
+  shown: Pick<GuideModel, 'nowMinute' | 'startsAt' | 'minutes'>): number {
+  if (!live) return shown.nowMinute;
+  if (live.startsAt === undefined || shown.startsAt === undefined || live.startsAt === shown.startsAt) return live.nowMinute;
+  if (live.nowMinute < 0) return shown.nowMinute;
+  const minute = live.nowMinute + (live.startsAt - shown.startsAt) / 60_000;
+  return minute >= 0 && minute < shown.minutes ? minute : -1;
+}
+
 /** Frozen row copy must never make a formerly airing programme tune on a later press. */
 export function currentlyAiring(model: GuideModel | null, channelId: string, programmeId: string): boolean {
   const programme = model && guideRowById(guideClockRows(model), channelId)?.programmes.find(p => p.id === programmeId);

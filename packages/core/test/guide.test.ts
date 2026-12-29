@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { setLocale } from '../src/i18n';
 import { VelaError } from '../src/adapter/errors';
-import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, sameGuideClockDay, type GuideApi } from '../src/live/guide';
+import { advanceGuideClock, guideFocus, liveIdentity, loadGuide, loadGuideRunway, sameGuideClockDay, type GuideApi } from '../src/live/guide';
 import { guideClockProgramme, guideClockRows, guideClockSnapshot, guideProgrammeAt } from '../src/live/guide-clock';
 import type * as V from '../src/wire';
 
@@ -41,6 +41,36 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 // The guide caches listings per scope; each test reads its own.
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
+
+for (const status of [404, 503]) {
+  test(`Android TV runway uses paged listings when the wide endpoint returns ${status}`, async () => {
+    const channels = [channel(1), channel(2)];
+    const { api, guideQueries } = fakeApi(channels, [
+      programme('c1', 'first', NOW, NOW + HOUR),
+      programme('c1', 'second', NOW + HOUR, NOW + 2 * HOUR),
+      programme('c1', 'tomorrow', NOW + 23 * HOUR, NOW + DAY),
+    ], 1);
+    api.guideWindowCapacity = () => ({ maxChannels: 64, maxWindowMinutes: 1560 });
+    api.guideWindow = async () => { throw new VelaError({ class: 'request', code: 'unavailable', message: 'Wide endpoint unavailable', retry: { allowed: true } }, status); };
+    const result = await loadGuideRunway(api, scope(), NOW, 0, { channels, from: NOW - 2 * HOUR, until: NOW + DAY }, { clock: () => NOW });
+    expect(guideClockRows(result).map(row => [row.listingsLoaded, row.programmes.map(p => p.id)])).toEqual([
+      [true, ['first', 'second', 'tomorrow']], [true, []],
+    ]);
+    expect(guideQueries.some(q => q.cursor === '1')).toBe(true);
+    expect(guideQueries.every(q => Date.parse(q.until) - Date.parse(q.from) <= 6 * HOUR)).toBe(true);
+  });
+}
+
+test('Android TV runway ticks stay on the local half-hour across midnight', async () => {
+  const channels = [channel(1)];
+  const { api } = fakeApi(channels, []);
+  const from = NOW - 2 * HOUR;
+  const runway = await loadGuideRunway(api, scope(), NOW, 1, { channels, from, until: NOW + DAY }, {});
+  expect(runway.startsAt).toBe(from);
+  expect(runway.ticks[0]?.minute).toBe(20);
+  expect(runway.ticks.find(tick => tick.id === String(MIDNIGHT + DAY))?.hour).toBe(true);
+  expect(runway.ticks.every(tick => Number(tick.id) % (30 * MINUTE) === 0)).toBe(true);
+});
 
 test('publishes visible listings before the runway and retains their projected rows', async () => {
   const channels = Array.from({ length: 4 }, (_, index) => channel(index));

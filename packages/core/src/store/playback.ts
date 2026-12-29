@@ -36,6 +36,7 @@ import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
+import { liveRecoveryRest, SilentSource, sourceSilent, type SilentSourceAttempt } from './silent-source';
 import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
 import { PLAY_QUEUE_LIMIT, episodeBefore, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
@@ -45,7 +46,7 @@ import { msg } from '../i18n';
 import type { ArchiveRange } from '../live/timeshift';
 import type { SeriesTracks } from './series-tracks';
 import type { Session } from './session';
-import { displayLimit, isSDRDisplay } from '../display-limit';
+import { displayLimit, hdResolutionLimit, isSDRDisplay, resolutionLimit } from '../display-limit';
 import { FrameDropFallback } from '../frame-drop-fallback';
 import { cappedClient, type StreamingLimit } from '../streaming';
 import { message, type StateBox } from './state';
@@ -200,6 +201,17 @@ function fixedPath(plan: V.PlaybackPlan, choice: FixedQuality | undefined): V.Pl
     path.quality?.width === quality.width && path.quality?.height === quality.height));
 }
 
+function plannedVideoSize(plan: V.PlaybackPlan) {
+  const path = plan.paths.find(path => path.id === plan.selectedPathId);
+  return path?.qualities?.find(quality => quality.id === path.initialRenditionId) ?? path?.quality ??
+    (path?.kind !== 'transcode' ? path?.originalVideo : undefined);
+}
+
+interface LiveReplacementOwner {
+  picturePresented?: boolean;
+  takeReplacement(plan: V.PlaybackPlan): void;
+}
+
 interface Intent {
   openingHint?: V.PlaybackRequest['abr'];
   run: object;
@@ -207,6 +219,7 @@ interface Intent {
   key: string;
   mark?: (event: string) => void;
   playActionId?: string;
+  silentSource?: SilentSourceAttempt;
   /** Asked again under a new key after the server answered with a session that had already ended. */
   fresh?: boolean;
   liveResume?: LiveResume;
@@ -215,6 +228,8 @@ interface Intent {
   /** Null records a direct stall for which this playback has no usable measurement. */
   directRecoveryRate?: number | null;
   displayLimit?: StreamingLimit;
+  /** The first attempt to reduce resolution. A later restart keeps the accepted box. */
+  resolutionFallback?: 'stall' | 'drops';
   /** A title restart: it asks at the restart position as it is just before its first dispatch, and its retries keep that request. */
   atRestart?: boolean;
   stageHandoff?: boolean;
@@ -364,6 +379,10 @@ export class Playback {
   private established = false;
   /** Backoff for asking the server again while a recovery's start requests fail. */
   private recoveryAttempt = 0;
+  private readonly silentSource = new SilentSource();
+  private liveOwner?: LiveReplacementOwner;
+  private channelView?: { id: string; open: boolean };
+
   /**
    * Sessions this client stopped, newest last. A start the server answers with one of them (Ether
    * replayed a just-stopped session, state still `ready`, to a recovery's fresh key) has no session.
@@ -388,7 +407,8 @@ export class Playback {
    * started. A live channel's owner hands each restarted session back (detach, then attach), so the
    * count outlives `end()`; only the viewer (a start, Stop, Try again after giving up) begins afresh.
    */
-  private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean; presentedSource?: number } | undefined;
+  private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean; sessionPicture?: boolean; presentedSource?: number;
+    bufferedStallSeen?: boolean; restartedBufferedStall?: boolean } | undefined;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private watchdogAt = 0;
   /** Apple TV: the title (`watch.target`) whose HDR server stream did not start, so its restarts declare
@@ -429,7 +449,7 @@ export class Playback {
   private localTracks = false;
   private fixedQuality?: FixedQuality;
   private frameDrops = new FrameDropFallback();
-  private frameDropLimit?: StreamingLimit;
+  private resolutionFallback?: StreamingLimit | 'declined';
   private explicitQuality = false;
   private qualitySwitch = 0;
   private latestPathCommand?: V.SessionCommand;
@@ -533,6 +553,29 @@ export class Playback {
       }
       this.media = undefined;
     });
+  }
+
+  get waitingForSilentSource(): boolean { return this.silentSource.active; }
+
+  setViewerVisible(visible: boolean): void {
+    this.silentSource.setVisible(visible);
+  }
+
+  watchChannel(channelId: string): () => void {
+    const view = { id: channelId, open: true };
+    this.channelView = view;
+    return () => {
+      if (this.channelView !== view) return;
+      view.open = false;
+      this.cancelSilentSource(channelId);
+    };
+  }
+
+  cancelSilentSource(channelId?: string): void {
+    const { target, phase } = this.box.get().playback;
+    if (!this.silentSource.active || channelId !== undefined && (target?.kind !== 'channel' || target.id !== channelId)) return;
+    this.silentSource.cancel();
+    if (phase === 'preparing') this.giveUp(true);
   }
 
   stageTitleStart(target: Extract<PlaybackTarget, { kind: 'title' }>, actionId: string): void {
@@ -651,12 +694,13 @@ export class Playback {
   }
 
   /** Follow an existing plan whose owner is responsible for stopping it. */
-  async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc', presented = false): Promise<void> {
+  async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc', presented = false, liveOwner?: LiveReplacementOwner): Promise<void> {
     const recovery = this.pendingTimeshiftRecovery;
     this.end();
     const run = {};
     this.run = run;
     this.externalId = existing.sessionId;
+    this.liveOwner = liveOwner;
     this.discOwned = owner === 'disc';
     const connection = await this.session.ready();
     if (this.run !== run) return;
@@ -668,7 +712,12 @@ export class Playback {
     if (watch?.target !== watchOf(target) || watch.session !== plan.sessionId) this.watch = { target: watchOf(target), session: plan.sessionId, restarts: 0 };
     // Only the owner handing back this watch's own replacement session keeps its SDR restart.
     if (this.watch !== watch) this.sdrTitle = undefined;
-    if (presented) { this.watch!.presented = true; this.watch!.sessionPresented = true; this.watch!.presentedSource = plan.sourceGeneration ?? 0; }
+    if (presented) {
+      this.watch!.presented = true;
+      this.watch!.sessionPresented = true;
+      this.watch!.sessionPicture ||= liveOwner?.picturePresented ?? (plan.media !== 'audio');
+      this.watch!.presentedSource = plan.sourceGeneration ?? 0;
+    }
     this.stall = stallWatch(Date.now(), this.watch!.restarts);
     // The live owner can take over a replacement while its recovery notice is still showing.
     const notice = this.liveRecoveryNotice;
@@ -688,9 +737,10 @@ export class Playback {
 
   /** One playback intent: every attempt and preparation re-request carries its idempotency key. */
   private async request(intent: Intent, attempt: number, preparation: number): Promise<void> {
-    const { run, mark } = intent;
+    const { run, mark, silentSource } = intent;
     let { target } = intent;
     const epoch = this.session.epoch;
+    const current = () => this.run === run && epoch === this.session.epoch && (!silentSource || silentSource.active());
     let connection: Connection;
     let viewerId = '';
     let initialShowId: string | undefined;
@@ -704,7 +754,7 @@ export class Playback {
       mark?.('session_wait');
       connection = await this.session.ready(mark);
       mark?.('session_ready');
-      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!current()) return;
       const api = connection.adapter;
       mark?.('client_wait');
       const viewer = this.session.tokens?.(connection).then(
@@ -716,7 +766,7 @@ export class Playback {
       );
       await this.session.negotiate(api, mark);
       mark?.('client_negotiated');
-      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!current()) return;
       if (!this.session.features && this.session.knowFeatures) {
         mark?.('features_wait');
         await this.session.knowFeatures(api);
@@ -727,7 +777,7 @@ export class Playback {
         if ('error' in result) throw result.error;
         viewerId = result.id;
       }
-      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!current()) return;
       let lookupShow: (() => Promise<string | undefined>) | undefined;
       if (this.seriesTracks && target.kind === 'title' && !target.audio) {
         initialShowId = target.showId || this.cachedShowId(target.id);
@@ -757,7 +807,7 @@ export class Playback {
       const position = hasResumePosition(target) ? target.positionSeconds : undefined;
       client = target.kind === 'title' && target.audio ? this.session.audioClient
         : this.session.reportsHDROutput ? await this.videoClient(!intent.outputSampled) : this.session.client;
-      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!current()) return;
       if (intent.displayLimit) client = cappedClient(client, intent.displayLimit);
       if (target.kind === 'library-live') {
         if (!this.session.features?.libraryLive?.available || !hasLibraryLive(api)) throw new Error('Library live is unavailable');
@@ -769,11 +819,12 @@ export class Playback {
           client = { ...client, features };
         }
         const explicit = target.kind !== 'title' || target.audio || target.versionId || target.mediaSourceId || client.maxBitrate || this.fixedQuality;
-        let displaySample = explicit || intent.displayLimit ? undefined : this.session.playbackDisplay?.();
+        let displaySample = explicit || intent.displayLimit || this.resolutionFallback === 'declined'
+          ? undefined : this.session.playbackDisplay?.();
         if (displaySample && this.session.features?.sdrViewport?.available === true) {
           // Ether decides from the source it selects, so it needs the display facts before opening the session.
           const output = await displaySample;
-          if (this.run !== run || epoch !== this.session.epoch) return;
+          if (!current()) return;
           displaySample = undefined;
           if (isSDRDisplay(output) && output.width >= 2 && output.height >= 2) {
             sdrViewport = { maxWidth: output.width, maxHeight: output.height };
@@ -798,6 +849,7 @@ export class Playback {
         recoveryCap = intent.directRecoveryRate != null
           ? Math.max(1, Math.floor(intent.directRecoveryRate * adaptiveVod.bandwidthFraction))
           : recoveryBitrateBps !== undefined && client?.mse && intent.openingHint ? undefined : recoveryBitrateBps;
+        if (silentSource && !silentSource.canSend()) return;
         mark?.('start_request');
         const pending = api.startPlayback({
           ...(target.kind === 'extra' ? { extraId: target.id } : target.kind === 'channel' ? { channelId: target.id }
@@ -816,27 +868,26 @@ export class Playback {
           ...(intent.openingHint ? { abr: intent.openingHint } : {}),
           ...(shaping ? { audioShaping: shaping.values, subtitleTrackId: shaping.subtitleTrackId } : {}),
           idempotencyKey: intent.key,
-        }, mark, intent.playActionId);
+        }, mark, intent.playActionId, silentSource?.signal);
         showIdLookup = lookupShow?.();
         reply = await pending;
         mark?.('start_reply');
         if (displaySample) display = await displaySample;
       }
     } catch (error) {
-      if (this.run !== run || epoch !== this.session.epoch) return;
+      if (!current()) return;
+      if (silentSource) throw error;
       this.failed(intent, error, attempt, preparation);
       return;
     }
-    if (this.run !== run || epoch !== this.session.epoch) {
+    if (!current()) {
       // Navigation or a replacement start can finish before the plan request. Release the
       // session it allocated; dropping the reply alone leaks a server playback slot.
-      if ('sessionId' in reply) {
-        this.stopped(reply.sessionId);
-        try { await connection.adapter.command(reply.sessionId, { kind: 'stop', sourceGeneration: reply.sourceGeneration, seekGeneration: reply.seekGeneration, idempotencyKey: `cancel-${intent.key}` }); } catch { /* Already gone. */ }
-      }
+      if ('sessionId' in reply) await this.stopUnusedStart(connection, reply, intent.key);
       return;
     }
     if ('state' in reply && reply.state === 'preparing') {
+      if (silentSource) return;
       const seconds = Math.ceil(reply.retryAfterSeconds);
       if (target.kind !== 'extra' || !Number.isFinite(seconds) || seconds < 1 || preparation >= MAX_PREPARATIONS) {
         this.patch({ phase: 'failed', error: 'Invalid playback preparation response', errorCode: '', errorClass: '' });
@@ -853,15 +904,39 @@ export class Playback {
     try {
       plan = connection.plan(reply as V.PlaybackPlan);
     } catch (error) {
-      this.failed(intent, error, attempt, preparation);
+      if (silentSource) {
+        silentSource.finish();
+        await this.stopUnusedStart(connection, reply as V.PlaybackPlan, intent.key);
+      } else this.failed(intent, error, attempt, preparation);
+      return;
+    }
+    if (silentSource && !this.playableSilentSourceReply(plan, target.id)) {
+      if (plan.state === 'ended' && !sourceSilent(plan.cause)) silentSource.finish();
+      if (!this.deadSession(plan)) await this.stopUnusedStart(connection, plan, intent.key);
       return;
     }
     if (this.deadSession(plan)) {
-      this.startedDead(intent, plan, attempt, preparation);
+      if (intent.resolutionFallback === 'drops') this.resumeAfterDeclinedDropLimit(intent);
+      else this.startedDead(intent, plan, attempt, preparation);
       return;
     }
     this.hold(connection.adapter, plan, client, viewerId ? { connection, viewer: viewerId } : undefined,
       !!(intent.displayLimit || sdrViewport), recoveryCap !== undefined);
+    if (intent.displayLimit && this.resolutionFallback === intent.displayLimit) {
+      const { maxWidth: width, maxHeight: height } = intent.displayLimit;
+      const oversized = resolutionLimit({ width, height }, plannedVideoSize(plan));
+      const selected = plan.paths.find(path => path.id === plan.selectedPathId);
+      if (intent.resolutionFallback === 'drops' && (oversized || plan.sourceFailure || !selected || selected.readiness === 'unavailable')) {
+        this.resumeAfterDeclinedDropLimit(intent, plan);
+        return;
+      }
+      if (oversized) {
+        this.release(plan);
+        this.abandoned = null;
+        this.giveUp();
+        return;
+      }
+    }
     const limit = display && !plan.live && displayLimit(display, plan, false);
     if (limit) {
       // The selected plan is the first reliable description of the source Auto chose. Replace
@@ -1021,7 +1096,7 @@ export class Playback {
       }
     } else if (this.seriesTracks && !this.recovering && target.kind === 'title' && !target.audio) {
       const showId = initialShowId ?? (showIdLookup ? await showIdLookup : undefined);
-      if (this.run !== run || epoch !== this.session.epoch) {
+      if (!current()) {
         this.stopped(plan.sessionId);
         const sessionId = plan.sessionId;
         void connection.adapter.command(sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
@@ -1077,6 +1152,7 @@ export class Playback {
     if (this.watch?.target !== watchOf(watchTarget)) this.watch = { target: watchOf(watchTarget), session: '', restarts: 0 };
     this.watch.session = plan.sessionId;
     this.watch.sessionPresented = false;
+    this.watch.sessionPicture = false;
     this.watch.presentedSource = undefined;
     this.stall = stallWatch(Date.now(), this.watch.restarts, intent.recoveryBitrateBps);
     this.begin(plan);
@@ -1105,7 +1181,12 @@ export class Playback {
         seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height,
         ...(tracksDirectDelivery ? { direct: { watch: deliveryWatch(), since: Date.now() } } : {}) };
     }
+    if (silentSource) this.silentSource.cancel();
     this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, handoffFrom, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
+    if (silentSource) {
+      if (this.run !== run) return;
+      this.liveOwner?.takeReplacement(plan);
+    }
     this.snapshot({ sessionId: plan.sessionId, live: null, position: plan.positionSeconds ?? 0, state: 'loading' });
     if (notice) this.clearLiveRecoveryNotice(plan.sessionId, notice);
     this.followSession(run, connection, plan.sessionId);
@@ -1120,6 +1201,23 @@ export class Playback {
     }
   }
 
+  private async stopUnusedStart(connection: Connection, plan: V.PlaybackPlan, key: string): Promise<void> {
+    if (!plan.sessionId) return;
+    this.stopped(plan.sessionId);
+    try {
+      await this.send(connection.adapter, plan.sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
+        seekGeneration: plan.seekGeneration, idempotencyKey: `cancel-${key}` });
+    } catch { /* Already gone or the server could not be reached. */ }
+  }
+
+  private playableSilentSourceReply(plan: V.PlaybackPlan, channelId: string): boolean {
+    const path = plan.paths.find(path => path.id === plan.selectedPathId);
+    return !this.deadSession(plan) && !plan.sourceFailure && plan.purpose !== 'preview' &&
+      (!plan.channelId || plan.channelId === channelId) &&
+      (plan.state === 'ready' || plan.state === 'playing' || plan.state === 'paused') &&
+      path?.readiness === 'ready' && typeof path.url === 'string' && !!path.url;
+  }
+
   /**
    * A refused start. A failure the server allows retrying is asked again on its terms
    * (startRetry); anything else ends in the failed state with the server's words. Only a session
@@ -1128,7 +1226,10 @@ export class Playback {
    * recovery too, and the session is no longer recovered, so a late engine report cannot ask again.
    */
   private failed(intent: Intent, error: unknown, attempt: number, preparation: number): void {
-    if (this.recovering && this.established && !finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
+    if (this.recovering && this.established) {
+      if (!finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
+      if (intent.resolutionFallback === 'drops') { this.resumeAfterDeclinedDropLimit(intent); return; }
+    }
     if (this.bufferedRecovery) this.bufferedRecovery = false;
     if (this.recovering) this.established = false;
     this.recovering = false;
@@ -1539,7 +1640,12 @@ export class Playback {
     const connectionLost = !current.plan?.live && this.stall?.eventsDown &&
       this.stall.marks && Number.isFinite(this.stall.marks.ahead) && this.stall.marks.ahead <= 0;
     const attempt = bufferedHandoff ? 0 : this.stall?.attempt ?? this.watch?.restarts ?? 0;
-    const verdict = stallVerdict({ attempt });
+    const watch = this.watch;
+    const playerStall = stalled && this.bufferedStall(current);
+    const stallLimit = playerStall && watch?.bufferedStallSeen && !this.resolutionFallback && current.plan
+      ? hdResolutionLimit(this.stall?.marks?.video ?? plannedVideoSize(current.plan)) : undefined;
+    const limit = stallLimit ?? dropLimit;
+    const verdict = stallLimit ? 'restart' : stallVerdict({ attempt });
     const stallReport = stalled && current.plan && current.plan.selectedPathId
       ? this.reportStall(current.plan, `${reason}; ${verdict} (attempt ${attempt + 1})`) : undefined;
     if (verdict === 'give-up') {
@@ -1549,8 +1655,9 @@ export class Playback {
       return false;
     }
     this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
-    this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; restart ${attempt + 1} of ${QUIET_SECONDS.length - 1}`);
-    const recoveryBitrateBps = stalled && current.target.kind === 'title' && !this.fixedQuality &&
+    const restartNumber = Math.min(attempt + 1, QUIET_SECONDS.length - 1);
+    this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; ${limit ? 'restarting at a smaller resolution' : `restart ${restartNumber} of ${QUIET_SECONDS.length - 1}`}`);
+    const recoveryBitrateBps = stalled && !stallLimit && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
     const direct = this.opening;
     const rate = direct?.direct?.measured;
@@ -1561,9 +1668,11 @@ export class Playback {
     const currentDirectRate = automaticDirect && this.watch?.sessionPresented && this.stall?.marks?.seekTarget === null &&
       this.seeking.size === 0 && direct?.sessionId === sessionId && direct.sourceGeneration === current.plan?.sourceGeneration &&
       direct.seekGeneration === current.plan?.seekGeneration && rate && Date.now() - rate.at <= 60_000 ? rate.bps : null;
-    const directRecoveryRate = recoveringDirect ? currentDirectRate : undefined;
-    this.frameDropLimit = dropLimit ?? this.frameDropLimit;
-    this.watch = { target: watchOf(current.target), session: '', restarts: attempt + 1, presented: this.watch?.presented };
+    const directRecoveryRate = recoveringDirect && !stallLimit ? currentDirectRate : undefined;
+    this.resolutionFallback ??= limit;
+    const recoveryLimit = this.resolutionFallback === 'declined' ? undefined : this.resolutionFallback;
+    this.watch = { target: watchOf(current.target), session: '', restarts: restartNumber, presented: watch?.presented,
+      bufferedStallSeen: watch?.bufferedStallSeen || playerStall, restartedBufferedStall: playerStall };
     this.bufferedRecovery = bufferedHandoff;
     if (!bufferedHandoff) this.stall = undefined;
     this.recovering = true;
@@ -1608,12 +1717,22 @@ export class Playback {
       this.subtitleOff = false;
       this.fixedQuality = undefined;
     }
-    const stop = (sdr || dropLimit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
+    const stop = (sdr || limit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
     this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
-      recoveryBitrateBps, directRecoveryRate, displayLimit: this.frameDropLimit,
-      resumeAutomatic: !this.frameDropLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
+      recoveryBitrateBps, directRecoveryRate, displayLimit: recoveryLimit,
+      resolutionFallback: stallLimit ? 'stall' : dropLimit ? 'drops' : undefined,
+      resumeAutomatic: !recoveryLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
       atRestart: !restart && hasResumePosition(target) }, this.abandoned, stallReport, stop, sampleOutput);
     return true;
+  }
+
+  /** Restore the delivery of a film that was already playing before we tried to reduce drops. */
+  private resumeAfterDeclinedDropLimit(intent: Intent, rejected: V.PlaybackPlan | null = null): void {
+    const resumeAutomatic = this.sdrTitle === undefined && playerAdapts(this.abandoned);
+    this.resolutionFallback = 'declined';
+    this.abandoned = rejected;
+    this.recoveryAttempt = 0;
+    this.scheduleRecovery({ run: intent.run, target: intent.target, key: `recover-${randomId()}`, resumeAutomatic });
   }
 
   private async stopRecoveryPlan(run: object, old: V.PlaybackPlan, stallReport?: Promise<V.Ack | undefined>): Promise<boolean> {
@@ -1643,7 +1762,7 @@ export class Playback {
       this.giveUp();
       return;
     }
-    const seconds = old?.live ? Math.min(wait, 2) : wait;
+    const seconds = old?.live ? liveRecoveryRest(wait) : wait;
     // Only this timer reads the sample. Once it fires a late answer cannot affect any request.
     let output: Awaited<ReturnType<Session['hdrOutput']>>;
     this.timer = setTimeout(async () => {
@@ -1675,6 +1794,8 @@ export class Playback {
    */
   readonly server = {
     startPlayback: async (request: V.PlaybackRequest, signal?: AbortSignal, mark?: (event: string) => void): Promise<V.PlaybackPlan | V.PlaybackPreparing> => {
+      signal?.throwIfAborted();
+      this.cancelSilentSource();
       const connection = await this.session.ready(mark);
       signal?.throwIfAborted();
       await this.session.negotiate(connection.adapter, mark);
@@ -1874,7 +1995,7 @@ export class Playback {
       if (origin === 'viewer' && (command.kind === 'switch' || command.kind === 'tracks' || command.kind === 'seek')) {
         this.playbackSwitches.reset();
       } else if (engineFallback && command.kind === 'switch' && 'pathId' in command &&
-          !this.playbackSwitches.allow('request', active, { ...active, selectedPathId: command.pathId })) {
+          !this.playbackSwitches.allow('request', active, { ...active, selectedPathId: command.pathId }, sessionId)) {
         this.giveUp(false, 'The player could not switch to a compatible playback source.');
         return false;
       }
@@ -2655,14 +2776,20 @@ export class Playback {
   }
 
   private acceptServerEnd(raw: V.PlaybackPlan): void {
-    if (this.box.get().playback.phase !== 'playing') return;
+    const { phase, target, plan: playing } = this.box.get().playback;
+    if (phase !== 'playing') return;
+    if (target?.kind === 'channel' && sourceSilent(raw.cause) && this.watch?.sessionPicture && !this.discOwned &&
+        (!this.channelView || this.channelView.id === target.id && this.channelView.open) &&
+        [playing, raw].every(p => p?.media !== 'audio' && p?.purpose !== 'preview' && !p?.catchUp && p?.live?.mode !== 'startOver')) {
+      this.recoverSilentChannel(target, raw);
+      return;
+    }
     const result = this.serverEnd(raw);
     if (result === 'start-failed') {
       this.giveUp(true, '', raw);
       return;
     }
     if (result === 'stopped') {
-      const { target } = this.box.get().playback;
       if (this.replacementPending || (target?.kind === 'title' && target.audio)) {
         this.recover(raw.sessionId, 'stopped by the server', undefined, false, raw);
         return;
@@ -2676,6 +2803,7 @@ export class Playback {
       ? (shown.state === 'ended' ? shown : {
           ...shown, state: 'ended' as const,
           ...(raw.endReason !== undefined ? { endReason: raw.endReason } : {}),
+          ...(raw.cause !== undefined ? { cause: raw.cause } : {}),
           ...(raw.sourceFailure !== undefined ? { sourceFailure: raw.sourceFailure } : {}),
         })
       : raw;
@@ -2688,6 +2816,22 @@ export class Playback {
     if (result === 'finished') {
       this.afterWatching(plan, this.box.get().playback.target);
     }
+  }
+
+  private recoverSilentChannel(target: Extract<PlaybackTarget, { kind: 'channel' }>, ended: V.PlaybackPlan): void {
+    const run = {};
+    this.run = run;
+    this.follow?.abort();
+    if (this.watchdog) clearTimeout(this.watchdog);
+    this.watchdog = undefined;
+    this.held.delete(ended.sessionId);
+    this.abandoned = ended;
+    this.recovering = true;
+    this.silentSource.start(RECOVERY_BACKOFF_SECONDS.slice(0, 3).map(liveRecoveryRest), silentSource =>
+      this.request({ run, target, key: `silent-source-${randomId()}`, silentSource }, 0, 0),
+    () => this.giveUp(true));
+    this.patch({ phase: 'preparing', plan: null, error: '', errorCode: '', errorClass: '',
+      retryAfterSeconds: 0, retryAttempt: 0, versions: null });
   }
 
   /** A compatibility refusal or a confirmed loss before the session presented. */
@@ -3006,9 +3150,7 @@ export class Playback {
   snapshot(snapshot: LiveObservation & StallSample & {
     duration?: number | null; audioTrackId?: string | null; subtitleTrackId?: string | null; timeshiftRecoveryEvicted?: boolean | null;
     backend?: string | null; droppedFrames?: number | null; totalFrames?: number | null; speed?: number; waiting?: boolean;
-    video?: { width: number; height: number } | null;
     directBody?: { bytes: number; bps: number; at: number };
-    receivedMediaBytes?: number | null;
     format?: { audioOut?: { route?: string } | null } | null;
     diagnostics?: { connection?: string | null };
   }, display?: { width?: number; height?: number }): boolean | undefined {
@@ -3041,6 +3183,7 @@ export class Playback {
       this.handoffUntil = 0;
       this.watch.presented = true;
       this.watch.sessionPresented = true;
+      this.watch.sessionPicture ||= snapshot.videoPresented === true && !audioOutput;
       this.watch.presentedSource = at.sourceGeneration;
     }
     if (presenting && !stale) {
@@ -3194,18 +3337,11 @@ export class Playback {
     if (JSON.stringify(live) !== JSON.stringify(current.live)) this.patch({ live });
 
     if (stale || !plan || at.sourceGeneration !== plan.sourceGeneration || at.seekGeneration !== plan.seekGeneration) return;
-    const target = current.target;
-    const remembered = plan.rememberedChoice?.active || (current.versions?.sessionId === plan.sessionId &&
-      current.versions.sourceGeneration >= plan.sourceGeneration && current.versions.rememberedChoice?.active);
     // MSE can present an older queued rendition while adaptive VOD is already
     // loading another. Frame counts alone must not restart it on a capped plan.
-    const eligible = !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
-      snapshot.droppedFrames != null && snapshot.totalFrames != null && current.phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId &&
-      !plan.live && !plan.catchUp && !plan.sourceFailure && plan.purpose !== 'preview' && !audioOutput &&
-      target?.kind === 'title' && !target.versionId && !target.mediaSourceId &&
-      !this.explicitQuality && !this.fixedQuality && !remembered &&
-      !this.session.client.maxBitrate && !this.viewerSwitchPending(plan.sessionId) && !this.versionSwitchPending(plan.sessionId) &&
-      this.seeking.size === 0 && !this.replacementPending && !snapshot.waiting &&
+    const eligible = !this.resolutionFallback && !(snapshot.backend === 'mse' && adaptiveVodPolicy(plan)) &&
+      snapshot.droppedFrames != null && snapshot.totalFrames != null && !audioOutput &&
+      this.canReduceResolution(current, plan) && !this.replacementPending && !snapshot.waiting &&
       snapshot.state === 'playing' && snapshot.seekTarget == null && snapshot.videoPresented !== false &&
       (snapshot.speed === undefined || snapshot.speed === 1);
     if (eligible && (!display?.width || !display.height)) display = this.session.playbackScreenSize?.();
@@ -3213,6 +3349,32 @@ export class Playback {
       `${plan.sessionId}/${at.sourceGeneration}/${at.seekGeneration}/${display?.width}x${display?.height}/${snapshot.video?.width}x${snapshot.video?.height}`,
       display, snapshot.video ?? undefined, eligible, snapshot.position ?? NaN, snapshot.droppedFrames, snapshot.totalFrames, Date.now());
     return limit ? this.recover(plan.sessionId, 'sustained dropped frames', undefined, false, undefined, undefined, false, limit) : undefined;
+  }
+
+  private canReduceResolution({ target, phase, versions }: PlaybackState, plan: V.PlaybackPlan): boolean {
+    const remembered = plan.rememberedChoice?.active || (versions?.sessionId === plan.sessionId &&
+      versions.sourceGeneration >= plan.sourceGeneration && versions.rememberedChoice?.active);
+    return phase === 'playing' && this.held.has(plan.sessionId) && !this.externalId && !this.discOwned &&
+      !plan.sessionId.startsWith('local-') && !plan.live && !plan.catchUp && !plan.sourceFailure &&
+      plan.purpose !== 'preview' && plan.media !== 'audio' &&
+      target?.kind === 'title' && !target.audio && !target.versionId && !target.mediaSourceId &&
+      !this.explicitQuality && !this.fixedQuality && !remembered && !this.session.client.maxBitrate &&
+      !this.viewerSwitchPending(plan.sessionId) && !this.versionSwitchPending(plan.sessionId) && this.seeking.size === 0;
+  }
+
+  private bufferedStall(current: PlaybackState): boolean {
+    const { plan } = current;
+    const stall = this.stall;
+    const marks = stall?.marks;
+    if (!plan || !stall || !marks || stall.eventsDown || marks.seekTarget !== null || marks.audioOnlyOutput ||
+        (marks.sourceGeneration ?? plan.sourceGeneration) !== plan.sourceGeneration ||
+        (marks.seekGeneration ?? plan.seekGeneration) !== plan.seekGeneration ||
+        !this.canReduceResolution(current, plan)) return false;
+    // Require a few seconds at the playhead, beyond a transient underflow. A restart of a
+    // buffered stall can fail before demuxing enough to report any playable time.
+    return (Number.isFinite(marks.ahead) && marks.ahead >= 3) ||
+      (this.watch?.restartedBufferedStall === true && stall.unpresentedSince !== null &&
+        !this.watch.sessionPresented && marks.mediaArrived === true);
   }
 
   /**
@@ -3672,6 +3834,8 @@ export class Playback {
   }
 
   private end(): void {
+    this.silentSource.cancel();
+    this.liveOwner = undefined;
     this.clearPressedStart();
     this.trickplay.clear();
     this.trickplayOffer = undefined;
@@ -3691,7 +3855,7 @@ export class Playback {
     this.localTracks = false;
     this.fixedQuality = undefined;
     this.frameDrops = new FrameDropFallback();
-    this.frameDropLimit = undefined;
+    this.resolutionFallback = undefined;
     this.explicitQuality = false;
     this.pathSwitches.clear();
     this.deferredRefusals.clear();
@@ -3966,6 +4130,7 @@ export class Playback {
    * A session whose adapter cannot leaves it to the server's timeout. Returns the requests sent.
    */
   stopOnUnload(send: (request: UnloadRequest) => void): number {
+    this.cancelSilentSource();
     let sent = 0;
     for (const [sessionId, { adapter, plan }] of [...this.held]) {
       this.held.delete(sessionId);

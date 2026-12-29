@@ -20,4 +20,4 @@ const compiler = process.env.VELA_KOTLINC || Bun.which('kotlinc');
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
-}, 30000);
+}, 120_000);

@@ -44,11 +44,13 @@ struct VelaPlan: Decodable {
     /// Ether's first live plan can carry a cursor from an earlier view of the playlist.
     func explicitLiveStart(firstLoad: Bool, recoveryPosition: Double? = nil) -> Double? {
         guard isLive else { return nil }
-        let position = recoveryPosition ?? positionSeconds
+        // A retry uses the player's current clock. The live edge in the plan may predate that clock.
+        if let recoveryPosition, recoveryPosition.isFinite { return recoveryPosition }
+        let position = positionSeconds
         if live?.mode == "startOver" { return position }
         let edge = live?.liveEdgeSeconds.flatMap { $0.isFinite ? $0 : nil }
         if let edge, position >= edge { return nil }
-        let recovering = timeshiftRecoveryAtMs?.isFinite == true || recoveryPosition?.isFinite == true
+        let recovering = timeshiftRecoveryAtMs?.isFinite == true
         if firstLoad && seekGeneration <= 1 && sourceGeneration <= 1 && !recovering { return nil }
         return position.isFinite && (edge != nil || recovering) ? position : nil
     }

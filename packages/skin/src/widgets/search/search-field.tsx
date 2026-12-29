@@ -111,10 +111,9 @@ export function SearchField() {
     setTyping(true);
     focus(true, true);
   };
-  const closeKeyboard = (text: string) => {
+  const closeKeyboard = () => {
     setTyping(false);
     focus(false);
-    if (text !== query.text) query.change(text);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
   const keyboardButton = useRef<Focusable | null>(null);
@@ -126,7 +125,7 @@ export function SearchField() {
     doneFocus();
   };
   const doneKeyboard = (text: string) => {
-    closeKeyboard(text);
+    closeKeyboard();
     submit(text);
   };
   const { input, editorOwnsFocus } = useSearchFocus(ownSearchKeyboard ? openKeyboard : undefined);
@@ -301,6 +300,7 @@ export function SearchField() {
             value={query.text}
             placeholder={placeholder}
             doneLabel="Done"
+            onPublish={query.change}
             onDone={doneKeyboard}
             onClose={closeKeyboard}
             returnFocus={keyboardButton}

@@ -1,5 +1,5 @@
 import { SYMBOLS } from '../icons';
-import { useNativeList } from '../native-list';
+import { useNativeMixedList } from '../native-list';
 import { audioCardsOf, msg, type Card, type TitleActions } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { forwardRef, Fragment, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
@@ -204,7 +204,7 @@ export function AnchoredContextMenu<Action extends MenuAction>({ title, meta, an
 }) {
   const host = useHost();
   const look = useLook('sheet');
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const { fontScale } = useWindowDimensions();
   const [menuSize, setMenuSize] = useState<Size>({ width: look.sheetPx(PANEL_WIDTH), height: 1 });
   const first = useRef<ComponentRef<typeof FocusPressable> | null>(null);

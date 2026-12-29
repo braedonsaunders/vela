@@ -25,6 +25,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   let frame = 0, frameAt = 0, ratio = 1, scrollAt = -Infinity, windowAt = -Infinity;
   let windowKey = '', selectionKey = '', left = 0, scrollTop = 0;
   let selectionPending = false, firstKeyFrame = false;
+  let openingSelection = true;
   let held: string | undefined;
   let focusRail = false;
   let tabStop: HTMLButtonElement | undefined;
@@ -304,14 +305,14 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
-    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
+    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}`;
     if (!press && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
     const watch = press && focus && !focus.programme;
     props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
-      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
+      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt, opening: openingSelection && !press,
       action: watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
@@ -395,6 +396,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (!target) return;
     const index = engine.indexOf(target.channel);
     if (index === undefined) return;
+    openingSelection = false;
     focusRail = !!target.rail;
     setTabStop(event.target as HTMLButtonElement);
     engine.select(index, focusRail ? engine.minute : target.minute);
@@ -448,6 +450,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       nativeScroll = false;
       engine.select(index, engine.minute);
       focusRail = toRail;
+      openingSelection = false;
       focusRequest = true;
       selectionPending = true;
       invalidate();
@@ -464,6 +467,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const now = view.performance.now();
     if (read().diagnostics) { metrics.lastInput = now; metrics.lastKey = key; }
     firstKeyFrame = !motion;
+    openingSelection = false;
     const direction = key === startKey ? 'ArrowLeft' : key === endKey ? 'ArrowRight' : key;
     engine.keyDown(direction as Direction, now);
     selectionPending = true;

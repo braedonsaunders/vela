@@ -791,7 +791,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func programme(at index: Int, minute: CGFloat) -> GuideHit {
         let id = channels[index]["id"] as? String ?? ""
         let drawing = drawings[id]
-        let x = minute * scale - guideNumber(drawing?["originX"], 0)
+        // A start minute lies on the edge shared with the programme before; rounding must not pick that one.
+        let x = minute * scale - guideNumber(drawing?["originX"], 0) + 0.01
         for cell in drawing?["cells"] as? [[String: Any]] ?? [] {
             let left = guideNumber(cell["x"], 0), width = guideNumber(cell["width"], 0)
             if x >= left - 2, x < left + width + 2 {

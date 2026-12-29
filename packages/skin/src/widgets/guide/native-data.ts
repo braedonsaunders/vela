@@ -1,5 +1,5 @@
 import * as core from '@vela/core';
-import type { GuideChannel, RecordingMark } from '@vela/core';
+import type { GuideChannel, GuideModel, GuideRunwayModel, RecordingMark } from '@vela/core';
 import { androidGuideDrawing } from './drawing';
 import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
@@ -15,18 +15,66 @@ export function nativeGuideChannels(rows: GuideChannel[], from: number, to: numb
   });
 }
 
+/** Move a small priority answer into the mounted canvas's coordinate system. */
+function nativeTvRunway(model: GuideRunwayModel, origin: number) {
+  const offset = ((model.startsAt ?? origin) - origin) / 60000;
+  const shifted = (ranges: NonNullable<GuideModel['loadedRanges']>) =>
+    offset ? ranges.map(range => ({ from: range.from + offset, to: range.to + offset })) : ranges;
+  const coverage = shifted(model.loadedRanges ?? []);
+  const rowCoverage = new Map([...model.runwayRowCoverage].map(([id, ranges]) => [id, shifted(ranges)]));
+  const rows = new Map(core.guideClockRows(model).map(row => [row.id, offset
+    ? core.placeGuideChannel(row, row.listed, row.programmes.map(p => core.placeGuideProgramme(p, offset))) : row]));
+  return { rows, coverage, rowCoverage,
+    minutes: model.minutes + offset,
+    ticks: model.ticks.map(tick => ({ ...tick, minute: tick.minute + offset })) };
+}
+
+const nativeTvRunways = new WeakMap<GuideModel, { origin: number; value: ReturnType<typeof nativeTvRunway> }>();
+export function nativeTvRunwayAt(model: GuideRunwayModel, origin: number) {
+  const saved = nativeTvRunways.get(model);
+  if (saved?.origin === origin) return saved.value;
+  const value = nativeTvRunway(model, origin);
+  nativeTvRunways.set(model, { origin, value });
+  return value;
+}
+
+export function nativeTvConfirmedRow(models: readonly GuideRunwayModel[], origin: number, id: string, minute: number): GuideChannel | undefined {
+  for (let i = models.length - 1; i >= 0; i--) {
+    const frame = nativeTvRunwayAt(models[i]!, origin);
+    if (frame.rowCoverage.get(id)?.some(range => range.from <= minute && minute < range.to)) return frame.rows.get(id);
+  }
+}
+
+const tvPaintRows = new WeakMap<GuideChannel, { runway: GuideChannel; coverage: GuideModel['loadedRanges']; row: GuideChannel }>();
+export function mergeNativeTvGuideRow(base: GuideChannel | undefined, runway: GuideChannel,
+  coverage: NonNullable<GuideModel['loadedRanges']>): GuideChannel {
+  if (!base) return runway;
+  const cached = tvPaintRows.get(base);
+  if (cached?.runway === runway && cached.coverage === coverage) return cached.row;
+  const ids = new Set(runway.programmes.map(programme => programme.id));
+  const outside = base.programmes.filter(programme => !ids.has(programme.id) &&
+    !coverage.some(range => range.from < programme.at + programme.span && range.to > programme.at));
+  const programmes = [...outside, ...runway.programmes].sort((a, b) => a.at - b.at);
+  const row = core.placeGuideChannel(base, programmes.length > 0, programmes);
+  row.listingsLoaded = runway.listingsLoaded;
+  row.listingsUnavailable = runway.listingsUnavailable;
+  tvPaintRows.set(base, { runway, coverage, row });
+  return row;
+}
+
 export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number,
   compact = false, reuseDrawings = false) {
   const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);
   const prepare = (channel: GuideChannel, from: number, to: number, pending: boolean,
-    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[]) => {
+    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[], coverage?: GuideModel['loadedRanges']) => {
     const raw = compact ? programmes.map(p => core.guideProgrammeFacts(p)) : undefined;
     const compactRow = raw?.every(Boolean);
     return {
-      from, to, pending, programmes, recording,
+      from, to, pending, programmes, recording, coverage,
       row: { id: channel.id, name: channel.name, number: channel.number, logo: channel.logo,
         logoKey: logoIdentity(channel.id, channel.logo), loaded: channel.listingsLoaded && !pending, listed: channel.listed,
         unavailable: Boolean(channel.listingsUnavailable),
+        ...(coverage && { coverage }),
         android: { favourite: channel.favorite, group: channel.group, listed: channel.listed,
           unavailable: Boolean(channel.listingsUnavailable), progress: null },
         cells: programmes.map((p, index) => ({ id: p.id, at: p.at, span: p.span,
@@ -39,10 +87,10 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
   // A listing page outside the paint window can replace the channel object
   // without changing what Android touch needs to draw.
   const recent = new Map<string, { channel: GuideChannel; entries: ReturnType<typeof prepare>[] }>();
-  return (channel: GuideChannel, from: number, to: number, pendingTail: boolean, marks: ReadonlyMap<string, RecordingMark> | undefined) => {
+  return (channel: GuideChannel, from: number, to: number, pendingTail: boolean, marks: ReadonlyMap<string, RecordingMark> | undefined, coverage?: GuideModel['loadedRanges']) => {
     const pending = pendingTail && channel.listingsLoaded;
     const entries = cache.get(channel) ?? [];
-    const sameWindow = entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending);
+    const sameWindow = entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending && entry.coverage === coverage);
     if (sameWindow && sameWindow.programmes.every((p, i) => sameWindow.recording[i] === marks?.get(p.id))) return sameWindow;
     const programmes = sameWindow?.programmes ?? channel.programmes.filter(p => p.at + p.span > from && p.at < to);
     const last = reuseDrawings ? recent.get(channel.id) : undefined;
@@ -51,10 +99,10 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
       old.favorite === channel.favorite && old.group === channel.group && old.archiveDays === channel.archiveDays &&
       old.listed === channel.listed && old.listingsLoaded === channel.listingsLoaded &&
       old.listingsUnavailable === channel.listingsUnavailable;
-    const reused = compatible ? last.entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending &&
+    const reused = compatible ? last.entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending && entry.coverage === coverage &&
       entry.programmes.length === programmes.length &&
       entry.programmes.every((p, i) => p === programmes[i] && entry.recording[i] === marks?.get(p.id))) : undefined;
-    const entry = reused ?? prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)));
+    const entry = reused ?? prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)), coverage);
     const retained = [entry, ...entries.filter(item => item !== sameWindow).slice(0, 2)];
     cache.set(channel, retained);
     if (reuseDrawings) {
@@ -154,10 +202,16 @@ export function appleGuidePaintRows(first: number, count: number, visible: numbe
 }
 
 /** Keep a TV row raster at the same origin across nearby focus steps. */
-export function tvGuideDrawingWindow(viewport: { from: number; to: number }, minutes: number, gutter = 60) {
+/**
+ * Prepare whole three-hour buckets around the viewport. A view holding Right already reports its far edge three
+ * hours ahead; its near edge stays at the ruler, so Left adds that lead here. Without it the view stops at the
+ * long programme it keeps in reserve before the next bucket is asked for.
+ */
+export function tvGuideDrawingWindow(viewport: { from: number; to: number; drive?: string }, minutes: number, gutter = 60) {
   const bucket = 180;
+  const lead = viewport.drive === 'left' ? bucket : 0;
   return {
-    from: Math.max(0, Math.floor((viewport.from - gutter) / bucket) * bucket),
+    from: Math.max(0, Math.floor((viewport.from - gutter - lead) / bucket) * bucket),
     to: Math.min(minutes, Math.ceil((viewport.to + gutter) / bucket) * bucket),
   };
 }
@@ -174,6 +228,23 @@ export function androidTVGuideDrawingWindow(
     from: Math.max(0, Math.floor((viewport.from - left) / bucket) * bucket),
     to: Math.min(minutes, Math.ceil((viewport.to + right) / bucket) * bucket),
   };
+}
+
+/** A report that says the viewer pressed or moved. New listings report the resting programme again. */
+export function nativeCursorMoved(next: { channel: string; minute: number; press?: boolean },
+  previous: { channel: string; minute: number }): boolean {
+  return next.press === true || next.channel !== previous.channel || Math.abs(next.minute - previous.minute) >= 1;
+}
+
+type GuideTimeline = Pick<GuideModel, 'startsAt' | 'minutes' | 'day'>;
+
+/** TV listings can extend the mounted canvas without waiting for the chrome to render another day. */
+export function compatibleNativeGuideListings<T extends GuideTimeline>(
+  rendered: GuideTimeline, listings: T | null, allowExtension: boolean,
+): T | null {
+  if (!listings || listings.startsAt !== rendered.startsAt) return null;
+  if (listings.minutes === rendered.minutes) return listings;
+  return allowExtension && listings.day === rendered.day && listings.minutes > rendered.minutes ? listings : null;
 }
 
 /** Keep programme drawings on both sides, plus the native gesture's predicted edge. */

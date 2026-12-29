@@ -27,9 +27,14 @@ export function liveJoinPosition(session: LiveJoin, at: number, targetSeconds: n
   return atEdge || belowWindow ? Math.max(liveWindowStart ?? 0, liveEdge - targetSeconds) : at;
 }
 
-export function nativeLiveEdgeStart(seekable: Pick<TimeRanges, 'length' | 'start' | 'end'>, targetSeconds: number): number | null {
+/**
+ * WebKit can report a live range without an end just after the metadata. A seek there may be ignored, which leaves
+ * the player at the far end of the window, so the join then uses the server's live position (`planned`).
+ */
+export function nativeLiveEdgeStart(seekable: Pick<TimeRanges, 'length' | 'start' | 'end'>, targetSeconds: number, planned?: number): number | null {
   for (let i = seekable.length - 1; i >= 0; i--) {
     const start = seekable.start(i), end = seekable.end(i);
+    if (end === Infinity) return planned === undefined || !Number.isFinite(planned) ? null : Math.max(start, planned);
     if (start < end) return nativeLiveStart(end - targetSeconds, seekable);
   }
   return null;

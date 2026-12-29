@@ -29,6 +29,8 @@ export interface VelaPlatform {
   secrets: SecretStore;
   /** Local playback preferences, without session credentials. */
   playbackPreferences?: SecretStore;
+  /** Remove a signed-out viewer's persisted opening guide rows. */
+  clearGuideOpening?(serverId: string, viewerId: string): void;
   /** This device as servers list it ("Apple TV", "tvos"). */
   device: { name: string; platform: string };
   appVersion: string;

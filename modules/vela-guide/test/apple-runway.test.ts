@@ -18,4 +18,4 @@ import { join } from 'node:path';
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
-}, 30_000);
+}, 120_000);

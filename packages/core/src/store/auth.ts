@@ -291,7 +291,10 @@ export class Auth {
     roster.remove(selection);
     dropGuideScopes(active ? undefined : serverId);
     try {
-      if (viewer) await this.downloads?.removeViewer(serverId, viewer);
+      if (viewer) {
+        this.platform.clearGuideOpening?.(serverId, viewer);
+        await this.downloads?.removeViewer(serverId, viewer);
+      }
     } finally {
       if (active) this.session.resetSession();
       else this.session.serverSessionChanged(serverId);
@@ -1126,7 +1129,10 @@ export class Auth {
       const viewerId = stored?.viewer.id || this.box.get().auth.viewerId;
       await endSession(connection, this.session);
       dropGuideScopes(this.session.epoch === epoch ? undefined : connection.record.id);
-      if (viewerId) await this.downloads?.removeViewer(connection.record.id, viewerId);
+      if (viewerId) {
+        this.platform.clearGuideOpening?.(connection.record.id, viewerId);
+        await this.downloads?.removeViewer(connection.record.id, viewerId);
+      }
       if (epoch === this.session.epoch) {
         this.cancelQuick();
         this.session.resetSession();

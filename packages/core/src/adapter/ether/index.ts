@@ -1176,11 +1176,12 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
   }
 
-  async guideLineup(first?: (channels: V.Channel[]) => void, prefix?: (channels: readonly V.Channel[]) => void): Promise<V.Channel[] | null> {
+  async guideLineup(first?: (channels: V.Channel[]) => void, prefix?: (channels: readonly V.Channel[]) => void,
+    beforePage?: () => Promise<void> | undefined): Promise<V.Channel[] | null> {
     const limit = this.lineupBatchLimit;
     if (!limit) return null;
     return readGuidePages(cursor => this.http.request<V.Page<V.Channel>>(
-      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix);
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix, beforePage);
   }
 
   guide(guideQuery: V.GuideQuery) {

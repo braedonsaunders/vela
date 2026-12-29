@@ -3,11 +3,13 @@ import type { Page } from '../wire';
 import { guideModelTrace } from './diagnostics';
 
 async function readPages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void,
-  prefix?: (items: readonly T[]) => void): Promise<T[]> {
+  prefix?: (items: readonly T[]) => void, beforePage?: () => Promise<void> | undefined): Promise<T[]> {
   const items: T[] = [];
   const cursors = new Set<string>();
   let cursor: string | undefined;
   do {
+    const waiting = cursor && beforePage?.();
+    if (waiting) await waiting;
     const started = performance.now();
     const page = await read(cursor);
     guideModelTrace('page', page.items.length, Math.round(performance.now() - started));
@@ -33,9 +35,9 @@ const RESTARTS = 3;
 
 /** Every page. `first` gets the first page as soon as it is here when more follow. */
 export async function readGuidePages<T>(read: (cursor?: string) => Promise<Page<T>>, first?: (items: T[]) => void,
-  prefix?: (items: readonly T[]) => void): Promise<T[]> {
+  prefix?: (items: readonly T[]) => void, beforePage?: () => Promise<void> | undefined): Promise<T[]> {
   for (let restart = 0; ; restart++) {
-    try { return await readPages(read, first, prefix); }
+    try { return await readPages(read, first, prefix, beforePage); }
     catch (error) { if (restart === RESTARTS || !guidePagesExpired(error)) throw error; }
   }
 }

@@ -100,6 +100,7 @@ func key(_ plan: VelaPlan) -> String { plan.sourceKey(plan.selectedPath!) }
         let paused = plan(seek: 1, live: true, position: 120, edge: 240, source: 1)
         precondition(paused.explicitLiveStart(firstLoad: false) == 120)
         precondition(paused.explicitLiveStart(firstLoad: true, recoveryPosition: 120) == 120)
+        precondition(paused.explicitLiveStart(firstLoad: false, recoveryPosition: 360) == 360)
         precondition(plan(seek: 1, live: true, position: 120, edge: 240).explicitLiveStart(firstLoad: true) == 120)
         print("media timeline passed")
     }

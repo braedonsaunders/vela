@@ -41,10 +41,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     history?.remember(text);
     doneFocus();
   };
-  const closeKeyboard = (text: string) => {
-    keyboard(false);
-    if (text !== query.text) query.change(text);
-  };
+  const closeKeyboard = () => keyboard(false);
   const drawn = useInheritedText();
   const inherited = useContext(InheritedContext);
   const quiet = useMemo(() => {
@@ -112,7 +109,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       {typing && (
         <SearchKeyboard label={label ?? msg('ui.searchYourLibrary')} value={query.text}
           placeholder={placeholder} doneLabel="Done"
-          onDone={text => { closeKeyboard(text); submit(text); }} onClose={closeKeyboard}
+          onPublish={query.change} onDone={text => { closeKeyboard(); submit(text); }} onClose={closeKeyboard}
           returnFocus={entry} testID={`search-${ctx.index}-keyboard`} />
       )}
     </View>

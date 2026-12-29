@@ -502,7 +502,10 @@ export class Servers {
       const stored = await this.session.tokens(connection);
       const viewerId = stored?.viewer.id || (connection === this.session.selected() ? this.box.get().auth.viewerId : '');
       await endSession(connection, this.session);
-      if (viewerId) await this.downloads?.removeViewer(id, viewerId);
+      if (viewerId) {
+        this.platform.clearGuideOpening?.(id, viewerId);
+        await this.downloads?.removeViewer(id, viewerId);
+      }
       if (connection === this.session.selected() && epoch === this.session.epoch) this.session.resetSession();
       else {
         this.session.serverSessionChanged?.(id);

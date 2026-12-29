@@ -22,6 +22,22 @@ internal static class LiveTimeline
     internal static bool IsStartOver(JsonElement plan) =>
         Get(Get(plan, "live"), "mode") is { ValueKind: JsonValueKind.String } mode && mode.GetString() == "startOver";
 
+    /// <summary>A channel the server can move (Go live, a seek). The plan a channel opens with may not say so yet:
+    /// the server names the rewind window once it has published media, so ask the current plan.</summary>
+    internal static bool IsTimeshifted(JsonElement plan) =>
+        Get(Get(plan, "live"), "timeshift").ValueKind == JsonValueKind.Object && !IsStartOver(plan);
+
+    /// <summary>How long a live playlist's newest segments run: the longest of the three FFmpeg joins behind.
+    /// EXT-X-TARGETDURATION is only a ceiling (a server may announce 5 s and publish 2 s), so it counts only for a
+    /// playlist without segments. Null when neither can be read.</summary>
+    internal static double? SegmentSeconds(string playlist)
+    {
+        var newest = Regex.Matches(playlist, @"(?m)^#EXTINF:\s*(\d+(?:\.\d+)?)").TakeLast(3).Select(match => match.Groups[1].Value).ToArray();
+        if (newest.Length == 0 && Regex.Match(playlist, @"(?m)^#EXT-X-TARGETDURATION:\s*(\d+(?:\.\d+)?)\s*$") is { Success: true } target) newest = [target.Groups[1].Value];
+        double longest = newest.Select(value => double.Parse(value, NumberStyles.Float, CultureInfo.InvariantCulture)).DefaultIfEmpty().Max();
+        return longest is > 0 and <= 60 ? longest : null;
+    }
+
     internal static double? RequestedLiveStart(JsonElement plan, bool firstLoad)
     {
         var live = Get(plan, "live");
@@ -124,19 +140,19 @@ internal static class LiveTimeline
 
     /// <summary>How far behind the edge live normally plays: the plan's target (else 6 s), and never closer than
     /// the three segments FFmpeg joins behind the newest one, or a normal lag would be told as a delay.</summary>
-    internal static double Latency(JsonElement plan, double? targetDuration)
+    internal static double Latency(JsonElement plan, double? segmentSeconds)
     {
         double wanted = Number(Get(plan, "livePolicy"), "targetLatencySeconds") is double t && t > 0 ? t : 6;
-        return targetDuration is double target && target > 0 ? Math.Max(wanted, 3 * target) : wanted;
+        return segmentSeconds is double segment && segment > 0 ? Math.Max(wanted, 3 * segment) : wanted;
     }
 
     /// <summary>The live window, or null while unknown. A channel's is what mpv holds and can seek in: the newest
     /// of its cached seekable ranges. Start over's starts at the programme's start; its edge is the plan's, grown
     /// in real time since the plan arrived, or the cache's when newer.</summary>
-    internal static LiveWindow? Read(JsonElement plan, JsonElement? cacheState, double origin, DateTime receivedAt, DateTime now, double? targetDuration)
+    internal static LiveWindow? Read(JsonElement plan, JsonElement? cacheState, double origin, DateTime receivedAt, DateTime now, double? segmentSeconds)
     {
         if (!IsLive(plan)) return null;
-        double latency = Latency(plan, targetDuration), segment = targetDuration is double d && d > 0 ? d : 2;
+        double latency = Latency(plan, segmentSeconds), segment = segmentSeconds is double d && d > 0 ? d : 2;
         (double Start, double End)? newest = null;
         if (cacheState is JsonElement state && Get(state, "seekable-ranges") is { ValueKind: JsonValueKind.Array } ranges)
             foreach (var range in ranges.EnumerateArray())
@@ -186,6 +202,20 @@ internal static class LiveTimeline
     {
         if (!double.IsFinite(seconds) || window.Start is not double start || window.Edge is not double edge || edge < start) return null;
         return Math.Min(Math.Max(seconds, start), Math.Max(start, edge - 1));
+    }
+
+    /// <summary>Where mpv goes when the server moved a timeshifted channel (Go live or a seek: a new seek generation
+    /// on the same source). Null when mpv doesn't hold that moment, so the stream has to be opened there.</summary>
+    internal static double? ServerSeekTarget(LiveWindow? window, double position, JsonElement plan)
+    {
+        if (Number(plan, "positionSeconds") is not double wanted || window?.Start is not double start || window.Edge is not double held) return null;
+        if (Number(Get(plan, "live"), "liveEdgeSeconds") is double edge && wanted >= edge - 0.5)
+        {
+            // A long pause fills the buffer and mpv stops reading: what it holds is no longer live.
+            if (edge - held > window.Latency + 2 * window.Segment) return null;
+            return CatchUpTarget(window, position) ?? position;
+        }
+        return wanted < start || wanted > held + window.Latency ? null : Clamp(window, wanted);
     }
 
     /// <summary>Where a paused live stream resumes when the window slid past its position meanwhile: a little

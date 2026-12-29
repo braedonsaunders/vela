@@ -35,6 +35,8 @@ export interface ControlsTimeline {
 export interface NativePlayerControlsProps extends ViewProps {
   model: ControlsTimeline;
   enabled: boolean;
+  /** Whether the clock moves: also under a menu, which takes `enabled` away. */
+  ticking: boolean;
   preferred: boolean;
   diagnostics: boolean;
   nextUp?: number;

@@ -9,7 +9,7 @@ export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
 export type { FailureKind } from './store/state';
-export { advanceGuideClock, guideFocus, guideOpeningRows, guideTicks, liveIdentity, loadGuide, refreshGuideLineup, sameGuideClockDay, warmGuideListings } from './live/guide';
+export { advanceGuideClock, guideFocus, guideOpeningFrame, guideOpeningRows, guideTicks, liveIdentity, loadGuide, loadGuideRunway, refreshGuideLineup, sameGuideClockDay, warmGuideListings } from './live/guide';
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
   guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
@@ -71,7 +71,7 @@ export type { PlaylistsState } from './store/playlists';
 export type { ReceiptKind } from './store/receipts';
 export type { AppearanceModel, DocEntryModel } from './appearance';
 export { launchDestination, liveTvDestination, LIVE_TV_ENTRY_TIMEOUT_MS, readLaunchSettings, readLiveTvEntry, saveLaunchSettings, saveLiveTvEntry, type LaunchSettings, type LiveTvEntry } from './live/launch';
-export type { GuideApi, GuideChannel, GuideModel, GuideProgramme } from './live/guide';
+export type { GuideApi, GuideChannel, GuideModel, GuideProgramme, GuideRunwayModel } from './live/guide';
 export type { SecretStore } from './session';
 export { cachedSecretStore } from './session/cached-store';
 export type { ServerKind } from './session/servers';

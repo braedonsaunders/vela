@@ -50,6 +50,9 @@ test('Safari is sent to live only as far as it can seek', () => {
   expect(nativeLiveEdgeStart(range([0, 0]), 12)).toBeNull();
   expect(nativeLiveEdgeStart(range([4, 40], [40, 40]), 12)).toBe(28);
   expect(nativeLiveEdgeStart(range([4, 8]), 12)).toBe(4);
+  // A range without an end takes the server's live position. Without one there is nothing to seek to yet.
+  expect(nativeLiveEdgeStart(range([0, Infinity]), 12, 3588)).toBe(3588);
+  expect(nativeLiveEdgeStart(range([0, Infinity]), 12)).toBeNull();
 });
 
 test('Safari joins the next playable range when the live target lies in a gap', () => {

@@ -3,15 +3,15 @@ import ExpoModulesCore
 import React
 import UIKit
 
-enum BrowseDirection: String {
+public enum BrowseDirection: String {
     case up, down, left, right
 
-    init?(event: String) {
+    public init?(event: String) {
         guard event.hasPrefix("long") else { return nil }
         self.init(rawValue: event.dropFirst(4).lowercased())
     }
 
-    init?(press: UIPress) {
+    public init?(press: UIPress) {
         switch press.key?.keyCode {
         case .keyboardUpArrow: self = .up; return
         case .keyboardDownArrow: self = .down; return
@@ -28,8 +28,16 @@ enum BrowseDirection: String {
         }
     }
 
-    var horizontal: Bool { self == .left || self == .right }
+    public var horizontal: Bool { self == .left || self == .right }
     var sign: CGFloat { self == .left || self == .up ? -1 : 1 }
+    public var heading: UIFocusHeading {
+        switch self {
+        case .up: return .up
+        case .down: return .down
+        case .left: return .left
+        case .right: return .right
+        }
+    }
 
     func edge(of rect: CGRect, ahead: Bool) -> CGFloat {
         let high = (sign > 0) == ahead
@@ -37,14 +45,15 @@ enum BrowseDirection: String {
         return high ? rect.maxY : rect.minY
     }
 
-    func point(_ origin: CGPoint, advancing by: CGFloat) -> CGPoint {
+    public func point(_ origin: CGPoint, advancing by: CGFloat) -> CGPoint {
         horizontal ? CGPoint(x: origin.x + by * sign, y: origin.y)
             : CGPoint(x: origin.x, y: origin.y + by * sign)
     }
 
     func axis(of point: CGPoint) -> CGFloat { horizontal ? point.x : point.y }
+    func crossAxis(of point: CGPoint) -> CGFloat { horizontal ? point.y : point.x }
 
-    func remaining(in scroll: UIScrollView) -> CGFloat {
+    public func remaining(in scroll: UIScrollView) -> CGFloat {
         let inset = scroll.adjustedContentInset
         let origin = horizontal ? scroll.bounds.minX : scroll.bounds.minY
         let minimum = horizontal ? -inset.left : -inset.top
@@ -56,21 +65,59 @@ enum BrowseDirection: String {
 
 /// Keep UIKit focus in the same viewport during a hold. Moving it to a new card is a
 /// separate operation, performed when travel ends.
-final class BrowseFocusAnchor: UIView {
-    override var canBecomeFocused: Bool { true }
-    override var canBecomeFirstResponder: Bool { isFocused }
+public final class BrowseFocusAnchor: UIView {
+    private weak var shell: VelaHomeFocusScope?
+    var interrupt: ((UIPress) -> Bool)?
+    public override var canBecomeFocused: Bool { true }
+    public override var canBecomeFirstResponder: Bool { isFocused }
 
-    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        let unhandled = presses.filter { BrowseDirection(press: $0) == nil }
+    public override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        let unhandled = presses.filter { interrupt?($0) != true && BrowseDirection(press: $0) == nil }
         if !unhandled.isEmpty { super.pressesBegan(unhandled, with: event) }
     }
 
-    override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    public override func pressesChanged(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
         let unhandled = presses.filter { BrowseDirection(press: $0) == nil }
         if !unhandled.isEmpty { super.pressesChanged(unhandled, with: event) }
     }
 
-    static func request(_ view: UIView) {
+    public func park(in viewport: UIView, coverShell: Bool = false) -> Bool {
+        var ancestor = viewport.superview
+        while let view = ancestor {
+            if let scope = view as? VelaHomeFocusScope {
+                scope.parkedAnchor = self
+                shell = scope
+                break
+            }
+            ancestor = view.superview
+        }
+        // A focus search starts at the edge of the focused view. When the
+        // shell owns the viewport, include its fixed controls in that area.
+        let host = coverShell ? (shell ?? viewport) : viewport
+        frame = host.bounds
+        host.addSubview(self)
+        if let system = UIFocusSystem.focusSystem(for: self) {
+            system.requestFocusUpdate(to: self)
+            system.updateFocusIfNeeded()
+        }
+        if !isFocused { Self.request(self) }
+        if isFocused { becomeFirstResponder(); return true }
+        return false
+    }
+
+    public func unpark() {
+        if shell?.parkedAnchor === self { shell?.parkedAnchor = nil }
+        shell = nil
+        interrupt = nil
+        resignFirstResponder()
+    }
+
+    public override func shouldUpdateFocus(in context: UIFocusUpdateContext) -> Bool {
+        if context.previouslyFocusedView === self, !context.focusHeading.isEmpty { return false }
+        return super.shouldUpdateFocus(in: context)
+    }
+
+    public static func request(_ view: UIView) {
         guard let system = UIFocusSystem.focusSystem(for: view) else { return }
         var ancestor = view.superview
         while let parent = ancestor {
@@ -84,6 +131,7 @@ final class BrowseFocusAnchor: UIView {
             }
             ancestor = parent.superview
         }
+        guard !view.isFocused else { return }
         system.requestFocusUpdate(to: view)
         system.updateFocusIfNeeded()
     }

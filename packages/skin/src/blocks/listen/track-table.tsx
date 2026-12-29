@@ -1,5 +1,5 @@
 import { useHost } from '../../host';
-import { useNativeList, type ListEvent, type ListRow } from '../../native-list';
+import { useNativeMixedList, type ListEvent, type ListRow } from '../../native-list';
 // The `trackTable` block's engine: a tracklist. Number (a play control on hover, a live meter on the
 // track playing), cover, title and artist, album, the heart, duration and the row's menu.
 // Double-click or Enter plays from that track; right-click or long-press opens the menu at the
@@ -48,12 +48,12 @@ interface TrackListProps { tracks: Card[]; options?: TrackListOptions }
 const defaultOptions: TrackListOptions = {};
 
 export function TrackList(props: TrackListProps) {
-  const Surface = useNativeList();
+  const Surface = useNativeMixedList();
   return Surface ? <NativeTrackList {...props} Surface={Surface} /> : <ReactTrackList {...props} />;
 }
 
 function NativeTrackList({ tracks, options = defaultOptions, Surface }: TrackListProps & {
-  Surface: NonNullable<ReturnType<typeof useNativeList>>;
+  Surface: NonNullable<ReturnType<typeof useNativeMixedList>>;
 }) {
   const host = useHost();
   const app = useMusic();

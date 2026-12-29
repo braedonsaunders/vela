@@ -8,7 +8,7 @@ const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
 const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
-  isLive, isStartOver, requestedLiveStart, demuxerOptions, liveClockOrigin, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, seekLanded, subtitleDelay } = require('./logic');
+  isLive, isStartOver, isTimeshifted, requestedLiveStart, demuxerOptions, liveClockOrigin, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, seekLanded, subtitleDelay } = require('./logic');
 // A downloaded title plays from disk: its vela-app://app/vela-downloads/ URLs become the validated local
 // paths, which mpv opens itself; the media proxy and its grant are never involved.
 const downloads = () => downloadsRoot(require('electron').app.getPath('userData'));
@@ -250,7 +250,7 @@ async function create({ window, emit }) {
           if (Math.abs(position - liveSeek.target) >= 1) subtitleEpoch++;
           liveSeek = null;
         }
-        const window = liveWindow({ plan, cacheState: p['demuxer-cache-state'], origin: offset, receivedAt: planReceivedAt, now: Date.now(), targetDuration: proxy.targetDuration() });
+        const window = liveWindow({ plan, cacheState: p['demuxer-cache-state'], origin: offset, receivedAt: planReceivedAt, now: Date.now(), segmentSeconds: proxy.segmentSeconds() });
         // A stall while playing is the connection, not a seek or a pause.
         const reconnecting = state === 'buffering' && !p.pause && !p.seeking && !liveSeek && pendingSeek == null;
         const report = liveSnapshot(window, liveSeek?.target ?? position, liveBehind, reconnecting);
@@ -300,7 +300,7 @@ async function create({ window, emit }) {
   /** The live window and position now, on the axis of the reported position. */
   async function liveNow(origin) {
     const [time, cacheState] = await Promise.all([get('time-pos'), get('demuxer-cache-state')]);
-    return { position: (time || 0) + origin, window: liveWindow({ plan, cacheState, origin, receivedAt: planReceivedAt, now: Date.now(), targetDuration: proxy.targetDuration() }) };
+    return { position: (time || 0) + origin, window: liveWindow({ plan, cacheState, origin, receivedAt: planReceivedAt, now: Date.now(), segmentSeconds: proxy.segmentSeconds() }) };
   }
   /** A seek inside the live window mpv holds; false when mpv refused it. */
   async function liveSeekTo(target, origin, startup = false) {
@@ -378,10 +378,18 @@ async function create({ window, emit }) {
         return;
       }
       const key = `${plan.sessionId}:${selected.id}:${plan.sourceGeneration}`;
-      const loading = source !== key;
+      const seekKey = `${key}:${plan.seekGeneration}`;
+      // The server moved a timeshifted channel: follow it inside mpv's buffer, or open the stream there.
+      let moved;
+      const origin = liveStartup?.clockOrigin ?? (selected.timelineOriginSeconds || 0);
+      if (source === key && seek !== seekKey && isTimeshifted(plan)) {
+        const now = await liveNow(origin);
+        moved = { from: now.position, target: serverSeekTarget(now.window, now.position, plan) };
+      }
+      const loading = source !== key || moved?.target === null;
       if (loading) {
         // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
-        liveStartup = selected.transport === 'hls' && plan.live?.timeshift && !isStartOver(plan)
+        liveStartup = selected.transport === 'hls' && isTimeshifted(plan)
           ? { key: ++liveStartupId, live: plan.live, requested: requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
         clearLoad();
@@ -393,7 +401,6 @@ async function create({ window, emit }) {
         liveBehind=false; liveSeek=null; subtitleWindow=undefined; appliedDelay=undefined;
         await cmd('set_property','speed',1);
       }
-      const seekKey = `${key}:${plan.seekGeneration}`;
       if (seek !== seekKey) {
         const target = Math.max(0,plan.positionSeconds-(selected.timelineOriginSeconds || 0));
         // A channel joins at its edge: its plan position is not on mpv's timeline. Start over starts at its position.
@@ -403,6 +410,7 @@ async function create({ window, emit }) {
           await showCaptions(false);
         }
         seek=seekKey;
+        if (!loading && moved && Math.abs(moved.target - moved.from) > 0.25) await liveSeekTo(moved.target, origin, true);
       }
       // Live pause and play are the viewer's, held here: a refreshed live plan does not undo them.
       if (!isLive(plan) || loading) await cmd('set_property','pause',plan.state === 'paused');

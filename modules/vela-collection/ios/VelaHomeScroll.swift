@@ -11,14 +11,12 @@ final class VelaHomeScroll: ExpoView {
 
     private weak var scroll: UIScrollView?
     private var focusIsParked = false
-    private weak var shellFocus: VelaHomeFocusScope?
     private weak var selected: UIView?
     private let anchor = BrowseFocusAnchor()
     private let outline = CAShapeLayer()
     private var display: CADisplayLink?
     private var direction: BrowseDirection?
-    private var released: CFTimeInterval?
-    private var previousTime: CFTimeInterval = 0
+    private var clock: BrowseHoldClock?
     private var couldScroll = true
     private var transverse: CGFloat = 0
     private var speed: CGFloat = 0
@@ -89,7 +87,7 @@ final class VelaHomeScroll: ExpoView {
               let direction = BrowseDirection(event: name),
               let action = event["eventKeyAction"] as? Int else { return }
         if action != 0 {
-            if self.direction == direction { released = CACurrentMediaTime() }
+            if self.direction == direction { clock?.end(at: CACurrentMediaTime()) }
             return
         }
         guard display == nil, !reduceMotion, !UIAccessibility.isReduceMotionEnabled,
@@ -108,25 +106,12 @@ final class VelaHomeScroll: ExpoView {
         scroll.isScrollEnabled = false
         // The viewport is the focus item during travel. Repeated presses start
         // their directional search beyond its edge.
-        anchor.frame = bounds
-        addSubview(anchor)
         focusIsParked = true
-        var parent = superview
-        while let view = parent {
-            if let scope = view as? VelaHomeFocusScope {
-                scope.parkedAnchor = anchor
-                shellFocus = scope
-                break
-            }
-            parent = view.superview
-        }
-        BrowseFocusAnchor.request(anchor)
-        guard anchor.isFocused else { finish(restoreFocus: false); return }
-        anchor.becomeFirstResponder()
+        guard anchor.park(in: self) else { finish(restoreFocus: false); return }
         select(focus)
 
         refreshShelves(in: scroll)
-        previousTime = CACurrentMediaTime()
+        clock = BrowseHoldClock(start: CACurrentMediaTime())
         if BrowseGlideTrace.enabled { trace = BrowseGlideTrace(direction.horizontal ? "home-rail" : "home") }
         let link = CADisplayLink(target: self, selector: #selector(tick(_:)))
         display = link
@@ -179,13 +164,9 @@ final class VelaHomeScroll: ExpoView {
             finish(restoreFocus: false)
             return
         }
-        let interval = link.timestamp - previousTime
-        guard interval > 0 else { return }
-        let elapsed = min(0.04, interval)
-        previousTime = link.timestamp
-        let throttle = released.map { max(0, 1 - (link.timestamp - $0) / 0.12) } ?? 1
-        if throttle <= 0 {
-            trace?.append(interval, 0, "released")
+        guard let frame = clock?.tick(at: link.timestamp) else { return }
+        if frame.ended {
+            trace?.append(frame.interval, 0, "released")
             finish(restoreFocus: true)
             return
         }
@@ -201,12 +182,12 @@ final class VelaHomeScroll: ExpoView {
             shelf.prepareHomeViewport()
             if !shelf.homeViewportHasArtwork { room = min(room, max(0, entrance)) }
         }
-        let distance = min(room, speed * elapsed * throttle)
+        let distance = min(room, speed * frame.elapsed)
         if distance > 0 {
             scroll.setContentOffset(direction.point(viewport.origin, advancing: distance), animated: false)
         }
         let moved = direction.axis(of: scroll.bounds.origin) - direction.axis(of: viewport.origin)
-        trace?.append(interval, moved, abs(moved) > 0.05 ? "moved" : remaining < 0.5 ? "edge" : "a")
+        trace?.append(frame.interval, moved, abs(moved) > 0.05 ? "moved" : remaining < 0.5 ? "edge" : "a")
         let visible = visibleViewport(in: scroll)
         if let frame = outlinedFrame(in: scroll),
            HomeGlideVisibility(frame: frame, in: visible) == .full {
@@ -234,9 +215,9 @@ final class VelaHomeScroll: ExpoView {
         return clip.intersects(frame) ? frame : nil
     }
 
-    private func candidates(in scroll: UIScrollView, direction: BrowseDirection) -> HomeGlideFocusChoice<UIView> {
+    private func candidates(in scroll: UIScrollView, direction: BrowseDirection) -> BrowseFocusChoice<UIView> {
         let viewport = visibleViewport(in: scroll)
-        var choice = HomeGlideFocusChoice<UIView>()
+        var choice = BrowseFocusChoice<UIView>()
         func visit(_ view: UIView, visible: CGRect) {
             guard !view.isHidden, view.alpha > 0.01, view.isUserInteractionEnabled else { return }
             let frame = scroll.convert(view.bounds, from: view)
@@ -280,8 +261,7 @@ final class VelaHomeScroll: ExpoView {
     private func finish(restoreFocus: Bool) {
         let scroller = scroll
         focusIsParked = false
-        if shellFocus?.parkedAnchor === anchor { shellFocus?.parkedAnchor = nil }
-        shellFocus = nil
+        anchor.unpark()
         var target: UIView?
         if restoreFocus, anchor.isFocused, let scroll = scroller, let direction {
             let viewport = visibleViewport(in: scroll)
@@ -294,11 +274,10 @@ final class VelaHomeScroll: ExpoView {
         trace?.finish()
         trace = nil
         direction = nil
-        released = nil
+        clock = nil
         outline.removeFromSuperlayer()
         (selected as? CollectionCell)?.pose(false)
         selected = nil
-        anchor.resignFirstResponder()
         if let target { BrowseFocusAnchor.request(target) }
         anchor.removeFromSuperview()
         scroller?.isScrollEnabled = couldScroll

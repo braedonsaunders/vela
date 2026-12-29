@@ -6,13 +6,22 @@ namespace Vela.Windows;
 /// was built with, for support and hardware verification. It contains no server, account or media data.</summary>
 internal static class AvReport
 {
-    const string DecoderFallbackMarker = "hardware-first-frame-timeout";
+    const string PlaybackLaneMarker = "playback-lane-unresponsive";
 
-    internal static void RecordDecoderFallback(string dataPath) => _ = Task.Run(() =>
+    internal static void RecordDecoderFallback(string dataPath) => RecordMarker(dataPath, FirstFrameWatchdog.Reason);
+    internal static void RecordPlaybackLaneFailure(string dataPath) => RecordMarker(dataPath, PlaybackLaneMarker);
+
+    private static void RecordMarker(string dataPath, string reason) => _ = Task.Run(() =>
     {
-        try { File.WriteAllText(Path.Combine(dataPath, DecoderFallbackMarker), ""); }
+        try { File.WriteAllText(Path.Combine(dataPath, reason), ""); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     });
+
+    private static object? ReadMarker(string dataPath, string reason)
+    {
+        var marker = Path.Combine(dataPath, reason);
+        return File.Exists(marker) ? new { reason, atUtc = File.GetLastWriteTimeUtc(marker) } : null;
+    }
 
     internal static void Write(string path)
     {
@@ -25,9 +34,8 @@ internal static class AvReport
             ["audioEndpoint"] = AudioEndpointInfo.Probe(settings.AudioDevice),
             ["display"] = DisplayMatch.Current(GetDesktopWindow()),
             ["anyHdrDisplay"] = DisplayMatch.AnyHdrDisplay(),
-            ["lastDecoderFallback"] = File.Exists(Path.Combine(dataPath, DecoderFallbackMarker))
-                ? new { reason = FirstFrameWatchdog.Reason, atUtc = File.GetLastWriteTimeUtc(Path.Combine(dataPath, DecoderFallbackMarker)) }
-                : null,
+            ["lastDecoderFallback"] = ReadMarker(dataPath, FirstFrameWatchdog.Reason),
+            ["lastPlaybackLaneFailure"] = ReadMarker(dataPath, PlaybackLaneMarker),
         };
         try
         {

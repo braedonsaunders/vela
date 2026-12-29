@@ -610,6 +610,7 @@ function NativeTimeline({ look, state, view, blocked, opened, visible, reveal, i
   };
   return <Surface ref={ref} model={model} testID={SCRUBBER_TEST_ID} style={{ height: trackHeight + labelHeight }}
     enabled={!blocked && !opened && state.routeFocused !== false && (visible || !!state.NativeControlsLayer)}
+    ticking={state.routeFocused !== false && (visible || !!state.NativeControlsLayer)}
     preferred={look.tv && visible && !informational && reveal === 'timeline'}
     diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'}
     nextUp={timelineNextFocusUp} preview={preview} onPreview={showPreview}

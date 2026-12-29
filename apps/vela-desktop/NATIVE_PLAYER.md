@@ -36,7 +36,8 @@ channel, the newest of mpv's `demuxer-cache-state` seekable ranges, i.e. what
 the bounded demuxer cache holds; for Start over (`live.mode: "startOver"`), 0
 (or `windowStartSeconds`) to the plan's edge grown in real time since the plan
 arrived, or the cache's end when newer. Latency is the plan's target (else 6 s)
-and at least three EXT-X-TARGETDURATIONs, where FFmpeg joins; behind is a lag of
+and at least three of the playlist's newest segments (their EXTINF, not the
+announced EXT-X-TARGETDURATION ceiling), where FFmpeg joins; behind is a lag of
 max(10, 2 × segment) s, held until back within 3 s. On live, play, pause, seek,
 seekBy and catchUp stay local and never become session commands: seeks clamp
 into [start, edge - 1], catchUp goes to edge - latency (refused when not live or

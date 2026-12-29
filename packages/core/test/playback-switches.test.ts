@@ -38,3 +38,11 @@ test('a source can be reopened once while ordinary plan revisions keep flowing',
   expect(switches.allow('plan', original, original)).toBe(true);
   expect(switches.allow('reload', original, original)).toBe(false);
 });
+
+test('an automatically restarted session gets its own fallback, but only once', () => {
+  const switches = new PlaybackSwitches();
+  expect(switches.allow('request', original, remux, 'first')).toBe(true);
+  expect(switches.allow('request', original, remux, 'first')).toBe(false);
+  expect(switches.allow('request', original, remux, 'restarted')).toBe(true);
+  expect(switches.allow('request', original, remux, 'restarted')).toBe(false);
+});

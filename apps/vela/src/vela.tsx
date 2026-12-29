@@ -41,7 +41,7 @@ import { resolveUi } from '@vela/skin/src/resolve/ui';
 import { PlexProfileDialog, ServersProvider } from '@vela/skin/src/widgets/auth';
 import { LiveProvider, useLiveBindings } from '@vela/skin/src/widgets/guide';
 import { NativeList } from '../../../modules/vela-list/src';
-import { NativeListContext } from '@vela/skin/src/native-list';
+import { NativeListContext, NativeMixedListContext } from '@vela/skin/src/native-list';
 import { GuideRowDrawing, PagePaintSurface, writeGuideTrace } from '@vela/guide-native';
 import { useGuideSurface } from './data/guide-surface';
 import { setGuideTraceSink } from '@vela/core';
@@ -76,6 +76,7 @@ import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents'
 import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
+import { watchViewerVisibility } from './data/viewer-visibility';
 
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
 export const DOWNLOAD_SETTINGS = 'downloads.settings';
@@ -287,6 +288,7 @@ async function start(store: Store): Promise<void> {
 }
 
 function AppProvider({ store, children, consoleUrl }: { store: Store; children: ReactNode; consoleUrl?: string }) {
+  useLayoutEffect(() => watchViewerVisibility(away => store.playback.setViewerVisible(!away)), [store]);
   const GuideSurface = useGuideSurface();
   // Pages and the player subscribe to their own values; player ticks must not
   // redraw the shell and every retained catalogue section behind the video.
@@ -342,16 +344,19 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   // every route under them (a watch route would start its session again).
   return (
     <NativeListContext.Provider value={NativeList}>
-      <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
-        nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
-        <MultiviewProvider value={multiview}>
-          <ServersProvider value={signedIn ? serverSwitch : null}>
-            <AppHost store={store} state={state} live={live}>
-              {children}
-            </AppHost>
-          </ServersProvider>
-        </MultiviewProvider>
-      </LiveProvider>
+      {/* On Apple TV the remote's focus gets into a native list neither from React's controls nor in a modal. */}
+      <NativeMixedListContext.Provider value={Platform.OS === 'ios' && Platform.isTV ? undefined : NativeList}>
+        <LiveProvider controller={live} pending={livePending} Player={VelaPlayerView}
+          nativeFirstPicture={Platform.OS === 'android' && Platform.isTV} GuideRow={GuideRowDrawing} GuideSurface={GuideSurface}>
+          <MultiviewProvider value={multiview}>
+            <ServersProvider value={signedIn ? serverSwitch : null}>
+              <AppHost store={store} state={state} live={live}>
+                {children}
+              </AppHost>
+            </ServersProvider>
+          </MultiviewProvider>
+        </LiveProvider>
+      </NativeMixedListContext.Provider>
     </NativeListContext.Provider>
   );
 }

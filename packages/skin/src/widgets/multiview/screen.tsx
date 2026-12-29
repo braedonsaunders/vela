@@ -1,4 +1,4 @@
-import { useNativeList } from '../../native-list';
+import { useNativeMixedList } from '../../native-list';
 // The multiview screen: up to four live tiles side by side (2-up, 2×2, 1 big + 3 small). Focus
 // carries the audio; a long press (Select held on the Siri Remote, a held touch, a click on the
 // focused tile on the web) takes a tile full screen and back. Select on TV, or a tile's options
@@ -601,7 +601,7 @@ interface ChannelListProps {
 }
 
 function ChannelList(props: ChannelListProps & { active: boolean; onClose?(): void }) {
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const { look, channels, current, taken, onChoose, onClose, active } = props;
   const rows = useMemo(() => NativeList ? channels.map(item => ({
     id: item.id, title: item.name, kind: 'channel' as const, leading: item.number,

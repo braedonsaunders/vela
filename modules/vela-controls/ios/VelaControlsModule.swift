@@ -8,6 +8,7 @@ public final class VelaControlsModule: Module {
             Events("onTimelineFocus", "onPreview", "onCommit")
             Prop("payload") { (view: NativePlayerControls, value: String) in view.submit(value) }
             Prop("enabled") { (view: NativePlayerControls, value: Bool) in view.setControlsEnabled(value) }
+            Prop("ticking") { (view: NativePlayerControls, value: Bool) in view.setTicking(value) }
             Prop("preferred") { (view: NativePlayerControls, value: Bool) in view.preferTimeline(value) }
             #if os(tvOS)
             Prop("nextUp") { (view: NativePlayerControls, value: Int?) in view.setNextUp(value) }

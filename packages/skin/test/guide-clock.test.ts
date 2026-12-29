@@ -1,7 +1,7 @@
 import { cloneJson } from '@vela/protocol/clone-json';
 import { expect, test } from 'bun:test';
 import type { GuideModel } from '@vela/core';
-import { guideMinute, gridContentKey, currentlyAiring } from '../src/widgets/guide/content';
+import { guideMinute, gridContentKey, currentlyAiring, shownGuideMinute } from '../src/widgets/guide/content';
 
 test('the now marker moves once per minute, including before/after the visible day', () => {
   expect([100, 100.01, 100.5, 100.999].map(guideMinute)).toEqual([100,100,100,100]);
@@ -30,4 +30,15 @@ test('large shared lineups compare by unchanged rows while preserving clock isol
   expect(sameGridContent(model, model.channels, next, next.channels)).toBe(true);
   next.channels[9999] = { ...next.channels[9999]!, listingsLoaded: true };
   expect(sameGridContent(model, model.channels, next, next.channels)).toBe(false);
+});
+
+test('the Now marker belongs to today while the guide moves to and from another day', () => {
+  const day = 1440, today = { startsAt: 0, nowMinute: 978, minutes: day };
+  const tomorrow = { startsAt: day * 60_000, nowMinute: -1, minutes: day };
+  expect(shownGuideMinute(today, tomorrow)).toBe(-1);
+  expect(shownGuideMinute(tomorrow, today)).toBe(978);
+  expect(shownGuideMinute({ ...today, nowMinute: 980 }, today)).toBe(980);
+  expect(shownGuideMinute(null, today)).toBe(978);
+  // One timeline over both days, opened a day earlier than the live answer.
+  expect(shownGuideMinute({ startsAt: day * 60_000, nowMinute: 5 }, { startsAt: 0, nowMinute: -1, minutes: 2 * day })).toBe(1445);
 });

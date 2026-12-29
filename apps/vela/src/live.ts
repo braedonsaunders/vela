@@ -9,8 +9,10 @@ import { viewerGuideView, type ArchiveRange, type Vela as Store } from '@vela/co
 import { sampleUIFrames } from '@vela/player';
 import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
 import { preferences } from './data/preferences';
+import { notePreviewActivity } from './preview-activity';
 
-const openingLineup = Platform.OS === 'ios' ? requireOptionalNativeModule<{
+const androidTv = Platform.OS === 'android' && Platform.isTV;
+const openingLineup = Platform.OS === 'ios' || androidTv ? requireOptionalNativeModule<{
   readOpeningLineup?(): string | null;
   writeOpeningLineup?(value: string): void;
   readScopedOpeningLineup?(scope: string): string | null;
@@ -65,6 +67,7 @@ export function useLiveController(store: Store, session: number | null, offered?
         made = new LiveController({
           source: liveSource(access.api, access.client),
           rowBudgetMs,
+          nativeTvGuide: androidTv && rowBudgetMs === undefined,
           scope: access.scope,
           images: access.images,
           previewMode: access.previewMode,
@@ -78,6 +81,7 @@ export function useLiveController(store: Store, session: number | null, offered?
           } } : {}),
           guideView: viewerGuideView(store.getState()),
           onGuideView: change => store.guideViews.remember(change),
+          onActivity: notePreviewActivity,
           openWatch,
           catchUp: access.catchUp,
           ...(access.catchUp.archive ? { openCatchUp } : {}),

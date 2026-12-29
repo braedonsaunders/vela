@@ -5,7 +5,7 @@ import { controlHeight } from '../../control-height';
 // "Now", zoom, full guide, favourites, the channel filter and the owner's named Guides).
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { FlatList, Platform, ScrollView, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
+import { FlatList, Modal, Platform, Pressable, ScrollView, StyleSheet, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
@@ -360,6 +360,9 @@ export function channelFilterOptions(groups: string[]) {
 
 const MENU_HEIGHT = 320;
 const MENU_ROW = 40;
+/** Touch apps give an open menu its own window: a native list hanging outside the toolbar gets no touches on Android. */
+const FLOATS = Platform.OS !== 'web' && !Platform.isTV;
+type MenuAnchor = { right: number; bottom: number };
 
 function useGuideMenu(gap: number, covered = false) {
   const [open, showOpen] = useState(false);
@@ -369,12 +372,20 @@ function useGuideMenu(gap: number, covered = false) {
   const box = useRef<ComponentRef<typeof View>>(null);
   const { viewport } = useHost();
   const [room, setRoom] = useState(MENU_HEIGHT);
+  const [anchor, setAnchor] = useState<MenuAnchor>();
   const toggle = () => {
     // The guide's canvas on a TV is not the window's, and always has the room.
-    if (!open && !Platform.isTV) box.current?.measureInWindow((_x, y, _width, height) =>
-      setRoom(menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, y + height + gap)));
+    if (!open && !Platform.isTV) {
+      setAnchor(undefined);
+      box.current?.measureInWindow((x, y, width, height) => {
+        setRoom(menuRoom(MENU_HEIGHT, viewport.height - viewport.insets.bottom, y + height + gap));
+        setAnchor({ right: x + width, bottom: y + height + gap });
+      });
+    }
     setOpen(!open);
   };
+  // A turned device moves the chip away from its open menu.
+  useEffect(() => { if (FLOATS && open) setOpen(false); }, [viewport.width]);
   useEffect(() => { if (covered) setOpen(false); }, [covered]);
   // An open menu closes on Escape (Back natively), returning focus to its chip, and on the web on
   // a press anywhere outside it.
@@ -403,7 +414,7 @@ function useGuideMenu(gap: number, covered = false) {
       document.removeEventListener('pointerdown', onDown, true);
     };
   }, [open]);
-  return { open, close: () => setOpen(false), box, room, toggle };
+  return { open, close: () => setOpen(false), box, room, anchor, toggle };
 }
 
 function restoreFocus(node: HTMLElement | null) {
@@ -462,15 +473,17 @@ export function GuideMenuItems<T extends string | number>({ look, options, selec
   return Platform.isTV ? <TVFocusGuideView autoFocus trapFocusUp trapFocusDown trapFocusLeft trapFocusRight style={{ flexShrink: 1 }}>{list}</TVFocusGuideView> : list;
 }
 
-function GuideMenuPopover({ look, top, room, maxWidth, children }: {
-  look: GuideLook; top: number | '100%'; room: number; maxWidth?: number; children: React.ReactNode;
+function GuideMenuPopover({ look, top, room, maxWidth, anchor, onClose, children }: {
+  look: GuideLook; top: number | '100%'; room: number; maxWidth?: number; anchor?: MenuAnchor; onClose(): void; children: React.ReactNode;
 }) {
-  return (
+  const { viewport } = useHost();
+  if (FLOATS && !anchor) return null;
+  const panel = (
     <View
       style={{
         position: 'absolute',
-        top,
-        right: 0,
+        top: FLOATS ? anchor!.bottom : top,
+        right: FLOATS ? Math.max(0, viewport.width - anchor!.right) : 0,
         minWidth: 200,
         maxWidth,
         maxHeight: room,
@@ -486,6 +499,13 @@ function GuideMenuPopover({ look, top, room, maxWidth, children }: {
       {children}
     </View>
   );
+  return FLOATS ? <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent
+    onRequestClose={onClose} supportedOrientations={['portrait', 'landscape']}>
+    <View style={StyleSheet.absoluteFill}>
+      <Pressable accessible={false} onPress={onClose} style={StyleSheet.absoluteFill} />
+      {panel}
+    </View>
+  </Modal> : panel;
 }
 
 /** The channel filter: every channel, favourites, those with listings, or one group. */
@@ -507,7 +527,7 @@ export function FilterMenu({
   maxWidth?: number;
 }) {
   const gap = compact ? 6 : 0;
-  const { open, close, box, room, toggle } = useGuideMenu(gap);
+  const { open, close, box, room, anchor, toggle } = useGuideMenu(gap);
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
     <View ref={box} style={{ position: 'relative', zIndex: 20 }}>
@@ -533,7 +553,7 @@ export function FilterMenu({
           <Glyph name="forward-chevron" size={12} color={look.inkSecondary} />
         </View>
       </Chip>}
-      {open ? <GuideMenuPopover look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth}>
+      {open ? <GuideMenuPopover look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth} anchor={anchor} onClose={close}>
         <GuideMenuItems look={look} options={channelFilterOptions(groups)} selected={filter} room={room - 14} maxWidth={maxWidth} onClose={close} onPick={value => {
           onPick(value);
           close();
@@ -548,7 +568,7 @@ export function DayMenu({ look, model, onPick, covered }: {
   look: GuideLook; model: GuideModel; onPick(day: number): void; covered: boolean;
 }) {
   const gap = PHONE_CONTROL.slop.bottom;
-  const { open, close, box, room, toggle } = useGuideMenu(0, covered);
+  const { open, close, box, room, anchor, toggle } = useGuideMenu(0, covered);
   const day = model.days.find(day => day.offset === model.day);
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
@@ -563,7 +583,7 @@ export function DayMenu({ look, model, onPick, covered }: {
           })}>
           <Line look={look} size={12} weight={650} style={{ flexShrink: 1, minWidth: 0 }}>{day?.label ?? msg('live.day')}</Line>
         </Press>
-        {open ? <GuideMenuPopover look={look} top="100%" room={room} maxWidth={200}>
+        {open ? <GuideMenuPopover look={look} top="100%" room={room} maxWidth={200} anchor={anchor} onClose={close}>
           <GuideMenuItems look={look} options={model.days.map(day => ({ value: day.offset, label: `${day.label} ${day.date}` }))}
             selected={model.day} room={room - 14} maxWidth={200} onClose={close} onPick={value => {
               onPick(value);

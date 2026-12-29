@@ -57,7 +57,8 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         let core: CTFont
         init(_ font: UIFont) {
             ui = font
-            core = CTFontCreateWithName(font.fontName as CFString, font.pointSize, nil)
+            // Asking for the system font by name gives Times.
+            core = font as CTFont
         }
     }
     private static let fonts = NSCache<NSString, Face>()

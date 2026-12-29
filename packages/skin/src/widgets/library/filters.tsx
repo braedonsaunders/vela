@@ -1,5 +1,5 @@
 import { listItemForEvent } from '../../native-list-model';
-import { useNativeList, type ListRow } from '../../native-list';
+import { useNativeMixedList, type ListRow } from '../../native-list';
 // The browse toolbar's Filters, Sort and Jump panels. One compact button opens each: a popover under it
 // on a desktop web page, a sheet from the bottom of a phone, a centred panel on TV (a modal focus
 // scope the D-pad walks from its first control). Every facet, kind, watched, favourite, genre
@@ -105,7 +105,7 @@ type LibraryChoice = ListRow & { choose?(): void };
 function LibraryChoices({ items, onClose, selected, onBack, columns = 1 }: {
   items: LibraryChoice[]; selected?: string; columns?: number; onClose(): void; onBack?(): void;
 }) {
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const look = useLook();
   const { height, fontScale } = useWindowDimensions();
   if (!NativeList || !items.length) return null;
@@ -142,7 +142,7 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
 }) {
   const host = useHost();
   const look = useLook();
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const page = host.env.library;
   const model = page?.model;
   const locked = lockedFacet(page);
@@ -310,7 +310,7 @@ function FacetValues({ facet, selected, onBack, onClose, onLabels }: {
   facet: LibraryFacet; selected: string[]; onBack(): void; onClose(): void; onLabels(values: Record<string, string>): void;
 }) {
   const host = useHost();
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const store = useVela();
   const look = useLook();
   const model = host.env.library!.model!;
@@ -407,7 +407,7 @@ const JUMP_PANEL_WIDTH = 416;
 /** First-character jump index in server title-sort order. Picking a letter jumps straight to its offset. */
 export function JumpPanel({ anchor, onClose, onJump }: { anchor?: Anchor; onClose(): void; onJump(startOffset: number): void }) {
   const host = useHost();
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const look = useLook();
   const px = look.px;
   const placement = usePlacement(anchor);
@@ -460,7 +460,7 @@ export function SortPanel({ model, anchor, onClose, onJump }: {
   model: Pick<LibraryModel, 'sorts' | 'sort' | 'direction'>; anchor?: Anchor; onClose(): void; onJump?(): void;
 }) {
   const host = useHost();
-  const NativeList = useNativeList();
+  const NativeList = useNativeMixedList();
   const current = model.sorts.find(sort => sort.id === model.sort);
   return <Panel label={msg('library.sort')} anchor={anchor} onClose={onClose} width={320}>
     <PanelHeader title={msg('library.sort')} onDone={onClose} />

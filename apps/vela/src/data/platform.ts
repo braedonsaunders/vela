@@ -86,7 +86,11 @@ setPlayerFocusHost(appleTv
     }
   : { requestFocus: preferFocus, onBackground: androidTv ? onBackground : undefined });
 if (androidTv) DeviceEventEmitter.addListener('velaAndroidTVFocusMove', reportFocusMove);
-else if (playerFocusMoves) onPlayerFocusMove(reportFocusMove);
+else if (playerFocusMoves) onPlayerFocusMove(move => {
+  // Native lists keep the remote's presses to themselves; their focus moves say the viewer is here.
+  notePreviewActivity();
+  reportFocusMove(move);
+});
 noteInput(Platform.isTV ? 'remote' : 'touch');
 if (Platform.isTV) {
   const noteRemote = ({ eventType }: { eventType: string }) => {
@@ -195,6 +199,10 @@ export function platform(): VelaPlatform {
     etherOrigin: config.server || (__DEV__ ? DEVELOPMENT_SERVER : undefined),
     secrets,
     playbackPreferences: preferences,
+    ...(androidTv && { clearGuideOpening: (serverId: string, viewerId: string) => {
+      requireOptionalNativeModule<{ clearScopedOpeningLineup?(scope: string): void }>('VelaGuide')
+        ?.clearScopedOpeningLineup?.(`${serverId}|${viewerId}`);
+    } }),
     device: device(),
     appVersion: config.appVersion,
     media: VelaPlayer.capabilities(),

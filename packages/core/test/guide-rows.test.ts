@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { dropGuideScopes, guideOpeningRows, loadGuide, refreshGuideLineup } from '../src/live/guide';
+import { dropGuideScopes, guideOpeningRows, loadGuide, loadGuideRunway, refreshGuideLineup, type GuideRunwayModel } from '../src/live/guide';
 import { Auth, initialAuth } from '../src/store/auth';
 import { Session } from '../src/store/session';
 import { StateBox } from '../src/store/state';
@@ -290,9 +290,11 @@ test('only the current and previous large guide scopes stay warm', async () => {
 });
 
 test('forgetting a server and signing out drop the retained guide lineups', async () => {
+  const opening = new Set<string>();
   const platform = {
     secrets: new MemoryStore(), device: { name: 'Test', platform: 'web' as const }, appVersion: 'test', artWidth: 640,
     media: { containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hls: false, mse: false },
+    clearGuideOpening: (serverId: string, viewerId: string) => { opening.delete(`${serverId}|${viewerId}`); },
   };
   const session = new Session(platform);
   const first = session.servers.add('ether', 'One', 'https://one.example');
@@ -305,10 +307,12 @@ test('forgetting a server and signing out drop the retained guide lineups', asyn
   await load('other-server|viewer', ['c1'], makeChannels(15_000));
   session.selected = () => session.connection(second.id);
   session.tokens = async () => null;
-  const auth = new Auth(new StateBox({ auth: initialAuth } as VelaState), session, platform);
+  opening.add(`${second.id}|viewer`).add(`${second.id}|other-viewer`).add('other-server|viewer');
+  const auth = new Auth(new StateBox({ auth: { ...initialAuth, viewerId: 'viewer' } } as VelaState), session, platform);
   // Sign-out clears the guide before refreshing public server options.
   session.resetSession = () => {};
   await auth.signOut();
+  expect([...opening]).toEqual([`${second.id}|other-viewer`, 'other-server|viewer']);
   expect(guideOpeningRows(`${second.id}|viewer`, 'c1')).toBeUndefined();
   expect(guideOpeningRows('other-server|viewer', 'c1')).toBeUndefined();
 });
@@ -326,4 +330,100 @@ test('a dropped scope is not restored by a pending 15,000-channel reply', async 
   complete(makeChannels(15_000));
   expect(guideClockRows(await pending)).toHaveLength(15_000);
   expect(guideOpeningRows(scope, 'c1')).toBeUndefined();
+});
+
+
+test('TV paints the near bulk window while a limited server completes the rest of its runway', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 5 * hour;
+  const requested: GuideWindowRequest[] = [];
+  let release!: () => void, publish!: (model: GuideRunwayModel) => void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  const visible = new Promise<GuideRunwayModel>(resolve => { publish = resolve; });
+  const whole = loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      requested.push(query);
+      if (Date.parse(query.from) !== from) await tail;
+      return source.guideWindow(query);
+    },
+  }, 'tv-limited-runway', NOW, 0, { channels: rows, from, until }, { clock: () => NOW, onVisible: publish });
+  try {
+    const early = await visible;
+    expect(early.channels.map(row => row.listingsLoaded)).toEqual([true, true]);
+    expect(early.loadedRanges!.map(range => [early.startsAt! + range.from * 60000, early.startsAt! + range.to * 60000]))
+      .toEqual([[from, from + 3 * hour]]);
+    expect(requested.map(query => Date.parse(query.from))).toEqual([from, from + 3 * hour]);
+    release();
+    const model = await whole;
+    expect(model.loadedRanges!.map(range => [model.startsAt! + range.from * 60000, model.startsAt! + range.to * 60000]))
+      .toEqual([[from, until]]);
+  } finally { release(); }
+});
+
+test('a saved TV opening frame still follows the complete lineup without viewport input', async () => {
+  const rows = makeChannels(80);
+  let complete!: (lineup: Channel[]) => void;
+  const whole = new Promise<Channel[]>(resolve => { complete = resolve; });
+  let notified = 0;
+  const opening = await loadGuide({ ...api(rows), guideLineup: async () => whole },
+    0, NOW, 'tv-cached-opening-completion', undefined, undefined, ['c12'], { from: 600, to: 780 },
+    { opening: ['c12'], openingRows: rows.slice(0, 30), clock: () => NOW, onLineupReady: () => { notified++; } });
+  expect(opening.partialLineup).toBe(true);
+  expect(notified).toBe(0);
+  complete(rows);
+  await Bun.sleep(0);
+  expect(notified).toBe(1);
+});
+
+test('TV advances through each confirmed slice without waiting for a farther slice', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 8 * hour;
+  let release!: () => void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  const visible: [number, number][] = [];
+  const whole = loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      if (Date.parse(query.from) >= from + 6 * hour) await tail;
+      return source.guideWindow(query);
+    },
+  }, 'tv-slow-tail-runway', NOW, 0, { channels: rows, from, until }, {
+    clock: () => NOW, onVisible: model => {
+      const range = model.loadedRanges![0]!;
+      visible.push([model.startsAt! + range.from * 60000, model.startsAt! + range.to * 60000]);
+    },
+  });
+  try {
+    await Bun.sleep(5);
+    expect(visible.at(-1)).toEqual([from, from + 6 * hour]);
+  } finally {
+    release();
+    await whole;
+  }
+});
+
+test('TV retains per-channel ready ranges when another slice is unavailable', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 5 * hour;
+  const model = await loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      const result = await source.guideWindow(query);
+      return Date.parse(query.from) === from ? result : { ...result, channels: result.channels.map((row, index) =>
+        index ? row : { ...row, state: 'unavailable', programmes: [] }) };
+    },
+  }, 'tv-mixed-coverage', NOW, 0, { channels: rows, from, until }, { clock: () => NOW });
+  expect(model.channels.map(row => row.listingsLoaded)).toEqual([true, true]);
+  const intervals = (id: string) => model.runwayRowCoverage.get(id)?.map(range => [
+    model.startsAt! + range.from * 60000, model.startsAt! + range.to * 60000,
+  ]);
+  expect(intervals(rows[0]!.id)).toEqual([[from, from + 3 * hour]]);
+  expect(intervals(rows[1]!.id)).toEqual([[from, from + 3 * hour], [from + 3 * hour, until]]);
 });

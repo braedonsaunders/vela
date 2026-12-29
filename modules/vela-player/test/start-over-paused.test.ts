@@ -87,3 +87,30 @@ test('a paused open that seeks the media still waits for the seek to land', asyn
     detachMedia(host);
   }
 });
+
+test('a browser live reload keeps the observed cursor past the plan’s old edge', async () => {
+  const v = Object.assign(video(), { seekable: { length: 1, start: () => 300, end: () => 480 } });
+  const source: Source = { ...file, delivery: 'hls', url: 'https://media.example/live.m3u8' };
+  const liveSession: PlaybackSession = { ...session, live: true, liveWindowStart: 100, liveEdge: 240, sourceGeneration: 1, seekGeneration: 1, sources: [source] };
+  const access = {
+    allows: () => true,
+    authorization: () => undefined,
+    fetch: async () => new Response('#EXTM3U\n#EXTINF:4,\npart.ts\n'),
+    nativeURL: async (url: string) => url,
+  };
+  const host = createHostContext(v as never, () => {}, v as never, false, access, {} as never);
+  clearInterval(host.lifecycle.timer);
+  host.lifecycle.timer = undefined;
+  try {
+    host.session.controller.start(liveSession.id, 1, 1);
+    host.session.current = liveSession;
+    host.session.presentedLiveSession = liveSession.id;
+    host.playback.wantsPlay = false;
+    await activateSource(host, source, 360, true);
+    expect(host.media.backend).toBe('native-hls');
+    expect(v.currentTime).toBe(360);
+  } finally {
+    if (host.watchdog.startTimer) clearTimeout(host.watchdog.startTimer);
+    detachMedia(host);
+  }
+});

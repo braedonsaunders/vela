@@ -623,6 +623,7 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   publishedSeek?: true;
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Reason supplied by the server for a terminal session. */ endReason?: string;
+  /** Machine-readable cause of a terminal session (currently source_silent). */ cause?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
   /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
   audioDefaults?: AudioShaping;
@@ -715,10 +716,12 @@ export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revisi
 export interface PlayingRelease { playingVersionId?: ID | null; playingLabel?: string }
 export type SessionEvent = { cursor: Cursor; revision: number; sessionId: ID } & PlayingRelease & (
   { type: 'snapshot'; snapshot: SessionSnapshot } | { type: 'plan'; plan: PlaybackPlan } |
-  { type: 'error'; error: ProtocolError } | { type: 'ended'; reason: string });
+  { type: 'error'; error: ProtocolError } | { type: 'ended'; reason: string; cause?: string });
 export interface ProtocolError { class: 'auth' | 'policy' | 'not-found' | 'source' | 'decoder' | 'playback' | 'capacity' | 'transient' | 'request' | 'conflict';
   code: string; message: string; retry: { allowed: boolean; afterSeconds?: number; maxAttempts?: number };
   /** Delivery eligibility reason when the server refuses an explicit version. */ reason?: string;
+  /** Machine-readable cause and suggested wait for a refused playback start. */
+  cause?: string; retryAfterSeconds?: number;
   requestId?: ID; currentGenerations?: Generations;
   /** Archive and rewind bounds included with section C6 playback refusals. */
   archiveDays?: number; earliestAt?: Timestamp; windowStartSeconds?: number; liveEdgeSeconds?: number;

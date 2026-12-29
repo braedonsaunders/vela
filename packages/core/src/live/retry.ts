@@ -52,6 +52,7 @@ export class GuideRetry {
       channels: (cursor, limit) => request(() => api.channels(cursor, limit)),
       ...(api.guideLineup ? { guideLineup: (...args: Parameters<NonNullable<GuideApi['guideLineup']>>) => request(() => api.guideLineup!(...args)) } : {}),
       guide: query => request(() => api.guide(query)),
+      ...(api.guideWindowCapacity ? { guideWindowCapacity: () => api.guideWindowCapacity!() } : {}),
       ...(api.guideWindow ? { guideWindow: (query: Parameters<NonNullable<GuideApi['guideWindow']>>[0]) => request(() => api.guideWindow!(query)) } : {}),
     };
     try { const result = await read(guarded); complete = true; return result; }

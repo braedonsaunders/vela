@@ -6,7 +6,7 @@ import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { isTvFormFactor } from '../../tv-focus';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackState, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { BufferedSeek, Command, Failure, PlaybackSound, RecoveryRefusal, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
@@ -55,6 +55,7 @@ export interface LiveSessionOwner {
   kind?: 'disc';
   plan: PlaybackPlan | null;
   presented?: boolean;
+  picturePresented?: boolean;
   /** Sound of the guide preview when it passes its session to the fullscreen view. */
   initialSound?: PlaybackSound;
   defaultMuted?: boolean;
@@ -84,10 +85,10 @@ const HANDHELD_PICTURE_CHOICE = Platform.OS === 'ios' || Platform.OS === 'androi
 
 /** `shownAway`: whether the player's picture stays on screen while the app is in the background (Android's
  * picture-in-picture window), read as the app leaves the foreground; the watch then goes on. */
-export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false): PlaybackSession {
+export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOwner, shownAway?: () => boolean, webPicture = false, playbackRequest?: string, focused = true, playActionId?: string, fetchMedia?: Parameters<typeof useImageSubtitles>[1], bufferedSeek?: (seek: BufferedSeek) => void, nativeControls = false, retainGuide = false): PlaybackSession {
   const pictureChoice = isTvFormFactor() || HANDHELD_PICTURE_CHOICE || webPicture;
   const vela = useVela();
-  const selectPlayback = useMemo(watchPlaybackSnapshot, []);
+  const selectPlayback = useMemo(() => retainGuide ? watchPlaybackSnapshot() : (state: { playback: PlaybackState }) => state.playback, [retainGuide]);
   const playback = useVelaState(selectPlayback);
   const titleLoudness = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.loudness : undefined);
   const airDate = useVelaState(state => target.kind === 'title' ? state.titles[target.id]?.value?.title[0]?.airDate : undefined);
@@ -240,13 +241,22 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   useEffect(() => {
     if (!external || !ownedPlan) return;
-    void vela.playback.attach(target, ownedPlan, owner?.kind, ownerRef.current?.presented).catch(error => console.warn('Playback attach failed', error));
+    void vela.playback.attach(target, ownedPlan, owner?.kind, ownerRef.current?.presented,
+      target.kind === 'channel' ? {
+        picturePresented: ownerRef.current?.picturePresented,
+        takeReplacement: plan => ownerRef.current?.updatePlan(plan),
+      } : undefined).catch(error => console.warn('Playback attach failed', error));
     return () => vela.playback.detach(ownedPlan.sessionId);
   }, [vela, external, ownedId, kind, id, owner?.kind]);
 
   useEffect(() => {
     if (external && playback.plan && playback.target?.id === id) ownerRef.current?.updatePlan(playback.plan);
   }, [external, playback.plan, playback.sessionId, ownedId, id]);
+
+  useLayoutEffect(() => {
+    if (!focused || kind !== 'channel') return;
+    return vela.playback.watchChannel(id);
+  }, [vela, focused, kind, id]);
 
   const begin = useCallback(
     (positionSeconds?: number, versionId?: string | null, actionId?: string) => {
@@ -299,6 +309,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     timelineRef.current.discard();
     seeks.cancel();
     committedSeek.current = null;
+    if (kind === 'channel') vela.playback.cancelSilentSource(id);
     if (!external && matchesWatch(target, vela.getState().playback.target)) void vela.playback.stop();
   }, [vela, external, kind, id, seeks]);
 
@@ -349,6 +360,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     const subscription = AppState.addEventListener('change', state => {
       const current = vela.getState().playback;
       if (state === 'background' && !away.current && matchesWatch(target, current.target) &&
+          !vela.playback.waitingForSilentSource &&
           !shownAwayRef.current?.() && stopsInBackground({ os: Platform.OS, tv: Platform.isTV }, paused.current, current.phase)) {
         suspend();
       } else if (state === 'active' && away.current) {

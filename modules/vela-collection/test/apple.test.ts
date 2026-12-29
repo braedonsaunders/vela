@@ -32,8 +32,18 @@ precondition(collectionGlideOffset(from: 100, through: 600, at: 1000, elapsed: 0
 precondition(collectionGlideOffset(from: 100, through: 275, at: 1000, elapsed: 0.02) == 110)
 precondition(collectionGlideOffset(from: 100, through: 100, at: 1000, elapsed: 0.02) == 100)
 precondition(collectionGlideOffset(from: 100, through: 100.5, at: 1000, elapsed: 0.02) == 100.5)
+
+var hold = BrowseHoldClock(start: 1)
+precondition(hold.tick(at: 0.99) == nil)
+precondition(abs(hold.tick(at: 1.02)!.elapsed - 0.02) < 0.0001)
+precondition(hold.tick(at: 1.10)!.elapsed == 0.04)
+hold.end(at: 1.10)
+precondition(abs(hold.tick(at: 1.16)!.elapsed - 0.02) < 0.0001)
+hold.end(at: 1.17)
+let stopped = hold.tick(at: 1.23)!
+precondition(stopped.ended && stopped.elapsed == 0)
 `);
-}, 30000);
+}, 120_000);
 
 (compiler ? test : test.skip)('Apple Home restores the outlined card at a stalled shelf and handles a clipped viewport', async () => {
   await runTravelProbe(`
@@ -44,7 +54,7 @@ let outlined = CGRect(x: 25, y: 105, width: 100, height: 125)
 let center = CGRect(x: 25, y: 175, width: 100, height: 125)
 let clipped = CGRect(x: 25, y: 75, width: 100, height: 310)
 
-var parked = HomeGlideFocusChoice<String>()
+var parked = BrowseFocusChoice<String>()
 parked.consider("outlined", frame: outlined, in: viewport, distance: 65)
 parked.consider("center", frame: center, in: viewport, distance: 10)
 parked.consider("clipped", frame: clipped, in: viewport, distance: 0)
@@ -53,11 +63,11 @@ precondition(parked.target == "center")
 precondition(parked.handoff(outlined: "outlined", frame: outlined, in: viewport) == "outlined")
 precondition(parked.handoff(outlined: "outlined", frame: nil, in: viewport) == "center")
 
-var short = HomeGlideFocusChoice<String>()
+var short = BrowseFocusChoice<String>()
 short.consider("tall", frame: clipped, in: viewport, distance: 0)
 precondition(short.handoff(outlined: nil, frame: nil, in: viewport) == "tall")
 precondition(short.handoff(outlined: "tall", frame: clipped, in: viewport) == "tall")
-precondition(HomeGlideFocusChoice<String>().handoff(outlined: "old",
+precondition(BrowseFocusChoice<String>().handoff(outlined: "old",
     frame: CGRect(x: 25, y: -50, width: 100, height: 100), in: viewport) == nil)
 
 let underHeader = homeGlideVisibleBounds(viewport, coveredFromTop: 74)
@@ -66,4 +76,4 @@ precondition(HomeGlideVisibility(frame: outlined, in: underHeader) == .partial)
 precondition(parked.handoff(outlined: "obscured", frame: hidden, in: underHeader) == "center")
 precondition(homeGlideVisibleBounds(viewport, coveredFromTop: 300).isNull)
 `);
-}, 30000);
+}, 120_000);

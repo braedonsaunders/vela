@@ -45,6 +45,31 @@ function timelineCell(programme: GuideProgramme, offset: number): GuideProgramme
   return value;
 }
 
+/**
+ * Where a day starts on the timeline, or undefined until it's part of it. The selected day can still be loading
+ * while another day's listings are shown, so the selection alone doesn't make minute 0 its start.
+ */
+export function guideDayStart(model: Pick<GuideModel, 'day' | 'dayStarts'>, day: number): number | undefined {
+  return model.dayStarts ? model.dayStarts[day] : model.day === day ? 0 : undefined;
+}
+
+/** Defer listings refreshes within the same day. Day changes update the whole page together. */
+export function guideRenderView<T extends { guide: { day: number } | null; day: number; tile: { fullscreen: boolean } }>(
+  current: T, retained: T,
+): T {
+  if (!current.guide || !retained.guide || current.day !== retained.day || current.tile.fullscreen !== retained.tile.fullscreen ||
+    current.guide.day !== retained.guide.day) return current;
+  return retained;
+}
+
+/**
+ * The day a guide page asks for as it comes on screen. Pages share the controller, and another one can have
+ * left it on its own day: a page keeps the day it last showed, and a new one opens at now.
+ */
+export function guidePageDay(entering: boolean, shown: number, kept: number | undefined, handOffDay?: number): number {
+  return entering ? kept ?? handOffDay ?? 0 : shown;
+}
+
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
   previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {

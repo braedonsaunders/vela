@@ -1,4 +1,4 @@
-import { resolutionLimit } from './display-limit';
+import { hdResolutionLimit, resolutionLimit } from './display-limit';
 import type { StreamingLimit } from './streaming';
 
 interface Size { width?: number; height?: number }
@@ -26,7 +26,9 @@ export class FrameDropFallback {
   observe(key: string, display: Size | undefined, video: Size | undefined, automatic: boolean,
     position: number, dropped: number | null | undefined, total: number | null | undefined, at: number): StreamingLimit | undefined {
     if (this.fired) return;
-    const limit = automatic && resolutionLimit(display, video);
+    const width = display?.width ?? 0, height = display?.height ?? 0;
+    const limit = automatic && Number.isSafeInteger(width) && Number.isSafeInteger(height) && width > 0 && height > 0 &&
+      (resolutionLimit(display, video) ?? hdResolutionLimit(video));
     if (!limit || dropped == null || total == null || !Number.isFinite(position) ||
         !Number.isSafeInteger(dropped) || !Number.isSafeInteger(total) || dropped < 0 || total < 0) {
       this.previous = this.baseline = undefined;

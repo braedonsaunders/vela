@@ -1,9 +1,35 @@
 import { expect, test } from 'bun:test';
-import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, guideRowDelivery, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
+
+test('Android TV carries through listings outside the confirmed priority answer for the same row', () => {
+  const base = { id: 'one', logo: 'channel-logo', listed: true, programmes: [
+    { id: 'earlier', at: 0, span: 30 }, { id: 'cancelled', at: 90, span: 30 }, { id: 'later', at: 240, span: 30 },
+  ] } as GuideChannel;
+  const runway = { ...base, logo: '', listingsLoaded: true, programmes: [
+    { id: 'replacement', at: 120, span: 30 },
+  ] } as GuideChannel;
+  const painted = mergeNativeTvGuideRow(base, runway, [{ from: 90, to: 210 }]);
+  expect(painted.programmes.map(p => p.id)).toEqual(['earlier', 'replacement', 'later']);
+  expect(painted.logo).toBe('channel-logo');
+});
+
+test('Android TV selection obeys a fresh empty answer and falls back only outside its coverage', () => {
+  const model = (from: number, to: number, programmes: GuideChannel['programmes']) => ({
+    startsAt: 0, channels: [{ id: 'one', programmes }], ticks: [],
+    runwayRowCoverage: new Map([['one', [{ from, to }]]]),
+  }) as unknown as GuideRunwayModel;
+  const old = model(60, 180, [
+    { id: 'earlier', at: 90, span: 20 }, { id: 'cancelled', at: 120, span: 30 },
+  ] as GuideChannel['programmes']);
+  const fresh = model(120, 180, []);
+  expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 125)?.programmes).toEqual([]);
+  expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 95)?.programmes[0]?.id).toBe('earlier');
+  expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 181)).toBeUndefined();
+});
 
 test('an Android delta formats and sends only replaced rows, even when the frame clock changes', () => {
   let formatted = 0;
@@ -81,6 +107,26 @@ test('Apple TV paints the visible rows when motion reaches either end of the lin
     expect(range.end).toBeGreaterThanOrEqual(669);
     expect(range.end - range.start).toBe(64);
   }
+});
+
+test('moving in a native guide counts as the viewer being there, a refresh of the same place does not', () => {
+  const at = { channel: 'ch-301', minute: 1050 };
+  expect(nativeCursorMoved({ channel: 'ch-302', minute: 1050 }, at)).toBe(true);
+  expect(nativeCursorMoved({ channel: 'ch-301', minute: 1080 }, at)).toBe(true);
+  expect(nativeCursorMoved({ ...at, press: true }, at)).toBe(true);
+  expect(nativeCursorMoved({ ...at, press: false }, at)).toBe(false);
+  expect(nativeCursorMoved({ channel: 'ch-301', minute: 1050.4 }, at)).toBe(false);
+});
+
+test('holding Left has the next programmes ready before the view reaches the ones it keeps in reserve', () => {
+  // The view stops at the end of the outermost programme it holds: up to a two-hour film past the loaded edge.
+  const longest = 120;
+  for (let from = 1260; from > 360; from -= 30) {
+    const held = tvGuideDrawingWindow({ from, to: from + 180, drive: 'left' }, 1440);
+    expect(from - held.from).toBeGreaterThan(longest + 60);
+    expect(held.to).toBe(tvGuideDrawingWindow({ from, to: from + 180 }, 1440).to);
+  }
+  expect(tvGuideDrawingWindow({ from: 90, to: 270, drive: 'left' }, 1440).from).toBe(0);
 });
 
 test('Apple TV keeps its raster bounds across nearby moves and clamps them to the timeline', () => {
@@ -326,6 +372,16 @@ test('TV paints three-hour buckets with a six-hour runway and one-hour reversal 
   expect(androidTVGuideDrawingWindow({ ...window, drive: 'left' }, 1440)).toEqual({ from: 0, to: 720 });
   expect(androidTVGuideDrawingWindow({ from: 1300, to: 1430, drive: 'right' }, 1440)).toEqual({ from: 1080, to: 1440 });
   expect(androidTVGuideDrawingWindow({ ...window, drive: 'rest' }, 1440)).toEqual({ from: 360, to: 720 });
+});
+
+test('Android TV can paint an extended day before the guide chrome updates', () => {
+  const rendered = { startsAt: 100, minutes: 1440, day: 0 };
+  const extended = { ...rendered, minutes: 2880 };
+  expect(compatibleNativeGuideListings(rendered, extended, true)).toBe(extended);
+  expect(compatibleNativeGuideListings(rendered, extended, false)).toBeNull();
+  expect(compatibleNativeGuideListings(extended, rendered, true)).toBeNull();
+  expect(compatibleNativeGuideListings(rendered, { ...extended, startsAt: 0 }, true)).toBeNull();
+  expect(compatibleNativeGuideListings(rendered, { ...extended, day: 1 }, true)).toBeNull();
 });
 
 test('Android touch paints both directions from a standing or moved viewport', () => {

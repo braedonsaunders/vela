@@ -64,6 +64,7 @@ internal data class GuideRow(
   val group: String,
   val progress: Float?,
   val intervals: GuideIntervals<GuideCell>,
+  val coverage: List<GuideTimeRange> = emptyList(),
 ) {
   fun originIn(origin: Long): Double = (startsAt - origin) / 60_000.0
 }
@@ -133,6 +134,8 @@ internal data class GuideData(
   val clockCopy: GuideClockCopy? = null,
   val clockAt: Double? = null,
   val lineupGeneration: Long = 0,
+  val travelStartAt: Long? = null,
+  val travelEndAt: Long? = null,
 ) {
   val listingMinute get() = clockAt?.let { (it - startsAt) / 60_000.0 } ?: now
 }
@@ -198,7 +201,9 @@ internal fun decodeData(raw: JSONObject): GuideData {
     }.sortedBy { it.start }
     GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),
-      GuideIntervals(cells))
+      GuideIntervals(cells), row.optJSONArray("coverage").objects().map {
+        GuideTimeRange(it.getDouble("from"), it.getDouble("to"))
+      })
   }
   return GuideData(rows, raw.optJSONArray("ticks").objects().map {
     GuideTick(it.getDouble("minute"), it.text("label"), it.optBoolean("hour"))
@@ -212,7 +217,8 @@ internal fun decodeData(raw: JSONObject): GuideData {
       GuideRowDelta(it.getInt("base"), keep.keys().asSequence().associateWith { id -> keep.getInt(id) })
     }, raw.optJSONObject("androidClock")?.let {
       GuideClockCopy(it.getString("locale"), it.getString("minutesLeft"), it.getString("watchChannel"))
-    }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"))
+    }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
+    raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L })
 }
 
 /** Retain nearby rows for reversals without holding every channel previously visited. */

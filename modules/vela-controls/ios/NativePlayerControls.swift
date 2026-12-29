@@ -105,6 +105,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private var lastElapsed = -1
     private var lastDuration = -1
     private var active = false
+    private var ticking = false
     private var preferred = false
     private var preferredPending = false
     private var target: Double?
@@ -219,6 +220,13 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         claimFocus()
     }
 
+    /// The clock runs while the timeline is on screen, also under an open menu that takes its input.
+    func setTicking(_ value: Bool) {
+        guard ticking != value else { return }
+        ticking = value
+        schedule()
+    }
+
     func preferTimeline(_ value: Bool) {
         guard preferred != value else { return }
         preferred = value
@@ -243,7 +251,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private func schedule() {
         timer?.invalidate()
         timer = nil
-        if active && window != nil {
+        if ticking && window != nil {
             let update = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
             }

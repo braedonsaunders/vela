@@ -388,6 +388,11 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     idle.wake();
   } : !state.plan && state.target && state.startVersion
     ? () => requestStartVersions(state.target!.id) : undefined;
+  const failureAction = <Args extends unknown[],>(action?: (...args: Args) => void) =>
+    action && ((...args: Args) => {
+      if (failed && state.target?.kind === 'channel') vela.playback.cancelSilentSource(state.target.id);
+      action(...args);
+    });
   useEffect(() => {
     if (failure?.versionUnavailable) closeMenu();
   }, [failure?.versionUnavailable]);
@@ -1404,19 +1409,19 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           waiting={waiting}
           waitingLabel={waitingLabel(view)}
           retrying={failed ? null : state.retrying ?? null}
-          onRetry={() => {
+          onRetry={failureAction(() => {
             setRetryCount(count => count + 1);
             state.retry();
-          }}
-          chooseVersion={chooseStartVersion}
-          useAutomatic={failed && !failed.slowStart && !failed.capacity && !failed.unreleased && !failed.switchLoop ? state.useAutomatic : undefined}
-          useOriginal={state.startFailure?.streamingCap && state.streaming ? () => {
+          })!}
+          chooseVersion={failureAction(chooseStartVersion)}
+          useAutomatic={failed && !failed.slowStart && !failed.capacity && !failed.unreleased && !failed.switchLoop ? failureAction(state.useAutomatic) : undefined}
+          useOriginal={state.startFailure?.streamingCap && state.streaming ? failureAction(() => {
             const streaming = state.streaming!;
             streaming.set({ [streaming.metered ? 'mobile' : 'wifi']: 'original' });
             state.retry();
-          } : undefined}
+          }) : undefined}
           onClose={state.close}
-          zap={live.live && live.canZap ? live.zap : undefined}
+          zap={live.live && live.canZap ? failureAction(live.zap) : undefined}
           dial={failed && live.canZap ? <LiveDial channelId={live.channelId} small={look.small} still={look.still} /> : null}
         />
       </View>

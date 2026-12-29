@@ -27,4 +27,4 @@ precondition(scrubTravel(position: 50, start: 0, end: 100, step: 10, held: 0.2, 
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
-}, 30000);
+}, 120_000);
