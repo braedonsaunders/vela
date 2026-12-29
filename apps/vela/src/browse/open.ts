@@ -8,6 +8,7 @@ import { CALENDAR_DESTINATION, isLiveDestination } from '../navigation';
 import { liveHitTarget } from './live-hit';
 import { libraryOpenParams } from './library-query';
 import { switchSection } from '../section-route';
+import type { LiveController } from '@vela/skin/src/widgets/guide';
 
 /** Row entries that open as a collection page rather than a title. */
 export const COLLECTION_KINDS = ['collection', 'directory', 'playlist'];
@@ -46,8 +47,22 @@ export function playExtra(id: string): void {
   if (id) router.push({ pathname: '/watch/[id]', params: { id, kind: 'extra' } });
 }
 
+const searchLandings = new WeakMap<Store, object>();
+
 /** `openHit {hit.ref}`: `channel|<id>` or `programme|<id>` from the open query's live hits. */
-export function openHit(store: Store, ref: string): void {
-  const target = liveHitTarget(ref, store.getState().search.fast.liveProgrammes, Date.now());
-  if (target) router.push(target);
+export function openHit(store: Store, ref: string, live: LiveController | null): void {
+  const search = store.getState().search;
+  const target = liveHitTarget(ref, search.fast.liveProgrammes, Date.now());
+  if (!target) return;
+  const request = {};
+  searchLandings.set(store, request);
+  if (target.pathname !== '/live' || !live) {
+    router.push(target);
+    return;
+  }
+  const { ch, prog, at } = target.params;
+  void live.prepareProgrammeGuide(ch, prog, at).then(() => {
+    if (searchLandings.get(store) !== request || store.getState().search.generation !== search.generation) return;
+    switchSection(options => router.push(target, options));
+  });
 }

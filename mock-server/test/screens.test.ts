@@ -79,6 +79,30 @@ describe('on a frozen clock', () => {
   });
   afterAll(async () => { await mock?.stop(); rmSync(fixtures, { recursive: true, force: true }); });
 
+  test('Schedule stream replay leaves all four timeouts for the page and its three retries', async () => {
+    const path = '/screens/sports/pages/index/data';
+    const setup = await c.json(path + query({ sources: 'schedule,leagues' }));
+    const admin = (times: number) => fetch(mock.url + '/__admin/screens', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ timeout: { source: 'schedule', times } }),
+    });
+    try {
+      await admin(4);
+      const stream = '/live/stream?topic=' + encodeURIComponent(setup.live.topic) + '&since=0';
+      const frames = await readStream(mock, stream, c.headers(),
+        events => events.some(frame => frame.event === 'source' && frame.data.source === 'leagues'), 1000);
+      const sources = frames.events.filter(frame => frame.event === 'source').map(frame => frame.data.source);
+      expect(sources).toContain('leagues');
+      expect(sources).not.toContain('schedule');
+      const day = { sources: 'schedule', 'p.date': '2026-02-09' };
+      for (let read = 0; read < 4; read++) {
+        const answer = await c.json(path + query(day));
+        expect(answer.errors?.schedule).toEqual({ code: 'timeout', retry: true });
+      }
+      expect((await c.json(path + query(day))).sources.schedule).toBeDefined();
+    } finally { await admin(0); }
+  });
+
   test('bootstrap lists screens and surfaces only to a client that draws them', async () => {
     const none = await (await c.get('/bootstrap', null)).json() as V.Bootstrap;
     expect(none.navigation).toBeUndefined();

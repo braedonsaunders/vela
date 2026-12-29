@@ -56,6 +56,7 @@ export class Appearance {
     private readonly appOrigin?: string,
     private readonly waitForFollow = waitForEvents,
     private readonly reminders?: Reminders,
+    private readonly onConnected?: () => void,
   ) {
     session.onReset(() => {
       this.follower?.abort();
@@ -202,7 +203,16 @@ export class Appearance {
             if (!current() || connection.signal.aborted) continue;
             const scope = `${record.id}|${tokens?.viewer.id ?? ''}`;
             const floor = this.shownEpoch === epoch ? this.box.get().appearance.value?.revision ?? 0 : 0;
-            await followAppearance(record.origin, onEvent => adapter.streamViewerEvents(onEvent, connection.signal, lineup, followsReminders), floor,
+            let connected = false;
+            const open = (onEvent: Parameters<typeof adapter.streamViewerEvents>[0]) =>
+              adapter.streamViewerEvents(event => {
+                if (current() && !connection.signal.aborted && !connected) {
+                  connected = true;
+                  this.onConnected?.();
+                }
+                onEvent(event);
+              }, connection.signal, lineup, followsReminders);
+            await followAppearance(record.origin, open, floor,
               model => {
                 if (!current() || connection.signal.aborted) return;
                 failures = 0;

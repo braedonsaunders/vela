@@ -1,5 +1,5 @@
 import type { GuideChannel, GuideModel, GuideProgramme } from '@vela/core';
-import { copyGuideRows, guideClockEpoch, guideClockSource, guideClockRows, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
+import { copyGuideRows, guideClockEpoch, guideClockSource, guideClockRows, guideRowById, guideClockSnapshot, guideRowsBasis, guideTicks, placeGuideChannel, placeGuideProgramme, setGuideRowsBasis } from '@vela/core';
 
 export function timelineClock<T extends GuideModel>(guide: T, selected: GuideModel, today: GuideModel | undefined, now: number) {
   const start = guide.dayStarts?.[0];
@@ -27,6 +27,7 @@ export function guideTailPending(model: GuideModel, from: number, to: number): b
 
 export interface GuideDayBounds { start: number; end: number; nextEnd: number; previousStart?: number }
 type PendingGuideDay = { start: number; end: number; ticks: GuideModel['ticks'] };
+export type GuideCalendarBlock = PendingGuideDay & { offset: number };
 
 export function pendingGuideDay(bounds: Pick<GuideDayBounds, 'end' | 'nextEnd'>): PendingGuideDay {
   const { end: start, nextEnd: end } = bounds;
@@ -70,9 +71,50 @@ export function guidePageDay(entering: boolean, shown: number, kept: number | un
   return entering ? kept ?? handOffDay ?? 0 : shown;
 }
 
+/** A Search hand-off to a channel and, when known, a programme at a time on its local day. */
+export interface GuideFocus {
+  channelId: string;
+  programmeId: string;
+  minute: number;
+  day?: number;
+}
+
+export function guideHandOffKey(focus?: GuideFocus): string {
+  return focus ? JSON.stringify([focus.channelId, focus.programmeId, focus.minute, focus.day ?? 0]) : '';
+}
+
+/** Resolve the target in the model's timeline only after that day's listings contain the programme. */
+export function guideProgrammeLanding(model: GuideModel, focus: GuideFocus): number | undefined {
+  if (focus.minute < 0) return undefined;
+  const start = guideDayStart(model, focus.day ?? 0);
+  if (start === undefined) return undefined;
+  const minute = start + focus.minute;
+  const channel = guideRowById(guideClockRows(model), focus.channelId);
+  if (!channel?.listingsLoaded || channel.listingsUnavailable ||
+      model.loadedRanges && !model.loadedRanges.some(range => range.from <= minute && minute < range.to) ||
+      focus.programmeId && !channel.programmes.some(programme => programme.id === focus.programmeId)) return undefined;
+  return minute;
+}
+
+export interface GuideGridVisit {
+  mountKey: number;
+  handOffKey: string;
+  mode: 'now' | 'guide';
+}
+
+/** A link can select a destination in the mounted grid. Only an explicit opening creates a new grid. */
+export function guideGridVisit(previous: GuideGridVisit | undefined, opening: number, handOffKey: string, timed: boolean): GuideGridVisit {
+  if (previous?.mountKey === opening && previous.handOffKey === handOffKey) return previous;
+  return {
+    mountKey: opening,
+    handOffKey,
+    mode: timed && previous?.handOffKey !== handOffKey ? 'guide' : previous?.mode ?? 'now',
+  };
+}
+
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
-  previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {
+  previous?: PendingGuideDay, calendar?: readonly GuideCalendarBlock[]): GuideModel & { dayStarts: Record<number, number> } {
   const ordered = [...blocks.entries()].sort(([a], [b]) => a - b);
   if (!ordered.length) throw new Error('An empty guide has no timeline');
   const starts: Record<number, number> = {};
@@ -93,6 +135,16 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
     starts[last + 1] = pendingStart;
     minutes += (pending.end - pending.start) / 60000;
   }
+  const calendarTicks: GuideModel['ticks'] = [];
+  if (origin !== undefined && calendar?.length) {
+    for (const day of calendar) {
+      if (day.start < origin || starts[day.offset] !== undefined) continue;
+      const offset = (day.start - origin) / 60000;
+      starts[day.offset] = offset;
+      calendarTicks.push(...day.ticks.map(tick => ({ ...tick, minute: tick.minute + offset })));
+    }
+    minutes = Math.max(minutes, (calendar.at(-1)!.end - origin) / 60000);
+  }
   const base = blocks.get(selected) ?? ordered[0]![1];
   const baseRows = guideClockRows(base);
   const indexed = ordered.map(([day, block]) => ({ offset: starts[day]!, block }));
@@ -106,7 +158,8 @@ export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: numb
       ...(prepend?.ticks ?? []),
       ...indexed.flatMap(({ offset, block }) => block.ticks.map(t => ({ ...t, minute: t.minute + offset }))),
       ...(pendingStart === undefined || !pending ? [] : pending.ticks.map(t => ({ ...t, minute: t.minute + pendingStart }))),
-    ],
+      ...calendarTicks,
+    ].sort((a, b) => a.minute - b.minute),
     channels: indexed.length === 1 && indexed[0]!.offset === 0 ? baseRows : joinDays(baseRows, indexed),
   };
   const epoch = guideClockEpoch(base);
@@ -168,6 +221,14 @@ export function requestedDays(first: number, last: number, from: number, to: num
   if (from <= 180 && first > firstAvailable) days.push(first - 1);
   if (to >= total - 180 && last < 6) days.push(last + 1);
   return days;
+}
+
+/** Empty calendar geometry does not subscribe to listings until it enters the requested time range. */
+export function guideViewportDays(model: Pick<GuideModel, 'dayStarts' | 'minutes'>, range: { from: number; to: number }) {
+  const days = Object.entries(model.dayStarts ?? {}).map(([day, from]) => ({ day: Number(day), from }))
+    .sort((a, b) => a.from - b.from);
+  return days.flatMap(({ day, from }, index) =>
+    from < range.to && (days[index + 1]?.from ?? model.minutes) > range.from ? [day] : []);
 }
 
 /** Predict a new day's offset from the retained timeline, which can start before today. */

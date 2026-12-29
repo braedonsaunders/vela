@@ -1176,12 +1176,27 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const windowOrigin = prelude ? from : start;
   const readWindow = (from: number, until: number) =>
     listings(api, scope, from, until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening, false, options, runway?.channels);
-  const windows = runway ? await Promise.all(runway.parts.map((part, index) => readWindow(part.from, part.until).then(window => {
+  const windowRead = runway ? Promise.all(runway.parts.map((part, index) => readWindow(part.from, part.until).then(window => {
     runway.partReady?.(index);
     return window;
   })))
-    : range || splitDay ? await Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
-      readWindow(window.from, window.until))) : [await readWindow(from, Math.max(from + MINUTE, until))];
+    : range || splitDay ? Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
+      readWindow(window.from, window.until))) : Promise.all([readWindow(from, Math.max(from + MINUTE, until))]);
+  // Mobile now/next and the channel column stay current even while the grid browses another day.
+  const currentStart = options?.currentUntil
+    ? options.currentUntil - Math.ceil((options.currentUntil - now) / (3 * HOUR)) * 3 * HOUR
+    : withLocale(localeJSON, () => midnight(now, 0));
+  const desiredEnd = options?.currentUntil && options.currentUntil > now ? options.currentUntil : now + 2 * HOUR;
+  const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
+  const currentLimit = options?.separateDays ? withLocale(localeJSON, () => midnight(now, 1)) : Infinity;
+  const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd)
+    .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
+    .filter(window => window.from < window.until);
+  // The visible window and the current names usually share cached pages. If
+  // they do not, let both use the existing transport slots without waiting
+  // for a whole window's cursor chain to finish before starting the other.
+  const currentRead = runway || !range && day === 0 ? undefined : Promise.all(currentWindows.map(w => readWindow(w.from, w.until)));
+  const [windows, currentAnswers] = await Promise.all([windowRead, currentRead]);
   checkCancelled();
   const budget = options?.rowBudgetMs;
   let nextYield = budget === undefined ? Infinity : performance.now() + budget;
@@ -1244,17 +1259,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)),
     validUntil: Math.min(...windows.map(w => w.validUntil)) };
   if (opening) guideModelTrace('opening listings', window.loaded.size, window.programmes.length);
-  // Mobile now/next and the channel column stay current even while the grid browses another day.
-  const currentStart = options?.currentUntil
-    ? options.currentUntil - Math.ceil((options.currentUntil - now) / (3 * HOUR)) * 3 * HOUR
-    : withLocale(localeJSON, () => midnight(now, 0));
-  const desiredEnd = options?.currentUntil && options.currentUntil > now ? options.currentUntil : now + 2 * HOUR;
-  const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
-  const currentLimit = options?.separateDays ? withLocale(localeJSON, () => midnight(now, 1)) : Infinity;
-  const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd)
-    .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
-    .filter(window => window.from < window.until);
-  const currentParts = runway || !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => readWindow(w.from, w.until)));
+  const currentParts = currentAnswers ?? [window];
   checkCancelled();
   if (budget !== undefined) nextYield = performance.now() + budget;
   const partialLineup = !!opening && window.channels !== scope.lineup?.last;

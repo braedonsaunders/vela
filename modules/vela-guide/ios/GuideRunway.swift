@@ -25,36 +25,9 @@ struct GuideLoadedSpans {
     func shifted(by distance: CGFloat) -> Self {
         Self(cells: cells.map { ($0.lowerBound + distance)..<($0.upperBound + distance) })
     }
-
-    /// Grow from the visible edge through contiguous intervals and reserve the
-    /// outermost loaded cell. A gap or a missing row ends the runway immediately.
-    func edge(at visible: CGFloat, forward: Bool) -> CGFloat? {
-        let tolerance: CGFloat = 4
-        if forward {
-            guard let first = cells.firstIndex(where: { $0.upperBound >= visible - tolerance }),
-                  cells[first].lowerBound <= visible + tolerance else { return nil }
-            var end = cells[first].upperBound
-            var safe = cells[first].lowerBound
-            for cell in cells[(first + 1)...] {
-                if cell.lowerBound > end + tolerance { break }
-                if cell.upperBound > end { safe = cell.lowerBound; end = cell.upperBound }
-            }
-            return safe
-        }
-        guard let first = cells.lastIndex(where: { $0.lowerBound <= visible + tolerance }),
-              cells[first].upperBound >= visible - tolerance else { return nil }
-        var start = cells[first].lowerBound
-        var safe = cells[first].upperBound
-        for cell in cells[..<first].reversed() {
-            if cell.upperBound < start - tolerance { break }
-            if cell.lowerBound < start { start = cell.lowerBound; safe = cell.upperBound }
-        }
-        return safe
-    }
 }
 
-/// A stalled server may leave frames pending, but a changing loaded edge keeps
-/// the guide waiting for actual titles rather than overrunning a slow response.
+/// Let vertical travel wait briefly for the next prepared rows.
 struct GuideRunwayWait {
     private var started: TimeInterval?
     private var previous: CGFloat?

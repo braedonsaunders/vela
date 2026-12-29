@@ -37,7 +37,7 @@ export const PlayerPressScope = undefined;
 export const playerPressClaims = undefined;
 export const requestPlayerFocus = async (_target: string, _scope?: string): Promise<'granted' | 'declined'> => 'granted';
 export const onPlayerPressFact = (_listener: (fact: PlayerPressFact) => void): (() => void) => () => {};
-export const onNetwork = (listener: (metered: boolean) => void) => {
+export const onNetwork = (listener: (metered: boolean, connected?: boolean) => void) => {
   listener(false);
   return () => {};
 };

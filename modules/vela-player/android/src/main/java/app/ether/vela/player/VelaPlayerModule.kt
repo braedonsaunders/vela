@@ -139,11 +139,13 @@ class VelaPlayerModule : Module() {
 
     // Music, audiobooks and podcasts: one Media3 player for the app in the media session
     // (modules/vela-player/src/audio.ts). Its status and the system's media commands arrive as onAudio.
-    // onNetwork: the network became metered or unmetered (NetworkMetering), for the streaming cap.
+    // onNetwork: the default network connection or metering changed.
     // onDownload: offline transfer progress, pauses, completion and failure (OfflineDownloads).
     Events("onAudio", "onNetwork", "onDownload")
     Function("networkMetered") {
-      NetworkMetering.changed = { metered -> sendEvent("onNetwork", mapOf("metered" to metered)) }
+      NetworkMetering.changed = { metered, connected ->
+        sendEvent("onNetwork", mapOf("metered" to metered, "connected" to connected))
+      }
       NetworkMetering.metered(appContext.reactContext)
     }
 

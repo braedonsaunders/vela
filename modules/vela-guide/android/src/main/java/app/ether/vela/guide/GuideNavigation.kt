@@ -4,7 +4,6 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.floor
-import kotlin.math.sqrt
 
 internal interface GuideInterval {
   val start: Double
@@ -41,26 +40,6 @@ internal class GuideIntervals<T : GuideInterval>(val cells: List<T>) {
       index++
     }
     return -1
-  }
-
-  /** Contiguous covered time ahead of the edge, reserving the last complete cell. */
-  fun runway(edge: Double, direction: Int, limit: Double): Double {
-    val start = firstEndingAfter(edge - if (direction < 0) 0.01 else 0.0)
-    var boundary = edge
-    var reserve = edge
-    var index = start
-    while (index in cells.indices) {
-      val cell = cells[index]
-      if (cell.start > boundary + 0.01 || cell.end < boundary - 0.01) break
-      val next = if (direction > 0) cell.end else cell.start
-      if ((next - boundary) * direction > 0) {
-        reserve = boundary
-        boundary = next
-        if ((reserve - edge) * direction >= limit) return limit
-      }
-      index += direction
-    }
-    return ((reserve - edge) * direction).coerceIn(0.0, limit)
   }
 }
 
@@ -131,18 +110,6 @@ internal fun guidePaintCoverage(from: Double, to: Double, ranges: List<GuideTime
   return GuideTimeRange(maxOf(from, first.from), minOf(to, last.to))
 }
 
-/** How much already-loaded time lies beyond the moving edge of the picture. */
-internal fun guideTimeRunway(edge: Double, direction: Double, ranges: List<GuideTimeRange>?): Double {
-  if (ranges == null) return Double.POSITIVE_INFINITY
-  var limit = edge
-  for (range in if (direction > 0) ranges else ranges.asReversed()) {
-    if (direction > 0) {
-      if (range.from <= limit + 0.01) limit = maxOf(limit, range.to)
-    } else if (range.to >= limit - 0.01) limit = minOf(limit, range.from)
-  }
-  return abs(limit - edge)
-}
-
 internal fun guideTravelMinute(minute: Double, speed: Double, seconds: Double, total: Double): Double =
   (minute + speed * seconds).coerceIn(0.0, maxOf(0.0, total - 0.01))
 
@@ -187,21 +154,6 @@ internal class GuideRunwayGate {
     if (now < nextUncoveredStep) return false
     nextUncoveredStep = now + 600
     return true
-  }
-}
-
-/** Ease into a continuous crawl when the server runs out of confirmed time. */
-internal class GuideHorizontalTravel {
-  private var speed: Double? = null
-
-  fun reset() { speed = null }
-
-  fun step(requested: Double, runway: Double, seconds: Double): Double {
-    val target = minOf(requested, maxOf(30.0, sqrt(2 * 480.0 * runway)))
-    val previous = speed ?: requested
-    val next = target + (previous - target) * exp(-12 * seconds)
-    speed = next
-    return next * seconds
   }
 }
 

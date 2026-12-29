@@ -533,7 +533,13 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     const revalidateScreens = () => {
       if (store.getState().auth.phase === 'signed-in') void store.screens.revalidateOpenDocuments();
     };
+    const foreground = () => Platform.OS === 'web'
+      ? document.visibilityState === 'visible' : AppState.currentState === 'active';
+    store.screens.setOpeningActive(foreground());
     const active = () => {
+      if (!foreground()) return;
+      store.screens.setOpeningActive(true);
+      store.screens.wakeOpeningRetries();
       void store.appearance.load();
       revalidateScreens();
       if (store.getState().auth.phase === 'offline') void store.auth.retry();
@@ -545,6 +551,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     };
     const subscription = AppState.addEventListener('change', next => {
       if (next === 'active') active();
+      else store.screens.setOpeningActive(false);
       if (next === 'background') void store.playback.checkpointDownload()?.catch(() => {});
     });
     const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', () => {
@@ -553,8 +560,12 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     const progressRetry = setInterval(() => {
       if (AppState.currentState === 'active') void store.downloads.replayProgress();
     }, 30_000);
-    const visible = () => { if (document.visibilityState === 'visible') active(); };
+    const visible = () => {
+      if (foreground()) active();
+      else store.screens.setOpeningActive(false);
+    };
     const pageHidden = () => {
+      store.screens.setOpeningActive(false);
       store.appearance.cancelLoad();
       store.home.cancelLiveChannelProbe();
     };
@@ -567,6 +578,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       document.addEventListener('visibilitychange', visible);
     }
     return () => {
+      store.screens.setOpeningActive(false);
       subscription.remove();
       focus?.remove();
       clearInterval(progressRetry);

@@ -45,6 +45,7 @@ export interface GridHandle {
   tvPlace?(): TvGridPlace;
   returnTvPlace?(place: TvGridPlace): void;
   tvHasFocus?(): boolean;
+  land(channelId: string, minute: number, programmeId?: string): boolean;
   /** Enter the grid at the selected channel and visible time. */
   focusGrid(channelId?: string): void;
   /** Restore the retained viewport before taking back focus from fullscreen playback. */
@@ -97,7 +98,7 @@ export interface GridProps {
   selected: { channel: string; programme: string };
   /** Where to open: a time of day, and a channel to bring into view (a search hand-off). `known` is a
    * channel the viewer had on: the guide opens there even when its listings have nothing at that time. */
-  landing: { minute: number; channelId: string; explicit: boolean; known: boolean; programmeId?: string };
+  landing: { minute: number; channelId: string; explicit: boolean; known: boolean; programmeId?: string; handOff?: string; request?: string };
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
   onPreviewFocus(channelId: string): void;
   onPress(channel: GuideChannel, programme: GuideProgramme): void;
@@ -133,7 +134,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.nowList === b.nowList && a.nowHandle === b.nowHandle
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
-  && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
+  && a.landing.handOff === b.landing.handOff && a.landing.request === b.landing.request && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.cornerCount === b.cornerCount && a.touchGuide === b.touchGuide && a.topInToolbar === b.topInToolbar
   && a.landscapeRows === b.landscapeRows && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch && a.onWatchFull === b.onWatchFull
@@ -581,6 +582,18 @@ function SharedGuideGrid(props: GridProps) {
       if (!channel) return false;
       const minute = focusMinute.current >= 0 ? focusMinute.current : currentX() / scale + visibleMinutes / 3;
       reveal(index, programmeOverlapping(channel, minute) ?? null, channel, false);
+      return true;
+    },
+    land(channelId, minute, programmeId) {
+      const index = guideRowIndex(rows, channelId);
+      const channel = rows[index];
+      if (!channel) return false;
+      clearDirection();
+      initialFocus.current = true;
+      followOpening.current = false;
+      focusMinute.current = minute;
+      const programme = channel.programmes.find(candidate => candidate.id === programmeId) ?? programmeOverlapping(channel, minute);
+      reveal(index, programme ?? null, channel, true, true, true);
       return true;
     },
     focusGrid: enterGrid,

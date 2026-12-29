@@ -315,8 +315,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       move(left * g.scale, g.rowTop(maxOf(0, row - if (next.list) 0 else 1)))
     } else if (openingReady || rebase) {
       val target = anchor?.let(lineup.value.index::get) ?: lineup.value.restoreRow(previous, oldIndex)
-      scroller.forceFinished(true)
-      flingTarget = null
+      // Lineup or row-height updates may relocate the rail while time is in flight.
+      if (openingReady || axis != GuideTouchAxis.Horizontal || delta != 0.0 || old?.grid?.scale != frameData.scale) {
+        scroller.forceFinished(true)
+        flingTarget = null
+      }
       val left = if (openingReady && opening != null) opening else (x / (old?.grid?.scale ?: g.scale) + delta)
       move(left * g.scale, g.rowTop(target) + inset)
       selectedMinute += delta
@@ -440,7 +443,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   }
 
   private fun move(nextX: Double, nextY: Double) {
-    val left = nextX.coerceIn(0.0, g.maxX)
+    val left = g.timeOffset(nextX)
     val offset = nextY.coerceIn(0.0, g.maxY)
     if (left != x || offset != y) nameMotion.stop()
     x = left
@@ -490,33 +493,16 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     return current + direction * minOf(kotlin.math.abs(target - current), step)
   }
 
-  private fun moveAcrossTime(nextX: Double, gliding: Boolean = false) {
-    val target = nextX.coerceIn(0.0, g.maxX)
-    val grid = data?.grid ?: return
-    var from = Double.NEGATIVE_INFINITY
-    var to = Double.POSITIVE_INFINITY
-    val first = g.rowAt(y).coerceIn(0, channels.size)
-    val last = kotlin.math.ceil((y + g.body) / g.row).toInt().coerceIn(first, channels.size)
-    var missing = false
-    for (index in first until last) {
-      val row = rows[channels[index].id]
-      if (row?.unavailable == true) continue
-      if (row?.loaded != true) { missing = true; continue }
-      val shift = row.originIn(grid.startsAt)
-      from = maxOf(from, row.from + shift)
-      to = minOf(to, row.to + shift)
+  private fun moveAcrossTime(nextX: Double) {
+    val target = g.timeOffset(nextX)
+    if (target != x) {
+      horizontalDrive = if (target > x) "right" else "left"
+      if (pointer >= 0) {
+        val ahead = if (target > x) g.timeline else -g.timeline
+        requestedMinute = g.requestedMinute(x, g.timeOffset(target + ahead))
+      }
     }
-    if (nextX != x) horizontalDrive = if (nextX > x) "right" else "left"
-    if (pointer >= 0 && nextX != x) {
-      val ahead = if (nextX > x) g.timeline else -g.timeline
-      requestedMinute = g.requestedMinute(x, (target + ahead).coerceIn(0.0, g.maxX))
-    }
-    val limit = when {
-      missing || (to - from) * g.scale < g.timeline -> x
-      !from.isFinite() -> target // Every visible row is explicitly unavailable.
-      else -> guideTouchCoveredOffset(x, target, from * g.scale, to * g.scale, g.timeline)
-    }
-    move(if (target == x) x else runwayOffset(x, target, limit, g.scale * 1.5, gliding), y)
+    move(target, y)
   }
 
   private fun requestFrame() {
@@ -538,7 +524,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       val currentOffset = if (horizontal) x else y
       val limit = if (horizontal) g.timeline / 10.0 else g.row * 2.0
       val target = desired.coerceIn(currentOffset - limit, currentOffset + limit)
-      if (horizontal) moveAcrossTime(target, gliding = true) else moveAcrossRows(target, gliding = true)
+      if (horizontal) moveAcrossTime(target) else moveAcrossRows(target, gliding = true)
       if (!moving && kotlin.math.abs((if (horizontal) x else y) - goal) < 0.05) flingTarget = null
     } else if (moving) {
       move(x, scroller.currY / density.toDouble())
@@ -683,6 +669,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
           if (axis != GuideTouchAxis.Pending) {
             removeCallbacks(holdGesture)
             command = null
+            pendingOpeningLeft = null
           }
         }
         if (!held) when (axis) {

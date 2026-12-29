@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sectionDirection, sectionFrames, sceneMotion } from '../../../apps/vela/src/section-motion';
+import { sectionDirection, sectionFrames, sceneMotion, slideSection } from '../../../apps/vela/src/section-motion';
 import { sectionNavigation } from '../src/section-navigation';
 import { resolveDocument } from '../src/resolve';
 import type { Env } from '../src/vocabulary';
@@ -60,4 +60,12 @@ test('a retained scene returns to zero without borrowing another scene’s value
   expect(sceneMotion(home, { ...home, extent: 800 }, true, 1)).toEqual({ from: 0, to: 0 });
   expect(sceneMotion(home, home, true, 1)).toEqual({ from: 0, to: 0 });
   expect(sceneMotion(null, home, false, 1)).toEqual({ from: 0, to: 0 });
+});
+
+test('crossing the guide changes section content in the same commit as the shell', () => {
+  expect(slideSection('home:home', 'live:live', false)).toBe(false);
+  expect(slideSection('live:live', 'home:home', false)).toBe(false);
+  expect(slideSection('library:movies', 'live:live', false)).toBe(false);
+  expect(slideSection('home:home', 'library:movies', false)).toBe(true);
+  expect(slideSection('home:home', 'library:movies', true)).toBe(false);
 });

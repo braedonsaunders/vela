@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -410,4 +410,17 @@ test('the native lineup delivers favourite changes without requiring a logo or p
   expect(next).not.toBe(initial);
   expect(next[0]).toMatchObject({ favourite: true, logo: '', logoKey: initial[0]!.logoKey });
   expect(nativeGuideLineup([{ ...starred }], next)).toBe(next);
+});
+
+test('wide touch runway requires the host capability and a settled, full guide', () => {
+  const wide = { capable: true };
+  expect(settledTouchRowRunway({ ...wide, moving: false, drive: null })).toBe(true);
+  expect(settledTouchRowRunway({ ...wide, drive: 'rest' })).toBe(true);
+  expect(settledTouchRowRunway({ ...wide, moving: true, drive: null })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, drive: 'right' })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, drive: 'down', moving: false })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, small: true })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, compact: true })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, nowList: true })).toBe(false);
+  expect(settledTouchRowRunway({ moving: false })).toBe(false);
 });

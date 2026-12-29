@@ -414,7 +414,9 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       names.rest(chosenName < 0 ? undefined : candidate, readName);
     }
     if (!moving && selectionPending && !engine.waitingForStep && !engine.waitingForOpening) {
-      selectionPending = false;
+      // Until its listings arrive there is only a channel to name. The next resting
+      // draw with a programme under the focus has to correct those details.
+      selectionPending = !selectedTarget();
       sendSelection();
     }
     publishWindow(now, !moving);

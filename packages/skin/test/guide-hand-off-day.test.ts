@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { guideClockEpoch, guideClockRows, guideFocus, loadGuide, VelaError, type GuideApi } from '@vela/core';
 import { LiveController } from '../src/widgets/guide/controller';
-import { guideDayStart, guidePageDay, guideRenderView, timeline } from '../src/widgets/guide/timeline';
+import { guideDayStart, guideGridVisit, guidePageDay, guideProgrammeLanding, guideRenderView, timeline } from '../src/widgets/guide/timeline';
 import { guideHandOffLandingReport, guideHeroSelection, guidePageSelection, type GuideDetailsSelection } from '../src/widgets/guide/focus-selection';
 
 const DAY = 86400000;
@@ -48,10 +48,12 @@ for (const [time, replay] of [['00:35', 'catchUp'], ['00:05', 'startOver']] as c
 /** A guide that has today's listings. Later days answer only when the test lets them. */
 function guide() {
   const now = Date.parse('2026-11-18T17:00:00Z');
+  const future = { id: 'tomorrow-film', channelId: 'one', name: 'Tomorrow’s film', summary: '', artwork: [],
+    start: '2026-11-19T16:07:00Z', end: '2026-11-19T17:30:00Z' };
   let later: 'wait' | 'answer' | 'refuse' = 'wait';
   let release: (() => void)[] = [];
   const controller = new LiveController({
-    timing: { now: () => now, set: (run, delay) => setTimeout(run, Math.min(delay, 5)), clear: timer => clearTimeout(timer) },
+    timing: { now: () => now, set: (run, delay) => setTimeout(run, delay === 600 ? delay : Math.min(delay, 5)), clear: timer => clearTimeout(timer) },
     scope: `guide-hand-off-${++sequence}`, memory: { get: () => null, set: () => {} }, openWatch: () => {},
     source: {
       channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
@@ -60,12 +62,13 @@ function guide() {
           if (later === 'wait') await new Promise<void>(resolve => { release.push(resolve); });
           if (later === 'refuse') throw new VelaError({ class: 'policy', code: 'forbidden', message: 'Forbidden', retry: { allowed: false } }, 403);
         }
-        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+        return { from: query.from, until: query.until, continuation: 'exhausted',
+          items: future.start < String(query.until) && future.end > String(query.from) ? [future] : [] };
       },
       tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
     },
   });
-  return { controller, settle: () => Bun.sleep(40), later(next: 'answer' | 'refuse') { later = next; release.forEach(run => run()); release = []; } };
+  return { controller, now, future, settle: () => Bun.sleep(40), later(next: 'answer' | 'refuse') { later = next; release.forEach(run => run()); release = []; } };
 }
 
 test('a hand-off to tomorrow waits for tomorrow instead of using today\'s start', async () => {
@@ -132,4 +135,42 @@ test('a day that can\'t be read says so and can be tried again', async () => {
     await s.settle();
     expect(guideDayStart(s.controller.view().guide!, 1)).toBe(1440);
   } finally { console.warn = warn; s.controller.dispose(); }
+});
+
+test('clearing and replacing a deep link reuse the mounted guide grid', () => {
+  const fromSearch = guideGridVisit(undefined, 0, 'world-news/180', true);
+  const cleared = guideGridVisit(fromSearch, 0, '', false);
+  const nextLink = guideGridVisit(cleared, 0, 'sports-one/300', true);
+  const start = { mountKey: fromSearch.mountKey, mode: 'guide' };
+  expect(cleared).toMatchObject(start);
+  expect(nextLink).toMatchObject(start);
+  expect(nextLink.handOffKey).toBe('sports-one/300');
+  expect(guideGridVisit(cleared, 1, '', false).mountKey).not.toBe(fromSearch.mountKey);
+});
+
+test('Search prepares the exact programme for the first guide frame while preserving the ordinary guide', async () => {
+  const s = guide();
+  const close = s.controller.open('guide');
+  const { minute, day } = guideFocus(s.future.start, s.now);
+  const focus = { channelId: s.future.channelId, programmeId: s.future.id, minute, day };
+  try {
+    await s.settle();
+    const ordinary = s.controller.view().guide!;
+    const preparation = s.controller.prepareProgrammeGuide(focus.channelId, focus.programmeId, s.future.start);
+    expect(s.controller.programmeGuideFrame(focus)).toBeUndefined();
+    expect(s.controller.view().guide).toBe(ordinary);
+    s.later('answer');
+    await preparation;
+    const firstFrame = s.controller.programmeGuideFrame(focus)!;
+    expect(firstFrame.day).toBe(day);
+    expect(guideProgrammeLanding(firstFrame, focus)).toBe(minute);
+    expect(s.controller.view().guide).toBe(ordinary);
+    expect(s.controller.programmeGuideFrame({ ...focus, programmeId: 'another' })).toBeUndefined();
+    expect(s.controller.adoptProgrammeGuide(focus)).toBe(true);
+    const adopted = s.controller.view().guide!;
+    expect(guideProgrammeLanding(adopted, focus)).toBe(guideDayStart(adopted, day)! + minute);
+    expect(s.controller.programmeGuideFrame(focus)).toBeUndefined();
+    s.controller.chooseDay(0);
+    expect(s.controller.view().guide?.day).toBe(0);
+  } finally { close(); s.controller.dispose(); }
 });

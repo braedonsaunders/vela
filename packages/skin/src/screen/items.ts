@@ -97,9 +97,11 @@ export function sameScreenBindings(a: ScreenScope, b: ScreenScope, reads: Readon
       return left.value !== right.value && (!record || record !== refKey(right.value));
     })) return false;
   }
-  if (a.page === b.page) return true;
+  if (a.page === b.page && a.retainedSources === b.retainedSources) return true;
   return !!reads && !reads.has('*')
     && a.page.key === b.page.key && a.page.params === b.page.params && a.page.context === b.page.context
     && [...reads].every(name => screenSource(a, name) === screenSource(b, name)
-      && a.page.pending[name] === b.page.pending[name] && a.page.errors[name] === b.page.errors[name]);
+      && a.page.pending[name] === b.page.pending[name]
+      && !!a.retainedSources?.has(name) === !!b.retainedSources?.has(name)
+      && a.page.errors[name] === b.page.errors[name]);
 }

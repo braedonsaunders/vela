@@ -31,7 +31,7 @@ const DOC = {
   tree: { type: 'box' },
 } as unknown as V.ScreenDocument;
 
-interface Call { target: ScreenTarget; read: ScreenDataRead; resolve(data: Partial<V.ScreenData>): void; reject(error: unknown): void }
+interface Call { target: ScreenTarget; read: ScreenDataRead; signal?: AbortSignal; resolve(data: Partial<V.ScreenData>): void; reject(error: unknown): void }
 
 class FakeApi implements PluginScreens {
   calls: Call[] = [];
@@ -50,10 +50,11 @@ class FakeApi implements PluginScreens {
     if (this.documentFailure) throw this.documentFailure;
     return this.document;
   }
-  screenData(target: ScreenTarget, read: ScreenDataRead): Promise<V.ScreenData> {
+  screenData(target: ScreenTarget, read: ScreenDataRead, signal?: AbortSignal): Promise<V.ScreenData> {
     return new Promise((resolve, reject) => {
-      const call: Call = { target, read, resolve: data => resolve({ rev: 0, sources: {}, records: {}, ...data } as V.ScreenData), reject };
+      const call: Call = { target, read, signal, resolve: data => resolve({ rev: 0, sources: {}, records: {}, ...data } as V.ScreenData), reject };
       this.calls.push(call);
+      signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
       if (this.auto) call.resolve(this.auto(read));
     });
   }
@@ -76,7 +77,7 @@ class FakeApi implements PluginScreens {
   }
 }
 
-function harness(renderer = 19, readiness?: Promise<void>) {
+function harness(renderer = 19, readiness?: Promise<void>, retryMs = [20, 40, 80]) {
   const api = new FakeApi();
   const box = new StateBox<VelaState>({ screens: initialScreens } as VelaState);
   const resets = new Set<() => void>();
@@ -89,13 +90,18 @@ function harness(renderer = 19, readiness?: Promise<void>) {
     },
     key: () => `key-${++keys}`, onReset: (listener: () => void) => { resets.add(listener); return () => resets.delete(listener); },
   } as unknown as Session;
-  const screens = new Screens(box, session, renderer, () => 5, [20, 40, 80]);
+  const screens = new Screens(box, session, renderer, () => 5, retryMs);
   const advanceEpoch = () => { (session as { epoch: number }).epoch++; };
   const reset = () => { advanceEpoch(); for (const listener of resets) listener(); };
   return { api, box, screens, reset, advanceEpoch, page: (key: string) => box.get().screens.pages[key]! };
 }
 
 const flush = () => new Promise(resolve => setTimeout(resolve, 0));
+async function until(check: () => boolean) {
+  const deadline = Date.now() + 1500;
+  while (!check() && Date.now() < deadline) await flush();
+  expect(check()).toBe(true);
+}
 const settle = () => new Promise(resolve => setTimeout(resolve, 160));
 const event = (id: string, rev: number, value: Record<string, unknown> = {}) => ({ [`event:${id}`]: { rev, value: { id, ...value } } });
 let opened: { release(): void }[] = [];
@@ -573,6 +579,7 @@ test('a document needing a newer renderer is refused whole', async () => {
   const document = h.box.get().screens.documents[HREF]!;
   expect(document.load).toBe('failed');
   expect(document.error).toContain('renderer 20');
+  expect(document.code).toBe('update_required');
   expect(document.value).toBeUndefined();
 });
 
@@ -1105,6 +1112,113 @@ test('a failed opening recovers the document and data without leaving the page',
   await settle();
   expect(h.box.get().screens.documents[HREF]?.load).toBe('ready');
   expect(h.page(key)).toMatchObject({ load: 'ready', sources: { hero: 'recovered' } });
+});
+
+test('opening keeps its failure actionable beyond the source retry limit', async () => {
+  const h = harness(19, undefined, [2, 4, 8]);
+  const { key } = open(h);
+  const broken = new TypeError('Network request failed');
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await until(() => h.api.calls.length === attempt + 1);
+    if (attempt) expect(h.page(key).load).toBe('failed');
+    h.api.calls[attempt]!.reject(broken);
+  }
+  await until(() => h.api.calls.length === 6);
+  h.api.calls[5]!.resolve({ sources: { hero: 'recovered' } });
+  await until(() => h.page(key).load === 'ready');
+});
+
+test('opening probes stop when backgrounded or released and wake on foreground or connection', async () => {
+  const h = harness(19, undefined, [10_000]);
+  const page = open(h);
+  await until(() => h.api.calls.length === 1);
+  h.api.calls[0]!.reject(new TypeError('Network request failed'));
+  await until(() => h.page(page.key).load === 'failed');
+  h.screens.wakeOpeningRetries();
+  await until(() => h.api.calls.length === 2);
+  h.screens.setOpeningActive(false);
+  expect(h.api.calls[1]!.signal?.aborted).toBe(true);
+  h.screens.wakeOpeningRetries();
+  await flush();
+  await flush();
+  expect(h.api.calls).toHaveLength(2);
+  h.screens.setOpeningActive(true);
+  await until(() => h.api.calls.length === 3);
+  page.release();
+  expect(h.api.calls[2]!.signal?.aborted).toBe(true);
+  h.screens.wakeOpeningRetries();
+  await flush();
+  await flush();
+  expect(h.api.calls).toHaveLength(3);
+});
+
+test('a permanently failed document and page get one quiet read per visit and foreground return', async () => {
+  const h = harness(19, undefined, [2, 4, 8]);
+  const missing = new VelaError({ class: 'not-found', code: 'screen_not_found', message: 'Page unavailable', retry: { allowed: false } }, 404);
+  h.api.documentFailure = missing;
+  const first = open(h);
+  await until(() => h.api.calls.length === 1);
+  h.api.calls[0]!.reject(missing);
+  await until(() => h.page(first.key).load === 'failed');
+  h.screens.wakeOpeningRetries();
+  await settle();
+  expect(h.api.calls).toHaveLength(1);
+  expect(h.api.documentReads).toHaveLength(1);
+
+  first.release();
+  const loads: string[] = [];
+  const stop = h.box.subscribe(() => {
+    loads.push(h.page(first.key).load, h.box.get().screens.documents[HREF]!.load);
+  });
+  try {
+    const second = open(h);
+    await until(() => h.api.calls.length === 2);
+    h.api.calls[1]!.reject(missing);
+    await settle();
+    expect(h.api.calls).toHaveLength(2);
+    expect(h.api.documentReads).toHaveLength(2);
+    expect(h.page(second.key).load).toBe('failed');
+    expect(loads).not.toContain('loading');
+
+    h.screens.setOpeningActive(false);
+    h.api.documentFailure = null;
+    h.screens.setOpeningActive(true);
+    h.screens.wakeOpeningRetries();
+    await until(() => h.api.calls.length === 3);
+    expect(h.page(second.key).load).toBe('failed');
+    h.api.calls[2]!.resolve({ sources: { hero: 'recovered' } });
+    await settle();
+    expect(h.api.calls).toHaveLength(3);
+    expect(h.api.documentReads).toHaveLength(3);
+    expect(h.box.get().screens.documents[HREF]?.load).toBe('ready');
+    expect(h.page(second.key)).toMatchObject({ load: 'ready', sources: { hero: 'recovered' } });
+    expect(loads).not.toContain('loading');
+  } finally { stop(); }
+});
+
+test('re-entering or foregrounding quietly reads a missing source without reloading the rest of its page', async () => {
+  const h = harness(19, undefined, [2, 4, 8]);
+  const first = open(h);
+  await until(() => h.api.calls.length === 1);
+  const errors = { schedule: { code: 'not_found' } };
+  h.api.calls[0]!.resolve({ sources: { hero: 'held' }, errors });
+  await until(() => h.page(first.key).load === 'ready');
+  first.release();
+  const second = open(h);
+  await until(() => h.api.calls.length === 2);
+  expect(h.api.calls[1]!.read.sources).toEqual(['schedule']);
+  h.api.calls[1]!.resolve({ errors });
+  await settle();
+  expect(h.api.calls).toHaveLength(2);
+  h.screens.setOpeningActive(false);
+  h.screens.setOpeningActive(true);
+  await until(() => h.api.calls.length === 3);
+  expect(h.api.calls[2]!.read.sources).toEqual(['schedule']);
+  expect(h.page(second.key)).toMatchObject({ load: 'ready', sources: { hero: 'held' }, pending: {}, errors: { schedule: 'not_found' } });
+  h.api.calls[2]!.resolve({ sources: { schedule: 'recovered' } });
+  await settle();
+  expect(h.api.calls).toHaveLength(3);
+  expect(h.page(second.key)).toMatchObject({ load: 'ready', sources: { hero: 'held', schedule: 'recovered' }, errors: {} });
 });
 
 test('load failures preserve authored and server messages and log technical exceptions', () => {

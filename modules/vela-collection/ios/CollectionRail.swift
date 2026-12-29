@@ -128,7 +128,12 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         }
         guard let surface, let lane, let item = surface.card(CollectionPosition(lane: lane.id, index: index)),
               let paint = paintContext(for: index, in: lane) else { return nil }
+        #if os(iOS)
+        let result = CollectionCellPaint(card: item, paint: paint, priority: priority,
+                                         progressive: warmsGridPosters, diagnostics: surface.diagnostics)
+        #else
         let result = CollectionCellPaint(card: item, paint: paint, priority: priority)
+        #endif
         prepared[index] = result
         return result
     }
@@ -137,8 +142,15 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         let track = lane.tracks.flatMap { $0.indices.contains(index) ? $0[index] : nil }
         let size = CGSize(width: track?.width ?? lane.cardWidth, height: track?.height ?? lane.cardHeight)
         guard size.width > 0, size.height > 0 else { return nil }
-        return CollectionPaint(size: size, scale: max(1, traitCollection.displayScale),
-                               fontScale: surface?.model?.fontScale ?? 1, rtl: geometry.rtl)
+        var paint = CollectionPaint(size: size, scale: max(1, traitCollection.displayScale),
+                                    fontScale: surface?.model?.fontScale ?? 1, rtl: geometry.rtl)
+        #if os(iOS)
+        if warmsGridPosters {
+            paint.missingPosterColor = CollectionPaint.color(surface?.model?.placeholder.string("backgroundColor") ?? "",
+                                                              default: UIColor.secondarySystemBackground.cgColor)
+        }
+        #endif
+        return paint
     }
 
     func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
@@ -157,8 +169,18 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         defer { collectionSignposts.endInterval("Bind card", interval) }
         let position = CollectionPosition(lane: lane.id, index: index)
         let item = surface.card(position)
+        #if os(iOS)
+        if warmsGridPosters {
+            cell.setPosterFallback(item, style: model.placeholder, fontScale: model.fontScale ?? 1, rtl: model.rtl)
+        }
+        #endif
         cell.bind(position: position, label: item?.label, testId: item?.testId, style: model.placeholder,
                   preparation: preparation(index, priority: .high), still: model.reduceMotion)
+        #if os(iOS)
+        if warmsGridPosters, indexPathsForVisibleItems.contains(IndexPath(item: index, section: 0)) {
+            prepared[index]?.canUpgrade = !isDragging && !isDecelerating && !isTracking
+        }
+        #endif
         cell.activate = { [weak surface, weak cell] in surface?.press(cell, menu: false) ?? false }
         cell.menu = { [weak surface, weak cell] in surface?.press(cell, menu: true) ?? false }
         #if os(tvOS)
@@ -187,8 +209,34 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         }
     }
 
+    #if os(iOS)
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt path: IndexPath) {
+        if warmsGridPosters { prepared[path.item]?.canUpgrade = !isDragging && !isDecelerating && !isTracking }
+    }
+
+    private func upgradeVisiblePosters(_ settled: Bool) {
+        guard warmsGridPosters else { return }
+        for path in indexPathsForVisibleItems { prepared[path.item]?.canUpgrade = settled }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { upgradeVisiblePosters(false) }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { upgradeVisiblePosters(true) }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        rangeLead = 0
+        upgradeVisiblePosters(true)
+        surface?.scheduleRange()
+    }
+    #endif
+
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt path: IndexPath) {
         (cell as? CollectionCell)?.releaseDrawing()
+        #if os(iOS)
+        if warmsGridPosters { posterWork[path.item] = nil }
+        #endif
         if !prefetched.contains(path.item) && warming?.contains(path.item) != true { prepared[path.item] = nil }
     }
 
@@ -257,7 +305,7 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         for index in ordered where posterWork[index] == nil {
             guard let card = surface?.card(CollectionPosition(lane: lane.id, index: index)),
                   let paint = paintContext(for: index, in: lane) else { continue }
-            posterWork[index] = CollectionArtwork.Warmup(card: card, paint: paint)
+            posterWork[index] = CollectionArtwork.Warmup(card: card, paint: paint, diagnostics: surface?.diagnostics == true)
         }
     }
     #endif

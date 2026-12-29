@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const compiler = process.env.VELA_KOTLINC || Bun.which('kotlinc');
 
-(compiler ? test : test.skip)('Android TV grid artwork prioritizes new rows and limits concurrent work', async () => {
+(compiler ? test : test.skip)('Android grid artwork bounds preview size, prioritizes new rows, and drops canceled work', async () => {
   const scratch = await mkdtemp(join(process.env.VELA_TEST_TMPDIR ?? tmpdir(), 'vela-grid-tv-'));
   try {
     const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/collection');

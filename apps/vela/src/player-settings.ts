@@ -47,7 +47,10 @@ export function usePlayerSettings(store: Vela): void {
     };
     update();
     const unsubscribe = store.subscribe(update);
-    const stopNetwork = onNetwork(metered => store.playerSettings.setMetered(metered));
+    const stopNetwork = onNetwork((metered, connected) => {
+      store.playerSettings.setMetered(metered);
+      if (connected) store.screens.wakeOpeningRetries();
+    });
     return () => { unsubscribe(); stopNetwork(); };
   }, [store]);
 }

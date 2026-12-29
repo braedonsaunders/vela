@@ -34,7 +34,7 @@ import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
 import { GuideStatus } from './status';
 import { tenFootUnit, tvInterfaceMultiplier } from '../../tv-pixel-scale';
-import { guideDayStart, guidePageDay, guideRenderView } from './timeline';
+import { guideDayStart, guideGridVisit, guideHandOffKey, guidePageDay, guideProgrammeLanding, guideRenderView, type GuideFocus, type GuideGridVisit } from './timeline';
 import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
@@ -47,13 +47,7 @@ import { TvGuideSettings, TvGuideViewport } from './tv-guide-settings';
 import { TvGuideGroups, useTvGuidePanels } from './tv-guide-panels';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
-/** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
-export interface GuideFocus {
-  channelId: string;
-  programmeId: string;
-  minute: number;
-  day?: number;
-}
+export type { GuideFocus } from './timeline';
 
 export function GuideWidget({ params }: WidgetProps) {
   return <Guide layout={params.layout === 'cinematic' ? 'cinematic' : undefined} />;
@@ -112,7 +106,9 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
   const retained = useDeferredValue(current);
   // The mounted grid can continue to navigate its existing listings while
   // the next response renders. Opening and the full-screen handoff are urgent.
-  const view = nativeChrome && live?.GuideSurface?.retainWhileCovered ? current : guideRenderView(current, retained);
+  const staged = active && props.focus ? controller?.programmeGuideFrame(props.focus) : undefined;
+  const view = staged ? { ...current, guide: staged, day: staged.day }
+    : props.focus || nativeChrome && live?.GuideSurface?.retainWhileCovered ? current : guideRenderView(current, retained);
   if (!live) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   if (!view.guide) {
     if (view.load === 'failed') {
@@ -125,10 +121,6 @@ function GuideContent({ active, ...props }: GuideProps & { active: boolean }) {
         />
       );
     }
-    return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
-  }
-  if (view.guide.partialLineup && props.focus?.channelId
-    && guideRowIndex(guideClockRows(view.guide), props.focus.channelId) < 0) {
     return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
   }
   return <GuidePage look={look} model={view.guide} view={view} tile={current.tile} controller={live.controller} {...props} active={active} />;
@@ -177,10 +169,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const liveEpoch = useGuideClockEpoch(active);
   const epoch = liveEpoch ?? guideClockEpoch(model);
   const handOff = focus?.channelId ? focus : undefined;
-  const handOffKey = useMemo(() => handOff
-    ? JSON.stringify([handOff.channelId, handOff.programmeId, handOff.minute, handOff.day]) : '', [handOff]);
+  const handOffKey = useMemo(() => guideHandOffKey(handOff), [handOff]);
   const [selection, setSelection] = useState<{
-    key: string; ordinary: GuideDetailsSelection; handed?: GuideDetailsSelection; mode?: 'now' | 'guide';
+    key: string; ordinary: GuideDetailsSelection; handed?: GuideDetailsSelection;
   }>(() => {
     const original = guideRowById(listingRows, view.tunedId) ?? listingRows[0];
     const channel = original && guideClockChannel(original, epoch);
@@ -188,7 +179,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   });
   // Section history can change the destination on this same mounted page.
   const sameHandOff = selection.key === handOffKey;
-  if (!sameHandOff) setSelection({ key: handOffKey, ordinary: selection.ordinary });
   const selected = guidePageSelection(selection.ordinary, sameHandOff ? selection.handed : undefined, handOff);
   const setSelected = useCallback((next: GuideDetailsSelection) => {
     setSelection(old => {
@@ -205,12 +195,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const [tab, setTabState] = useState(() => controller.guideView.tab);
   // A phone opens on what is on now; a programme handed over with its time is only in the listings.
   const handedTime = !!handOff && handOff.minute >= 0;
-  const [ordinaryMode, setOrdinaryMode] = useState<'now' | 'guide'>('now');
-  const mode = handedTime ? selection.mode ?? 'guide' : ordinaryMode;
-  const setMode = (next: 'now' | 'guide') => {
-    if (handedTime) setSelection(old => ({ ...old, mode: next }));
-    else setOrdinaryMode(next);
-  };
+  if (!sameHandOff) setSelection({ key: handOffKey, ordinary: selection.ordinary });
   const guideScale = useVelaState(state => guideScaleOf(viewerGuideView(state)));
   const normalTv = tvHeader && (viewport.tvInterfaceSize === undefined || viewport.tvInterfaceSize === 'normal');
   const [choiceTouched, setChoiceTouched] = useState(false);
@@ -241,6 +226,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const grid = useRef<GridHandle>(null);
   /** Counts the times the grid opens afresh in a guide that stays mounted. */
   const [opening, setOpening] = useState(0);
+  const [gridVisit, setGridVisit] = useState<GuideGridVisit>(() => guideGridVisit(undefined, opening, handOffKey, handedTime));
+  const shownVisit = guideGridVisit(gridVisit, opening, handOffKey, handedTime);
+  if (shownVisit !== gridVisit) setGridVisit(shownVisit);
+  const mode = shownVisit.mode;
+  const setMode = (next: GuideGridVisit['mode']) => setGridVisit(old => ({ ...old, mode: next }));
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && (Surface?.retainWhileCovered || !tile.fullscreen);
   // Always leave a strip of guide to tap for closing.
@@ -284,7 +274,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   };
   useLayoutEffect(() => {
     if (orientation !== 'upright' || !visible || !controller.takeUprightGuideOpening()) return;
-    setOrdinaryMode('now');
+    setMode('now');
     setExpanded(false);
     resetOpening();
   }, [orientation, visible, controller, tile.fullscreen]);
@@ -305,14 +295,13 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const shown = controller.view().day;
     const day = entering ? pageDay : shown;
     visit.current = { controller, key: handOffKey, active, day, ordinaryDay: handOffKey ? ordinaryDay : day };
-    if (day !== shown) controller.chooseDay(day);
-    // On a reused page Back replaces the Search grid. Its initial command may have
-    // been built from the Search timeline, so place it on the restored day once that arrives.
+    if (!(handOff && entering && controller.adoptProgrammeGuide(handOff)) && day !== shown) controller.chooseDay(day);
+    // Keep the mounted grid while the ordinary day is restored after Search.
     if (sameController && !sameVisit && !handOffKey && day !== model.day) {
       if (day === 0) grid.current?.jumpNow();
       else grid.current?.jumpDay(day);
     }
-  }, [active, controller, entering, handOffKey, model.day, ordinaryDay, pageDay, sameController, sameVisit, view.day]);
+  }, [active, controller, entering, handOff, handOffKey, model.day, ordinaryDay, pageDay, sameController, sameVisit, view.day]);
   const handOffDay = handOff?.day ?? 0;
   const handOffOffset = handedTime ? guideDayStart(model, handOffDay) : 0;
   // A remembered filter that matches nothing (no favourites left, a named Guide that is gone)
@@ -360,8 +349,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       ? blankLineup.filter(channel => keeps(channel, shownFilter, shownTab) || channel.id === pinned)
       : keptGuideRows(blankLineup, shownFilter, shownTab);
   }, [showGrid, blankLineup, shownFilter, shownTab, pinned]);
-  const gridInstance = `${handOffKey}#${opening}`;
-  const [shownWindow, setShownWindow] = useState<{ instance: string; day: number }>();
+  const gridInstance = shownVisit.mountKey;
+  const [shownWindow, setShownWindow] = useState<{ instance: number; day: number }>();
   const viewportDay = shownWindow?.instance === gridInstance ? shownWindow.day : undefined;
   const setViewportDay = useCallback((day: number) => {
     setShownWindow(old => old?.instance === gridInstance && old.day === day ? old : { instance: gridInstance, day });
@@ -625,15 +614,35 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }));
   const rememberedOpening = Surface?.selfDrawn && !Surface.touch && !Surface.web && model.partialLineup
     ? guideRowById(rows, view.rememberedId)?.id : undefined;
-  const landingId = handOff?.channelId || (!view.tunedId ? rememberedOpening : undefined) ||
+  const handOffRow = handOff && guideRowById(rows, handOff.channelId);
+  const waitingForHandOffDay = handedTime && pageDay === handOffDay &&
+    (model.day !== pageDay || handOffOffset === undefined);
+  const handOffMinute = handedTime && handOffOffset !== undefined ? handOff!.minute + handOffOffset : undefined;
+  const landingMinute = model.nowMinute >= 0 ? model.nowMinute : model.landing;
+  const landingId = (!view.tunedId ? rememberedOpening : undefined) ||
     picked?.channel.id || view.tunedId || rows[0]?.id || '';
-  const landing = {
-    minute: handOff && handOff.minute >= 0 ? handOff.minute + (handOffOffset ?? 0) : model.nowMinute >= 0 ? model.nowMinute : model.landing,
-    channelId: landingId,
-    explicit: !!handOff && handOff.minute >= 0,
-    known: !!handOff || !!landingId && landingId === view.rememberedId,
-    programmeId: handOff?.programmeId,
-  };
+  const exactMinute = handOff && guideProgrammeLanding(model, handOff);
+  const landing: GridProps['landing'] = exactMinute !== undefined && handOff
+    ? { minute: exactMinute, channelId: handOff.channelId, explicit: true, known: true,
+        programmeId: handOff.programmeId, handOff: handOffKey, request: handOffKey }
+    : { minute: landingMinute, channelId: landingId, explicit: false,
+        known: !!landingId && landingId === view.rememberedId, handOff: handOffKey || undefined };
+
+  const landedHandOff = useRef('');
+  useLayoutEffect(() => {
+    if (!handOffKey) { landedHandOff.current = ''; return; }
+    if (Surface && landing.request) { landedHandOff.current = handOffKey; return; }
+    if (!visible || !showGrid || waitingForHandOffDay || !handOffRow || landedHandOff.current === handOffKey) return;
+    const minute = handOffMinute ?? landingMinute;
+    const covered = !model.loadedRanges || model.loadedRanges.some(range => range.from <= minute && range.to > minute);
+    if (!handOffRow.listingsUnavailable && (!handOffRow.listingsLoaded || !covered)) {
+      onVisible([handOffRow.id]);
+      if (!covered) onRange(minute - 60, minute + 240);
+      return;
+    }
+    if (grid.current?.land(handOffRow.id, minute, handOff?.programmeId)) landedHandOff.current = handOffKey;
+  }, [handOffKey, handOffRow, handOffMinute, handOff?.programmeId, landingMinute, visible, showGrid,
+    waitingForHandOffDay, model.loadedRanges, onVisible, onRange, gridInstance, Surface, landing.request]);
   const favourites = shownFilter === 'favourites';
   const toggleFavourites = () => setFilter(favourites ? 'all' : 'favourites');
   const page = {
@@ -655,12 +664,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   // Keep the selection and return place in GuidePage, while freeing the native
   // lineup, artwork and drawable layers for the full-screen decoder.
   if (!Surface?.retainWhileCovered && Surface?.releaseDuringPlayback && tile.fullscreen) return null;
-  const waitingForHandOffDay = handedTime && pageDay === handOffDay &&
-    (model.day !== pageDay || handOffOffset === undefined);
-  if (waitingForHandOffDay && view.dayFailed) return <GuideStatus look={look} sectionEntry={active}
-    text={msg('ui.theGuideCouldnTBeLoadedCheckYourConnection')} onRetry={() => controller.retry()} />;
-  if (waitingForHandOffDay) return <GuideStatus look={look} text={msg('ui.loadingTheGuide')} sectionEntry={active} busy />;
-
   const renderPreview = (tile: TileView) => {
     if (!previewPick) return null;
     const tileVisible = tileHeight > 0 && (!tvHeader || tvPreview) && (touchHeader || !landscape || fixedPreview) && tile.state !== 'off' &&
@@ -901,6 +904,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           selected={highlighted}
           landing={landing}
           gridKey={gridInstance}
+          dayFailed={waitingForHandOffDay && view.dayFailed ? () => controller.retry() : undefined}
           lite={env.lite}
           onViewportDay={setViewportDay}
           grid={grid}
@@ -977,7 +981,8 @@ interface BodyProps {
   still: boolean;
   selected: { channel: string; programme: string };
   landing: GridProps['landing'];
-  gridKey: string;
+  gridKey: number;
+  dayFailed?: () => void;
   lite?: boolean;
   onViewportDay: GridProps['onViewportDay'];
   grid: React.RefObject<GridHandle | null>;
@@ -1079,6 +1084,9 @@ function GuideBody(props: BodyProps) {
         onViewport={props.onViewport}
       />
       {status && <View style={StyleSheet.absoluteFill}>{status}</View>}
+      {props.dayFailed && <View style={{ position: 'absolute', bottom: 0, alignSelf: 'center' }}>
+        <GuideStatus look={look} text={msg('ui.theGuideCouldnTBeLoadedCheckYourConnection')} onRetry={props.dayFailed} />
+      </View>}
     </View>
   );
 }

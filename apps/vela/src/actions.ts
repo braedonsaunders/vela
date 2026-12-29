@@ -209,7 +209,7 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
       case 'playExtra':
         return playExtra(arg);
       case 'openHit':
-        return openHit(store, arg);
+        return openHit(store, arg, live);
       case 'toggleExitConfirmation':
         return toggleExitConfirmation();
       case 'openPicker':

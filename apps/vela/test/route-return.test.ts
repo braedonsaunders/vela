@@ -23,3 +23,17 @@ test('a direct detail link uses its landing route when there is no history', () 
   }, () => '/library/shows');
   expect(calls).toEqual(['/library/shows']);
 });
+
+test('going back from a Sports game restores the existing Sports route and its place', () => {
+  const sports = { path: '/screen/sports', params: { league: 'nba', date: '2026-12-29' }, scrollY: 1840 };
+  const history = [sports, { path: '/screen/sports/game', params: { event: 'fixture-game' }, scrollY: 0 }];
+  returnToPrevious({
+    canGoBack: () => history.length > 1,
+    back: () => { history.pop(); },
+    replace: () => { throw new Error('The existing Sports route must be revealed'); },
+  }, () => '/screen/sports');
+  expect(history).toHaveLength(1);
+  expect(history[0]).toBe(sports);
+  expect(history[0]?.params).toEqual({ league: 'nba', date: '2026-12-29' });
+  expect(history[0]?.scrollY).toBe(1840);
+});

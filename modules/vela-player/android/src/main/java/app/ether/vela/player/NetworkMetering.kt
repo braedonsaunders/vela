@@ -14,7 +14,7 @@ object NetworkMetering {
     private set
   private var registered = false
   /** Hears every change, once the app listens. */
-  @Volatile var changed: ((Boolean) -> Unit)? = null
+  @Volatile var changed: ((Boolean, Boolean) -> Unit)? = null
 
   @Synchronized
   fun metered(context: Context?): Boolean {
@@ -27,12 +27,10 @@ object NetworkMetering {
       try {
         connectivity.registerDefaultNetworkCallback(object : ConnectivityManager.NetworkCallback() {
           override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            connection = kind(capabilities)
-            update(metered(capabilities))
+            update(capabilities)
           }
           override fun onLost(network: Network) {
-            connection = null
-            update(false)
+            update(null)
           }
         })
       } catch (_: SecurityException) {
@@ -42,10 +40,14 @@ object NetworkMetering {
     return meteredValue
   }
 
-  private fun update(next: Boolean) {
-    if (next == meteredValue) return
+  private fun update(capabilities: NetworkCapabilities?) {
+    val wasConnected = connection != null
+    val connected = capabilities != null
+    val next = metered(capabilities)
+    connection = kind(capabilities)
+    if (next == meteredValue && connected == wasConnected) return
     meteredValue = next
-    changed?.invoke(next)
+    changed?.invoke(next, connected)
   }
 
   private fun kind(capabilities: NetworkCapabilities?): String? = when {

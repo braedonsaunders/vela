@@ -1,6 +1,12 @@
 package app.ether.vela.collection
 
 fun main() {
+  check(gridPreviewSize(400, 600) == (64 to 96))
+  check(gridPreviewSize(400, 200) == (96 to 48))
+  check(gridPreviewSize(64, 96) == null)
+  check(gridPreviewSize(0, 900) == null)
+  check(gridPreviewSize(1, 900) == (1 to 96))
+
   check(gridPosterAhead(4, 13, 2, 20163, 1).toList() == (14..19).toList())
   check(gridPosterAhead(5, 13, 2, 20163, -1).toList() == (0..3).toList())
   check(gridPosterAhead(12, 17, 3, 20, 1).toList() == listOf(18, 19))
@@ -37,10 +43,32 @@ fun main() {
   check(gridArtworkURL(artwork, 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card")
   check(gridArtworkURL(artwork, 700) == artwork)
   check(gridArtworkURL("$artwork&w=400", 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card&w=400")
+  val mock = "http://server:7865/vela/v0/artwork/poster?kind=poster&width=480"
+  check(gridPreviewURL(mock, 64) == "http://server:7865/vela/v0/artwork/poster?kind=poster&width=64")
+  check(gridPreviewURL(mock, 900) == mock)
+  check(gridPreviewURL(artwork, 64) == "http://server:7867/vela/v0/images/poster?asset=one&w=64#card")
   val other = "http://server:7867/artwork/one?w=600"
   check(gridArtworkURL(other, 238) == other)
+  check(gridPreviewURL(other, 64) == other)
   val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
   check(gridArtworkURL(ambiguous, 238) == ambiguous)
+
+  check(sharesGridPosterTransfer(other, other))
+  check(!sharesGridPosterTransfer(mock, gridPreviewURL(mock, 64)))
+  val shown = mutableListOf<String>()
+  var transfers = 0
+  lateinit var bodyReady: (String?) -> Unit
+  val stages = GridPosterStages<String>({ shown += "$it:96" }, { shown += "$it:600" })
+  stages.request { ready -> transfers++; bodyReady = ready }
+  stages.setSettled(true)
+  stages.setSettled(false)
+  stages.request { transfers++ }
+  bodyReady("body")
+  check(transfers == 1 && shown == listOf("body:96"))
+  stages.setSettled(true)
+  stages.setSettled(false)
+  stages.setSettled(true)
+  check(transfers == 1 && shown == listOf("body:96", "body:600"))
 
   val pressed = CardPressIdentity(1, Position("movies", 4), "A")
   check(pressed.heldAction(1, "A") == pressed)

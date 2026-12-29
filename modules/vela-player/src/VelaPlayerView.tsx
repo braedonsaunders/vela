@@ -64,7 +64,7 @@ interface NativeModule {
   videoUpscalingPreference?(enabled: boolean | null): Promise<boolean | null>;
   addListener?(event: 'onVideoUpscalingChanged', listener: () => void): { remove(): void };
   addListener?(event: 'onCapabilitiesChanged', listener: () => void): { remove(): void };
-  addListener?(event: 'onNetwork', listener: (event: { metered?: boolean }) => void): { remove(): void };
+  addListener?(event: 'onNetwork', listener: (event: { metered?: boolean; connected?: boolean }) => void): { remove(): void };
   addListener?(event: 'onFocusMove', listener: (move: PlayerFocusMove) => void): { remove(): void };
   addListener?(event: 'onPressFact', listener: (fact: PlayerPressFact) => void): { remove(): void };
 }
@@ -200,9 +200,9 @@ export function sessionHandoffSupported(): boolean {
 }
 
 /** Read the current network after subscribing so its first update cannot be missed. */
-export function onNetwork(listener: (metered: boolean) => void): () => void {
+export function onNetwork(listener: (metered: boolean, connected?: boolean) => void): () => void {
   const subscription = nativeModule.networkMetered
-    ? nativeModule.addListener?.('onNetwork', event => listener(event.metered === true))
+    ? nativeModule.addListener?.('onNetwork', event => listener(event.metered === true, event.connected))
     : undefined;
   listener(networkMetered());
   return () => subscription?.remove();

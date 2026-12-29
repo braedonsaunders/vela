@@ -143,3 +143,37 @@ for (const direction of ['ArrowDown', 'ArrowRight'] as const) {
     }
   });
 }
+
+test('the header names the focused programme when its listings arrive after the key is released', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  await waitForLaunchDismissal(screen);
+  await page.getByRole('link', { name: 'Live TV', exact: true }).click();
+  await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/live');
+  const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
+  const programmes = page.getByRole('button')
+    .and(page.locator('[data-testid^="guide-programme-"]')).filter({ visible: true });
+  await programmes.first().waitFor();
+  await programmes.first().evaluate((cell: HTMLElement) => cell.focus({ preventScroll: true }));
+
+  let deliver = () => {}, waiting = 0;
+  const delivered = new Promise<void>(resolve => { deliver = resolve; });
+  await page.route('**/live/guide?**', async route => { waiting++; await delivered; await route.continue(); });
+  try {
+    await page.keyboard.down('ArrowRight');
+    try { await new Promise(resolve => setTimeout(resolve, 4000)); }
+    finally { await page.keyboard.up('ArrowRight'); }
+    // The viewer is past the loaded listings. Let the resting guide report its place without them.
+    expect(waiting).toBeGreaterThan(0);
+    await new Promise(resolve => setTimeout(resolve, 1000));
+  } finally { deliver(); }
+
+  await expect.poll(async () => {
+    const title = (await heading.innerText()).trim();
+    return page.evaluate(title => {
+      const cell = document.activeElement;
+      return !!title && !!cell?.getAttribute('data-testid')?.startsWith('guide-programme-') &&
+        !!cell.getAttribute('aria-label')?.startsWith(`${title},`);
+    }, title);
+  }).toBe(true);
+});

@@ -203,6 +203,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
           gridArtworkTravel = 0
           gridArtworkSample = 0
         }
+        if (progressiveGrid) for (index in 0 until view.childCount) {
+          (view.getChildAt(index) as? CollectionCardView)?.upgradeArtwork()
+        }
         scheduleVisible()
       }
     })
@@ -225,6 +228,14 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
   private val isTelevision get() = resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_TYPE_MASK ==
     android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
+
+  internal val progressiveGrid get() = !isTelevision && model?.let { !it.rows && !it.horizontal } == true
+
+  internal val canUpgradeGrid get() = outer.scrollState == RecyclerView.SCROLL_STATE_IDLE
+
+  internal fun posterPhase(phase: String, uri: String, preview: Boolean) {
+    if (diagnostics) Log.i(TAG, "Vela poster ${if (preview) "preview" else "full"} $phase key=${uri.hashCode()} t=${SystemClock.elapsedRealtimeNanos()}")
+  }
 
   internal fun gridArtworkRow(position: Position?): Int? {
     position ?: return null
@@ -622,7 +633,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
               Log.i(TAG, "poster ahead from=${ahead.first} through=${ahead.last} known=$known visibleKnown=$visibleKnown visible=${end - maxOf(0, first - 1)}")
             }
             val keep = maxOf(lane.columns, end - first + 1) * 4
-            gridPosters.update(ahead, (first - 1).coerceAtLeast(0) until end, gridArtworkDirection > 0, keep, state.cards::get, { index, card ->
+            gridPosters.update(ahead, (first - 1).coerceAtLeast(0) until end, gridArtworkDirection > 0, keep, progressiveGrid, state.cards::get, { index, card ->
               val width = widthSamples[index % lane.columns]
               if (width <= 0) null else
                 drawing.scene(card.rest, width.toFloat(), pixels(lane.cardHeight).toFloat(), rtl).images
