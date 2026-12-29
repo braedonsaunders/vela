@@ -35,7 +35,7 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
       style={({ hovered, focused }) => ({
         width,
         height: row,
-        flexDirection: phone ? 'column' : 'row',
+        flexDirection: small || phone ? 'column' : 'row',
         alignItems: 'center',
         gap: small ? 0 : 12,
         justifyContent: small ? 'center' : 'flex-start',
@@ -68,7 +68,7 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
           width={small ? 64 : 58}
           height={phone ? 32 : small ? 40 : 36}
         />}
-        {small && !phone && !lightweight ? (
+        {small && !lightweight ? (
           <Line
             look={look}
             size={12}
@@ -80,12 +80,11 @@ export const RailCell = memo(function RailCell({ look, lightweight, channel, sma
           </Line>
         ) : null}
       </View>
-      {phone && !lightweight ? (
-        <Line look={look} size={11} color={look.inkSecondary} weight={650} tabular style={{ maxWidth: width - 16 }}>
-          {channel.number}
+      {!small ? <RailText look={look} channel={channel} lightweight={lightweight} /> : !lightweight ? (
+        <Line nativeID={`guide-name-${channel.id}`} look={look} size={11} weight={620} style={{ width: width - 16 }}>
+          {channel.name}
         </Line>
       ) : null}
-      {!small ? <RailText look={look} channel={channel} lightweight={lightweight} /> : null}
     </Press>
   );
 });
@@ -95,7 +94,7 @@ function RailText({ look, channel: original, lightweight }: { look: GuideLook; c
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
-        <Line look={look} size={14} weight={620} lines={2} style={{ flexShrink: 1 }}>
+        <Line nativeID={`guide-name-${channel.id}`} look={look} size={14} weight={620} style={{ flexShrink: 1 }}>
           {channel.name}
         </Line>
         {!lightweight && channel.favorite ? (

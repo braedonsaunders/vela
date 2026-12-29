@@ -29,6 +29,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val onDataApplied by EventDispatcher<Map<String, Any>>()
 
   private val renderer = GuideCanvas(context)
+  private val nameMotion = GuideNameMotion(this) {
+    lineup.channels.getOrNull(selected)?.let { renderer.nameSlot(selected, it) }
+  }
   private val logos = GuideLogos(context, ::requestFrame)
   private val accessibility = context.getSystemService(Context.ACCESSIBILITY_SERVICE) as AccessibilityManager
   private val clock = Choreographer.getInstance()
@@ -96,6 +99,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private val windowGate = GuideEventGate(150)
   private var lastRequestedEdge: Double? = null
   private var lastDrive = ""
+  private var reportedDay: Int? = null
   private var lastWindow: GuideWindow? = null
   private var heldKey = KeyEvent.KEYCODE_UNKNOWN
   private var heldAt = 0L
@@ -181,6 +185,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun applyLineup(value: GuideLineup) {
+    nameMotion.stop()
     if (diagnostics && lineup.channels.size != value.channels.size) {
       Log.i("VelaGuide", "diagnostic lineup channels=${value.channels.size}")
     }
@@ -225,6 +230,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       }
       GuideRowDelivery.Decision.Apply -> Unit
     }
+    if (!value.nameMotion || old?.row != value.row || old?.rail != value.rail || old?.style != value.style) nameMotion.stop()
     val oldCell = selectedCell(old)
     data = value
     if (old != null) {
@@ -330,6 +336,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       return true
     }
     val delta = ((next.startsAt ?: current.startsAt) - current.startsAt) / 60_000.0
+    nameMotion.stop()
     val target = next.minute + delta
     selected = lineup.index[next.channel] ?: 0
     minute = clampMinute(target, current.minutes)
@@ -404,6 +411,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
+    nameMotion.stop()
     if (!applyCommand()) align()
     windowAtRest = true
     requestFrame()
@@ -412,6 +420,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
     super.onWindowFocusChanged(hasWindowFocus)
     if (!hasWindowFocus) {
+      nameMotion.stop()
       endDirection()
       removeCallbacks(logoQuiet)
     } else {
@@ -428,6 +437,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       refocusPending = true
       if (ready) selectionChanged()
     } else {
+      nameMotion.stop()
       if (heldKey != KeyEvent.KEYCODE_UNKNOWN) endDirection(wasFocused = true)
       refocusPending = false
       onExit(mapOf("toolbar" to false))
@@ -448,6 +458,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         val began = heldKey != keyCode
         heldKey = keyCode
         if (began) {
+          nameMotion.stop()
           removeCallbacks(startHeldTime)
           if (holdPreview) {
             removeCallbacks(releasePreview)
@@ -783,6 +794,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     reportWindow(current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
     if (!moving && !held) postDelayed(logoQuiet, 110)
+    if (moving || held || !isFocused || !hasWindowFocus() || !current.nameMotion) nameMotion.stop()
+    else nameMotion.rest(selected)
     if (moving || travelSpeed != 0.0 || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
     else lastFrame = 0L
   }
@@ -808,17 +821,19 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       KeyEvent.KEYCODE_DPAD_RIGHT -> "right"
       else -> "rest"
     }
-    if ((window != lastWindow || edge != lastRequestedEdge || drive != lastDrive || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
+    val day = current.dayAt(horizontal.position / current.scale)?.offset
+    if ((day != reportedDay || window != lastWindow || edge != lastRequestedEdge || drive != lastDrive || trailing) && windowGate.take(SystemClock.uptimeMillis(), trailing)) {
       windowAtRest = false
       lastWindow = window
       lastRequestedEdge = edge
       lastDrive = drive
+      reportedDay = day
       val first = floor(vertical.target / current.row).toInt().coerceIn(0, lineup.channels.size)
       val last = ceil((vertical.target + bodyHeight(current)) / current.row).toInt().coerceIn(first, lineup.channels.size)
       onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
         "pageTurn" to (heldKey == KeyEvent.KEYCODE_PAGE_UP || heldKey == KeyEvent.KEYCODE_PAGE_DOWN),
         "visibleFirst" to first, "visibleLast" to last, "minute" to minute, "startsAt" to current.startsAt,
-        "requestedMinute" to edge, "drive" to drive))
+        "requestedMinute" to edge, "drive" to drive, "day" to day))
     }
   }
 
@@ -841,6 +856,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun stopWork() {
+    nameMotion.stop()
     removeCallbacks(startHeldTime)
     travelSpeed = 0.0
     clock.removeFrameCallback(frame)

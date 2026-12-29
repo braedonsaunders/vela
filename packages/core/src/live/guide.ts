@@ -425,8 +425,7 @@ function cachedOpeningLineup(api: GuideApi, scope: GuideScope, now: number, rows
 const midnightCache = new Map<string, number>();
 const zonedDates = new Map<string, Intl.DateTimeFormat>();
 /** Local midnight in the viewer's zone, `days` after the day containing `ms`. */
-function midnight(ms: number, days: number): number {
-  const zone = localeContext().timeZone;
+function midnight(ms: number, days: number, zone = localeContext().timeZone): number {
   const wall = calendarDay(ms, zone) + days * DAY;
   const key = `${zone}|${wall}`;
   const cached = midnightCache.get(key);
@@ -459,6 +458,16 @@ function midnight(ms: number, days: number): number {
   midnightCache.set(key, result);
   if (midnightCache.size > 64) midnightCache.delete(midnightCache.keys().next().value!);
   return result;
+}
+
+/** Civil day boundaries for a renderer that can travel beyond the current listings. */
+export function guideCalendarDays(now: number, first: number, last: number, locale = localeContext()) {
+  const weekday = new Intl.DateTimeFormat(locale.formatLocale, { timeZone: locale.timeZone, weekday: 'long' });
+  return Array.from({ length: last - first + 1 }, (_, index) => {
+    const offset = first + index;
+    const at = midnight(now, offset, locale.timeZone);
+    return { offset, at, label: offset === 0 ? msg('live.today') : weekday.format(at + 12 * HOUR) };
+  });
 }
 
 /** The loaded and reserved rulers mark hours by the viewer's local clock. */

@@ -1,3 +1,5 @@
+import type { NameSlot } from './name-motion';
+import { viewportGuideDay } from '../viewport-day';
 import { msg } from '@vela/core';
 import { SYMBOLS } from '../../../icons';
 import { firstEndingAfter, type Cell, type Channel, type GuideEngine, type Row } from './engine';
@@ -196,7 +198,7 @@ export class GuidePainter {
     }
     const small = engine.data?.web?.small;
     const logoWidth = small ? 64 : 58, logoHeight = small ? 40 : 36;
-    const logoX = small ? (rail - logoWidth) / 2 : 70, logoY = (rowHeight - logoHeight) / 2;
+    const logoX = small ? (rail - logoWidth) / 2 : 70, logoY = small ? 3 : (rowHeight - logoHeight) / 2;
     if (!small) {
       ctx.font = this.font(400, 12);
       this.text(ctx, channel.number, 58 - this.measure(ctx, channel.number), rowHeight / 2, 42, look.inkQuiet, 12);
@@ -229,6 +231,7 @@ export class GuidePainter {
       ctx.font = this.font(700, 12);
       this.text(ctx, channel.number, logoX + logoWidth - this.measure(ctx, channel.number) - 3,
         logoY + logoHeight - 8, logoWidth - 6, look.ink, 12, 700);
+      this.text(ctx, channel.name, 5, rowHeight - 12 * this.textScale, rail - 10, look.ink, 11, 620);
       return;
     }
     const nameX = 140, room = rail - nameX - 14;
@@ -244,6 +247,25 @@ export class GuidePainter {
         ? engine.data?.emptyLabel : channel.group;
       this.text(ctx, subtitle ?? '', nameX, rowHeight / 2 + 12 * this.textScale, room, look.inkQuiet, 12);
     }
+  }
+
+  nameSlot(engine: GuideEngine, index: number): NameSlot | undefined {
+    const channel = engine.channels[index], look = this.look;
+    if (!channel || !look || !this.fontsReady) return;
+    const top = engine.ruler + index * engine.rowHeight - engine.y;
+    if (top < engine.ruler || top + engine.rowHeight > engine.height) return;
+    const small = engine.data?.web?.small;
+    const inset = small ? 5 : 140;
+    const width = small ? engine.rail - 10 : engine.rail - inset - 14 - (engine.rows.get(channel.id)?.favourite ? 16 : 0);
+    const size = small ? 11 : 14;
+    const centre = small ? engine.rowHeight - 12 * this.textScale : engine.rowHeight / 2 - 4 * this.textScale;
+    const height = (size + 4) * this.textScale;
+    return {
+      name: channel.name, left: this.rtl ? engine.width - inset - width : inset,
+      width, height, top: top + centre - height / 2, font: this.font(620, size), colour: look.ink,
+      background: index === engine.index || this.hovered?.index === index && this.hovered.rail ? look.railOn : look.rail,
+      alignRight: this.rtl,
+    };
   }
 
   private programme(ctx: Context, engine: GuideEngine, cell: Cell, selected: boolean, hovered: boolean) {
@@ -455,7 +477,7 @@ export class GuidePainter {
     rect(ctx, look.rail, 0, 0, rail, ruler);
     rect(ctx, look.edge, rail - 1, 0, 1, height);
     rect(ctx, look.edge, 0, ruler - 1, width, 1);
-    this.text(ctx, data.dayLabel.toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
+    this.text(ctx, (viewportGuideDay(data.days, data.startsAt, x / engine.scale)?.label ?? data.dayLabel).toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
     ctx.font = this.font(650, 12);
     const pillWidth = this.measure(ctx, data.nowLabel) + 16;
     const pillHeight = 23 * this.textScale;

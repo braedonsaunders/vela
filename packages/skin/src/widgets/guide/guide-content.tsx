@@ -293,6 +293,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       : keptGuideRows(blankLineup, shownFilter, shownTab);
   }, [showGrid, blankLineup, shownFilter, shownTab, pinned]);
   const gridInstance = `${handOffKey}#${opening}`;
+  const [shownWindow, setShownWindow] = useState<{ instance: string; day: number }>();
+  const viewportDay = shownWindow?.instance === gridInstance ? shownWindow.day : undefined;
+  const setViewportDay = useCallback((day: number) => {
+    setShownWindow(old => old?.instance === gridInstance && old.day === day ? old : { instance: gridInstance, day });
+  }, [gridInstance]);
   useEffect(() => {
     controller.setRecordingListTime(visible && !showGrid && model.startsAt !== undefined
       ? model.startsAt + model.nowMinute * 60_000 : undefined);
@@ -574,7 +579,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             nativeID={GUIDE_GROUP_TRIGGER} color={shownFilter === 'listed' || shownFilter.startsWith('group:') ? look.accent : look.inkSecondary}
             onPress={openGroups} phone />
           {showGrid ? <>
-            <DayMenu look={look} model={model} onPick={pickDay} covered={groupPanel.open} />
+            <DayMenu look={look} model={model} viewportDay={viewportDay} onPick={pickDay} covered={groupPanel.open} />
             <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now}
               nativeID="guide-toolbar-now" onPress={jumpNow} phone />
           </> : null}
@@ -621,7 +626,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           </View>
           {showGrid ? (
             <View style={{ paddingBottom: 8 }}>
-              <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} compact />
+              <DayChips look={look} model={model} viewportDay={viewportDay} onPick={pickDay} side={side} reveal={dayReveal} compact />
             </View>
           ) : null}
         </View>
@@ -638,7 +643,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           }}
         >
           <View style={{ flexShrink: 1, minWidth: 0, marginLeft: -side }}>
-            <DayChips look={look} model={model} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges />
+            <DayChips look={look} model={model} viewportDay={viewportDay} onPick={pickDay} side={side} reveal={dayReveal} fadeEdges />
           </View>
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} />
@@ -699,6 +704,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           selected={highlighted}
           landing={landing}
           gridKey={gridInstance}
+          lite={env.lite}
+          onViewportDay={setViewportDay}
           grid={grid}
           nowList={nowList}
           onSelect={select}
@@ -742,6 +749,8 @@ interface BodyProps {
   selected: { channel: string; programme: string };
   landing: GridProps['landing'];
   gridKey: string;
+  lite?: boolean;
+  onViewportDay: GridProps['onViewportDay'];
   grid: React.RefObject<GridHandle | null>;
   nowList: React.RefObject<{ toTop(): void } | null>;
   onSelect(channel: GuideChannel, programme: GuideProgramme | null): void;
@@ -796,6 +805,8 @@ function GuideBody(props: BodyProps) {
         compact={props.compact}
         phone={props.phone}
         zoom={props.zoom}
+        lite={props.lite}
+        onViewportDay={props.onViewportDay}
         still={props.still}
         active={props.active}
         selected={props.selected}

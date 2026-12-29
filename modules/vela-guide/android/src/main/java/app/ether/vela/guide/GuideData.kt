@@ -115,6 +115,8 @@ internal data class GuideStyle(
   val watch: String = "",
 )
 
+internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String)
+
 internal data class GuideData(
   val rows: List<GuideRow>,
   val ticks: List<GuideTick>,
@@ -136,7 +138,14 @@ internal data class GuideData(
   val lineupGeneration: Long = 0,
   val travelStartAt: Long? = null,
   val travelEndAt: Long? = null,
+  val days: List<GuideCalendarDay> = emptyList(),
+  val nameMotion: Boolean = false,
 ) {
+  fun dayAt(left: Double): GuideCalendarDay? {
+    val at = startsAt + left * 60_000
+    for (i in days.lastIndex downTo 0) if (at >= days[i].at) return days[i]
+    return null
+  }
   val listingMinute get() = clockAt?.let { (it - startsAt) / 60_000.0 } ?: now
 }
 
@@ -218,7 +227,10 @@ internal fun decodeData(raw: JSONObject): GuideData {
     }, raw.optJSONObject("androidClock")?.let {
       GuideClockCopy(it.getString("locale"), it.getString("minutesLeft"), it.getString("watchChannel"))
     }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
-    raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L })
+    raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L },
+    raw.optJSONArray("days").objects().map {
+      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), it.text("label").uppercase(Locale.getDefault()))
+    }, raw.optBoolean("nameMotion"))
 }
 
 /** Retain nearby rows for reversals without holding every channel previously visited. */

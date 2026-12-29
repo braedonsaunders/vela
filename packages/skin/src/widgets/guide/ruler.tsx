@@ -17,6 +17,7 @@ interface RulerProps {
   rail: number;
   viewportWidth: number;
   small: boolean;
+  viewportDay?: number;
   scrollX: SharedValue<number>;
   window: GuidePaintWindow;
   /** An upright phone: the chosen programme's times, beside the clock while that is in view and the timeline rests. */
@@ -26,10 +27,12 @@ interface RulerProps {
 const PILL_WIDTH = 88;
 const REST_MS = 450;
 
-export function Ruler({ look, model, scale, rail, small, scrollX, window, viewportWidth, times = '' }: RulerProps) {
+export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, times = '' }: RulerProps) {
   const width = model.minutes * scale;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
-  const dayName = small ? (model.days.find(d => d.offset === model.day)?.label ?? '') : model.dayLabel;
+  const day = viewportDay ?? model.day;
+  const dayName = small || day !== model.day
+    ? model.days.find(d => d.offset === day)?.label ?? model.dayLabel : model.dayLabel;
   const minute = useGuideMinute(model);
   const rested = useSharedValue(1);
   const timesWidth = useSharedValue(0);

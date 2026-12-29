@@ -54,6 +54,7 @@ export function Glyph({ name, size, color }: { name: string; size: number; color
 }
 
 interface LineProps {
+  nativeID?: string;
   look: GuideLook;
   size: number;
   weight?: number;
@@ -68,11 +69,12 @@ interface LineProps {
 }
 
 /** Text in the document's body face. */
-export function Line({ look, size, weight = 400, color, lines = 1, tabular, heading, style, children }: LineProps) {
+export function Line({ nativeID, look, size, weight = 400, color, lines = 1, tabular, heading, style, children }: LineProps) {
   const face = look.font(weight);
   const variant: TextStyle = tabular ? { fontVariant: ['tabular-nums'] } : {};
   return (
     <Text
+      nativeID={nativeID}
       maxFontSizeMultiplier={Platform.OS === 'android' && lines === 1 ? 1.5 : undefined}
       {...(heading ? { accessibilityRole: 'header' as const, ...(Platform.OS === 'web' ? { 'aria-level': heading } : {}) } : {})}
       numberOfLines={lines || undefined}
