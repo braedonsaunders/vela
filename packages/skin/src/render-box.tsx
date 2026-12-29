@@ -1253,8 +1253,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     ) : (
       <AScroll ref={scrollRef as never} horizontal={horizontal} scrollEnabled={!pointerRow} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
         contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
-        // Let the search clear button receive taps while the keyboard is open.
-        keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
+        // A result shelf must pass handled presses through, even while Search owns the input.
+        keyboardShouldPersistTaps={env.route === 'search' ? 'handled' : undefined}
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={onScroll} scrollEventThrottle={previewRow ? 16 : 64}
