@@ -116,15 +116,13 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
   const pinned = useRef(false);
   const pinParam = node.bind.param;
   const pinParamValue = pinParam ? (screenScope?.page?.params?.[pinParam] ?? '') : '';
-  const pinDefault = node.default ? fill(node.default as Template, ctx, host.env).trim() : '';
+  const pinDefault = node.default ? fill(node.default as Template, pickerCtx, host.env).trim() : '';
   const pinValue = pinnedParamValue({ pin: node.pin, param: pinParam, paramValue: pinParamValue, defaultValue: pinDefault,
     optionValues: options.filter(o => o.key !== '__all__').map(o => o.value) });
   useEffect(() => {
     if (pinned.current || pinValue === undefined || !pinParam) return;
     pinned.current = true;
-    const screenPress = (host as { screenPress?: (p: { action: string; arg: string; args: Record<string, string>; control: string }) => void }).screenPress;
-    if (screenPress) screenPress({ action: 'setParam', arg: pinParam, args: { name: pinParam, param: pinParam, value: pinValue }, control: `pin-${pinParam}` });
-    else host.dispatch('setParam', `${pinParam}=${pinValue}`);
+    host.pinScreenParam?.(pinParam, pinValue);
   }, [pinValue, pinParam, host]);
 
   if (!runtime || !options.length) return null;
@@ -136,7 +134,7 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
     : stateName
       ? (screenScope?.state?.[stateName] ?? selectEnv(host.env, 'flags', `state:${stateName}`, flags => flags.find(f => f.startsWith(`${stateName}:`))?.slice(stateName.length + 1)) ?? '')
       : '';
-  const defaultValue = node.default ? fill(node.default as Template, ctx, host.env).trim() : '';
+  const defaultValue = node.default ? fill(node.default as Template, pickerCtx, host.env).trim() : '';
 
   const activeValue = resolveActiveTabValue({
     paramValue: currentParamValue,

@@ -99,8 +99,8 @@ const settle = () => new Promise(resolve => setTimeout(resolve, 160));
 const event = (id: string, rev: number, value: Record<string, unknown> = {}) => ({ [`event:${id}`]: { rev, value: { id, ...value } } });
 let opened: { release(): void }[] = [];
 afterEach(() => { for (const handle of opened) handle.release(); opened = []; });
-function open(h: ReturnType<typeof harness>, params: Record<string, string> = {}, from?: string) {
-  const handle = h.screens.open({ target: INDEX, href: HREF, params }, from);
+function open(h: ReturnType<typeof harness>, params: Record<string, string> = {}, from?: string, pinnedParams?: string[]) {
+  const handle = h.screens.open({ target: INDEX, href: HREF, params, pinnedParams }, from);
   opened.push(handle);
   return handle;
 }
@@ -181,6 +181,57 @@ test('a param change re-reads only the sources depending on it, keeping their ol
   await flush();
   expect(h.api.calls.at(-1)!.read.sources).toEqual(['hero', 'schedule']);
   expect(h.page(third.key).pending).toEqual({ hero: true, schedule: true });
+});
+
+test('pinning an opening default rereads quietly and a tap overtakes the pin read', async () => {
+  const h = harness();
+  const first = open(h);
+  await flush();
+  h.api.calls[0]!.resolve({ rev: 1, sources: { viewer: {}, hero: ['opening'], schedule: ['opening game'] } });
+  await flush();
+  const before = h.page(first.key);
+
+  first.release();
+  const pin = open(h, { league: 'opening' }, first.key, ['league']);
+  await flush();
+  const pinRead = h.api.calls[1]!;
+  expect(pinRead.read).toMatchObject({ params: { league: 'opening' }, sources: ['hero', 'schedule'] });
+  expect(h.page(pin.key).sources).toBe(before.sources);
+  expect(h.page(pin.key)).toMatchObject({ pending: {}, changing: [] });
+
+  pin.release();
+  const choice = open(h, { league: 'chosen' }, pin.key);
+  await flush();
+  const choiceRead = h.api.calls[2]!;
+  expect(choiceRead.read).toMatchObject({ params: { league: 'chosen' }, sources: ['hero', 'schedule'] });
+  expect(h.page(choice.key).changing).toEqual(['hero', 'schedule']);
+  choiceRead.resolve({ rev: 2, sources: { hero: ['chosen'], schedule: ['chosen game'] } });
+  await flush();
+  pinRead.resolve({ rev: 3, sources: { hero: ['opening'], schedule: ['late opening game'] } });
+  await flush();
+  expect(h.page(choice.key)).toMatchObject({ params: { league: 'chosen' }, pending: {}, sources: { schedule: ['chosen game'] } });
+});
+
+test('choosing the implicit address during a pin read still sends the viewer request', async () => {
+  const h = harness();
+  h.api.auto = () => ({ rev: 1, sources: { viewer: {}, hero: ['opening'], schedule: [] } });
+  const first = open(h);
+  await flush();
+  await flush();
+  h.api.auto = null;
+  first.release();
+  const pin = open(h, { league: 'opening' }, first.key, ['league']);
+  await flush();
+  pin.release();
+  const choice = open(h, {}, pin.key);
+  await flush();
+  expect(choice.key).toBe(first.key);
+  expect(h.api.calls[2]!.read).toMatchObject({ params: {}, sources: ['hero', 'schedule'] });
+  expect(h.page(choice.key)).toMatchObject({ pending: {}, sources: { hero: ['opening'] } });
+  h.api.calls[2]!.resolve({ rev: 2, sources: { hero: ['viewer choice'], schedule: [] } });
+  h.api.calls[1]!.resolve({ rev: 3, sources: { hero: ['late pin'], schedule: [] } });
+  await flush();
+  expect(h.page(choice.key).sources.hero).toEqual(['viewer choice']);
 });
 
 test('an answer overtaken by a later read of the same source is dropped', async () => {

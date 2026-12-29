@@ -11,6 +11,8 @@ export interface PageRequest {
   href: string;
   params?: Record<string, string>;
   context?: SurfaceContext;
+  /** Params the page wrote to make an already displayed default explicit. */
+  pinnedParams?: readonly string[];
 }
 
 /** The context names a surface read sends to Ether (as `p.<name>`); chrome, pictureTime and delayed stay here. */

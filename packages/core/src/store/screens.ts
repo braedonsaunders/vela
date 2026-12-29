@@ -95,6 +95,7 @@ interface Entry {
   waiting: Set<string>;
   argsRead: Map<string, string>;
   continuations?: Map<string, { first: unknown; seen: Set<string> }>;
+  pinReads?: Set<string>;
 }
 
 /** A built-in page document's href: `vela:<experience>/<page>` (bundled, never fetched). */
@@ -362,7 +363,7 @@ export class Screens {
       this.entries.set(key, entry);
       const seed = switchingParams ? prior : undefined;
       const seeded = seed && this.page(from!)?.load === 'ready';
-      if (seeded) this.seed(key, entry, from!, seed);
+      if (seeded) this.seed(key, entry, from!, seed, request.pinnedParams);
       else this.fresh(key, entry);
     } else {
       // A surface's client-only context (chrome, pictureTime) moves without a new key.
@@ -377,6 +378,14 @@ export class Screens {
       }
       if (entry.stale === 'refresh') this.refreshStale(key, entry);
       else if (!entry.opened && entry.hiddenAt && now - entry.hiddenAt > RESHOW_GRACE_MS && this.page(key)?.load !== 'loading') this.refresh(key);
+      else if (switchingParams && prior.pinReads?.size) {
+        // A tap can return to an already cached address, including the implicit default.
+        // Keep its correct cached rows while the viewer's request supersedes the pin.
+        const page = this.page(key);
+        const changed = changedParams(prior.request.params, params).filter(name => !request.pinnedParams?.includes(name));
+        const affected = sourcesToReread(this.documentOf(entry), changed, Object.keys(page?.sources ?? {}), entry.lazy);
+        if (affected.length) void this.read(key, affected, true);
+      }
     }
     const entering = !entry.opened && !switchingParams && request.target.kind === 'screen';
     entry.opened++;
@@ -399,27 +408,36 @@ export class Screens {
     void this.read(key);
   }
 
-  private seed(key: string, entry: Entry, from: string, seed: Entry): void {
+  private seed(key: string, entry: Entry, from: string, seed: Entry, pins?: readonly string[]): void {
     const previous = this.page(from)!;
     for (const name of seed.lazy) entry.lazy.add(name);
     for (const [name, rev] of seed.revs) entry.revs.set(name, rev);
     const changed = changedParams(previous.params, entry.request.params);
     const document = this.documentOf(seed);
-    const byDeps = sourcesToReread(document, changed, [...Object.keys(previous.sources), ...Object.keys(previous.errors)], entry.lazy);
+    const held = [...Object.keys(previous.sources), ...Object.keys(previous.errors)];
+    const viewerChanged = pins?.length ? changed.filter(name => !pins.includes(name) || !!previous.params[name]) : changed;
+    const byDeps = sourcesToReread(document, viewerChanged, held, entry.lazy);
+    const pinReads = new Set(seed.pinReads);
+    if (viewerChanged.length !== changed.length) {
+      for (const name of sourcesToReread(document, changed, held, entry.lazy)) pinReads.add(name);
+    }
     // What the previous page was still waiting for (a first read, a retry after a timeout) is
     // answered to that page's key, not this one: read it here too, as is any eager source the
     // previous page never got.
     const missing = document ? eagerSources(document, entry.lazy).filter(name => !(name in previous.sources) && !(name in previous.errors)) : [];
     const changing = [...new Set([...byDeps, ...(previous.changing ?? [])])];
     const all = seed.stale && document ? eagerSources(document, entry.lazy) : [];
-    const pending = Object.fromEntries(changing.map(name => [name, true]));
+    const visibleReads = [...new Set([...changing, ...Object.keys(previous.pending).filter(name => previous.pending[name]), ...missing])];
+    const pending = Object.fromEntries(visibleReads.map(name => [name, true]));
     const errors = Object.fromEntries(Object.entries(previous.errors).filter(([name]) => !changing.includes(name)));
+    for (const name of visibleReads) pinReads.delete(name);
+    const wanted = [...new Set([...visibleReads, ...pinReads, ...all])].sort();
     this.set('pages', pages => ({ ...pages, [key]: { ...previous, key, params: entry.request.params, pending, changing, errors,
       continuations: undefined, ...(entry.request.context ? { context: entry.request.context } : {}) } }));
-    // The topic is sealed for the old params; a param no source reads keeps it (same data).
-    const wanted = [...new Set([...changing, ...Object.keys(previous.pending).filter(name => previous.pending[name]), ...missing, ...all])].sort();
+    // Keep this a single batch. Visible reads are already marked; a pin must never mark its reads.
+    if (pinReads.size) entry.pinReads = pinReads;
     if (seed.stale && !document) void this.read(key, undefined, true);
-    else if (wanted.length) void this.read(key, wanted, !!seed.stale);
+    else if (wanted.length) void this.read(key, wanted, true);
     this.track(key);
   }
 
@@ -600,6 +618,7 @@ export class Screens {
           ? await this.local.read(spec, scope, !again && name in held)
           : { error: 'unsupported' as const };
       if (epoch !== this.session.epoch || this.entries.get(key) !== entry || !current(name)) return;
+      entry.pinReads?.delete(name);
       // The records first, then the value reaching them, then tracking: one turn, nothing released between.
       if ('value' in answer) this.local?.write(answer.records);
       this.setPage(key, page => {
@@ -748,6 +767,7 @@ export class Screens {
         } else entry.timeouts.delete(name);
       }
       for (const name of Object.keys(answered)) if (current(name)) entry.timeouts.delete(name);
+      for (const name of marked) if (current(name) && !retrying.has(name)) entry.pinReads?.delete(name);
       this.setPage(key, page => {
         const values = { ...page.sources }, pending = { ...page.pending }, failures = { ...page.errors };
         let continuations = page.continuations;
@@ -785,7 +805,11 @@ export class Screens {
       const code = failureCode(error);
       this.setPage(key, page => {
         const pending = { ...page.pending }, failures = { ...page.errors };
-        for (const name of marked) if (current(name)) { delete pending[name]; failures[name] = code; }
+        for (const name of marked) if (current(name)) {
+          entry.pinReads?.delete(name);
+          delete pending[name];
+          failures[name] = code;
+        }
         // The first read failing fails the page (its `failure` node draws); later ones fail their
         // sources. A 404 (the page no longer visible to the viewer, or no variant for this
         // renderer) fails the page whenever it comes.

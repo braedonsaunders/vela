@@ -168,13 +168,14 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   // document is known every given param goes, so the first read does not wait for it.
   const declared = document.value?.params;
   const pageParams = declared ? Object.fromEntries(Object.entries(params).filter(([name]) => name in declared)) : params;
-  const request = useMemo(() => (active ? { target, href, params: pageParams, context } : undefined),
+  const targetKey = JSON.stringify(target);
+  const paramWrites = useMemo(() => new ParamWrites(), [targetKey, href]);
+  const request = useMemo(() => (active ? { target, href, params: pageParams, context, pinnedParams: paramWrites.pinsFor(pageParams) } : undefined),
     // Params and context by value: a new object with the same entries is the same page.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [active, href, JSON.stringify(target), JSON.stringify(pageParams), JSON.stringify(context ?? null)]);
+    [active, href, targetKey, paramWrites, JSON.stringify(pageParams), JSON.stringify(context ?? null)]);
   // Before the effects of what is drawn (a tab strip pins its default in one).
-  const paramWrites = useRef(new ParamWrites());
-  useLayoutEffect(() => { if (request) paramWrites.current.drawn(request.params); }, [request]);
+  useLayoutEffect(() => { if (request) paramWrites.drawn(request.params); }, [paramWrites, request]);
   const { key, page: shown } = useScreenPage(request, route);
   // Hidden, the page stops following its topic; what it last drew stays until it is shown again.
   const last = useRef<{ key: string; page: ScreenPageState } | null>(null);
@@ -247,7 +248,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         // `name` (documents), `param` (the tabs block) or the plain argument.
         const name = args.name || args.param || p.arg;
         if (!name || !request || !pageKey) return;
-        actions.setParams(paramWrites.current.next(request.params, name, args.value ?? '', (args.clear ?? '').split(',').filter(Boolean)));
+        actions.setParams(paramWrites.next(request.params, name, args.value ?? '', (args.clear ?? '').split(',').filter(Boolean)));
         return;
       }
       case 'toggle': setState(s => ({ ...s, [flag]: s[flag] === 'true' ? '' : 'true' })); return;
@@ -304,7 +305,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
         // A skin action pressed inside a screen (none in documents Ether validates).
         host.dispatch(p.action, p.arg);
     }
-  }, [actions, doc, host, navigate, request, pageKey, vela, screenLinkRefusal]);
+  }, [actions, doc, host, navigate, request, pageKey, vela, screenLinkRefusal, paramWrites]);
 
   const allowScreenActivation = useCallback(() => {
     if (!active || remotePage && !allowsScreenActivation(Date.now(), opening.time, opening.repeatedAt)) return false;
@@ -312,15 +313,22 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     return true;
   }, [active, opening, remotePage]);
 
+  const pinScreenParam = useCallback((name: string, value: string) => {
+    if (!request || !pageKey) return;
+    const next = paramWrites.pin(request.params, name, value);
+    if (next) actions.setParams(next);
+  }, [actions, pageKey, paramWrites, request]);
+
   const screenHost = useMemo<SkinHost>(() => ({
     ...host,
     env: { ...host.env, canMultiview: !!actions.multiview, canPlay: true, isTV: isTvFormFactor(), platform: devicePlatform(),
       form: formFactor({ width: host.viewport.width, height: host.viewport.height, tv: isTvFormFactor(), fold: foldOpen(host.viewport) }),
       fold: foldOpen(host.viewport) ? host.viewport.fold!.posture as 'book' | 'tabletop' : '' },
     screenPress: press,
+    pinScreenParam,
     allowScreenActivation,
     screenLinkRefusal,
-  }), [host, actions.multiview, press, allowScreenActivation, screenLinkRefusal]);
+  }), [host, actions.multiview, press, pinScreenParam, allowScreenActivation, screenLinkRefusal]);
   // env.canVisualize is the app's to say (host.env.canVisualize): false where it does not say.
   // A page in an experience's shell scrolls by its root `sections`; any other root gets a second scroller.
   useEffect(() => {

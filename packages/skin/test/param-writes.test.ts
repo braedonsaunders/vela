@@ -4,8 +4,8 @@ import { ParamWrites } from '../src/screen/param-writes';
 test('two tab strips pinning their defaults in one commit keep both params', () => {
   const writes = new ParamWrites(), drawn = { day: '2026-12-28' };
   writes.drawn(drawn);
-  expect(writes.next(drawn, 'standingsLeague', 'nfl')).toEqual({ day: '2026-12-28', standingsLeague: 'nfl' });
-  expect(writes.next(drawn, 'teamsLeague', 'nhl')).toEqual({ day: '2026-12-28', standingsLeague: 'nfl', teamsLeague: 'nhl' });
+  expect(writes.pin(drawn, 'standingsLeague', 'nfl')).toEqual({ day: '2026-12-28', standingsLeague: 'nfl' });
+  expect(writes.pin(drawn, 'teamsLeague', 'nhl')).toEqual({ day: '2026-12-28', standingsLeague: 'nfl', teamsLeague: 'nhl' });
 });
 
 test('a write still on its way survives another one landing first', () => {
@@ -35,4 +35,25 @@ test('an empty value and cleared names remove params', () => {
   const writes = new ParamWrites(), drawn = { league: 'nfl', team: '7', day: '1' };
   expect(writes.next(drawn, 'league', 'nhl', ['team'])).toEqual({ league: 'nhl', day: '1' });
   expect(writes.next(drawn, 'day', '')).toEqual({ league: 'nhl' });
+});
+
+test('a pin cannot replace a pending viewer write, even a clear', () => {
+  const writes = new ParamWrites();
+  writes.next({}, 'option', 'viewer');
+  expect(writes.pin({}, 'option', 'default')).toBeUndefined();
+  writes.next({}, 'other', '1', ['option']);
+  expect(writes.pin({}, 'option', 'default')).toBeUndefined();
+});
+
+test('two quick taps replace a pin and the intermediate address does not undo the latest choice', () => {
+  const writes = new ParamWrites();
+  const pin = writes.pin({}, 'option', 'default')!;
+  const first = writes.next({}, 'option', 'first');
+  const second = writes.next({}, 'option', 'second');
+  expect(writes.pinsFor(pin)).toEqual(['option']);
+  expect(writes.pinsFor(first)).toEqual([]);
+  writes.drawn(pin);
+  writes.drawn(first);
+  expect(second).toEqual({ option: 'second' });
+  expect(writes.next(first, 'other', '1')).toEqual({ option: 'second', other: '1' });
 });
