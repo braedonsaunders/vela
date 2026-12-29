@@ -1133,7 +1133,7 @@ test('Down keeps player volume, menu navigation and idle wake on browser web', a
     await tabTo(page, page.getByTestId('player-more-button'));
     await page.keyboard.press('Enter');
     const menu = page.getByTestId('player-menu');
-    await expect(screen.getByTestId('player-audio-button')).toBeFocused();
+    await expect(screen.getByTestId('player-start-over')).toBeFocused();
     expect(await page.locator('#player-info-entry').count()).toBe(0);
     await tabTo(page, menu.getByTestId('player-start-over'));
     await page.keyboard.press('ArrowDown');
