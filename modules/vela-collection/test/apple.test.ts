@@ -108,3 +108,17 @@ art.finish(nil, for: 3)
 precondition(art.settled && !art.preview("late small", for: 3))
 `);
 }, 120_000);
+
+(compiler ? test : test.skip)('Apple poster preview shrinks the proxy request and preserves opaque query values', async () => {
+  await runTravelProbe(`
+let proxy = "https://mock/vela/v0/images/key?w=720&key=a%2Fb#poster"
+precondition(collectionPreviewURI(proxy, width: 64) == "https://mock/vela/v0/images/key?w=64&key=a%2Fb#poster")
+let lab = "http://mock/vela/v0/artwork/item?kind=poster&width=480"
+precondition(collectionPreviewURI(lab, width: 64) == "http://mock/vela/v0/artwork/item?kind=poster&width=64")
+precondition(collectionPreviewURI(proxy, width: 900) == proxy)
+let ambiguous = "https://mock/vela/v0/images/key?w=480&w=720"
+precondition(collectionPreviewURI(ambiguous, width: 64) == ambiguous)
+let external = "https://example.com/artwork.jpg?width=480"
+precondition(collectionPreviewURI(external, width: 64) == external)
+`);
+}, 120_000);

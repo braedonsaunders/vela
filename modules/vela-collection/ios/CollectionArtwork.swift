@@ -14,19 +14,37 @@ final class CollectionArtwork {
         override func isEqual(_ object: Any?) -> Bool { (object as? Key)?.artwork == artwork }
     }
     private let cache = NSCache<Key, CGImage>()
-    private let decode = DispatchQueue(label: "app.ether.vela.collection.artwork", qos: .userInitiated)
+    private let previews = CollectionArtwork.decodeQueue("preview", workers: 3, qos: .userInitiated)
+    private let fullImages = CollectionArtwork.decodeQueue("full", workers: 1, qos: .utility)
+    private static let log = Logger(subsystem: "app.ether.vela", category: "collection-artwork")
+
+    private static func decodeQueue(_ name: String, workers: Int, qos: QualityOfService) -> OperationQueue {
+        let queue = OperationQueue()
+        queue.name = "app.ether.vela.collection.artwork." + name
+        queue.maxConcurrentOperationCount = workers
+        queue.qualityOfService = qos
+        return queue
+    }
+
+    static func mark(_ phase: String, _ artwork: CollectionPaint.Artwork, preview: Bool) {
+        let stage = preview ? "preview" : "full"
+        log.notice("Vela poster \(stage, privacy: .public) \(phase, privacy: .public) key=\(artwork.hashValue, privacy: .public) t=\(CACurrentMediaTime(), privacy: .public)")
+    }
+
     private final class Flight {
         let id = UUID()
         var task: URLSessionDownloadTask?
         var completions: [UUID: (CGImage?) -> Void] = [:]
-        var previews: [UUID: (CGImage) -> Void] = [:]
         let lifetime = Operation()
-        let progressive: Bool
-
-        init(progressive: Bool) { self.progressive = progressive }
-
+        let preview: Bool
+        let diagnostics: Bool
         var started = false
         var speculative = false
+
+        init(preview: Bool, diagnostics: Bool) {
+            self.preview = preview
+            self.diagnostics = diagnostics
+        }
     }
 
     final class Request {
@@ -48,13 +66,13 @@ final class CollectionArtwork {
         private let work = BlockOperation()
         private var requests: [Request] = []
 
-        init(card: CollectionCard, paint: CollectionPaint) {
+        init(card: CollectionCard, paint: CollectionPaint, diagnostics: Bool) {
             work.addExecutionBlock { [weak self] in
                 guard self != nil else { return }
                 let sources = paint.scene(card.rest, in: paint.size).artwork
                 DispatchQueue.main.async { [weak self] in
                     self?.requests = sources.compactMap {
-                        CollectionArtwork.shared.load($0, speculative: true, progressive: true) { _ in }
+                        CollectionArtwork.shared.load($0.preview ?? $0, speculative: true, preview: true, diagnostics: diagnostics) { _ in }
                     }
                 }
             }
@@ -76,22 +94,20 @@ final class CollectionArtwork {
 
     // Each visible or prefetched cell owns its subscription. A recycled cell releases
     // its requests, and the last subscriber cancels network work for that artwork.
-    func load(_ artwork: CollectionPaint.Artwork, speculative: Bool = false, progressive: Bool = false,
-              preview: ((CGImage) -> Void)? = nil, completion: @escaping (CGImage?) -> Void) -> Request? {
+    func load(_ artwork: CollectionPaint.Artwork, speculative: Bool = false, preview: Bool = false,
+              diagnostics: Bool = false, completion: @escaping (CGImage?) -> Void) -> Request? {
         if let image = cached(artwork) { completion(image); return nil }
         guard let url = artwork.url else { completion(nil); return nil }
-        if progressive, let key = artwork.preview, let image = cached(key) { preview?(image) }
         let subscriber = UUID()
         let flight: Flight
         if let existing = inFlight[artwork] {
             flight = existing
         } else {
-            flight = Flight(progressive: progressive)
+            flight = Flight(preview: preview, diagnostics: diagnostics)
             inFlight[artwork] = flight
             if speculative { waiting.append(artwork) }
         }
         flight.completions[subscriber] = completion
-        flight.previews[subscriber] = preview
         if !speculative && !flight.started {
             waiting.removeAll { $0 == artwork }
             start(flight, artwork: artwork, url: url)
@@ -104,7 +120,6 @@ final class CollectionArtwork {
             DispatchQueue.main.async {
                 guard let self, let active = self.inFlight[artwork], active.id == id else { return }
                 active.completions[subscriber] = nil
-                active.previews[subscriber] = nil
                 if active.completions.isEmpty {
                     self.retire(artwork, flight: active)
                     active.lifetime.cancel()
@@ -126,7 +141,7 @@ final class CollectionArtwork {
 
     private func drainLookahead() {
         // Leave room for newly visible cards even when a fling changes direction.
-        while speculativeCount < 3, !waiting.isEmpty {
+        while speculativeCount < 8, !waiting.isEmpty {
             let artwork = waiting.removeFirst()
             guard let flight = inFlight[artwork], !flight.started, let url = artwork.url else { continue }
             flight.speculative = true
@@ -154,45 +169,42 @@ final class CollectionArtwork {
             }
         }
         let lifetime = flight.lifetime
-        let previewKey = flight.progressive ? artwork.preview : nil
-        let decodeImages: ((CollectionPaint.Artwork) -> CGImage?) -> Void = { decode in
-            guard !lifetime.isCancelled else { return }
-            if let key = previewKey, self.cached(key) == nil {
-                let interval = collectionSignposts.beginInterval("Decode poster preview", id: collectionSignposts.makeSignpostID())
-                let image = decode(key)
-                collectionSignposts.endInterval("Decode poster preview", interval)
-                if let image, !lifetime.isCancelled {
-                    self.cache.setObject(image, forKey: Key(key), cost: image.bytesPerRow * image.height)
-                    DispatchQueue.main.async {
-                        guard let active = self.inFlight[artwork], active.id == id else { return }
-                        active.previews.values.forEach { $0(image) }
-                    }
-                }
+        let preview = flight.preview
+        let diagnostics = flight.diagnostics
+        let queue = preview ? previews : fullImages
+        let decodeImage: (@escaping () -> CGImage?, URL?) -> Void = { read, temporaryFile in
+            queue.addOperation {
+                defer { if let temporaryFile { try? FileManager.default.removeItem(at: temporaryFile) } }
+                guard !lifetime.isCancelled else { return }
+                let image = read()
+                guard !lifetime.isCancelled else { return }
+                if diagnostics { Self.mark("decoded", artwork, preview: preview) }
+                finish(image)
             }
-            guard !lifetime.isCancelled else { return }
-            finish(decode(artwork))
         }
+        if diagnostics { Self.mark("request", artwork, preview: preview) }
         if url.isFileURL {
-            decode.async { decodeImages { Self.decodeFile(url, $0) } }
+            decodeImage({ Self.decodeFile(url, artwork) }, nil)
         } else if url.scheme == "data" && url.absoluteString.utf8.count <= Self.maxEncodedBytes {
-            decode.async {
-                guard !lifetime.isCancelled, let data = try? Data(contentsOf: url) else { finish(nil); return }
-                decodeImages { Self.decode(data, $0) }
-            }
+            decodeImage({ (try? Data(contentsOf: url)).flatMap { Self.decode($0, artwork) } }, nil)
         } else if url.scheme == "http" || url.scheme == "https" {
             var request = URLRequest(url: url)
             artwork.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
             let network = collectionSignposts.beginInterval("Download artwork", id: collectionSignposts.makeSignpostID())
             let task = URLSession.shared.downloadTask(with: request) { file, response, _ in
                 collectionSignposts.endInterval("Download artwork", network)
+                if diagnostics { Self.mark("bytes-complete", artwork, preview: preview) }
                 let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                guard let file, (200..<300).contains(status) else { finish(nil); return }
-                // The session owns this file until the callback returns. Only the
-                // serial decoder maps the body, including for chunked responses.
-                self.decode.sync { decodeImages { Self.decodeFile(file, $0) } }
+                guard !lifetime.isCancelled, let file, (200..<300).contains(status) else { finish(nil); return }
+                // Take ownership before returning to URLSession. Never hold its callback queue while decoding.
+                let temporary = FileManager.default.temporaryDirectory.appendingPathComponent("vela-art-" + id.uuidString)
+                do { try FileManager.default.moveItem(at: file, to: temporary) }
+                catch { finish(nil); return }
+                decodeImage({ Self.decodeFile(temporary, artwork) }, temporary)
             }
             flight.task = task
-            if flight.speculative { task.priority = URLSessionTask.lowPriority }
+            task.priority = preview ? (flight.speculative ? URLSessionTask.defaultPriority : URLSessionTask.highPriority)
+                : (flight.speculative ? URLSessionTask.lowPriority : URLSessionTask.defaultPriority)
             task.resume()
         } else {
             finish(nil)

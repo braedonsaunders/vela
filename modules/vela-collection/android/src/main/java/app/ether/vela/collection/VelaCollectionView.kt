@@ -202,6 +202,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
         if (state == RecyclerView.SCROLL_STATE_IDLE) {
           gridArtworkTravel = 0
           gridArtworkSample = 0
+          if (progressiveGrid) for (index in 0 until view.childCount) {
+            (view.getChildAt(index) as? CollectionCardView)?.upgradeArtwork()
+          }
         }
         scheduleVisible()
       }
@@ -227,6 +230,12 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     android.content.res.Configuration.UI_MODE_TYPE_TELEVISION
 
   internal val progressiveGrid get() = !isTelevision && model?.let { !it.rows && !it.horizontal } == true
+
+  internal val canUpgradeGrid get() = outer.scrollState == RecyclerView.SCROLL_STATE_IDLE
+
+  internal fun posterPhase(phase: String, uri: String, preview: Boolean) {
+    if (diagnostics) Log.i(TAG, "Vela poster ${if (preview) "preview" else "full"} $phase key=${uri.hashCode()} t=${SystemClock.elapsedRealtimeNanos()}")
+  }
 
   internal fun gridArtworkRow(position: Position?): Int? {
     position ?: return null

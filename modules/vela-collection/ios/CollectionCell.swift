@@ -12,6 +12,7 @@ final class CollectionCellPaint {
         let lift: CollectionPaint.Pose
         let shadow: LiftShadow?
         let artworkSettled: Bool
+        var posterStages: [CollectionPaint.Artwork: Bool] = [:]
     }
 
     struct Prepared {
@@ -94,8 +95,17 @@ final class CollectionCellPaint {
     var onPicture: ((Picture) -> Void)?
     private var operation: Operation?
     private var requests: [CollectionArtwork.Request] = []
+    private var fullRequests: [CollectionArtwork.Request] = []
+    private var updateFull: (() -> Void)?
+    var canUpgrade = false {
+        didSet {
+            guard oldValue != canUpgrade else { return }
+            if canUpgrade { updateFull?() }
+            else { fullRequests.removeAll() }
+        }
+    }
 
-    init(card: CollectionCard, paint: CollectionPaint, priority: Operation.QueuePriority, progressive: Bool = false) {
+    init(card: CollectionCard, paint: CollectionPaint, priority: Operation.QueuePriority, progressive: Bool = false, diagnostics: Bool = false) {
         let work = BlockOperation()
         work.queuePriority = priority
         work.addExecutionBlock { [weak self, weak work] in
@@ -114,13 +124,17 @@ final class CollectionCellPaint {
             let initialAssets = cached
             if !missing.isEmpty {
                 DispatchQueue.main.async { [weak self] in
-                    self?.loadArtwork(missing, cached: initialAssets, prepared: prepared, paint: paint, progressive: progressive)
+                    self?.loadArtwork(missing, cached: initialAssets, prepared: prepared, paint: paint, progressive: progressive, diagnostics: diagnostics)
                 }
             }
-            let initial = prepared.draw(paint, initialAssets, artworkSettled: missing.isEmpty)
+            var initial = prepared.draw(paint, initialAssets, artworkSettled: missing.isEmpty)
+            if diagnostics && progressive {
+                initial.posterStages = Dictionary(uniqueKeysWithValues: initialAssets.keys.map { ($0, missing.contains($0)) })
+            }
+            let firstPicture = initial
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.picture == nil else { return }
-                self.deliver(initial)
+                self.deliver(firstPicture)
             }
         }
         operation = work
@@ -128,13 +142,14 @@ final class CollectionCellPaint {
     }
 
     private func loadArtwork(_ missing: Set<CollectionPaint.Artwork>, cached: [CollectionPaint.Artwork: CGImage],
-                             prepared: Prepared, paint: CollectionPaint, progressive: Bool) {
+                             prepared: Prepared, paint: CollectionPaint, progressive: Bool, diagnostics: Bool) {
         let loader = CollectionArtwork.shared
         var progress = CollectionArtworkProgress(pending: missing, cached: cached)
         weak var owner = self
         var revision = 0
         var drawn = 0
         var scheduled = false
+        var fullPending = missing
         // Several thumbnails can arrive together. Paint the latest set once per turn.
         func repaint() {
             guard !scheduled else { return }
@@ -146,12 +161,16 @@ final class CollectionCellPaint {
                 let current = revision
                 let assets = progress.images
                 let settled = progress.settled
+                let stages: [CollectionPaint.Artwork: Bool] = diagnostics && progressive
+                    ? Dictionary(uniqueKeysWithValues: assets.keys.map { ($0, fullPending.contains($0)) }) : [:]
                 let repaint = BlockOperation()
                 repaint.queuePriority = self.operation?.queuePriority ?? .normal
                 self.operation?.cancel()
                 repaint.addExecutionBlock { [weak self, weak repaint] in
                     guard self != nil, repaint?.isCancelled == false else { return }
-                    let picture = prepared.draw(paint, assets, artworkSettled: settled)
+                    var result = prepared.draw(paint, assets, artworkSettled: settled)
+                    result.posterStages = stages
+                    let picture = result
                     DispatchQueue.main.async { [weak self] in
                         guard let self, current > drawn else { return }
                         drawn = current
@@ -162,16 +181,35 @@ final class CollectionCellPaint {
                 Self.queue.addOperation(repaint)
             }
         }
-        for source in missing {
-            let request = loader.load(source, progressive: progressive, preview: { image in
-                if progress.preview(image, for: source) { repaint() }
-            }) { [weak self] image in
-                guard let self else { return }
-                progress.finish(image, for: source)
-                if progress.settled { self.requests.removeAll() }
-                if progressive || progress.settled { repaint() }
+        func upgrade() {
+            guard let self = owner, self.fullRequests.isEmpty else { return }
+            for source in fullPending {
+                let request = loader.load(source, diagnostics: diagnostics && progressive) { [weak self] image in
+                    guard let self, !progressive || self.canUpgrade else { return }
+                    fullPending.remove(source)
+                    progress.finish(image, for: source)
+                    if progress.settled {
+                        self.fullRequests.removeAll()
+                        self.requests.removeAll()
+                    }
+                    if progressive || progress.settled { repaint() }
+                }
+                if let request { self.fullRequests.append(request) }
             }
-            if let request { requests.append(request) }
+        }
+        if progressive {
+            for source in missing {
+                let key = source.preview ?? source
+                let request = loader.load(key, preview: true, diagnostics: diagnostics) { image in
+                    guard let image, progress.preview(image, for: source) else { return }
+                    repaint()
+                }
+                if let request { requests.append(request) }
+            }
+            updateFull = upgrade
+            if canUpgrade { upgrade() }
+        } else {
+            upgrade()
         }
     }
 
@@ -194,6 +232,7 @@ final class CollectionCell: UICollectionViewCell {
     #endif
     private var preparation: CollectionCellPaint?
     private var picture: CollectionCellPaint.Picture?
+    private var shownPosterStages: [CollectionPaint.Artwork: Bool] = [:]
     private var activeCard = false
     private var still = false
     var position: CollectionPosition?
@@ -240,6 +279,7 @@ final class CollectionCell: UICollectionViewCell {
         preparation?.onPicture = nil
         preparation = nil
         picture = nil
+        shownPosterStages.removeAll()
         position = nil
         activate = nil
         menu = nil
@@ -254,6 +294,7 @@ final class CollectionCell: UICollectionViewCell {
     func bind(position: CollectionPosition?, label: String?, testId: String?, style: DrawingStyle,
               preparation: CollectionCellPaint?, still: Bool, heading: Bool = false, pressable: Bool = true) {
         if self.preparation !== preparation {
+            shownPosterStages.removeAll()
             self.preparation?.onPicture = nil
             self.preparation = preparation
         }
@@ -308,6 +349,7 @@ final class CollectionCell: UICollectionViewCell {
 
     func releaseDrawing() {
         preparation?.onPicture = nil
+        preparation?.canUpgrade = false
         preparation = nil
     }
 
@@ -317,6 +359,12 @@ final class CollectionCell: UICollectionViewCell {
         CATransaction.setDisableActions(true)
         let pose = active && !still && !UIAccessibility.isReduceMotionEnabled ? picture?.lift.transform : nil
         display.contents = active ? picture?.selected ?? picture?.rest : picture?.rest
+        if let picture, display.contents != nil {
+            for (source, preview) in picture.posterStages where shownPosterStages[source] != preview {
+                shownPosterStages[source] = preview
+                CollectionArtwork.mark("shown", preview ? source.preview ?? source : source, preview: preview)
+            }
+        }
         #if os(iOS)
         let showFallback = posterAspect > 0 && display.contents == nil
         posterSurface.isHidden = !showFallback

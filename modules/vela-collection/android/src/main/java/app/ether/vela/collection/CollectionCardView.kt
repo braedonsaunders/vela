@@ -1,5 +1,6 @@
 package app.ether.vela.collection
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Rect
@@ -25,6 +26,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   private var lift: CardDrawing.Lift? = null
   private val targets = mutableListOf<CustomTarget<Drawable>>()
   private val images = mutableMapOf<ImageKey, MutableList<CardDrawing.Layer>>()
+  private val undrawnArt = linkedMapOf<ImageKey, Pair<String, Boolean>>()
+  private val upgrades = mutableListOf<() -> Unit>()
   private val pendingImages = mutableSetOf<ImageKey>()
   val pictureReady get() = rest != null && pendingImages.isEmpty()
   private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -105,6 +108,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
 
   private fun cancelImages() {
     pendingImages.clear()
+    undrawnArt.clear()
+    upgrades.clear()
     if (targets.isEmpty()) return
     val requests = Glide.with(context.applicationContext)
     for (target in targets) {
@@ -139,72 +144,92 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     for ((key, layers) in images) {
       val headers = layers.first().spec.headers
       val uri = if (gridRow != null) gridArtworkURL(key.uri, key.width) else key.uri
-      val target = object : CustomTarget<Drawable>(key.width, key.height) {
-        override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
-          pendingImages.remove(key)
-          if (gridRow != null) collection.finishGridArtwork(this)
-          val bitmap = when (resource) {
-            is BitmapDrawable -> resource.bitmap
-            is GifDrawable -> resource.firstFrame
-            else -> return
-          }
-          for (layer in layers) {
-            layer.bitmap = bitmap
-            layer.loaded = true
-            val source = layer.imageSource
-            source.set(0, 0, bitmap.width, bitmap.height)
-            val bounds = layer.imageBounds
-            // A thumbnail and the final image can both update the same layer.
-            bounds.set(layer.bounds)
-            val inset = collection.pixels(layer.spec.inset).toFloat()
-            bounds.inset(minOf(inset, bounds.width() / 2), minOf(inset, bounds.height() / 2))
-            val sx = bounds.width() / bitmap.width
-            val sy = bounds.height() / bitmap.height
-            if (key.fit == "cover") {
-              val scale = maxOf(sx, sy)
-              val cropX = ((bitmap.width - bounds.width() / scale) / 2).roundToInt()
-              val cropY = ((bitmap.height - bounds.height() / scale) / 2).roundToInt()
-              source.inset(cropX.coerceIn(0, (bitmap.width - 1) / 2), cropY.coerceIn(0, (bitmap.height - 1) / 2))
-            } else if (key.fit == "contain" || key.fit == "scale-down" || key.fit == "none") {
-              val scale = when (key.fit) {
-                "contain" -> minOf(sx, sy)
-                "scale-down" -> minOf(1f, sx, sy)
-                else -> 1f
-              }
-              bounds.inset((bounds.width() - bitmap.width * scale) / 2, (bounds.height() - bitmap.height * scale) / 2)
+      val fullLayers = mutableSetOf<CardDrawing.Layer>()
+      fun startArtwork(width: Int, height: Int, preview: Boolean) {
+        val source = if (preview) gridPreviewURL(uri, width) else uri
+        val target = object : CustomTarget<Drawable>(width, height) {
+          private var appliedBitmap: Bitmap? = null
+          override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
+            if (!preview) pendingImages.remove(key)
+            if (gridRow != null) collection.finishGridArtwork(this)
+            val bitmap = when (resource) {
+              is BitmapDrawable -> resource.bitmap
+              is GifDrawable -> resource.firstFrame
+              else -> return
             }
+            if (collection.progressiveGrid) collection.posterPhase("decoded", source, preview)
+            appliedBitmap = bitmap
+            var applied = false
+            for (layer in layers) {
+              if (preview && layer in fullLayers) continue
+              if (!preview) fullLayers.add(layer)
+              layer.bitmap = bitmap
+              applied = true
+              layer.loaded = true
+              val source = layer.imageSource
+              source.set(0, 0, bitmap.width, bitmap.height)
+              val bounds = layer.imageBounds
+              // A thumbnail and the final image can both update the same layer.
+              bounds.set(layer.bounds)
+              val inset = collection.pixels(layer.spec.inset).toFloat()
+              bounds.inset(minOf(inset, bounds.width() / 2), minOf(inset, bounds.height() / 2))
+              val sx = bounds.width() / bitmap.width
+              val sy = bounds.height() / bitmap.height
+              if (key.fit == "cover") {
+                val scale = maxOf(sx, sy)
+                val cropX = ((bitmap.width - bounds.width() / scale) / 2).roundToInt()
+                val cropY = ((bitmap.height - bounds.height() / scale) / 2).roundToInt()
+                source.inset(cropX.coerceIn(0, (bitmap.width - 1) / 2), cropY.coerceIn(0, (bitmap.height - 1) / 2))
+              } else if (key.fit == "contain" || key.fit == "scale-down" || key.fit == "none") {
+                val scale = when (key.fit) {
+                  "contain" -> minOf(sx, sy)
+                  "scale-down" -> minOf(1f, sx, sy)
+                  else -> 1f
+                }
+                bounds.inset((bounds.width() - bitmap.width * scale) / 2, (bounds.height() - bitmap.height * scale) / 2)
+              }
+            }
+            if (applied && collection.progressiveGrid && collection.diagnostics) undrawnArt[key] = source to preview
+            invalidate()
           }
-          invalidate()
-        }
-        override fun onLoadFailed(errorDrawable: Drawable?) {
-          pendingImages.remove(key)
-          if (gridRow != null) collection.finishGridArtwork(this)
-        }
-        override fun onLoadCleared(placeholder: Drawable?) {
-          for (layer in layers) {
-            layer.bitmap = null
-            layer.loaded = false
-            layer.imageBounds.set(layer.bounds)
-            val inset = collection.pixels(layer.spec.inset).toFloat()
-            layer.imageBounds.inset(minOf(inset, layer.bounds.width() / 2), minOf(inset, layer.bounds.height() / 2))
+          override fun onLoadFailed(errorDrawable: Drawable?) {
+            if (!preview) pendingImages.remove(key)
+            if (gridRow != null) collection.finishGridArtwork(this)
           }
-          invalidate()
+          override fun onLoadCleared(placeholder: Drawable?) {
+            for (layer in layers) {
+              if (appliedBitmap == null || layer.bitmap !== appliedBitmap) continue
+              fullLayers.remove(layer)
+              layer.bitmap = null
+              layer.loaded = false
+              layer.imageBounds.set(layer.bounds)
+              val inset = collection.pixels(layer.spec.inset).toFloat()
+              layer.imageBounds.inset(minOf(inset, layer.bounds.width() / 2), minOf(inset, layer.bounds.height() / 2))
+            }
+            invalidate()
+          }
         }
+        targets.add(target)
+        val start: () -> Unit = {
+          if (collection.progressiveGrid) collection.posterPhase("request", source, preview)
+          collectionArtworkRequest(requests, source, headers, width, height, key.fit, preview).into(target)
+        }
+        if (gridRow == null) start() else collection.startGridArtwork(target, gridRow, start)
       }
-      targets.add(target)
-      // Expo Image registers SVG -> Drawable, not SVG -> Bitmap. That transcoder
-      // rasterizes SVGs on Glide's decode worker and returns a sized BitmapDrawable.
-      val start: () -> Unit = {
-        val request = collectionArtworkRequest(requests, uri, headers, key.width, key.height, key.fit)
-        if (collection.progressiveGrid) {
-          gridPreviewSize(key.width, key.height)?.let { (width, height) ->
-            request.thumbnail(collectionArtworkRequest(requests, uri, headers, width, height, key.fit))
-          }
-        }
-        request.into(target)
-      }
-      if (gridRow == null) start() else collection.startGridArtwork(target, gridRow, start)
+      val preview = if (collection.progressiveGrid) gridPreviewSize(key.width, key.height) else null
+      if (preview != null) {
+        startArtwork(preview.first, preview.second, true)
+        upgrades.add { startArtwork(key.width, key.height, false) }
+      } else startArtwork(key.width, key.height, false)
     }
+    upgradeArtwork()
+  }
+
+  fun upgradeArtwork() {
+    if (!collection.canUpgradeGrid || upgrades.isEmpty()) return
+    val ready = upgrades.toList()
+    upgrades.clear()
+    ready.forEach { it() }
   }
 
   override fun onFocusChanged(gain: Boolean, direction: Int, previous: Rect?) {
@@ -233,6 +258,8 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
     val scene = if (isFocused) focus ?: rest else rest
     if (scene == null) canvas.drawRoundRect(shape, radius, radius, placeholder)
     else collection.drawing.paint(canvas, scene, if (collection.progressiveGrid) placeholder.color else null)
+    for ((source, preview) in undrawnArt.values) collection.posterPhase("shown", source, preview)
+    undrawnArt.clear()
     if (isFocused) collection.drawn()
   }
 }

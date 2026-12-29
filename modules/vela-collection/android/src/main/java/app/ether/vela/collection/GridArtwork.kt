@@ -43,3 +43,14 @@ internal fun gridPreviewSize(width: Int, height: Int): Pair<Int, Int>? {
   return maxOf(1, ((width.toLong() * 96 + edge / 2) / edge).toInt()) to
     maxOf(1, ((height.toLong() * 96 + edge / 2) / edge).toInt())
 }
+
+
+private val mockArtwork = Regex("^https?://[^/?#]+/vela/v0/artwork/")
+private val artworkWidth = Regex("([?&]width=)([0-9]+)(?=&|#|$)")
+
+internal fun gridPreviewURL(uri: String, pixels: Int): String {
+  if (!mockArtwork.containsMatchIn(uri)) return gridArtworkURL(uri, pixels)
+  val width = artworkWidth.findAll(uri.substringBefore('#')).singleOrNull()?.groups?.get(2) ?: return uri
+  val original = width.value.toIntOrNull() ?: return uri
+  return if (pixels in 1 until original) uri.replaceRange(width.range, pixels.toString()) else uri
+}

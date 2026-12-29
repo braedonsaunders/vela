@@ -129,7 +129,8 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         guard let surface, let lane, let item = surface.card(CollectionPosition(lane: lane.id, index: index)),
               let paint = paintContext(for: index, in: lane) else { return nil }
         #if os(iOS)
-        let result = CollectionCellPaint(card: item, paint: paint, priority: priority, progressive: warmsGridPosters)
+        let result = CollectionCellPaint(card: item, paint: paint, priority: priority,
+                                         progressive: warmsGridPosters, diagnostics: surface.diagnostics)
         #else
         let result = CollectionCellPaint(card: item, paint: paint, priority: priority)
         #endif
@@ -175,6 +176,11 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         #endif
         cell.bind(position: position, label: item?.label, testId: item?.testId, style: model.placeholder,
                   preparation: preparation(index, priority: .high), still: model.reduceMotion)
+        #if os(iOS)
+        if warmsGridPosters, indexPathsForVisibleItems.contains(IndexPath(item: index, section: 0)) {
+            prepared[index]?.canUpgrade = !isDragging && !isDecelerating && !isTracking
+        }
+        #endif
         cell.activate = { [weak surface, weak cell] in surface?.press(cell, menu: false) ?? false }
         cell.menu = { [weak surface, weak cell] in surface?.press(cell, menu: true) ?? false }
         #if os(tvOS)
@@ -202,6 +208,29 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
             if cellForItem(at: path) == nil, warming?.contains(path.item) != true { prepared[path.item] = nil }
         }
     }
+
+    #if os(iOS)
+    func collectionView(_ collectionView: UICollectionView, willDisplay cell: UICollectionViewCell, forItemAt path: IndexPath) {
+        if warmsGridPosters { prepared[path.item]?.canUpgrade = !isDragging && !isDecelerating && !isTracking }
+    }
+
+    private func upgradeVisiblePosters(_ settled: Bool) {
+        guard warmsGridPosters else { return }
+        for path in indexPathsForVisibleItems { prepared[path.item]?.canUpgrade = settled }
+    }
+
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { upgradeVisiblePosters(false) }
+
+    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+        if !decelerate { upgradeVisiblePosters(true) }
+    }
+
+    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+        rangeLead = 0
+        upgradeVisiblePosters(true)
+        surface?.scheduleRange()
+    }
+    #endif
 
     func collectionView(_ collectionView: UICollectionView, didEndDisplaying cell: UICollectionViewCell, forItemAt path: IndexPath) {
         (cell as? CollectionCell)?.releaseDrawing()
@@ -276,7 +305,7 @@ final class CollectionRail: UICollectionView, UICollectionViewDataSource, UIColl
         for index in ordered where posterWork[index] == nil {
             guard let card = surface?.card(CollectionPosition(lane: lane.id, index: index)),
                   let paint = paintContext(for: index, in: lane) else { continue }
-            posterWork[index] = CollectionArtwork.Warmup(card: card, paint: paint)
+            posterWork[index] = CollectionArtwork.Warmup(card: card, paint: paint, diagnostics: surface?.diagnostics == true)
         }
     }
     #endif

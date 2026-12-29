@@ -1,3 +1,4 @@
+import Foundation
 import CoreGraphics
 
 func collectionRangeLead(distance: CGFloat, pitch: CGFloat, cardsPerStep: Int, elapsed: Double) -> Int {
@@ -114,4 +115,23 @@ struct CollectionArtworkProgress<Key: Hashable, Image> {
         guard pending.remove(key) != nil else { return }
         if let image { images[key] = image }
     }
+}
+
+
+/// Only rewrite image proxy sizes that the server advertises in its artwork URL.
+func collectionPreviewURI(_ uri: String, width: Int) -> String {
+    guard width > 0, var url = URLComponents(string: uri), ["http", "https"].contains(url.scheme ?? "") else { return uri }
+    let parameter: String
+    if url.path.hasPrefix("/vela/v0/images/") { parameter = "w" }
+    else if url.path.hasPrefix("/vela/v0/artwork/") { parameter = "width" }
+    else { return uri }
+    // Preserve the escaping of the other parameters, including artwork keys.
+    guard var query = url.percentEncodedQuery?.components(separatedBy: "&") else { return uri }
+    let prefix = parameter + "="
+    let matches = query.indices.filter { query[$0].hasPrefix(prefix) }
+    guard matches.count == 1, let index = matches.first,
+          let original = Int(query[index].dropFirst(prefix.count)), width < original else { return uri }
+    query[index] = prefix + String(width)
+    url.percentEncodedQuery = query.joined(separator: "&")
+    return url.string ?? uri
 }

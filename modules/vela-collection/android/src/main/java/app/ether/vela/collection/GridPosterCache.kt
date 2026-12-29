@@ -28,7 +28,7 @@ internal class GridPosterCache(context: Context) {
         entry.target?.let(requests::clear)
       }
     }
-    var slots = 4 - entries.values.count { !it.ready }
+    var slots = (if (progressive) 8 else 4) - entries.values.count { !it.ready }
     for (index in if (forward) ahead else ahead.reversed()) {
       if (slots <= 0) break
       if (entries.containsKey(index)) continue
@@ -63,8 +63,9 @@ internal class GridPosterCache(context: Context) {
       entries[index] = Entry(card, target)
       slots--
       val draw = image.spec
-      collectionArtworkRequest(requests, requestUri(draw.uri, width), draw.headers, decodeWidth, decodeHeight, draw.fit)
-        .priority(Priority.LOW).into(target)
+      val uri = if (progressive) gridPreviewURL(draw.uri, decodeWidth) else requestUri(draw.uri, width)
+      collectionArtworkRequest(requests, uri, draw.headers, decodeWidth, decodeHeight, draw.fit, preview = progressive)
+        .priority(if (progressive) Priority.NORMAL else Priority.LOW).into(target)
     }
     val retained = entries.iterator()
     while (entries.size > keep && retained.hasNext()) {

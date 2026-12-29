@@ -43,8 +43,13 @@ fun main() {
   check(gridArtworkURL(artwork, 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card")
   check(gridArtworkURL(artwork, 700) == artwork)
   check(gridArtworkURL("$artwork&w=400", 238) == "http://server:7867/vela/v0/images/poster?asset=one&w=238#card&w=400")
+  val mock = "http://server:7865/vela/v0/artwork/poster?kind=poster&width=480"
+  check(gridPreviewURL(mock, 64) == "http://server:7865/vela/v0/artwork/poster?kind=poster&width=64")
+  check(gridPreviewURL(mock, 900) == mock)
+  check(gridPreviewURL(artwork, 64) == "http://server:7867/vela/v0/images/poster?asset=one&w=64#card")
   val other = "http://server:7867/artwork/one?w=600"
   check(gridArtworkURL(other, 238) == other)
+  check(gridPreviewURL(other, 64) == other)
   val ambiguous = "http://server:7867/vela/v0/images/poster?w=600&w=400"
   check(gridArtworkURL(ambiguous, 238) == ambiguous)
 

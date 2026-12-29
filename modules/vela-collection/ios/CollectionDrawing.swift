@@ -42,7 +42,8 @@ struct CollectionPaint: Equatable {
 
         var preview: Artwork? {
             guard let pixels = collectionPreviewSize(width: width, height: height) else { return nil }
-            return Artwork(uri: uri, headers: headers, width: pixels.width, height: pixels.height, fit: fit)
+            return Artwork(uri: collectionPreviewURI(uri, width: pixels.width), headers: headers,
+                           width: pixels.width, height: pixels.height, fit: fit)
         }
 
         var url: URL? {
