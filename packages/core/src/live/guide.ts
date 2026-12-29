@@ -1389,7 +1389,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     }
     // Keep the same base and cached row objects across both deliveries. Only the
     // working array changes while the runway is projected.
-    const channels = copyGuideRows(base);
+    const channels = copyGuideRows(base, true);
     const changed = new Set<number>();
     const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
     const visible = budget === undefined ? []

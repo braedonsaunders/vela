@@ -3,7 +3,8 @@ import type { GuideChannel } from './guide';
 
 type GuideRail = Pick<Channel, 'id' | 'name' | 'number' | 'group' | 'favorite'>;
 interface DeferredRows {
-  overrides: GuideChannel[];
+  length: number;
+  overrides: Map<number, GuideChannel>;
   read(index: number): GuideChannel;
   rail(index: number): GuideRail;
 }
@@ -16,13 +17,20 @@ function rowPosition(key: PropertyKey, length: number): number {
 }
 
 function deferredGuideRows(data: DeferredRows): GuideChannel[] {
-  const rows = new Proxy(data.overrides, {
+  const rows = new Proxy<GuideChannel[]>([], {
     get(target, key, receiver) {
-      const at = rowPosition(key, target.length);
-      return at < 0 ? Reflect.get(target, key, receiver) : target[at] ?? data.read(at);
+      if (key === 'length') return data.length;
+      const at = rowPosition(key, data.length);
+      return at < 0 ? Reflect.get(target, key, receiver) : data.overrides.get(at) ?? data.read(at);
     },
     has(target, key) {
-      return rowPosition(key, target.length) >= 0 || Reflect.has(target, key);
+      return rowPosition(key, data.length) >= 0 || Reflect.has(target, key);
+    },
+    set(target, key, value, receiver) {
+      const at = rowPosition(key, data.length);
+      if (at < 0) return Reflect.set(target, key, value, receiver);
+      data.overrides.set(at, value);
+      return true;
     },
   });
   deferredRows.set(rows, data);
@@ -33,7 +41,8 @@ function deferredGuideRows(data: DeferredRows): GuideChannel[] {
 export function lazyGuideRows(channels: readonly Channel[], project: (channel: Channel) => GuideChannel): GuideChannel[] {
   const recent = new Map<number, GuideChannel>();
   return deferredGuideRows({
-    overrides: new Array(channels.length),
+    length: channels.length,
+    overrides: new Map(),
     rail: index => channels[index]!,
     read(index) {
       const cached = recent.get(index);
@@ -46,16 +55,19 @@ export function lazyGuideRows(channels: readonly Channel[], project: (channel: C
   });
 }
 
-/** Snapshot only materialized listings when the shared lineup is lazy. */
-export function copyGuideRows(rows: GuideChannel[]): GuideChannel[] {
+/** Copy only published overrides when the rows share an immutable lineup. */
+export function copyGuideRows(rows: GuideChannel[], shareBase = false): GuideChannel[] {
   const data = deferredRows.get(rows);
-  return data ? deferredGuideRows({ ...data, overrides: data.overrides.slice() }) : rows.slice();
+  if (data) return deferredGuideRows({ ...data, overrides: new Map(data.overrides) });
+  return shareBase ? deferredGuideRows({
+    length: rows.length, overrides: new Map(), rail: index => rows[index]!, read: index => rows[index]!,
+  }) : rows.slice();
 }
 
 /** The native rail reads the wire metadata without creating a guide row. */
 export function guideRailAt(rows: readonly GuideChannel[], index: number): GuideRail | undefined {
   const data = deferredRows.get(rows);
-  return data ? data.overrides[index] ?? data.rail(index) : rows[index];
+  return data ? data.overrides.get(index) ?? data.rail(index) : rows[index];
 }
 
 /** Everything about a lineup that no listings answer can change, worked out once per lineup. */
@@ -169,7 +181,8 @@ export function keepGuideRows(rows: GuideChannel[], key: string, keep: (row: Gui
       else cachedBase.push(channel);
     }
     const base = lazy ? deferredGuideRows({
-      overrides: new Array(sourcePositions.length),
+      length: sourcePositions.length,
+      overrides: new Map(),
       rail: index => lazy.rail(sourcePositions[index]!),
       read: index => lazy.read(sourcePositions[index]!),
     }) : cachedBase;
@@ -183,7 +196,7 @@ export function keepGuideRows(rows: GuideChannel[], key: string, keep: (row: Gui
   let latest = previous;
   const update = (position: number, value: GuideChannel) => {
     if (latest[position] === value) return;
-    if (latest === previous) latest = copyGuideRows(latest);
+    if (latest === previous) latest = copyGuideRows(latest, true);
     latest[position] = value;
   };
   for (const original of basis.changed) {

@@ -502,3 +502,25 @@ test.each(['resolve', 'reject'] as const)('a replaced automatic tune can %s with
     value.dispose();
   }
 });
+
+test('repeat preview updates reuse the remembered channel lookup until its inputs change', async () => {
+  const { value } = await tile('off');
+  let lookups = 0;
+  const order = ['one', 'two'];
+  order.includes = id => { lookups++; return Array.prototype.includes.call(order, id); };
+  const facts = { open: true, order, remembered: 'two', quiet: false, canPreview: true };
+  try {
+    for (let input = 0; input < 20; input++) {
+      value.update(facts);
+      expect(value.target).toBe('two');
+    }
+    expect(lookups).toBe(1);
+    value.update({ ...facts, remembered: 'missing' });
+    expect(value.target).toBe('one');
+    expect(lookups).toBe(2);
+    value.update({ ...facts, order: ['one', 'three'] });
+    expect(value.target).toBe('one');
+  } finally {
+    value.dispose();
+  }
+});

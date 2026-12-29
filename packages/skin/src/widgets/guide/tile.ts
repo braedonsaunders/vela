@@ -81,6 +81,7 @@ interface Stopping {
 export class Tile {
   private inputs: TileInputs = { open: false, order: [], remembered: '', quiet: false, canPreview: false };
   private chosen = '';
+  private automatic?: { order: TileInputs['order']; remembered: string; target: string };
   private manual = false;
   private givenUp = false;
   private generation = 0;
@@ -115,7 +116,10 @@ export class Tile {
   get target(): string {
     if (this.chosen) return this.chosen;
     const { order, remembered } = this.inputs;
-    return remembered && order.includes(remembered) ? remembered : order[0] ?? '';
+    if (this.automatic?.order !== order || this.automatic.remembered !== remembered) {
+      this.automatic = { order, remembered, target: remembered && order.includes(remembered) ? remembered : order[0] ?? '' };
+    }
+    return this.automatic.target;
   }
 
   private get allowed(): boolean {

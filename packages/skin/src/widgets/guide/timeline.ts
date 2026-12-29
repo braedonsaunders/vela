@@ -128,7 +128,7 @@ function joinDays(baseRows: GuideChannel[], days: { offset: number; block: Guide
         if (position !== undefined) changed.add(position);
       }
     }
-    const joined = copyGuideRows(basis.base);
+    const joined = copyGuideRows(basis.base, true);
     for (const at of changed) {
       const channel = baseRows[at]!;
       const parts = lists.map((list, i) => {

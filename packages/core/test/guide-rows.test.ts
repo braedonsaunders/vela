@@ -427,3 +427,25 @@ test('TV retains per-channel ready ranges when another slice is unavailable', as
   expect(intervals(rows[0]!.id)).toEqual([[from, from + 3 * hour]]);
   expect(intervals(rows[1]!.id)).toEqual([[from, from + 3 * hour], [from + 3 * hour, until]]);
 });
+
+test('a listing snapshot shares untouched rows without reading or copying the lineup', async () => {
+  const model = await load('sparse-guide-snapshot', ['c1']);
+  const base = guideRowsBasis(guideClockRows(model))!.base;
+  let reads = 0;
+  const counted = new Proxy(base, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const first = copyGuideRows(counted, true);
+  const listed = guideRowById(guideClockRows(model), 'c1')!;
+  first[1] = listed;
+  const second = copyGuideRows(first);
+  first[1] = base[1]!;
+  expect(reads).toBe(0);
+  expect(second).toHaveLength(15_000);
+  expect(second[1]).toBe(listed);
+  expect(second.slice(-2)).toEqual(base.slice(-2));
+  expect(reads).toBe(2);
+});
