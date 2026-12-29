@@ -59,7 +59,7 @@ internal class GuideTouchChrome(private val context: Context) {
     val end = if (rtl) data.left + 8 else width - data.right - 8
     val bottom = g.height - data.bottom - 8
     top.set(if (rtl) end else end - topWidth, bottom - 44, if (rtl) end + topWidth else end, bottom)
-    if (y <= 2 && (data.list || data.grid.now < 0)) top.setEmpty()
+    if (data.topInToolbar || y <= 2 && (data.compactHeader || data.list || data.grid.now < 0)) top.setEmpty()
     visible = 0
     if (data.list) {
       val first = g.rowAt(y).coerceIn(0, channels.size)

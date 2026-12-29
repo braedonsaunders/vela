@@ -305,10 +305,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func updateDayLabel(_ day: String) {
-        guard day != shownDayLabel else { return }
-        shownDayLabel = day
-        corner.attributedText = NSAttributedString(string: day.uppercased(), attributes: [
-            .kern: 1.6, .font: style.font(12, 650), .foregroundColor: style.colour("secondary")
+        let label = style.compactHeader ? day : day.uppercased()
+        guard label != shownDayLabel else { return }
+        shownDayLabel = label
+        corner.attributedText = NSAttributedString(string: label, attributes: [
+            .kern: style.compactHeader ? 0 : 1.6, .font: style.font(12, 650), .foregroundColor: style.colour("secondary")
         ])
     }
 
@@ -738,7 +739,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                     hovered: hovered?.row == index ? hovered?.id : nil)
             }
         }
-        top.isHidden = !(style.phone && !style.fixedPreview ? folded : offset.y >= scroll.bounds.height)
+        top.isHidden = style.topInToolbar || !(style.phone && !style.fixedPreview ? folded : offset.y >= scroll.bounds.height)
         let needsClearance = !top.isHidden && !style.phone
         if needsClearance != (timeline.layer.mask != nil) {
             timeline.layer.mask = needsClearance ? topClearance : nil

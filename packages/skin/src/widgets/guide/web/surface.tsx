@@ -307,7 +307,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       }
     }
     for (const node of orderedNodes) setParked(node, motion && node !== activeButton());
-    top.hidden = engine.y < engine.body;
+    top.hidden = read().topInToolbar === true || engine.y < engine.body;
   }
 
   function sendSelection(press = false, target?: Target) {

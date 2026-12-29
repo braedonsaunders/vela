@@ -84,6 +84,8 @@
   "catchUp.window": "Rewind window",
   "liveRecording.record": "Record",
   "liveRecording.recordSeries": "Record series",
+  "liveRecording.thisProgramme": "This programme",
+  "liveRecording.wholeSeries": "Whole series",
   "liveRecording.cancel": "Cancel recording",
   "liveRecording.stop": "Stop recording",
   "liveRecording.cancelSeries": "Cancel series",

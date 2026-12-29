@@ -30,3 +30,22 @@ export function groupSwipeOpen(open: boolean, dx: number, velocity: number, widt
   const changed = distance >= width * 0.35 || (distance >= 12 && speed >= 0.45);
   return changed ? !open : open;
 }
+
+/** Space for the first layout, until the selected programme's copy reports its height. */
+export const TOUCH_GUIDE_HEADER_ESTIMATE = 108;
+export const TOUCH_GUIDE_TOOLBAR = 44;
+export const TOUCH_GUIDE_RULER = 32;
+
+export function touchGuideRail(ordinary: number, touch?: boolean): number {
+  return touch ? Math.max(132, ordinary) : ordinary;
+}
+
+export function fitGuideRecordings(width: number, labels: readonly number[], gap: number): 'pills' | 'single' | 'menu' {
+  if (labels.reduce((sum, label) => sum + label, 0) + Math.max(0, labels.length - 1) * gap <= width) return 'pills';
+  return labels.length > 1 ? 'menu' : 'single';
+}
+
+export function fitGuideToolbar(width: number, fixed: number, days: number, zoom: number, zoomMenu: number) {
+  if (fixed + days + zoom <= width) return 'full';
+  return fixed + days + zoomMenu <= width ? 'zoom-menu' : 'menus';
+}

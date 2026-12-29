@@ -31,7 +31,7 @@ import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
 import type { PhoneGuideActivation } from './phone-activation';
-import { COMPACT_PHONE_GUIDE_RULER, phonePreviewFolded } from './phone-layout';
+import { COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, phonePreviewFolded, touchGuideRail } from './phone-layout';
 import { guideScrollHost } from '../../tv-focus';
 
 interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
@@ -57,6 +57,8 @@ export interface GridHandle {
 export interface GridProps {
   active: boolean;
   compactPhone?: boolean;
+  touchGuide?: boolean;
+  topInToolbar?: boolean;
   fixedPreview?: boolean;
   activation?: PhoneGuideActivation;
   liveView: LiveController['view'];
@@ -112,6 +114,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
+  && a.touchGuide === b.touchGuide && a.topInToolbar === b.topInToolbar
   && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch && a.onWatchFull === b.onWatchFull
   && a.onTop === b.onTop && a.onGroups === b.onGroups && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
@@ -135,10 +138,10 @@ function SharedGuideGrid(props: GridProps) {
   const { look, model, rows, small, zoom, still, selected, landing, phone, active } = props;
   const phoneLayout = !!phone;
   const bottomInset = phone?.bottomInset ?? 0;
-  const row = props.compact ? 44 : rowHeight(small, Platform.isTV, !!props.phone);
-  const rulerHeight = props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : RULER;
+  const row = props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
+  const rulerHeight = props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : props.touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const compactRail = small || props.compact;
-  const rail = railWidth(compactRail, Platform.isTV);
+  const rail = touchGuideRail(railWidth(compactRail, Platform.isTV), props.touchGuide);
   const nameRoot = useRef<ComponentRef<typeof View>>(null);
   useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
@@ -1126,7 +1129,7 @@ function SharedGuideGrid(props: GridProps) {
       onLayout={onBody}
       accessibilityLabel={msg('ui.programmeGuideUseArrowKeysToMoveAndEnterToWatch')}
     >
-      <Ruler height={rulerHeight} viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} />
+      <Ruler height={rulerHeight} viewportWidth={Math.max(0, body.width - rail)} look={look} model={model} scale={scale} rail={rail} small={small} viewportDay={viewportDay} scrollX={scrollX} window={window} times={phone?.times} channelCount={props.touchGuide ? rows.length : undefined} />
       {body.width > 0 ? (
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           {phone ? (
@@ -1226,7 +1229,7 @@ function SharedGuideGrid(props: GridProps) {
           </Animated.ScrollView>
         </View>
       ) : null}
-      {!Platform.isTV && body.width > 0 && (phone && !fixedPreview ? showPhoneTop : deepInGuide(rowBase * row, listHeight))
+      {!props.topInToolbar && !Platform.isTV && body.width > 0 && (phone && !fixedPreview ? showPhoneTop : deepInGuide(rowBase * row, listHeight))
         ? <BackToTop look={look} phone={phoneLayout} onPress={() => {
           navigation?.rewind();
           // The button leaves with the depth: keyboard focus goes on to the first channel at now.

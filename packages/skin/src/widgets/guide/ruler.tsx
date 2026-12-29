@@ -8,6 +8,7 @@ import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, rulerTimesOffset,
 import type { GuideLook } from './look';
 import { Line } from './parts';
 import { useGuideMinute } from './clock';
+import { nativeTouchChannelCount } from './native-data';
 import { useLiveContext } from './live';
 
 interface RulerProps {
@@ -19,6 +20,7 @@ interface RulerProps {
   viewportWidth: number;
   small: boolean;
   viewportDay?: number;
+  channelCount?: number;
   scrollX: SharedValue<number>;
   window: GuidePaintWindow;
   /** An upright phone: the chosen programme's times, beside the clock while that is in view and the timeline rests. */
@@ -28,7 +30,7 @@ interface RulerProps {
 const PILL_WIDTH = 88;
 const REST_MS = 450;
 
-export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, times = '', height = RULER }: RulerProps) {
+export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, channelCount, times = '', height = RULER }: RulerProps) {
   const width = model.minutes * scale;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const day = viewportDay ?? model.day;
@@ -75,9 +77,9 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
           size={12}
           weight={650}
           color={look.inkSecondary}
-          style={{ letterSpacing: 1.6, textTransform: 'uppercase' }}
+          style={channelCount === undefined ? { letterSpacing: 1.6, textTransform: 'uppercase' } : undefined}
         >
-          {dayName}
+          {channelCount === undefined ? dayName : `${dayName} · ${nativeTouchChannelCount(channelCount)}`}
         </Line>
       </View>
       <View

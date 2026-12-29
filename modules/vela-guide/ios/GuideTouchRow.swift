@@ -17,7 +17,7 @@ struct GuideTouchStyle {
     private let fontScale: CGFloat
     let nowList: Bool, small: Bool, phone: Bool, reduceMotion: Bool
     let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat, leading: CGFloat, trailing: CGFloat, reserve: CGFloat
-    let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool
+    let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool, topInToolbar: Bool, compactHeader: Bool
     let tapLabels: [String: String]
 
     init(_ raw: [String: Any] = [:], chrome: [String: Any] = [:]) {
@@ -35,6 +35,8 @@ struct GuideTouchStyle {
         groupSwipe = raw["groupSwipe"] as? Bool == true
         fixedPreview = raw["fixedPreview"] as? Bool == true
         compactRows = raw["compactRows"] as? Bool == true
+        topInToolbar = raw["topInToolbar"] as? Bool == true
+        compactHeader = raw["compactHeader"] as? Bool == true
         tapLabels = raw["activation"] as? [String: String] ?? [:]
         controlRadius = guideNumber(raw["controlRadius"], 12)
         appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows]

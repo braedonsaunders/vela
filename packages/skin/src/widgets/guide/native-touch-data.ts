@@ -10,6 +10,8 @@ export interface TouchGuideStyle {
   phone: boolean;
   fixedPreview?: boolean;
   compactRows?: boolean;
+  topInToolbar?: boolean;
+  compactHeader?: boolean;
   activation?: PhoneGuideActivation;
   ruler: number;
   controlRadius: number;

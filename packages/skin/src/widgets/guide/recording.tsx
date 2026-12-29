@@ -1,13 +1,14 @@
 // Live TV recording in the guide (features.liveRecording): the record dot on a programme, and the
 // header's Record, Record series, Cancel recording (Stop recording while it runs) and Cancel series.
 // Rows subscribe to their own marks and pass a single mark to each memoized cell.
-import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
+import { createContext, useContext, useMemo, useState, useSyncExternalStore } from 'react';
 import { View } from 'react-native';
 import { msg, recordingActions, recordingMark, recordingMarkLabel, type GuideProgramme, type LiveRecordings, type RecordingAction, type RecordingMark, type RecordingsView } from '@vela/core';
 import { controlHeight } from '../../control-height';
-import { IconButton } from './controls-bar';
+import { GuideChoiceButton, IconButton, PHONE_CONTROL } from './controls-bar';
 import type { GuideLook } from './look';
 import { Line, Press } from './parts';
+import { fitGuideRecordings } from './phone-layout';
 import { recordingMarkSelection } from './recording-marks';
 
 export const RecordingsContext = createContext<LiveRecordings | undefined>(undefined);
@@ -53,10 +54,11 @@ const LABELS: Record<RecordingAction, string> = {
 };
 
 /** The header's recording actions for the selected programme; nothing when it cannot be recorded. */
-export function RecordingPills({ look, programme, recordings, note = true, phone = false }: {
-  look: GuideLook; programme: GuideProgramme; recordings: LiveRecordings | undefined; note?: boolean; phone?: boolean;
+export function RecordingPills({ look, programme, recordings, note = true, phone = false, touchWidth }: {
+  look: GuideLook; programme: GuideProgramme; recordings: LiveRecordings | undefined; note?: boolean; phone?: boolean; touchWidth?: number;
 }) {
   const view = useRecordingsView(recordings);
+  const [widths, setWidths] = useState<Partial<Record<RecordingAction, number>>>({});
   if (!recordings || !view) return null;
   const recording = view.byProgramme.get(programme.id);
   const actions = recordingActions(programme, recording, recordings.offer, recordings.ruleFor(programme.id),
@@ -70,12 +72,29 @@ export function RecordingPills({ look, programme, recordings, note = true, phone
     else void recordings.cancel(programme.id);
   };
   const mark = recordingMark(recording);
+  const fit = touchWidth === undefined ? undefined : fitGuideRecordings(touchWidth,
+    actions.map(action => widths[action] ?? Infinity), 4);
+  const options = actions.map(action => ({
+    value: action,
+    label: msg(action === 'record' ? 'liveRecording.thisProgramme' : action === 'recordSeries' ? 'liveRecording.wholeSeries' : LABELS[action]),
+  }));
   return (
     <>
-      {/* Keyed by place: after Record the same pill becomes Cancel recording and keeps TV focus. */}
-      {actions.map((action, index) => (
-        <RecordPill key={index} look={look} action={action} busy={busy} phone={phone} onPress={() => run(action)} />
+      {fit === 'menu' ? (
+        <GuideChoiceButton look={look} label={mark ? `${msg('liveRecording.record')}, ${recordingMarkLabel(mark)}` : msg('liveRecording.record')}
+          glyph="disc" color={look.now} on={!!mark} options={options} selected="" onPick={run} testID="guide-record-options" padded={false} />
+      ) : actions.map((action, index) => (
+        // Keyed by place so a Record pill keeps TV focus when it becomes Cancel recording.
+        <RecordPill key={index} look={look} action={action} busy={busy} phone={fit ? fit === 'single' : phone}
+          touch={fit !== undefined} onPress={() => run(action)} />
       ))}
+      {fit ? <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
+        style={{ position: 'absolute', opacity: 0, flexDirection: 'row', width: 4096 }}>
+        {actions.map(action => <View key={action} style={{ flexShrink: 0 }} onLayout={event => {
+          const width = event.nativeEvent.layout.width;
+          setWidths(previous => previous[action] === width ? previous : { ...previous, [action]: width });
+        }}><RecordPill look={look} action={action} busy={false} phone={false} touch onPress={() => {}} /></View>)}
+      </View> : null}
       {note && view.failed === programme.id ? (
         <Line look={look} size={12} color={look.inkSecondary} style={{ flexShrink: 1, minWidth: 0 }}>{msg('liveRecording.failed')}</Line>
       ) : note && mark ? (
@@ -89,7 +108,7 @@ export function RecordingPills({ look, programme, recordings, note = true, phone
 }
 
 /** An outlined pill as Start over's, with the record dot for Record and a square for Stop. */
-function RecordPill({ look, action, busy, phone, onPress }: { look: GuideLook; action: RecordingAction; busy: boolean; phone: boolean; onPress(): void }) {
+function RecordPill({ look, action, busy, phone, touch, onPress }: { look: GuideLook; action: RecordingAction; busy: boolean; phone: boolean; touch?: boolean; onPress(): void }) {
   const label = msg(LABELS[action]);
   const adds = action === 'record' || action === 'recordSeries';
   const testID = `guide-${action === 'recordSeries' ? 'record-series' : action === 'cancelSeries' ? 'cancel-series' : action === 'record' ? 'record' : action === 'stop' ? 'stop-recording' : 'cancel-recording'}`;
@@ -103,8 +122,9 @@ function RecordPill({ look, action, busy, phone, onPress }: { look: GuideLook; a
       label={label}
       onPress={onPress}
       testID={testID}
+      hitSlop={touch ? PHONE_CONTROL.slop : undefined}
       style={({ hovered, focused, pressed }) => ({
-        flexDirection: 'row', gap: 8, alignItems: 'center', ...controlHeight(30, 4), paddingLeft: 12, paddingRight: 14, flexShrink: 0,
+        flexDirection: 'row', gap: touch ? 5 : 8, alignItems: 'center', ...controlHeight(touch ? PHONE_CONTROL.size : 30, 4), paddingLeft: touch ? 7 : 12, paddingRight: touch ? 7 : 14, flexShrink: 0,
         borderRadius: look.radiusControl, borderWidth: 1.5, borderColor: hovered || focused ? look.ink : look.edgeStrong,
         backgroundColor: hovered || focused ? look.cellHover : 'transparent',
         opacity: busy ? 0.6 : 1,

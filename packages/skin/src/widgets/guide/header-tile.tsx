@@ -22,6 +22,7 @@ interface TileProps {
   look: GuideLook;
   tile: TileView;
   channelName: string;
+  channelChrome?: 'name' | 'none';
   height: number;
   small: boolean;
   phone?: boolean;
@@ -32,7 +33,7 @@ interface TileProps {
   onWatch(channelId: string): void;
 }
 
-export function GuideTile({ look, tile, channelName, height, small, phone = false, folded = false, externalPicture = false, still, controller, onWatch }: TileProps) {
+export function GuideTile({ look, tile, channelName, channelChrome, height, small, phone = false, folded = false, externalPicture = false, still, controller, onWatch }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
   const speakerSize = small ? 26 : 30;
   const speakerInset = small ? 4 : 8;
@@ -59,12 +60,12 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
       <GuideTileMedia tuning={tuning} picture={!externalPicture && (!folded || !tile.muted)} nativeFirstPicture={nativeFirstPicture} />
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
         phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
-      <View
+      {channelChrome !== 'none' ? <View
         style={[styles.top, phone ? { padding: 4 } : { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
       >
-        <LiveBadge look={look} size={phone ? 8 : 12} />
-        {!small ? (
+        {!channelChrome ? <LiveBadge look={look} size={phone ? 8 : 12} /> : null}
+        {!small || channelChrome === 'name' ? (
           <Line
             look={look}
             size={12}
@@ -75,7 +76,7 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
             {channelName}
           </Line>
         ) : null}
-      </View>
+      </View> : null}
       {hasSpeaker ? (
         <Speaker look={look} muted={tile.muted} size={speakerSize} inset={speakerInset} onPress={() => controller.toggleMute()} />
       ) : null}
