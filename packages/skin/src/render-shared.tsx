@@ -215,9 +215,9 @@ export const FullWidthSection = createContext(false);
 
 /** Clip a layer in its own stacking context. An inset moves only the paint edge, so
  * covering a route keeps the same scroll viewport and focus coordinates for Back. */
-export function PaintBoundary({ children, top = 0 }: { children: ReactNode; top?: number }) {
+export function PaintBoundary({ children, top = 0, clip = true }: { children: ReactNode; top?: number; clip?: boolean }) {
   return (
-    <View style={{ flex: 1, minHeight: 0, overflow: 'hidden', zIndex: 0, marginTop: top }}>
+    <View style={{ flex: 1, minHeight: 0, overflow: clip ? 'hidden' : undefined, zIndex: clip ? 0 : undefined, marginTop: top }}>
       <View style={{ flex: 1, minHeight: 0, marginTop: -top }}>{children}</View>
     </View>
   );

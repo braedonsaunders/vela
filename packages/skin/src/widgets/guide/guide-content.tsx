@@ -1,3 +1,4 @@
+import { SidewaysGuideMenu } from './shell-menu';
 import { useGuideClockEpoch } from './clock';
 import { NativeGuideGrid } from './native-grid';
 import { documentScale } from '../../css';
@@ -11,7 +12,7 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useContext, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Dimensions, Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 import { guideModelTrace, guideScaleOf, viewerGuideView, msg, type GuideScale, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
@@ -144,6 +145,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const landscape = env.landscapePhone === true;
   const orientation = guidePhoneOrientation(env, Dimensions.get('screen'));
   const sideways = orientation === 'sideways';
+  const shellMenu = useContext(SidewaysGuideMenu);
   const phone = small && !landscape;
   const phonePicture = usePhoneGuidePicture();
   const phoneLayout = env.phoneLayout === true;
@@ -227,7 +229,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   /** Counts the times the grid opens afresh in a guide that stays mounted. */
   const [opening, setOpening] = useState(0);
   const [gridVisit, setGridVisit] = useState<GuideGridVisit>(() => guideGridVisit(undefined, opening, handOffKey, handedTime));
-  const shownVisit = guideGridVisit(gridVisit, opening, handOffKey, handedTime);
+  const visitState = guideGridVisit(gridVisit, opening, handOffKey, handedTime);
+  // Keep the same grid on the way back to portrait once the sideways guide has opened it.
+  const shownVisit = sideways && visitState.mode !== 'guide' ? { ...visitState, mode: 'guide' as const } : visitState;
   if (shownVisit !== gridVisit) setGridVisit(shownVisit);
   const mode = shownVisit.mode;
   const setMode = (next: GuideGridVisit['mode']) => setGridVisit(old => ({ ...old, mode: next }));
@@ -580,7 +584,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     onPick: id => setFilter(id as ChannelFilter),
   } : undefined, [nativeGroupControls, groupSerial, shownFilter, groupChoices, setFilter]);
   const toNavigation = () => { focusShellNavigation(liveLibraries); };
-  const escape = onGridBack ?? toNavigation;
+  const escape = shellMenu?.open ? shellMenu.dismiss : onGridBack ?? toNavigation;
   useGuideTopRequest(visible, rewind);
   const shift = (hours: number) => {
     const day = grid.current?.shift(hours);
@@ -654,7 +658,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     flex: 1,
     minHeight: 0,
     backgroundColor: look.page,
-    paddingTop: top,
+    paddingTop: shellMenu?.pageOnly ? canvasSafeTop : top,
+    paddingBottom: sideways ? viewport.insets.bottom : 0,
   } as ViewStyle;
   // The glow ends 42% down the page. A layer of just that part keeps it from being worked out for every
   // pixel under the grid on every frame.
@@ -756,7 +761,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         grid.current?.jumpNow(highlighted.channel);
       }} />
     <RecordingsContext.Provider value={controller.recordings}>
-    <View ref={pageRef} collapsable={false} onLayout={measurePage}
+    <View ref={pageRef} testID="guide-page" collapsable={false} onLayout={measurePage}
       style={{ flex: 1, minHeight: 0 }}>
     <View style={page} aria-hidden={groupPanel.open || undefined}
       importantForAccessibility={groupPanel.open ? 'no-hide-descendants' : undefined} {...{ inert: groupPanel.open }}>
@@ -770,7 +775,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           model={model} viewportDay={viewportDay} pickDay={pickDay} covered={groupPanel.open} jumpNow={jumpNow} />
       ) : touchToolbar && showGrid ? (
         <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay}
-          side={side} covered={groupPanel.open}>
+          side={side} covered={groupPanel.open} sideways={sideways}
+          leading={sideways && shellMenu?.available ? <IconButton look={look} label={msg('ui.mainNavigation')}
+            glyph="menu" on={shellMenu.open} onPress={shellMenu.toggle} phone testID="guide-shell-menu" /> : undefined}>
           <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
           {sideways ? (model.guides.length > 0 ? <GuideChoiceButton look={look} label={msg('live.guides')} glyph="layers"
             options={guideChoices.map(({ id, label }) => ({ value: `guide:${id}`, label }))}
@@ -880,7 +887,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         </View>
       ) : null}
       </GuideToolbar>
-      <View style={{ flex: 1, minHeight: 0, overflow: tvHeader ? 'hidden' : undefined }}>
+      <View style={{ flex: 1, minHeight: 0, overflow: tvHeader ? 'hidden' : undefined }}
+        onTouchEnd={shellMenu?.open ? shellMenu.dismiss : undefined}
+        onPointerUp={shellMenu?.open ? shellMenu.dismiss : undefined}>
       <TvGuideViewport tv={tvHeader} groupsOpen={tvGroups.open} panelOpen={panelOpen} still={still} horizontal={horizontalPreview} inset={side}>
         {horizontalPreview ? preview : null}
         <GuideBody

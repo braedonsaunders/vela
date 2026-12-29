@@ -645,9 +645,9 @@ export function GuideChoiceButton<T extends string | number>({ look, label, glyp
 }
 
 /** The touch toolbar measures localized day chips once, outside the grid. */
-export function TouchGuideToolbar({ look, model, viewportDay, onDay, side, covered, children }: {
+export function TouchGuideToolbar({ look, model, viewportDay, onDay, side, covered, leading, sideways, children }: {
   look: GuideLook; model: GuideModel; viewportDay?: number; onDay(day: number): void;
-  side: number; covered: boolean; children: React.ReactNode;
+  side: number; covered: boolean; leading?: React.ReactNode; sideways?: boolean; children: React.ReactNode;
 }) {
   const [width, setWidth] = useState(0);
   const [fixed, setFixed] = useState(0);
@@ -659,11 +659,12 @@ export function TouchGuideToolbar({ look, model, viewportDay, onDay, side, cover
     </Chip>
   ));
   const gap = 4;
-  const showDays = guideDaysFit(width, fixed + 2 * gap + PHONE_CONTROL.target, daysWidth ? daysWidth + dayChips.length * gap : Infinity);
+  const showDays = guideDaysFit(width, fixed + 2 * gap + PHONE_CONTROL.target + (leading ? PHONE_CONTROL.target + gap : 0), daysWidth ? daysWidth + dayChips.length * gap : Infinity);
   const currentDay = model.days.find(day => day.offset === shownDay);
-  return <View style={{ paddingHorizontal: side, paddingTop: TOUCH_GUIDE_TOOLBAR_GAP, zIndex: 10 }}>
+  return <View style={{ paddingHorizontal: side, paddingTop: sideways ? 0 : TOUCH_GUIDE_TOOLBAR_GAP, zIndex: 10 }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={{ flexDirection: 'row', alignItems: 'center', gap, minHeight: TOUCH_GUIDE_TOOLBAR }}>
+      {leading}
       {showDays ? dayChips : null}
       <GuideChoiceButton look={look} label={currentDay ? `${msg('live.day')}: ${currentDay.label}` : msg('live.day')}
         glyph="calendar" options={model.days.map(day => ({ value: day.offset, label: `${day.label} ${day.date}` }))}

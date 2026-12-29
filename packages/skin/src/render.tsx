@@ -15,6 +15,7 @@ import { holdForDrawing } from './launch-signal';
 import { visibleRowItems } from './row-visible';
 import { EpisodeNavigation, episodeNavigation } from './episode-navigation';
 import { hasFlowHeader } from './resolve/inherit';
+import { ShellPageOnly, shellPagePath, shellPageShows } from './shell-page';
 import { PageHeaderBottom } from './page-header';
 import { createHeaderPaint, floatsAcrossTop, hasHomeHero, sameShellGeometry, shellHeader } from './shell-header';
 import { cloneElement, memo, startTransition, createContext, use, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, useLayoutEffect, type ReactElement, type ReactNode } from 'react';
@@ -60,10 +61,11 @@ const HOME_SLOW_NODE: Extract<RNode, { kind: 'widget' }> = {
   kind: 'widget', widget: 'homeSlow', params: {}, when: [], base: { style: {} }, states: [], group: false, order: 0,
 };
 
-export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = false, backingColor }: {
+export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = false, backingColor, pageOnly = false }: {
   host: SkinHost; node: RNode; fullWidthSection?: boolean; ctx?: Ctx;
   /** Solid color the host's navigator draws behind this shell. */
   backingColor?: string;
+  pageOnly?: boolean;
 }) {
   useFocusStyles();
   useEffect(() => {
@@ -119,8 +121,12 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
     ? host.viewport.headerTop ?? host.viewport.insets.top : undefined;
   const drawn = useMemo(() => (navOut === undefined ? host : { ...host, env: { ...host.env, navOut } }), [host, navOut]);
   const HomeFocusScope = fullWidthSection ? host.nativeCollections?.HomeFocusScope : undefined;
-  const page = <SkinNode node={node} ctx={ctx} />;
-  const content = openTop === undefined ? page : <PageHeaderBottom.Provider value={openTop}>{page}</PageHeaderBottom.Provider>;
+  const path = useMemo(() => pageOnly ? shellPagePath(node) : null, [node, pageOnly]);
+  const content = <ShellPageOnly.Provider value={path}>
+    <PageHeaderBottom.Provider value={pageOnly ? 0 : openTop}>
+      <SkinNode node={node} ctx={ctx} />
+    </PageHeaderBottom.Provider>
+  </ShellPageOnly.Provider>;
   return (
     <TrackedHost host={drawn}>
       <NavFit.Provider value={reportNav}>
@@ -467,6 +473,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
   usePager(ctx.row && readsPager(node) ? ctx.row.id : undefined);
   const { env, doc, nativeCollections, nativeGridIntent } = useHost();
+  if (!shellPageShows(use(ShellPageOnly), node)) return null;
   // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
   if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
     && !use(HomeSecondaryContent)) return null;

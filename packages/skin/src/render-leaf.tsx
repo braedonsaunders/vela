@@ -1,3 +1,4 @@
+import { ShellPageOnly, shellPageFill } from './shell-page';
 // Draw text, images, icons, slots and widgets with inherited document styles.
 import type { ArtworkAvailability } from './artwork-failure';
 import { PosterRadius } from './home-poster';
@@ -323,12 +324,14 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
   const host = useHost();
   const { style, text, fx } = useLeafStyle(node, ctx);
   const header = node.slot === 'children' ? use(ShellHeader) : null;
-  const sides = useContext(FullWidthSection) ? host.viewport.sides : undefined;
+  const fullWidth = useContext(FullWidthSection);
+  const sides = fullWidth ? host.viewport.sides : undefined;
+  const pageOnly = !!use(ShellPageOnly);
   const active = header ? use(ScreenActive) : true;
   const inner = node.inner ? translatedBox(split(filled(node.inner, ctx, host.env, false)).own, host.viewport, text.fontSize).style : undefined;
   const Frame = frameFor(node);
   const surfaceSlots = useContext(SurfaceSlots);
-  if (fx.hidden) return null;
+  if (fx.hidden && !pageOnly) return null;
   if (node.slot === 'mediaTitleActions') return <>{host.mediaTitleActions}</>;
   // Older immutable skin documents may still declare the former Home search slot.
   if (node.slot === 'searchField') return null;
@@ -343,22 +346,25 @@ export function Slot({ node, ctx }: { node: Extract<RNode, { kind: 'slot' }>; ct
       </Inherited.Provider>
     );
   }
-  const box = <View style={inner as ViewStyle}>{host.children}</View>;
-  const overlap = header?.hero ? header.flowHeight : 0;
-  const coveredTop = header && !active ? Math.max(overlap, header.overlayBottom) : 0;
+  const box = <View style={pageOnly ? shellPageFill : inner as ViewStyle}>
+    <ShellPageOnly.Provider value={null}>{host.children}</ShellPageOnly.Provider>
+  </View>;
+  const overlap = !pageOnly && header?.hero ? header.flowHeight : 0;
+  const coveredTop = !pageOnly && header && !active ? Math.max(overlap, header.overlayBottom) : 0;
   const slotTop = [style.top, style.paddingTop ?? style.paddingVertical ?? style.padding,
     inner?.paddingTop ?? inner?.paddingVertical ?? inner?.padding].reduce<number>(
     (total, value) => total + (typeof value === 'number' ? value : 0), 0);
+  const openPageTop = use(PageHeaderBottom);
   const pageTop = header?.height
     ? Math.max(0, Math.max(header.overlayBottom, overlap) - slotTop)
     : null;
   return (
     <Inherited.Provider value={text}>
       {/* Extend Home under an in-flow bar while keeping adjacent rails and the bar itself in place. */}
-      <Frame style={[style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined,
+      <Frame style={[pageOnly ? shellPageFill : style as ViewStyle, overlap > 0 ? { marginTop: -overlap } : undefined,
         sides && { marginLeft: -sides.left, marginRight: -sides.right }]}>
-        {header ? <PageHeaderBottom.Provider value={pageTop}>
-          <PaintBoundary top={coveredTop}>{box}</PaintBoundary>
+        {header || fullWidth ? <PageHeaderBottom.Provider value={pageOnly ? 0 : header ? pageTop : openPageTop}>
+          <PaintBoundary top={coveredTop} clip={!!header || pageOnly}>{box}</PaintBoundary>
         </PageHeaderBottom.Provider> : box}
       </Frame>
     </Inherited.Provider>

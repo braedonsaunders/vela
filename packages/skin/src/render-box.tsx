@@ -1,3 +1,4 @@
+import { ShellPageOnly, shellPageFill } from './shell-page';
 import { SectionChoice, type SectionChoiceBounds } from './blocks/section-choice';
 import { heldChoiceControls } from './screen/transition';
 import { planCollection } from './collection/plan';
@@ -530,8 +531,9 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
   if (labelContent === 'resume') fitHeroResumePart(node, rows);
   if (labelContent === 'title-action') fitTitleActionContent(rows);
   const { text, fx, style, posterRadius } = useBoxLayout(node, rows, host, ctx);
+  const pageOnly = !!use(ShellPageOnly);
   const pointer = useBoxPointer(node, style);
-  if (fx.hidden) return null;
+  if (fx.hidden && !pageOnly) return null;
   // An absolute decoration with no content or hit target can wait until its paint becomes visible.
   if (liteRender() && !focusPaint && style.opacity === 0 && style.position === 'absolute'
     && pointer.style.pointerEvents === 'none' && !node.children.length && !node.testId && !node.id && !node.a11y && !node.role) return null;
@@ -540,11 +542,11 @@ export function PlainBox({ node, ctx, parentArtwork: artwork, renderNode: SkinNo
   const direction = String(style.flexDirection ?? 'column').startsWith('row') ? 'row' : 'column';
   // A lite tile wrapper only needs the final frame of its entrance motion.
   const settled = node.motion ? animation(node.motion, host.doc.keyframes, env.still, ctx.index) : undefined;
-  const frame = { style: { ...style, ...pointer.style, ...settled }, ...a11yProps(node, ctx, env),
+  const frame = { style: pageOnly ? shellPageFill : { ...style, ...pointer.style, ...settled }, ...a11yProps(node, ctx, env),
     ...(pointer.cachePaint ? { renderToHardwareTextureAndroid: true } : {}),
     ...(web && node.profileMenu ? { dataSet: { velaDirectionScope: '' } } : {}) };
   let children: ReactNode = <>
-    {paintBackground(style.backgroundImage, style)}
+    {!pageOnly && paintBackground(style.backgroundImage, style)}
     {node.children.map((child, i) => <SkinNode key={i} node={child} ctx={ctx} artwork={artwork} />)}
   </>;
   if (node.profileMenu) children = <ProfileMenuTextLayout>{children}</ProfileMenuTextLayout>;
@@ -1036,7 +1038,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     return reportHomeNav(buttonRef.current, homeNavPriority);
   }, [reportHomeNav, fx.hidden, homeNavPriority]);
 
-  if (fx.hidden) return null;
+  const pageOnly = !!use(ShellPageOnly);
+  if (fx.hidden && !pageOnly) return null;
 
   // A focused control always shows it, but in its document's own focus look where it has one (a
   // card's lift, a button's fill): the shared ring is only for controls the document left without.
@@ -1184,7 +1187,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     drawn.right = -homeSides.right;
   }
   const [geometry, inner] = masked ? partition(drawn, GEOMETRY) : [{}, drawn];
-  const boxStyleFinal = masked ? { ...inner, flexGrow: 1 } : drawn;
+  const boxStyleFinal = pageOnly ? shellPageFill as ViewStyle : masked ? { ...inner, flexGrow: 1 } : drawn;
   const dialog = web && modalRoot
     ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': detailLabel(env) || 'Details' }
     : {};
@@ -1673,7 +1676,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         {...(web && (node.profileMenu || overflowNavMenu) ? { dataSet: directionScope } : {})}
         {...(focusFrame ? { collapsable: false } : {})}>
         {paintBackground(boxStyleFinal.backgroundImage, boxStyleFinal as ViewStyle)}
-        {layers}
+        {!pageOnly && layers}
         {previewLayout ? <CardPreviewLayout.Provider value={previewLayout}>{content}</CardPreviewLayout.Provider> : content}
         {button}
         {stopButton}

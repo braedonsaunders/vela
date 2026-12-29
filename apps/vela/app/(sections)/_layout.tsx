@@ -2,7 +2,7 @@ import { rootBackLeavesApp, sectionBackNeedsHomeFallback } from '../../src/data/
 import { Navigator, useIsFocused, usePathname } from 'expo-router';
 import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { findNodeHandle, Platform, View } from 'react-native';
+import { Dimensions, findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
 import { ScreenActive, SkinRoot, SkipToContent, useLiveContext, type SkinHost } from '@vela/skin';
 import { useSideInsets, useVela } from '../../src/vela';
@@ -14,7 +14,7 @@ import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
-import { SectionPressScope, type Focusable } from '@vela/skin/src/escape';
+import { DismissScope, SectionPressScope, type Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
 import { SectionCurrentContext, SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
@@ -28,6 +28,7 @@ import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
 import { screenDestinationId } from '../../src/plugin-screens';
 import { SurfaceToastLayer } from '../../src/surfaces';
+import { SidewaysGuideMenu, useSidewaysGuideMenu } from '@vela/skin/src/widgets/guide/shell-menu';
 import { PlaybackActivity } from '../../src/playback-activity';
 
 interface SectionTransition {
@@ -64,6 +65,7 @@ function SectionsContent() {
   held.current = retainedHost(held.current, host, focused);
   const shellHost = held.current;
   const shell = shellHost?.doc.shell;
+  const guideMenu = useSidewaysGuideMenu(focused && section.current.route === 'live', shellHost?.env, Dimensions.get('screen'));
   const reducedMotion = !shellHost || shellHost.env.still || liteRender();
   const nav = shellHost && sectionNavigation(shell, shellHost.env);
   const libraries = host?.env.navigation ?? [];
@@ -155,11 +157,15 @@ function SectionsContent() {
   const drawn = framedHost && shell
     ? <SectionShellHostContext.Provider value={publishShellHost}>
         <ScreenActive.Provider value={focused}>
-          <SkipToContent />
+          {!guideMenu.pageOnly && <SkipToContent />}
           <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
             <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
               <SectionPressScope.Provider value={retainGuide ? sectionPressScope : undefined}>
-                <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+                <SidewaysGuideMenu.Provider value={guideMenu}>
+                  <DismissScope open={guideMenu.open} dismiss={guideMenu.dismiss}>
+                    <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection pageOnly={guideMenu.pageOnly} />
+                  </DismissScope>
+                </SidewaysGuideMenu.Provider>
               </SectionPressScope.Provider>
             </SectionBodyEntry.Provider>
           </SectionBodyFocus.Provider>

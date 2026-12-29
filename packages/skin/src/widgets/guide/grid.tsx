@@ -162,7 +162,7 @@ function SharedGuideGrid(props: GridProps) {
   const { fontScale } = useWindowDimensions();
   const landscapeScale = props.landscapeRows ? fontScale : undefined;
   const row = landscapeScale !== undefined ? landscapeGuideRow(landscapeScale) : props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
-  const rulerHeight = props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : props.touchGuide ? TOUCH_GUIDE_RULER : RULER;
+  const rulerHeight = props.landscapeRows || props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : props.touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const compactRail = small || props.compact;
   const ordinaryRail = railWidth(compactRail && (!props.touchGuide || small), Platform.isTV);
   const nameRoot = useRef<ComponentRef<typeof View>>(null);
@@ -1254,6 +1254,7 @@ function SharedGuideGrid(props: GridProps) {
                 })}
               </View> : (
               <Animated.FlatList
+                testID="guide-rows"
                 ref={list}
                 data={rows}
                 scrollEnabled={!Platform.isTV}
