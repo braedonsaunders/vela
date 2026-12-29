@@ -104,8 +104,8 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
     });
   }
   if (reminderAvailable) groups.splice(1, 0, {
-    id: 'live-tv',
-    title: msg('ui.live'),
+    id: 'live-reminders',
+    title: msg('liveReminder.settings'),
     rows: reminderSettingRows(reminderPreferences, reminderConnected && !!reminderPreferences, saveReminder),
     note: msg(reminderError === viewerRevision ? 'liveReminder.settingsFailed' : 'liveReminder.settingsNote'),
   });
