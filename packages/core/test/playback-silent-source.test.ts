@@ -364,7 +364,7 @@ test('the live picture ladder owns a buffered stall and carries its budget throu
       if (sec < 18) await h.advance(1000);
     }
     expect(movements).toEqual(['seek', 'reopen']);
-    expect(h.state().phase).toBe('preparing');
+    expect(h.state()).toMatchObject({ phase: 'playing', reconnectingPicture: true });
     await h.advance(1000);
     expect(h.asks.map(ask => ask.time)).toEqual([19000]);
     expect(h.stops).toEqual(['old']);
@@ -377,9 +377,9 @@ test('the live picture ladder owns a buffered stall and carries its budget throu
       h.playback.snapshot({ sessionId: 'replacement', live: null, position: 0, state: 'loading', videoPresented: false });
       if (sec < 12) await h.advance(1000);
     }
-    expect(h.state()).toMatchObject({ phase: 'failed', errorCode: 'playback_stalled' });
+    expect(h.state()).toMatchObject({ phase: 'playing', reconnectingPicture: true });
     expect(movements).toEqual(['seek', 'reopen']);
-    await h.advance(60000);
+    await h.advance(14_999);
     expect(h.asks).toHaveLength(1);
     disconnectReplacement();
   });
@@ -419,7 +419,7 @@ test('a queued live-picture replacement waits while the viewer is away', async (
     expect(h.asks).toEqual([]);
     expect(h.stops).toEqual([]);
     h.playback.setViewerVisible(true);
-    await h.settle();
+    await h.advance(0);
     expect(h.asks.map(ask => ask.time)).toEqual([30000]);
     expect(h.stops).toEqual(['old']);
     disconnect();
@@ -446,6 +446,81 @@ test.each(['seek', 'reopen'] as const)('a terminal failure during %s keeps a dea
     expect(h.asks.map(ask => ask.time)).toEqual([19000]);
     expect(h.stops).toEqual(['old']);
     expect(h.state().sessionId).toBe('replacement');
+    disconnect();
+  });
+});
+
+test.each([
+  ['42-second blackout', 60, true],
+  ['hour-long blackout', 3600, false],
+  ['leaving during backoff', 250, false],
+] as const)('%s uses the bounded live-picture policy', async (name, duration, returns) => {
+  await withPlayback(async h => {
+    const actions: string[] = [];
+    const requests = new Set<string>();
+    let tuned = 'old';
+    let disconnect: (() => void) | undefined;
+    await h.watch();
+    const reportTo = (id: string) => {
+      disconnect?.();
+      tuned = id;
+      disconnect = h.playback.onLivePictureRecovery(id, action => actions.push(action.step));
+    };
+    reportTo(tuned);
+    h.answer(() => {
+      const { request } = h.asks.at(-1)!;
+      requests.add(request.idempotencyKey);
+      const stopped = tuned;
+      expect(h.stops.at(-1)).toBe(stopped);
+      return plan('retry-' + h.asks.length);
+    });
+    for (let second = 0; second <= duration; second++) {
+      const sessionId = h.state().plan?.sessionId;
+      if (sessionId && sessionId !== tuned) reportTo(sessionId);
+      const frames = second <= 5 ? second * 60 : returns && second >= 47 ? (second - 46) * 60 : 0;
+      if (sessionId) h.playback.snapshot({ sessionId, live: null, position: second, state: 'playing',
+        bufferAheadSeconds: 10, receivedMediaBytes: second * 4096, videoPresented: frames > 0, presentedFrames: frames });
+      if (second === 44 && name === 'leaving during backoff') await h.playback.stop();
+      await h.advance(1000);
+    }
+    expect(h.asks).toHaveLength(name === 'hour-long blackout' ? 5 : 1);
+    expect(requests.size).toBe(h.asks.length);
+    expect(actions.filter(step => step === 'reopen')).toHaveLength(1);
+    expect(h.stops).toHaveLength(name === 'leaving during backoff' ? 2 : h.asks.length);
+    if (returns) expect(h.state()).toMatchObject({ phase: 'playing', reconnectingPicture: false });
+    if (name === 'hour-long blackout') {
+      expect(h.state()).toMatchObject({ phase: 'playing', reconnectingPicture: true });
+      expect(actions.filter(step => step === 'seek').length).toBeGreaterThan(100);
+      expect(h.asks.map(ask => ask.time)).toEqual([28000, 55000, 112000, 244000, 556000]);
+      expect(h.playback.retryFrozenPicture()).toBe(true);
+      await h.advance(0);
+      expect(h.asks).toHaveLength(6); // An explicit press after the hour still works.
+      expect(h.state().sessionId).toBe('retry-6');
+    }
+    if (name === 'leaving during backoff') expect(h.state().phase).toBe('idle');
+    disconnect?.();
+  });
+});
+
+test('leaving a frozen watch during a replacement start stops its late session', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    const reply = Promise.withResolvers<PlaybackPlan>();
+    h.answer(() => reply.promise);
+    const disconnect = h.playback.onLivePictureRecovery('old', () => {});
+    for (let sec = 0; sec <= 18; sec++) {
+      h.playback.snapshot({ sessionId: 'old', live: null, position: 92, state: 'playing', bufferAheadSeconds: 10 });
+      await h.advance(1000);
+    }
+    expect(h.asks).toHaveLength(1);
+    expect(h.stops).toEqual(['old']);
+    await h.playback.stop();
+    reply.resolve(plan('late'));
+    await h.settle();
+    await h.advance(hour);
+    expect(h.stops).toEqual(['old', 'late']);
+    expect(h.asks).toHaveLength(1);
+    expect(h.state().phase).toBe('idle');
     disconnect();
   });
 });

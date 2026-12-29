@@ -5,12 +5,13 @@ const STILL_MS = 6_000;
 const HEALTHY_SECONDS = 10;
 const CONTINUOUS_MS = 2500;
 export const LIVE_PICTURE_REPORT_GRACE_MS = 2500;
-const NEW_SESSION_MS = 12_000;
+export const LIVE_PICTURE_TRIAL_MS = 12_000;
 const STEADY_VIDEO_MS = 5_000;
 const VIDEO_STILL_MS = 10_000;
 const MIN_FRAMES_PER_SECOND = 5;
 const MIN_ADVANCE = 0.05;
 const MAX_REWIND_SKIP = 6;
+const LOCAL_RESTS = [0, 2, 4, 8, 15, 30] as const;
 
 type Step = 'seek' | 'reopen' | 'replace' | 'lost';
 type Range = { start: number; end: number };
@@ -117,6 +118,10 @@ export class FrozenLivePicture {
   private frameSample?: { count: number; at: number };
   private frameQuietFrom?: number;
   private steadyVideoMs = 0;
+  private replacementFrameAt?: number;
+  private localRecovery = false;
+  private localTries = 0;
+  private localSeekAt?: number;
   private videoProven = false;
   private frameRepair = false;
   private ignoreVideoFreezeIn?: string;
@@ -135,6 +140,22 @@ export class FrozenLivePicture {
 
   get repairing(): boolean { return this.step === 'seek' || this.step === 'reopen'; }
   get replacing(): boolean { return this.step === 'replace'; }
+  get retrying(): boolean { return this.step === 'lost' && this.localRecovery; }
+
+  tryReplacement(): void {
+    this.suspend();
+    this.step = 'replace';
+    this.localRecovery = false;
+    this.replacementFrameAt = undefined;
+  }
+
+  waitForRecovery(): void { this.step = 'lost'; this.localRecovery = true; }
+
+  /** Give a returning picture time to satisfy the healthy rule before spending another session. */
+  recoveringPresentation(now: number): boolean {
+    return this.advanced > 0 && now - (this.movedAt ?? -Infinity) <= CONTINUOUS_MS &&
+      (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS);
+  }
 
   /** A repair keeps a deadline even if a failed player never reports again. */
   repairDeadline(): number | undefined {
@@ -187,12 +208,12 @@ export class FrozenLivePicture {
   }
 
   sample(input: LivePictureSample, now: number): LivePictureAction | undefined {
-    if (this.step === 'lost') return;
+    if (this.step === 'lost' && !this.localRecovery) return;
     const { state } = input;
     const frames = typeof input.frames === 'number' && Number.isFinite(input.frames) && input.frames >= 0
       ? input.frames : undefined;
     const position = input.position !== undefined && Number.isFinite(input.position)
-      ? input.position : state === 'failed' && this.repairing ? this.resume?.position : undefined;
+      ? input.position : this.replacing || state === 'failed' && (this.repairing || this.retrying) ? this.resume?.position : undefined;
     if (this.timeline !== input.timeline) {
       const newSession = (input.session ?? input.timeline) !== this.session;
       this.session = input.session ?? input.timeline;
@@ -211,6 +232,7 @@ export class FrozenLivePicture {
       this.deliveryAt = -Infinity;
       this.edge = this.bytes = undefined;
       if (newSession && this.step === 'replace') {
+        this.replacementFrameAt = undefined;
         this.movedAt = this.actedAt = undefined;
       } else if (newSession && !this.step) {
         this.ready = false;
@@ -244,6 +266,7 @@ export class FrozenLivePicture {
     const supplied = ahead === null || hasData;
     const frameAdvanceMs = this.observeFrames(running && !input.seeking ? frames : undefined, now);
     const framesAdvancing = frameAdvanceMs > 0;
+    if (framesAdvancing && this.replacing) this.replacementFrameAt = now;
     if (!hasData || frames === undefined || now - this.lastPositionAdvance > CONTINUOUS_MS) this.frameQuietFrom = undefined;
     else if (framesAdvancing || this.frameQuietFrom === undefined) this.frameQuietFrom = now;
     const frameStill = now - (this.frameQuietFrom ?? now);
@@ -266,6 +289,9 @@ export class FrozenLivePicture {
       if (this.advanced >= HEALTHY_SECONDS && (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS ||
           (frames === undefined && this.step !== 'replace'))) {
         this.step = undefined;
+        this.localRecovery = false;
+        this.localTries = 0;
+        this.localSeekAt = undefined;
         if (this.frameRepair && frames === undefined) this.videoProven = false;
         this.frameRepair = false;
         this.actedAt = undefined;
@@ -290,8 +316,9 @@ export class FrozenLivePicture {
     if (this.step) this.actedAt ??= now;
     const still = now - this.movedAt;
     const waited = now - (this.actedAt ?? now);
-    if (this.step === 'replace' && this.frameRepair && waited >= NEW_SESSION_MS &&
-        now - this.lastPositionAdvance <= CONTINUOUS_MS && this.steadyVideoMs < STEADY_VIDEO_MS) {
+    const recentReplacementFrame = now - (this.replacementFrameAt ?? -Infinity) <= CONTINUOUS_MS;
+    if (this.replacing && this.frameRepair && recentReplacementFrame && waited >= LIVE_PICTURE_TRIAL_MS &&
+        now - this.lastPositionAdvance <= CONTINUOUS_MS && this.advanced >= HEALTHY_SECONDS && this.steadyVideoMs === 0) {
       // The replacement clock plays. A channel may have switched to a still card.
       // A future stopped clock still gets the ordinary ladder.
       this.ignoreVideoFreezeIn = this.session;
@@ -301,8 +328,19 @@ export class FrozenLivePicture {
       this.movedAt = now;
       return;
     }
-    const wait = this.step === 'replace' ? NEW_SESSION_MS : STILL_MS;
-    if ((!videoFrozen && still < STILL_MS) || (this.step && waited < wait)) return;
+    if (this.retrying) {
+      if (!hasData || advancing) return;
+      const delay = LOCAL_RESTS[Math.min(this.localTries, LOCAL_RESTS.length - 1)]! * 1000;
+      if (now - (this.localSeekAt ?? now) < delay) return;
+      const target = seekTarget(input, position, ahead);
+      if (target === undefined) return;
+      this.localTries++;
+      this.localSeekAt = now;
+      return { step: 'seek', target, position, stillSeconds: (videoFrozen ? frameStill : still) / 1000, bufferedAhead: ahead, rewound: input.rewound };
+    }
+    const wait = this.step === 'replace' ? LIVE_PICTURE_TRIAL_MS : STILL_MS;
+    const replacementStalled = this.replacing && this.frameRepair && !recentReplacementFrame && waited >= LIVE_PICTURE_TRIAL_MS;
+    if ((!replacementStalled && !videoFrozen && still < STILL_MS) || (this.step && waited < wait)) return;
     // The ordinary clock has stayed still for six seconds, or a proven video
     // stream has produced no new frame for ten while its media clock runs.
     if (!this.step) this.frameRepair = videoFrozen;
@@ -333,7 +371,10 @@ export class FrozenLivePicture {
     // backwards is neither a new frame nor a reason to renew a repair deadline.
     if (advanced && delta * 1000 >= MIN_FRAMES_PER_SECOND * elapsed) {
       this.steadyVideoMs += elapsed;
-      if (this.steadyVideoMs >= STEADY_VIDEO_MS) this.videoProven = true;
+      if (this.steadyVideoMs >= STEADY_VIDEO_MS) {
+        this.videoProven = true;
+        this.ignoreVideoFreezeIn = undefined;
+      }
     } else this.steadyVideoMs = 0;
     return advanced ? elapsed : 0;
   }

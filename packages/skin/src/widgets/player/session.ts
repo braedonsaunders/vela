@@ -594,6 +594,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
 
   // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
   const retry = useCallback(() => {
+    if (playback.reconnectingPicture && vela.playback.retryFrozenPicture()) return;
     if (failure?.recoverable && playback.plan) {
       setFailure(null);
       send({ type: 'retry' });
@@ -602,7 +603,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     if (restoringVersion) begin(restoringVersion.position, restoringVersion.versionId);
     else if (external) ownerRef.current?.retry();
     else begin(manualRetryPosition(playback, { kind, id }, position.current, presented.current, !!reported.current));
-  }, [failure, playback, send, begin, external, restoringVersion, kind, id]);
+  }, [failure, playback, send, begin, external, restoringVersion, kind, id, vela]);
 
   const versionRecoveryFailed = !!restoringVersion &&
     (restoringVersion.abandoned || playback.phase === 'ended' || playback.phase === 'failed' && !playback.retryAfterSeconds
@@ -1165,6 +1166,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       failure: playback.phase === 'preparing' ? null : failure,
       actionError: refused || (liveRecoveryNotice ? '' : actionError),
       liveRecoveryNotice,
+      reconnectingPicture: playback.reconnectingPicture,
       qualityNotice,
       pendingQualityId,
       pendingVersionId,

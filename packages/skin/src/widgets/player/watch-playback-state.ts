@@ -2,7 +2,7 @@ import type { PlaybackState, VelaState } from '@vela/core';
 
 const watchFields = [
   'phase', 'playActionId', 'audioShaping', 'serverAudioShaping', 'target', 'plan', 'sessionId',
-  'timeshiftRecovery', 'error', 'errorCode', 'errorClass', 'retryAfterSeconds', 'versions',
+  'timeshiftRecovery', 'error', 'errorCode', 'errorClass', 'retryAfterSeconds', 'versions', 'reconnectingPicture',
 ] as const satisfies readonly (keyof PlaybackState)[];
 
 type WatchPlaybackState = Pick<PlaybackState, typeof watchFields[number]>;

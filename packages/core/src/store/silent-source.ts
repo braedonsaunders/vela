@@ -1,8 +1,11 @@
 import { VelaError } from '../adapter/errors';
-import { serverRefused } from './start-retry';
+import { finalRefusal, serverRefused } from './start-retry';
 
 const HOUR = 60 * 60_000;
 const RETRY_INTERVAL = 30_000;
+const SILENT_RESTS = [1, 2, 2];
+// The first replacement is the ladder’s last step. The remaining four are the post-ladder budget.
+const FROZEN_PICTURE_RESTS = [1, 15, 45, 120, 300] as const;
 
 export function liveRecoveryRest(seconds: number): number {
   return Math.min(seconds, 2);
@@ -12,17 +15,19 @@ export function sourceSilent(cause: unknown): boolean {
   return cause === 'source_silent';
 }
 
-export interface SilentSourceAttempt {
+export interface LiveReconnectAttempt {
   active(): boolean;
   canSend(): boolean;
   signal: AbortSignal;
   finish(): void;
+  waitForPicture(): void;
+  defer(milliseconds: number): void;
 }
 
-/** One interrupted watch, with a wall-clock deadline even while hidden or awaiting a reply. */
-export class SilentSource {
+/** Serial live tune attempts shared by silent sources and a stalled picture. */
+export class LiveReconnect {
   private visible = true;
-  private recovery?: { cancel(): void; visibilityChanged(): void };
+  private recovery?: { cancel(): void; visibilityChanged(): void; retry(immediate: boolean): void };
 
   get active(): boolean { return this.recovery !== undefined; }
 
@@ -36,21 +41,25 @@ export class SilentSource {
     this.recovery?.cancel();
   }
 
-  start(quickRests: readonly number[], ask: (attempt: SilentSourceAttempt) => Promise<void>, interrupted: () => void): void {
+  retry(immediate = false): void {
+    this.recovery?.retry(immediate);
+  }
+
+  start(ask: (attempt: LiveReconnectAttempt) => Promise<void>, finishInterrupted: (error?: VelaError) => void,
+    options: { bounded?: boolean; slow?: () => void } = {}): void {
+    const { bounded, slow } = options;
+    const rests = bounded ? FROZEN_PICTURE_RESTS : SILENT_RESTS;
     this.cancel();
-    const until = Date.now() + HOUR;
+    const until = bounded ? Infinity : Date.now() + HOUR;
     const controller = new AbortController();
     let quick = 0;
-    let onScreen = false;
+    let trial = false;
+    let slowed = false;
     let asking = false;
     let resumed = false;
+    let dueAt = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let expiry: ReturnType<typeof setTimeout>;
-    const show = () => {
-      if (onScreen) return;
-      onScreen = true;
-      interrupted();
-    };
+    let expiry: ReturnType<typeof setTimeout> | undefined;
     const active = () => this.recovery === recovery && Date.now() < until;
     const cancel = () => {
       if (this.recovery !== recovery) return;
@@ -59,35 +68,42 @@ export class SilentSource {
       clearTimeout(timer);
       clearTimeout(expiry);
     };
-    const finish = () => {
+    const finish = (error?: VelaError) => {
       if (this.recovery !== recovery) return;
       cancel();
-      show();
+      if (!slowed || bounded) finishInterrupted(error);
     };
-    const schedule = (delay: number) => {
-      if (!active() || !this.visible || asking || Date.now() + delay >= until) return;
-      timer = setTimeout(() => { void request(); }, delay);
+    const schedule = (delay: number, manual = false) => {
+      dueAt = Date.now() + delay;
+      if (!active() || !this.visible || asking) return;
+      clearTimeout(timer);
+      if (!trial && !(bounded && quick >= rests.length && !manual) && Date.now() + delay < until) {
+        timer = setTimeout(() => { void request(); }, delay);
+      }
     };
     const request = async () => {
       if (!active() || !this.visible) return;
       asking = true;
       resumed = false;
       let deferred = false;
+      let deferredDelay: number | undefined;
       let delay = RETRY_INTERVAL;
       try {
         await ask({
           active, signal: controller.signal, finish,
+          waitForPicture: () => { trial = true; },
+          defer: milliseconds => { deferred = true; deferredDelay = milliseconds; },
           canSend: () => {
-            deferred = !this.visible;
-            return !deferred;
+            if (!this.visible) deferred = true;
+            return this.visible;
           },
         });
       } catch (error) {
         if (!active()) return;
         if (error instanceof VelaError) {
           // A transient class is no answer from the server itself (a gateway while it restarts).
-          if (serverRefused(error) && !sourceSilent(error.detail.cause)) {
-            finish();
+          if ((serverRefused(error) || bounded && finalRefusal(error)) && !sourceSilent(error.detail.cause)) {
+            finish(error);
             return;
           }
           const seconds = error.detail.retryAfterSeconds;
@@ -97,20 +113,27 @@ export class SilentSource {
         asking = false;
       }
       if (!active()) return;
-      if (!deferred && quick < quickRests.length) quick++;
-      if (quick === quickRests.length) show();
-      schedule(resumed ? 0 : onScreen ? delay : quickRests[quick] * 1000);
+      if (!deferred && quick < rests.length) quick++;
+      if (!trial && !slowed && quick === rests.length) {
+        slowed = true;
+        slow?.();
+      }
+      schedule(deferredDelay ?? (resumed && !bounded ? 0 : quick < rests.length ? rests[quick]! * 1000 : delay));
     };
     const recovery = {
       cancel,
+      retry: (immediate: boolean) => {
+        trial = false;
+        schedule(immediate ? 0 : quick < rests.length ? rests[quick]! * 1000 : RETRY_INTERVAL, immediate);
+      },
       visibilityChanged: () => {
         clearTimeout(timer);
         resumed = this.visible;
-        if (resumed) schedule(0);
+        if (resumed) schedule(bounded ? Math.max(0, dueAt - Date.now()) : 0);
       },
     };
     this.recovery = recovery;
-    expiry = setTimeout(finish, HOUR);
-    schedule(quickRests[0] * 1000);
+    if (!bounded) expiry = setTimeout(finish, HOUR);
+    schedule(rests[0] * 1000);
   }
 }

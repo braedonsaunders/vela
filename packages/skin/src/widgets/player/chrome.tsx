@@ -308,6 +308,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const slowStart = awaitingStart && slowAttempt === startAttempt;
   const currentStartVersions = startVersions?.attempt === startAttempt ? startVersions : undefined;
   const failed = failure ? { ...failure, message: currentStartVersions?.message || failure.message }
+    : state.reconnectingPicture ? { reconnectingPicture: true, message: '', capacity: false }
     : slowStart && opened !== 'quality' ? {
       slowStart: true, message: currentStartVersions?.message || slowStartMessage(state.plan), capacity: false,
     } : null;
@@ -390,7 +391,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     ? () => requestStartVersions(state.target!.id) : undefined;
   const failureAction = <Args extends unknown[],>(action?: (...args: Args) => void) =>
     action && ((...args: Args) => {
-      if (failed && state.target?.kind === 'channel') vela.playback.cancelSilentSource(state.target.id);
+      if (failed && !failed.reconnectingPicture && state.target?.kind === 'channel') vela.playback.cancelSilentSource(state.target.id);
       action(...args);
     });
   useEffect(() => {

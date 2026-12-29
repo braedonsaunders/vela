@@ -37,7 +37,7 @@ import { withPlaying } from './playing-release';
 import { onlyClockMoved } from './plan-clock';
 import { PlaybackSwitches } from './playback-switches';
 import { serverEnd, serverEndMessage } from './server-end';
-import { liveRecoveryRest, SilentSource, sourceSilent, type SilentSourceAttempt } from './silent-source';
+import { liveRecoveryRest, LiveReconnect, sourceSilent, type LiveReconnectAttempt } from './silent-source';
 import { sameSeekSource, seekSource, type SeekSource } from './seek-source';
 import { carriedTrack, fileOf, trackChoice, type TrackChoice } from './track-match';
 import { PLAY_QUEUE_LIMIT, episodeBefore, playbackSuccessor, upcomingEpisodes, type EpisodeRef } from '../adapter/series';
@@ -99,6 +99,7 @@ export interface PlaybackState {
   retryAfterSeconds: number;
   /** After a refused start the server allows retrying: which retry is coming (1, 2, …), else 0. */
   retryAttempt: number;
+  reconnectingPicture?: boolean;
   live: ReturnType<typeof liveStatus>;
   /**
    * The session's version list as last re-read (`refreshVersions`), for the chrome only: the
@@ -220,7 +221,7 @@ interface Intent {
   key: string;
   mark?: (event: string) => void;
   playActionId?: string;
-  silentSource?: SilentSourceAttempt;
+  silentSource?: LiveReconnectAttempt;
   frozenLive?: boolean;
   /** Asked again under a new key after the server answered with a session that had already ended. */
   fresh?: boolean;
@@ -382,7 +383,8 @@ export class Playback {
   private established = false;
   /** Backoff for asking the server again while a recovery's start requests fail. */
   private recoveryAttempt = 0;
-  private readonly silentSource = new SilentSource();
+  private readonly silentSource = new LiveReconnect();
+  private frozenReconnect?: FrozenLivePicture;
   private liveOwner?: LiveReplacementOwner;
   private channelView?: { id: string; open: boolean };
 
@@ -565,8 +567,8 @@ export class Playback {
   get waitingForSilentSource(): boolean { return this.silentSource.active; }
 
   setViewerVisible(visible: boolean): void {
-    this.silentSource.setVisible(visible);
     this.viewerVisible = visible;
+    this.silentSource.setVisible(visible);
     if (!visible) this.watch?.livePicture?.suspend();
     else if (this.resumeFrozenLive) {
       const resume = this.resumeFrozenLive;
@@ -589,7 +591,12 @@ export class Playback {
     const { target, phase } = this.box.get().playback;
     if (!this.silentSource.active || channelId !== undefined && (target?.kind !== 'channel' || target.id !== channelId)) return;
     this.silentSource.cancel();
-    if (phase === 'preparing') this.giveUp(true);
+    if (this.frozenReconnect) {
+      this.frozenReconnect = undefined;
+      if (this.watch) this.watch.livePicture = undefined;
+      if (phase === 'preparing') void this.stop();
+      else this.patch({ reconnectingPicture: false });
+    } else if (phase === 'preparing') this.giveUp(true);
   }
 
   stageTitleStart(target: Extract<PlaybackTarget, { kind: 'title' }>, actionId: string): void {
@@ -709,6 +716,11 @@ export class Playback {
 
   /** Follow an existing plan whose owner is responsible for stopping it. */
   async attach(target: PlaybackTarget, existing: V.PlaybackPlan, owner?: 'disc', presented = false, liveOwner?: LiveReplacementOwner): Promise<void> {
+    if (owner !== 'disc' && this.externalId === existing.sessionId &&
+        this.box.get().playback.plan?.sessionId === existing.sessionId) {
+      this.liveOwner = liveOwner ?? this.liveOwner;
+      return;
+    }
     const recovery = this.pendingTimeshiftRecovery;
     this.end();
     const run = {};
@@ -882,7 +894,7 @@ export class Playback {
           ...(intent.openingHint ? { abr: intent.openingHint } : {}),
           ...(shaping ? { audioShaping: shaping.values, subtitleTrackId: shaping.subtitleTrackId } : {}),
           idempotencyKey: intent.key,
-        }, mark, intent.playActionId, silentSource?.signal);
+        }, mark, intent.playActionId, intent.frozenLive ? undefined : silentSource?.signal);
         showIdLookup = lookupShow?.();
         reply = await pending;
         mark?.('start_reply');
@@ -924,9 +936,16 @@ export class Playback {
       } else this.failed(intent, error, attempt, preparation);
       return;
     }
-    if (silentSource && !this.playableSilentSourceReply(plan, target.id)) {
+    if (silentSource && (!this.playableSilentSourceReply(plan, target.kind === 'programme' ? target.channelId : target.id) ||
+        intent.frozenLive && !hasLivePictureRecovery(plan))) {
       if (plan.state === 'ended' && !sourceSilent(plan.cause)) silentSource.finish();
-      if (!this.deadSession(plan)) await this.stopUnusedStart(connection, plan, intent.key);
+      if (!this.deadSession(plan)) {
+        if (intent.frozenLive) {
+          this.hold(connection.adapter, plan, client);
+          this.abandoned = plan;
+          if (await this.stopRecoveryPlan(run, plan) && current()) this.abandoned = null;
+        } else await this.stopUnusedStart(connection, plan, intent.key);
+      }
       return;
     }
     if (this.deadSession(plan)) {
@@ -968,7 +987,7 @@ export class Playback {
     }
     let evicted = false;
     let timeshiftRecovery: PlaybackState['timeshiftRecovery'];
-    if (intent.liveResume) {
+    if (intent.liveResume && (!intent.frozenLive || this.viewerVisible)) {
       const resume = intent.liveResume;
       const command = async (transport: { kind: 'goLive' } | { kind: 'seek'; positionSeconds: number }) =>
         connection.plan(await this.send(connection.adapter, plan.sessionId, {
@@ -993,21 +1012,24 @@ export class Playback {
             }
           }
         }
-        if ((evicted || resume.kind === 'edge') && plan.live?.timeshift && !atLiveEdge(plan, plan.positionSeconds)
-          && this.run === run && epoch === this.session.epoch) {
+        if ((evicted || resume.kind === 'edge') && plan.live?.timeshift && !atLiveEdge(plan, plan.positionSeconds) &&
+            current() && (!intent.frozenLive || this.viewerVisible)) {
           plan = await command({ kind: 'goLive' });
         }
       } catch (error) {
         failure = { error };
       }
-      if (failure || this.run !== run || epoch !== this.session.epoch) {
+      if (failure || !current()) {
         this.stopped(plan.sessionId);
         try {
           await this.send(connection.adapter, plan.sessionId, { kind: 'stop', sourceGeneration: plan.sourceGeneration,
             seekGeneration: plan.seekGeneration, idempotencyKey: `cancel-${intent.key}` });
           this.held.delete(plan.sessionId);
-        } catch { /* Keep it held for cleanup if the server could not be reached. */ }
-        if (failure && this.run === run && epoch === this.session.epoch) {
+        } catch {
+          if (intent.frozenLive && current()) this.abandoned = plan;
+        }
+        if (failure && current()) {
+          if (silentSource) throw failure.error;
           this.failed({ ...intent, key: `recover-${randomId()}` }, failure.error, attempt, preparation);
         }
         return;
@@ -1195,7 +1217,12 @@ export class Playback {
         seekGeneration: plan.seekGeneration, key, openingBudget, openingId: preferred?.id, openingHeight: preferred?.height,
         ...(tracksDirectDelivery ? { direct: { watch: deliveryWatch(), since: Date.now() } } : {}) };
     }
-    if (silentSource) this.silentSource.cancel();
+    if (silentSource && intent.frozenLive && this.frozenReconnect) {
+      this.frozenReconnect.tryReplacement();
+      this.watch.livePicture = this.frozenReconnect;
+      silentSource.waitForPicture();
+    } else if (silentSource) this.silentSource.cancel();
+    if ((silentSource || intent.frozenLive) && this.externalId && this.liveOwner) this.externalId = plan.sessionId;
     this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, handoffFrom, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
     if (silentSource || intent.frozenLive) {
       if (this.run !== run) return;
@@ -1658,8 +1685,14 @@ export class Playback {
       this.armWatchdog(sessionId);
       return false;
     }
+    if (this.frozenReconnect && endedPlan) {
+      this.acceptServerEnd(endedPlan);
+      return false;
+    }
+    if (this.frozenReconnect && !picture?.replacing) return false;
     if (picture?.replacing && !endedPlan && !stalled && reason !== FROZEN_LIVE_REASON) {
-      this.giveUp();
+      if (current.plan && this.frozenReconnect) this.continueFrozenPicture(current.plan);
+      else this.giveUp();
       return false;
     }
     const frozenLive = reason === FROZEN_LIVE_REASON;
@@ -1762,19 +1795,25 @@ export class Playback {
     this.scheduleRecovery({ run: intent.run, target: intent.target, key: `recover-${randomId()}`, resumeAutomatic });
   }
 
-  private async stopRecoveryPlan(run: object, old: V.PlaybackPlan, stallReport?: Promise<V.Ack | undefined>): Promise<boolean> {
-    this.stopped(old.sessionId);
+  private async stopRecoveryPlan(run: object, old: V.PlaybackPlan, stallReport?: Promise<V.Ack | undefined>,
+    canStop?: () => boolean): Promise<boolean> {
+    if (!canStop) this.stopped(old.sessionId);
     try {
       if (old.state !== 'ended') {
         if (stallReport) await stallReport;
         const connection = await this.session.ready();
-        if (this.run !== run) return false;
+        if (this.run !== run || canStop && !canStop()) return false;
+        this.stopped(old.sessionId);
         await this.send(connection.adapter, old.sessionId, { kind: 'stop', sourceGeneration: old.sourceGeneration,
-          seekGeneration: old.seekGeneration, idempotencyKey: `recover-stop-${old.sessionId}` });
+          seekGeneration: old.seekGeneration, idempotencyKey: `recover-stop-${old.sessionId}` }, 'viewer', { canRetry: canStop });
       }
       this.held.delete(old.sessionId);
       return true;
-    } catch {
+    } catch (error) {
+      if (canStop && sessionGone(error)) {
+        this.held.delete(old.sessionId);
+        return true;
+      }
       // Keep the old session held for clean-up if the stop could not reach Ether.
       return false;
     }
@@ -2818,6 +2857,12 @@ export class Playback {
   private acceptServerEnd(raw: V.PlaybackPlan): void {
     const { phase, target, plan: playing } = this.box.get().playback;
     if (phase !== 'playing') return;
+    if (this.frozenReconnect) {
+      if (this.recovering) return;
+      if (sourceSilent(raw.cause)) this.continueFrozenPicture(raw);
+      else this.giveUp(true, '', raw);
+      return;
+    }
     if (target?.kind === 'channel' && sourceSilent(raw.cause) && this.watch?.sessionPicture && !this.discOwned &&
         (!this.channelView || this.channelView.id === target.id && this.channelView.open) &&
         [playing, raw].every(p => p?.media !== 'audio' && p?.purpose !== 'preview' && !p?.catchUp && p?.live?.mode !== 'startOver')) {
@@ -2868,9 +2913,10 @@ export class Playback {
     if (this.watch) this.watch.livePicture = undefined;
     this.abandoned = ended;
     this.recovering = true;
-    this.silentSource.start(RECOVERY_BACKOFF_SECONDS.slice(0, 3).map(liveRecoveryRest), silentSource =>
+    const interrupted = () => this.giveUp(true);
+    this.silentSource.start(silentSource =>
       this.request({ run, target, key: `silent-source-${randomId()}`, silentSource }, 0, 0),
-    () => this.giveUp(true));
+    interrupted, { slow: interrupted });
     this.patch({ phase: 'preparing', plan: null, error: '', errorCode: '', errorClass: '',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null });
   }
@@ -3560,16 +3606,23 @@ export class Playback {
     this.livePictureReportedAt = now;
     const transport = this.liveTransportIntent;
     const action = picture.report({ ...plan, ...at }, snapshot, now, {
-      blocked: blocked || !this.viewerVisible || this.silentSource.active || this.recovering ||
+      blocked: blocked || !this.viewerVisible || this.recovering ||
+        this.channelView?.id === plan.channelId && this.channelView?.open === false ||
         this.pendingLiveTransport?.sessionId === plan.sessionId || this.viewerSwitchPending(plan.sessionId),
       rewound: transport?.sessionId === plan.sessionId ? !transport.atLive : undefined,
     });
+    if (this.frozenReconnect === picture && !picture.replacing && !picture.retrying && action?.step !== 'lost') {
+      this.silentSource.cancel();
+      this.frozenReconnect = undefined;
+      this.patch({ reconnectingPicture: false });
+    }
     return action ? this.applyLivePicture(plan, action) : false;
   }
 
   private applyLivePicture(plan: V.PlaybackPlan, action: LivePictureAction): boolean {
     const { step, position } = action;
     this.diagnostics?.log('warn', 'playback', livePictureDiagnostic(action));
+    if ((step === 'replace' || step === 'lost') && this.startFrozenPicture(plan, action)) return true;
     if (step === 'lost') {
       this.giveUp();
       return true;
@@ -3581,6 +3634,69 @@ export class Playback {
     }
     this.livePictureHost?.run(action);
     return false;
+  }
+
+  private startFrozenPicture(plan: V.PlaybackPlan, action: LivePictureAction): boolean {
+    const { target } = this.box.get().playback;
+    const picture = this.watch?.livePicture;
+    const run = this.run;
+    if (target?.kind !== 'channel' && target?.kind !== 'programme' || !picture || !run || this.discOwned) return false;
+    if (this.frozenReconnect === picture) {
+      this.continueFrozenPicture(plan);
+      return true;
+    }
+    this.frozenReconnect = picture;
+    const restart = liveRestart(target, plan, action.position, !action.rewound);
+    this.patch({ reconnectingPicture: true });
+    this.silentSource.start(async silentSource => {
+      const current = this.box.get().playback.plan ?? this.abandoned;
+      if (!silentSource.canSend()) return;
+      if (current?.state === 'paused' || current?.live?.interruption || picture.recoveringPresentation(Date.now())) {
+        silentSource.defer(LIVE_PICTURE_REPORT_GRACE_MS);
+        return;
+      }
+      this.recovering = true;
+      this.follow?.abort();
+      if (current && !await this.stopRecoveryPlan(run, current, undefined, () => silentSource.active() && silentSource.canSend())) {
+        if (this.run === run) {
+          this.recovering = false;
+          void this.session.ready().then(connection => {
+            if (silentSource.active() && this.box.get().playback.plan?.sessionId === current.sessionId) {
+              this.followSession(run, connection, current.sessionId);
+            }
+          }).catch(() => {});
+        }
+        return;
+      }
+      if (!silentSource.active() || this.run !== run) return;
+      clearTimeout(this.watchdog);
+      this.watchdog = undefined;
+      this.abandoned = null;
+      this.patch({ phase: 'preparing', plan: null, versions: null });
+      await this.request({ run, target: restart?.target ?? target, liveResume: restart?.resume,
+        key: `picture-reconnect-${randomId()}`, frozenLive: true, silentSource }, 0, 0);
+    }, error => this.giveUp(false, '', undefined, error && startRefusal(error, '')), { bounded: true });
+    return true;
+  }
+
+  private continueFrozenPicture(plan: V.PlaybackPlan): void {
+    if (!this.viewerVisible && plan.state !== 'ended') return;
+    this.frozenReconnect?.waitForRecovery();
+    if (plan.state === 'ended') {
+      this.held.delete(plan.sessionId);
+      this.abandoned = plan;
+      this.follow?.abort();
+      this.patch({ phase: 'preparing', plan: null });
+    }
+    this.silentSource.retry();
+  }
+
+  /** Try again spends a viewer-requested tune, even after automatic replacements run out. */
+  retryFrozenPicture(): boolean {
+    if (!this.frozenReconnect) return false;
+    this.frozenReconnect.suspend();
+    this.silentSource.retry(true);
+    return true;
   }
 
   /** The current player can reopen its active source without asking for a new session. */
@@ -3804,7 +3920,9 @@ export class Playback {
         });
         return;
       }
-      if (this.watch?.livePicture?.replacing) this.giveUp();
+      if (this.frozenReconnect) {
+        if (this.frozenReconnect.replacing) this.continueFrozenPicture(plan);
+      } else if (this.watch?.livePicture?.replacing) this.giveUp();
       else this.recover(sessionId, stallReason(stall, now), undefined, true, undefined, undefined, this.canSampleHDR(plan));
     };
     this.watchdog = setTimeout(() => check(true), Math.max(0, scheduledAt - Date.now()));
@@ -3819,6 +3937,8 @@ export class Playback {
   private giveUp(serverEnded = false, switchFailure = '', rejected?: V.PlaybackPlan, refusal?: StartRefusal): void {
     const current = this.box.get().playback;
     const interrupted = serverEnded && !!this.watch?.presented;
+    if (this.frozenReconnect) this.silentSource.cancel();
+    this.frozenReconnect = undefined;
     this.resumeFrozenLive = undefined;
     const plan = current.plan ?? this.abandoned;
     const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
@@ -3837,7 +3957,7 @@ export class Playback {
     this.abandoned = null;
     const target = interrupted && hasResumePosition(current.target)
       ? { ...current.target, positionSeconds: this.restartAt() } : current.target;
-    this.patch({ phase: 'failed', plan: null, target, sessionId: this.discOwned ? current.sessionId : '', error: refusal?.message ?? (serverEnded && !interrupted ? serverEndMessage(rejected) : switchFailure),
+    this.patch({ phase: 'failed', ...(current.reconnectingPicture && { reconnectingPicture: false }), plan: null, target, sessionId: this.discOwned ? current.sessionId : '', error: refusal?.message ?? (serverEnded && !interrupted ? serverEndMessage(rejected) : switchFailure),
       errorCode: refusal?.code ?? (switchFailure ? 'playback_switch_loop' : interrupted ? 'playback_interrupted' : serverEnded ? 'session_ended' : 'playback_stalled'),
       errorClass: refusal?.errorClass ?? 'transient',
       retryAfterSeconds: 0, retryAttempt: 0, versions: null, live: null });
@@ -3946,6 +4066,7 @@ export class Playback {
   private end(): void {
     this.resumeFrozenLive = undefined;
     this.silentSource.cancel();
+    this.frozenReconnect = undefined;
     this.liveOwner = undefined;
     this.clearPressedStart();
     this.trickplay.clear();
