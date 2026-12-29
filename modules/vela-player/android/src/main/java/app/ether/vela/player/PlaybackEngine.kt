@@ -444,6 +444,7 @@ internal class Media3Engine(
         }
         if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
         val source = plan ?: return
+        if (source.live && loadEventInfo.bytesLoaded > 0) state.liveMediaBytes += loadEventInfo.bytesLoaded
         val format = mediaLoadData.trackFormat
         val adaptive = adaptiveVod.item
         if (adaptive != null && isVideoLoad(mediaLoadData) && mediaLoadData.mediaStartTimeMs != C.TIME_UNSET &&
