@@ -3,7 +3,7 @@ import { AndroidUpdater, UpdateError, type AndroidInstall, type AndroidUpdateHos
 import { preferences } from './preferences';
 
 type NativeUpdates = Omit<AndroidUpdateHost, 'download' | 'manifest' | 'cachedManifest' | 'cachedApk' | 'abandonInstall' | 'setIdle' | 'rememberManifest'> & {
-  capability(): AndroidInstall | null;
+  capability(): (AndroidInstall & { updateBase: string }) | null;
   manifest(cached: boolean): Promise<Awaited<ReturnType<AndroidUpdateHost['manifest']>> | null>;
   cachedApk(versionCode: number, bytes: number, sha256: string): ReturnType<NonNullable<AndroidUpdateHost['cachedApk']>>;
   abandonInstall(attempt: number): Promise<'installing' | 'ended'>;
@@ -25,11 +25,12 @@ async function nativeResult<T>(request: Promise<T>): Promise<T> {
 export function androidUpdater(isIdle: () => boolean) {
   const native = requireOptionalNativeModule<NativeUpdates>('VelaAndroidUpdates');
   if (!native) return undefined;
-  let installed: AndroidInstall | null;
+  let installed: ReturnType<NativeUpdates['capability']>;
   try { installed = native.capability(); }
   catch { return undefined; }
   if (!installed) return undefined;
   return new AndroidUpdater(installed, {
+    updateBase: installed.updateBase,
     manifest: async () => {
       const signed = await nativeResult(native.manifest(false));
       if (!signed) throw new UpdateError('manifest');

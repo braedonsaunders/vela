@@ -1,4 +1,5 @@
 import { basename } from 'node:path';
+import { androidUpdateBaseMetadata, androidUpdateOrigin } from '../../packages/core/src/android-update-base.js';
 import { command } from './signing';
 
 const installPermission = 'android.permission.REQUEST_INSTALL_PACKAGES';
@@ -23,8 +24,16 @@ export async function apkManifest(file: string) {
   return command([process.env.APKANALYZER ?? 'apkanalyzer', 'manifest', 'print', file], true);
 }
 
-export function apkReleaseInfo(xml: string, signingPin?: string) {
+export function assertAndroidApkBase(xml: string, expectedBase = androidUpdateOrigin) {
+  const entries = namedElements(xml, 'meta-data').filter(tag => attribute(tag, 'android:name') === androidUpdateBaseMetadata);
+  if (entries.length !== 1 || attribute(entries[0]!, 'android:value') !== expectedBase) {
+    throw new Error(`APK must carry Android update base ${expectedBase}`);
+  }
+}
+
+export function apkReleaseInfo(xml: string, signingPin?: string, expectedBase = androidUpdateOrigin) {
   assertInstallPermission(xml, 'apk');
+  assertAndroidApkBase(xml, expectedBase);
   const manifest = namedElements(xml, 'manifest')[0]!;
   const sdk = namedElements(xml, 'uses-sdk')[0] ?? '';
   const versionCode = Number(attribute(manifest, 'android:versionCode'));
@@ -44,7 +53,11 @@ export function apkReleaseInfo(xml: string, signingPin?: string) {
 }
 
 export async function checkAndroidArtifact(file: string) {
-  if (file.endsWith('.apk')) return assertInstallPermission(await apkManifest(file), 'apk');
+  if (file.endsWith('.apk')) {
+    const xml = await apkManifest(file);
+    assertInstallPermission(xml, 'apk');
+    return assertAndroidApkBase(xml);
+  }
   if (!file.endsWith('.aab')) throw new Error('Expected an .apk or .aab');
   const entries = (await command(['unzip', '-Z1', file], true)).split('\n');
   const modules = entries.flatMap(entry => {
@@ -64,6 +77,6 @@ if (import.meta.main) {
   if (!files.length) throw new Error('Usage: bun tools/release/android-artifacts.ts <artifact.apk|artifact.aab> ...');
   for (const file of files) {
     await checkAndroidArtifact(file);
-    console.log(`Checked Android install permission in ${basename(file)}`);
+    console.log(`Checked Android release manifest in ${basename(file)}`);
   }
 }
