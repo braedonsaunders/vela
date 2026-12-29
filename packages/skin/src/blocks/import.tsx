@@ -180,7 +180,9 @@ export function PlaylistImportBlock({
           </View>
         ))}
         {!batch.running && pickFiles ? (
-          <ImportChip label={msg('music.import.pickFilesAgain')} on={false} onPress={() => void chooseFiles()} />
+          <View style={{ flexDirection: 'row' }}>
+            <ImportChip label={msg('music.import.pickFilesAgain')} on={false} onPress={() => void chooseFiles()} />
+          </View>
         ) : null}
       </View>
     );

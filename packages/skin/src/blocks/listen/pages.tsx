@@ -49,7 +49,7 @@ export function Header({ cover, eyebrow, title, children }: { cover: ReactNode; 
       {cover}
       <View style={{ alignSelf: 'stretch', gap: m.look.sheetPx(8) }}>
         <Text style={m.text({ 'font-size': '12px', 'font-weight': '700', 'letter-spacing': '0.16em', 'text-transform': 'uppercase', color: '$ui.inkSecondary' })}>{eyebrow}</Text>
-        <Text numberOfLines={3} accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': `${size}px`, 'line-height': '1.05', 'letter-spacing': '-0.01em', color: '$ui.ink' })}>{title}</Text>
+        <Text numberOfLines={3} accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': `${size}px`, 'line-height': '1.2', 'letter-spacing': '-0.01em', color: '$ui.ink' })}>{title}</Text>
         {children}
       </View>
     </View>
@@ -59,7 +59,7 @@ export function Header({ cover, eyebrow, title, children }: { cover: ReactNode; 
       {cover}
       <View style={{ flex: 1, minWidth: 0, gap: m.look.sheetPx(10), paddingBottom: m.look.sheetPx(4) }}>
         <Text style={m.text({ 'font-size': '13px', 'font-weight': '700', 'letter-spacing': '0.16em', 'text-transform': 'uppercase', color: '$ui.inkSecondary' })}>{eyebrow}</Text>
-        <Text numberOfLines={2} accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': `${size}px`, 'line-height': '1.02', 'letter-spacing': '-0.02em', color: '$ui.ink' })}>{title}</Text>
+        <Text numberOfLines={2} accessibilityRole="header" style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': `${size}px`, 'line-height': '1.2', 'letter-spacing': '-0.02em', color: '$ui.ink' })}>{title}</Text>
         {children}
       </View>
     </View>
@@ -398,7 +398,7 @@ export function ArtistHero({ card }: { card: Card }) {
         <View style={[{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }, m.box({ 'background-image': `linear-gradient(180deg, ${alpha(m.ui.page, 0)} 30%, ${alpha(card.accent || m.ui.page, 0.35)} 70%, ${m.ui.page} 100%)` })]} />
         <View style={{ paddingHorizontal: pad(m), paddingBottom: m.look.sheetPx(22) }}>
           <Text style={m.text({ 'font-size': '13px', 'font-weight': '700', 'letter-spacing': '0.16em', 'text-transform': 'uppercase', color: '$ui.inkSecondary' })}>{msg('media.ui.artist')}</Text>
-          <Text accessibilityRole="header" numberOfLines={1} style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? (card.name.length > 14 ? '40px' : '54px') : card.name.length > 18 ? '64px' : '96px', 'line-height': '1', 'letter-spacing': '-0.03em', color: '$ui.ink' })}>{card.name}</Text>
+          <Text accessibilityRole="header" numberOfLines={1} style={m.text({ 'font-family': '$ui.fontDisplay', 'font-size': m.small ? (card.name.length > 14 ? '40px' : '54px') : card.name.length > 18 ? '64px' : '96px', 'line-height': '1.2', 'letter-spacing': '-0.03em', color: '$ui.ink' })}>{card.name}</Text>
           <Text style={[m.text({ 'font-size': '15px', color: '$ui.inkSecondary' }), { marginTop: m.look.sheetPx(10) }]}>{joinMeta([releases ? msg('music.releasesCount', { count: number(releases) }) : '', card.genres.slice(0, 2).join(', ')])}</Text>
         </View>
       </View>
