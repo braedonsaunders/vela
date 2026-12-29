@@ -95,12 +95,18 @@ jobs:
           $version = (Get-Content apps/vela/package.json -Raw | ConvertFrom-Json).version
           dotnet publish apps/vela-windows/Vela.Windows.csproj -c Release -r ${{ matrix.rid }} --self-contained true -p:Version=$version
 
-  e2e-web:
-    name: e2e web gate (strict cache, chromium)
+  e2e-chromium-shards:
+    name: e2e web gate (strict cache, chromium shard ${{ matrix.shard }} of 3)
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     env:
       E2E_BROWSER: chromium
+      E2E_SHARD: ${{ matrix.shard }}/3
+      E2E_SHARD_INDEX: ${{ matrix.shard }}
     steps: &web-gate-steps
       - uses: actions/checkout@v4
 
@@ -200,6 +206,20 @@ jobs:
       E2E_SHARD: ${{ matrix.shard }}/3
       E2E_SHARD_INDEX: ${{ matrix.shard }}
     steps: *web-gate-steps
+
+  e2e-web:
+    name: e2e web gate (strict cache, chromium)
+    needs: [e2e-chromium-shards]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require all Chromium shards to pass
+        env:
+          SHARDS_RESULT: ${{ needs.e2e-chromium-shards.result }}
+        run: |
+          printf 'Chromium shards: %s\n' "$SHARDS_RESULT"
+          [[ "$SHARDS_RESULT" = success ]]
 
   e2e-webkit:
     name: e2e web gate (strict cache, webkit)
