@@ -154,12 +154,15 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   );
 }
 
-function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT }: {
+function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibraryViews = false, openingFocus = true, screenPage = false, ctx: rootCtx = ROOT_CONTEXT }: {
   host: SkinHost; node: RNode; searchEntry?: boolean; lead?: ReactNode; hideLibraryViews?: boolean;
   /** The root binding context (a screen document's: screen/items screenRoot). */
   ctx?: Ctx;
   /** Off where focus belongs elsewhere as the route opens (Apple TV's search keyboard above results). */
   openingFocus?: boolean;
+  /** A screen document inside a library (music, books, photos): it draws its own loading state, so the
+   * library's skeleton cover and floating view switch stay away. */
+  screenPage?: boolean;
 }) {
   useFocusStyles();
   useSearchPaint(host.env.search, 'settled');
@@ -190,7 +193,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
-  const { holdCover, showSlowHome } = routeLoading(host.env);
+  const { holdCover: coversRoute, showSlowHome } = routeLoading(host.env);
+  const holdCover = coversRoute && !screenPage;
   const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
   const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
     && host.env.route === 'home' && host.env.load === 'ready'
@@ -266,7 +270,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   }, [cover, holdCover]);
   const ground = uiOf(host.doc).page;
   const clearLeaving = useCallback(() => setLeaving(null), []);
-  const loadingLibraryNav = host.env.route === 'library' && (host.env.load !== 'ready' || !!cover || !!leaving);
+  const loadingLibraryNav = !screenPage && host.env.route === 'library' && (host.env.load !== 'ready' || !!cover || !!leaving);
   // Once TV content is ready, keep its switch in the focus tree even while the cover fades.
   const floatingLibraryNav = loadingLibraryNav && !(Platform.isTV && host.env.load === 'ready');
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
@@ -336,7 +340,7 @@ function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0] & 
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.searchEntry === b.searchEntry && a.lead === b.lead && a.ctx === b.ctx
   && a.prepareTitle === b.prepareTitle && a.openingTitleReadPending === b.openingTitleReadPending
-  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
+  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus && a.screenPage === b.screenPage
   && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews, b.host.doc.libraryLetters]));
 
 /** The shared switch outside an animated library scene. */
