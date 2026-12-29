@@ -1083,9 +1083,11 @@ test('a dead stream with a repeated automatic path switch stops before the remai
       }
       if (box.get().playback.phase === 'failed') failedAt = now() - started;
     }
-    expect(switches).toEqual(['s1']);
+    // Each session gets one fallback (#247). The second session's repeated
+    // switch is still refused before its stall watchdog can start a third.
+    expect(switches).toEqual(['s1', 's2']);
     expect(requests).toEqual(['s1', 's2']);
-    expect(failedAt).toBe(14 * S);
+    expect(failedAt).toBe(21 * S);
     expect(box.get().playback.errorCode).toBe('playback_switch_loop');
     expect(stops).toEqual(['s1', 's2']);
   });
