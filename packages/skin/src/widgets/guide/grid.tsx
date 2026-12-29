@@ -9,7 +9,7 @@ import { useLiveContext } from './live';
 import { useGuideLightweight, useGuideNavigation, useHeldGuideDirection } from './focus';
 import { bandOffset, deepInGuide, guideDayAtMinute, guideEscapeKey, ProgrammeSlots, programmeMinute, resolveTimeTarget, rowWindow, prefetchRows, type TimeTarget } from './navigation';
 import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
-import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
+import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type Ref } from 'react';
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
@@ -131,7 +131,7 @@ function SharedGuideGrid(props: GridProps) {
   const row = props.compact ? 44 : rowHeight(small, Platform.isTV, !!props.phone);
   const compactRail = small || props.compact;
   const rail = railWidth(compactRail, Platform.isTV);
-  const nameRoot = useRef<View>(null);
+  const nameRoot = useRef<ComponentRef<typeof View>>(null);
   useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ channel: string; programme: string }>();
@@ -977,11 +977,11 @@ function SharedGuideGrid(props: GridProps) {
     const keyUp = (event: KeyboardEvent) => {
       if (event.key.startsWith('Arrow') || event.key === 'PageUp' || event.key === 'PageDown') release();
     };
-    window.addEventListener('keyup', keyUp);
-    window.addEventListener('blur', release);
+    globalThis.addEventListener('keyup', keyUp);
+    globalThis.addEventListener('blur', release);
     return () => {
-      window.removeEventListener('keyup', keyUp);
-      window.removeEventListener('blur', release);
+      globalThis.removeEventListener('keyup', keyUp);
+      globalThis.removeEventListener('blur', release);
       release();
     };
   }, [controller, props.active]);

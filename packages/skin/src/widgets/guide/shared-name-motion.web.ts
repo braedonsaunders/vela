@@ -1,11 +1,11 @@
-import { useEffect, useRef, type RefObject } from 'react';
+import { useEffect, useRef, type ComponentRef, type RefObject } from 'react';
 import type { View } from 'react-native';
 import { restingGuideName } from './name-motion';
 import { railId } from './geometry';
 import { WebGuideNameMotion } from './web/name-motion';
 
 /** The DOM guide is used on narrow screens and hosts opting out of the canvas. */
-export function useSharedGuideNameMotion(rootRef: RefObject<View | null>, active: boolean, selected: string, rail: number) {
+export function useSharedGuideNameMotion(rootRef: RefObject<ComponentRef<typeof View> | null>, active: boolean, selected: string, rail: number) {
   const latest = useRef({ selected, rail });
   latest.current = { selected, rail };
   const refresh = useRef<(() => void) | undefined>(undefined);

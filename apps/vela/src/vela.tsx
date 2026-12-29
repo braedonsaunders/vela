@@ -312,14 +312,14 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
     const changed = () => {
-      const next = viewerEventsPlaybackBusy(store.getState().playback, live?.view().tile.plan, multiview?.view().tiles);
+      const next = viewerEventsPlaybackBusy(store.getState().playback, live?.view().tile.plan, multiview?.controller.view().tiles);
       if (next === playbackBusy.current) return;
       playbackBusy.current = next;
       viewerStream.current?.setPlaybackBusy(next);
     };
     const unsubscribe = store.subscribe(changed);
     const unwatchLive = live?.subscribe(changed);
-    const unwatchMultiview = multiview?.subscribe(changed);
+    const unwatchMultiview = multiview?.controller.subscribe(changed);
     changed();
     return () => { unsubscribe(); unwatchLive?.(); unwatchMultiview?.(); };
   }, [store, live, multiview]);

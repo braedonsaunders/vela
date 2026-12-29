@@ -1502,8 +1502,8 @@ export class LiveController {
         count: this.updateViewportAnchor?.count ?? 32,
       }),
       keep: view.tab || view.filter === 'favourites' || view.filter.startsWith('group:')
-        ? (channel: Channel) => (!view.tab || channel.guides?.some(guide => guide.id === view.tab)) &&
-          (view.filter === 'favourites' ? channel.favorite : !view.filter.startsWith('group:') || channel.group === view.filter.slice(6))
+        ? (channel: Channel) => (!view.tab || !!channel.guides?.some(guide => guide.id === view.tab)) &&
+          (view.filter === 'favourites' ? !!channel.favorite : !view.filter.startsWith('group:') || channel.group === view.filter.slice(6))
         : undefined,
     };
     const openingChannel = this.homeZap.target || this.tile.target || this.options.memory.get(this.rememberKey) || '';
