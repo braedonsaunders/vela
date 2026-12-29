@@ -1,4 +1,5 @@
 import type { SectionAxis } from '@vela/skin/src/section-navigation';
+import { LIVE_GUIDE_SECTION } from './section-cache';
 
 // The same directional slide is used for section tabs and library views.
 export const SECTION_SLIDE_MS = 260;
@@ -6,6 +7,12 @@ export type SectionDirection = 1 | -1;
 
 export function sectionDirection(next: number, previous: number): SectionDirection {
   return next >= previous ? 1 : -1;
+}
+
+// Guide and its shell have a shared destination title. Sliding an old section under that
+// title shows the previous content after the header has already changed.
+export function slideSection(from: string, to: string, reducedMotion: boolean): boolean {
+  return !reducedMotion && from !== LIVE_GUIDE_SECTION && to !== LIVE_GUIDE_SECTION;
 }
 
 export interface ScenePosition { section: string; current: boolean; visible: boolean; extent: number }

@@ -20,7 +20,7 @@ import { SectionFocusContext, SectionShellHostContext } from '../../src/section-
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
 import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
-import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
+import { SECTION_SLIDE_MS, sectionDirection, slideSection, type SectionDirection } from '../../src/section-motion';
 import { appDeviceFacts } from '../../src/render-tier';
 import { LIVE_GUIDE_SECTION, recentSectionLimit, trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionReturnsHome, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
@@ -82,7 +82,7 @@ function SectionsContent() {
   const axis = nav?.axis ?? 'x';
   const transition = useRef<SectionTransition>({ key, direction: 1, axis, animated: false });
   if (transition.current.key !== key) {
-    transition.current = { key, direction: sectionDirection(order, previousOrder.current), axis, animated: !reducedMotion };
+    transition.current = { key, direction: sectionDirection(order, previousOrder.current), axis, animated: slideSection(transition.current.key, key, reducedMotion) };
   }
 
   useLayoutEffect(() => {
