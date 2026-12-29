@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
+import { VelaError } from '../src/adapter/errors';
 import { followAppearance, type AppearanceModel } from '../src/appearance';
-import { followsGuideUpdates } from '../src/live/guide';
 import type { EventHandler } from '../src/protocol/sse';
 import { Appearance } from '../src/store/appearance';
 import type { VelaState } from '../src/store';
 import type { Session } from '../src/store/session';
 import { idle, StateBox } from '../src/store/state';
-import { beginGuideUpdate, dropGuideScopes, guideUpdatePending, loadGuide, receiveGuideUpdate, type GuideApi } from '../src/live/guide';
+import { beginGuideUpdate, dropGuideScopes, followsGuideUpdates, guideUpdatePending, loadGuide, receiveGuideUpdate, type GuideApi } from '../src/live/guide';
 import { GuideUpdates } from '../src/live/guide-updates';
 import { restoredGuideRow } from '../src/live/guide-rows';
 import { LineupInterest } from '../src/store/lineup-interest';
@@ -217,5 +217,95 @@ test('lineup stream foreground owner replaces the connection and keeps the same 
     await Bun.sleep(0);
     expect(open).toBe(0);
     dropGuideScopes();
+  }
+});
+
+test('lineup follow-up keeps reconnecting after five failures and clears stream support during the outage', async () => {
+  const scope = 'ether-restart|viewer';
+  let optedAttempts = 0;
+  let lose!: () => void;
+  let allowRetry: (() => void) | undefined;
+  const delays: number[] = [];
+  const wait = (delay: number, signal: AbortSignal) => new Promise<void>(resolve => {
+    delays.push(delay);
+    const ready = () => { signal.removeEventListener('abort', ready); resolve(); };
+    allowRetry = ready;
+    signal.addEventListener('abort', ready, { once: true });
+  });
+  const hold = (signal: AbortSignal) => new Promise<void>(resolve => {
+    signal.addEventListener('abort', () => resolve(), { once: true });
+  });
+  const adapter = {
+    appearance() {},
+    skinDocument() {},
+    streamSession() {},
+    async streamViewerEvents(onEvent: EventHandler, signal: AbortSignal, optIn: boolean) {
+      if (!optIn) return hold(signal);
+      const attempt = ++optedAttempts;
+      if (attempt >= 2 && attempt <= 7) throw new Error('Server restarting');
+      await onEvent({ event: 'lineup', id: '', data: JSON.stringify(lineup(attempt === 1 ? 'one' : 'two')) });
+      if (attempt === 1) return new Promise<void>(resolve => {
+        lose = resolve;
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      });
+      await hold(signal);
+    },
+  };
+  const connection = { adapter, record: { id: 'ether-restart', kind: 'ether', origin: 'https://mock.example' } };
+  const session = {
+    epoch: 1, onReset() {}, hasServer: () => true, selected: () => connection,
+    ready: async () => connection, tokens: async () => ({ viewer: { id: 'viewer' } }),
+  } as unknown as Session;
+  const appearance = new Appearance(new StateBox({ appearance: idle<AppearanceModel>() } as VelaState), session, 1, undefined, wait);
+  const stop = appearance.follow();
+  appearance.watchLineup();
+  try {
+    await Bun.sleep(350);
+    expect(optedAttempts).toBe(1);
+    expect(followsGuideUpdates(scope)).toBe(true);
+    lose();
+    await Bun.sleep(0);
+    for (let attempt = 2; attempt <= 8; attempt++) {
+      expect(followsGuideUpdates(scope)).toBe(false);
+      allowRetry?.();
+      await Bun.sleep(0);
+      expect(optedAttempts).toBe(attempt);
+    }
+    expect(delays).toHaveLength(7);
+    expect(Math.max(...delays)).toBeLessThanOrEqual(60_000);
+    expect(delays.at(-1)).toBeGreaterThanOrEqual(30_000);
+    expect(followsGuideUpdates(scope)).toBe(true);
+    expect(beginGuideUpdate(scope)?.update.channels).toBe('two');
+  } finally {
+    stop();
+    expect(followsGuideUpdates(scope)).toBe(false);
+    dropGuideScopes();
+  }
+});
+
+test('lineup follow-up stops retrying on viewer stream authorization failures and missing endpoints', async () => {
+  for (const status of [401, 403, 404]) {
+    let attempts = 0, waits = 0;
+    const adapter = {
+      appearance() {},
+      skinDocument() {},
+      streamSession() {},
+      async streamViewerEvents() {
+        attempts++;
+        throw new VelaError({ class: 'request', code: 'http_error', message: 'Stream refused', retry: { allowed: false } }, status);
+      },
+    };
+    const connection = { adapter, record: { kind: 'ether', origin: 'https://mock.example' } };
+    const session = { epoch: 1, onReset() {}, ready: async () => connection } as unknown as Session;
+    const appearance = new Appearance(new StateBox({ appearance: idle<AppearanceModel>() } as VelaState), session, 1, undefined,
+      (_delay, signal) => new Promise<void>(resolve => {
+        waits++;
+        signal.addEventListener('abort', () => resolve(), { once: true });
+      }));
+    const stop = appearance.follow();
+    try {
+      await Bun.sleep(0);
+      expect([attempts, waits]).toEqual([1, 0]);
+    } finally { stop(); }
   }
 });

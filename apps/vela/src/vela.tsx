@@ -77,6 +77,7 @@ import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
 import { preferences } from './data/preferences';
 import { watchViewerVisibility } from './data/viewer-visibility';
+import { foregroundViewerStream, viewerEventsPlaybackBusy } from './viewer-event-playback';
 
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
 export const DOWNLOAD_SETTINGS = 'downloads.settings';
@@ -296,16 +297,6 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const state = useVelaState(selectHostState);
   const { auth, servers } = state;
   const signedIn = auth.phase === 'signed-in';
-  useEffect(() => {
-    if (!signedIn) return;
-    let stop: (() => void) | undefined;
-    const unwatch = watchViewerVisibility(away => {
-      if (away) { stop?.(); stop = undefined; }
-      else stop ??= store.appearance.follow();
-    });
-    return () => { unwatch(); stop?.(); };
-  }, [store, signedIn, auth.revision]);
-
   useMediaAccess(store, signedIn ? auth.revision : null);
   usePlayerSettings(store);
   useSeriesTracks(store);
@@ -316,6 +307,29 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
     state.home.value?.liveAvailable, GuideSurface?.rowBudgetMs);
   const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
+  const playbackBusy = useRef(false);
+  const viewerStream = useRef<ReturnType<typeof foregroundViewerStream> | undefined>(undefined);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const changed = () => {
+      const next = viewerEventsPlaybackBusy(store.getState().playback, live?.view().tile.plan, multiview?.view().tiles);
+      if (next === playbackBusy.current) return;
+      playbackBusy.current = next;
+      viewerStream.current?.setPlaybackBusy(next);
+    };
+    const unsubscribe = store.subscribe(changed);
+    const unwatchLive = live?.subscribe(changed);
+    const unwatchMultiview = multiview?.subscribe(changed);
+    changed();
+    return () => { unsubscribe(); unwatchLive?.(); unwatchMultiview?.(); };
+  }, [store, live, multiview]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const stream = viewerStream.current = foregroundViewerStream(() => store.appearance.follow());
+    stream.setPlaybackBusy(playbackBusy.current);
+    const unwatch = watchViewerVisibility(away => stream.setVisible(!away));
+    return () => { unwatch(); stream.setVisible(false); viewerStream.current = undefined; };
+  }, [store, signedIn, auth.revision]);
   useRouteSession(state);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = homeHiddenLibraries(state);

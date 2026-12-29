@@ -1,6 +1,6 @@
-import { expect, test } from 'bun:test';
+import { expect, spyOn, test } from 'bun:test';
 import { guideUpdatePending, VelaError } from '@vela/core';
-import { dropGuideScopes, receiveGuideUpdate } from '../../core/src/live/guide';
+import { closeGuideUpdateStream, dropGuideScopes, receiveGuideUpdate } from '../../core/src/live/guide';
 import type { Channel } from '@vela/protocol/types';
 import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
 
@@ -30,6 +30,7 @@ function fixture(scope: string) {
   const server = {
     rows: ['1', '2', '3'].map(row),
     reads: 0,
+    listings: [] as string[][],
     fail: false,
     barrier: undefined as Promise<void> | undefined,
   };
@@ -45,13 +46,16 @@ function fixture(scope: string) {
         if (server.fail) throw new VelaError({ class: 'transient', code: 'unavailable', message: 'Guide unavailable', retry: { allowed: true } }, 503, '8');
         return { items, continuation: 'exhausted' };
       },
-      guide: async query => ({ from: query.from, until: query.until, items: [], continuation: 'exhausted' }),
+      guide: async query => {
+        server.listings.push(query.channelIds ?? []);
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
       tune: async () => { throw new Error('Unexpected tune'); },
       stop: async () => {},
     },
   });
-  const change = (channelsRevision: string, snapshot = false) =>
-    receiveGuideUpdate(scope, { type: 'lineup', channelsRevision }, snapshot);
+  const change = (channelsRevision: string, snapshot = false, immediate = false, allListings = false) =>
+    receiveGuideUpdate(scope, { type: 'lineup', channelsRevision, ...(allListings ? { listings: 'all' as const } : {}) }, snapshot, immediate);
   const order = () => controller.view().guide?.tuneOrder;
   return { controller, advance, changed: change, server, order, watched, dispose: () => { controller.dispose(); dropGuideScopes(); } };
 }
@@ -149,6 +153,71 @@ test('lineup stream an older Ether still refreshes a reopened guide after one mi
     s.server.rows = ['1', '3'].map(row);
     s.controller.open('guide', false);
     await s.advance(4500);
+    expect(s.server.reads).toBe(before + 1);
+    expect(s.order()).toEqual(['1', '3']);
+  } finally { s.dispose(); }
+});
+
+test('lineup follow-up reads an unread viewport while an event is still waiting', async () => {
+  const random = spyOn(Math, 'random').mockReturnValue(0.8);
+  const s = fixture('lineup-delay-viewport');
+  try {
+    s.server.rows = Array.from({ length: 80 }, (_, index) => row(String(index + 1)));
+    s.changed('one', true);
+    s.controller.open('guide', false);
+    await s.advance(150);
+    expect(s.server.listings.flat()).not.toContain('80');
+    const reads = s.server.reads;
+    s.changed('two', false, false, true);
+    s.controller.setGuideMotion(true);
+    s.controller.setGuideChannels(['80']);
+    s.controller.setGuideMotion(false);
+    await s.advance(150);
+    expect(s.server.listings.flat()).toContain('80');
+    expect(s.server.reads).toBe(reads);
+    s.server.listings.length = 0;
+    await s.advance(4000);
+    expect(s.server.reads).toBe(reads + 1);
+    expect(s.server.listings.flat()).toContain('80');
+    expect(s.server.listings.flat()).not.toContain('40');
+  } finally { random.mockRestore(); s.dispose(); }
+});
+
+test('lineup follow-up refreshes deliberate snapshots immediately and staggers lost-stream snapshots', async () => {
+  const random = spyOn(Math, 'random').mockReturnValue(0.8);
+  const s = fixture('lineup-snapshot-delay');
+  try {
+    s.changed('one', true);
+    s.controller.open('guide', false);
+    await s.advance(150);
+    s.server.listings.length = 0;
+    s.changed('one', true, true);
+    await s.advance(1);
+    expect(s.server.listings.length).toBeGreaterThan(0);
+
+    s.server.listings.length = 0;
+    s.changed('one', true);
+    await s.advance(3999);
+    expect(s.server.listings).toEqual([]);
+    await s.advance(1);
+    expect(s.server.listings.length).toBeGreaterThan(0);
+  } finally { random.mockRestore(); s.dispose(); }
+});
+
+test('lineup follow-up uses the one-minute guide rule during a stream outage', async () => {
+  const scope = 'lineup-fallback-during-outage';
+  const s = fixture(scope);
+  try {
+    s.changed('one', true);
+    const close = s.controller.open('guide', false);
+    await s.advance(150);
+    const before = s.server.reads;
+    close();
+    closeGuideUpdateStream(scope);
+    await s.advance(61_000);
+    s.server.rows = ['1', '3'].map(row);
+    s.controller.open('guide', false);
+    await s.advance(4001);
     expect(s.server.reads).toBe(before + 1);
     expect(s.order()).toEqual(['1', '3']);
   } finally { s.dispose(); }

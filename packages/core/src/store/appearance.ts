@@ -9,11 +9,11 @@ import { appearanceModel, builtInDocuments, followAppearance, type AppearanceMod
 import type { Session } from './session';
 import { failed, loading, ready, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
-import { receiveGuideUpdate } from '../live/guide';
+import { closeGuideUpdateStream, receiveGuideUpdate } from '../live/guide';
 import { LineupInterest } from './lineup-interest';
 
 const LOCAL: V.Appearance = { revision: 0, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [] };
-const MAX_FOLLOW_FAILURES = 5;
+const FOLLOW_RETRY_CAP_MS = 60_000;
 /** How long a finished read still answers callers that ask again while the app starts. */
 const APPEARANCE_REUSE_MS = 3000;
 
@@ -53,6 +53,7 @@ export class Appearance {
     /** The app's own page, which serves the release's built-in skins (/vela/skins/). Natively
      * there is none, and the built-ins come from the selected Ether server. */
     private readonly appOrigin?: string,
+    private readonly waitForFollow = waitForEvents,
   ) {
     session.onReset(() => {
       this.follower?.abort();
@@ -148,36 +149,61 @@ export class Appearance {
     const current = () => !owner.signal.aborted && epoch === this.session.epoch;
     const loop = async () => {
       let failures = 0;
-      while (current() && failures < MAX_FOLLOW_FAILURES) {
+      let afterLoss = false;
+      while (current()) {
         const connection = this.connection = new AbortController();
+        let lineupScope: string | undefined;
+        const disconnect = () => {
+          if (lineupScope !== undefined) closeGuideUpdateStream(lineupScope);
+          lineupScope = undefined;
+        };
         const stop = () => connection.abort();
+        connection.signal.addEventListener('abort', disconnect, { once: true });
         owner.signal.addEventListener('abort', stop, { once: true });
+        let receivedOptInFrame = false;
         try {
-          const { adapter, record } = await this.session.ready();
-          if (!current() || connection.signal.aborted) continue;
-          if (!hasEventStream(adapter)) return;
-          const lineup = record.kind === 'ether' && this.lineupInterest.enabled;
-          if (!lineup && !hasAppearance(adapter)) return;
-          const tokens = lineup ? await this.session.tokens(this.session.selected()) : undefined;
-          if (!current() || connection.signal.aborted) continue;
-          const scope = `${record.id}|${tokens?.viewer.id ?? ''}`;
-          const floor = this.shownEpoch === epoch ? this.box.get().appearance.value?.revision ?? 0 : 0;
-          await followAppearance(record.origin, onEvent => adapter.streamViewerEvents(onEvent, connection.signal, lineup), floor,
-            model => { if (current() && !connection.signal.aborted && hasAppearance(adapter)) this.show(model, epoch); },
-            () => this.catalog?.origin === this.builtInOrigin ? this.catalog : { documents: [], origin: this.builtInOrigin },
-            lineup ? (event, snapshot) => {
-              if (current() && !connection.signal.aborted) receiveGuideUpdate(scope, event, snapshot);
-            } : undefined);
-          failures = 0;
-          if (!connection.signal.aborted) await waitForEvents(1000, connection.signal);
-        } catch (error) {
-          if (connection.signal.aborted) { failures = 0; continue; }
-          if (!current() || missing(error)) return;
-          failures++;
-          if (failures < MAX_FOLLOW_FAILURES) await waitForEvents(Math.min(30, 2 ** failures) * 1000, connection.signal);
+          try {
+            const selected = await this.session.ready();
+            if (!current() || connection.signal.aborted) continue;
+            const { adapter, record } = selected;
+            if (!hasEventStream(adapter)) return;
+            const lineup = record.kind === 'ether' && this.lineupInterest.enabled;
+            if (!lineup && !hasAppearance(adapter)) return;
+            const tokens = lineup ? await this.session.tokens(selected) : undefined;
+            if (!current() || connection.signal.aborted) continue;
+            const scope = `${record.id}|${tokens?.viewer.id ?? ''}`;
+            const floor = this.shownEpoch === epoch ? this.box.get().appearance.value?.revision ?? 0 : 0;
+            await followAppearance(record.origin, onEvent => adapter.streamViewerEvents(onEvent, connection.signal, lineup), floor,
+              model => {
+                if (!current() || connection.signal.aborted) return;
+                failures = 0;
+                receivedOptInFrame ||= lineup;
+                if (hasAppearance(adapter)) this.show(model, epoch);
+              },
+              () => this.catalog?.origin === this.builtInOrigin ? this.catalog : { documents: [], origin: this.builtInOrigin },
+              lineup ? (event, snapshot) => {
+                if (!current() || connection.signal.aborted) return;
+                lineupScope = scope;
+                receivedOptInFrame = true;
+                failures = 0;
+                receiveGuideUpdate(scope, event, snapshot, snapshot && !afterLoss);
+              } : undefined);
+          } catch (error) {
+            if (connection.signal.aborted) continue;
+            if (!current() || error instanceof VelaError && [401, 403, 404].includes(error.status)) return;
+          } finally {
+            disconnect();
+            connection.signal.removeEventListener('abort', disconnect);
+          }
+          if (current() && !connection.signal.aborted) {
+            afterLoss ||= receivedOptInFrame;
+            const cap = Math.min(FOLLOW_RETRY_CAP_MS, 2000 * 2 ** failures++);
+            await this.waitForFollow(cap * (0.5 + Math.random() * 0.5), connection.signal);
+          }
         } finally {
           owner.signal.removeEventListener('abort', stop);
           if (this.connection === connection) this.connection = undefined;
+          if (connection.signal.aborted) { failures = 0; afterLoss = false; }
         }
       }
     };

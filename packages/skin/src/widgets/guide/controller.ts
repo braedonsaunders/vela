@@ -3,7 +3,7 @@
 // home, live watch); with none open it holds no clock, loads nothing and keeps no session.
 // React reads it through useSyncExternalStore (hooks.ts); documents read it as env.live.
 import type { Snapshot } from '@vela/player-api';
-import { beginGuideUpdate, followsGuideUpdates, guideListingsStale, guideUpdatePending, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
+import { beginGuideUpdate, followsGuideUpdates, guideListingsStale, guideUpdateImmediate, guideUpdatePending, hasGuideUpdateSupport, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideRunwayModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
@@ -221,10 +221,11 @@ export class LiveController {
   private guidePresented = false;
   private updateTimer?: ReturnType<typeof setTimeout>;
   private fallbackLineupTimer?: ReturnType<typeof setTimeout>;
-  private updateReady = false;
+  private updateDueAt?: number;
   private updateWork?: { read: NonNullable<ReturnType<typeof beginGuideUpdate>>; failed: boolean; retryAt: number };
   private guideMoving = false;
   private updateViewport?: { rows: readonly GuideChannel[]; first: number; count: number };
+  private updateViewportAnchor?: { channel: string; count: number };
   private inputRestTimer?: ReturnType<typeof setTimeout>;
   private guideRest?: { done: Promise<void>; release(): void };
   private openingLineupReady = false;
@@ -352,6 +353,7 @@ export class LiveController {
         this.preserveRemovedPreview = false;
         this.guidePresented = false;
         this.updateViewport = undefined;
+        this.updateViewportAnchor = undefined;
         this.tvRunwayQueued = undefined;
         this.tvRunwayModels = [];
         this.tvRunwayPartial = undefined;
@@ -512,7 +514,11 @@ export class LiveController {
   }
 
   setGuideChannels(ids: string[]): void {
-    if (ids.length) this.noteGuidePresentation();
+    if (this.options.watchLineup && ids[0]) {
+      this.updateViewport = undefined;
+      this.updateViewportAnchor = { channel: ids[0], count: ids.length };
+      this.noteGuidePresentation();
+    }
     this.clearRowMotion();
     this.setRequestedGuideChannels(ids);
   }
@@ -549,6 +555,7 @@ export class LiveController {
   setGuideUpdateViewport(rows: readonly GuideChannel[], first: number, count: number): void {
     if (!this.options.watchLineup) return;
     this.updateViewport = { rows, first: Math.max(0, first), count };
+    this.updateViewportAnchor = undefined;
     if (count > 0 && rows.length > 0) this.noteGuidePresentation();
   }
 
@@ -1158,7 +1165,7 @@ export class LiveController {
       // will request its own listings. Revalidate after app backgrounding.
       if (this.refreshOnStart) {
         this.refreshOnStart = false;
-        if (!followsGuideUpdates(this.options.scope)) {
+        if (!hasGuideUpdateSupport(this.options.scope)) {
           this.pendingRead = {};
           this.invalidateReads();
         }
@@ -1174,7 +1181,7 @@ export class LiveController {
       this.clockWork.clear();
       this.timing.clear(this.updateTimer);
       this.updateTimer = undefined;
-      this.updateReady = false;
+      this.updateDueAt = undefined;
       this.setGuideMotion(false);
       this.clearRowMotion();
       this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
@@ -1211,17 +1218,22 @@ export class LiveController {
   }
 
   private scheduleGuideUpdate(delay?: number): void {
-    if (this.disposed || !this.active || this.guideMoving || this.updateWork ||
-        this.updateTimer !== undefined || !guideUpdatePending(this.options.scope)) return;
-    if (this.updateReady) {
-      if (this.dayReads.size || this.transportReads) return;
-      delay = 0;
+    const scope = this.options.scope;
+    if (this.disposed || !this.active || this.guideCovered || this.guideMoving || this.updateWork || !guideUpdatePending(scope)) return;
+    const now = this.timing.now();
+    const backoff = this.backoff.remaining(now);
+    if (guideUpdateImmediate(scope) && (this.updateDueAt === undefined || this.updateDueAt > now + backoff)) {
+      this.timing.clear(this.updateTimer);
+      this.updateTimer = undefined;
+      this.updateDueAt = now + backoff;
     }
+    if (this.updateTimer !== undefined) return;
+    this.updateDueAt ??= now + Math.max(delay ?? Math.random() * 5000, backoff);
+    if (now >= this.updateDueAt && (this.dayReads.size || this.transportReads)) return;
     this.updateTimer = this.timing.set(() => {
       this.updateTimer = undefined;
-      this.updateReady = true;
       this.fetch();
-    }, Math.max(delay ?? Math.random() * 5000, this.backoff.remaining(this.timing.now())));
+    }, Math.max(this.updateDueAt - now, backoff, 0));
   }
 
   /** The small-screen On now list has no grid to report its range. */
@@ -1429,19 +1441,19 @@ export class LiveController {
     if (this.disposed || !this.now || !this.active || this.guideCovered) return;
     if (this.tvTimeHold) { this.fetchQueued = true; return; }
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
-    if (!this.updateWork && !this.guideMoving && guideUpdatePending(this.options.scope)) {
-      this.scheduleGuideUpdate();
-      if (!this.updateReady || this.dayReads.size || this.transportReads) return;
+    // A pending event leaves ordinary viewport reads alone until its deadline.
+    // A viewport or retry wakeup at that deadline can start the same update.
+    if (!this.updateWork && !this.guideMoving && guideUpdatePending(this.options.scope)) this.scheduleGuideUpdate();
+    if (!this.updateWork && !this.guideMoving && this.updateDueAt !== undefined && this.timing.now() >= this.updateDueAt) {
+      if (this.dayReads.size || this.transportReads) return;
       this.timing.clear(this.updateTimer);
       this.updateTimer = undefined;
-      this.updateReady = false;
+      this.updateDueAt = undefined;
       const read = beginGuideUpdate(this.options.scope);
       if (read && !this.guideUpdateTouchesScreen(read.update)) {
         read.finish(true);
         this.scheduleGuideUpdate();
-        return;
-      }
-      if (read) {
+      } else if (read) {
         this.updateWork = { read, failed: false, retryAt: 0 };
         this.readEpoch++;
         if (read.update.channels !== undefined) this.lastLineupCheck = this.timing.now();
@@ -1484,7 +1496,11 @@ export class LiveController {
     }
     const view = this.guideViewState;
     const lineupViewport = update?.read.update.channels === undefined ? undefined : {
-      ...(this.updateViewport ?? { rows: channels, first: 0, count: 32 }),
+      ...(this.updateViewport ?? {
+        rows: channels,
+        first: Math.max(0, guideRowIndex(channels, this.updateViewportAnchor?.channel ?? '')),
+        count: this.updateViewportAnchor?.count ?? 32,
+      }),
       keep: view.tab || view.filter === 'favourites' || view.filter.startsWith('group:')
         ? (channel: Channel) => (!view.tab || channel.guides?.some(guide => guide.id === view.tab)) &&
           (view.filter === 'favourites' ? channel.favorite : !view.filter.startsWith('group:') || channel.group === view.filter.slice(6))
@@ -1648,17 +1664,21 @@ export class LiveController {
         }
         if (!update || this.active && !update.failed) apply(model);
       }, error => {
-        if (update) update.failed = true;
-          if (this.disposed) return;
-          const retryDelay = this.backoff.remaining(this.timing.now());
-          if (retryDelay) {
-            this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
-            this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
-            this.armRetry();
-          }
-          if (cancelled()) return;
-          if (offset === this.day) this.guideReadFailed(error, readingGuide, retryDelay);
-          else if (!retryDelay) this.refusedDays.add(offset);
+        if (this.disposed) return;
+        const now = this.timing.now();
+        const retryDelay = this.backoff.remaining(now);
+        if (update) {
+          update.failed = true;
+          if (!cancelled()) update.retryAt = Math.max(update.retryAt, now + (retryDelay || 30_000));
+        }
+        if (retryDelay) {
+          this.timing.clear(this.viewportTimer); this.viewportTimer = undefined;
+          this.timing.clear(this.unavailableTimer); this.unavailableTimer = undefined;
+          this.armRetry();
+        }
+        if (cancelled()) return;
+        if (offset === this.day) this.guideReadFailed(error, readingGuide, retryDelay);
+        else if (!retryDelay) this.refusedDays.add(offset);
         }).finally(() => {
           this.dayReads.delete(slot);
           if (this.fetchQueued && this.active && !update?.failed) this.fetch();

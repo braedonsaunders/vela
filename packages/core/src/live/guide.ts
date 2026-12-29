@@ -109,6 +109,8 @@ function sameGuideWireValue(a: unknown, b: unknown): boolean {
 
 class GuideScope {
   readonly updates = new GuideUpdates();
+  updateStreamOpen = false;
+  updateImmediately = false;
   readonly listingRevisions = new WeakMap<Map<string, ListingEntry>, object>();
   listingChanges?: ListingChange[] | null;
   lineup?: LineupEntry;
@@ -144,20 +146,34 @@ export function subscribeGuideUpdates(id: string, listener: () => void): () => v
   };
 }
 
-export function receiveGuideUpdate(id: string, event: LineupEvent, snapshot: boolean): void {
+export function receiveGuideUpdate(id: string, event: LineupEvent, snapshot: boolean, immediate = false): void {
   const scope = guideScope(id);
+  scope.updateStreamOpen = true;
   // A cold opening already reading its first listings can use that answer.
   const cachedListings = snapshot && [...scope.listings.values()].some(rows => {
     for (const entry of rows.values()) if (entry.ready !== undefined || entry.lastReady) return true;
     return false;
   });
-  if (scope.updates.receive(event, snapshot, { channels: !!scope.lineup, listings: cachedListings })) {
-    updateListeners.get(id)?.forEach(listener => listener());
-  }
+  const queued = scope.updates.receive(event, snapshot, { channels: !!scope.lineup, listings: cachedListings });
+  if (immediate && scope.updates.pending) scope.updateImmediately = true;
+  if (queued || scope.updateImmediately) updateListeners.get(id)?.forEach(listener => listener());
+}
+
+export function closeGuideUpdateStream(id: string): void {
+  const scope = guideScopes.get(id);
+  if (scope) scope.updateStreamOpen = false;
 }
 
 export function followsGuideUpdates(id: string): boolean {
+  return guideScopes.get(id)?.updateStreamOpen ?? false;
+}
+
+export function hasGuideUpdateSupport(id: string): boolean {
   return guideScopes.get(id)?.updates.supported ?? false;
+}
+
+export function guideUpdateImmediate(id: string): boolean {
+  return guideScopes.get(id)?.updateImmediately ?? false;
 }
 
 export function guideUpdatePending(id: string): boolean {
@@ -170,6 +186,7 @@ export function beginGuideUpdate(id: string): { update: GuideUpdate; finish(succ
   const scope = guideScopes.get(id);
   const update = scope?.updates.take();
   if (!scope || !update) return;
+  scope.updateImmediately = false;
   if (update.channels !== undefined && scope.lineup) scope.lineup.dirty = true;
   if (update.listings !== undefined) {
     const ranges = update.listings;
