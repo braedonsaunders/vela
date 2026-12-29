@@ -327,7 +327,7 @@ test('a mixed-library Home names the library of each server-wide title from its 
   const home = await adapter.home();
   const titles = (row: V.Row) => row.items.flatMap(item => item.kind === 'title' ? [`${item.title.id}@${item.title.libraryId}`] : []);
   expect(home.heroes!.map(hero => `${hero.title.id}@${hero.title.libraryId}`)).toEqual(['e1@shows', 'm1@movies']);
-  expect((home.rows as V.Row[]).map(titles)).toEqual([['m1@movies'], [], ['m1@movies']]);
+  expect((home.rows as V.Row[]).map(titles)).toEqual([['e1@shows', 'm1@movies'], [], ['m1@movies']]);
   // With Shows hidden, the resume episode leaves the heroes and the visible title stays.
   expect(withoutHiddenLibraries(home.heroes!.map(hero => hero.title), ['shows']).map(title => title.id)).toEqual(['m1']);
   // The episode is looked up through its series; one read of the libraries, one per movie or series; none the next time.
