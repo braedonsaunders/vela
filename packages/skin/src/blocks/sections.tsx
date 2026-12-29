@@ -26,11 +26,13 @@ import type { Ctx, Env } from '../vocabulary';
 import { PageFocusGroup } from '../escape';
 import { FocusBand, hasFocusableChild } from './focus';
 import { initialStreamedCount, nextStreamedCount, parsePoints, sectionResumeOffset } from './layout-math';
-import { SectionChoice, sectionChoicePlacement, type SectionChoiceBounds } from './section-choice';
+import { SectionChoice, sectionChoicePlacement, sectionChoiceScrollAnchor, type SectionChoiceBounds } from './section-choice';
 import { sectionsContentPadding, sectionsPagePadding } from './sections-padding';
 import { boxStyle } from '../translate';
 import { PageContentWidth, useBlockLook, type BlockLook } from './look';
 import { useScreenBlockRuntime, type BlockRNodeCommon, type SectionsBlockNode } from './types';
+
+type SectionNode = SectionsBlockNode['children'][number];
 
 const HIDDEN_H1: TextStyle = {
   position: 'absolute',
@@ -97,7 +99,7 @@ function SectionRise({ still, index, children, onLayout, dimmed, height }: { sti
     opacity: t.value * (dimmed ? 0.55 : 1),
     transform: [{ translateY: (1 - t.value) * 18 }],
   }));
-  return <Animated.View onLayout={onLayout} style={[animated, { height }]}>{children}</Animated.View>;
+  return <Animated.View collapsable={false} onLayout={onLayout} style={[animated, { height }]}>{children}</Animated.View>;
 }
 
 function SectionsPlaceholder({ look }: { look: BlockLook }) {
@@ -130,10 +132,11 @@ function SectionsPlaceholder({ look }: { look: BlockLook }) {
   );
 }
 
-const SectionFrame = memo(function SectionFrame({ child, id, index, loading, retaining, minHeight, ctx, look, renderNode, directional, guided, measured, reflowed, retry }: {
-  child: SectionsBlockNode['children'][number]; id: string; index: number; loading: boolean; retaining: boolean; minHeight?: number; ctx: Ctx;
+const SectionFrame = memo(function SectionFrame({ child, id, index, loading, retaining, minHeight, ctx, look, renderNode, directional, guided, measured, reflowed, captureChoice, retry }: {
+  child: SectionNode; id: string; index: number; loading: boolean; retaining: boolean; minHeight?: number; ctx: Ctx;
   look: BlockLook; renderNode: NonNullable<ReturnType<typeof useScreenBlockRuntime>>['renderNode'];
-  directional: boolean; guided: boolean; measured(child: SectionsBlockNode['children'][number], height: number): void; reflowed(): void; retry: ReactNode;
+  directional: boolean; guided: boolean; measured(child: SectionNode, height: number): void; reflowed(): void;
+  captureChoice(child: SectionNode, bounds: SectionChoiceBounds): void; retry: ReactNode;
 }) {
   const [height, setHeight] = useState<number>();
   if (loading && height !== minHeight) setHeight(minHeight);
@@ -153,6 +156,7 @@ const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ret
     if (!loading && height === undefined) measured(child, event.nativeEvent.layout.height);
   }, [loading, height, child, measured]);
   const keepControls = hasChoiceControls(child);
+  const choose = useCallback((bounds: SectionChoiceBounds) => captureChoice(child, bounds), [captureChoice, child]);
   const [content, placeholder] = sectionContent<ReactNode>(
     renderNode(child, ctx),
     loading && !retaining ? <SectionsPlaceholder look={look} /> : null, loading && !retaining, keepControls,
@@ -164,7 +168,9 @@ const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ret
   const body = directional ? <PageFocusGroup kind="section">{band}</PageFocusGroup> : band;
   return <SectionBoundary name={id}>
     <SectionRise still={look.still} index={index} onLayout={reflowed} dimmed={retaining} height={loading ? minHeight : height}>
-      <View ref={contentView} collapsable={false} style={{ flexShrink: 0 }} onLayout={onContentLayout}>{body}</View>
+      <View ref={contentView} collapsable={false} style={{ flexShrink: 0 }} onLayout={onContentLayout}>
+        <SectionChoice.Provider value={choose}>{body}</SectionChoice.Provider>
+      </View>
     </SectionRise>
   </SectionBoundary>;
 });
@@ -285,6 +291,11 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const scrollOffset = useRef(0);
   const anchor = useRef<{ bounds: SectionChoiceBounds; chipViewportY?: number }>(undefined);
   const anchorFrame = useRef(0);
+  const [anchorSection, setAnchorSection] = useState<SectionNode>();
+  const clearAnchor = () => {
+    anchor.current = undefined;
+    setAnchorSection(undefined);
+  };
   const [choiceExtent, setChoiceExtent] = useState(0);
   const [choiceLead, setChoiceLead] = useState(0);
   const laidOutLead = useRef(0);
@@ -309,11 +320,12 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
       });
     });
   }, []);
-  const captureChoice = useCallback((bounds: SectionChoiceBounds) => {
+  const captureChoice = useCallback((child: SectionNode, bounds: SectionChoiceBounds) => {
     const content = scroller.current?.getInnerViewRef();
     if (!content) return;
     const choice: NonNullable<typeof anchor.current> = { bounds };
     anchor.current = choice;
+    setAnchorSection(child);
     resume.current = 0;
     const offset = scrollOffset.current;
     setChoiceExtent(contentHeight.current);
@@ -326,6 +338,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   useLayoutEffect(reflowed, [page, reflowed]);
   useLayoutEffect(() => { setChoiceExtent(0); setChoiceLead(0); }, [scrollKey]);
   useLayoutEffect(() => {
+    setAnchorSection(undefined);
     return () => {
       anchor.current = undefined;
       cancelAnimationFrame(anchorFrame.current);
@@ -342,7 +355,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const staging = tail.length > 0;
   useFocusedDirectionKeys(active && directional && (staging || !!page), event => {
     if (event.eventKeyAction === 1) return;
-    if (event.eventType && ['up', 'down', 'left', 'right'].includes(event.eventType)) anchor.current = undefined;
+    if (event.eventType && ['up', 'down', 'left', 'right'].includes(event.eventType)) clearAnchor();
     if (staging && event.eventType === 'down') advance();
   });
   const endPad = bottomPad + (runtime?.scrollKey?.startsWith('listen:') ? miniPlayerInset : 0);
@@ -378,6 +391,9 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         minHeight: loading || holdOpeningExtent ? openingHeight : choiceExtent || undefined,
         gap,
       }}
+      // Native anchoring adjusts the offset in the mount that replaces the shelves.
+      // A measurement on the next JS frame is only needed to correct a clamped edge.
+      maintainVisibleContentPosition={sectionChoiceScrollAnchor(shown, anchorSection)}
       showsVerticalScrollIndicator={!Platform.isTV}
       ref={scroller}
       onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; }}
@@ -402,7 +418,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
       } : undefined}
       onScrollBeginDrag={() => {
         resume.current = 0;
-        anchor.current = undefined;
+        clearAnchor();
         if (loading) setHoldOpeningExtent(true);
       }}
       onContentSizeChange={(_width, height) => {
@@ -426,7 +442,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         return <SectionFrame key={id} id={id} child={child} index={Math.min(idx, 3)} loading={loading}
           retaining={retaining} minHeight={loading ? heights.get(child) : undefined}
           ctx={retaining ? held ?? ctx : ctx} look={look} renderNode={runtime.renderNode}
-          directional={directional} guided={guidedTV} measured={measured} reflowed={reflowed} retry={retries.get(child) ?? null} />;
+          directional={directional} guided={guidedTV} measured={measured} reflowed={reflowed} captureChoice={captureChoice} retry={retries.get(child) ?? null} />;
       })}
       {staging ? <View onLayout={({ nativeEvent: { layout } }) => {
         tailTop.current = layout.y;
@@ -440,11 +456,9 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   return (
     <InheritedContext.Provider value={text}>
       <PageContentWidth.Provider value={contentWidth}>
-        <SectionChoice.Provider value={captureChoice}>
-          {directional && TVFocusGuideView
-            ? <TVFocusGuideView style={{ flex: 1 }} trapFocusDown={staging}>{scroll}</TVFocusGuideView>
-            : scroll}
-        </SectionChoice.Provider>
+        {directional && TVFocusGuideView
+          ? <TVFocusGuideView style={{ flex: 1 }} trapFocusDown={staging}>{scroll}</TVFocusGuideView>
+          : scroll}
       </PageContentWidth.Provider>
     </InheritedContext.Provider>
   );

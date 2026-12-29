@@ -15,3 +15,10 @@ export function sectionChoicePlacement(chipTop: number, chipViewportY: number, v
   const offset = Math.max(0, delta);
   return { offset, leadingSpace: Math.max(0, -delta), minimumContentHeight: Math.ceil(offset + viewportHeight) };
 }
+
+/** The native scroll view measures this child before and after the same layout commit. */
+export function sectionChoiceScrollAnchor<T>(shown: readonly { child: T }[], choice: T | undefined) {
+  if (choice === undefined) return undefined;
+  const index = shown.findIndex(section => section.child === choice);
+  return index < 0 ? undefined : { minIndexForVisible: index };
+}

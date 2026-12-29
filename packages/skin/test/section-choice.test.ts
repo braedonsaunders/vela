@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { sectionChoicePlacement } from '../src/blocks/section-choice';
+import { sectionChoicePlacement, sectionChoiceScrollAnchor } from '../src/blocks/section-choice';
 
 test('a league chip stays at the tap when a preceding shelf gets shorter', () => {
   const oldTop = 1275;
@@ -26,4 +26,15 @@ test('a chip that would move past the top stays under the tap at scroll zero', (
   const next = sectionChoicePlacement(525, 875, 940);
   expect(next.offset).toBe(0);
   expect(525 + next.leadingSpace).toBe(875);
+});
+
+test('the mounted choice section is the scroll anchor when shelves are inserted or removed before it', () => {
+  const featured = {};
+  const live = {};
+  const selector = {};
+  const results = {};
+  const sections = (children: object[]) => children.map(child => ({ child }));
+  expect(sectionChoiceScrollAnchor(sections([featured, live, selector, results]), selector)).toEqual({ minIndexForVisible: 2 });
+  expect(sectionChoiceScrollAnchor(sections([live, selector, results]), selector)).toEqual({ minIndexForVisible: 1 });
+  expect(sectionChoiceScrollAnchor(sections([live, results]), selector)).toBeUndefined();
 });
