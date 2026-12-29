@@ -24,6 +24,7 @@ import { smallerTranscodes } from './recovery-paths';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
+import { FrozenLivePicture, livePictureDiagnostic, type LivePictureAction } from '../live/frozen-picture';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
 import type { Card } from '../models';
@@ -220,6 +221,7 @@ interface Intent {
   mark?: (event: string) => void;
   playActionId?: string;
   silentSource?: SilentSourceAttempt;
+  frozenLive?: boolean;
   /** Asked again under a new key after the server answered with a session that had already ended. */
   fresh?: boolean;
   liveResume?: LiveResume;
@@ -247,6 +249,7 @@ interface VersionSwitch { sessionId: string; sourceGeneration: number; versionId
 const STOPPED_REMEMBERED = 32;
 
 const MAX_PREPARATIONS = 30;
+const FROZEN_LIVE_REASON = 'live picture stalled';
 const RECOVERY_BACKOFF_SECONDS = [1, 2, 4, 8, 15, 15, 15, 15];
 const POLL_SECONDS = 5;
 /**
@@ -408,7 +411,11 @@ export class Playback {
    * count outlives `end()`; only the viewer (a start, Stop, Try again after giving up) begins afresh.
    */
   private watch: { target: string; session: string; restarts: number; presented?: boolean; sessionPresented?: boolean; sessionPicture?: boolean; presentedSource?: number;
-    bufferedStallSeen?: boolean; restartedBufferedStall?: boolean } | undefined;
+    bufferedStallSeen?: boolean; restartedBufferedStall?: boolean; livePicture?: FrozenLivePicture } | undefined;
+  private livePictureHost?: { sessionId: string; run: (action: LivePictureAction) => void };
+  private viewerVisible = true;
+  private resumeFrozenLive?: () => void;
+  private livePictureReportedAt = -Infinity;
   private watchdog: ReturnType<typeof setTimeout> | undefined;
   private watchdogAt = 0;
   /** Apple TV: the title (`watch.target`) whose HDR server stream did not start, so its restarts declare
@@ -559,6 +566,13 @@ export class Playback {
 
   setViewerVisible(visible: boolean): void {
     this.silentSource.setVisible(visible);
+    this.viewerVisible = visible;
+    if (!visible) this.watch?.livePicture?.suspend();
+    else if (this.resumeFrozenLive) {
+      const resume = this.resumeFrozenLive;
+      this.resumeFrozenLive = undefined;
+      resume();
+    }
   }
 
   watchChannel(channelId: string): () => void {
@@ -1183,7 +1197,7 @@ export class Playback {
     }
     if (silentSource) this.silentSource.cancel();
     this.patch({ phase: 'playing', plan, sessionId: plan.sessionId, handoffFrom, audioShaping: this.box.get().playback.audioShaping ?? audioShapingDefaults(plan.audioDefaults), timeshiftRecovery, error: notice, errorCode: '', errorClass: '', retryAfterSeconds: 0, retryAttempt: 0, versions: null });
-    if (silentSource) {
+    if (silentSource || intent.frozenLive) {
       if (this.run !== run) return;
       this.liveOwner?.takeReplacement(plan);
     }
@@ -1637,9 +1651,19 @@ export class Playback {
       this.giveUp(true, '', endedPlan);
       return false;
     }
+    const picture = this.watch?.livePicture;
+    // A host error from the seek/reopen can arrive before the next snapshot.
+    // Let that step expire before replacing the session. Server ends own their path.
+    if (picture?.repairing && picture.owned && !endedPlan && !stalled &&
+        Date.now() - this.livePictureReportedAt < QUIET_SECONDS[0] * 1000) return false;
+    if (picture?.replacing && !endedPlan && !stalled && reason !== FROZEN_LIVE_REASON) {
+      this.giveUp();
+      return false;
+    }
+    const frozenLive = reason === FROZEN_LIVE_REASON;
     const connectionLost = !current.plan?.live && this.stall?.eventsDown &&
       this.stall.marks && Number.isFinite(this.stall.marks.ahead) && this.stall.marks.ahead <= 0;
-    const attempt = bufferedHandoff ? 0 : this.stall?.attempt ?? this.watch?.restarts ?? 0;
+    const attempt = bufferedHandoff || frozenLive ? 0 : this.stall?.attempt ?? this.watch?.restarts ?? 0;
     const watch = this.watch;
     const playerStall = stalled && this.bufferedStall(current);
     const stallLimit = playerStall && watch?.bufferedStallSeen && !this.resolutionFallback && current.plan
@@ -1654,9 +1678,9 @@ export class Playback {
       this.giveUp(!!endedPlan, '', endedPlan);
       return false;
     }
-    this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
+    if (!frozenLive) this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
     const restartNumber = Math.min(attempt + 1, QUIET_SECONDS.length - 1);
-    this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; ${limit ? 'restarting at a smaller resolution' : `restart ${restartNumber} of ${QUIET_SECONDS.length - 1}`}`);
+    if (!frozenLive) this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; ${limit ? 'restarting at a smaller resolution' : `restart ${restartNumber} of ${QUIET_SECONDS.length - 1}`}`);
     const recoveryBitrateBps = stalled && !stallLimit && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
     const direct = this.opening;
@@ -1672,7 +1696,8 @@ export class Playback {
     this.resolutionFallback ??= limit;
     const recoveryLimit = this.resolutionFallback === 'declined' ? undefined : this.resolutionFallback;
     this.watch = { target: watchOf(current.target), session: '', restarts: restartNumber, presented: watch?.presented,
-      bufferedStallSeen: watch?.bufferedStallSeen || playerStall, restartedBufferedStall: playerStall };
+      bufferedStallSeen: watch?.bufferedStallSeen || playerStall, restartedBufferedStall: playerStall,
+      livePicture: frozenLive ? picture : undefined };
     this.bufferedRecovery = bufferedHandoff;
     if (!bufferedHandoff) this.stall = undefined;
     this.recovering = true;
@@ -1718,7 +1743,7 @@ export class Playback {
       this.fixedQuality = undefined;
     }
     const stop = (sdr || limit) && this.abandoned ? this.stopRecoveryPlan(run, this.abandoned, stallReport) : undefined;
-    this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume,
+    this.scheduleRecovery({ run, target, key: `recover-${randomId()}`, liveResume: restart?.resume, frozenLive,
       recoveryBitrateBps, directRecoveryRate, displayLimit: recoveryLimit,
       resolutionFallback: stallLimit ? 'stall' : dropLimit ? 'drops' : undefined,
       resumeAutomatic: !recoveryLimit && target.kind === 'title' && this.sdrTitle === undefined && playerAdapts(plan),
@@ -1762,12 +1787,17 @@ export class Playback {
       this.giveUp();
       return;
     }
-    const seconds = old?.live ? liveRecoveryRest(wait) : wait;
+    const seconds = old?.live && !intent.frozenLive ? liveRecoveryRest(wait) : wait;
     // Only this timer reads the sample. Once it fires a late answer cannot affect any request.
     let output: Awaited<ReturnType<Session['hdrOutput']>>;
-    this.timer = setTimeout(async () => {
+    let stopped = false;
+    const request = async () => {
       this.timer = undefined;
       if (this.run !== intent.run || !this.recovering) return;
+      if (intent.frozenLive && !this.viewerVisible) {
+        this.resumeFrozenLive = () => { void request(); };
+        return;
+      }
       if (this.bufferedRecovery && !this.bufferedVod(this.abandoned?.sessionId)) {
         this.patch({ phase: 'preparing', plan: null, error: msg('server.unreachable'), versions: null });
       }
@@ -1780,10 +1810,18 @@ export class Playback {
         this.scheduleRecovery(intent, old, stallReport, stoppedEarly);
         return;
       }
-      if (old && !this.bufferedRecovery && (!stoppedEarly || !await stoppedEarly) && this.run === intent.run) await this.stopRecoveryPlan(intent.run, old, stallReport);
+      if (old && !stopped && !this.bufferedRecovery && (!stoppedEarly || !await stoppedEarly) && this.run === intent.run) {
+        await this.stopRecoveryPlan(intent.run, old, stallReport);
+        stopped = true;
+      }
       if (this.run !== intent.run) return;
+      if (intent.frozenLive && !this.viewerVisible) {
+        this.resumeFrozenLive = () => { void request(); };
+        return;
+      }
       await this.request(intent, 0, 0);
-    }, seconds * 1000);
+    };
+    this.timer = setTimeout(() => { void request(); }, seconds * 1000);
     if (sampleOutput) void this.session.hdrOutput().then(sample => { output = sample; });
     if (!this.bufferedRecovery) this.patch({ retryAfterSeconds: seconds });
   }
@@ -2825,6 +2863,7 @@ export class Playback {
     if (this.watchdog) clearTimeout(this.watchdog);
     this.watchdog = undefined;
     this.held.delete(ended.sessionId);
+    if (this.watch) this.watch.livePicture = undefined;
     this.abandoned = ended;
     this.recovering = true;
     this.silentSource.start(RECOVERY_BACKOFF_SECONDS.slice(0, 3).map(liveRecoveryRest), silentSource =>
@@ -3153,7 +3192,9 @@ export class Playback {
     directBody?: { bytes: number; bps: number; at: number };
     format?: { audioOut?: { route?: string } | null } | null;
     diagnostics?: { connection?: string | null };
-  }, display?: { width?: number; height?: number }): boolean | undefined {
+    presentedFrames?: number;
+    liveRecoverySeekable?: readonly { start: number; end: number }[];
+  }, display?: { width?: number; height?: number }, livePictureBlocked = false): boolean | undefined {
     const current = this.box.get().playback;
     if (snapshot.sessionId !== current.sessionId || (this.recovering && !this.bufferedRecovery)) return;
     this.noteOutput(current.sessionId, snapshot.format?.audioOut?.route, snapshot.diagnostics?.connection);
@@ -3326,6 +3367,8 @@ export class Playback {
         this.saveDeliveryBody(delivery, sample);
       }
     }
+    if (!stale && plan?.live && snapshot.sessionId && current.phase === 'playing' &&
+        this.checkLivePicture(plan, snapshot, livePictureBlocked, at)) return;
     if (this.stall && !stale && snapshot.sessionId && current.phase === 'playing') {
       // A replacement's advancing startup clock cannot replenish its restart budget.
       const sample = this.replacementPending ? { ...snapshot, videoPresented: false, audioPresented: false } : snapshot;
@@ -3494,6 +3537,49 @@ export class Playback {
     await this.finish(plan, target, phase, last, this.reporting, false, completed);
   }
 
+  /** The watch surface can seek and reopen the currently mounted player. */
+  onLivePictureRecovery(sessionId: string, run: (action: LivePictureAction) => void): () => void {
+    const host = { sessionId, run };
+    this.livePictureHost = host;
+    return () => {
+      if (this.livePictureHost !== host) return;
+      this.livePictureHost = undefined;
+      this.watch?.livePicture?.suspend();
+    };
+  }
+
+  private checkLivePicture(plan: V.PlaybackPlan, snapshot: Parameters<Playback['snapshot']>[0], blocked: boolean,
+    at: V.Generations): boolean {
+    const host = this.livePictureHost;
+    const live = plan.live!;
+    if (!host || host.sessionId !== plan.sessionId || this.watch?.session !== plan.sessionId ||
+        this.discOwned || plan.purpose === 'preview' || plan.media === 'audio' || snapshot.audioOnlyOutput ||
+        plan.catchUp || live.mode === 'startOver') return false;
+    const picture = this.watch.livePicture ??= new FrozenLivePicture();
+    const now = Date.now();
+    this.livePictureReportedAt = now;
+    const transport = this.liveTransportIntent;
+    const action = picture.report({ ...plan, ...at }, snapshot, now, {
+      blocked: blocked || !this.viewerVisible || this.silentSource.active || this.recovering ||
+        this.pendingLiveTransport?.sessionId === plan.sessionId || this.viewerSwitchPending(plan.sessionId),
+      rewound: transport?.sessionId === plan.sessionId ? !transport.atLive : undefined,
+    });
+    if (!action) return false;
+    const { step, position } = action;
+    this.diagnostics?.log('warn', 'playback', livePictureDiagnostic(action));
+    if (step === 'lost') {
+      this.giveUp();
+      return true;
+    }
+    if (step === 'replace') {
+      if (action.rewound) this.liveTransportIntent = { sessionId: plan.sessionId, atLive: false };
+      this.recover(plan.sessionId, FROZEN_LIVE_REASON, position);
+      return true;
+    }
+    host.run(action);
+    return false;
+  }
+
   /** The current player can reopen its active source without asking for a new session. */
   onSourceRetry(sessionId: string, run: () => void): () => void {
     const retry = { sessionId, run };
@@ -3628,6 +3714,15 @@ export class Playback {
   }
 
   private stallDeadlineFor(watch: StallWatch, plan: V.PlaybackPlan | null): number | null {
+    const picture = this.watch?.livePicture;
+    if (plan?.live && this.livePictureHost?.sessionId === plan.sessionId) {
+      if (!this.viewerVisible || plan.live.interruption) return null;
+      // While this host still reports, the ladder owns a buffered stall. If
+      // reporting stops altogether the ordinary lost-session watchdog takes over.
+      if (picture?.owned && Date.now() - this.livePictureReportedAt < QUIET_SECONDS[0] * 1000) {
+        return this.livePictureReportedAt + QUIET_SECONDS[0] * 1000;
+      }
+    }
     const deadline = stallDeadline(watch, !!plan?.live, !!adaptiveVodPolicy(plan) &&
       plan?.paths.find(path => path.id === plan.selectedPathId)?.kind === 'transcode');
     return deadline === null ? null : Math.max(deadline, this.handoffUntil);
@@ -3696,7 +3791,8 @@ export class Playback {
         });
         return;
       }
-      this.recover(sessionId, stallReason(stall, now), undefined, true, undefined, undefined, this.canSampleHDR(plan));
+      if (this.watch?.livePicture?.replacing) this.giveUp();
+      else this.recover(sessionId, stallReason(stall, now), undefined, true, undefined, undefined, this.canSampleHDR(plan));
     };
     this.watchdog = setTimeout(() => check(true), Math.max(0, scheduledAt - Date.now()));
   }
@@ -3710,6 +3806,7 @@ export class Playback {
   private giveUp(serverEnded = false, switchFailure = '', rejected?: V.PlaybackPlan, refusal?: StartRefusal): void {
     const current = this.box.get().playback;
     const interrupted = serverEnded && !!this.watch?.presented;
+    this.resumeFrozenLive = undefined;
     const plan = current.plan ?? this.abandoned;
     const last = plan && this.lastPosition?.sessionId === plan.sessionId ? this.lastPosition : undefined;
     this.follow?.abort();
@@ -3834,6 +3931,7 @@ export class Playback {
   }
 
   private end(): void {
+    this.resumeFrozenLive = undefined;
     this.silentSource.cancel();
     this.liveOwner = undefined;
     this.clearPressedStart();

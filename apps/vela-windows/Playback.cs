@@ -212,9 +212,10 @@ internal sealed class Playback : IDisposable
             audioShaping = nextShaping;
             if (shapingChanged) shapingUnavailable = false;
             var cmd = Get(props,"command");
-            bool retry = source == key && attachmentKey == nextAttachment && !LiveTimeline.IsLive(plan)
-                && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
-            double start = retry ? vodSeekTarget ?? lastPosition : Num(plan, "positionSeconds");
+            bool liveRetry = LiveTimeline.IsLive(plan) && Get(cmd, "position").ValueKind == JsonValueKind.Number;
+            bool retry = source == key && attachmentKey == nextAttachment &&
+                Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand && (!LiveTimeline.IsLive(plan) || liveRetry);
+            double start = retry ? (liveRetry ? Num(cmd, "position") : vodSeekTarget ?? lastPosition) : Num(plan, "positionSeconds");
             // The server moved a timeshifted channel: follow it inside mpv's buffer, or open the stream there.
             bool moved = source == key && attachmentKey == nextAttachment && seek != seekKey && LiveTimeline.IsTimeshifted(plan);
             double livePosition = moved ? Read("time-pos") + offset : 0;
@@ -241,10 +242,10 @@ internal sealed class Playback : IDisposable
                 var live = Get(plan, "live");
                 var sessionId = Str(plan, "sessionId");
                 liveStartup = Str(path, "transport") == "hls" && LiveTimeline.IsTimeshifted(plan)
-                    ? new(live, LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
+                    ? new(live, retry && liveRetry ? start : LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
-                var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
+                var watchdog = !(retry && liveRetry) && decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
                     && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
                 waitingForFrame = seekFailed = playbackRestarted = videoPresented = false;
                 while (mpv.NextEvent(out _, out _) != 0) { }

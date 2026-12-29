@@ -134,3 +134,5 @@ export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingD
 export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';
 export * from './android-update';
 export * from './android-update-controller';
+
+export { FrozenLivePicture, livePictureDiagnostic } from './live/frozen-picture';

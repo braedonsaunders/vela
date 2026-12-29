@@ -238,7 +238,7 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
             {/* The session at a new height plays muted under the current one until its first picture,
                 then takes its place under the same key, so the view is never remounted. */}
             {[tile.next, tile.plan].map(plan => plan ? (
-              <Player key={plan.sessionId} tile={tile.slot} plan={plan} style={StyleSheet.absoluteFill}
+              <Player key={plan.sessionId} tile={tile.slot} plan={plan} livePictureRecovery={!!plan.live && !plan.catchUp && plan.live.mode !== 'startOver'} style={StyleSheet.absoluteFill}
                 command={plan === tile.next ? { id: tile.command?.id ?? 0, type: 'mute', muted: true } : tile.command ?? undefined}
                 onSnapshot={snapshot => controller.snapshot(tile.slot, snapshot)}
                 onError={failure => controller.failed(tile.slot, plan.sessionId, failure.message)} />

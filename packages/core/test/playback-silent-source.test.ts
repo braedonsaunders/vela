@@ -349,3 +349,79 @@ test('a different refusal on the first quick attempt shows the interruption and 
     expect(h.asks).toHaveLength(1);
   });
 });
+
+test('the live picture ladder owns a buffered stall and carries its budget through an owned replacement', async () => {
+  await withPlayback(async h => {
+    const movements: string[] = [];
+    const taken: PlaybackPlan[] = [];
+    await h.watch(channel, { owned: next => taken.push(next) });
+    h.answer(() => plan('replacement'));
+    const disconnect = h.playback.onLivePictureRecovery('old', action => movements.push(action.step));
+    for (let sec = 0; sec <= 18; sec++) {
+      h.playback.snapshot({ sessionId: 'old', live: null, position: 92, state: sec % 2 ? 'buffering' : 'playing',
+        bufferAheadSeconds: 10 + sec % 3, videoPresented: true });
+      if (sec === 7) expect(h.playback.recover('old')).toBe(false);
+      if (sec < 18) await h.advance(1000);
+    }
+    expect(movements).toEqual(['seek', 'reopen']);
+    expect(h.state().phase).toBe('preparing');
+    await h.advance(1000);
+    expect(h.asks.map(ask => ask.time)).toEqual([19000]);
+    expect(h.stops).toEqual(['old']);
+    expect(taken.map(next => next.sessionId)).toEqual(['replacement']);
+    disconnect();
+    h.playback.detach('old');
+    await h.playback.attach(channel, taken[0]!);
+    const disconnectReplacement = h.playback.onLivePictureRecovery('replacement', action => movements.push(action.step));
+    for (let sec = 0; sec <= 12; sec++) {
+      h.playback.snapshot({ sessionId: 'replacement', live: null, position: 0, state: 'loading', videoPresented: false });
+      if (sec < 12) await h.advance(1000);
+    }
+    expect(h.state()).toMatchObject({ phase: 'failed', errorCode: 'playback_stalled' });
+    expect(movements).toEqual(['seek', 'reopen']);
+    await h.advance(60000);
+    expect(h.asks).toHaveLength(1);
+    disconnectReplacement();
+  });
+});
+
+test('a server-ended source_silent notice supersedes a seek already issued by the picture ladder', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    const movements: string[] = [];
+    const disconnect = h.playback.onLivePictureRecovery('old', action => movements.push(action.step));
+    for (let sec = 0; sec <= 6; sec++) {
+      h.playback.snapshot({ sessionId: 'old', live: null, position: 92, state: 'buffering',
+        bufferAheadSeconds: 10, videoPresented: true });
+      if (sec < 6) await h.advance(1000);
+    }
+    expect(movements).toEqual(['seek']);
+    await h.end('source_silent');
+    await h.advance(5000);
+    expect(h.asks.map(ask => ask.time)).toEqual([7000, 9000, 11000]);
+    expect(h.state().errorCode).toBe('playback_interrupted');
+    expect(movements).toEqual(['seek']);
+    disconnect();
+  });
+});
+
+test('a queued live-picture replacement waits while the viewer is away', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    h.answer(() => plan('replacement'));
+    const disconnect = h.playback.onLivePictureRecovery('old', () => {});
+    for (let sec = 0; sec <= 18; sec++) {
+      h.playback.snapshot({ sessionId: 'old', live: null, position: 92, state: 'playing', bufferAheadSeconds: 10 });
+      if (sec < 18) await h.advance(1000);
+    }
+    h.playback.setViewerVisible(false);
+    await h.advance(12000);
+    expect(h.asks).toEqual([]);
+    expect(h.stops).toEqual([]);
+    h.playback.setViewerVisible(true);
+    await h.settle();
+    expect(h.asks.map(ask => ask.time)).toEqual([30000]);
+    expect(h.stops).toEqual(['old']);
+    disconnect();
+  });
+});

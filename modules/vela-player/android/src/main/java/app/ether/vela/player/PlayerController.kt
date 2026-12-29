@@ -751,6 +751,9 @@ internal class PlayerController(
       }
       "seek" -> {
         val seconds = command.number("seconds") ?: return "seek needs seconds"
+        // Give the watch's local recovery seek its window before the narrower
+        // encoded-audio guard can also reprepare the player.
+        if (command["liveRecovery"] == true) engine?.resetBitstreamQuiet()
         if (command["local"] != true || !canSeekBuffered(seconds)) return requestSeek(seconds)
         seek(seconds, preferSync = command["preferSync"] == true)
       }
@@ -801,7 +804,7 @@ internal class PlayerController(
         if (!ownsDisplay || engine == null) return "Picture-in-picture is unavailable"
         return host.enterPictureInPicture()
       }
-      "retry" -> retry()
+      "retry" -> retry(command.number("position"))
       else -> return "$type is not available in this player yet"
     }
     return null
@@ -958,13 +961,13 @@ internal class PlayerController(
   fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int = engine?.renderAss(bitmap, topEdge, minimumTextPixels, force) ?: -1
 
   /** Replays the plan as if it had just arrived. */
-  private fun retry() {
+  private fun retry(position: Double? = null) {
     val plan = plan ?: return
     val path = plan.selectedPath ?: return
     val url = path.url?.let(MediaAccessStore::resolve) ?: return
     activeSource = ""
     state.failure = null
-    start(plan, path, url, plan.sourceKey(path), pendingSeek ?: state.position)
+    start(plan, path, url, plan.sourceKey(path), position ?: pendingSeek ?: state.position)
   }
 
   private companion object {

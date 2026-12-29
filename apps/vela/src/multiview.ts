@@ -10,6 +10,7 @@ import { MultiviewController, type MultiviewSource } from '@vela/skin/src/widget
 import type { MultiviewOpenOptions } from '@vela/skin/src/widgets/multiview/context';
 import { liveSource } from '@vela/skin/src/widgets/guide';
 import { registerMultiview } from './multiview-registry';
+import { watchViewerVisibility } from './data/viewer-visibility';
 import type * as V from '@vela/protocol/types';
 
 const key = (prefix: string) => `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -40,6 +41,7 @@ export function useMultiviewController(store: Store, session: number | null, liv
     if (session === null || !live) return;
     let made: MultiviewController | null = null;
     let current = true;
+    let unwatch: (() => void) | undefined;
     store.live.access().then(access => {
       if (!current || !access) return;
       made = new MultiviewController({
@@ -47,11 +49,14 @@ export function useMultiviewController(store: Store, session: number | null, liv
         channelName: id => guideClockChannelById(live.view().guide, id)?.name ?? '',
         report: (operation, error) => { if (__DEV__) console.warn(`[vela-multiview] ${operation}`, error instanceof Error ? error.message : error); },
         startSilent: quietPlayback(),
+        livePictureLog: message => store.diagnostics.ring.log('warn', 'playback', message),
       });
+      unwatch = watchViewerVisibility(away => made?.setViewerVisible(!away));
       setController(made);
     }, () => undefined);
     return () => {
       current = false;
+      unwatch?.();
       made?.dispose();
       setController(null);
     };

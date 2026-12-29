@@ -386,11 +386,13 @@ async function create({ window, emit }) {
         const now = await liveNow(origin);
         moved = { from: now.position, target: serverSeekTarget(now.window, now.position, plan) };
       }
-      const loading = source !== key || moved?.target === null;
+      const c = props.command;
+      const retry = source === key && isLive(plan) && c?.type === 'retry' && c.id > lastCommand && Number.isFinite(c.position);
+      const loading = retry || source !== key || moved?.target === null;
       if (loading) {
         // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
         liveStartup = selected.transport === 'hls' && isTimeshifted(plan)
-          ? { key: ++liveStartupId, live: plan.live, requested: requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
+          ? { key: ++liveStartupId, live: plan.live, requested: retry ? c.position : requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
         clearLoad();
         const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
@@ -414,8 +416,10 @@ async function create({ window, emit }) {
       }
       // Live pause and play are the viewer's, held here: a refreshed live plan does not undo them.
       if (!isLive(plan) || loading) await cmd('set_property','pause',plan.state === 'paused');
-      const c = props.command;
-      if (c && c.id > lastCommand && isLive(plan) && ['play','pause','seek','seekBy','catchUp'].includes(c.type)) {
+      if (retry) {
+        lastCommand = c.id;
+        send('command', { id: c.id, ok: true });
+      } else if (c && c.id > lastCommand && isLive(plan) && ['play','pause','seek','seekBy','catchUp'].includes(c.type)) {
         lastCommand = c.id;
         const refusal = await liveCommand(c, liveStartup?.clockOrigin ?? (selected.timelineOriginSeconds || 0));
         send('command', refusal ? {id:c.id,ok:false,failure:{kind:'action',message:refusal,recoverable:true}} : {id:c.id,ok:true});

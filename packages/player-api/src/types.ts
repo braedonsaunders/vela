@@ -109,6 +109,8 @@ export interface VelaPlayerProps {
   session?: PlaybackSession;
   /** A server plan, translated by the implementation; used instead of `session`. */
   plan?: PlaybackPlan;
+  /** This watch handles live stalls from the host’s snapshots. */
+  livePictureRecovery?: boolean;
   /** Prepare one paused frame without claiming audio focus or the foreground picture. */
   preroll?: boolean;
   playActionId?: string;

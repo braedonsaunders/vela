@@ -17,6 +17,7 @@ import { applyNativeCaptions } from './native-captions';
 export function detachMedia(context: HostContext) {
   for (const remove of context.lifecycle.listeners) remove();
   context.lifecycle.listeners = [];
+  context.watchdog.samplePresentedFrames = undefined;
 }
 export function bindMedia(context: HostContext, token: Generation) {
   const { video } = context.surface;
@@ -45,6 +46,21 @@ export function bindMedia(context: HostContext, token: Generation) {
   if (!context.watchdog.frameSeen) {
     const callback = video.requestVideoFrameCallback?.(firstFrame);
     if (callback !== undefined) context.lifecycle.listeners.push(() => video.cancelVideoFrameCallback(callback));
+  }
+  if (context.session.current?.livePictureRecovery && video.requestVideoFrameCallback) {
+    let callback: number | undefined;
+    let frames: number | undefined;
+    context.watchdog.samplePresentedFrames = () => {
+      // Sample at report cadence without subscribing to every displayed frame.
+      if (callback === undefined) callback = video.requestVideoFrameCallback((_time, metadata) => {
+        callback = undefined;
+        if (sameMedia()) frames = metadata.presentedFrames;
+      });
+      return frames;
+    };
+    context.lifecycle.listeners.push(() => {
+      if (callback !== undefined) video.cancelVideoFrameCallback(callback);
+    });
   }
   const fallback = decodedVideoFrame();
   for (const name of ['loadeddata', 'timeupdate', 'seeking', 'seeked'] as const) {

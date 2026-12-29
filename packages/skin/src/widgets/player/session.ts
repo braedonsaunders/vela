@@ -573,6 +573,25 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
     return vela.playback.onSourceRetry(sessionId, () => send({ type: 'retry' }));
   }, [vela, sessionId, external, send]);
 
+  const livePictureCommands = useRef(new Set<number>());
+  const livePictureRecovery = !!plan?.live && !plan.catchUp && plan.live.mode !== 'startOver' && plan.media !== 'audio';
+  useLayoutEffect(() => {
+    if (!sessionId || !livePictureRecovery) return;
+    const disconnect = vela.playback.onLivePictureRecovery(sessionId, action => {
+      const command: Command | undefined = action.step === 'reopen'
+        ? { type: 'retry', id: ++nextId.current, position: action.position }
+        : action.target === undefined ? undefined
+          : { type: 'seek', id: ++nextId.current, seconds: action.target, local: true, liveRecovery: true };
+      if (!command) return;
+      livePictureCommands.current.add(command.id);
+      setSent({ command, on: sessionId });
+    });
+    return () => {
+      disconnect();
+      livePictureCommands.current.clear();
+    };
+  }, [vela, sessionId, livePictureRecovery]);
+
   // An engine failure it can recover from is retried in place; anything else starts over where it stopped.
   const retry = useCallback(() => {
     if (failure?.recoverable && playback.plan) {
@@ -898,6 +917,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       backLabel: msg('ui.backSeconds', { seconds: settings.seekBack }),
       forwardLabel: msg('ui.forwardSeconds', { seconds: settings.seekForward }) },
     plan: versionFailure ? undefined : enginePlan,
+    livePictureRecovery,
     warmAdmission,
     recoveryRefusal: recoveryRefusal?.sessionId === sessionId ? recoveryRefusal : undefined,
     playActionId: playback.playActionId,
@@ -999,7 +1019,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       }
       if (next.failure === null) setFailure(null);
       if (next.state !== 'failed') ownerRef.current?.snapshot(next);
-      if (vela.playback.snapshot(next, next.format?.videoOut ?? undefined)) {
+      if (vela.playback.snapshot(next, next.format?.videoOut ?? undefined, viewerPaused.current || !focused)) {
         setQualityNotice(msg('player.quality.smootherPlayback'));
       }
       if (next.failure?.kind === 'network' && !next.failure.recoverable) setFailure(next.failure);
@@ -1017,6 +1037,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       else setFailure(error);
     },
     onCommand: event => {
+      if (livePictureCommands.current.delete(event.id)) return;
       if (!event.ok) vela.playback.publishedSeekRefused(sessionId, event.id);
       if (!event.ok && committedSeek.current?.commandId === event.id) committedSeek.current.seconds = null;
       if (!event.ok && event.id === pendingQuality.current) setPendingQualityId(undefined);

@@ -657,3 +657,59 @@ test('a cap refused before the lineup arrived names the channel once it is known
   expect(refusalTitle(refusal, '')).toBe('Acme IPTV allows 2 connections');
   expect(refusalTitle(refusal, 'ESPN')).toBe("ESPN's provider allows 2 connections");
 });
+
+test('a buffered multiview tile repairs in place, then retunes only that tile once', async () => {
+  const { source, calls } = fakeSource();
+  const tune = source.tune;
+  source.tune = async (channel, request) => ({
+    ...await tune(channel, request), live: { mode: 'adaptive' }, state: 'ready', revision: 1,
+    sourceGeneration: 1, seekGeneration: 1,
+  });
+  const originalNow = Date.now;
+  let now = 0;
+  Date.now = () => now;
+  const logs: string[] = [];
+  const mv = new MultiviewController({ source, livePictureLog: message => logs.push(message) });
+  try {
+    mv.add('a');
+    mv.add('b');
+    mv.open();
+    await settle();
+    const first = mv.view().tiles[0]!.plan!.sessionId;
+    const second = mv.view().tiles[1]!.plan!.sessionId;
+    const report = (id: string, state: Snapshot['state'] = 'playing') => mv.snapshot(0, {
+      ...playing(id), state, position: 40, bufferAheadSeconds: 10, sourceGeneration: 1, seekGeneration: 1,
+    });
+    report(first);
+    now = 6000;
+    report(first, 'buffering');
+    expect(mv.view().tiles[0]!.command).toMatchObject({ type: 'seek', liveRecovery: true });
+    mv.failed(0, first, 'Seek landed without media');
+    expect(mv.view().tiles[0]!.plan?.sessionId).toBe(first);
+    now = 12000;
+    report(first, 'failed');
+    expect(mv.view().tiles[0]!.command).toMatchObject({ type: 'retry', position: 40 });
+    now = 18000;
+    report(first, 'loading');
+    await settle();
+    const replacement = mv.view().tiles[0]!;
+    expect(replacement.plan?.sessionId).not.toBe(first);
+    expect(replacement.command?.type).toBe('mute');
+    expect(mv.view().tiles[1]!.plan?.sessionId).toBe(second);
+    expect(calls.stopped).toEqual([first]);
+    report(replacement.plan!.sessionId, 'loading');
+    now = 30000;
+    report(replacement.plan!.sessionId, 'loading');
+    expect(mv.view().tiles[0]!.state).toBe('failed');
+    expect(calls.tunes.map(ask => ask.channelId)).toEqual(['a', 'b', 'a']);
+    expect(logs).toEqual([
+      'Live picture seek, position=40.000s, still=6.0s, bufferedAhead=10.0',
+      'Live picture reopen, position=40.000s, still=12.0s, bufferedAhead=10.0',
+      'Live picture replace, position=40.000s, still=18.0s, bufferedAhead=10.0',
+      'Live picture lost, position=40.000s, still=12.0s, bufferedAhead=10.0',
+    ]);
+  } finally {
+    mv.dispose();
+    Date.now = originalNow;
+  }
+});

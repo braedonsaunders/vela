@@ -658,6 +658,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   /** A live channel, or a start-over plan (`mode: 'startOver'`, a growing programme from its start: window
    * start 0, a growing edge). Positions and the window share the plan's timeline. */
   live?: { mode: 'adaptive' | 'low-delay' | 'startOver'; anchor?: LiveAnchor; windowStartSeconds?: number; liveEdgeSeconds?: number; maxDriftSeconds?: number;
+    /** An announced interruption during which the player should wait for the existing stream. */
+    interruption?: 'ad' | 'server-restart';
     /** The server's view of how far the viewer is behind the live edge. */ behindLiveSeconds?: number;
     /** Wall-clock time of liveEdgeSeconds when the plan was issued; the edge grows in real time from it. */ edgeAt?: Timestamp;
     /** Present when the session has a rewind window: pause, seek inside the window and goLive. */ timeshift?: { maxMinutes: number } };

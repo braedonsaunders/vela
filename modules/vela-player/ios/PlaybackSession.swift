@@ -536,6 +536,9 @@ final class PlaybackSession {
                 self.state.loadProgress = progress
                 self.state.receivedMediaBytes = self.player?.receivedMediaBytes
                 self.report.publish(self.state, seekTarget: self.reportedSeekTarget, force: true)
+            } else if self.plan?.isLive == true && !self.ambient {
+                // A frozen picture may stop sending property events altogether.
+                self.report.publish(self.state, seekTarget: self.reportedSeekTarget)
             }
             self.report.heartbeat(self.state, seekTarget: self.reportedSeekTarget)
         }
@@ -1071,7 +1074,7 @@ final class PlaybackSession {
             player?.apply(preferences: next)
         case "retry":
             if let plan, let path = plan.selectedPath, let text = path.url, let url = resolve(text) {
-                let position = (plan.isLive && state.loaded) || path.isOriginalFile ? reportedSeekTarget ?? state.position : nil
+                let position = number(command["position"]) ?? ((plan.isLive && state.loaded) || path.isOriginalFile ? reportedSeekTarget ?? state.position : nil)
                 start(plan, path: path, url: url, source: plan.sourceKey(path), position: position)
             }
         default:
