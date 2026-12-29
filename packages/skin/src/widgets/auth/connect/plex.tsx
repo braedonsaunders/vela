@@ -135,14 +135,16 @@ function PlexApprovalButton({ url, height }: { url: string; height: number }) {
   </View>;
 }
 
+/** The code and its QR as one centred group. The QR is large enough to scan from a sofa. */
 function PlexCodeRow({ url, children }: { url: string; children: ReactNode }) {
   const { viewport } = useHost();
+  const look = useLook();
   const layout = useAuthLayout();
   const scale = tvCanvasScale(viewport.height);
-  const size = Math.round(Math.min(256, 220 * tvInterfaceMultiplier(viewport.tvInterfaceSize)) * scale);
-  return <View style={{ width: '100%', maxWidth: layout?.contentWidth, flexDirection: 'row', alignItems: 'center', gap: 24 * scale }}>
-    <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
-    <View testID="plex-approval-qr" pointerEvents="none" style={{ flexShrink: 0 }}>
+  const size = Math.round(Math.min(340, 300 * tvInterfaceMultiplier(viewport.tvInterfaceSize)) * scale);
+  return <View style={{ width: '100%', maxWidth: layout?.contentWidth, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 44 * scale }}>
+    <View style={look.box({ width: '290px', 'flex-shrink': '1' })}>{children}</View>
+    <View testID="plex-approval-qr" pointerEvents="none" style={{ flexShrink: 0, borderRadius: 14 * scale, overflow: 'hidden' }}>
       <QrCode url={url} pixels={size} label={msg('connect.plex.qrLabel')} />
     </View>
   </View>;
