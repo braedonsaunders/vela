@@ -1002,7 +1002,11 @@ export function importRecord(state: Loadable<PlaylistImportModel | null>): { val
     value: {
       state: state.load === 'failed' ? 'failed' : model.state, id: model.id, name: model.name, description: model.description, poster: model.poster,
       total: model.total, done: model.done, progress: model.total > 0 ? Math.min(1, model.done / model.total) : 0,
-      matched: model.matched.map(match => ({ index: match.index, item: keep(match.card), by: match.by, source: source(match.source) })),
+      ...(model.applied !== undefined ? { applied: model.applied } : {}),
+      matched: model.matched.map(match => ({
+        index: match.index, item: keep(match.card), by: match.by, source: source(match.source),
+        ...(match.matchedAlbum !== undefined ? { matchedAlbum: match.matchedAlbum } : {}),
+      })),
       unmatched: model.unmatched.map(miss => ({ index: miss.index, reason: miss.reason, source: source(miss.source), candidates: miss.candidates.map(keep) })),
       error: state.load === 'failed' ? state.code || state.error : model.error ?? '',
       truncated: !!model.truncated,

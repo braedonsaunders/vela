@@ -12,6 +12,7 @@
 // the device's own and never leave it. A source the active adapter cannot answer reads
 // `errors.<source> = { code: "unsupported" }` and the document hides that part.
 import type { RecordRef } from './screen';
+import type { PlaylistImportMatch } from './types';
 
 /** The kind of one argument, as written in a document (every value arrives as text and is parsed). */
 export interface VelaArgSpec {
@@ -356,9 +357,10 @@ export interface ImportRecord {
   poster: string;
   total: number;
   done: number;
+  applied?: number;
   /** 0..1 */
   progress: number;
-  matched: { index: number; item: RecordRef; by: 'isrc' | 'title'; source: { title: string; artist: string; album?: string } }[];
+  matched: { index: number; item: RecordRef; by: PlaylistImportMatch['by']; matchedAlbum?: string; source: { title: string; artist: string; album?: string } }[];
   unmatched: { index: number; reason: 'not_found' | 'ambiguous'; source: { title: string; artist: string; album?: string }; candidates: RecordRef[] }[];
   error: string;
   truncated: boolean;
