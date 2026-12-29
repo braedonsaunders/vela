@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { msg, type GuideScale } from '@vela/core';
+import type { LivePreviewMode } from '@vela/protocol/types';
 import type { ListRow } from '../../native-list';
 import type { GuideLook } from './look';
 import { guidePanelAction } from './tv-guide-keys';
@@ -23,15 +24,15 @@ export function TvGuideViewport({ tv, groupsOpen, panelOpen, still, horizontal, 
 const scales: readonly GuideScale[] = ['automatic', 'wider', 'closer'];
 
 export function TvGuideSettings({ look, still, inset, scale, onScale, preview, onPreview,
-  favouritesFirst, onFavouritesFirst, guides, tab, onTab, close }: {
+  previews, favouritesFirst, onFavouritesFirst, guides, tab, onTab, close }: {
   look: GuideLook; still: boolean; inset: number; scale: GuideScale; onScale(scale: GuideScale): void;
-  preview?: boolean; onPreview(enabled: boolean): void; favouritesFirst: boolean; onFavouritesFirst(enabled: boolean): void;
+  preview: LivePreviewMode; previews: readonly LivePreviewMode[]; onPreview(mode: LivePreviewMode): void; favouritesFirst: boolean; onFavouritesFirst(enabled: boolean): void;
   guides: { id: string; label: string }[]; tab: string; onTab(id: string): void; close(): void;
 }) {
   const [selected, setSelected] = useState('scale');
   const rows: ListRow[] = [
     { id: 'scale', title: msg('live.guideScale'), detail: msg(`live.guideScale.${scale}`) },
-    ...(preview === undefined ? [] : [{ id: 'preview', title: msg('live.guidePreview'), checked: preview }]),
+    ...(previews.length <= 1 ? [] : [{ id: 'preview', title: msg('live.guidePreview'), detail: msg(`live.guidePreview.${preview}`) }]),
     { id: 'favourites', title: msg('live.favouritesFirst'), checked: favouritesFirst },
     ...(guides.length <= 1 ? [] : [{ id: 'tab', title: msg('live.guides'), detail: guides.find(guide => guide.id === tab)?.label }]),
   ];
@@ -40,7 +41,7 @@ export function TvGuideSettings({ look, still, inset, scale, onScale, preview, o
     onPick={id => {
       setSelected(id);
       if (id === 'scale') onScale(scales[(scales.indexOf(scale) + 1) % scales.length]!);
-      else if (id === 'preview') onPreview(!preview);
+      else if (id === 'preview') onPreview(previews[(previews.indexOf(preview) + 1) % previews.length]!);
       else if (id === 'favourites') onFavouritesFirst(!favouritesFirst);
       else if (id === 'tab') onTab(guides[(guides.findIndex(guide => guide.id === tab) + 1) % guides.length]!.id);
     }} />;

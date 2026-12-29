@@ -6,9 +6,9 @@ import type { Snapshot } from '@vela/player-api';
 import { beginGuideUpdate, followsGuideUpdates, guideLineupReading, guideListingsStale, guideUpdateImmediate, guideUpdatePending, guideViewportLineup, hasGuideUpdateSupport, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideProgramme, type GuideRunwayModel, type RecordingOffer, type RecordingsApi, guideCalendarDays, guideFocus } from '@vela/core';
-import type { Channel } from '@vela/protocol/types';
+import type { Channel, LivePreviewMode } from '@vela/protocol/types';
 import type { LiveSource } from './source';
-import type { GuideWatchOrigin } from './phone-activation';
+import { guidePreviewModes, type GuideWatchOrigin } from './phone-activation';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
@@ -104,7 +104,7 @@ export interface LiveOptions {
   images?: Images;
   /** Whether a guide may tune by itself, only after an explicit action, or not at all. */
   previewAudio?: import('./tile').PreviewAudio;
-  previewMode?: import('@vela/protocol/types').LivePreviewMode;
+  previewMode?: LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
   openingMemory?: { read(): string | null; write(value: string): void; clear(): void };
@@ -291,7 +291,6 @@ export class LiveController {
       (id, promote, origin) => this.watchNow(id, false, promote, origin),
       options.previewAudio,
     );
-    this.tile.setMode(options.previewMode ?? 'auto');
     this.homeZap = new Zap(
       HOME_ZAP_WAIT,
       () => this.channels(),
@@ -321,6 +320,8 @@ export class LiveController {
     );
     this.guideViewState = guideViewOf(options.guideView);
     this.current = this.compose();
+    // A mode other than automatic publishes a view, which reads every field above.
+    this.tile.setMode(this.guidePreviewMode);
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -1081,13 +1082,30 @@ export class LiveController {
     return this.options.programmeActions?.(channel, programme);
   }
 
-  get canSetGuidePreview(): boolean { return this.canPreview && this.options.previewMode !== 'off'; }
+  private get previewKey(): string { return `guide-preview:${this.options.scope}`; }
+  private get favouritesFirstKey(): string { return `guide-favourites-first:${this.options.scope}`; }
 
-  setGuidePreview(enabled: boolean): void {
-    if (!this.canSetGuidePreview) return;
-    this.tile.setMode(enabled ? this.options.previewMode ?? 'auto' : 'off');
+  /** The preview behaviours this viewer can pick from; empty where the guide has no preview. */
+  get guidePreviewModes(): readonly LivePreviewMode[] {
+    return this.canPreview ? guidePreviewModes(this.options.previewMode ?? 'auto') : [];
+  }
+
+  /** The viewer's remembered behaviour while the server still allows it, else the server's. */
+  get guidePreviewMode(): LivePreviewMode {
+    const offered = this.options.previewMode ?? 'auto';
+    const kept = this.options.memory.get(this.previewKey);
+    return guidePreviewModes(offered).find(mode => mode === kept) ?? offered;
+  }
+
+  setGuidePreview(mode: LivePreviewMode): void {
+    if (!this.guidePreviewModes.includes(mode)) return;
+    this.options.memory.set(this.previewKey, mode);
+    this.tile.setMode(mode);
     this.sync();
   }
+
+  get guideFavouritesFirst(): boolean { return this.options.memory.get(this.favouritesFirstKey) !== 'no'; }
+  set guideFavouritesFirst(first: boolean) { this.options.memory.set(this.favouritesFirstKey, first ? 'yes' : 'no'); }
 
   get guidePreviewEnabled(): boolean { return this.canPreview && this.tile.previewEnabled; }
 

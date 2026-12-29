@@ -1,4 +1,5 @@
 import { msg } from '@vela/core';
+import type { LivePreviewMode } from '@vela/protocol/types';
 import type { TileView } from './tile';
 
 export interface PhoneGuideActivation {
@@ -22,6 +23,18 @@ export function guideRotationAction(previous: GuidePhoneOrientation, next: Guide
 export function phoneGuideTap(channelId: string, previewEnabled: boolean, tile: Pick<TileView, 'channelId' | 'state' | 'fullscreen'>, sideways = false) {
   return !sideways && previewEnabled && !tile.fullscreen && (tile.channelId !== channelId || tile.state !== 'playing')
     ? 'preview' : 'watch';
+}
+
+/** Select in a guide whose preview is tuned by Select: the first tunes it, the second watches it,
+ * without waiting for a slow channel's first picture. */
+export function selectTunesPreview(mode: LivePreviewMode, channelId: string, tile: Pick<TileView, 'channelId' | 'state' | 'fullscreen'>) {
+  return mode === 'on-click' && !tile.fullscreen &&
+    (tile.channelId !== channelId || tile.state !== 'playing' && tile.state !== 'connecting');
+}
+
+/** The preview behaviours a viewer can pick where the server allows `offered`. */
+export function guidePreviewModes(offered: LivePreviewMode): readonly LivePreviewMode[] {
+  return offered === 'off' ? [] : offered === 'on-click' ? ['on-click', 'off'] : ['auto', 'on-click', 'off'];
 }
 
 export function guideTapAction(activation: PhoneGuideActivation, channelId: string): string {

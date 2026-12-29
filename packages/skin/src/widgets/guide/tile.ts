@@ -176,6 +176,9 @@ export class Tile {
 
   get previewEnabled(): boolean { return this.mode !== 'off'; }
 
+  /** Only Select tunes the preview: a channel the viewer tuned stays while the highlight moves on. */
+  private get pinned(): boolean { return this.mode === 'on-click' && this.manual; }
+
   private get allowed(): boolean {
     if (this.fullscreen) return true;
     if (this.mode === 'off') return false;
@@ -219,7 +222,8 @@ export class Tile {
   setMode(mode: LivePreviewMode): void {
     if (this.mode === mode) return;
     this.mode = mode;
-    if (mode !== 'auto') this.manual = false;
+    // Choosing tune-on-select keeps the channel already on show; the highlight just stops moving it.
+    if (mode !== 'auto') this.manual = mode === 'on-click' && this.held !== null;
     this.settle();
     this.changed();
   }
@@ -371,7 +375,7 @@ export class Tile {
 
   /** The grid committed a focus move. Retire the old preview while navigation settles. */
   focusSelection(channelId: string, schedule: (ready: () => void) => () => void): void {
-    if (!this.inputs.open || this.fullscreen || channelId === this.target) return;
+    if (!this.inputs.open || this.fullscreen || this.pinned || channelId === this.target) return;
     this.selectPreview(channelId);
     this.awaitingGuideFocus = true;
     this.scheduleSelection(schedule);
@@ -385,7 +389,7 @@ export class Tile {
       if (channelId !== this.target && !replaceFocus) return;
       this.awaitingGuideFocus = false;
     }
-    if (channelId === this.target) return;
+    if (this.pinned || channelId === this.target) return;
     this.selectPreview(channelId);
     if (schedule) this.scheduleSelection(schedule);
     this.settle();

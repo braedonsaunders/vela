@@ -40,7 +40,7 @@ import { focusShellNavigation, useGuideTopRequest } from './top';
 import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
 import { guideReturnClock } from './return-time';
-import { phoneGuideTap, type PhoneGuideActivation } from './phone-activation';
+import { phoneGuideTap, selectTunesPreview, type PhoneGuideActivation } from './phone-activation';
 import { guideHeaderSpace, guidePhoneOrientation, GUIDE_PREVIEW_GAP, phoneGuideActions, phoneGuideSidebar, TOUCH_GUIDE_HEADER_ESTIMATE, TV_GUIDE_HEADER_ESTIMATE } from './phone-layout';
 import { TvLivePanel } from './tv-panel';
 import { tvProgrammeOptions } from './tv-programme-options';
@@ -250,8 +250,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     setOptionPick({ channel, programme });
     tvGroups.showOptions();
   }, [tvGroups.showOptions]);
-  const [tvPreview, setTvPreview] = useState(() => controller.guidePreviewEnabled);
-  const [favouritesFirst, setFavouritesFirst] = useState(true);
+  const [previewMode, setPreviewMode] = useState(() => controller.guidePreviewMode);
+  const tvPreview = previewMode !== 'off';
+  const [favouritesFirst, setFavouritesFirst] = useState(() => controller.guideFavouritesFirst);
   const groupWidth = Math.min(420, viewport.width - 56);
   const [groupSerial, setGroupSerial] = useState(0);
   const groupChoices = useMemo(() => Surface?.nativeGroups ? channelFilterOptions(model.groups)
@@ -489,7 +490,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     return true;
   }, [controller, tvPromote, watch]);
   const tapChannel = useCallback((channelId: string, programmeId?: string) => {
-    if (phoneGuideTap(channelId, phoneLayout && controller.guidePreviewEnabled, controller.view().tile, sideways) === 'watch') {
+    const playing = controller.view().tile;
+    if (!selectTunesPreview(controller.guidePreviewEnabled && !sideways ? controller.guidePreviewMode : 'off', channelId, playing)
+        && phoneGuideTap(channelId, phoneLayout && controller.guidePreviewEnabled, playing, sideways) === 'watch') {
       watch(channelId, programmeId);
       return;
     }
@@ -950,9 +953,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         }} /> : null}
       {tvGroups.settings ? <TvGuideSettings look={look} still={still} inset={side} scale={guideScale}
         onScale={scale => controller.setGuideView({ scale, zoom: undefined })}
-        preview={controller.canSetGuidePreview ? tvPreview : undefined} onPreview={enabled => {
-          setTvPreview(enabled); controller.setGuidePreview(enabled);
-        }} favouritesFirst={favouritesFirst} onFavouritesFirst={setFavouritesFirst}
+        preview={previewMode} previews={controller.guidePreviewModes} onPreview={mode => {
+          setPreviewMode(mode); controller.setGuidePreview(mode);
+        }} favouritesFirst={favouritesFirst} onFavouritesFirst={first => {
+          setFavouritesFirst(first); controller.guideFavouritesFirst = first;
+        }}
         guides={guideChoices} tab={shownTab} onTab={setTab} close={tvGroups.closeSettings} />
       : tvGroups.open ? <TvGuideGroups look={look} inset={side} filter={tvGroups.filter ?? shownFilter} groups={tvGroupNames} still={still} favourites={tvGroupIndex?.has('favourites') === true}
         close={tvGroups.finish} preview={tvGroups.preview} commit={commitTvGroup} settings={tvGroups.showSettings} /> : null}
