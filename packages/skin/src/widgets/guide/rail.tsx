@@ -91,7 +91,7 @@ export const RailCell = memo(function RailCell({ look, identity, touch, activati
         </Line>
       ) : null}
       {slim ? <Line nativeID={`guide-name-${channel.id}`} look={look} size={11} lines={row >= 52 ? 2 : 1}
-        style={{ width: width - 4, marginHorizontal: -6, paddingHorizontal: 6, textAlign: 'center' }}>{channel.name}</Line> : null}
+        style={{ width: width - 4, maxWidth: width - 4, marginHorizontal: -6, paddingHorizontal: 6, textAlign: 'center' }}>{channel.name}</Line> : null}
       {!small || identity ? <RailText look={look} channel={channel} lightweight={lightweight} /> : null}
     </Press>
   );
