@@ -38,6 +38,7 @@ import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
 import { guideReturnClock } from './return-time';
 import { phoneGuideTap, type PhoneGuideActivation } from './phone-activation';
 import { phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, touchGuidePicture } from './phone-layout';
+import { TvGuideGroups, useTvGuidePanels } from './tv-guide-panels';
 import { GUIDE_GROUP_TRIGGER, GuideGroupPanel, useGuideGroupPanel } from './group-panel';
 
 /** A search hand-off: open on this channel (and programme) at this minute of the shown day. */
@@ -229,6 +230,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const nowList = useRef<{ toTop(): void }>(null);
   const visible = active && (Surface?.retainWhileCovered || !tile.fullscreen);
   // Always leave a strip of guide to tap for closing.
+  const tvGroups = useTvGuidePanels(visible, grid);
   const groupWidth = Math.min(420, viewport.width - 56);
   const [groupSerial, setGroupSerial] = useState(0);
   const groupChoices = useMemo(() => Surface?.nativeGroups ? channelFilterOptions(model.groups)
@@ -760,7 +762,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           : <GuideTabs look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />
       ) : null}
       </GuideToolbar>
-      <View style={{ flex: 1, minHeight: 0, flexDirection: horizontalPreview ? 'row' : 'column' }}>
+      <View style={{ flex: 1, minHeight: 0, overflow: 'hidden' }}>
+      <View aria-hidden={tvGroups.open || undefined} {...{ inert: tvGroups.open }}
+        style={{ flex: 1, minHeight: 0, transform: tvGroups.open ? [{ translateX: 350 }] : undefined, flexDirection: horizontalPreview ? 'row' : 'column' }}>
         {horizontalPreview ? preview : null}
         <GuideBody
           look={look}
@@ -801,11 +805,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           onTimeShift={shift}
           onGroups={phone && !nativeGroups ? openGroups : undefined}
           nativeGroups={nativeGroups}
+          onTvGroups={tvGroups.show}
           onRange={onRange}
           onVisible={onVisible}
           onViewport={onViewport}
           onAll={() => { setFilter('all'); setTab(''); }}
         />
+      </View>
+      {tvGroups.open ? <TvGuideGroups look={look} filter={shownFilter} groups={model.groups} still={still} close={tvGroups.close} /> : null}
       </View>
     </View>
     {phone && visible && !nativeGroups ? <GuideGroupPanel look={look} filter={shownFilter} groups={model.groups} onPick={setFilter}
@@ -858,6 +865,7 @@ interface BodyProps {
   onNow(): void;
   onTimeShift(hours: number): void;
   onGroups?(): void;
+  onTvGroups: GridProps['onTvGroups'];
   nativeGroups?: GridProps['nativeGroups'];
   onAll(): void;
 }
@@ -924,6 +932,7 @@ function GuideBody(props: BodyProps) {
         onTimeShift={props.onTimeShift}
         onGroups={props.onGroups}
         nativeGroups={props.nativeGroups}
+        onTvGroups={props.onTvGroups}
         onRange={props.onRange}
         onVisible={props.onVisible}
         onViewport={props.onViewport}

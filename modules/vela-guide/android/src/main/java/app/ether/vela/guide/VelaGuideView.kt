@@ -91,7 +91,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var hasDrawing = false
   private val frame = Choreographer.FrameCallback(::advance)
   private val logoQuiet = Runnable(::loadVisibleLogos)
+  private var pendingGroupLeft = false
   private val startHeldTime = Runnable {
+    pendingGroupLeft = false
     if (heldKey == KeyEvent.KEYCODE_DPAD_LEFT || heldKey == KeyEvent.KEYCODE_DPAD_RIGHT) {
       data?.let { beginTimeTravel(heldKey, it) }
     }
@@ -491,6 +493,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
             onExit(mapOf("toolbar" to false, "navigation" to true))
           }
         } else if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+          if (began && keyCode == KeyEvent.KEYCODE_DPAD_LEFT && current.listingMinute >= 0 &&
+              (minute <= current.listingMinute || selectedCell(current)?.let { current.listingMinute >= it.start && current.listingMinute < it.end } == true)) {
+            pendingGroupLeft = true
+            postDelayed(startHeldTime, 350L)
+            return true
+          }
+          if (pendingGroupLeft) return true
           if (event.repeatCount > 0) {
             beginTimeTravel(keyCode, current)
             val repeatMs = event.eventTime - timeKeyAt
@@ -519,7 +528,9 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (!isGuideKey(keyCode) || !active) return super.onKeyUp(keyCode, event)
     if (heldKey == keyCode) {
       if (diagnostics) Log.i("VelaGuide", "preview key-up ${event.eventTime} received ${SystemClock.uptimeMillis()}")
+      val groups = pendingGroupLeft && !event.isCanceled && isFocused
       endDirection()
+      if (groups) onExit(mapOf("toolbar" to false, "groups" to true))
     }
     return true
   }
@@ -637,6 +648,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun endDirection(wasFocused: Boolean = isFocused) {
     removeCallbacks(startHeldTime)
+    pendingGroupLeft = false
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
     travelSpeed = 0.0

@@ -187,6 +187,11 @@ final class VelaGuideCollectionView: ExpoView {
     private lazy var nativeDiagnostics = GuideNativeDiagnostics(surface: "guide")
     private var target: IndexPath?
     private var displacedCursor: GuideLineupCursor?
+    private var groupLeft: DispatchWorkItem?
+    private var canOpenGroups: Bool {
+        guard now >= 0, let target else { return false }
+        return focusMinute <= now || layout.metadata(at: target).minute <= now
+    }
     private var focusMinute: CGFloat = -1
     var diagnostics = false { didSet { traceMount() } }
     private var tracedMount = false
@@ -604,6 +609,7 @@ final class VelaGuideCollectionView: ExpoView {
             emit(target, press: false)
         } else if context.previouslyFocusedView === self {
             resignFirstResponder()
+            groupLeft?.cancel(); groupLeft = nil
             stopGlide()
             resetDrive()
             reportWindow()
@@ -667,6 +673,19 @@ final class VelaGuideCollectionView: ExpoView {
             }
             guard let direction = direction(for: press) else { return true }
             nameMotion.stop()
+            if direction == .left, canOpenGroups {
+                let pending = DispatchWorkItem { [weak self] in
+                    guard let self, self.groupLeft != nil else { return }
+                    self.groupLeft = nil
+                    if self.isFocused, self.enabled, !self.atEdge(.left) {
+                        self.beginGlide(.left, time: CACurrentMediaTime())
+                    }
+                }
+                groupLeft = pending
+                pressDirections.insert(direction)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: pending)
+                return false
+            }
             guard !atEdge(direction) else { return true }
             pressDirections.insert(direction)
             beginGlide(direction, time: press.timestamp)
@@ -694,7 +713,11 @@ final class VelaGuideCollectionView: ExpoView {
             }
             guard let direction = direction(for: press), pressDirections.remove(direction) != nil else { return true }
             lastInput = (direction, CACurrentMediaTime())
-            if remoteHold != direction { endHold(direction) }
+            if direction == .left, let pending = groupLeft {
+                pending.cancel()
+                groupLeft = nil
+                if activate { onExit(["toolbar": false, "groups": true]) }
+            } else if remoteHold != direction { endHold(direction) }
             return false
         }
     }
@@ -709,6 +732,13 @@ final class VelaGuideCollectionView: ExpoView {
         let name = long ? String(type.dropFirst(4)).lowercased() : type
         guard let direction = GuideTVDirection(rawValue: name) else { return }
         let time = CACurrentMediaTime()
+        if direction == .left, groupLeft != nil { return }
+        if direction == .left, !long, action == 1, held != .left, canOpenGroups,
+           lastInput.map({ $0.direction != direction || time - $0.time > 0.12 }) ?? true {
+            lastInput = (direction, time)
+            onExit(["toolbar": false, "groups": true])
+            return
+        }
         if long {
             if action == 0, !atEdge(direction) {
                 remoteHold = direction

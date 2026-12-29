@@ -12,6 +12,9 @@ type Target = { id: string; label: string; channel: string; index: number; minut
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
+import { GUIDE_HOLD_MS, opensTvGuideGroups } from '../tv-guide-keys';
+import { isTvFocus } from '../../../tv-focus';
+
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
 const REST_WINDOW = 120;
 const WINDOW_INTERVAL = 100;
@@ -449,6 +452,22 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       return;
     }
     if (!target) return;
+    if (key === 'ArrowLeft' && isTvFocus() && (pendingLeft !== undefined ||
+        !event.repeat && opensTvGuideGroups(target.minute, read().data.now))) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pendingLeft === undefined) pendingLeft = setTimeout(() => {
+        pendingLeft = undefined;
+        if (!read().active) return;
+        held = key;
+        names.stop();
+        nativeScroll = false;
+        engine.keyDown('ArrowLeft', view.performance.now());
+        selectionPending = true;
+        invalidate();
+      }, GUIDE_HOLD_MS);
+      return;
+    }
     if (key === 'Enter') {
       // Activate the programme on this keydown. The next listings frame can
       // move a transparent button before the browser dispatches its click.
@@ -500,7 +519,14 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     invalidate();
   }
 
+  let pendingLeft: ReturnType<typeof setTimeout> | undefined;
   function keyUp(event: KeyboardEvent) {
+    if (event.key === 'ArrowLeft' && pendingLeft !== undefined) {
+      clearTimeout(pendingLeft);
+      pendingLeft = undefined;
+      if (read().active) read().onExit({ nativeEvent: { toolbar: false, groups: true } });
+      return;
+    }
     if (held !== event.key) return;
     held = undefined;
     engine.keyUp();
@@ -659,6 +685,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       invalidate();
     },
     dispose() {
+      clearTimeout(pendingLeft);
       disposed = true;
       names.dispose();
       reduceMotion.removeEventListener?.('change', motionPreferenceChanged);
