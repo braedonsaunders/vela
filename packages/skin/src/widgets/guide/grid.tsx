@@ -34,7 +34,7 @@ import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
 import type { PhoneGuideActivation } from './phone-activation';
-import { COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, phonePreviewFolded, touchGuideRail } from './phone-layout';
+import { COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, phonePreviewFolded } from './phone-layout';
 import { guideScrollHost } from '../../tv-focus';
 
 interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
@@ -155,7 +155,7 @@ function SharedGuideGrid(props: GridProps) {
   const row = props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
   const rulerHeight = props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : props.touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const compactRail = small || props.compact;
-  const ordinaryRail = touchGuideRail(railWidth(compactRail && (!props.touchGuide || small), Platform.isTV), props.touchGuide);
+  const ordinaryRail = railWidth(compactRail && (!props.touchGuide || small), Platform.isTV);
   const nameRoot = useRef<ComponentRef<typeof View>>(null);
   const [layout, setLayout] = useState<{ width: number; height: number } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ channel: string; programme: string }>();

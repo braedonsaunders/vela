@@ -299,9 +299,11 @@ export function menuRoom(wanted: number, screenBottom: number, top: number): num
 export function rulerTimesOffset(clock: number | null, clockWidth: number, width: number, viewport: number): number | null {
   'worklet';
   if (clock === null) return null;
-  const right = clock + clockWidth;
+  const gap = 6;
+  const right = clock + clockWidth + gap;
   if (right + width <= viewport) return right;
-  return clock - width >= 0 ? clock - width : Math.max(0, viewport - width);
+  const left = clock - width - gap;
+  return left >= 0 ? left : null;
 }
 
 

@@ -1,4 +1,4 @@
-/** Wide touch rails trade the separate number column for a badge at the bottom of the logo. */
+/** Wide touch rails budget two lines of channel name beside an unobstructed logo. */
 export function guideChannelRail(ordinary: number, viewport: number, wideTouch: boolean): number {
   if (!wideTouch || viewport <= 0) return ordinary;
   // 12 average-width characters per line, with room for a favourite marker.

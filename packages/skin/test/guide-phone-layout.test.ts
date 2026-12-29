@@ -21,8 +21,9 @@ describe('upright phone guide', () => {
   });
 
   test('the programme times stand beside the clock, on the side with room', () => {
-    expect(rulerTimesOffset(60, 88, 120, 306)).toBe(148);
-    expect(rulerTimesOffset(214, 88, 120, 306)).toBe(94);
+    expect(rulerTimesOffset(60, 88, 120, 306)).toBe(154);
+    expect(rulerTimesOffset(214, 88, 120, 306)).toBe(88);
+    expect(rulerTimesOffset(75, 72, 124, 230)).toBeNull();
     expect(rulerTimesOffset(null, 88, 120, 306)).toBeNull();
   });
 

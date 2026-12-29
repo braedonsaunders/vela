@@ -364,7 +364,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         timeline.frame = CGRect(x: x, y: header, width: width, height: height)
         railHost.frame = CGRect(x: rtl ? width : 0, y: header, width: rail, height: height)
         ruler.frame = CGRect(x: x, y: 0, width: width, height: header)
-        let pad: CGFloat = style.small ? 12 : 20
+        let pad: CGFloat = style.small ? 6 : 20
         cornerBackground.frame = CGRect(x: railHost.frame.minX, y: 0, width: rail, height: header)
         corner.frame = CGRect(x: railHost.frame.minX + pad, y: 0, width: max(0, rail - 2 * pad), height: header)
         corner.textAlignment = rtl ? .right : .left

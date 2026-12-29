@@ -1,6 +1,6 @@
 import { guideScaleMinutes } from './geometry';
 import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, type GuideChannelIdentity } from './channel-layout';
-import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, touchGuideRail } from './phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
 import { guideCalendarDays, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
@@ -182,14 +182,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   // Keep its bounded paint window and reserve the extra runway for wide layouts.
   const wideTouchRunway = androidTouch && !small && !compact && !nowList;
   const baseDayLabel = (touch || touchGuide) && small ? model.days.find(d => d.offset === model.day)?.label ?? '' : model.dayLabel;
-  const dayLabel = cornerCount ? `${baseDayLabel} · ${cornerCount}` : baseDayLabel;
+  const slimCorner = touchGuide && small;
+  const dayLabel = cornerCount ? (slimCorner ? cornerCount : `${baseDayLabel} · ${cornerCount}`) : baseDayLabel;
   const ruler = compactPhone ? COMPACT_PHONE_GUIDE_RULER : touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const row = compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
     : (compact ? 44 : rowHeight(small || touchGuide, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
   const identity = useMemo(() => props.touchGuide && (nowList || !small) ? guideChannelIdentity(nowList, !!compactPhone) : undefined,
     [props.touchGuide, nowList, small, compactPhone]);
   const panelWidth = measuredWidth || props.initialWidth;
-  const rail = nowList ? 0 : guideChannelRail(touchGuideRail(railWidth(small || compact && !touchGuide, !touch && !web), touchGuide),
+  const rail = nowList ? 0 : guideChannelRail(railWidth(small || compact && !touchGuide, !touch && !web),
     panelWidth, touchGuide && !small);
   const programmeWidth = Math.max(1, panelWidth - rail);
   const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
@@ -397,12 +398,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const calendarDays = useMemo(() => model.startsAt === undefined ? undefined
     : guideCalendarDays(Date.now(), firstDay, lastDay, locale).map(day => {
       if (cornerCount) {
-        const label = `${day.shortLabel} · ${cornerCount}`;
+        const label = slimCorner ? cornerCount : `${day.shortLabel} · ${cornerCount}`;
         return { ...day, shortLabel: label, label };
       }
       return day.offset === model.day ? { ...day, label: model.dayLabel } : day;
     }),
-  [cornerCount, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
+  [cornerCount, slimCorner, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
   const nameMotion = !props.still && !props.lite;
   const deltaRows = Surface.rowDeltas === true && !nowList;
   const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway) : undefined,

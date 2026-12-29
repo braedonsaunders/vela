@@ -478,8 +478,8 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const pathname = usePathname();
   const liveView = useDeferredValue(useLiveBindings(!live?.budgetedGuide || pathname !== '/live'));
   const multiviewContext = useMultiview();
-  const previewActive = usePreviewActivity(pathname);
-  useLayoutEffect(() => live?.setAmbientAllowed(previewActive), [live, previewActive]);
+  const { focused: previewActive, foreground: previewForeground } = usePreviewActivity(pathname);
+  useLayoutEffect(() => live?.setAmbientAllowed(previewActive, previewForeground), [live, previewActive, previewForeground]);
   const heroPreviewing = state.previews.heroId !== '' && state.previews.url !== '';
   const view = useViewState(held => shownHeroes(state, held).map(card => card.id), state.search.query, heroPreviewing, pathname === '/');
   const [docIndex, setDocIndex] = useState(initialDocument);

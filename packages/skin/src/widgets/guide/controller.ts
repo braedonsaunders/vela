@@ -253,6 +253,7 @@ export class LiveController {
   private viewportTimer: ReturnType<typeof setTimeout> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ambientAllowed = true;
+  private ambientForeground = true;
   private previewPipCandidate: string | undefined;
   private previewPipOwner: string | undefined;
   private previewPipTransition: ReturnType<typeof setTimeout> | undefined;
@@ -508,8 +509,9 @@ export class LiveController {
   }
 
   /** Only the ambient tile follows viewer idleness. The guide and full-screen watch stay open. */
-  setAmbientAllowed(allowed: boolean): void {
+  setAmbientAllowed(allowed: boolean, foreground = allowed): void {
     this.ambientAllowed = allowed;
+    this.ambientForeground = foreground;
     this.sync();
   }
 
@@ -1947,11 +1949,13 @@ export class LiveController {
   private updateTile(): void {
     const inGuide = (!this.guideCovered || this.retainCoveredPreview) && (this.surfaces.get('guide')?.previews ?? 0) > 0;
     const ambient = inGuide || (this.surfaces.get('home')?.previews ?? 0) > 0;
+    // A foreground touch guide can sit under a dialog in another window of the same app.
+    const allowed = inGuide && this.retainCoveredPreview ? this.ambientForeground : this.ambientAllowed;
     if (!inGuide) this.openingTuneOrder = undefined;
     const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;
     this.tile.update({
       open: this.guidePictureInPictureHeld ||
-        ambient && this.ambientAllowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
+        ambient && allowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
       order: this.guide?.tuneOrder ?? opening ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

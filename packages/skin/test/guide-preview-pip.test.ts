@@ -112,6 +112,9 @@ test('touch covers and slot changes keep the presented plan and player identity 
       expect(current?.key).toBe(original?.key);
       expect(current?.type).toBe(original?.type);
     };
+    controller.setAmbientAllowed(false, true);
+    expectSame(shown);
+    controller.setAmbientAllowed(true, true);
     for (const covered of [false, true]) {
       controller.setGuideCovered(covered);
       expectSame(shown);

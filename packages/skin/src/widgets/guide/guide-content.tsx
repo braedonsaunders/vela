@@ -677,16 +677,20 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       <GuideToolbar>
       {phone ? (
         <View style={{ zIndex: 10, flexDirection: 'row', alignItems: 'center', minHeight: PHONE_CONTROL.target,
-          gap: viewport.width < 360 ? 2 : 5,
-          paddingHorizontal: viewport.width < 360 ? Math.max(8, viewport.insets.left, viewport.insets.right) : side,
+          gap: touchGuide && showGrid || viewport.width < 360 ? 2 : 5,
+          paddingHorizontal: touchGuide && showGrid || viewport.width < 360 ? Math.max(8, viewport.insets.left, viewport.insets.right) : side,
         }}>
           <Segments<'now' | 'guide'> look={look} label={msg('live.view')} value={mode} onPick={setMode} phone options={[
             { value: 'now', label: msg('live.onNow'), name: msg('live.onNow') },
             { value: 'guide', label: msg('live.guide'), name: msg('live.guide') },
           ]} />
           <View style={{ flexGrow: 1 }} />
-          {touchGuide && showGrid ? <IconButton look={look} label={msg(hiddenTouchPreview ? 'live.exitFullGuide' : 'live.backToTop')}
-            glyph={hiddenTouchPreview ? 'close' : 'arrow-up'} onPress={hiddenTouchPreview ? toggleExpanded : rewind} round /> : <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
+          {touchGuide && showGrid ? <>
+            <IconButton look={look} label={msg(expanded ? 'live.exitFullGuide' : 'live.fullGuide')}
+              glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />
+            {viewport.width - viewport.insets.left - viewport.insets.right >= 360
+              ? <IconButton look={look} label={msg('live.backToTop')} glyph="arrow-up" onPress={rewind} round /> : null}
+          </> : <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />}
           <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`} glyph="sliders"
             nativeID={GUIDE_GROUP_TRIGGER} color={shownFilter === 'listed' || shownFilter.startsWith('group:') ? look.accent : look.inkSecondary}

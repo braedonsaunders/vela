@@ -37,10 +37,6 @@ export const TV_GUIDE_HEADER_ESTIMATE = 160;
 export const TOUCH_GUIDE_TOOLBAR = 44;
 export const TOUCH_GUIDE_RULER = 32;
 
-export function touchGuideRail(ordinary: number, touch?: boolean): number {
-  return touch ? Math.max(132, ordinary) : ordinary;
-}
-
 export function fitGuideRecordings(width: number, labels: readonly number[], gap: number): 'pills' | 'single' | 'menu' {
   if (labels.reduce((sum, label) => sum + label, 0) + Math.max(0, labels.length - 1) * gap <= width) return 'pills';
   return labels.length > 1 ? 'menu' : 'single';

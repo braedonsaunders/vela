@@ -11,7 +11,7 @@ import { playerPalette } from '../src/widgets/player/palette';
 import { fitTransportControls, phoneControlLayout } from '../src/widgets/player/phone-layout';
 import { guideBand, gutter, railWidth, rowHeight, RULER } from '../src/widgets/guide/geometry';
 import { guideChannelRail } from '../src/widgets/guide/channel-layout';
-import { touchGuideRail, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
+import { TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
 
 mock.module('react-native', () => ({ Platform: { OS: 'web', isTV: false } }));
 const { points } = await import('../src/css');
@@ -91,7 +91,7 @@ for (const skin of documents) {
     const rails = sizes.map(([width]) => {
       const small = width < 640;
       const gridWidth = width - (small ? 0 : 16);
-      const before = touchGuideRail(railWidth(small), true);
+      const before = railWidth(small);
       const after = guideChannelRail(before, gridWidth, !small);
       if (!small) expect(after / gridWidth).toBeLessThanOrEqual(0.30);
       return `${before}→${after}`;

@@ -1657,11 +1657,14 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // dialogs in the current presentation, so it keeps its in-tree focus guide.
     const tvModal = style.position === 'absolute'
       && (node.role === 'navigation' && isTvFocus() || node.profileMenu && guidedTV);
+    // Shell menus with viewport coordinates must draw above the shared touch player.
+    const floatingShell = host.primaryInput === 'touch' && style.position === 'absolute' &&
+      (node.escape.includes('navigation') || !!node.profileMenu || overflowNavMenu && !inHeader);
     element = (
       <EscapeScope flags={node.escape} returnFocus={returnFocus || undefined} guide={Platform.isTV ? guideRef : undefined}
         navMenu={anchoredNavMenu ? { width: Number(style.width) || 240, headerBottom: header?.bottom ?? 0 } : undefined}
         webNavMenuId={web && overflowNavMenu ? a11y.nativeID : undefined}
-        guidedTVModal={tvModal}>
+        guidedTVModal={tvModal} floatingShell={floatingShell}>
         {element}
       </EscapeScope>
     );
