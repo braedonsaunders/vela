@@ -751,8 +751,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let width = ruler.bounds.width
         guard width > 0, !style.nowList else { return }
         let left = guideOffset.x
-        let day = calendar.day(at: startsAt + Double(left / scale) * 60_000)?.label ?? calendar.fallback
-        updateDayLabel(day)
+        let day = calendar.day(at: startsAt + Double(left / scale) * 60_000)
+        updateDayLabel((style.small ? day?.shortLabel : day?.label) ?? calendar.fallback)
         let slot = scale * 30
         let start = Int(floor(left / slot)) * 30
         let count = Int(ceil(width / slot)) + 2

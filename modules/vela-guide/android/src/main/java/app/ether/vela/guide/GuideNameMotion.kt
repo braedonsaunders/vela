@@ -6,7 +6,6 @@ import android.animation.AnimatorSet
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Shader
@@ -72,7 +71,7 @@ internal class GuideNameMotion(private val host: ViewGroup, private val slot: ()
     val distance = (width - visible).toFloat().coerceAtLeast(1f)
     full = StaticLayout.Builder.obtain(target.name, 0, target.name.length, target.paint, width + 1)
       .setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(1).build()
-    background = target.background or Color.BLACK
+    background = target.background
     val transparent = background and 0x00ffffff
     val edge = minOf(visible / 4f, 8 * host.resources.displayMetrics.density)
     fadeLeft = LinearGradient(0f, 0f, edge, 0f, background, transparent, Shader.TileMode.CLAMP)

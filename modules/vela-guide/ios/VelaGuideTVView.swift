@@ -72,6 +72,7 @@ private final class GuideRail: UIView {
         image.backgroundColor = guideInitialBackground
         image.contentMode = .scaleAspectFit; image.clipsToBounds = true
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
+        title.numberOfLines = 2; title.lineBreakMode = .byTruncatingTail
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true
         favourite.contentMode = .scaleAspectFit
@@ -106,7 +107,8 @@ private final class GuideRail: UIView {
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
         favourite.frame = CGRect(x: max(132, bounds.width - 24), y: (bounds.height - 14) / 2, width: 14, height: 14)
         let right = favourite.isHidden ? bounds.width - 8 : favourite.frame.minX - 6
-        title.frame = CGRect(x: 132, y: 0, width: max(0, right - 132), height: bounds.height)
+        let nameHeight = min(bounds.height, ceil(title.font.lineHeight * 2))
+        title.frame = CGRect(x: 132, y: (bounds.height - nameHeight) / 2, width: max(0, right - 132), height: nameHeight)
     }
 }
 

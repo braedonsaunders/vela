@@ -36,6 +36,7 @@ export function useSharedGuideNameMotion(rootRef: RefObject<View | null>, active
         source, name: source.textContent ?? '', left: box.left - bounds.left, top: box.top - bounds.top,
         width: box.width, height: box.height, font: `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`,
         colour: style.color, alignRight: style.direction === 'rtl',
+        wrap: { lineHeight: style.lineHeight, wordBreak: style.wordBreak, overflowWrap: style.overflowWrap },
       };
     }
 

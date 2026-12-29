@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { GUIDE_NAME_REST, guideNameTravel, restingGuideName } from '../src/widgets/guide/name-motion';
+import { GUIDE_NAME_REST, guideNameLines, guideNameTravel, restingGuideName } from '../src/widgets/guide/name-motion';
 
 test('guide name moves only when it overflows a positive caption width', () => {
   expect(guideNameTravel(100, 101)).toBeUndefined();
@@ -46,4 +46,14 @@ test('guide name replacement cancels the earlier caption timer', async () => {
   motion.rest('first', () => { started.push('first'); return undefined; });
   motion.stop();
   expect(queued.size).toBe(0);
+});
+
+test('guide name glides only if the two-line rail block truncates', () => {
+  const measure = (value: string) => value.length;
+  expect(guideNameLines('BBC', 8, measure)).toEqual({ first: 'BBC', second: '', overflow: false });
+  expect(guideNameLines('BBC News International', 13, measure)).toEqual({
+    first: 'BBC News', second: 'International', overflow: false,
+  });
+  expect(guideNameLines('BBC News International HD', 13, measure).overflow).toBe(true);
+  expect(guideNameLines('ABCDEFGHIJKLMNOP', 8, measure).overflow).toBe(false);
 });

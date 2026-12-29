@@ -315,7 +315,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const firstDay = Math.min(-1, model.days[0]?.offset ?? 0);
   const lastDay = model.days.at(-1)?.offset ?? 6;
   const calendarDays = useMemo(() => model.startsAt === undefined ? undefined
-    : guideCalendarDays(Date.now(), firstDay, lastDay, locale), [model.days, model.startsAt, firstDay, lastDay, locale]);
+    : guideCalendarDays(Date.now(), firstDay, lastDay, locale).map(day => day.offset === model.day
+      ? { ...day, label: model.dayLabel } : day),
+  [model.days, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
   const nameMotion = !props.still && !props.lite;
   const deltaRows = Surface.rowDeltas === true && !nowList;
   const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway) : undefined,
@@ -388,7 +390,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       count: channelCount } : touchStyle), ticks, dayLabel, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
       rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
-      ...(android && { android: { ruler: RULER, small: small || compact, radius: look.radiusCell, logoRadius: 8,
+      ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
         font: String(look.font(400).fontFamily ?? ''), mediumFont: String(look.font(620).fontFamily ?? ''),
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
         colours: { ruler: look.ruler, cell: look.cell, selected: look.cellHover, track: look.track,

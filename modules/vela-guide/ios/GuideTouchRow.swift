@@ -146,8 +146,8 @@ private final class GuideTouchChannel: GuideTouchButton {
         number.textColor = style.colour(style.phone ? "secondary" : style.small && !now ? "ink" : "quiet")
         number.textAlignment = style.phone && !now ? .center : (now != rtl ? .left : .right)
         name.text = channel["name"] as? String
-        name.font = style.font(now ? 12 : style.small ? 11 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
-        name.numberOfLines = 1; name.lineBreakMode = .byTruncatingTail; name.textAlignment = rtl ? .right : .left
+        name.font = style.font(now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
+        name.numberOfLines = now ? 1 : 2; name.textAlignment = rtl ? .right : .left
         subtitle.text = facts?[now ? "now" : "group"] as? String
         let airing = facts?["airing"] as? Bool == true
         subtitle.font = style.font(now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
@@ -163,7 +163,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         track.backgroundColor = style.colour("track"); fill.backgroundColor = style.colour("accent")
         progress = min(100, max(0, guideNumber(facts?["progress"], 0))) / 100
         subtitle.isHidden = !now && (style.small || !track.isHidden)
-        name.isHidden = false
+        name.isHidden = style.small && !now
         separator.backgroundColor = style.colour("separator")
         setNeedsLayout()
     }
@@ -201,15 +201,17 @@ private final class GuideTouchChannel: GuideTouchButton {
             track.frame = box(x, subtitle.frame.maxY + 3 + tail / 2, width - remainingWidth - 8, 2)
             upcoming.frame = box(x, subtitle.frame.maxY + tail + 4, width, max(0, upNext - 4))
         } else if style.small {
-            let logoHeight = min(style.phone ? 32 : 40, max(0, h - name.font.lineHeight - 6))
-            logo.frame = box((w - 64) / 2, 2, 64, logoHeight)
-            number.frame = box((w - 64) / 2 + 3, logo.frame.maxY - number.font.lineHeight - 2, 58, number.font.lineHeight)
-            name.frame = box(5, h - name.font.lineHeight - 2, w - 10, name.font.lineHeight)
+            let logoHeight: CGFloat = style.phone ? 32 : 40
+            let numberHeight = style.phone ? number.font.lineHeight : 0
+            let y = (h - logoHeight - numberHeight) / 2
+            logo.frame = box((w - 64) / 2, y, 64, logoHeight)
+            number.frame = style.phone ? box(8, y + logoHeight, w - 16, numberHeight)
+                : box((w - 64) / 2 + 3, y + logoHeight - number.font.lineHeight - 2, 58, number.font.lineHeight)
         } else {
             logo.frame = box(70, (h - 36) / 2, 58, 36)
             number.frame = box(16, 0, 42, h)
             let x: CGFloat = 140, width = max(0, w - x - 14)
-            let nameHeight = name.font.lineHeight
+            let nameHeight = min(2 * name.font.lineHeight, name.sizeThatFits(CGSize(width: width, height: h)).height)
             let y = max(0, (h - nameHeight - (track.isHidden ? 24 : 9)) / 2)
             let nameWidth = min(width - (favourite.isHidden ? 0 : 15), name.intrinsicContentSize.width)
             name.frame = box(x, y, nameWidth, nameHeight)

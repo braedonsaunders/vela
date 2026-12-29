@@ -11,7 +11,8 @@ test('guide viewport changes day at midnight even inside a spanning programme', 
   // The same programme spans 23:45 through 00:45. Its own start is unchanged.
   expect(viewportGuideDay(days, origin, 1439.99)?.offset).toBe(0);
   expect(viewportGuideDay(days, origin, 1440)?.offset).toBe(1);
-  expect(viewportGuideDay(days, origin, 1440)?.label).toBe('Tuesday');
+  expect(viewportGuideDay(days, origin, 1440)?.label).toBe('Tuesday, June 16');
+  expect(viewportGuideDay(days, origin, 1440)?.shortLabel).toBe('Tomorrow');
   expect(viewportGuideDay(days, origin, 1430)?.offset).toBe(0);
   // The runway can prepend and rebase without moving the absolute left edge.
   expect(viewportGuideDay(days, origin - 86_400_000, 2880)?.offset).toBe(1);

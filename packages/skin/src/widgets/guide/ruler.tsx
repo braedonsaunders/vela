@@ -1,9 +1,9 @@
 // The time ruler over the grid: half-hour ticks with labels, hours stronger, and the now pill.
 // It follows the timeline's horizontal scroll; the corner above the rail names the day.
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { useAnimatedReaction, useAnimatedStyle, useSharedValue, withDelay, withTiming, type SharedValue } from 'react-native-reanimated';
-import type { GuideModel } from '@vela/core';
+import { guideCalendarDays, localeContext, type GuideModel } from '@vela/core';
 import { RULER, guidePaints, nowPillOffset, rulerLabelVisible, rulerTimesOffset, type GuidePaintWindow } from './geometry';
 import type { GuideLook } from './look';
 import { Line } from './parts';
@@ -31,8 +31,11 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
   const width = model.minutes * scale;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const day = viewportDay ?? model.day;
-  const dayName = small || day !== model.day
-    ? model.days.find(d => d.offset === day)?.label ?? model.dayLabel : model.dayLabel;
+  const locale = localeContext();
+  const dayName = useMemo(() => {
+    if (small) return model.days.find(d => d.offset === day)?.label ?? model.dayLabel;
+    return day === model.day ? model.dayLabel : guideCalendarDays(Date.now(), day, day, locale)[0]!.label;
+  }, [small, model.days, model.day, model.dayLabel, day, locale]);
   const minute = useGuideMinute(model);
   const rested = useSharedValue(1);
   const timesWidth = useSharedValue(0);

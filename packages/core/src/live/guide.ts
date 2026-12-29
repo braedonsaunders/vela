@@ -462,12 +462,26 @@ function midnight(ms: number, days: number, zone = localeContext().timeZone): nu
 
 /** Civil day boundaries for a renderer that can travel beyond the current listings. */
 export function guideCalendarDays(now: number, first: number, last: number, locale = localeContext()) {
-  const weekday = new Intl.DateTimeFormat(locale.formatLocale, { timeZone: locale.timeZone, weekday: 'long' });
+  const options = { timeZone: locale.timeZone };
+  const weekday = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'short' });
+  const long = guideDayFormat(locale);
   return Array.from({ length: last - first + 1 }, (_, index) => {
     const offset = first + index;
     const at = midnight(now, offset, locale.timeZone);
-    return { offset, at, label: offset === 0 ? msg('live.today') : weekday.format(at + 12 * HOUR) };
+    const noon = at + 12 * HOUR;
+    return { offset, at, label: offset === 0 ? msg('live.today') : long.format(noon),
+      shortLabel: guideShortDayLabel(offset, noon, weekday) };
   });
+}
+
+function guideDayFormat(locale: LocaleContext) {
+  return new Intl.DateTimeFormat(locale.formatLocale, {
+    timeZone: locale.timeZone, weekday: 'long', month: 'long', day: 'numeric',
+  });
+}
+
+function guideShortDayLabel(offset: number, at: number, weekday: Intl.DateTimeFormat) {
+  return offset === 0 ? msg('live.today') : offset === 1 ? msg('live.tomorrow') : weekday.format(at);
 }
 
 /** The loaded and reserved rulers mark hours by the viewer's local clock. */
@@ -857,7 +871,7 @@ function visibleGuideDays(at: number, firstDay: number, weekday: Intl.DateTimeFo
   return Array.from({ length: DAYS - firstDay }, (_, index) => {
     const offset = firstDay + index;
     const noon = midnight(at, offset) + 12 * HOUR;
-    const label = offset === 0 ? msg('live.today') : offset === 1 ? msg('live.tomorrow') : weekday.format(noon);
+    const label = guideShortDayLabel(offset, noon, weekday);
     return { offset, label, date: date.format(noon) };
   });
 }
@@ -944,7 +958,7 @@ function attachBudgetedGuideClock(model: GuideModel, range: {
       const options = { timeZone: locale.timeZone };
       const weekday = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'short' });
       const date = new Intl.DateTimeFormat(locale.formatLocale, { ...options, month: 'short', day: 'numeric' });
-      const long = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'long', month: 'long', day: 'numeric' });
+      const long = guideDayFormat(locale);
       dayLabel = day === 0 ? msg('live.today') : long.format(start);
       days = visibleGuideDays(now, firstDay, weekday, date);
     }
@@ -1113,7 +1127,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const minutes = Math.round((end - start) / MINUTE);
     const weekday = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'short' });
     const date = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, month: 'short', day: 'numeric' });
-    const long = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'long', month: 'long', day: 'numeric' });
+    const long = guideDayFormat(localeContext());
     const calendarAt = guideCalendar(today, now, localeContext());
     const visibleDays = (at: number) => visibleGuideDays(at, firstDay, weekday, date);
     const nowMinute = now >= start && now < end ? (now - start) / MINUTE : -1;

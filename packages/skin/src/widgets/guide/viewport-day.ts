@@ -2,6 +2,7 @@ export interface GuideCalendarDay {
   offset: number;
   at: number;
   label: string;
+  shortLabel: string;
 }
 
 export function viewportGuideDay(days: readonly GuideCalendarDay[] | undefined, startsAt: number, left: number) {

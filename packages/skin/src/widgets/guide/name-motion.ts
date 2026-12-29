@@ -9,3 +9,23 @@ export function guideNameTravel(content: number, available: number) {
   const distance = content - available;
   return available > 0 && distance > 0 ? { distance, duration: Math.max(750, distance / 32 * 1000) } : undefined;
 }
+
+/** Match the wide rail's two-line block. The last line is ellipsized by the painter. */
+export function guideNameLines(name: string, width: number, measure: (text: string) => number) {
+  if (measure(name) <= width) return { first: name, second: '', overflow: false };
+  const chars = Array.from(name);
+  let low = 0, high = chars.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (measure(chars.slice(0, middle).join('')) <= width) low = middle;
+    else high = middle - 1;
+  }
+  if (!low) return { first: name, second: '', overflow: true };
+  const prefix = chars.slice(0, low).join('');
+  const rest = chars.slice(low).join('');
+  const boundary = /\s+\S*$/.exec(prefix);
+  const breakWord = !/^\s/.test(rest) && boundary && boundary.index > 0 ? boundary.index : undefined;
+  const first = breakWord === undefined ? prefix.trimEnd() : prefix.slice(0, breakWord);
+  const second = (breakWord === undefined ? rest : prefix.slice(breakWord) + rest).trimStart();
+  return { first, second, overflow: measure(second) > width };
+}

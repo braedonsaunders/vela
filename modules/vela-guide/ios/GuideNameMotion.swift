@@ -38,10 +38,20 @@ final class GuideNameMotion {
         delay = nil
         guard let label = candidate, let host = label.superview, let text = label.text, text == expectedText,
               label.window != nil, !label.isHidden, !UIAccessibility.isReduceMotionEnabled else { return }
-        let width = label.intrinsicContentSize.width
         let frame = label.frame
+        guard frame.width > 0, frame.height > 0 else { return }
+        let font = label.font ?? .systemFont(ofSize: 14)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineBreakMode = .byWordWrapping
+        let measuredCaption = NSAttributedString(string: text, attributes: [.font: font, .paragraphStyle: paragraph])
+        if label.numberOfLines > 1 {
+            let required = measuredCaption.boundingRect(with: CGSize(width: frame.width, height: .greatestFiniteMagnitude),
+                                                options: [.usesLineFragmentOrigin], context: nil).height
+            guard required > ceil(font.lineHeight * CGFloat(label.numberOfLines)) else { return }
+        }
+        let width = measuredCaption.size().width
         let overflow = width - frame.width
-        guard frame.width > 0, frame.height > 0, overflow > 0 else { return }
+        guard overflow > 0 else { return }
 
         let window = overlay ?? UIView()
         let full = caption ?? UILabel()

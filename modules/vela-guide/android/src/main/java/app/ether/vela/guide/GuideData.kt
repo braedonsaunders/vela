@@ -115,7 +115,7 @@ internal data class GuideStyle(
   val watch: String = "",
 )
 
-internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String)
+internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String, val shortLabel: String)
 
 internal data class GuideData(
   val rows: List<GuideRow>,
@@ -229,7 +229,8 @@ internal fun decodeData(raw: JSONObject): GuideData {
     }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
     raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L },
     raw.optJSONArray("days").objects().map {
-      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), it.text("label").uppercase(Locale.getDefault()))
+      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), it.text("label").uppercase(Locale.getDefault()),
+        it.optString("shortLabel", it.text("label")).uppercase(Locale.getDefault()))
     }, raw.optBoolean("nameMotion"))
 }
 

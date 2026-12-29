@@ -2,7 +2,7 @@ import { GUIDE_NAME_END_PAUSE, GUIDE_NAME_REST, guideNameTravel } from '../name-
 
 export type NameSlot = {
   name: string; left: number; top: number; width: number; height: number;
-  font: string; colour: string; background?: string; alignRight?: boolean; source?: HTMLElement;
+  font: string; colour: string; wrap?: { lineHeight: string; wordBreak: string; overflowWrap: string }; background?: string; alignRight?: boolean; source?: HTMLElement;
 };
 
 /** The shared guide has one caption overlay. Only its text transform runs during the glide. */
@@ -77,6 +77,15 @@ export class WebGuideNameMotion {
     text.dir = 'auto';
     text.textContent = slot.name;
     clip.hidden = false;
+    if (slot.wrap) {
+      Object.assign(text.style, {
+        width: `${slot.width}px`, lineHeight: slot.wrap.lineHeight,
+        whiteSpace: 'normal', wordBreak: slot.wrap.wordBreak, overflowWrap: slot.wrap.overflowWrap,
+      });
+      const fits = text.offsetHeight <= Math.ceil(slot.height);
+      Object.assign(text.style, { width: 'max-content', whiteSpace: 'pre', lineHeight: `${slot.height}px` });
+      if (fits) { clip.hidden = true; return; }
+    }
     const width = Number.parseFloat(this.root.ownerDocument.defaultView!.getComputedStyle(text).width);
     const travel = guideNameTravel(width, slot.width);
     if (!travel || typeof text.animate !== 'function') { clip.hidden = true; return; }
