@@ -17,6 +17,7 @@ import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
 import { createVegaControlsClock } from './controls-clock';
+import { trackVegaDisposal, vegaDisposalOf } from './disposal';
 
 type Path = PlaybackPlan['paths'][number];
 const titleTrack = (track: PlaybackPlan['audioTracks'][number]) => ({
@@ -168,7 +169,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         wasBehindLive,
         state === 'recovering',
       );
-      if (live) wasBehindLive = (live.driftSeconds ?? 0) > 3;
+      wasBehindLive = live?.canCatchUp === true && plan.live?.mode !== 'startOver';
 
       const snapshot: Snapshot = {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
@@ -524,6 +525,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     void (async () => {
       await prior;
       if (disposed) return;
+      await vegaDisposalOf(initial.sessionId);
+      if (disposed) return;
       const reference = mediaReference(url);
       const source = path.transport === 'hls' ? reference.href : await mediaURL(url);
       if (disposed) return;
@@ -628,6 +631,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         releaseProbeVideo(video);
         if (initialized) await video.deinitialize().catch(() => undefined);
       })().catch(() => undefined);
+      trackVegaDisposal(initial.sessionId, disposal.current);
     };
   }, [url, props.plan?.sessionId, props.plan?.sourceGeneration, props.plan?.seekGeneration, path?.id,
     path?.timelineOriginSeconds, props.plan?.selectedAudioTrackId, reload]);

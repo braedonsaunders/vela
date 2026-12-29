@@ -10,12 +10,14 @@ export interface ArtworkRequest {
 
 export function sendSurfaceCommand(ref: RefObject<View | null>, command: string, args: string[] = []) {
   const view = findNodeHandle(ref.current);
-  if (view != null) UIManager.dispatchViewManagerCommand(view, command, args);
+  if (view == null) return false;
+  UIManager.dispatchViewManagerCommand(view, command, args);
+  return true;
 }
 
 /** Native owns request priority and decoded textures. JS supplies the same authenticated
  * network requests used by the skin and only sends back the bounded encoded response. */
-export function useSurfaceArtwork(ref: RefObject<View | null>) {
+export function useSurfaceArtwork(ref: RefObject<View | null>, enabled = true) {
   const active = useRef(new Map<string, AbortController>());
   useEffect(() => {
     const requests = active.current;
@@ -23,8 +25,9 @@ export function useSurfaceArtwork(ref: RefObject<View | null>) {
       for (const controller of requests.values()) controller.abort();
       requests.clear();
     };
-  }, []);
+  }, [enabled]);
   return useCallback(({ nativeEvent: { key, uri, headers } }: NativeSyntheticEvent<ArtworkRequest>) => {
+    if (!enabled) return;
     const requests = active.current;
     if (requests.has(key)) return;
     const controller = new AbortController();
@@ -51,5 +54,5 @@ export function useSurfaceArtwork(ref: RefObject<View | null>) {
         sendSurfaceCommand(ref, 'artwork', [key, encoded]);
       }
     })();
-  }, [ref]);
+  }, [ref, enabled]);
 }

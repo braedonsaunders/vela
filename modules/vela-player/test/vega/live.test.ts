@@ -152,6 +152,19 @@ describe('Vega Live TV playlist refresh & DVR state', () => {
     expect(buildLiveSnapshotFromSeekRange(makePlan({ live: undefined }), { start: 0, end: 60 }, 0, 10, 10_000, false, false)).toBeNull();
   });
 
+  test('a rewind window does not make a channel at live show a catch-up action', () => {
+    const plan = makePlan();
+    const range = { start: 0, end: 60 };
+    const snapshotAt = (position: number, wasBehind: boolean, source = plan) =>
+      buildLiveSnapshotFromSeekRange(source, range, 100, position, 10_000, wasBehind, false);
+    expect(snapshotAt(150, false)?.canCatchUp).toBe(false);
+    expect(snapshotAt(144, false)?.canCatchUp).toBe(false);
+    expect(snapshotAt(138, false)?.canCatchUp).toBe(true);
+    expect(snapshotAt(144, true)?.canCatchUp).toBe(true);
+    expect(snapshotAt(147, true)?.canCatchUp).toBe(false);
+    expect(snapshotAt(150, false, { ...plan, live: { ...plan.live!, mode: 'startOver' } })?.canCatchUp).toBe(true);
+  });
+
   test('reports LiveSnapshot drift, gap delivery, delayed segments, and catchUp target', () => {
     const plan = makePlan();
     const initial = createLiveWindowState(plan, 10_000);

@@ -4,7 +4,7 @@ import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
 import { guideModelTrace } from './diagnostics';
-import { guideLineup, guideRowsBasis, setGuideRowsBasis } from './guide-rows';
+import { copyGuideRows, guideLineup, guideRowsBasis, lazyGuideRows, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
 import { guidePagesExpired, readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
@@ -516,14 +516,18 @@ const KEPT_ROWS = 512;
 
 // Every channel as a row without listings, shared by all days and answers of one lineup.
 const blankRows = new WeakMap<Channel[], WeakMap<object, Promise<GuideChannel[]>>>();
+const lazyBlankRows = new WeakMap<Channel[], WeakMap<object, Promise<GuideChannel[]>>>();
 function blankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>,
-  yieldRows = () => new Promise<void>(resolve => setTimeout(resolve, 0))): Promise<GuideChannel[]> {
-  let variants = blankRows.get(channels);
-  if (!variants) { variants = new WeakMap(); blankRows.set(channels, variants); }
+  yieldRows = () => new Promise<void>(resolve => setTimeout(resolve, 0)), lazy = false): Promise<GuideChannel[]> {
+  const cache = lazy ? lazyBlankRows : blankRows;
+  let variants = cache.get(channels);
+  if (!variants) { variants = new WeakMap(); cache.set(channels, variants); }
   const key = images ?? noGuideImages;
   let rows = variants.get(key);
   if (!rows) {
-    const prepared = prepareBlankGuideRows(channels, images, visible, yieldRows);
+    const prepared = lazy
+      ? Promise.resolve(lazyGuideRows(guideLineup(channels).ordered, channel => guideRow(channel, images, channel.archiveDays)))
+      : prepareBlankGuideRows(channels, images, visible, yieldRows);
     variants.set(key, prepared);
     void prepared.catch(() => variants.delete(key));
     rows = prepared;
@@ -1088,7 +1092,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const currentByChannel = budget === undefined ? group(collect([window, ...currentParts]))
     : await byChannel(await unique([window, ...currentParts]), false);
   checkCancelled();
-  const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows);
+  const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows, budget !== undefined);
   checkCancelled();
   let factsLocale: string | undefined;
   let programmeFacts = new WeakMap<Programme, GuideProgrammeDescription>();
@@ -1224,7 +1228,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     }
     // Keep the same base and cached row objects across both deliveries. Only the
     // working array changes while the runway is projected.
-    const channels = base.slice();
+    const channels = copyGuideRows(base);
     const changed = new Set<number>();
     const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
     const visible = budget === undefined ? []
@@ -1240,7 +1244,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
         changed.add(at);
       }
       if (--remaining === 0 && priority.size < covered.size && options?.onVisible) {
-        yield snapshot(channels.slice(), new Set(changed));
+        yield snapshot(copyGuideRows(channels), new Set(changed));
       } else if (budget !== undefined && performance.now() >= deadline) {
         yield;
       } else {

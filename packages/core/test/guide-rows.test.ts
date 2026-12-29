@@ -6,7 +6,7 @@ import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { MemoryStore } from './helpers';
 import { guideClockRows } from '../src/live/guide-clock';
-import { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
+import { copyGuideRows, guideListedRows, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
 import type { Channel, GuideWindowRequest } from '../src/wire';
 
 const NOW = Date.parse('2026-03-10T12:00:00Z');
@@ -117,6 +117,29 @@ test('a listings answer replaces only its own rows of a 20,000-channel lineup', 
   expect(guideRowsBasis(next)!.base).toBe(guideRowsBasis(first)!.base);
   expect(next[9000]!.programmes.map(programme => programme.id)).toEqual(['c9000-now']);
   expect(next[9030]).toMatchObject({ id: 'c9030', listingsLoaded: false, listed: false, programmes: [] });
+});
+
+test('a budgeted 20,000-channel guide streams its rail without creating blank rows', async () => {
+  let namesRead = 0;
+  const lineup = makeChannels(20_000).map(channel => ({
+    ...channel,
+    get name() { namesRead++; return channel.name; },
+  }));
+  const model = await loadGuide(api(lineup), 0, NOW, 'rows-budgeted-rail', undefined, undefined, ['c9000'],
+    { from: 600, to: 780 }, { rowBudgetMs: 8, visibleRows: ['c9000'] });
+  const rows = guideClockRows(model);
+  const basis = guideRowsBasis(rows)!;
+  expect(rows).toHaveLength(20_000);
+  expect(namesRead).toBeLessThan(96);
+  const afterProjection = namesRead;
+  for (let i = 0; i < 20_000; i++) expect(guideRailAt(basis.base, i)?.id).toBeTruthy();
+  expect(namesRead).toBe(afterProjection);
+  const copy = copyGuideRows(rows);
+  expect(namesRead).toBe(afterProjection);
+  expect(copy[9000]).toBe(guideRowById(rows, 'c9000')!);
+  const window = copy.slice(16_000, 16_004);
+  expect(window.map(row => row.name)).toEqual(['Channel 16000', 'Channel 16001', 'Channel 16002', 'Channel 16003']);
+  expect(namesRead).toBe(afterProjection + 4);
 });
 
 test('a channel is found by its place in the lineup and in a filtered list', async () => {

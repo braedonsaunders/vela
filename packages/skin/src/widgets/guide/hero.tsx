@@ -16,6 +16,7 @@ import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
 import { RecordingPills } from './recording';
 import { useGuideClockEpoch } from './clock';
+import { useGuideCovered } from './live';
 
 interface HeroProps {
   look: GuideLook;
@@ -46,8 +47,9 @@ interface HeroProps {
 
 export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false }: HeroProps) {
   const lightweight = useGuideLightweight();
+  const covered = useGuideCovered();
   const deferArtwork = useDeferredValue(lightweight);
-  const epoch = useGuideClockEpoch(localClock && !lightweight);
+  const epoch = useGuideClockEpoch(localClock && !lightweight && !covered);
   if (lightweight) return null;
   const fitCopy = spacious && !compact && !!programme;
   const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;

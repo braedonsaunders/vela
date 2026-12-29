@@ -1,4 +1,4 @@
-import { openScopeFlags, pressTakesFocus, successor } from './escape-policy';
+import { openScopeFlags, pressFocusTarget, pressTakesFocus, successor } from './escape-policy';
 import { ScreenActive } from './screen-active';
 // Escape on a document's menus (docs/skin-schema.md, `escape`): Escape anywhere on the page, or
 // Back on a TV remote or Android (Menu on tvOS), clears the open flags of the innermost node that
@@ -43,6 +43,9 @@ const openers = new Map<string, Focusable>();
  * opener of the route on top). A row that refreshes while a route is over it (Continue Watching
  * after playback) draws its cards anew; the opener is then found again by what it does. */
 const mounted = new Map<Focusable, string>();
+const mountedScopes = new WeakMap<Focusable, () => boolean>();
+/** A retained section shell can report focus eligibility without remounting its buttons. */
+export const SectionPressScope = createContext<(() => boolean) | undefined>(undefined);
 interface Pressed { target: Focusable; does: string; focusId?: string }
 let lastPressed: Pressed | null = null;
 const Level = createContext(0);
@@ -90,11 +93,13 @@ export function focusTarget(id: string | undefined, reveal?: (view: Focusable, f
 }
 
 /** A ref callback's registration of a drawn press button; the returned cleanup forgets it. */
-export function trackButton(target: Focusable | null, does: string) {
+export function trackButton(target: Focusable | null, does: string, scope?: () => boolean) {
   if (!target) return undefined;
   mounted.set(target, does);
+  if (scope) mountedScopes.set(target, scope);
   return () => {
     mounted.delete(target);
+    mountedScopes.delete(target);
   };
 }
 
@@ -102,14 +107,10 @@ export function trackButton(target: Focusable | null, does: string) {
  * how a page hands focus to the shell's destination for itself (the guide's Back to the top bar).
  * False when none is drawn. */
 export function focusPressDoing(does: readonly string[]): boolean {
-  for (const wanted of does) {
-    for (const [target, doing] of mounted) {
-      if (doing !== wanted) continue;
-      focusOn(target);
-      return true;
-    }
-  }
-  return false;
+  const target = pressFocusTarget(does, mounted, target => mountedScopes.get(target)?.() !== false);
+  if (!target) return false;
+  focusOn(target);
+  return true;
 }
 
 /** Remember the button pressed last: a route it opens returns focus to it when it closes. */

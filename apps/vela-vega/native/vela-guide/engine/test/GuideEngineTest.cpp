@@ -347,6 +347,47 @@ void compactRemainingMinutesUseTheViewerDigits() {
     CHECK(draw(engine).minutesLeft == "20 min left");
 }
 
+void refocusingRetainsTheLiveCursorAndWindow() {
+    GuideEngine engine;
+    engine.setChannels(lineup(40));
+    engine.setSize(690, 304, 1);
+    engine.setData(payload(23, 9, 0, 180));
+    engine.setCommand(R"({"serial":1,"channel":"25","minute":82,"left":50})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.takeEvents();
+    engine.focus(false);
+    engine.takeEvents();
+    engine.setCommand(R"({"serial":2,"retainPosition":true,"channel":"0","minute":1})");
+    CHECK(engine.channelId() == "25" && engine.selectedMinute() == 82);
+    CHECK(engine.takeEvents().empty());
+    engine.focus(true);
+    engine.advance(second + frameNs);
+    auto events = engine.takeEvents();
+    const auto selected = eventOf(events, Event::Type::Programme);
+    CHECK(selected && selected->channel == "25" && selected->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+    CHECK(draw(engine).selectedOutlines == 1);
+
+    // Vega can return physical focus before React asks to restore the grid.
+    // The fresh request must still re-establish the screen's logical focus.
+    engine.setCommand(R"({"serial":3,"retainPosition":true,"focus":true,"channel":"0","minute":1})");
+    events = engine.takeEvents();
+    const auto retained = eventOf(events, Event::Type::Programme);
+    CHECK(retained && retained->focused && retained->channel == "25" && retained->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+
+    engine.reportFocusedProgramme();
+    events = engine.takeEvents();
+    const auto direct = eventOf(events, Event::Type::Programme);
+    CHECK(direct && direct->focused && direct->channel == "25" && direct->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+    engine.focus(false);
+    engine.takeEvents();
+    engine.reportFocusedProgramme();
+    CHECK(engine.takeEvents().empty());
+}
+
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {
     GuideEngine engine;
     engine.setChannels(R"([{"id":"0","name":"Old lineup"}])");
@@ -596,6 +637,7 @@ int main(int argc, char** argv) {
     rowDeltasKeepConfirmedRowsAndTickNatively();
     compactListingsUseViewerTimeAndNativeEpisodeText();
     compactRemainingMinutesUseTheViewerDigits();
+    refocusingRetainsTheLiveCursorAndWindow();
     stagedLineupPublishesOnlyWhenItsLastChunkArrives();
     cacheAndNavigation();
     sustainedGlides();

@@ -1283,6 +1283,13 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
         const Json raw = JsonReader(json).parse();
         const auto serial = raw.get("serial").numeric(-std::numeric_limits<double>::infinity());
         if (serial <= state->serial) return;
+        state->serial = serial;
+        if (raw.get("retainPosition").flag() && state->positioned) {
+            // The host can restore physical focus before the retained route
+            // asks for it. Publish the existing cursor so JS can own Back again.
+            if (raw.get("focus").flag()) reportFocusedProgramme();
+            return;
+        }
         const auto& left = raw.get("left");
         state->command = Command{raw.get("channel").string, raw.get("minute").numeric(),
             raw.get("startsAt").numeric(std::numeric_limits<double>::quiet_NaN()),
@@ -1290,7 +1297,6 @@ void GuideEngine::setCommand(std::string_view json) noexcept {
             raw.get("retainPosition").flag()};
         state->stopMotion();
         state->requestedMinute.reset();
-        state->serial = serial;
         state->windowAtRest = true;
         state->layout();
         state->programme(false);
@@ -1359,10 +1365,16 @@ void GuideEngine::focus(bool focused) noexcept {
         s.dirty = true;
         if (focused) s.programme(false);
         else {
+            s.selectDown = false;
             s.stopMotion();
             s.exit(false);
         }
     } catch (...) {}
+}
+
+void GuideEngine::reportFocusedProgramme() noexcept {
+    if (!state || !state->focused || !state->positioned) return;
+    try { state->programme(false); } catch (...) {}
 }
 
 bool GuideEngine::advance(int64_t ns) noexcept {
@@ -1394,6 +1406,15 @@ std::vector<Event> GuideEngine::takeEvents() noexcept {
     } catch (...) {}
     if (s.events.empty()) return {};
     return std::exchange(s.events, {});
+}
+
+std::string_view GuideEngine::channelId() const noexcept {
+    if (!state || state->selected >= state->channels.size()) return {};
+    return state->channels[state->selected].id;
+}
+
+double GuideEngine::selectedMinute() const noexcept {
+    return state ? state->minute : 0;
 }
 
 std::string_view GuideEngine::accessibilityLabel() const noexcept {

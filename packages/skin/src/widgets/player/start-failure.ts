@@ -6,6 +6,7 @@ import type { ChromeTarget, StartFailure, StartRetrying } from './context';
 import { isLiveTarget } from './target';
 
 export const START_WAIT_MS = 15_000;
+type StartState = Pick<PlaybackState, 'phase' | 'retryAfterSeconds' | 'error' | 'errorClass' | 'errorCode'>;
 
 /** Explain the outstanding work without declaring the session dead. It can still start on its own. */
 export function slowStartMessage(plan: PlaybackPlan | null): string {
@@ -42,7 +43,7 @@ export function startFailureOf(refusal: Pick<StartRefusal, 'message' | 'errorCla
 }
 
 /** A start core's playback slice could not make, unless it is already asking again on the server's terms. */
-export function startFailure(playback: PlaybackState, target: ChromeTarget, airDate?: string): StartFailure | null {
+export function startFailure(playback: StartState, target: ChromeTarget, airDate?: string): StartFailure | null {
   if (playback.phase !== 'failed' || playback.retryAfterSeconds > 0) return null;
   const message = playback.errorCode === 'title_unreleased' && airDate ? unreleasedMessage(airDate) : playback.error;
   return startFailureOf({ message, errorClass: playback.errorClass, code: playback.errorCode }, target);
@@ -53,14 +54,14 @@ export function startFailure(playback: PlaybackState, target: ChromeTarget, airD
  * gave up, or core giving up on the owner's session after its restarts. The owner still holds that
  * session's plan then, so without the second the viewer would wait on "Starting" for ever.
  */
-export function ownedStartFailure(ownerFailure: StartRefusal | null, playback: PlaybackState, target: ChromeTarget): StartFailure | null {
+export function ownedStartFailure(ownerFailure: StartRefusal | null, playback: StartState & Pick<PlaybackState, 'target'>, target: ChromeTarget): StartFailure | null {
   if (ownerFailure) return startFailureOf(ownerFailure, target);
   if (playback.target?.kind !== target.kind || playback.target.id !== target.id) return null;
   return startFailure(playback, target);
 }
 
 /** A refused start core asks again for, on the server's terms. */
-export function startRetrying(playback: PlaybackState): StartRetrying | null {
+export function startRetrying(playback: StartState): StartRetrying | null {
   if (playback.phase !== 'failed' || playback.retryAfterSeconds <= 0) return null;
   return { seconds: playback.retryAfterSeconds, message: playback.error, preparing: playback.errorCode === 'preparing' || playback.errorCode === 'preparation_pending' };
 }

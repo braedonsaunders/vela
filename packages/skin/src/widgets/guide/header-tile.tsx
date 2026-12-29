@@ -1,6 +1,6 @@
 // The guide header's preview tile: the ambient picture with its channel and an honest state.
 // Pressing it opens full watch with the owned session; the speaker unmutes in place.
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -12,7 +12,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import type { LiveController } from './controller';
-import { useLiveContext } from './live';
+import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press } from './parts';
 import { TilePicture } from './picture';
@@ -54,10 +54,8 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
         boxShadow: `0px 18px 50px ${look.shadow}`,
       }}
     >
-      {nativeFirstPicture && tuning}
       {/* Release the decoder when the muted picture is folded away. Keep viewer-enabled audio playing. */}
-      {(!folded || !tile.muted) && <TilePicture />}
-      {!nativeFirstPicture && tuning}
+      <GuideTileMedia tuning={tuning} picture={!folded || !tile.muted} nativeFirstPicture={nativeFirstPicture} />
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
         phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
       <View
@@ -82,6 +80,18 @@ export function GuideTile({ look, tile, channelName, height, small, phone = fals
       ) : null}
     </View>
   );
+}
+
+/** Coverage releases only the decoder and tuning animation. The tile's controls stay attached. */
+function GuideTileMedia({ tuning, picture, nativeFirstPicture }: {
+  tuning: ReactNode; picture: boolean; nativeFirstPicture?: boolean;
+}) {
+  if (useGuideCovered()) return null;
+  return <>
+    {nativeFirstPicture && tuning}
+    {picture && <TilePicture />}
+    {!nativeFirstPicture && tuning}
+  </>;
 }
 
 /** The whole tile's press: try the stop again, tune in, or open full watch. */
