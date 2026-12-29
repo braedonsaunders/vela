@@ -171,7 +171,7 @@ function NoticeButton({ look, label, action, enabled, preferred = false }: {
   look: PlayerLook; label: string; action(): void; enabled: boolean; preferred?: boolean;
 }) {
   return (
-    <Press containedFocus label={label} onPress={enabled ? action : undefined} focusable={enabled} waiting={!enabled}
+    <Press containedFocus label={label} onPress={enabled ? action : undefined} focusable={enabled} disabled={!enabled}
       hasTVPreferredFocus={enabled && preferred && look.tv}
       style={({ focused, hovered }) => ({
         flex: 1, minHeight: look.size(40), justifyContent: 'center', alignItems: 'center', borderRadius: look.radiusControl,

@@ -119,8 +119,8 @@ interface PressProps {
   role?: 'button' | 'tab';
   toggled?: boolean;
   expanded?: boolean;
-  /** Drawn, focusable and not taking presses yet: says so, without the platform dropping its focus. */
-  waiting?: boolean;
+  /** Drawn, but not taking presses yet. */
+  disabled?: boolean;
   /** Web keyboard: a key pressed while this has focus. */
   onKey?: (key: string, prevent: () => void, sequence?: number, repeat?: boolean) => void;
   onDirectionQuiet?(sequence: number): void;
@@ -234,9 +234,9 @@ export function Press(props: PressProps) {
       onBlur={() => { navigation?.blurred(id); focusChanged(false); }}
       accessibilityRole={role === 'tab' ? 'tab' : 'button'}
       accessibilityLabel={label}
-      accessibilityState={selected === undefined && toggled === undefined && props.expanded === undefined && !props.waiting
-        ? undefined : { selected, expanded: props.expanded, ...(props.waiting ? { disabled: true } : {}) }}
-      {...(Platform.OS === 'web' && props.waiting ? { 'aria-disabled': true } : {})}
+      accessibilityState={selected === undefined && toggled === undefined && props.expanded === undefined
+        ? undefined : { selected, expanded: props.expanded }}
+      disabled={props.disabled}
       {...(Platform.OS === 'web' && toggled !== undefined ? { 'aria-pressed': toggled } : {})}
       {...(Platform.OS === 'web' && selected !== undefined ? { 'aria-selected': selected } : {})}
       aria-expanded={props.expanded}
