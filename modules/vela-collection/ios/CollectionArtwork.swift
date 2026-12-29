@@ -19,6 +19,12 @@ final class CollectionArtwork {
         let id = UUID()
         var task: URLSessionDownloadTask?
         var completions: [UUID: (CGImage?) -> Void] = [:]
+        var previews: [UUID: (CGImage) -> Void] = [:]
+        let lifetime = Operation()
+        let progressive: Bool
+
+        init(progressive: Bool) { self.progressive = progressive }
+
         var started = false
         var speculative = false
     }
@@ -48,7 +54,7 @@ final class CollectionArtwork {
                 let sources = paint.scene(card.rest, in: paint.size).artwork
                 DispatchQueue.main.async { [weak self] in
                     self?.requests = sources.compactMap {
-                        CollectionArtwork.shared.load($0, speculative: true) { _ in }
+                        CollectionArtwork.shared.load($0, speculative: true, progressive: true) { _ in }
                     }
                 }
             }
@@ -62,6 +68,7 @@ final class CollectionArtwork {
     private var inFlight: [CollectionPaint.Artwork: Flight] = [:]
     private var waiting: [CollectionPaint.Artwork] = []
     private var speculativeCount = 0
+    private var drainQueued = false
 
     private init() { cache.totalCostLimit = 64 * 1024 * 1024 }
 
@@ -69,20 +76,22 @@ final class CollectionArtwork {
 
     // Each visible or prefetched cell owns its subscription. A recycled cell releases
     // its requests, and the last subscriber cancels network work for that artwork.
-    func load(_ artwork: CollectionPaint.Artwork, speculative: Bool = false,
-              completion: @escaping (CGImage?) -> Void) -> Request? {
+    func load(_ artwork: CollectionPaint.Artwork, speculative: Bool = false, progressive: Bool = false,
+              preview: ((CGImage) -> Void)? = nil, completion: @escaping (CGImage?) -> Void) -> Request? {
         if let image = cached(artwork) { completion(image); return nil }
         guard let url = artwork.url else { completion(nil); return nil }
+        if progressive, let key = artwork.preview, let image = cached(key) { preview?(image) }
         let subscriber = UUID()
         let flight: Flight
         if let existing = inFlight[artwork] {
             flight = existing
         } else {
-            flight = Flight()
+            flight = Flight(progressive: progressive)
             inFlight[artwork] = flight
             if speculative { waiting.append(artwork) }
         }
         flight.completions[subscriber] = completion
+        flight.previews[subscriber] = preview
         if !speculative && !flight.started {
             waiting.removeAll { $0 == artwork }
             start(flight, artwork: artwork, url: url)
@@ -95,12 +104,23 @@ final class CollectionArtwork {
             DispatchQueue.main.async {
                 guard let self, let active = self.inFlight[artwork], active.id == id else { return }
                 active.completions[subscriber] = nil
+                active.previews[subscriber] = nil
                 if active.completions.isEmpty {
                     self.retire(artwork, flight: active)
+                    active.lifetime.cancel()
                     active.task?.cancel()
-                    self.drainLookahead()
+                    self.scheduleDrain()
                 }
             }
+        }
+    }
+
+    private func scheduleDrain() {
+        guard !drainQueued else { return }
+        drainQueued = true
+        DispatchQueue.main.async {
+            self.drainQueued = false
+            self.drainLookahead()
         }
     }
 
@@ -130,13 +150,35 @@ final class CollectionArtwork {
                 guard let active = self.inFlight[artwork], active.id == id else { return }
                 self.retire(artwork, flight: active)
                 active.completions.values.forEach { $0(image) }
-                self.drainLookahead()
+                self.scheduleDrain()
             }
         }
+        let lifetime = flight.lifetime
+        let previewKey = flight.progressive ? artwork.preview : nil
+        let decodeImages: ((CollectionPaint.Artwork) -> CGImage?) -> Void = { decode in
+            guard !lifetime.isCancelled else { return }
+            if let key = previewKey, self.cached(key) == nil {
+                let interval = collectionSignposts.beginInterval("Decode poster preview", id: collectionSignposts.makeSignpostID())
+                let image = decode(key)
+                collectionSignposts.endInterval("Decode poster preview", interval)
+                if let image, !lifetime.isCancelled {
+                    self.cache.setObject(image, forKey: Key(key), cost: image.bytesPerRow * image.height)
+                    DispatchQueue.main.async {
+                        guard let active = self.inFlight[artwork], active.id == id else { return }
+                        active.previews.values.forEach { $0(image) }
+                    }
+                }
+            }
+            guard !lifetime.isCancelled else { return }
+            finish(decode(artwork))
+        }
         if url.isFileURL {
-            decode.async { finish(Self.decodeFile(url, artwork)) }
+            decode.async { decodeImages { Self.decodeFile(url, $0) } }
         } else if url.scheme == "data" && url.absoluteString.utf8.count <= Self.maxEncodedBytes {
-            decode.async { finish((try? Data(contentsOf: url)).flatMap { Self.decode($0, artwork) }) }
+            decode.async {
+                guard !lifetime.isCancelled, let data = try? Data(contentsOf: url) else { finish(nil); return }
+                decodeImages { Self.decode(data, $0) }
+            }
         } else if url.scheme == "http" || url.scheme == "https" {
             var request = URLRequest(url: url)
             artwork.headers.forEach { request.setValue($0.value, forHTTPHeaderField: $0.key) }
@@ -147,8 +189,7 @@ final class CollectionArtwork {
                 guard let file, (200..<300).contains(status) else { finish(nil); return }
                 // The session owns this file until the callback returns. Only the
                 // serial decoder maps the body, including for chunked responses.
-                let image = self.decode.sync { Self.decodeFile(file, artwork) }
-                finish(image)
+                self.decode.sync { decodeImages { Self.decodeFile(file, $0) } }
             }
             flight.task = task
             if flight.speculative { task.priority = URLSessionTask.lowPriority }

@@ -154,6 +154,10 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
             val source = layer.imageSource
             source.set(0, 0, bitmap.width, bitmap.height)
             val bounds = layer.imageBounds
+            // A thumbnail and the final image can both update the same layer.
+            bounds.set(layer.bounds)
+            val inset = collection.pixels(layer.spec.inset).toFloat()
+            bounds.inset(minOf(inset, bounds.width() / 2), minOf(inset, bounds.height() / 2))
             val sx = bounds.width() / bitmap.width
             val sy = bounds.height() / bitmap.height
             if (key.fit == "cover") {
@@ -191,7 +195,13 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
       // Expo Image registers SVG -> Drawable, not SVG -> Bitmap. That transcoder
       // rasterizes SVGs on Glide's decode worker and returns a sized BitmapDrawable.
       val start: () -> Unit = {
-        collectionArtworkRequest(requests, uri, headers, key.width, key.height, key.fit).into(target)
+        val request = collectionArtworkRequest(requests, uri, headers, key.width, key.height, key.fit)
+        if (collection.progressiveGrid) {
+          gridPreviewSize(key.width, key.height)?.let { (width, height) ->
+            request.thumbnail(collectionArtworkRequest(requests, uri, headers, width, height, key.fit))
+          }
+        }
+        request.into(target)
       }
       if (gridRow == null) start() else collection.startGridArtwork(target, gridRow, start)
     }
@@ -222,7 +232,7 @@ internal class CollectionCardView(private val collection: VelaCollectionView) : 
   override fun onDraw(canvas: Canvas) {
     val scene = if (isFocused) focus ?: rest else rest
     if (scene == null) canvas.drawRoundRect(shape, radius, radius, placeholder)
-    else collection.drawing.paint(canvas, scene)
+    else collection.drawing.paint(canvas, scene, if (collection.progressiveGrid) placeholder.color else null)
     if (isFocused) collection.drawn()
   }
 }

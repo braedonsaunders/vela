@@ -87,3 +87,24 @@ precondition(parked.handoff(outlined: "obscured", frame: hidden, in: underHeader
 precondition(homeGlideVisibleBounds(viewport, coveredFromTop: 300).isNull)
 `);
 }, 120_000);
+
+(compiler ? test : test.skip)('Apple poster preview is small and can never erase better art on upgrade or failure', async () => {
+  await runTravelProbe(`
+let portrait = collectionPreviewSize(width: 400, height: 600)!
+precondition(portrait.width == 64 && portrait.height == 96)
+let landscape = collectionPreviewSize(width: 400, height: 200)!
+precondition(landscape.width == 96 && landscape.height == 48)
+precondition(collectionPreviewSize(width: 64, height: 96) == nil)
+precondition(collectionPreviewSize(width: 0, height: 900) == nil)
+
+var art = CollectionArtworkProgress(pending: [1, 2, 3], cached: [1: "cached small", 4: "cached full"])
+precondition(!art.settled && art.images[1] == "cached small" && art.images[4] == "cached full")
+precondition(art.preview("small", for: 2))
+art.finish("full", for: 2)
+precondition(!art.preview("late small", for: 2) && art.images[2] == "full")
+art.finish(nil, for: 1)
+precondition(art.images[1] == "cached small" && !art.settled)
+art.finish(nil, for: 3)
+precondition(art.settled && !art.preview("late small", for: 3))
+`);
+}, 120_000);

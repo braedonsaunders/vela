@@ -1,6 +1,12 @@
 package app.ether.vela.collection
 
 fun main() {
+  check(gridPreviewSize(400, 600) == (64 to 96))
+  check(gridPreviewSize(400, 200) == (96 to 48))
+  check(gridPreviewSize(64, 96) == null)
+  check(gridPreviewSize(0, 900) == null)
+  check(gridPreviewSize(1, 900) == (1 to 96))
+
   check(gridPosterAhead(4, 13, 2, 20163, 1).toList() == (14..19).toList())
   check(gridPosterAhead(5, 13, 2, 20163, -1).toList() == (0..3).toList())
   check(gridPosterAhead(12, 17, 3, 20, 1).toList() == listOf(18, 19))

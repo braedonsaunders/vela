@@ -40,6 +40,11 @@ struct CollectionPaint: Equatable {
         let height: Int
         let fit: String
 
+        var preview: Artwork? {
+            guard let pixels = collectionPreviewSize(width: width, height: height) else { return nil }
+            return Artwork(uri: uri, headers: headers, width: pixels.width, height: pixels.height, fit: fit)
+        }
+
         var url: URL? {
             if uri.hasPrefix("/") { return URL(fileURLWithPath: uri) }
             guard let url = URL(string: uri) else { return nil }
@@ -72,6 +77,7 @@ struct CollectionPaint: Equatable {
     let scale: CGFloat
     let fontScale: CGFloat
     let rtl: Bool
+    var missingPosterColor: CGColor? = nil
     static let bleed: CGFloat = 20
     private static let rgb = CGColorSpaceCreateDeviceRGB()
 
@@ -360,7 +366,13 @@ struct CollectionPaint: Equatable {
                         context.fill(bound)
                         context.restoreGState()
                     }
-                } else if let fallback = item.fallback { paint(fallback, context, images) }
+                } else if let fallback = item.fallback {
+                    paint(fallback, context, images)
+                } else if let color = missingPosterColor, Self.color(fill).alpha == 0, gradient.isEmpty {
+                    context.setFillColor(color)
+                    context.addPath(shape)
+                    context.fillPath()
+                }
             case "text": drawText(draw, box, context)
             case "icon": drawIcon(draw, box, context)
             default: break

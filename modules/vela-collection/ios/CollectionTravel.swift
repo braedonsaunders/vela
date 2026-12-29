@@ -81,3 +81,37 @@ func collectionPosterRange(first: Int, end: Int, columns: Int, total: Int, lead:
     let edge = min(total, (max(0, end) + columns - 1) / columns * columns)
     return edge..<min(total, edge + columns * rows)
 }
+
+/// Keep a cheap, separately cached thumbnail without upscaling small sources.
+func collectionPreviewSize(width: Int, height: Int) -> (width: Int, height: Int)? {
+    let edge = max(width, height)
+    guard min(width, height) > 0, edge > 96 else { return nil }
+    let scale = 96.0 / Double(edge)
+    return (max(1, Int((Double(width) * scale).rounded())),
+            max(1, Int((Double(height) * scale).rounded())))
+}
+
+
+struct CollectionArtworkProgress<Key: Hashable, Image> {
+    private(set) var images: [Key: Image]
+    private var pending: Set<Key>
+
+    init(pending: Set<Key>, cached: [Key: Image]) {
+        self.pending = pending
+        images = cached
+    }
+
+    var settled: Bool { pending.isEmpty }
+
+    @discardableResult
+    mutating func preview(_ image: Image, for key: Key) -> Bool {
+        guard pending.contains(key), images[key] == nil else { return false }
+        images[key] = image
+        return true
+    }
+
+    mutating func finish(_ image: Image?, for key: Key) {
+        guard pending.remove(key) != nil else { return }
+        if let image { images[key] = image }
+    }
+}

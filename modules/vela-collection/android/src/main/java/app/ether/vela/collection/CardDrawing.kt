@@ -377,11 +377,11 @@ internal class CardDrawing(private val context: Context) {
       bounds.centerX() + reach * dx, bounds.centerY() + reach * dy, colors, points, Shader.TileMode.CLAMP)
   }
 
-  fun paint(canvas: Canvas, scene: Scene) {
-    for (layer in scene.layers) paint(canvas, layer, 255)
+  fun paint(canvas: Canvas, scene: Scene, missingPosterColor: Int? = null) {
+    for (layer in scene.layers) paint(canvas, layer, 255, missingPosterColor)
   }
 
-  private fun paint(canvas: Canvas, layer: Layer, alpha: Int) {
+  private fun paint(canvas: Canvas, layer: Layer, alpha: Int, missingPosterColor: Int?) {
     val opacity = alpha * layer.opacity / 255
     if (opacity == 0) return
     val bounds = layer.bounds
@@ -424,7 +424,14 @@ internal class CardDrawing(private val context: Context) {
       }
     } else if (!layer.loaded) {
       val fallback = layer.fallback
-      if (fallback != null) for (child in fallback.layers) paint(canvas, child, opacity)
+      if (fallback != null) {
+        for (child in fallback.layers) paint(canvas, child, opacity, missingPosterColor)
+      } else if (missingPosterColor != null && layer.spec.kind == "image" &&
+        layer.fill == Color.TRANSPARENT && layer.shaders.isEmpty()) {
+        paint.color = missingPosterColor
+        paint.alpha = Color.alpha(missingPosterColor) * opacity / 255
+        fillShape(canvas, layer)
+      }
     }
     layer.text?.let { text ->
       val was = text.paint.alpha
@@ -448,7 +455,7 @@ internal class CardDrawing(private val context: Context) {
       for (path in layer.paths) canvas.drawPath(path, paint)
       canvas.restoreToCount(vectorSave)
     }
-    for (child in layer.children) paint(canvas, child, opacity)
+    for (child in layer.children) paint(canvas, child, opacity, missingPosterColor)
     canvas.restoreToCount(clipSave)
     paint.style = Paint.Style.STROKE
     if (layer.borderWidth > 0f) {

@@ -34,3 +34,12 @@ internal fun gridArtworkURL(uri: String, pixels: Int): String {
   val original = width.value.toIntOrNull() ?: return uri
   return if (pixels < original) uri.replaceRange(width.range, pixels.toString()) else uri
 }
+
+
+/** Share one small decoded size between the lookahead and the visible poster. */
+internal fun gridPreviewSize(width: Int, height: Int): Pair<Int, Int>? {
+  val edge = maxOf(width, height)
+  if (minOf(width, height) <= 0 || edge <= 96) return null
+  return maxOf(1, ((width.toLong() * 96 + edge / 2) / edge).toInt()) to
+    maxOf(1, ((height.toLong() * 96 + edge / 2) / edge).toInt())
+}

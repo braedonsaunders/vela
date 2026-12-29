@@ -16,7 +16,7 @@ internal class GridPosterCache(context: Context) {
 
   fun ready(index: Int, card: Card) = entries[index]?.let { it.card === card && it.ready } == true
 
-  fun update(ahead: IntRange, visible: IntRange, forward: Boolean, keep: Int, cardAt: (Int) -> Card?,
+  fun update(ahead: IntRange, visible: IntRange, forward: Boolean, keep: Int, progressive: Boolean, cardAt: (Int) -> Card?,
     artwork: (Int, Card) -> Array<CardDrawing.Layer>?, requestUri: (String, Int) -> String,
     onSlot: () -> Unit) {
     val iterator = entries.iterator()
@@ -42,7 +42,8 @@ internal class GridPosterCache(context: Context) {
       val width = image.imageBounds.width().roundToInt()
       val height = image.imageBounds.height().roundToInt()
       if (width <= 0 || height <= 0) continue
-      val target = object : CustomTarget<Drawable>(width, height) {
+      val (decodeWidth, decodeHeight) = (if (progressive) gridPreviewSize(width, height) else null) ?: (width to height)
+      val target = object : CustomTarget<Drawable>(decodeWidth, decodeHeight) {
         override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
           finish()
         }
@@ -62,7 +63,7 @@ internal class GridPosterCache(context: Context) {
       entries[index] = Entry(card, target)
       slots--
       val draw = image.spec
-      collectionArtworkRequest(requests, requestUri(draw.uri, width), draw.headers, width, height, draw.fit)
+      collectionArtworkRequest(requests, requestUri(draw.uri, width), draw.headers, decodeWidth, decodeHeight, draw.fit)
         .priority(Priority.LOW).into(target)
     }
     val retained = entries.iterator()

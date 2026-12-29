@@ -95,7 +95,7 @@ final class CollectionCellPaint {
     private var operation: Operation?
     private var requests: [CollectionArtwork.Request] = []
 
-    init(card: CollectionCard, paint: CollectionPaint, priority: Operation.QueuePriority) {
+    init(card: CollectionCard, paint: CollectionPaint, priority: Operation.QueuePriority, progressive: Bool = false) {
         let work = BlockOperation()
         work.queuePriority = priority
         work.addExecutionBlock { [weak self, weak work] in
@@ -103,14 +103,21 @@ final class CollectionCellPaint {
             let prepared = Prepared(card, paint)
             let sources = prepared.rest.artwork.union(prepared.selected?.artwork ?? [])
             let loader = CollectionArtwork.shared
-            let cached = sources.reduce(into: [CollectionPaint.Artwork: CGImage]()) { $0[$1] = loader.cached($1) }
-            let missing = sources.subtracting(cached.keys)
-            if !missing.isEmpty {
-                DispatchQueue.main.async { [weak self] in
-                    self?.loadArtwork(missing, cached: cached, prepared: prepared, paint: paint, priority: priority)
+            let full = sources.reduce(into: [CollectionPaint.Artwork: CGImage]()) { $0[$1] = loader.cached($1) }
+            let missing = sources.subtracting(full.keys)
+            var cached = full
+            if progressive {
+                for source in missing {
+                    if let key = source.preview { cached[source] = loader.cached(key) }
                 }
             }
-            let initial = prepared.draw(paint, cached, artworkSettled: missing.isEmpty)
+            let initialAssets = cached
+            if !missing.isEmpty {
+                DispatchQueue.main.async { [weak self] in
+                    self?.loadArtwork(missing, cached: initialAssets, prepared: prepared, paint: paint, progressive: progressive)
+                }
+            }
+            let initial = prepared.draw(paint, initialAssets, artworkSettled: missing.isEmpty)
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.picture == nil else { return }
                 self.deliver(initial)
@@ -121,26 +128,48 @@ final class CollectionCellPaint {
     }
 
     private func loadArtwork(_ missing: Set<CollectionPaint.Artwork>, cached: [CollectionPaint.Artwork: CGImage],
-                             prepared: Prepared, paint: CollectionPaint, priority: Operation.QueuePriority) {
+                             prepared: Prepared, paint: CollectionPaint, progressive: Bool) {
         let loader = CollectionArtwork.shared
-        var images = cached
-        var pending = missing.count
-        for source in missing {
-            let request = loader.load(source) { [weak self] image in
-                guard let self else { return }
-                images[source] = image
-                pending -= 1
-                guard pending == 0 else { return }
-                self.requests.removeAll()
-                let assets = images
-                let repaint = BlockOperation { [weak self] in
-                    guard self != nil else { return }
-                    let picture = prepared.draw(paint, assets, artworkSettled: true)
-                    DispatchQueue.main.async { [weak self] in self?.deliver(picture) }
+        var progress = CollectionArtworkProgress(pending: missing, cached: cached)
+        weak var owner = self
+        var revision = 0
+        var drawn = 0
+        var scheduled = false
+        // Several thumbnails can arrive together. Paint the latest set once per turn.
+        func repaint() {
+            guard !scheduled else { return }
+            scheduled = true
+            DispatchQueue.main.async {
+                guard let self = owner else { return }
+                scheduled = false
+                revision += 1
+                let current = revision
+                let assets = progress.images
+                let settled = progress.settled
+                let repaint = BlockOperation()
+                repaint.queuePriority = self.operation?.queuePriority ?? .normal
+                self.operation?.cancel()
+                repaint.addExecutionBlock { [weak self, weak repaint] in
+                    guard self != nil, repaint?.isCancelled == false else { return }
+                    let picture = prepared.draw(paint, assets, artworkSettled: settled)
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, current > drawn else { return }
+                        drawn = current
+                        self.deliver(picture)
+                    }
                 }
-                repaint.queuePriority = self.operation?.queuePriority ?? priority
                 self.operation = repaint
                 Self.queue.addOperation(repaint)
+            }
+        }
+        for source in missing {
+            let request = loader.load(source, progressive: progressive, preview: { image in
+                if progress.preview(image, for: source) { repaint() }
+            }) { [weak self] image in
+                guard let self else { return }
+                progress.finish(image, for: source)
+                if progress.settled { self.requests.removeAll() }
+                if progressive || progress.settled { repaint() }
             }
             if let request { requests.append(request) }
         }
@@ -158,6 +187,11 @@ final class CollectionCellPaint {
 
 final class CollectionCell: UICollectionViewCell {
     private let display = CALayer()
+    #if os(iOS)
+    private let posterSurface = CALayer()
+    private let posterTitle = UILabel()
+    private var posterAspect: CGFloat = 0
+    #endif
     private var preparation: CollectionCellPaint?
     private var picture: CollectionCellPaint.Picture?
     private var activeCard = false
@@ -173,6 +207,13 @@ final class CollectionCell: UICollectionViewCell {
         clipsToBounds = false
         contentView.clipsToBounds = false
         display.contentsGravity = .resize
+        #if os(iOS)
+        contentView.layer.addSublayer(posterSurface)
+        posterTitle.numberOfLines = 1
+        posterTitle.lineBreakMode = .byTruncatingTail
+        posterTitle.isAccessibilityElement = false
+        contentView.addSubview(posterTitle)
+        #endif
         contentView.layer.addSublayer(display)
     }
 
@@ -183,6 +224,14 @@ final class CollectionCell: UICollectionViewCell {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         display.frame = contentView.bounds.insetBy(dx: -CollectionPaint.bleed, dy: -CollectionPaint.bleed)
+        #if os(iOS)
+        if posterAspect > 0 {
+            let width = contentView.bounds.width, height = contentView.bounds.height
+            let artHeight = min(max(0, height - posterTitle.font.lineHeight - 4), width / posterAspect)
+            posterSurface.frame = CGRect(x: 0, y: 0, width: width, height: artHeight)
+            posterTitle.frame = CGRect(x: 0, y: artHeight + 2, width: width, height: max(0, height - artHeight - 2))
+        }
+        #endif
         CATransaction.commit()
     }
 
@@ -195,6 +244,10 @@ final class CollectionCell: UICollectionViewCell {
         activate = nil
         menu = nil
         accessibilityCustomActions = nil
+        #if os(iOS)
+        posterAspect = 0
+        posterTitle.text = nil
+        #endif
         pose(false)
     }
 
@@ -229,6 +282,28 @@ final class CollectionCell: UICollectionViewCell {
         }
     }
 
+    #if os(iOS)
+    func setPosterFallback(_ card: CollectionCard?, style: DrawingStyle, fontScale: CGFloat, rtl: Bool) {
+        let art = card?.rest.first(where: { $0.kind == "image" })
+        let title = card?.rest.first(where: { $0.kind == "text" && $0.text == card?.label })
+            ?? card?.rest.first(where: { $0.kind == "text" })
+        posterAspect = max(0.1, art?.style.number("aspectRatio", 2.0 / 3.0) ?? 2.0 / 3.0)
+        posterTitle.text = title?.text ?? card?.label
+        posterTitle.font = .systemFont(ofSize: max(1, (title?.style.number("fontSize", 12) ?? 12) * fontScale), weight: .medium)
+        posterTitle.textAlignment = rtl ? .right : .left
+        posterTitle.textColor = UIColor(cgColor: CollectionPaint.color(title?.style.string("color") ?? "",
+                                                                      default: UIColor.white.cgColor))
+        let surface = CollectionPaint.color(style.string("backgroundColor"), default: UIColor.secondarySystemBackground.cgColor)
+        let colour = CollectionPaint.color(art?.style.string("backgroundColor") ?? "", default: surface)
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        posterSurface.backgroundColor = colour.alpha > 0 ? colour : surface
+        posterSurface.cornerRadius = art?.style.number("borderRadius", 4) ?? 4
+        CATransaction.commit()
+        setNeedsLayout()
+    }
+    #endif
+
     override func accessibilityActivate() -> Bool { activate?() ?? false }
 
     func releaseDrawing() {
@@ -242,6 +317,11 @@ final class CollectionCell: UICollectionViewCell {
         CATransaction.setDisableActions(true)
         let pose = active && !still && !UIAccessibility.isReduceMotionEnabled ? picture?.lift.transform : nil
         display.contents = active ? picture?.selected ?? picture?.rest : picture?.rest
+        #if os(iOS)
+        let showFallback = posterAspect > 0 && display.contents == nil
+        posterSurface.isHidden = !showFallback
+        posterTitle.isHidden = !showFallback
+        #endif
         let host = contentView.layer
         host.setAffineTransform(pose ?? .identity)
         if active, let shadow = picture?.shadow {
