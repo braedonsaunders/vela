@@ -50,7 +50,8 @@ test('rotation promotes a running phone preview and returns only its own full-sc
   expect(guideRotationAction(before, after, true, watch)).toBeUndefined();
   expect(guideRotationAction(after, before, true, watch, 'rotation')).toBe('return');
   expect(guideRotationAction(after, before, true, watch)).toBeUndefined();
-  expect(guideRotationAction(after, before, true, watch, 'sideways')).toBeUndefined();
+  // A channel tapped in the sideways guide comes back to the guide as well.
+  expect(guideRotationAction(after, before, true, watch, 'sideways')).toBe('return');
   expect(guideRotationAction(after, before, false, watch, 'rotation')).toBeUndefined();
 });
 

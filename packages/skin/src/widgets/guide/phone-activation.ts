@@ -16,7 +16,7 @@ export function guideRotationAction(previous: GuidePhoneOrientation, next: Guide
   previewEnabled: boolean, tile: Pick<TileView, 'state' | 'fullscreen'>, origin?: GuideWatchOrigin) {
   if (!previewEnabled) return;
   if (previous === 'upright' && next === 'sideways' && !tile.fullscreen && tile.state === 'playing') return 'promote';
-  if (previous === 'sideways' && next === 'upright' && tile.fullscreen && origin === 'rotation') return 'return';
+  if (previous === 'sideways' && next === 'upright' && tile.fullscreen && origin) return 'return';
 }
 
 export function phoneGuideTap(channelId: string, previewEnabled: boolean, tile: Pick<TileView, 'channelId' | 'state' | 'fullscreen'>, sideways = false) {

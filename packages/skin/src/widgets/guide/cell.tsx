@@ -211,7 +211,9 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, compactCopy, 
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
       </View>}
       {mark ? <RecordDot look={look} mark={mark} size={small ? 7 : 8} /> : null}
-      {reminder && !lightweight ? <Glyph name="bell" size={Platform.isTV ? GUIDE_REMINDER_SIZE / 1.3 : GUIDE_REMINDER_SIZE} color={look.accent} /> : null}
+      {reminder && !lightweight ? <View style={{ flexShrink: 0 }}>
+        <Glyph name="bell" size={Platform.isTV ? GUIDE_REMINDER_SIZE / 1.3 : GUIDE_REMINDER_SIZE} color={look.accent} />
+      </View> : null}
       <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0, ...(compactCopy && { lineHeight: LANDSCAPE_GUIDE_COPY.title, includeFontPadding: false }) }}>{title}</Line>
     </View>
     {hasDetails ? <View style={compactCopy ? undefined : { height: 20 }}>

@@ -1,3 +1,18 @@
+diff --git a/android/src/main/java/com/swmansion/rnscreens/Screen.kt b/android/src/main/java/com/swmansion/rnscreens/Screen.kt
+--- a/android/src/main/java/com/swmansion/rnscreens/Screen.kt
++++ b/android/src/main/java/com/swmansion/rnscreens/Screen.kt
+@@ -575,6 +575,11 @@
+     override fun onAttachedToWindow() {
+         super.onAttachedToWindow()
+ 
++        // Vela patch: a screen that was covered while the device turned twice comes back at the size it
++        // had, so Android skips onLayout and the reset shadow state is never published again. The page
++        // then keeps the height of the other orientation. Ask for one layout to publish it.
++        if (isStateInvalidated) requestLayout()
++
+         // Insets handler for formSheet is added onResume but it is often too late if we use input
+         // with autofocus - onResume is called after finishing animator animation.
+         // onAttachedToWindow is called before onApplyWindowInsets so we use it to set the handler
 diff --git a/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt b/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
 --- a/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
 +++ b/android/src/main/java/com/swmansion/rnscreens/ScreenStack.kt
