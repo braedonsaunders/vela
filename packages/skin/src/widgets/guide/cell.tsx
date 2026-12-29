@@ -143,17 +143,16 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
         alignItems: 'stretch',
         overflow: 'hidden',
         borderRadius: look.radiusCell,
-        borderWidth: focused ? 2 : 0,
-        borderColor: focused || Platform.isTV && selected ? look.accent : hovered ? look.edgeStrong : p.airing ? look.liveEdge : look.hairline,
         backgroundColor: focused || Platform.isTV && selected ? look.cellHover : p.airing ? look.live : hovered ? look.cellHover : look.cell,
         zIndex: focused || Platform.isTV && selected ? 3 : 0,
         boxShadow: Platform.isTV ? undefined : focused
-          ? `inset 0px 0px 0px 1px ${look.accent}, 0px 0px 2px ${look.shadow}`
+          ? `0px 0px 2px ${look.shadow}`
           : selected
             ? `inset 0px 0px 0px 2px ${look.accent}`
             : undefined,
       })}
     >
+      {({ focused }) => <>
       {!lightweight && elapsed > 0 ? <ProgrammeFill elapsed={elapsed} left={left + 2} scrollX={scrollX} look={look} /> : null}
       {!lightweight && p.tone >= 0 && width > 24 ? (
         <View
@@ -172,9 +171,11 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
       {labelled ? <ProgrammeLabel look={look} small={small || compactCopy} compactCopy={compactCopy} title={p.name} reminder={showMarks && reminder} airing={p.airing}
         replayId={showMarks && replay ? p.id : undefined} mark={showMarks ? mark : undefined} inset={guideCellInset(showMarks ? GUIDE_COMPACT_CELL_WIDTH : 0)}
         lightweight={lightweight} hasDetails={showDetails} details={!lightweight && showDetails ? metaLine(p) : undefined} /> : null}
-      {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
+      {/* Over the content: a border of its own would take 4 px from the text in a low row. */}
+      {focused || Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
         borderWidth: 2, borderRadius: look.radiusCell, borderColor: look.accent,
       }]} /> : null}
+      </>}
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
