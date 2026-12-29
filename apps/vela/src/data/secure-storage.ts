@@ -10,3 +10,5 @@ export const secureStorage: SecretStore = cachedSecretStore({
   get: key => SecureStore.getItem(key, OPTIONS),
   set: (key, value) => SecureStore.setItem(key, value, OPTIONS),
 });
+
+export const readSecureStorage = (key: string): Promise<string | null> => SecureStore.getItemAsync(key, OPTIONS);

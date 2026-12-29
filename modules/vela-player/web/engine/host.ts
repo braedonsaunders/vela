@@ -120,6 +120,8 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
 
   function update(next: VelaPlayerProps) {
     if (disposed) return;
+    // Silence the departing preview before any authorization or decoder work.
+    if (props.ambient && next.ambient && next.sound?.muted && !surface.video.muted) engine.setSound({ muted: true });
     if (next.videoFill !== props.videoFill) {
       surface.video.style.objectFit = next.videoFill ? 'cover' : 'contain';
     }

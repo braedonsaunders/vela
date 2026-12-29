@@ -8,8 +8,24 @@ import { requireOptionalNativeModule } from 'expo-modules-core';
 import { viewerGuideView, type ArchiveRange, type Vela as Store } from '@vela/core';
 import { sampleUIFrames } from '@vela/player';
 import { LiveController, liveSource } from '@vela/skin/src/widgets/guide';
-import { preferences } from './data/preferences';
+import { isTvFormFactor } from '@vela/skin/src/tv-focus';
+import { quietPlayback } from '@vela/skin/src/quiet-playback';
+import { readPreviewMute } from '@vela/skin/src/widgets/guide/tile';
+import { preferences, readPreference } from './data/preferences';
 import { notePreviewActivity } from './preview-activity';
+
+const PREVIEW_SOUND = 'guide-preview-audio';
+
+function listening(store: Store): boolean {
+  const phase = store.getState().audio.phase;
+  return phase === 'playing' || phase === 'buffering' || phase === 'loading';
+}
+
+function browserSoundAllowed(): boolean {
+  // Sticky activation covers a tune that completes after the original gesture.
+  // The web player also handles a browser rejecting the eventual play request.
+  return typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive !== false;
+}
 
 const androidTv = Platform.OS === 'android' && Platform.isTV;
 const openingLineup = Platform.OS === 'ios' || androidTv ? requireOptionalNativeModule<{
@@ -61,6 +77,14 @@ export function useLiveController(store: Store, session: number | null, offered?
     if (session === null || withheld) return;
     let made: LiveController | null = null;
     let current = true;
+    let unsubscribeAudio: (() => void) | undefined;
+    let choice: boolean | null | undefined;
+    // Start alongside controller discovery. If storage is still pending at playback,
+    // the first picture can start silently and the choice applies at the next tune.
+    void readPreference(PREVIEW_SOUND).then(readPreviewMute, () => null).then(value => {
+      choice = value;
+      if (current) made?.restorePreviewMute(value);
+    });
     store.live.access().then(
       access => {
         if (!current) return;
@@ -74,6 +98,15 @@ export function useLiveController(store: Store, session: number | null, offered?
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,
+          previewAudio: {
+            defaultMuted: !isTvFormFactor() || quietPlayback(),
+            choice,
+            save: muted => {
+              try { preferences.set(PREVIEW_SOUND, muted ? 'muted' : 'audible'); } catch { /* Retain the choice in memory. */ }
+            },
+            pauseListening: () => store.audio.pause(),
+            ...(Platform.OS === 'web' && { canAutoplaySound: browserSoundAllowed }),
+          },
           ...(openingLineup ? { openingMemory: {
             read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
             clear: () => {
@@ -95,12 +128,16 @@ export function useLiveController(store: Store, session: number | null, offered?
           ...(access.catchUp.archive ? { openCatchUp } : {}),
           ...(access.recordings ? { recordings: access.recordings } : {}),
         });
+        const updateListening = () => made?.setListening(listening(store));
+        updateListening();
+        unsubscribeAudio = store.subscribe(updateListening);
         setEntry({ session, controller: made });
       },
       () => { if (current) setEntry({ session, controller: null }); },
     );
     return () => {
       current = false;
+      unsubscribeAudio?.();
       made?.dispose();
       setEntry(null);
     };

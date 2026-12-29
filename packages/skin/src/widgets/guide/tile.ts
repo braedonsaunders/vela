@@ -1,4 +1,4 @@
-// The preview tile: one muted ambient channel session shared by the guide's header and a live
+// The preview tile: one ambient channel session shared by the guide's header and a live
 // home's monitor. It tunes to the viewer's remembered channel or the first that plays in server
 // order, keeps that channel selected if it cannot play, and
 // owns the current session. Full watch shares that session without a server retune.
@@ -6,6 +6,7 @@ import type { Command, Snapshot } from '@vela/player-api';
 import { audioClockProgress, type AudioClock, startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
 import type { LivePreviewMode, PlaybackPlan } from '@vela/protocol/types';
 import type { LiveSource } from './source';
+import { forcedMute } from '../../quiet-playback';
 import { previewFailure, previewTiming } from './diagnostics';
 
 export type TileState = 'off' | 'tune-in' | 'connecting' | 'playing' | 'unavailable' | 'stuck';
@@ -80,6 +81,19 @@ interface Stopping {
   deadline?: ReturnType<typeof setTimeout>;
 }
 
+export interface PreviewAudio {
+  defaultMuted: boolean;
+  /** Undefined until the local preference has loaded. */
+  choice?: boolean | null;
+  save?(muted: boolean): void;
+  pauseListening?(): void;
+  canAutoplaySound?(): boolean;
+}
+
+export function readPreviewMute(value: string | null): boolean | null {
+  return value === 'muted' ? true : value === 'audible' ? false : null;
+}
+
 export class Tile {
   private inputs: TileInputs = { open: false, order: [], remembered: '', quiet: false, canPreview: false };
   private chosen = '';
@@ -97,6 +111,10 @@ export class Tile {
   private pictureSession: string | null = null;
   private audioClock?: AudioClock;
   private viewerMuted?: boolean;
+  private previewChoice: boolean | null | undefined;
+  private previewMuted = true;
+  private listening = false;
+  private listeningSuppressed = false;
   private commandId = 0;
   private command: Command | null = null;
   private fullscreen = false;
@@ -114,7 +132,34 @@ export class Tile {
     private readonly source: LiveSource,
     private readonly changed: () => void,
     private readonly openWatch: (channelId: string, promote?: boolean) => void,
-  ) {}
+    private readonly previewAudio: PreviewAudio = { defaultMuted: true, choice: null },
+  ) {
+    this.previewChoice = previewAudio.choice;
+    this.previewMuted = this.muteForPreview();
+  }
+
+  restorePreviewMute(choice: boolean | null): void {
+    // The viewer may have used the control while the first local read was in flight.
+    if (this.previewChoice !== undefined) return;
+    this.previewChoice = choice;
+    if (!this.held && !this.fullscreen) this.previewMuted = this.muteForPreview();
+  }
+
+  setListening(playing: boolean): void {
+    if (this.listening === playing) return;
+    this.listening = playing;
+    if (!playing || this.fullscreen) return;
+    this.listeningSuppressed = true;
+    if (!this.previewMuted) {
+      this.previewMuted = true;
+      this.changed();
+    }
+  }
+
+  private muteForPreview(): boolean {
+    return forcedMute() || this.listening || this.listeningSuppressed || this.previewChoice === undefined ||
+      (this.previewChoice ?? this.previewAudio.defaultMuted) || this.previewAudio.canAutoplaySound?.() === false;
+  }
 
   /** The channel on the tile: the viewer's choice, else the current automatic candidate. */
   get target(): string {
@@ -149,7 +194,7 @@ export class Tile {
       presented: !!this.held && this.presentedSession === this.held.sessionId,
       picturePresented: !!this.held && this.pictureSession === this.held.sessionId,
       channelId: this.target,
-      muted: this.viewerMuted ?? true,
+      muted: this.fullscreen ? this.viewerMuted ?? true : forcedMute() || this.previewMuted,
       viewerMuted: this.viewerMuted,
       fullscreen: this.fullscreen,
       plan: this.wanted ? this.held : null,
@@ -213,6 +258,10 @@ export class Tile {
     const generation = this.generation;
     const channelId = this.target;
     this.requesting = generation;
+    if (!this.fullscreen) {
+      this.listeningSuppressed = this.listening;
+      this.previewMuted = this.muteForPreview();
+    }
     const request = new AbortController();
     this.pendingTune = request;
     if (!this.fullscreen) previewTiming('requested', channelId);
@@ -281,7 +330,7 @@ export class Tile {
   }
 
   /** The player view's report for the held session. */
-  snapshot(snapshot: Snapshot, surface: TileSurface): boolean {
+  snapshot(snapshot: Snapshot, surface: TileSurface, reportSound = true): boolean {
     if (!this.ownsSurface(surface, snapshot.sessionId)) return false;
     if (snapshot.state === 'failed') {
       this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
@@ -301,6 +350,7 @@ export class Tile {
     // A host can present video before (or without) updating its frame statistics.
     const videoReady = snapshot.videoPresented ?? (snapshot.totalFrames !== 0);
     const playing = running && (audio ? this.presentedSession === snapshot.sessionId : videoReady);
+    if (reportSound && surface === 'preview' && presented && snapshot.muted && this.previewAudio.canAutoplaySound) this.previewMuted = true;
     if (playing === this.playing) {
       if (presented || picture) this.changed();
       return false;
@@ -388,9 +438,17 @@ export class Tile {
   }
 
   toggleMute(): void {
-    this.viewerMuted = !(this.viewerMuted ?? true);
+    if (this.fullscreen || forcedMute()) return;
+    const muted = !this.previewMuted;
+    // Like starting audible playback, a deliberate unmute takes over from listening.
+    if (!muted && this.listening) this.previewAudio.pauseListening?.();
+    this.listeningSuppressed = !muted && this.listening;
+    this.previewChoice = muted;
+    this.viewerMuted = muted;
+    this.previewMuted = muted || this.listeningSuppressed;
+    this.previewAudio.save?.(muted);
     this.commandId += 1;
-    this.command = { id: this.commandId, type: 'mute', muted: this.viewerMuted };
+    this.command = { id: this.commandId, type: 'mute', muted: this.previewMuted };
     this.changed();
   }
 
@@ -427,6 +485,10 @@ export class Tile {
     }
     this.continuousPicture = false;
     this.fullscreen = false;
+    if (this.listening) {
+      this.listeningSuppressed = true;
+      this.previewMuted = true;
+    }
     this.changed();
   }
 

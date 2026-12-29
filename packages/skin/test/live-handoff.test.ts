@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/protocol/types';
-import { initialWatchMute, Tile } from '../src/widgets/guide/tile';
+import { initialWatchMute, readPreviewMute, Tile } from '../src/widgets/guide/tile';
 import type { LiveSource } from '../src/widgets/guide/source';
 import { present } from '../src/widgets/player/present';
 import { initialPlaybackSound } from '../src/widgets/player/sound';
@@ -180,7 +180,7 @@ test.each([
   tile.dispose();
 });
 
-test('leaving a failed preview clears its explicit unmute', async () => {
+test('leaving clears the handoff override and retains the saved preview sound', async () => {
   const source = {
     tune: async () => ({ sessionId: 'a' } as PlaybackPlan),
     stop: async () => {},
@@ -196,7 +196,7 @@ test('leaving a failed preview clears its explicit unmute', async () => {
   tile.update({ ...inputs, open: false });
   tile.update(inputs);
   await Bun.sleep(0);
-  expect(tile.view()).toMatchObject({ muted: true, command: null });
+  expect(tile.view()).toMatchObject({ muted: false, command: null });
   expect(tile.view().viewerMuted).toBeUndefined();
   tile.dispose();
 });
@@ -271,5 +271,113 @@ test('a radio preview hands off presentation only after the audio clock advances
   expect(tile.view()).toMatchObject({ state: 'connecting', presented: false });
   tile.snapshot({ ...snapshot, seekGeneration: 2, position: 11 }, 'preview');
   expect(tile.view()).toMatchObject({ state: 'playing', presented: true });
+  tile.dispose();
+});
+
+const previewInputs = { open: true, canPreview: true, quiet: false, order: ['a', 'b', 'c'], remembered: '' };
+const previewSource = {
+  tune: async (id: string) => ({ sessionId: id }) as PlaybackPlan,
+  stop: async () => {},
+} as unknown as LiveSource;
+
+test.each([
+  { defaultMuted: true, saved: null, muted: true },
+  { defaultMuted: false, saved: null, muted: false },
+  { defaultMuted: false, saved: 'muted', muted: true },
+  { defaultMuted: true, saved: 'audible', muted: false },
+])('preview starts muted=$muted with host default mute=$defaultMuted', async ({ defaultMuted, saved, muted }) => {
+  const tile = new Tile(previewSource, () => {}, () => {}, { defaultMuted, choice: readPreviewMute(saved) });
+  tile.update(previewInputs);
+  await Promise.resolve();
+  expect(tile.view()).toMatchObject({ muted, plan: { sessionId: 'a' } });
+  tile.enterWatch('a');
+  expect(initialWatchMute(tile.view())).toBeUndefined();
+  tile.dispose();
+});
+
+test('slow preference storage permits a silent first picture and cannot overwrite a toggle', async () => {
+  const saved: boolean[] = [];
+  const tile = new Tile(previewSource, () => {}, () => {}, { defaultMuted: false, save: muted => saved.push(muted) });
+  tile.update(previewInputs);
+  await Promise.resolve();
+  expect(tile.view()).toMatchObject({ muted: true, plan: { sessionId: 'a' } });
+  tile.toggleMute();
+  tile.restorePreviewMute(true);
+  tile.restart('b');
+  await Bun.sleep(0);
+  expect(saved).toEqual([false]);
+  expect(tile.view()).toMatchObject({ muted: false, plan: { sessionId: 'b' } });
+  tile.dispose();
+});
+
+test('listening silences previews immediately and the next tune restores the preference', async () => {
+  const saved: boolean[] = [];
+  const tile = new Tile(previewSource, () => {}, () => {}, { defaultMuted: false, choice: null, save: muted => saved.push(muted) });
+  tile.update(previewInputs);
+  await Promise.resolve();
+  expect(tile.view().muted).toBe(false);
+  tile.setListening(true);
+  expect(tile.view().muted).toBe(true);
+  tile.setListening(false);
+  expect(tile.view().muted).toBe(true);
+  expect(saved).toEqual([]);
+  tile.restart('b');
+  await Bun.sleep(0);
+  expect(tile.view()).toMatchObject({ muted: false, plan: { sessionId: 'b' } });
+  tile.dispose();
+});
+
+test('explicit unmute pauses listening and records the viewer choice', async () => {
+  const saved: boolean[] = [];
+  let pauses = 0;
+  const tile = new Tile(previewSource, () => {}, () => {}, {
+    defaultMuted: true, choice: false, save: muted => saved.push(muted),
+    pauseListening: () => { pauses++; tile.setListening(false); },
+  });
+  tile.setListening(true);
+  tile.update(previewInputs);
+  await Promise.resolve();
+  expect(tile.view().muted).toBe(true);
+  tile.toggleMute();
+  expect(pauses).toBe(1);
+  expect(saved).toEqual([false]);
+  expect(tile.view()).toMatchObject({ muted: false, viewerMuted: false });
+  tile.dispose();
+});
+
+test('a TV focus move drops the audible plan immediately and only the settled channel plays', async () => {
+  const starts: string[] = [], stops: string[] = [];
+  const source = {
+    tune: async (id: string) => { starts.push(id); return { sessionId: id } as PlaybackPlan; },
+    stop: async (plan: PlaybackPlan) => { stops.push(plan.sessionId); },
+  } as unknown as LiveSource;
+  const tile = new Tile(source, () => {}, () => {}, { defaultMuted: false, choice: null });
+  tile.update(previewInputs);
+  await Promise.resolve();
+  expect(tile.view().muted).toBe(false);
+  let finish: (() => void) | undefined;
+  const schedule = (ready: () => void) => { finish = ready; return () => { finish = undefined; }; };
+  tile.focusSelection('b', schedule);
+  expect(tile.view().plan).toBeNull();
+  expect(stops).toEqual(['a']);
+  await Promise.resolve();
+  tile.focusSelection('c', schedule);
+  expect(starts).toEqual(['a']);
+  finish?.();
+  await Promise.resolve();
+  expect(starts).toEqual(['a', 'c']);
+  expect(tile.view()).toMatchObject({ muted: false, plan: { sessionId: 'c' } });
+  tile.dispose();
+});
+
+test('a browser without activation starts a remembered audible preview silently', async () => {
+  const tile = new Tile(previewSource, () => {}, () => {}, {
+    defaultMuted: true, choice: false, canAutoplaySound: () => false,
+  });
+  tile.update(previewInputs);
+  await Promise.resolve();
+  expect(tile.view()).toMatchObject({ muted: true, plan: { sessionId: 'a' } });
+  tile.toggleMute();
+  expect(tile.view().muted).toBe(false);
   tile.dispose();
 });

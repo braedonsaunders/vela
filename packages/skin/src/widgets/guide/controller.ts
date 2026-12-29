@@ -101,6 +101,7 @@ export interface LiveOptions {
   scope: string;
   images?: Images;
   /** Whether a guide may tune by itself, only after an explicit action, or not at all. */
+  previewAudio?: import('./tile').PreviewAudio;
   previewMode?: import('@vela/protocol/types').LivePreviewMode;
   /** Where the viewer's current channel is remembered across launches. */
   memory: { get(key: string): string | null; set(key: string, value: string): void };
@@ -274,6 +275,7 @@ export class LiveController {
       options.source,
       () => this.emit(),
       (id, promote) => this.watchNow(id, false, promote),
+      options.previewAudio,
     );
     this.tile.setMode(options.previewMode ?? 'auto');
     this.homeZap = new Zap(
@@ -1088,6 +1090,10 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
+  restorePreviewMute(choice: boolean | null): void { this.tile.restorePreviewMute(choice); }
+
+  setListening(playing: boolean): void { this.tile.setListening(playing); }
+
   toggleMute(): void {
     this.tile.toggleMute();
   }
@@ -1098,8 +1104,8 @@ export class LiveController {
     this.tile.tuneIn();
   }
 
-  tileSnapshot(snapshot: Snapshot, surface: TileSurface): boolean {
-    const playing = this.tile.snapshot(snapshot, surface);
+  tileSnapshot(snapshot: Snapshot, surface: TileSurface, reportSound = true): boolean {
+    const playing = this.tile.snapshot(snapshot, surface, reportSound);
     if (playing) this.remember(this.tile.target);
     return playing;
   }
