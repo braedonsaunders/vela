@@ -1055,6 +1055,7 @@ function projectGuideProgramme(p: Programme, { from: a, until: b, labels }: Guid
     get art() { return labels.art; },
     get artFit() { return labels.artFit; },
     airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
+    seriesEligible: labels.seriesEligible,
     at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
   }, clockProgramme, raw);
 }

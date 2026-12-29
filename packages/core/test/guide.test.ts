@@ -42,6 +42,17 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
 
+test('whether a programme has a series reaches the guide, before and after the clock moves', async () => {
+  const { api } = fakeApi([channel(1)], [
+    programme('c1', 'film', NOW + HOUR, NOW + 2 * HOUR, { seriesEligible: false }),
+    programme('c1', 'show', NOW + 2 * HOUR, NOW + 3 * HOUR),
+  ]);
+  const { programmes } = (await loadGuide(api, 0, NOW, scope())).channels[0]!;
+  const facts = (list: typeof programmes) => ['film', 'show'].map(id => list.find(p => p.id === id)?.seriesEligible);
+  expect(facts(programmes)).toEqual([false, true]);
+  expect(facts(programmes.map(p => guideClockProgramme(p, NOW + MINUTE)))).toEqual([false, true]);
+});
+
 for (const status of [404, 503]) {
   test(`Android TV runway uses paged listings when the wide endpoint returns ${status}`, async () => {
     const channels = [channel(1), channel(2)];
