@@ -518,7 +518,7 @@ export class LiveController {
     if (this.options.watchLineup && ids[0]) {
       this.updateViewport = undefined;
       this.updateViewportAnchor = { channel: ids[0], count: ids.length };
-      this.presentChannelList();
+      if (this.surfaces.has('guide')) this.presentChannelList();
     }
     this.clearRowMotion();
     this.setRequestedGuideChannels(ids);
@@ -557,7 +557,7 @@ export class LiveController {
     if (!this.options.watchLineup) return;
     this.updateViewport = { rows, first: Math.max(0, first), count };
     this.updateViewportAnchor = undefined;
-    if (count > 0 && rows.length > 0) this.presentChannelList();
+    if (count > 0 && rows.length > 0 && this.surfaces.has('guide')) this.presentChannelList();
   }
 
   /** Measure the moving edge from actual viewport reports, regardless of the input device. */
@@ -1202,9 +1202,10 @@ export class LiveController {
     this.emit();
   }
 
-  /** A grid viewport or a rendered channel list can open the shared lineup stream. */
+  /** A drawn channel list opens the shared lineup stream. A list whose rows are already known reports
+   * itself before the route around it opens the guide, so the report is kept until then. */
   presentChannelList(): void {
-    if (!this.options.watchLineup || this.guidePresented || !this.surfaces.has('guide')) return;
+    if (!this.options.watchLineup || this.guidePresented) return;
     this.guidePresented = true;
     this.updateLineupInterest();
   }

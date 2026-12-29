@@ -39,9 +39,10 @@ for (const action of ['Enter', 'click'] as const) {
       }).toBe(true);
       const old = held.button!;
 
-      // The server puts another channel in the removed one's row while the guide is open.
-      await lineup({ remove: 'channel-2', add: { id: 'channel-replacement', name: 'Replacement channel', number: '2', before: 'channel-3' } });
-      await page.getByRole('button', { name: /Watch Replacement channel/ }).waitFor();
+      // The server drops the channel while the guide is open, and the next one moves into its row.
+      await lineup({ remove: 'channel-2' });
+      await rail.waitFor({ state: 'detached' });
+      await page.getByTestId('guide-rail-channel-3').waitFor();
       await old.evaluate((node, action) => {
         if (action === 'click') (node as HTMLButtonElement).click();
         else node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));

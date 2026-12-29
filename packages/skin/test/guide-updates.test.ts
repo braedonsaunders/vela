@@ -62,6 +62,24 @@ function fixture(scope: string) {
   return { controller, advance, changed: change, server, order, watched, remember: (id: string) => { remembered = id; }, listeners: () => listeners, dispose: () => { controller.dispose(); dropGuideScopes(); } };
 }
 
+test('a list drawn before its route opens the guide follows the lineup, on every visit', async () => {
+  const s = fixture('lineup-list-first');
+  try {
+    // Launch reads the guide ahead of the page, so its list has rows from its first frame.
+    const launch = s.controller.open('guide', false);
+    await s.advance(100);
+    launch();
+    for (let visit = 1; visit <= 2; visit++) {
+      s.controller.presentChannelList();
+      expect(s.listeners()).toBe(0);
+      const close = s.controller.open('guide', false);
+      expect(s.listeners()).toBe(1);
+      close();
+      expect(s.listeners()).toBe(0);
+    }
+  } finally { s.dispose(); }
+});
+
 test('lineup stream defers inactive changes and replaces the open guide at rest', async () => {
   const s = fixture('lineup-inactive');
   try {

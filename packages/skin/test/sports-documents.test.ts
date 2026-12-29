@@ -73,7 +73,9 @@ describe('the Sports index document', () => {
   test('a phone draws the same words', async () => {
     const desk = await draw('index.json', 'data-sample.json', 1440);
     const phone = await draw('index.json', 'data-sample.json', 390);
-    expect(phone).toEqual(desk);
+    // The status sits under the teams there, on a line of its own.
+    expect(phone.toSorted()).toEqual(desk.toSorted());
+    expect(phone.indexOf('Q4 · 2:14 · 3rd & 6 · NYG 38')).toBe(phone.indexOf('Eagles') + 1);
   });
 
   test('the phone hero keeps long NHL team names in full-width side columns', async () => {
@@ -84,10 +86,12 @@ describe('the Sports index document', () => {
     const env = envAt(360);
     const root = screenRoot(page({ ...data.sources, hero: { events: [nhl] } }), key => data.records[key]);
     const labels: Record<string, string> = {};
-    let centreWidth = '';
+    let centre: RNode | undefined;
+    const status: string[] = [];
     const visit = (node: RNode, ctx: Ctx) => {
       if (!holds(node.when, ctx, env)) return;
-      if (fill(node.testId, ctx, env) === 'sports-hero-centre') centreWidth = fill(node.base.style.width, ctx, env);
+      if (fill(node.testId, ctx, env) === 'sports-hero-centre') centre = node;
+      if (node.kind === 'text' && fill(node.testId, ctx, env) === 'sports-hero-status') status.push(fill(node.text, ctx, env));
       if (node.kind === 'text') {
         const text = fill(node.text, ctx, env);
         if (text === 'Canadiens' || text === 'Maple Leafs') labels[text] = fill(node.base.style.width, ctx, env);
@@ -97,7 +101,10 @@ describe('the Sports index document', () => {
     };
     const { tree } = resolveScreenDocument(doc, { width: 360, tv: false }, 'en', {});
     if (tree.kind === 'sections') visit(tree.children[0]!, root);
-    expect(centreWidth).toBe('110px');
+    // The centre is as wide as its score, so three-digit scores stay whole; the status has its own full line.
+    expect(centre!.base.style.width).toBeUndefined();
+    expect(texts(centre!, root, env).every(text => /^(\d+|–)$/.test(text))).toBe(true);
+    expect(status).toHaveLength(1);
     expect(labels).toEqual({ Canadiens: '100%', 'Maple Leafs': '100%' });
   });
 
