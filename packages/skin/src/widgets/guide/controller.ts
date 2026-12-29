@@ -594,6 +594,17 @@ export class LiveController {
     }, ROW_REST_MS);
   }
 
+  /** Fill the adjacent rows at the current guide time after a wide touch grid settles. */
+  setSettledTouchGuideViewport(rows: readonly GuideChannel[], first: number, visible: number): boolean {
+    const { start, end } = guideReadRows(first, rows.length, visible, 0, 0, 'rest');
+    const capacity = this.options.source.guideWindowCapacity?.();
+    if (!this.surfaces.has('guide') || end <= start) return false;
+    this.clearRowMotion();
+    if (capacity && end - start > capacity.maxChannels) return false;
+    this.setGuideViewport(rows, first, visible, 'rest');
+    return true;
+  }
+
   tvGuideRunways(): readonly GuideRunwayModel[] {
     const models = this.tvRunwayModels.map(entry => entry.model);
     return this.tvRunwayPartial ? [...models, this.tvRunwayPartial] : models;

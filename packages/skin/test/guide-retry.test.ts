@@ -565,6 +565,47 @@ test('a standing iPad guide publishes the visible columns before reading one fut
   } finally { close(); controller.dispose(); }
 });
 
+test.each([1_500, 10_000, 20_000])('settled touch fills nearby rows at the new time with %i channels', async count => {
+  const time = clock();
+  const channels = Array.from({ length: count }, (_, i) => ({
+    id: `row-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  const reads: { from: number; to: number; ids: string[] }[] = [];
+  let maxChannels = 24;
+  const controller = new LiveController({
+    timing: time.timing, scope: `touch-rows-${count}`, memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guideWindowCapacity: () => ({ maxChannels, maxWindowMinutes: 180 }),
+      guide: async query => {
+        reads.push({ from: Date.parse(query.from), to: Date.parse(query.until), ids: [...query.channelIds ?? []] });
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide');
+  try {
+    await time.advance(200);
+    const rows = guideClockRows(controller.view().guide!);
+    expect(rows).toHaveLength(count);
+    controller.setGuideRange(540, 660);
+    controller.setGuideViewport(rows, 0, 6, 'right');
+    await time.advance(400);
+    const visibleStart = controller.view().guide!.startsAt! + 540 * MINUTE;
+    expect(controller.setSettledTouchGuideViewport(rows, 0, 6)).toBe(false);
+    await time.advance(200);
+    expect(reads.some(read => read.ids.includes('row-40'))).toBe(false);
+
+    maxChannels = 128;
+    expect(controller.setSettledTouchGuideViewport(rows, 0, 6)).toBe(true);
+    await time.advance(400);
+    expect(reads.some(read => read.from <= visibleStart && read.to > visibleStart && read.ids.includes('row-40'))).toBe(true);
+    expect(reads.some(read => read.ids.includes('row-79'))).toBe(false);
+  } finally { close(); controller.dispose(); }
+});
+
 test('Android TV can load Right runway while the opening lineup still has pages outstanding', async () => {
   const time = clock();
   const channels = Array.from({ length: 100 }, (_, i) => ({

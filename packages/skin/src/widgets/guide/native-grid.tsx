@@ -3,7 +3,7 @@ import { guideTailPending } from './timeline';
 import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideMoving, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
+import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuideMoving, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, settledTouchRowRunway, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -23,6 +23,8 @@ import { guideHandOffLandingReport } from './focus-selection';
 
 export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   touch?: boolean;
+  /** The host reports when a touch viewport settles, so adjacent rows can be filled then. */
+  settledTouchRowRunway?: boolean;
   nativeFold?: boolean;
   nativeGroups?: boolean;
   GroupStrip?: ComponentType<NativeGuideGroupStripProps>;
@@ -608,8 +610,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     // the adjacent channels subscribed at that new time for the next gesture.
     const retainRows = !androidTV && deliverDirect && (!touch || rowBudget === undefined && wideTouchRunway) &&
       controller?.setNativeGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive, androidTouch);
-    if (!retainRows) p.onViewport(p.rows, first, v.last - v.first,
-      android && touch && !web && side ? 'rest' : touch && web ? undefined : v.drive);
+    const wantsSettledRows = settledTouchRowRunway({
+      capable: touch && Surface.settledTouchRowRunway, small, compact, nowList: p.nowList, moving: v.moving, drive: v.drive,
+    });
+    const settledRows = wantsSettledRows && controller?.setSettledTouchGuideViewport(p.rows, first, v.last - v.first);
+    if (!retainRows && !settledRows) {
+      const drive = wantsSettledRows || touch && web ? undefined
+        : androidTouch && side ? 'rest' : v.drive;
+      p.onViewport(p.rows, first, v.last - v.first, drive);
+    }
     if (retainRows || v.visibleFirst !== undefined) {
       const updateFirst = v.visibleFirst ?? first;
       controller?.setGuideUpdateViewport(p.rows, updateFirst, (v.visibleLast ?? v.last) - updateFirst);
@@ -648,7 +657,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
         Math.max(v.to, v.requestedMinute ?? v.to) + 120);
     }
-  }, [android, androidTouch, androidTV, appleTablet, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web, wideTouchRunway]);
+  }, [android, androidTouch, androidTV, appleTablet, appleTV, controller, deliverDirect, rowBudget, Surface.settledTouchRowRunway, Surface.timePaintGutter,
+    compact, small, touch, web, wideTouchRunway]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (!p.active) return;

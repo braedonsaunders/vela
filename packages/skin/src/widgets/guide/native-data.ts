@@ -10,6 +10,14 @@ export function nativeGuideMoving({ moving, drive }: { moving?: boolean | null; 
   return moving ?? (drive != null && drive !== 'rest');
 }
 
+/** Reserve the wide row band only on a host that reports when touch travel settles. */
+export function settledTouchRowRunway({ capable, small, compact, nowList, moving, drive }: {
+  capable?: boolean; small?: boolean; compact?: boolean; nowList?: boolean;
+  moving?: boolean | null; drive?: string | null;
+}): boolean {
+  return capable === true && !small && !compact && !nowList && moving !== true && (drive == null || drive === 'rest');
+}
+
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
   return rows.map(c => {

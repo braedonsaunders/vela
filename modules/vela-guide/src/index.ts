@@ -177,7 +177,7 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
     if (foldProgress) foldProgress.value = event.progress;
   }, ['onFoldProgress'], true);
   return createElement(AndroidTouchSurface, { ...surface, ref: view, lineup: lineup.json, onDataApplied, groups: groupsJson, onFoldProgress: fold as never });
-}), { selfDrawn: true, touch: true, rowDeltas: true, directRowDelivery: true, nativeFold: true, nativeGroups: true, GroupStrip });
+}), { selfDrawn: true, touch: true, settledTouchRowRunway: true, rowDeltas: true, directRowDelivery: true, nativeFold: true, nativeGroups: true, GroupStrip });
 
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {
@@ -188,6 +188,6 @@ const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props:
   const { channels: _channels, foldProgress: _fold, groups: _groups, subscribeData: _subscribe, ...surface } = props;
   return createElement(AppleSurface, { ...surface, lineup: lineup.json, data,
     ...(appleRowDeltas && { onDataApplied }) });
-}), { touch: !Platform.isTV, rowDeltas: appleRowDeltas });
+}), { touch: !Platform.isTV, settledTouchRowRunway: !Platform.isTV, rowDeltas: appleRowDeltas });
 
 export const GuideSurface: NativeGuideSurface | undefined = AndroidGuide ?? AndroidTouchGuide ?? AppleGuide;

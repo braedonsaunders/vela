@@ -83,6 +83,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private struct Window: Equatable {
         let first: Int, last: Int, from: CGFloat, to: CGFloat, folded: Bool
         let requestedMinute: CGFloat?, drive: String?, day: Int?
+        let moving: Bool
     }
 
     required init(appContext: AppContext? = nil) {
@@ -635,7 +636,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func scrollSettled() {
-        reportWindow(rest: true)
+        reportWindow(rest: true, settled: true)
         restName()
         timesWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -646,7 +647,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
-    private func reportWindow(rest: Bool = false) {
+    private func reportWindow(rest: Bool = false, settled: Bool = false) {
         guard enabled, ready, window != nil, timeline.bounds.width > 0, !channels.isEmpty else { return }
         let y = firstRow / 4 * 4
         let x = guideOffset.x / scale
@@ -673,7 +674,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let next = Window(first: y, last: min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 1),
             from: floor(x / 30) * 30, to: min(minutes, ceil((x + width) / 30) * 30 + forwardRead), folded: folded,
             requestedMinute: requestedMinute, drive: drive,
-            day: calendar.day(at: startsAt + Double(x) * 60_000)?.offset)
+            day: calendar.day(at: startsAt + Double(x) * 60_000)?.offset,
+            moving: !settled && (scroll.isDragging || scroll.isDecelerating || flingGoal != nil))
         if rest { windowWork?.cancel(); windowWork = nil }
         guard next != oldWindow else { return }
         let time = CACurrentMediaTime()
@@ -681,7 +683,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             windowWork?.cancel(); windowWork = nil
             oldWindow = next; lastWindowTime = time
             var event: [String: Any] = ["first": next.first, "last": next.last, "from": next.from, "to": next.to,
-                "folded": next.folded, "channel": channels[next.first]["id"] as? String ?? ""]
+                "folded": next.folded, "moving": next.moving, "channel": channels[next.first]["id"] as? String ?? ""]
             if let requestedMinute { event["requestedMinute"] = requestedMinute }
             if let drive { event["drive"] = drive }
             if let day = next.day { event["day"] = day }
