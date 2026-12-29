@@ -42,6 +42,7 @@ struct GuideListingClock {
             cell["ended"] = touch && ended && !replay
             cell["replay"] = replay
             cell["recording"] = recording
+            cell["reminder"] = !ended && rawCell["reminder"] as? Bool == true
             if airing && parts["details"] as? Bool == true {
                 let number = Int(ceil(end - minute)).formatted(.number.locale(locale))
                 let remaining = minutesLeft.replacingOccurrences(of: "{minutes}", with: number)
@@ -77,8 +78,9 @@ struct GuideListingClock {
         return facts
     }
 
-    static func accessibilityLabel(channel: String, name: String, start: String, end: String, legacy: String) -> String {
+    static func accessibilityLabel(channel: String, name: String, start: String, end: String, legacy: String,
+                                   reminder: String? = nil) -> String {
         guard !name.isEmpty else { return legacy.isEmpty ? channel : legacy }
-        return [channel, name, start, end].filter { !$0.isEmpty }.joined(separator: ". ")
+        return [channel, name, start, end, reminder ?? ""].filter { !$0.isEmpty }.joined(separator: ". ")
     }
 }

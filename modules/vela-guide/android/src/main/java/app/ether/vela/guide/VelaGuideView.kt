@@ -749,7 +749,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun selectedLabel(current: GuideData?): String {
     val channel = lineup.channels.getOrNull(selected) ?: return ""
-    val label = selectedCell(current)?.accessibilityLabel(channel.name) ?: channel.name
+    val label = selectedCell(current)?.accessibilityLabel(channel.name, current?.style?.reminderLabel.orEmpty()) ?: channel.name
     val favourite = rows[channel.id]?.favourite ?: channel.favourite
     val marker = current?.style?.favouriteLabel.orEmpty()
     return if (favourite && marker.isNotEmpty()) "$label, $marker" else label

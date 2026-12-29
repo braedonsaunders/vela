@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import androidx.core.graphics.PathParser
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.os.Build
@@ -27,6 +28,7 @@ internal class GuideCanvas(private val context: Context) {
   private val flat = Paint()
   private val dashed = DashPathEffect(floatArrayOf(5f, 4f), 0f)
   private val arrow = Path()
+  private var reminderPath: Path? = null
   private val imageRect = RectF()
   private val rows = ArrayList<RowFrame>()
   private val ticks = ArrayList<TickFrame>()
@@ -114,6 +116,9 @@ internal class GuideCanvas(private val context: Context) {
     val listingTime = data.startsAt + listingMinute * 60_000.0
     if (faces == null || style != currentStyle) {
       preparedData = null
+      if (currentStyle.reminderIcon != style.reminderIcon) {
+        reminderPath = currentStyle.reminderIcon.takeIf(String::isNotEmpty)?.let(PathParser::createPathFromPathData)
+      }
       style = currentStyle
       labels.evictAll()
       faces = Faces(currentStyle)
@@ -253,7 +258,10 @@ internal class GuideCanvas(private val context: Context) {
             val titleFits = available >= 2.25f * titleFace.textSize
             item.replay = available - 17f >= 2.25f * titleFace.textSize && !compact && replay && cell.title.isNotEmpty()
             item.recording = if (available - (if (item.replay) 30f else 13f) < 2.25f * titleFace.textSize || compact || cell.title.isEmpty() || ended) "" else cell.recording
-            val badges = (if (item.replay) 17f else 0f) + (if (item.recording.isNotEmpty()) 13f else 0f)
+            item.reminder = !compact && titleFits && cell.title.isNotEmpty() && cell.reminder &&
+              listingMinute < end && reminderPath != null
+            val badges = (if (item.replay) 17f else 0f) + (if (item.recording.isNotEmpty()) 13f else 0f) +
+              (if (item.reminder) 17f else 0f)
             val detail = if (clock?.details == true && airing) {
               val left = remaining(ceil(end - listingMinute).toInt().coerceAtLeast(1))
               if (clock.episode.isEmpty()) left else "$left · ${clock.episode}"
@@ -478,6 +486,22 @@ internal class GuideCanvas(private val context: Context) {
         paint.color = if (cell.recording == "conflict") colours.secondary else colours.now
         canvas.drawCircle(labelX + 4f, titleY, if (style.small) 3.5f else 4f, paint)
         labelX += 13f
+      }
+      if (cell.reminder) {
+        reminderPath?.let { path ->
+          val saved = canvas.save()
+          canvas.translate(labelX + if (rtl) 12f else 0f, titleY - 6f)
+          canvas.scale(if (rtl) -0.5f else 0.5f, 0.5f)
+          paint.color = colours.accent
+          paint.style = Paint.Style.STROKE
+          paint.strokeWidth = 1.8f
+          paint.strokeCap = Paint.Cap.ROUND
+          paint.strokeJoin = Paint.Join.ROUND
+          canvas.drawPath(path, paint)
+          paint.style = Paint.Style.FILL
+          canvas.restoreToCount(saved)
+        }
+        labelX += 17f
       }
       title.draw(canvas, labelX, titleY)
       cell.detail?.draw(canvas, left + cell.inset, mid + 12f)
@@ -893,6 +917,7 @@ internal class GuideCanvas(private val context: Context) {
     var selected = false
     var tone = 0
     var recording = ""
+    var reminder = false
     var replay = false
   }
 

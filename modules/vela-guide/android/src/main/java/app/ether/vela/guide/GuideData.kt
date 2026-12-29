@@ -49,10 +49,13 @@ internal data class GuideCell(
   val recording: String,
   val id: String = "",
   val clock: GuideCellClock? = null,
+  val reminder: Boolean = false,
 ) : GuideInterval {
-  fun accessibilityLabel(channel: String): String {
-    val parts = clock ?: return label.ifEmpty { channel }
-    return listOf(channel, parts.name, parts.startLabel, parts.endLabel).filter { it.isNotEmpty() }.joinToString(". ")
+  fun accessibilityLabel(channel: String, reminderLabel: String): String {
+    val parts = clock
+    val spoken = if (parts == null) label.ifEmpty { if (title.isEmpty()) channel else "$channel, $title" }
+      else listOf(channel, parts.name, parts.startLabel, parts.endLabel).filter { it.isNotEmpty() }.joinToString(". ")
+    return if (reminder && reminderLabel.isNotEmpty()) "$spoken, $reminderLabel" else spoken
   }
 }
 
@@ -130,6 +133,8 @@ internal data class GuideStyle(
   val identity: GuideChannelIdentity? = null,
   val logoStar: GuideLogoStar? = null,
   val favouriteLabel: String = "",
+  val reminderIcon: String = "",
+  val reminderLabel: String = "",
 )
 
 internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String, val shortLabel: String)
@@ -207,7 +212,8 @@ internal fun decodeData(raw: JSONObject): GuideData {
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),
     sample.text("font"), options.text("font"), sample.dp("titleSize", 18.2f), sample.dp("detailSize", 15.6f),
     raw.text("emptyLabel"), options.text("watch"), identity,
-    raw.optJSONObject("logoStar")?.let(::guideLogoStar), raw.text("favouriteLabel"))
+    raw.optJSONObject("logoStar")?.let(::guideLogoStar), raw.text("favouriteLabel"),
+    sample.text("reminderIcon"), sample.text("reminderLabel"))
   val rows = raw.optJSONArray("rows").objects().map { row ->
     val id = row.getString("id")
     val rail = row.child("android")
@@ -228,8 +234,10 @@ internal fun decodeData(raw: JSONObject): GuideData {
           it.optDouble("replayUntil").takeIf(Double::isFinite), it.optBoolean("details"))
       }
       val dimmedTone = if (clock == null) (tone and 0xffffff) or (((tone ushr 24) * opacity).toInt() shl 24) else tone
-      GuideCell(at, at + span, flags.text("title"), label.text("detail"), flags.text("label"),
-        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"), flags.text("recording"), cell.getString("id"), clock)
+      GuideCell(at, at + span, flags.optString("title", cell.text("name")), label.text("detail"), flags.text("label"),
+        dimmedTone, label.optBoolean("airing"), flags.optBoolean("replay"),
+        flags.optString("recording", cell.text("recording")), cell.getString("id"), clock,
+        label.optBoolean("reminder", cell.optBoolean("reminder")))
     }.sortedBy { it.start }
     GuideRow(id, startsAt, from, to, row.optBoolean("loaded"), rail.optBoolean("listed"), rail.optBoolean("unavailable"),
       rail.optBoolean("favourite"), rail.text("group"), if (rail.isNull("progress")) null else rail.dp("progress", 0f),

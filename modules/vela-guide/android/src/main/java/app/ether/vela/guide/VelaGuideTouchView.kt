@@ -961,7 +961,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         val right = minOf(g.width, g.rail + ((cell.end + offset) * g.scale - x).toFloat() - 2)
         if (right <= left) continue
         val hit = Hit(channel.id, maxOf(cell.start, from) + offset, current.grid.startsAt, cell)
-        val cellLabel = cell.accessibilityLabel(channel.name)
+        val cellLabel = cell.accessibilityLabel(channel.name, current.grid.style.reminderLabel)
         val airing = current.grid.now >= cell.start + offset && current.grid.now < cell.end + offset
         targets.add(GuideTouchAccessibility.Target(channel.id, "programme:${cell.id}",
           if (airing && action.isNotEmpty()) "$cellLabel, $action" else cellLabel, bounds(left, cellTop, right, cellBottom),

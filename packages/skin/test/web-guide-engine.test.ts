@@ -256,3 +256,17 @@ test('the web rail can mark a favourite before listings arrive and accepts a cle
   engine.setData(payload([{ ...unloaded, android: { favourite: false, group: '', listed: false, unavailable: false, progress: null } }]));
   expect(engine.favourite(channel)).toBe(false);
 });
+
+test('adding or removing a reminder refreshes the cached cell without changing its title', () => {
+  const slots = [slot('later', 120)];
+  const row = raw('c0', slots);
+  const paint = drawing('c0', slots);
+  const original = mergeRow(undefined, row, paint, 0, 4);
+  const withBell = { ...paint, cells: paint.cells.map(cell => ({ ...cell, reminder: true })) };
+  const marked = mergeRow(original, row, withBell, 0, 4);
+  expect(marked).not.toBe(original);
+  expect(marked.cells[0]).toMatchObject({ title: 'later', reminder: true });
+  const cleared = mergeRow(marked, row, paint, 0, 4);
+  expect(cleared).not.toBe(marked);
+  expect(cleared.cells[0]?.reminder).toBeUndefined();
+});

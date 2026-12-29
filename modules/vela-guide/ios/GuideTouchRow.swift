@@ -300,7 +300,7 @@ struct GuideTouchCell {
     let id: String, x: CGFloat, width: CGFloat, elapsed: CGFloat
     let title: String, detail: String, label: String, tone: UIColor
     let name: String, startLabel: String, endLabel: String
-    let airing: Bool, ended: Bool, replay: Bool, recording: String?
+    let airing: Bool, ended: Bool, replay: Bool, recording: String?, reminder: Bool
 
     init(_ raw: [String: Any]) {
         id = raw["id"] as? String ?? ""; x = guideNumber(raw["x"], 0); width = guideNumber(raw["width"], 2)
@@ -312,19 +312,21 @@ struct GuideTouchCell {
         endLabel = clock?["endLabel"] as? String ?? ""
         airing = raw["airing"] as? Bool ?? false; ended = raw["ended"] as? Bool ?? false
         replay = raw["replay"] as? Bool ?? false; recording = raw["recording"] as? String
+        reminder = !ended && raw["reminder"] as? Bool == true
     }
 }
 
 private final class GuideTouchProgramme: GuideTouchButton {
     private let fill = UIView(), underline = UIView(), tone = UIView()
-    private let title = UILabel(), detail = UILabel(), replay = UIImageView(), record = UIView()
+    private let title = UILabel(), detail = UILabel(), replay = UIImageView(), record = UIView(), bell = UIImageView()
     private(set) var cell = GuideTouchCell([:])
     private var channelName = ""
+    private var reminderLabel: String?
     var tapAction: String?
     override var accessibilityLabel: String? {
         get {
             let label = GuideListingClock.accessibilityLabel(channel: channelName, name: cell.name,
-                start: cell.startLabel, end: cell.endLabel, legacy: cell.label)
+                start: cell.startLabel, end: cell.endLabel, legacy: cell.label, reminder: reminderLabel)
             return tapAction.map { label + ", " + $0 } ?? label
         }
         set { super.accessibilityLabel = newValue }
@@ -343,10 +345,11 @@ private final class GuideTouchProgramme: GuideTouchButton {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        [fill, tone, title, detail, replay, record].forEach(addSubview)
+        [fill, tone, title, detail, replay, record, bell].forEach(addSubview)
         fill.addSubview(underline); clipsToBounds = true
         isAccessibilityElement = true
         replay.image = UIImage(systemName: "arrow.counterclockwise"); replay.contentMode = .scaleAspectFit
+        bell.contentMode = .scaleAspectFit
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is unavailable") }
 
@@ -357,6 +360,9 @@ private final class GuideTouchProgramme: GuideTouchButton {
         interior = nil
         self.activate = activate
         title.text = cell.title; detail.text = cell.detail
+        reminderLabel = cell.reminder ? drawing["reminderLabel"] as? String : nil
+        bell.image = cell.reminder ? GuideReminderGlyph.image(drawing) : nil
+        bell.tintColor = style.colour("accent")
         title.font = style.font(guideNumber(drawing["titleSize"], 13), cell.airing ? 680 : 600)
         detail.font = style.font(guideNumber(drawing["detailSize"], 12))
         title.textColor = palette["ink"]; detail.textColor = palette[cell.airing ? "accent" : "secondary"]
@@ -406,7 +412,9 @@ private final class GuideTouchProgramme: GuideTouchButton {
         title.lineBreakMode = compact ? .byClipping : .byTruncatingTail
         replay.isHidden = compact || !cell.replay || readableWidth - 17 < minimum
         record.isHidden = compact || cell.recording == nil || readableWidth - (replay.isHidden ? 13 : 30) < minimum
-        let badgeWidth: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
+        bell.isHidden = compact || title.isHidden || cell.title.isEmpty || bell.image == nil
+        let otherBadges: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
+        let badgeWidth = otherBadges + (bell.isHidden ? 0 : GuideReminderGlyph.advance)
         detail.isHidden = compact || title.isHidden
         let detailSpace = detail.isHidden ? 0 : detailHeight + titleGap
         let titleY = (height - titleHeight - detailSpace) / 2
@@ -418,6 +426,10 @@ private final class GuideTouchProgramme: GuideTouchButton {
         detail.frame = inside(leading + layout.inset, titleY + titleHeight + titleGap, readableWidth, detailHeight)
         replay.frame = inside(leading + layout.inset, titleY + (titleHeight - 12) / 2, 12, 12)
         record.frame = inside(leading + layout.inset + (replay.isHidden ? 0 : 17), titleY + (titleHeight - 8) / 2, 8, 8)
+        if !bell.isHidden {
+            let size = GuideReminderGlyph.size
+            bell.frame = inside(leading + layout.inset + otherBadges, titleY + (titleHeight - size) / 2, size, size)
+        }
         tone.frame = inside(0, 10, 3, max(0, height - 20))
         let elapsed = min(width, cell.elapsed), fillStart = min(elapsed, layout.fillInset)
         fill.frame = inside(fillStart, 0, elapsed - fillStart, height)

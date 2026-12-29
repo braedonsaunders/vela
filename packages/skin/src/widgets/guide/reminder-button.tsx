@@ -70,7 +70,7 @@ export function ReminderControl({ look, reminder, phone = false }: {
   const note = reminder.error ? <Line look={look} size={12} color={look.inkSecondary}
     style={{ flexShrink: 1, minWidth: 0 }}>{reminder.error}</Line> : null;
   return phone ? <>
-    <IconButton phone look={look} glyph="bell" label={label} testID="guide-reminder" onPress={action}
+    <IconButton phone look={look} glyph={marked ? "bell-fill" : "bell"} label={label} testID="guide-reminder" onPress={action}
       color={marked ? look.accent : look.ink} on={marked} dimmed={dimmed} />
     {note}
   </> : <>
@@ -80,7 +80,7 @@ export function ReminderControl({ look, reminder, phone = false }: {
         borderRadius: look.radiusControl, borderWidth: 1.5, borderColor: marked || focused ? look.accent : hovered ? look.ink : look.edgeStrong,
         backgroundColor: focused || hovered ? look.cellHover : 'transparent', opacity: dimmed ? 0.6 : 1,
       })}>
-      <Glyph name="bell" size={16} color={marked ? look.accent : look.ink} />
+      <Glyph name={marked ? "bell-fill" : "bell"} size={16} color={marked ? look.accent : look.ink} />
       <Line look={look} size={13} weight={650}>{label}</Line>
     </Press>
     {note}

@@ -30,7 +30,7 @@ const sameRanges = (a: readonly Range[], b: readonly Range[]) =>
   a.length === b.length && a.every((range, i) => range.from === b[i]!.from && range.to === b[i]!.to);
 const sameCell = (a: Cell, b: Cell) => a.id === b.id && a.from === b.from && a.to === b.to &&
   a.airing === b.airing && a.elapsed === b.elapsed && a.title === b.title && a.detail === b.detail &&
-  a.tone === b.tone && a.label === b.label && a.ended === b.ended && a.replay === b.replay && a.recording === b.recording;
+  a.tone === b.tone && a.label === b.label && a.ended === b.ended && a.replay === b.replay && a.recording === b.recording && a.reminder === b.reminder;
 
 function include(ranges: Range[], from: number, to: number) {
   if (to <= from) return;

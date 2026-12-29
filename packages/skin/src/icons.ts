@@ -130,6 +130,7 @@ export const SYMBOLS: Record<string, SymbolSpec> = {
     ],
   },
   bell: { paths: ['M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z', 'M10 21h4'], stroke: true },
+  'bell-fill': { paths: ['M5 15.7V11a7 7 0 1 1 14 0v4.7l1.6 2.2a.8.8 0 0 1-.65 1.3H4.05a.8.8 0 0 1-.65-1.3z', 'M9.5 20.2h5a2.5 2.5 0 0 1-5 0z'] },
   star: { paths: ['M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.8L12 16.8l-5.2 2.8 1-5.8-4.3-4.1 5.9-.8z'], stroke: true },
   tv: { paths: ['M3.5 6.5h17v11h-17z', 'M8.5 21h7', 'M9 2.5l3 4 3-4'], stroke: true },
   trophy: { paths: ['M8 4h8v5a4 4 0 0 1-8 0z', 'M8 6H5a3 3 0 0 0 3 4', 'M16 6h3a3 3 0 0 1-3 4', 'M12 13v4', 'M8.5 20h7'], stroke: true },

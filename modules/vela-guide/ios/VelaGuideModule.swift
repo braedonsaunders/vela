@@ -91,12 +91,13 @@ func guideFont(_ family: String?, size: NSNumber, weight: String) -> UIFont {
 private struct Cell {
     var labelInset: CGFloat { rect.width < 64 ? 5 : 12 }
     let id: String, title: String, detail: String, label: String
-    let rect: CGRect, tone: UIColor, ended: Bool, airing: Bool, elapsed: CGFloat
+    let rect: CGRect, tone: UIColor, ended: Bool, airing: Bool, elapsed: CGFloat, reminder: Bool
     init(_ raw: [String: Any], height: CGFloat) {
         id = raw["id"] as? String ?? ""; title = raw["title"] as? String ?? ""; detail = raw["detail"] as? String ?? ""
         label = raw["label"] as? String ?? ""; tone = guideColour(raw["tone"])
         ended = raw["ended"] as? Bool ?? false; airing = raw["airing"] as? Bool ?? false
         elapsed = (raw["elapsed"] as? NSNumber)?.doubleValue ?? 0
+        reminder = !ended && raw["reminder"] as? Bool == true
         rect = CGRect(x: (raw["x"] as? NSNumber)?.doubleValue ?? 0, y: 5,
                       width: max(2, (raw["width"] as? NSNumber)?.doubleValue ?? 2), height: max(0, height - 11))
     }
@@ -117,7 +118,16 @@ final class VelaGuideRowView: ExpoView {
     private let lifted = CALayer(), liftedFill = CALayer(), liftedText = CALayer()
     private let focusShadow = CALayer()
     var focusFill = UIColor.white.withAlphaComponent(0.055).cgColor
-    private var labels: [(cell: Cell, clip: CALayer, text: CALayer)] = []
+    private struct ProgrammeLabel {
+        let cell: Cell, clip: CALayer, text: CALayer
+        let plain: CGImage?, marked: CGImage?
+        var showsReminder = false
+
+        func image(visibleWidth: CGFloat) -> CGImage? {
+            visibleWidth >= 64 ? marked ?? plain : plain
+        }
+    }
+    private var labels: [ProgrammeLabel] = []
     private var labelPool: [(clip: CALayer, text: CALayer)] = []
     private var cells: [Cell] = []
     private var generation = 0
@@ -213,7 +223,7 @@ final class VelaGuideRowView: ExpoView {
             lifted.contentsRect = CGRect(x: rect.minX / max(1, picture.bounds.width), y: rect.minY / max(1, picture.bounds.height), width: rect.width / max(1, picture.bounds.width), height: rect.height / max(1, picture.bounds.height))
             lifted.isHidden = picture.contents == nil
             if let entry = labels.first(where: { $0.cell.id == id }) {
-                liftedText.contents = entry.text.contents
+                liftedText.contents = entry.image(visibleWidth: rect.width)
                 liftedText.frame = CGRect(x: 12, y: cell.rect.minY - rect.minY, width: entry.text.bounds.width, height: entry.text.bounds.height)
                 liftedText.contentsScale = entry.text.contentsScale
             } else { liftedText.contents = nil }
@@ -324,17 +334,26 @@ final class VelaGuideRowView: ExpoView {
                 }
             }
             let paragraph = NSMutableParagraphStyle(); paragraph.lineBreakMode = .byTruncatingTail
-            let textures: [(Cell, CGImage?, CGSize)] = nextCells.filter { !$0.title.isEmpty && $0.rect.width - 2 * $0.labelInset >= 2.25 * titleFont.pointSize }.map { cell in
+            let bell = nextCells.contains(where: \.reminder)
+                ? GuideReminderGlyph.image(raw)?.withTintColor(colors["reminder"] ?? .white, renderingMode: .alwaysOriginal) : nil
+            let textures: [(Cell, CGImage?, CGImage?, CGSize)] = nextCells.filter { !$0.title.isEmpty && $0.rect.width - 2 * $0.labelInset >= 2.25 * titleFont.pointSize }.map { cell in
                 let size = CGSize(width: max(1, min(width, cell.rect.width - 2 * cell.labelInset)), height: height - 11)
-                let texture = UIGraphicsImageRenderer(size: size, format: format).image { _ in
-                    let title = [NSAttributedString.Key.font: cell.airing ? boldFont : titleFont, .foregroundColor: colors["ink"] ?? .white, .paragraphStyle: paragraph] as [NSAttributedString.Key: Any]
-                    let detail = [NSAttributedString.Key.font: detailFont, .foregroundColor: colors[cell.airing ? "accent" : "secondary"] ?? .white, .paragraphStyle: paragraph] as [NSAttributedString.Key: Any]
-                    let titleHeight = titleFont.lineHeight, detailHeight = cell.detail.isEmpty ? 0 : detailFont.lineHeight + 5
-                    let y = (size.height - titleHeight - detailHeight) / 2
-                    (cell.title as NSString).draw(in: CGRect(x: 0, y: y, width: size.width, height: titleHeight + 1), withAttributes: title)
-                    if !cell.detail.isEmpty { (cell.detail as NSString).draw(in: CGRect(x: 0, y: y + titleHeight + 5, width: size.width, height: detailFont.lineHeight + 1), withAttributes: detail) }
+                let renderer = UIGraphicsImageRenderer(size: size, format: format)
+                func render(_ mark: UIImage?) -> CGImage? {
+                    renderer.image { _ in
+                        let title = [NSAttributedString.Key.font: cell.airing ? boldFont : titleFont, .foregroundColor: colors["ink"] ?? .white, .paragraphStyle: paragraph] as [NSAttributedString.Key: Any]
+                        let detail = [NSAttributedString.Key.font: detailFont, .foregroundColor: colors[cell.airing ? "accent" : "secondary"] ?? .white, .paragraphStyle: paragraph] as [NSAttributedString.Key: Any]
+                        let titleHeight = titleFont.lineHeight, detailHeight = cell.detail.isEmpty ? 0 : detailFont.lineHeight + 5
+                        let y = (size.height - titleHeight - detailHeight) / 2
+                        let markSize = GuideReminderGlyph.size
+                        let inset = mark == nil ? 0 : GuideReminderGlyph.advance
+                        mark?.draw(in: CGRect(x: 0, y: y + (titleHeight - markSize) / 2, width: markSize, height: markSize))
+                        (cell.title as NSString).draw(in: CGRect(x: inset, y: y, width: max(0, size.width - inset), height: titleHeight + 1), withAttributes: title)
+                        if !cell.detail.isEmpty { (cell.detail as NSString).draw(in: CGRect(x: 0, y: y + titleHeight + 5, width: size.width, height: detailFont.lineHeight + 1), withAttributes: detail) }
+                    }.cgImage
                 }
-                return (cell, texture.cgImage, texture.size)
+                let marked = cell.reminder && cell.rect.width >= 64 ? bell.flatMap { render($0) } : nil
+                return (cell, render(nil), marked, size)
             }
             let background = image.cgImage
             DispatchQueue.main.async { [weak self] in
@@ -347,7 +366,7 @@ final class VelaGuideRowView: ExpoView {
                 for entry in self.labelPool { entry.clip.isHidden = true; entry.text.contents = nil }
                 self.labels.removeAll(keepingCapacity: true)
                 for (index, entry) in textures.enumerated() {
-                    let (cell, texture, size) = entry
+                    let (cell, texture, marked, size) = entry
                     if index == self.labelPool.count {
                         let clip = CALayer(), text = CALayer()
                         clip.addSublayer(text); self.layer.insertSublayer(clip, below: self.focusShadow)
@@ -357,7 +376,7 @@ final class VelaGuideRowView: ExpoView {
                     clip.frame = cell.rect; clip.masksToBounds = true; clip.opacity = cell.ended ? 0.46 : 1
                     clip.isHidden = false
                     text.contents = texture; text.contentsScale = displayScale; text.frame = CGRect(origin: .zero, size: size)
-                    self.labels.append((cell, clip, text))
+                    self.labels.append(ProgrammeLabel(cell: cell, clip: clip, text: text, plain: texture, marked: marked))
                 }
                 self.positionLabels(); self.select(self.selected, refresh: true); CATransaction.commit()
                 self.onPictureReady?()
@@ -378,7 +397,7 @@ final class VelaGuideRowView: ExpoView {
 
     func setVisibleOffset(_ x: CGFloat, viewport: CGRect) {
         guard externalScrollX != x || visibleViewport != viewport else { return }
-        let shifted = externalScrollX != x
+        let shifted = externalScrollX != x || visibleViewport?.width != viewport.width
         externalScrollX = x; visibleViewport = viewport
         if shifted { positionLabels() }
         if !selected.isEmpty { select(selected, refresh: true) }
@@ -392,9 +411,19 @@ final class VelaGuideRowView: ExpoView {
     private func positionLabels() {
         let left = (externalScrollX ?? scroll?.contentOffset.x ?? originX) - paintedOriginX
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        for entry in labels {
+        let right = left + (visibleViewport?.width ?? scroll?.bounds.width ?? bounds.width)
+        for i in labels.indices {
+            let entry = labels[i]
             let shift = min(max(0, left - entry.cell.rect.minX), max(0, entry.cell.rect.width - 1))
             if entry.text.frame.origin.x != entry.cell.labelInset + shift { entry.text.frame.origin = CGPoint(x: entry.cell.labelInset + shift, y: 0) }
+            if entry.marked != nil {
+                let shown = min(right, entry.cell.rect.maxX) - max(left, entry.cell.rect.minX)
+                let showsReminder = shown >= 64
+                if entry.showsReminder != showsReminder {
+                    entry.text.contents = entry.image(visibleWidth: shown)
+                    labels[i].showsReminder = showsReminder
+                }
+            }
         }
         CATransaction.commit()
     }

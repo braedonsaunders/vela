@@ -1104,7 +1104,8 @@ final class VelaGuideCollectionView: ExpoView {
                     element.accessibilityIdentifier = key
                     let label = GuideListingClock.accessibilityLabel(channel: name, name: clock?["name"] as? String ?? "",
                         start: clock?["startLabel"] as? String ?? "", end: clock?["endLabel"] as? String ?? "",
-                        legacy: programme?["label"] as? String ?? fallback)
+                        legacy: programme?["label"] as? String ?? fallback,
+                        reminder: programme?["reminder"] as? Bool == true ? drawings[id]?["reminderLabel"] as? String : nil)
                     element.accessibilityLabel = channel["favourite"] as? Bool == true && !favouriteLabel.isEmpty
                         ? "\(label), \(favouriteLabel)" : label
                     element.accessibilityFrameInContainerSpace = convert(rect, from: canvas)

@@ -1,3 +1,4 @@
+import { SYMBOLS } from '../../icons';
 import { msg, type GuideProgramme } from '@vela/core';
 
 export function canRemind(programme: Pick<GuideProgramme, 'id' | 'name' | 'airing' | 'ended' | 'span' | 'guideGap'>): boolean {
@@ -14,10 +15,9 @@ export function reminderGuideWindow(origin: number | undefined, minutes: number,
   return { from: new Date(origin + start * 60_000).toISOString(), until: new Date(origin + end * 60_000).toISOString() };
 }
 
-/** One inline glyph travels with the title on every guide drawing backend. */
-export function reminderTitle(title: string, marked: boolean): string {
-  return title && marked ? `🔔︎ ${title}` : title;
-}
+export const guideReminderIcon = SYMBOLS.bell!.paths.join(' ');
+export const GUIDE_REMINDER_SIZE = 12;
+export const GUIDE_REMINDER_WIDTH = 17;
 
 export function reminderAccessibility(marked: boolean): string {
   return marked ? `, ${msg('liveReminder.marked')}` : '';

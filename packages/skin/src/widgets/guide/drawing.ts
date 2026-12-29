@@ -3,15 +3,16 @@ import type { StyleProp, ViewStyle } from 'react-native';
 import type { GuideLook } from './look';
 import { GUIDE_COMPACT_CELL_WIDTH } from './geometry';
 import { guideAccessibilityLabel } from './focus-selection';
-import { reminderAccessibility, reminderTitle } from './reminder-marks';
+import { guideReminderIcon, reminderAccessibility } from './reminder-marks';
 export interface RowDrawing {
   channelId: string; originX: number; width: number; height: number; radius: number;
-  colours: { background: string; surface: string; cell: string; live: string; liveEdge: string; edge: string; fill: string; accent: string; ink: string; secondary: string };
+  colours: { background: string; surface: string; cell: string; live: string; liveEdge: string; edge: string; fill: string; accent: string; ink: string; secondary: string; reminder?: string };
+  reminderIcon?: string; reminderLabel?: string;
   font: string; boldFont: string; titleSize: number; detailSize: number;
   cells: { android?: { title: string; label: string; replay: boolean; recording?: RecordingMark; dimTone: boolean };
     clock?: { name: string; startLabel: string; endLabel: string; episode: string; replayUntil?: number; details: boolean };
     id: string; x: number; width: number; airing: boolean; elapsed: number; title: string; detail: string; tone: string; label: string;
-    ended?: boolean; replay?: boolean; recording?: RecordingMark }[];
+    ended?: boolean; replay?: boolean; recording?: RecordingMark; reminder?: boolean }[];
 }
 
 /** Labels that belong to a listing. The Android canvas derives the clock-dependent styling and
@@ -21,7 +22,8 @@ export function androidGuideDrawing(look: GuideLook, small: boolean, touch: bool
   const style = {
     height, radius: look.radiusCell,
     colours: { background: look.page, surface: look.ui.raised, cell: look.cell, live: look.live, liveEdge: look.liveEdge,
-      edge: look.hairline, fill: look.liveFill, accent: look.programmeLiveInk, ink: look.programmeInk, secondary: look.programmeSecondary },
+      edge: look.hairline, fill: look.liveFill, accent: look.programmeLiveInk, ink: look.programmeInk, secondary: look.programmeSecondary, reminder: look.accent },
+    reminderIcon: guideReminderIcon, reminderLabel: msg('liveReminder.marked'),
     font: String(look.font(600).fontFamily ?? ''), boldFont: String(look.font(680).fontFamily ?? ''),
     titleSize: (small ? 13 : 14) * (touch ? 1 : 1.3), detailSize: 12 * (touch ? 1 : 1.3),
   };
@@ -49,10 +51,11 @@ export function androidGuideDrawing(look: GuideLook, small: boolean, touch: bool
     recording: readonly (RecordingMark | undefined)[], reminders?: readonly boolean[]): RowDrawing => {
     const originX = from * scale;
     return { ...style, channelId: channel.id, originX, width: Math.max(1, to * scale - originX), cells: programmes.map((p, i) => {
-      const title = reminderTitle(p.name, reminders?.[i] === true && p.span * scale - 4 >= GUIDE_COMPACT_CELL_WIDTH);
+      const title = p.name;
       return { ...text(p, channel.archiveDays), id: p.id, x: p.at * scale + 2 - originX,
         width: Math.max(2, p.span * scale - 4), airing: false, elapsed: 0, title, label: '',
-        android: { title, label: reminderAccessibility(reminders?.[i] === true), replay: false, recording: recording[i], dimTone: false } };
+        reminder: reminders?.[i] === true,
+        android: { title, label: '', replay: false, recording: recording[i], dimTone: false } };
     }) };
   };
 }
@@ -70,7 +73,8 @@ export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], 
   marks?: ReadonlyMap<string, RecordingMark>, android = false, touch = false, includeGeneralAccessibilityLabel = true, reminders?: ReadonlySet<string>): RowDrawing {
   const originX = Math.max(0, window.from) * scale;
   return { channelId: channel.id, originX, width: Math.max(1, window.to * scale - originX), height, radius: look.radiusCell,
-    colours: { background: look.page, surface: look.ui.raised, cell: look.cell, live: look.live, liveEdge: look.liveEdge, edge: look.hairline, fill: look.liveFill, accent: look.programmeLiveInk, ink: look.programmeInk, secondary: look.programmeSecondary },
+    colours: { background: look.page, surface: look.ui.raised, cell: look.cell, live: look.live, liveEdge: look.liveEdge, edge: look.hairline, fill: look.liveFill, accent: look.programmeLiveInk, ink: look.programmeInk, secondary: look.programmeSecondary, reminder: look.accent },
+    reminderIcon: guideReminderIcon, reminderLabel: msg('liveReminder.marked'),
     font: String(look.font(600).fontFamily ?? ''), boldFont: String(look.font(680).fontFamily ?? ''), titleSize: (small ? 13 : 14) * (touch ? 1 : 1.3), detailSize: 12 * (touch ? 1 : 1.3),
     // A past programme the archive still holds draws like a playable one, its title behind a replay mark;
     // one this viewer is recording, behind a record dot (hollow in conflict).
@@ -78,9 +82,9 @@ export function rowDrawing(channel: GuideChannel, programmes: GuideProgramme[], 
       const showMarks = p.span * scale - 4 >= GUIDE_COMPACT_CELL_WIDTH;
       const recording = p.ended ? undefined : marks?.get(p.id);
       const marked = !p.ended && reminders?.has(p.id) === true;
-      const title = reminderTitle(p.name, marked && showMarks);
-      return { id: p.id, x: p.at * scale + 2 - originX, width: Math.max(2, p.span * scale - 4), airing: p.airing,
-      ...(android && { android: { title, label: guideAccessibilityLabel(channel, p) + reminderAccessibility(marked),
+      const title = p.name;
+      return { id: p.id, x: p.at * scale + 2 - originX, width: Math.max(2, p.span * scale - 4), airing: p.airing, reminder: marked,
+      ...(android && { android: { title, label: guideAccessibilityLabel(channel, p),
         replay: p.replay === 'catchUp', recording, dimTone: p.ended && p.replay !== 'catchUp' } }),
       elapsed: p.airing ? Math.max(0, Math.min(p.span * scale - 4, (now - p.at) * scale)) : 0,
       ...(touch ? { ended: p.ended && p.replay !== 'catchUp', replay: p.replay === 'catchUp', recording } : {}),

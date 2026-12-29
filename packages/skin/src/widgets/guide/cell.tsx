@@ -1,5 +1,5 @@
 import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from './geometry';
-import { reminderAccessibility, reminderTitle } from './reminder-marks';
+import { GUIDE_REMINDER_SIZE, reminderAccessibility } from './reminder-marks';
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
 import { guideTapAction, type PhoneGuideActivation } from './phone-activation';
@@ -95,6 +95,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   const logicallyFocused = useGuideProgrammeFocus(props.focus, channel.id, p);
   // Scheduled or recording: a red dot before the title (features.liveRecording).
   const mark = p.ended ? undefined : props.recordingMark;
+  const reminder = !p.ended && props.reminder === true;
   const selected = props.selected || logicallyFocused;
   const left = p.at * scale;
   const width = p.span * scale;
@@ -115,7 +116,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     end: p.endLabel,
     channel: channel.name,
     action: tapAction,
-  }) + (replay ? `, ${msg('catchUp.replayable')}` : '') + (mark ? `, ${recordingMarkLabel(mark)}` : '') + reminderAccessibility(props.reminder === true);
+  }) + (replay ? `, ${msg('catchUp.replayable')}` : '') + (mark ? `, ${recordingMarkLabel(mark)}` : '') + reminderAccessibility(reminder);
   return (
     <CellSurface
       lift
@@ -165,7 +166,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
           }}
         />
       ) : null}
-      {labelled ? <ProgrammeLabel look={look} small={small} title={reminderTitle(p.name, props.reminder === true && showMarks)} airing={p.airing}
+      {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} reminder={showMarks && reminder} airing={p.airing}
         replayId={showMarks && replay ? p.id : undefined} mark={showMarks ? mark : undefined} inset={guideCellInset(showMarks ? GUIDE_COMPACT_CELL_WIDTH : 0)}
         lightweight={lightweight} hasDetails={showDetails} details={!lightweight && showDetails ? metaLine(p) : undefined} /> : null}
       {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
@@ -186,7 +187,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   && a.nowMinute === b.nowMinute && a.programme.airing === b.programme.airing);
 
 /** Selection changes reuse the same text and replay glyph, including the Text layout. */
-const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, mark = '', details, lightweight, hasDetails, inset }: {
+const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing, replayId, mark = '', reminder, details, lightweight, hasDetails, inset }: {
   look: GuideLook;
   small: boolean;
   title: string;
@@ -194,6 +195,7 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
   lightweight: boolean;
   hasDetails: boolean;
   replayId?: string;
+  reminder?: boolean;
   mark?: RecordingMark;
   details?: string;
   inset: number;
@@ -204,6 +206,7 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
         {lightweight ? null : <Glyph name="replay" size={small ? 11 : 12} color={look.accent} />}
       </View>}
       {mark ? <RecordDot look={look} mark={mark} size={small ? 7 : 8} /> : null}
+      {reminder && !lightweight ? <Glyph name="bell" size={Platform.isTV ? GUIDE_REMINDER_SIZE / 1.3 : GUIDE_REMINDER_SIZE} color={look.accent} /> : null}
       <Line look={look} size={small ? 13 : 14} clip={inset < 12} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
     </View>
     {hasDetails ? <View style={{ height: 20 }}>

@@ -4,7 +4,6 @@ import { androidGuideDrawing } from './drawing';
 import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
 import { prefetchRows } from './navigation';
-import { reminderTitle } from './reminder-marks';
 
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
@@ -79,7 +78,7 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
         android: { favourite: channel.favorite, group: channel.group, listed: channel.listed,
           unavailable: Boolean(channel.listingsUnavailable), progress: null },
         cells: programmes.map((p, index) => ({ id: p.id, at: p.at, span: p.span,
-          ...(compactRow && { facts: raw![index], name: reminderTitle(p.name, reminders[index] === true), tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
+          ...(compactRow && { facts: raw![index], name: p.name, reminder: reminders[index] === true, tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
             recording: recording[index] }) })) },
       drawing: draw(channel, compactRow ? [] : programmes, from, to, recording, reminders),
     };

@@ -1,3 +1,4 @@
+import { GUIDE_REMINDER_SIZE, GUIDE_REMINDER_WIDTH, guideReminderIcon } from '../reminder-marks';
 import { guideChannelStar, guideChannelStarCanvasX, guideChannelStarEdge, guideChannelStarPath } from '../channel-star';
 import { shortGuideClock } from '../channel-layout';
 import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from '../geometry';
@@ -54,6 +55,7 @@ export class GuidePainter {
   private readonly images = new Map<string, HTMLImageElement>();
   private readonly decoded = new WeakSet<HTMLImageElement>();
   private readonly rows = new Map<string, { bitmap: HTMLCanvasElement; channel: Channel; row?: Row; logo?: HTMLImageElement }>();
+  private readonly reminderGlyph = typeof Path2D === 'function' ? new Path2D(guideReminderIcon) : undefined;
   private readonly replayGlyph = typeof Path2D === 'function' ? new Path2D(SYMBOLS.replay!.paths[0]) : undefined;
   private look: GuideLook | undefined;
   private key = '';
@@ -386,6 +388,17 @@ export class GuidePainter {
         ctx.fillStyle = recording === 'conflict' ? look.inkQuiet : look.now;
         ctx.fill();
         textX += 13;
+      }
+      if (cell.reminder && !cell.ended && this.reminderGlyph) {
+        ctx.save();
+        ctx.translate(textX + (this.rtl ? GUIDE_REMINDER_SIZE : 0), labelY - GUIDE_REMINDER_SIZE / 2);
+        ctx.scale(this.rtl ? -0.5 : 0.5, 0.5);
+        ctx.lineWidth = 1.8;
+        ctx.lineCap = ctx.lineJoin = 'round';
+        ctx.strokeStyle = look.accent;
+        ctx.stroke(this.reminderGlyph);
+        ctx.restore();
+        textX += GUIDE_REMINDER_WIDTH;
       }
     }
     const room = right - textX - inset;

@@ -105,7 +105,7 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
       ...(frame.androidClock && { rowDelta: { base: packet.base, keep: packet.keep } }),
       touch: touch && { ...touch, colours: colours(touch.colours) },
       chrome: colours(chrome), rows: packet.rows, drawings: drawings(paint.filter(row => changed.has(row.channelId))),
-      drawingStyle: sample && { colours: colours(sample.colours), font: sample.font, titleSize: sample.titleSize, detailSize: sample.detailSize },
+      drawingStyle: sample && { reminderIcon: sample.reminderIcon, reminderLabel: sample.reminderLabel, colours: colours(sample.colours), font: sample.font, titleSize: sample.titleSize, detailSize: sample.detailSize },
       android: android && { ...android, colours: colours(android.colours) },
     });
     if (started !== undefined) guideModelTrace('android row encoding', Math.round((performance.now() - started) * 10) / 10, packet.rows.length, rows.length, packet.base);
