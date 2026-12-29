@@ -47,7 +47,8 @@ test('a 12 s network drop on a live channel recovers by itself', async ({ app, b
     };
     await expect.poll(resumed, { timeout: (outageSeconds + 60) * 1000, interval: 500 }).toBe(true);
     // How long that takes is not checked: about 5 s when written, 13 s in 0.2.74. Not coming back at all is a failure.
-    expect(await failure.isVisible()).toBe(false);
+    // The reconnecting message goes with the movement (0.3 to 0.9 s when measured) and must not stay over the picture.
+    await expect.poll(() => failure.isVisible(), { timeout: 3000, interval: 100 }).toBe(false);
     // And it goes on playing: nothing gives up after it came back.
     await new Promise(resolve => setTimeout(resolve, 20_000));
     expect(await failure.isVisible()).toBe(false);
