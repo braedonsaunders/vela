@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.os.Build
@@ -162,6 +163,7 @@ internal class GuideCanvas(private val context: Context) {
     val to = (scrollX + width - rail) / data.scale
     val coverage = if (touch) null else guidePaintCoverage(from, to, data.loadedRanges)
     val selectedX = x(minute, data.scale, scrollX)
+    val cellHalfHeight = (rowHeight - 5f - 6f) / 2f
     empty = text(data.style.emptyLabel, fonts.empty, width - rail - 32f)
     watch = text(data.style.watch, fonts.watch, width - rail - 32f - (empty?.width ?: 0f) - 18f)
     for (i in 0 until rowCount) {
@@ -264,6 +266,11 @@ internal class GuideCanvas(private val context: Context) {
             } else cell.detail
             item.title = text(cell.title, if (airing) fonts.liveTitle else fonts.title, available - badges)
             item.detail = text(detail, if (airing) fonts.liveDetail else fonts.detail, available)
+            val titleOffset = if (item.detail != null) -12f else 0f
+            // Labels fully inside the cell only need the timeline clip.
+            item.clipLabels = rtl || item.replay || item.recording.isNotEmpty() ||
+              item.title?.fitsCell(item.right - item.left, cellHalfHeight, titleOffset) == false ||
+              item.detail?.fitsCell(item.right - item.left, cellHalfHeight, 12f) == false
           }
           position++
         }
@@ -460,8 +467,7 @@ internal class GuideCanvas(private val context: Context) {
     if (cell.tone != 0) round(canvas, left, top + 10f, left + 3f, bottom - 10f, 2f, cell.tone)
     val title = cell.title
     if (title != null) {
-      val clip = canvas.save()
-      canvas.clipRect(left, top, right, bottom)
+      val clip = if (cell.clipLabels) canvas.save().also { canvas.clipRect(left, top, right, bottom) } else -1
       var labelX = left + 12f
       val mid = (top + bottom) / 2f
       val titleY = if (cell.detail != null) mid - 12f else mid
@@ -476,7 +482,7 @@ internal class GuideCanvas(private val context: Context) {
       }
       title.draw(canvas, labelX, titleY)
       cell.detail?.draw(canvas, left + 12f, mid + 12f)
-      canvas.restoreToCount(clip)
+      if (clip >= 0) canvas.restoreToCount(clip)
     }
     if (cell.selected && drawFocus) outline(canvas, left, top, right, bottom, colours.accent, 2f, false)
   }
@@ -688,6 +694,20 @@ internal class GuideCanvas(private val context: Context) {
     }
 
     private val baseline = -(paint.ascent() + paint.descent()) / 2f
+    private var inkBounds: Rect? = null
+
+    fun fitsCell(cellWidth: Float, halfHeight: Float, centreOffset: Float): Boolean {
+      if (layout != null) return false
+      val ink = inkBounds ?: Rect().also {
+        paint.getTextBounds(label, 0, label.length, it)
+        inkBounds = it
+      }
+      val y = centreOffset + baseline
+      // Match the 12 dp label inset and leave room for antialiasing and subpixel translation.
+      val margin = maxOf(2f, 2f / density)
+      return 12f + ink.left >= margin && 12f + ink.right <= cellWidth - margin &&
+        y + ink.top >= -halfHeight + margin && y + ink.bottom <= halfHeight - margin
+    }
 
     fun draw(canvas: Canvas, x: Float, centre: Float) {
       if (trial.contains("notext")) return
@@ -888,6 +908,7 @@ internal class GuideCanvas(private val context: Context) {
     var tone = 0
     var recording = ""
     var replay = false
+    var clipLabels = true
   }
 
   private class RowFrame {
