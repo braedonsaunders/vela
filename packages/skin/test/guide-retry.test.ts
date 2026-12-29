@@ -611,6 +611,39 @@ test('native guide can reach a future day before its listings and reads only its
   } finally { close(); controller.dispose(); }
 });
 
+test('a cold native fling reads the landing rows before its passing viewport and rest runway', async () => {
+  const time = clock();
+  const channels = Array.from({ length: 20_000 }, (_, i) => ({
+    id: `landing-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  const requested: string[][] = [];
+  const controller = new LiveController({
+    nativeGuideTime: true,
+    timing: time.timing, scope: 'landing-first-20000', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guide: async query => {
+        requested.push([...query.channelIds ?? []]);
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await waitForGuidePublication(time, () => controller.view().guide?.channels.length === 20_000);
+    const rows = guideClockRows(controller.view().guide!);
+    requested.length = 0;
+    controller.setGuideViewport(rows, 100, 6, 'down');
+    controller.prioritizeTouchGuideLanding(rows, 210, 216);
+    controller.setGuideViewport(rows, 210, 6, 'rest');
+    await waitForGuidePublication(time, () => requested.some(ids => ids.includes(rows[250]!.id)));
+    expect(requested[0]).toEqual(rows.slice(210, 216).map(row => row.id));
+    expect(requested.some(ids => ids.includes(rows[250]!.id))).toBe(true);
+  } finally { close(); controller.dispose(); }
+});
+
 test('a native guide reads the new time for known rows while the channel lineup is still paging', async () => {
   const time = clock();
   const early = Array.from({ length: 100 }, (_, i) => ({
