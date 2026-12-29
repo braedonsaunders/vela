@@ -168,7 +168,7 @@ const GroupStrip = AndroidGroupStrip && memo(function GroupStrip(props: NativeGu
 });
 
 const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function AndroidTouchGuide(props: NativeGuideProps) {
-  const { channels, data, subscribeData, foldProgress, groups, holdBack: _back, onExit: _exit, ...surface } = props;
+  const { channels, data, subscribeData, foldProgress, groups, panelOpen: _panel, holdBack: _back, onExit: _exit, ...surface } = props;
   const groupsJson = useMemo(() => groups && JSON.stringify(groups), [groups]);
   const lineup = useMemo(() => {
     const generation = ++nextLineup;
@@ -204,8 +204,8 @@ const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props:
       : JSON.stringify({ generation, channels: props.channels }) };
   }, [props.channels]);
   const { data, onDataApplied } = useNativeGuideData(props, lineup.generation);
-  const { channels: _channels, foldProgress: _fold, groups: _groups, subscribeData: _subscribe, holdBack: _back, ...surface } = props;
-  return createElement(AppleSurface, { ...surface, lineup: lineup.json, data,
+  const { channels: _channels, foldProgress: _fold, groups: _groups, subscribeData: _subscribe, holdBack: _back, panelOpen, ...surface } = props;
+  return createElement(AppleSurface, { ...surface, ...(Platform.isTV && { panelOpen }), lineup: lineup.json, data,
     ...(appleRowDeltas && { onDataApplied }) });
 }), { touch: !Platform.isTV, rowDeltas: appleRowDeltas });
 

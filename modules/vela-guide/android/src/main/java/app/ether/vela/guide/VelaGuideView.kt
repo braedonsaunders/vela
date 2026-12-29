@@ -137,7 +137,28 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     return true
   }
 
-  fun hasGuideFocus(): Boolean = active && isFocused
+  private var coveredByPanel = false
+
+  fun setPanelOpen(value: Boolean) {
+    if (coveredByPanel == value) return
+    coveredByPanel = value
+    updateFocusability()
+    if (value) {
+      nameMotion.stop()
+      if (isFocused) clearFocus()
+    } else {
+      fulfillFocus()
+    }
+    requestFrame()
+  }
+
+  private fun updateFocusability() {
+    val acceptsFocus = active && !coveredByPanel
+    isFocusableInTouchMode = acceptsFocus
+    isFocusable = acceptsFocus
+  }
+
+  fun hasGuideFocus(): Boolean = active && !coveredByPanel && isFocused
 
   /** Diagnostic builds: what the page behind the guide paints, and switches to measure each part's cost. */
   private fun measureLayers() {
@@ -400,14 +421,13 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun fulfillFocus() {
-    if (active && pendingFocus && ready && isAttachedToWindow && requestFocus()) pendingFocus = false
+    if (active && !coveredByPanel && pendingFocus && ready && isAttachedToWindow && requestFocus()) pendingFocus = false
   }
 
   fun setActive(value: Boolean) {
     if (active == value) return
     active = value
-    isFocusableInTouchMode = value
-    isFocusable = value
+    updateFocusability()
     importantForAccessibility = if (value) IMPORTANT_FOR_ACCESSIBILITY_YES else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     if (value) {
       windowGate.reset()
@@ -847,7 +867,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     reportWindow(data ?: current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
     if (!moving && !held) postDelayed(logoQuiet, 110)
-    if (moving || held || !isFocused || !hasWindowFocus() || !current.nameMotion) nameMotion.stop()
+    if (moving || held || !hasGuideFocus() || !hasWindowFocus() || !current.nameMotion) nameMotion.stop()
     else nameMotion.rest(selected)
     if (moving || travelSpeed != 0.0 || diagnostics && (held || metrics.awaitingDraw())) scheduleFrame()
     else lastFrame = 0L
@@ -899,7 +919,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
 
   private fun prepareDrawing(current: GuideData) {
     renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
-      horizontal.position, vertical.position, selected, minute, isFocused)
+      horizontal.position, vertical.position, selected, minute, hasGuideFocus())
     logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
   }
 

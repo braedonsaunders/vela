@@ -758,17 +758,27 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   };
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
   useLayoutEffect(() => {
-    let frame = 0;
-    liveRemote.restore(idle.visible, () => {
-      idle.hide();
-      frame = requestAnimationFrame(() => {
-        const picture = pictureRef.current;
-        if (picture?.requestTVFocus) picture.requestTVFocus();
-        else picture?.focus?.();
-      });
+    if (liveRemote.panel) {
+      pictureFocused.current = false;
+      rowOrigin.current = undefined;
+      return;
+    }
+    let hidingPictureChrome = false;
+    return liveRemote.restore(idle.visible, () => {
+      if (!hidingPictureChrome) {
+        hidingPictureChrome = true;
+        idle.hide();
+        return;
+      }
+      const picture = pictureRef.current;
+      if (picture?.requestTVFocus) picture.requestTVFocus();
+      else picture?.focus?.();
+    }, id => {
+      if (id === PICTURE_TEST_ID) return pictureFocused.current;
+      if (id === SCRUBBER_TEST_ID) return remoteTimeline.current?.focused === true;
+      return rowOrigin.current?.id === id || globalThis.document?.activeElement?.getAttribute('data-testid') === id;
     });
-    return () => cancelAnimationFrame(frame);
-  }, [liveRemote.restore]);
+  }, [liveRemote.panel, liveRemote.restore]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).
   reportFocus.current = (target, outcome) => {
@@ -1389,7 +1399,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           overlaySwitches={surfaces.switches}
         />
       </View>
-      {liveChannelRow ? <TvLivePlayerRow channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} /> : null}
+      {liveChannelRow ? <TvLivePlayerRow look={look} channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} /> : null}
       {liveRemote.panel ? <TvLivePlayerPanels channel={live.channelId} remote={liveRemote} /> : null}
       {/* Single paused accessory row directly above the timeline (Info | Chapters | Up next | Cast).
           Keep it above the transport fade without an elevated full-frame wrapper covering the timeline. */}

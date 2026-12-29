@@ -74,6 +74,7 @@ export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
   topInToolbar?: boolean;
   holdBack?: boolean;
+  panelOpen?: boolean;
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity; touch?: boolean; ruler: number };
@@ -340,6 +341,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     waiting.current = null; time.current = now;
     enter(channel.id, now, false, liveLeft(now));
   };
+  const tvFocused = useRef(false);
+  useLayoutEffect(() => { if (props.tvPanelOpen || !active) tvFocused.current = false; }, [props.tvPanelOpen, active]);
   const restoreNativeFocus = useRef<(() => boolean) | null>(null);
   useImperativeHandle(props.handle, () => ({
     followAiring(channel, programme) {
@@ -356,7 +359,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       const window = screenWindow();
       return { channel: nativeChannel.current, minute: time.current, left: window.from, topRow: window.visibleFirst ?? window.first };
     },
-    returnTvPlace: place => enter(place.channel, place.minute, true, place.left, false, false, place.topRow),
+    returnTvPlace(place) {
+      const channel = rowIndex.current.has(place.channel) ? place.channel : rows[0]?.id;
+      if (channel) enter(channel, place.minute, true, place.left, false, false, place.topRow);
+      else enter(undefined, undefined, true, undefined, true);
+    },
+    tvHasFocus: () => tvFocused.current,
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
       // A touch activation already updated the native cursor. Leave its scroll position alone.
@@ -718,6 +726,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (!p.active || p.tvPanelOpen) return;
+    if (e.focused !== undefined) tvFocused.current = e.focused;
     if (e.action === 'filter') {
       const choice = p.nativeGroups?.data.choices.find(choice => choice.id === e.filter);
       if (choice) p.nativeGroups?.onPick(choice.id);
@@ -790,10 +799,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     if (e.heldBack && latest.current.onTvHoldBack?.()) return;
     if (e.escape || e.heldBack) { navigation?.escape(); return; }
     if (e.navigation) { navigation?.top(); return; }
+    tvFocused.current = false;
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface holdBack={!!props.onTvHoldBack && !props.tvPanelOpen} {...(web && { topInToolbar })} channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
+    <Surface panelOpen={!touch && !!props.tvPanelOpen} holdBack={!!props.onTvHoldBack && !props.tvPanelOpen} {...(web && { topInToolbar })} channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
       subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
       onRevealed={Surface.acknowledgesReveal ? controller?.guideRevealed : undefined}
       restoreFocusRef={Surface.acknowledgesReveal ? restoreNativeFocus : undefined}

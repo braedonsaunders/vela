@@ -44,6 +44,7 @@ export interface TvGridPlace { channel: string; minute: number; left: number; to
 export interface GridHandle {
   tvPlace?(): TvGridPlace;
   returnTvPlace?(place: TvGridPlace): void;
+  tvHasFocus?(): boolean;
   /** Enter the grid at the selected channel and visible time. */
   focusGrid(channelId?: string): void;
   /** Restore the retained viewport before taking back focus from fullscreen playback. */

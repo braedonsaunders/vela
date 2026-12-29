@@ -325,6 +325,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     }
   };
   const shownTab = fallsBack ? '' : tabOn;
+  // The temporary filter is independent of the saved named Guide. Highlight a matching
+  // tab when present, and clear the underline for a preview with no corresponding tab.
+  const groupTabs = useMemo(() => new Map(model.guides.map(guide => [`group:${guide.name}`, guide.id])), [model.guides]);
+  const shownFilterTab = !tvGroups.filter || tvGroups.filter === 'all' ? shownTab : groupTabs.get(tvGroups.filter);
   const cinematic = (layout ?? doc.guideLayout) === 'cinematic';
   const showGrid = tvHeader || hiddenTouchPreview || (landscape && phoneLayout) || !small || mode === 'guide';
   const listPresented = visible && !panelOpen && !!view.guide && (!showGrid || !rows.length);
@@ -827,12 +831,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         <View onLayout={touchHeader ? event => setGuideGroupHeight(event.nativeEvent.layout.height) : undefined}>
           {Surface?.GroupStrip ? <Surface.GroupStrip look={look} choices={guideChoices} label={msg('live.guides')}
             selected={shownTab} onPick={setTab} side={side} small={small} />
-            : <GuideTabs key={small ? 'slim' : 'wide'} look={look} model={model} tab={shownTab} onPick={setTab} side={side} small={small} />}
+            : <GuideTabs key={small ? 'slim' : 'wide'} look={look} model={model} tab={shownFilterTab} onPick={setTab} side={side} small={small} />}
         </View>
       ) : null}
       </GuideToolbar>
       <View style={{ flex: 1, minHeight: 0, overflow: tvHeader ? 'hidden' : undefined }}>
-      <TvGuideViewport tv={tvHeader} groupsOpen={tvGroups.open} panelOpen={panelOpen} still={still} horizontal={horizontalPreview}>
+      <TvGuideViewport tv={tvHeader} groupsOpen={tvGroups.open} panelOpen={panelOpen} still={still} horizontal={horizontalPreview} inset={side}>
         {horizontalPreview ? preview : null}
         <GuideBody
           look={look}
@@ -884,17 +888,17 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         />
       </TvGuideViewport>
       {programmeOptions && optionPick ? <TvLivePanel look={look} rows={programmeOptions} still={still}
-        title={optionPick.programme.name} selected="watch" onClose={tvGroups.finish}
+        title={optionPick.programme.name} initialFocus="watch" inset={side} onClose={tvGroups.finish}
         onSide={side => { if (side === 'right') tvGroups.finish(); }} onPick={id => {
           tvGroups.finish(); programmeOptions.find(option => option.id === id)?.run();
         }} /> : null}
-      {tvGroups.settings ? <TvGuideSettings look={look} still={still} scale={guideScale}
+      {tvGroups.settings ? <TvGuideSettings look={look} still={still} inset={side} scale={guideScale}
         onScale={scale => controller.setGuideView({ scale, zoom: undefined })}
         preview={controller.canSetGuidePreview ? tvPreview : undefined} onPreview={enabled => {
           setTvPreview(enabled); controller.setGuidePreview(enabled);
         }} favouritesFirst={favouritesFirst} onFavouritesFirst={setFavouritesFirst}
         guides={guideChoices} tab={shownTab} onTab={setTab} close={tvGroups.closeSettings} />
-      : tvGroups.open ? <TvGuideGroups look={look} filter={tvGroups.filter ?? shownFilter} groups={tvGroupNames} still={still} favourites={tvGroupIndex?.has('favourites') === true}
+      : tvGroups.open ? <TvGuideGroups look={look} inset={side} filter={tvGroups.filter ?? shownFilter} groups={tvGroupNames} still={still} favourites={tvGroupIndex?.has('favourites') === true}
         close={tvGroups.finish} preview={tvGroups.preview} commit={commitTvGroup} settings={tvGroups.showSettings} /> : null}
       </View>
     </View>

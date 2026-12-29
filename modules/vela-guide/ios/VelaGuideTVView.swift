@@ -305,7 +305,17 @@ final class VelaGuideCollectionView: ExpoView {
         tracedMount = true
         GuideNativeDiagnostics.trace("Vela native guide opening mounted")
     }
-    override var canBecomeFocused: Bool { enabled && hasPosition && target != nil }
+    private var panelOpen = false
+
+    func setPanelOpen(_ value: Bool) {
+        guard panelOpen != value else { return }
+        panelOpen = value
+        if value { nameMotion.stop() }
+        updateChrome()
+        if !value { fulfillFocus() }
+    }
+
+    override var canBecomeFocused: Bool { enabled && !panelOpen && hasPosition && target != nil }
     override var canBecomeFirstResponder: Bool { canBecomeFocused && isFocused }
     override var keyCommands: [UIKeyCommand]? {
         [UIKeyCommand(input: "\r", modifierFlags: [], action: #selector(selectProgramme))]
@@ -1159,7 +1169,7 @@ final class VelaGuideCollectionView: ExpoView {
         guard enabled, channels.indices.contains(p.section) else { return }
         lastFocusTime = CACurrentMediaTime()
         if diagnostics { print("[vela-guide] focus t=\(lastFocusTime) row=\(p.section) item=\(p.item) press=\(press)") }
-        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press, "action": action])
+        onProgramme(["channel": channels[p.section]["id"] as? String ?? "", "minute": CGFloat(p.item), "startsAt": startsAt, "press": press, "action": action, "focused": isFocused && !panelOpen])
     }
     private func trackDrive(_ next: Drive) {
         drive = next
@@ -1234,7 +1244,7 @@ final class VelaGuideCollectionView: ExpoView {
             canvas.addSubview(slot.watch)
             paints.append(slot)
         }
-        let focusedPath = isFocused ? target : nil
+        let focusedPath = isFocused && !panelOpen ? target : nil
         var used = Set<Int>()
         for index in first..<min(channels.count, first + count) {
             let slot = index % count; used.insert(slot)

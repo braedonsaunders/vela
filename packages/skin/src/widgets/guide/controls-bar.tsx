@@ -692,7 +692,7 @@ export function GuideTabs({
 }: {
   look: GuideLook;
   model: GuideModel;
-  tab: string;
+  tab: string | undefined;
   onPick(id: string): void;
   side: number;
   small: boolean;

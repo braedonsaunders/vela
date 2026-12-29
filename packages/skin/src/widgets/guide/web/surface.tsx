@@ -319,14 +319,15 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
-    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}`;
+    const focused = Boolean(activeButton());
+    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}:${focused}`;
     if (!press && !options && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
     const watch = press && focus && !focus.programme;
     props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
-      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt, opening: openingSelection && !press,
+      press, focused, startsAt: engine.data?.startsAt, opening: openingSelection && !press,
       action: options ? 'options' : watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
@@ -365,6 +366,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if ((!moving && !firstPicture) || focusRequest) moveScroller();
     const changed = x !== engine.x || y !== engine.y;
     painter.focusRail(focusRail);
+    painter.showFocus(!read().panelOpen);
     const repaint = dirty || changed || index !== engine.index || minute !== engine.minute;
     if (repaint) {
       const diagnostics = read().diagnostics;
@@ -445,7 +447,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function keyDown(event: KeyboardEvent) {
     const target = metadata.get(event.target as HTMLButtonElement);
-    if (!read().active || event.altKey || event.metaKey || event.ctrlKey) return;
+    if (!read().active || read().panelOpen || event.altKey || event.metaKey || event.ctrlKey) return;
     const key = event.key;
     if (key === 'Escape') {
       event.preventDefault();
@@ -703,7 +705,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       else if (resizedLineup) layout();
       if (engine.setCommand(props.command)) {
         if (!props.command.retainPosition) { nativeScroll = false; names.stop(); }
-        focusRequest = props.command.focus || !!(props.command.restoreSelection && activeButton());
+        focusRequest = !props.panelOpen && (props.command.focus || !!(props.command.restoreSelection && activeButton()));
+        if (focusRequest) selectionKey = '';
         // A retained opening command may arrive after the viewer has already
         // entered the rail. Keep the lane while a grid button holds focus.
         if (focusRequest && (!props.command.retainPosition || !activeButton())) focusRail = false;

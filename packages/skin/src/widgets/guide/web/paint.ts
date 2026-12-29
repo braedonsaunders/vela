@@ -97,6 +97,15 @@ export class GuidePainter {
     this.invalidateRows();
   }
 
+  private focusShown = true;
+
+  showFocus(shown: boolean) {
+    if (this.focusShown === shown) return;
+    this.focusShown = shown;
+    this.previous = undefined;
+    this.invalidateRows();
+  }
+
   focusRail(focused: boolean) {
     if (focused === this.railFocused) return;
     this.railFocused = focused;
@@ -413,19 +422,19 @@ export class GuidePainter {
         const cell = row.cells[i]!;
         if (cell.from >= to + engine.origin) break;
         const hovered = this.hovered?.index === index && this.hovered.programme === cell.id;
-        this.programme(ctx, engine, cell, !this.railFocused && selected === cell, hovered);
+        this.programme(ctx, engine, cell, this.focusShown && !this.railFocused && selected === cell, hovered);
       }
     }
     const unavailable = engine.unavailable(index, from);
     if (!selected && (unavailable || !row?.listed && !engine.pending(index, from))) {
       this.empty(ctx, engine, engine.rail + 6, engine.width - 6,
-        unavailable ? msg('live.watch') : `${data.emptyLabel} · ${msg('live.watch')}`, index === engine.index);
+        unavailable ? msg('live.watch') : `${data.emptyLabel} · ${msg('live.watch')}`, this.focusShown && index === engine.index);
     } else if (!selected && index === engine.index) {
       const gap = engine.gap(index, engine.minute);
       if (gap) this.empty(ctx, engine,
         Math.max(engine.rail + 6, engine.rail + gap.from * engine.scale - engine.x + 2),
         Math.min(engine.width - 6, engine.rail + gap.to * engine.scale - engine.x - 2),
-        data.emptyLabel, true, true);
+        data.emptyLabel, this.focusShown, true);
     }
   }
 

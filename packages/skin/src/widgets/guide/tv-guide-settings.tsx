@@ -5,14 +5,15 @@ import { msg, type GuideScale } from '@vela/core';
 import type { ListRow } from '../../native-list';
 import type { GuideLook } from './look';
 import { guidePanelAction } from './tv-guide-keys';
-import { TvLivePanel } from './tv-panel';
+import { TvLivePanel, useTvPanelWidth } from './tv-panel';
 
-export function TvGuideViewport({ tv, groupsOpen, panelOpen, still, horizontal, children }: {
-  tv: boolean; groupsOpen: boolean; panelOpen: boolean; still: boolean; horizontal: boolean; children: ReactNode;
+export function TvGuideViewport({ tv, groupsOpen, panelOpen, still, horizontal, inset, children }: {
+  tv: boolean; groupsOpen: boolean; panelOpen: boolean; still: boolean; horizontal: boolean; inset: number; children: ReactNode;
 }) {
+  const panelEdge = inset + useTvPanelWidth(inset);
   const offset = useAnimatedStyle(() => ({
-    transform: [{ translateX: still ? (groupsOpen ? 350 : 0) : withTiming(groupsOpen ? 350 : 0, { duration: 180 }) }],
-  }), [groupsOpen, still]);
+    transform: [{ translateX: still ? (groupsOpen ? panelEdge : 0) : withTiming(groupsOpen ? panelEdge : 0, { duration: 180 }) }],
+  }), [groupsOpen, still, panelEdge]);
   const style: ViewStyle = { flex: 1, minHeight: 0, flexDirection: horizontal ? 'row' : 'column' };
   if (!tv) return <View style={style}>{children}</View>;
   return <Animated.View aria-hidden={panelOpen || undefined} {...{ inert: panelOpen }}
@@ -21,9 +22,9 @@ export function TvGuideViewport({ tv, groupsOpen, panelOpen, still, horizontal, 
 
 const scales: readonly GuideScale[] = ['automatic', 'wider', 'closer'];
 
-export function TvGuideSettings({ look, still, scale, onScale, preview, onPreview,
+export function TvGuideSettings({ look, still, inset, scale, onScale, preview, onPreview,
   favouritesFirst, onFavouritesFirst, guides, tab, onTab, close }: {
-  look: GuideLook; still: boolean; scale: GuideScale; onScale(scale: GuideScale): void;
+  look: GuideLook; still: boolean; inset: number; scale: GuideScale; onScale(scale: GuideScale): void;
   preview?: boolean; onPreview(enabled: boolean): void; favouritesFirst: boolean; onFavouritesFirst(enabled: boolean): void;
   guides: { id: string; label: string }[]; tab: string; onTab(id: string): void; close(): void;
 }) {
@@ -34,7 +35,7 @@ export function TvGuideSettings({ look, still, scale, onScale, preview, onPrevie
     { id: 'favourites', title: msg('live.favouritesFirst'), checked: favouritesFirst },
     ...(guides.length <= 1 ? [] : [{ id: 'tab', title: msg('live.guides'), detail: guides.find(guide => guide.id === tab)?.label }]),
   ];
-  return <TvLivePanel look={look} rows={rows} still={still} title={msg('ui.settings')} selected={selected}
+  return <TvLivePanel look={look} rows={rows} still={still} title={msg('ui.settings')} inset={inset} initialFocus={selected}
     onClose={close} onSide={side => { if (guidePanelAction('settings', side) === 'groups') close(); }}
     onPick={id => {
       setSelected(id);

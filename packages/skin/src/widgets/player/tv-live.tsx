@@ -1,14 +1,16 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import { guideClockChannel, guideClockEpoch, guideClockRows, guideFavouriteRows, guideGroupRows, guideRowById, msg, projectedGuideGroup, type GuideChannel } from '@vela/core';
 import { useHost } from '../../host';
 import { isTvFormFactor } from '../../tv-focus';
 import { useLiveContext, useLiveView } from '../guide/live';
 import { useGuideLook } from '../guide/look';
-import { Line, Press } from '../guide/parts';
-import { railId } from '../guide/geometry';
+import { LogoTile, Press } from '../guide/parts';
+import { gutter, railId } from '../guide/geometry';
 import { useSharedGuideNameMotion } from '../guide/shared-name-motion';
+import { restoreTvPanelFocus } from '../guide/tv-panel-focus';
 import { TvLivePanel } from '../guide/tv-panel';
+import type { PlayerLook } from './look';
 import { TvChannelName } from './tv-channel-name';
 import { focusPlayerButton } from './button';
 import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
@@ -37,12 +39,25 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
     panelRef.current = next;
     setPanel(next);
   }, []);
-  const restore = useCallback((visible: boolean, picture: () => void) => {
+  const restore = useCallback((visible: boolean, picture: () => void, hasFocus: (id: string) => boolean) => {
     if (panel || !returnFocus.current) return;
     const target = returnFocus.current;
     returnFocus.current = undefined;
-    if (target === PICTURE_TEST_ID) picture();
-    else if (!focusPlayerButton(target)) focusPlayerButton(visible ? 'player-toggle' : PICTURE_TEST_ID);
+    let requested = target;
+    let attempts = 0;
+    return restoreTvPanelFocus(() => {
+      if (target === PICTURE_TEST_ID || !visible) {
+        requested = PICTURE_TEST_ID;
+        picture();
+      } else {
+        // The channel tiles can remount one frame after the panel closes.
+        const found = focusPlayerButton(target);
+        if (!found && ++attempts >= 3) {
+          requested = 'player-toggle';
+          focusPlayerButton(requested);
+        } else requested = target;
+      }
+    }, () => nativeFocus.current === requested || hasFocus(requested));
   }, [panel]);
   useLayoutEffect(() => {
     if (active) return;
@@ -62,7 +77,8 @@ export function useTvLivePlayer(channel: string, enabled: boolean) {
     switch (tvLivePlayerAction(key, where)) {
       case 'show': show(); return true;
       case 'channels':
-        returnFocus.current = id || (visible ? 'player-toggle' : PICTURE_TEST_ID);
+        returnFocus.current = id && id !== 'none' ? id : visible ? 'player-toggle' : PICTURE_TEST_ID;
+        nativeFocus.current = undefined;
         side('left');
         return true;
       case 'previous': return tune('ChannelUp');
@@ -89,10 +105,10 @@ function channelDescription(row: GuideChannel, epoch: number | undefined) {
     detail: now.now, progress: now.nowProgress / 100 };
 }
 
-export function TvLivePlayerRow({ channel, remote, bottom }: { channel: string; remote: TvLivePlayer; bottom: number }) {
+export function TvLivePlayerRow({ channel, remote, bottom, look }: { channel: string; remote: TvLivePlayer; bottom: number; look: PlayerLook }) {
   const controller = useLiveContext()?.controller;
   const guide = useLiveView().guide;
-  const look = useGuideLook();
+  const guideLook = useGuideLook();
   const root = useRef<ComponentRef<typeof View>>(null);
   const { env } = useHost();
   const [selected, setSelected] = useState('');
@@ -107,20 +123,24 @@ export function TvLivePlayerRow({ channel, remote, bottom }: { channel: string; 
     });
   const focus = (id: string, name: string) => { setSelected(name); remote.noteRowFocus(id); };
   return <View ref={root} testID="player-live-channel-row" pointerEvents="box-none" style={{
-    position: 'absolute', left: 24, right: 24, bottom, height: LIVE_ROW_HEIGHT,
-    flexDirection: 'row', gap: 8, zIndex: 3,
+    position: 'absolute', left: look.gutter, right: look.gutter, bottom, height: LIVE_ROW_HEIGHT,
+    flexDirection: 'row', gap: look.size(8), zIndex: 3,
   }}>
     {tiles.map((item, i) => <Press key={item.id} testID={`${ROW_PREFIX}${i}`} focusID={`${ROW_PREFIX}${i}`} nativeID={railId(item.id)}
       label={[item.title, item.detail].filter(Boolean).join(', ')}
       onFocus={() => focus(`${ROW_PREFIX}${i}`, item.id)} onBlur={() => { setSelected(current => current === item.id ? '' : current); remote.noteRowBlur(`${ROW_PREFIX}${i}`); }}
       onPress={() => controller.pickWatchChannel(item.id, channel)}
       style={({ focused }) => ({
-        flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center', gap: 3,
+        flex: 1, minWidth: 0, paddingHorizontal: look.size(10), paddingVertical: look.size(6), justifyContent: 'center', gap: look.size(3),
         borderWidth: 2, borderRadius: look.radiusControl, borderColor: focused ? look.accent : 'transparent',
-        backgroundColor: focused ? look.cellHover : item.id === channel ? look.railOn : look.panel,
+        backgroundColor: focused ? guideLook.cellHover : item.id === channel ? guideLook.railOn : look.popover,
       })}>
-      <TvChannelName name={item.title} id={item.id} look={look} focused={selected === item.id} still={env.still} />
-      <Line look={look} size={13} color={look.inkSecondary}>{item.detail}</Line>
+      <TvChannelName name={item.title} id={item.id} font={look.text(14, 650)} focused={selected === item.id} still={env.still} />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: look.size(6), minWidth: 0 }}>
+        <LogoTile look={guideLook} logo={item.image} name={item.title} channelId={item.id}
+          width={look.size(36)} height={look.size(21)} padding={look.size(2)} size={look.size(9)} radius={look.size(4)} />
+        <Text numberOfLines={1} style={[look.text(12, 400, look.inkSecondary), { flex: 1, minWidth: 0 }]}>{item.detail}</Text>
+      </View>
       <View style={{ height: 2, backgroundColor: look.track }}>
         <View style={{ height: 2, width: `${Math.min(1, Math.max(0, item.progress)) * 100}%`, backgroundColor: look.accent }} />
       </View>
@@ -129,8 +149,8 @@ export function TvLivePlayerRow({ channel, remote, bottom }: { channel: string; 
       onPress={() => controller.openWatchGuide()} style={({ focused }) => ({
         flex: 1, minWidth: 0, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center',
         borderRadius: look.radiusControl, borderWidth: 2, borderColor: focused ? look.accent : 'transparent',
-        backgroundColor: focused ? look.cellHover : look.panel,
-      })}><Line look={look} size={15} weight={650}>{msg('live.guide')}</Line></Press>
+        backgroundColor: focused ? guideLook.cellHover : look.popover,
+      })}><Text numberOfLines={1} style={look.text(14, 650)}>{msg('live.guide')}</Text></Press>
   </View>;
 }
 
@@ -138,7 +158,8 @@ export function TvLivePlayerPanels({ channel, remote }: { channel: string; remot
   const controller = useLiveContext()?.controller;
   const guide = useLiveView().guide;
   const look = useGuideLook();
-  const { env } = useHost();
+  const { env, viewport } = useHost();
+  const inset = Math.max(gutter(viewport.width < 640, viewport.width), viewport.insets.left, viewport.insets.right);
   const { panel, side } = remote;
   const favourites = useMemo(() => controller?.readGuideFavourites(), [controller]);
   const lineup = useMemo(() => {
@@ -163,7 +184,7 @@ export function TvLivePlayerPanels({ channel, remote }: { channel: string; remot
   if (!panel || !controller) return null;
   return <TvLivePanel key={panel} look={look} rows={rows} still={env.still}
     title={panel === 'groups' ? msg('live.filter') : group.startsWith('group:') ? group.slice(6) : msg(group === 'favourites' ? 'live.favourites' : 'live.allChannels')}
-    selected={panel === 'groups' ? group : channelFocus} onFocus={panel === 'channels' ? remote.setListFocus : undefined}
+    inset={inset} initialFocus={panel === 'groups' ? group : channelFocus} selected={panel === 'groups' ? group : undefined} onFocus={panel === 'channels' ? remote.setListFocus : undefined}
     onSide={side} onClose={() => side('back')} onPick={id => {
       if (panel === 'groups') { remote.setGroup(id); remote.setListFocus(undefined); side('right'); }
       else {

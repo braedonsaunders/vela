@@ -513,6 +513,9 @@ export function BottomBar(props: BottomProps) {
             style={{
               alignItems: look.small || props.live.window?.seekable ? 'stretch' : 'flex-start',
               gap: look.size(10),
+              // Native TV control tooltips open above the buttons. Keep the live
+              // clock labels clear of that space, including wider translations.
+              marginBottom: look.tv && props.live.window?.seekable ? look.size(20) : undefined,
               // The timeline wrapper starts 10 pt above the drawn row. This padding keeps it inside
               // the live group even when it comes first.
               ...(props.live.window?.seekable && reach.above ? { paddingTop: reach.above, marginTop: -reach.above } : {}),
