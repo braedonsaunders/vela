@@ -13,7 +13,7 @@ import { useGuideLightweight, useGuideNavigation, useHeldGuideDirection } from '
 import { bandOffset, deepInGuide, guideDayAtMinute, guideEscapeKey, ProgrammeSlots, programmeMinute, resolveTimeTarget, rowWindow, prefetchRows, type TimeTarget } from './navigation';
 import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
 import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type Ref } from 'react';
-import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
+import { FlatList, Platform, Text, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuideDrive, type GuidePaintWindow } from './geometry';
@@ -34,7 +34,7 @@ import { guideRowFocus, type GuideRowFocus } from './row-focus';
 import { airingGuideRow, guideAccessibilityLabel, guideFocusSelection, guideTimeStep, missingGuideCoverage, playbackGuideSelection, type GuidePlaybackPlace, type GuideSelection } from './focus-selection';
 import { guideDirectionQueue } from './direction-queue';
 import type { PhoneGuideActivation } from './phone-activation';
-import { COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, phonePreviewFolded } from './phone-layout';
+import { COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, landscapeGuideRow, phonePreviewFolded } from './phone-layout';
 import { guideScrollHost } from '../../tv-focus';
 
 interface PendingFocus { index: number; minute: number; after?: string; takeFocus?: boolean; alignTime?: boolean; immediate?: boolean }
@@ -65,6 +65,7 @@ export interface GridHandle {
 export interface GridProps {
   active: boolean;
   compactPhone?: boolean;
+  landscapeRows?: boolean;
   touchGuide?: boolean;
   cornerCount?: boolean;
   topInToolbar?: boolean;
@@ -134,7 +135,7 @@ export const GuideGrid = memo(GuideGridContent, (a, b) =>
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
   && a.cornerCount === b.cornerCount && a.touchGuide === b.touchGuide && a.topInToolbar === b.topInToolbar
-  && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
+  && a.landscapeRows === b.landscapeRows && a.compactPhone === b.compactPhone && a.fixedPreview === b.fixedPreview && a.activation === b.activation
   && a.onSelect === b.onSelect && a.onPreviewFocus === b.onPreviewFocus && a.onPress === b.onPress && a.onWatch === b.onWatch && a.onWatchFull === b.onWatchFull
   && a.onNow === b.onNow && a.onTimeShift === b.onTimeShift && a.onTop === b.onTop && a.onGroups === b.onGroups && a.onTvGroups === b.onTvGroups && a.onTvHoldBack === b.onTvHoldBack && a.tvPanelOpen === b.tvPanelOpen && a.onTvOptions === b.onTvOptions && a.nativeGroups === b.nativeGroups && a.onVisible === b.onVisible && a.onViewport === b.onViewport && a.onRange === b.onRange && a.handle === b.handle
   && sameGridContent(a.model, a.rows, b.model, b.rows));
@@ -157,7 +158,9 @@ function SharedGuideGrid(props: GridProps) {
   const { look, model, rows, small, guideScale, normalTv, still, selected, landing, phone, active } = props;
   const phoneLayout = !!phone;
   const bottomInset = phone?.bottomInset ?? 0;
-  const row = props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
+  const { fontScale } = useWindowDimensions();
+  const landscapeScale = props.landscapeRows ? fontScale : undefined;
+  const row = landscapeScale !== undefined ? landscapeGuideRow(landscapeScale) : props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
   const rulerHeight = props.compactPhone ? COMPACT_PHONE_GUIDE_RULER : props.touchGuide ? TOUCH_GUIDE_RULER : RULER;
   const compactRail = small || props.compact;
   const ordinaryRail = railWidth(compactRail && (!props.touchGuide || small), Platform.isTV);
@@ -167,8 +170,9 @@ function SharedGuideGrid(props: GridProps) {
   // The first rows do not need the measured height. Paint them at their final
   // coordinates, then extend the row window once the native layout arrives.
   const body = layout ?? { width: props.initialWidth, height: rulerHeight + 2 * row };
-  const channelIdentity = useMemo(() => props.touchGuide && !small ? guideChannelIdentity(false, false) : undefined, [props.touchGuide, small]);
-  const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity, !!props.touchGuide && small);
+  const channelIdentity = useMemo(() => props.landscapeRows || props.touchGuide && !small
+    ? guideChannelIdentity(false, props.landscapeRows === true) : undefined, [props.landscapeRows, props.touchGuide, small]);
+  const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity, !!props.touchGuide && small && !props.landscapeRows);
   useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
   const programmeWidth = Math.max(1, body.width - rail);
   const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
@@ -1092,6 +1096,20 @@ function SharedGuideGrid(props: GridProps) {
   const followRows = useAnimatedStyle(() => ({ transform: [{ translateY: -scrollY.value }] }));
   const { start: firstRow, end: lastRow } = rowWindow(rowBase, rows.length, Math.ceil(body.height / row));
   const listHeight = Math.max(0, body.height - rulerHeight);
+  const previousRows = useRef({ row, landscape: props.landscapeRows });
+  useLayoutEffect(() => {
+    const previous = previousRows.current;
+    previousRows.current = { row, landscape: props.landscapeRows };
+    if (!(previous.landscape || props.landscapeRows) || previous.row === row) return;
+    const offset = Math.min(scrollY.value / previous.row * row, Math.max(0, rows.length * row - listHeight));
+    scrollY.value = offset;
+    const bucket = Math.floor(offset / row / 4) * 4;
+    lastRowBucket.value = bucket;
+    setRowBase(bucket);
+    scrollFromRail.value = false;
+    list.current?.scrollToOffset({ offset, animated: false });
+    phoneRail.current?.scrollTo({ y: offset, animated: false });
+  }, [row, props.landscapeRows, rows.length, listHeight, scrollY, lastRowBucket, scrollFromRail]);
   const previewReserve = phone?.previewReserve;
   const rowContentHeight = rows.length * row;
   const footerStyle = useAnimatedStyle(() => {
@@ -1120,7 +1138,7 @@ function SharedGuideGrid(props: GridProps) {
   const tailPending = guideTailPending(model, window.left, window.left + visibleMinutes);
   const renderRow = (item: GuideChannel, index: number) => <TimelineRow
     look={look} lightweight={simplifyRows} channel={tailPending && item.listingsLoaded ? { ...item, listingsLoaded: false } : item} scale={scale} row={row} small={small} width={width}
-    window={window} visibleWidth={body.width - rail} visibleHeight={listHeight} rowTop={index * row} scrollY={scrollY} nowMinute={model.nowMinute}
+    landscapeScale={landscapeScale} window={window} visibleWidth={body.width - rail} visibleHeight={listHeight} rowTop={index * row} scrollY={scrollY} nowMinute={model.nowMinute}
     focus={nativeReady ? rowFocus : undefined}
     selectedChannel={!nativeReady && item.id === selected.channel}
     selectedMinute={!nativeReady && item.id === selected.channel ? focusMinute.current : -1}
@@ -1142,6 +1160,7 @@ function SharedGuideGrid(props: GridProps) {
       <RailCell
         identity={channelIdentity}
         touch={props.touchGuide}
+        landscapeRows={props.landscapeRows}
         look={look}
         channel={c}
         lightweight={simplifyRows}

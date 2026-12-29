@@ -40,13 +40,15 @@ const openingLineup = Platform.OS === 'ios' || androidTv ? requireOptionalNative
 // names the same programme again after Go live.
 let playbackRequest = 0;
 
-function openWatch(channelId: string, inPlace: boolean, promote?: boolean): void {
+function openWatch(channelId: string, inPlace: boolean, promote?: boolean, origin?: import('@vela/skin/src/widgets/guide/phone-activation').GuideWatchOrigin): void {
   const target = { pathname: '/watch/[id]' as const, params: { id: channelId, kind: 'channel' } };
   if (inPlace) router.setParams({
     ...target.params, channelId: undefined, from: undefined, startAt: undefined, durationSeconds: undefined,
     playbackRequest: String(++playbackRequest),
   });
-  else router.push(promote ? { ...target, params: { ...target.params, guidePicture: '1' } } : target);
+  else router.push({ ...target, params: { ...target.params,
+    ...(promote && { guidePicture: '1' }), ...(origin && { guideWatch: origin }),
+  } });
 }
 
 function openCatchUp(channelId: string, programmeId: string, from: 'start' | undefined, inPlace: boolean, range?: ArchiveRange): void {

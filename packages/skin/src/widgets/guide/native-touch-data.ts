@@ -11,6 +11,7 @@ export interface TouchGuideStyle {
   phone: boolean;
   fixedPreview?: boolean;
   compactRows?: boolean;
+  landscapeRows?: boolean;
   topInToolbar?: boolean;
   compactHeader?: boolean;
   identity?: GuideChannelIdentity;

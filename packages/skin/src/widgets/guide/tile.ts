@@ -1,3 +1,4 @@
+import type { GuideWatchOrigin } from './phone-activation';
 // The preview tile: one ambient channel session shared by the guide's header and a live
 // home's monitor. It tunes to the viewer's remembered channel or the first that plays in server
 // order, keeps that channel selected if it cannot play, and
@@ -133,7 +134,7 @@ export class Tile {
   constructor(
     private readonly source: LiveSource,
     private readonly changed: () => void,
-    private readonly openWatch: (channelId: string, promote?: boolean) => void,
+    private readonly openWatch: (channelId: string, promote?: boolean, origin?: GuideWatchOrigin) => void,
     private readonly previewAudio: PreviewAudio = { defaultMuted: true, choice: null },
   ) {
     this.previewChoice = previewAudio.choice;
@@ -456,10 +457,11 @@ export class Tile {
   }
 
   /** The same owned session is displayed full screen, without stopping or starting it again. */
-  watch(channelId: string, promote?: boolean): void {
+  watch(channelId: string, promote?: boolean, origin?: GuideWatchOrigin): void {
     this.continuousPicture = !!promote && !!this.held && channelId === this.target;
     this.enterWatch(channelId);
-    this.openWatch(channelId, promote);
+    if (origin) this.openWatch(channelId, promote, origin);
+    else this.openWatch(channelId, promote);
   }
 
   enterWatch(channelId: string): void {
@@ -474,9 +476,10 @@ export class Tile {
     this.changed();
   }
 
-  leaveWatch(): void {
+  leaveWatch(returnToPreview = true): void {
     if (!this.fullscreen) return;
-    if (this.continuousPicture && this.held) {
+    if (!returnToPreview) this.release();
+    else if (this.continuousPicture && this.held) {
       this.returningPicture = setTimeout(() => {
         this.returningPicture = undefined;
         this.settleVisibility();

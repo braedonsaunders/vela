@@ -27,7 +27,7 @@ struct GuideTouchStyle {
     private let fontScale: CGFloat
     let nowList: Bool, small: Bool, phone: Bool, reduceMotion: Bool
     let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat, leading: CGFloat, trailing: CGFloat, reserve: CGFloat
-    let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool, topInToolbar: Bool, compactHeader: Bool
+    let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool, landscapeRows: Bool, topInToolbar: Bool, compactHeader: Bool
     let tapLabels: [String: String]
     let identity: GuideChannelIdentity?
     let logoStar: GuideLogoStar?
@@ -51,13 +51,14 @@ struct GuideTouchStyle {
         groupSwipe = raw["groupSwipe"] as? Bool == true
         fixedPreview = raw["fixedPreview"] as? Bool == true
         compactRows = raw["compactRows"] as? Bool == true
+        landscapeRows = raw["landscapeRows"] as? Bool == true
         topInToolbar = raw["topInToolbar"] as? Bool == true
         compactHeader = raw["compactHeader"] as? Bool == true
         let identityData = raw["identity"] as? [String: Any]
         identity = identityData.map(GuideChannelIdentity.init)
         tapLabels = raw["activation"] as? [String: String] ?? [:]
         controlRadius = guideNumber(raw["controlRadius"], 12)
-        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "identity": identityData ?? [:], "logoStar": star ?? NSNull(), "favouriteLabel": favouriteLabel]
+        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows, "landscapeRows": landscapeRows, "identity": identityData ?? [:], "logoStar": star ?? NSNull(), "favouriteLabel": favouriteLabel]
     }
 
     func tapAction(_ channel: String) -> String? {
@@ -185,7 +186,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         number.textAlignment = style.phone && !now ? .center : (now != rtl ? .left : .right)
         name.text = channel["name"] as? String
         name.font = style.font(now && style.compactRows && style.identity != nil ? 11 : now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
-        name.numberOfLines = now && !style.compactRows ? 1 : 2; name.textAlignment = rtl ? .right : .left
+        name.numberOfLines = style.landscapeRows || now && !style.compactRows ? 1 : 2; name.textAlignment = rtl ? .right : .left
         subtitle.text = facts?[now ? "now" : "group"] as? String
         let airing = facts?["airing"] as? Bool == true
         subtitle.font = style.font(now && style.compactRows && style.identity != nil ? 13 : now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
@@ -226,6 +227,13 @@ private final class GuideTouchChannel: GuideTouchButton {
             number.frame = .zero
             let x = identity.inset + identity.logoWidth + identity.gap
             let width = max(0, w - x - identity.inset)
+            if style.landscapeRows {
+                let nameHeight = ceil(name.font.lineHeight)
+                name.frame = box(x, (h - nameHeight) / 2, width, nameHeight)
+                subtitle.frame = .zero
+                track.frame = .zero
+                return
+            }
             if !now, let first = name.text?.split(whereSeparator: \.isWhitespace).first {
                 name.numberOfLines = (String(first) as NSString).size(withAttributes: [.font: name.font as Any]).width > width ? 1 : 2
             }
@@ -332,6 +340,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
         set { super.accessibilityLabel = newValue }
     }
     private var normal = UIColor.clear, hover = UIColor.clear
+    private var landscapeRows = false
     private var titleHeight: CGFloat = 0, detailHeight: CGFloat = 0, titleGap: CGFloat = 0
     private struct Interior: Equatable {
         let size: CGSize
@@ -367,9 +376,10 @@ private final class GuideTouchProgramme: GuideTouchButton {
         detail.font = style.font(guideNumber(drawing["detailSize"], 12))
         title.textColor = palette["ink"]; detail.textColor = palette[cell.airing ? "accent" : "secondary"]
         title.textAlignment = rtl ? .right : .left; detail.textAlignment = title.textAlignment
-        titleHeight = title.font.lineHeight
-        detailHeight = cell.detail.isEmpty ? 0 : max(20, detail.font.lineHeight)
-        titleGap = detailHeight == 0 ? 0 : style.small ? 3 : 4
+        landscapeRows = style.landscapeRows
+        titleHeight = landscapeRows ? ceil(title.font.lineHeight) : title.font.lineHeight
+        detailHeight = cell.detail.isEmpty ? 0 : landscapeRows ? ceil(detail.font.lineHeight) : max(20, detail.font.lineHeight)
+        titleGap = detailHeight == 0 ? 0 : landscapeRows ? 2 : style.small ? 3 : 4
         normal = palette[cell.airing ? "live" : "cell"] ?? .clear
         hover = style.colour("cellHover")
         fill.backgroundColor = palette["fill"]; underline.backgroundColor = style.colour("accent")
@@ -415,7 +425,8 @@ private final class GuideTouchProgramme: GuideTouchButton {
         bell.isHidden = compact || title.isHidden || cell.title.isEmpty || bell.image == nil
         let otherBadges: CGFloat = (replay.isHidden ? 0 : 17) + (record.isHidden ? 0 : 13)
         let badgeWidth = otherBadges + (bell.isHidden ? 0 : GuideReminderGlyph.advance)
-        detail.isHidden = compact || title.isHidden
+        detail.isHidden = compact || title.isHidden ||
+            (landscapeRows && (detailHeight == 0 || titleHeight + titleGap + detailHeight > height))
         let detailSpace = detail.isHidden ? 0 : detailHeight + titleGap
         let titleY = (height - titleHeight - detailSpace) / 2
         func inside(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> CGRect {

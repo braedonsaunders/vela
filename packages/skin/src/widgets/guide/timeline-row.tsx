@@ -28,6 +28,7 @@ interface RowProps {
   scale: number;
   row: number;
   small: boolean;
+  landscapeScale?: number;
   width: number;
   /** Minutes to draw programmes over. */
   window: GuidePaintWindow & { left: number };
@@ -110,6 +111,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           scale={scale}
           row={row}
           small={props.small}
+          landscapeScale={props.landscapeScale}
           nowMinute={props.nowMinute}
           visibleFrom={window.left}
           visibleWidth={props.visibleWidth}
@@ -128,7 +130,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
     </View>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
-  && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to && a.window.previous === b.window.previous
+  && a.landscapeScale === b.landscapeScale && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to && a.window.previous === b.window.previous
   && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
   && a.activation === b.activation && a.focusTarget === b.focusTarget
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch

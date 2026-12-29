@@ -10,13 +10,15 @@ import { launchLiveGuide } from '../../src/open-on-launch';
 import { liveLaunchOutcome } from '../../src/live-launch-outcome';
 import { backToOrigin, router } from '../../src/router';
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps } from 'react';
-import { Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Dimensions, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaProvider, useSafeAreaFrame, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { guideClockRows, guideRowById, msg, type Card, type Person, type PlaybackTarget } from '@vela/core';
 import { liveScrubSeek, pictureInPicture, sessionHandoffSupported, VelaPlayer } from '@vela/player';
 import type { BufferedSeek, CaptionInsets, PlayerViewHandle, VelaPlayerViewProps } from '@vela/player-api';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { PhoneGuideWatchSlot, usePhoneGuidePicture } from '@vela/skin/src/widgets/guide/phone-picture';
+import { guidePhoneOrientation } from '@vela/skin/src/widgets/guide/phone-layout';
+import { guideRotationAction, type GuideWatchOrigin } from '@vela/skin/src/widgets/guide/phone-activation';
 import { watchPictureFrame } from '@vela/skin/src/widgets/player/fold-layout';
 import { guidedTvFocus } from '@vela/skin/src/tv-focus';
 import { initialWatchMute, useLiveContext, useLivePending, useLiveView, useLiveWatch, type LiveController } from '@vela/skin/src/widgets/guide';
@@ -134,7 +136,7 @@ function useWatchChannelLabel(controller: LiveController | undefined, id: string
 
 function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   const interactive = useContext(LaunchInteractive);
-  const { playActionId, launch, guidePicture } = useLocalSearchParams<{ playActionId?: string; launch?: string; guidePicture?: string }>();
+  const { playActionId, launch, guidePicture, guideWatch } = useLocalSearchParams<{ playActionId?: string; launch?: string; guidePicture?: string; guideWatch?: GuideWatchOrigin }>();
   const picture = usePhoneGuidePicture();
   useLayoutEffect(() => {
     if (playActionId) markPlayStart(playActionId, 'watch_commit');
@@ -206,10 +208,16 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
   // A programme from the archive flicks channels too: up and down tune the neighbours live.
   useLiveWatch(focused && (target.kind === 'channel' || target.kind === 'programme'));
   const liveController = live?.controller;
+  const guideOrientation = guidePhoneOrientation(skin?.env, Dimensions.get('screen'));
+  const sidewaysGuideReturn = useRef(false);
+  sidewaysGuideReturn.current = !!guideWatch && guideOrientation === 'sideways' && liveController?.guidePreviewEnabled === true;
   useEffect(() => {
     if (reminderStart || !liveController || target.kind !== 'channel' || !focused || !id) return;
     liveController.enterWatch(id);
-    return () => { setTimeout(() => liveController.leaveWatch(id), 0); };
+    return () => {
+      const sideways = sidewaysGuideReturn.current;
+      setTimeout(() => liveController.leaveWatch(id, sideways), 0);
+    };
   }, [liveController, focused, target.kind, id, reminderStart]);
   const openingTune = useRef(launch === '1');
   const openingOutcome = liveLaunchOutcome(tile, session.chrome.failure);
@@ -358,6 +366,11 @@ function WatchPlayer({ extraTitle }: { extraTitle?: string }) {
     backToOrigin(offline || local ? '/downloads' : '/');
   }, [allowClose, stop, offline, local]);
   closeRef.current = close;
+  useLayoutEffect(() => {
+    if (!focused || closing || !guideWatch || !liveController || target.kind !== 'channel') return;
+    const tile = liveController.view().tile;
+    if (guideRotationAction('sideways', guideOrientation, liveController.guidePreviewEnabled, tile, guideWatch) === 'return') close();
+  }, [focused, closing, guideOrientation, guideWatch, liveController, target.kind, close]);
 
   const openAfterEnd = async (titleId: string, endedSessionId: string) => {
     if (!navigation.isFocused() || store.getState().playback.sessionId !== endedSessionId) return;

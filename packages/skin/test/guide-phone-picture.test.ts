@@ -96,3 +96,26 @@ test('expanding the touch guide keeps the same player even when the preview is m
   expect(keepsGuidePreview(null, false, false)).toBe(false);
   expect(phonePicturePlan({ ...tile, plan: null }, null, keepsGuidePreview(expanded, false, false))).toBeUndefined();
 });
+
+test('closing a rotated watch without a preview slot releases its session immediately', async () => {
+  const plan = { sessionId: 'one', channelId: 'news' } as PlaybackPlan;
+  const stopped: string[] = [];
+  const tile = new Tile({
+    channels: async () => ({ items: [], continuation: 'exhausted' }),
+    guide: async query => ({ items: [], from: query.from, until: query.until, continuation: 'exhausted' }),
+    tune: async () => plan,
+    stop: async value => { stopped.push(value.sessionId); },
+  }, () => {}, () => {});
+  const inputs = { order: ['news'], remembered: 'news', quiet: false, canPreview: true };
+  tile.update({ ...inputs, open: true });
+  await Promise.resolve();
+  tile.watch('news', true, 'rotation');
+  tile.update({ ...inputs, open: false });
+
+  tile.leaveWatch(false);
+  expect(tile.view().fullscreen).toBe(false);
+  expect(tile.view().plan).toBeNull();
+  expect(stopped).toEqual(['one']);
+  await Promise.resolve();
+  tile.dispose();
+});

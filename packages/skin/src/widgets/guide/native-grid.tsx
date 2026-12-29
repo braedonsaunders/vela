@@ -1,6 +1,6 @@
 import { guideScaleMinutes } from './geometry';
 import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, guideRulerTickText, type GuideChannelIdentity } from './channel-layout';
-import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER } from './phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, landscapeGuideRow, TOUCH_GUIDE_RULER } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
 import { guideCalendarDays, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
@@ -175,7 +175,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const viewportFontScale = useWindowDimensions().fontScale;
   const fontScale = touchMetrics?.fontScale ?? (web ? viewportFontScale : 1), insets = touchMetrics?.insets;
   const fixedPreview = touch && props.fixedPreview === true;
-  const { activation, compactPhone, topInToolbar } = props;
+  const { activation, compactPhone, landscapeRows, topInToolbar } = props;
   const touchGuide = props.touchGuide === true && !nowList;
   const cornerCount = useMemo(() => props.cornerCount && !nowList ? nativeTouchChannelCount(rows.length) : '', [props.cornerCount, nowList, rows.length]);
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
@@ -188,13 +188,14 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const slimCorner = touchGuide && small;
   const dayLabel = cornerCount && !slimCorner ? `${baseDayLabel} · ${cornerCount}` : baseDayLabel;
   const ruler = compactPhone ? COMPACT_PHONE_GUIDE_RULER : touchGuide ? TOUCH_GUIDE_RULER : RULER;
-  const row = compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
+  const row = landscapeRows ? landscapeGuideRow(fontScale) : compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
     : (compact ? 44 : rowHeight(small || touchGuide, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
-  const identity = useMemo(() => props.touchGuide && (nowList || !small) ? guideChannelIdentity(nowList, !!compactPhone) : undefined,
-    [props.touchGuide, nowList, small, compactPhone]);
+  const identity = useMemo(() => landscapeRows || props.touchGuide && (nowList || !small)
+    ? guideChannelIdentity(nowList, !!compactPhone || !!landscapeRows) : undefined,
+    [props.touchGuide, nowList, small, compactPhone, landscapeRows]);
   const panelWidth = measuredWidth || props.initialWidth;
   const rail = nowList ? 0 : guideChannelRail(railWidth(small || compact && !touchGuide, !touch && !web),
-    panelWidth, touchGuide && !small, slimCorner);
+    panelWidth, touchGuide && (!small || !!landscapeRows), slimCorner && !landscapeRows);
   const programmeWidth = Math.max(1, panelWidth - rail);
   const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
   const scale = programmeWidth / span;
@@ -509,7 +510,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const touchStyle = touch ? {
       ...nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
         fontScale, still, groups, insets, androidTouch),
-      identity, fixedPreview, compactRows: compactPhone, activation, ruler, topInToolbar, compactHeader: touchGuide,
+      identity, fixedPreview, compactRows: compactPhone, landscapeRows, activation, ruler, topInToolbar, compactHeader: touchGuide,
     } : undefined;
     const result = { logoStar: guideChannelStar, favouriteLabel: msg('live.favourite'), ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
@@ -531,7 +532,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         : listingModel.loadedRanges }) };
     if (started !== undefined) guideModelTrace('android row preparation', Math.round((performance.now() - started) * 10) / 10, payload.length);
     return result;
-  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, guideTicks, dayLabel, cornerCount, calendarDays, identity, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, ruler, rail, look, small, marks, reminders, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, fixedPreview, activation, compactPhone, topInToolbar, touchGuide, props.touchGuide, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
+  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, guideTicks, dayLabel, cornerCount, calendarDays, identity, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, ruler, rail, look, small, marks, reminders, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, fixedPreview, activation, compactPhone, landscapeRows, topInToolbar, touchGuide, props.touchGuide, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
   const { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay } = model;
   const compatibleListings = useCallback(() => compatibleNativeGuideListings(
     { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay }, readListings(), androidTV),
@@ -772,7 +773,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const programme = (webActivation ? exactProgramme
       : e.id ? listing.programmes.find(p => p.id === e.id) : programmeOverlapping(listing, time.current)) ?? null;
     if (e.id && !programme) return;
-    if (e.action === 'options') {
+    if (e.action === 'options' || e.action === 'details' && p.landscapeRows) {
       if (programme) p.onTvOptions?.(guideRowById(p.rows, channel.id) ?? channel,
         guideClockProgramme(programme, guideClockEpoch(p.model)));
       return;

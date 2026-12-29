@@ -17,7 +17,7 @@ const PictureContext = createContext<{
   measure(anchor: ViewRef, apply: (frame: Frame) => void, transformed?: boolean): void;
   setPreview(value: Preview | null): void;
   setWatch(value: Watch | null): void;
-  promote(channel: string): boolean;
+  promote(channel: string, includeHidden?: boolean): boolean;
   lastCommandId(): number;
   lastPreviewSnapshot(plan: PlaybackPlan | null): Snapshot | undefined;
   supportsPreviewPiP: boolean;
@@ -67,7 +67,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const previewSnapshot = useRef<Snapshot | null>(null);
   const slotClear = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(slotClear.current), []);
-  const drawn = useRef<{ session: string; channel: string } | null>(null);
+  const drawn = useRef<{ session: string; channel: string; shown: boolean } | null>(null);
   const [context] = useState(() => ({
     setPreview: (next: Preview | null) => {
       clearTimeout(slotClear.current);
@@ -96,8 +96,8 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
         if (width > 0 && height > 0) apply({ left, top, width, height });
       }, () => {});
     },
-    promote: (channel: string) => {
-      if (drawn.current?.channel !== channel) return false;
+    promote: (channel: string, includeHidden = false) => {
+      if (drawn.current?.channel !== channel || !drawn.current.shown && !includeHidden) return false;
       promoted.current = drawn.current.session;
       return true;
     },
@@ -128,8 +128,9 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
       promoted.current = null;
       retainedSession.current = plan?.sessionId;
     }
-    drawn.current = Player && previewShown && plan ? { channel: tile.channelId, session: plan.sessionId } : null;
-  }, [Player, plan, previewShown, tile.channelId, watch]);
+    drawn.current = Player && !tile.fullscreen && plan
+      ? { channel: tile.channelId, session: plan.sessionId, shown: previewShown } : null;
+  }, [Player, plan, previewShown, tile.channelId, tile.fullscreen, watch]);
   const watchView = watch?.view;
   const previewSurface = !watch && !tile.fullscreen && !pictureInPictureWindow;
   const heldWatch = tile.fullscreen && !!plan;

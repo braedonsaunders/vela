@@ -1,3 +1,24 @@
+import type { Env } from '../../vocabulary';
+
+export type GuidePhoneOrientation = 'upright' | 'sideways' | undefined;
+
+/** A short window on a large display does not count as a rotated handset. */
+export function guidePhoneOrientation(env: Pick<Env, 'phoneLayout' | 'landscapePhone' | 'isTV' | 'width' | 'height'> | undefined,
+  screen: { width: number; height: number }): GuidePhoneOrientation {
+  if (!env?.phoneLayout || env.isTV || Math.min(screen.width, screen.height) >= 500) return;
+  if (env.landscapePhone) return 'sideways';
+  if (env.height && env.width !== undefined && env.height > env.width) return 'upright';
+}
+
+/** Leave room for a full title at larger text sizes as well as the cell's vertical inset. */
+export function landscapeGuideRow(fontScale: number): number {
+  return Math.max(COMPACT_PHONE_GUIDE_ROW, Math.ceil(20 * fontScale) + 15);
+}
+
+export function landscapeGuideDetailFits(height: number, title: number, detail: number, gap: number): boolean {
+  return Math.ceil(title) + Math.ceil(detail) + gap <= height;
+}
+
 export const COMPACT_PHONE_GUIDE_ROW = 44;
 export const COMPACT_PHONE_GUIDE_RULER = 32;
 

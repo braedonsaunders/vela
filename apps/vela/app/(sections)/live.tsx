@@ -4,11 +4,14 @@
 // guide on that programme's day, channel and time.
 import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useContext, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { Platform, Text, View, type TextStyle } from 'react-native';
+import { Dimensions, Platform, Text, View, type TextStyle } from 'react-native';
 import { guideFocus, msg } from '@vela/core';
 import { useReturnFocus } from '@vela/skin';
 import { TrackedHost } from '@vela/skin/src/host';
 import { Guide, useLiveContext, useLiveSurface, type GuideFocus } from '@vela/skin/src/widgets/guide';
+import { usePhoneGuidePicture } from '@vela/skin/src/widgets/guide/phone-picture';
+import { guidePhoneOrientation, type GuidePhoneOrientation } from '@vela/skin/src/widgets/guide/phone-layout';
+import { guideRotationAction } from '@vela/skin/src/widgets/guide/phone-activation';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { router } from '../../src/router';
@@ -50,8 +53,22 @@ export function LiveSection({ params }: { params?: LiveParams }) {
   }, [active, acknowledgesReveal, live?.controller, retainListings]);
   // Fetch listings while the page resolves its skin. Only the ready page owns the preview.
   const listingsActive = active && vela.viewerReady && !held;
+  const orientation = guidePhoneOrientation(host?.env, Dimensions.get('screen'));
+  const picture = usePhoneGuidePicture();
+  const previousOrientation = useRef<GuidePhoneOrientation>(undefined);
+  const controller = live?.controller;
+  useLayoutEffect(() => {
+    const previous = previousOrientation.current;
+    previousOrientation.current = listingsActive && interactive ? orientation : undefined;
+    if (!listingsActive || !interactive || !controller || !picture) return;
+    const tile = controller.view().tile;
+    if (guideRotationAction(previous, orientation, controller.guidePreviewEnabled, tile) === 'promote'
+      && picture.promote(tile.channelId, true)) {
+      controller.watch(tile.channelId, retain, true, 'rotation');
+    }
+  }, [controller, interactive, listingsActive, orientation, picture, retain]);
   useLiveSurface('guide', listingsActive || retainListings, false);
-  useLiveSurface('guide', interactive && !!host && (retainPreview ||
+  useLiveSurface('guide', interactive && !!host && orientation !== 'sideways' && (retainPreview ||
     listingsActive && (host.env.phoneLayout || host.env.landscapePhone !== true)));
   const focus = useHandOff(ch, prog, at);
   if (!host || held) return <View style={{ flex: 1 }} />;

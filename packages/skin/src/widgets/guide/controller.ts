@@ -8,6 +8,7 @@ import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, gui
 import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideProgramme, type GuideRunwayModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
 import type { LiveSource } from './source';
+import type { GuideWatchOrigin } from './phone-activation';
 import { Tile, type TileSurface, type TileView } from './tile';
 import { Zap } from './zap';
 import { guideFailure, navigationTiming } from './diagnostics';
@@ -114,7 +115,7 @@ export interface LiveOptions {
   onActivity?(): void;
   watchLineup?(): () => void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
-  openWatch(channelId: string, replace: boolean, promote?: boolean): void;
+  openWatch(channelId: string, replace: boolean, promote?: boolean, origin?: GuideWatchOrigin): void;
   openGuide?(): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
    * with `from: 'start'` the one on air from its beginning. Absent: the host has no catch-up. */
@@ -274,7 +275,7 @@ export class LiveController {
     this.tile = new Tile(
       options.source,
       () => this.emit(),
-      (id, promote) => this.watchNow(id, false, promote),
+      (id, promote, origin) => this.watchNow(id, false, promote, origin),
       options.previewAudio,
     );
     this.tile.setMode(options.previewMode ?? 'auto');
@@ -369,6 +370,7 @@ export class LiveController {
         this.guideCovered = false;
         this.guideRevealing = false;
         this.guideVisit++;
+        this.opensUprightGuide = false;
         this.timing.clear(this.fallbackLineupTimer);
         this.fallbackLineupTimer = undefined;
         this.setGuideMotion(false);
@@ -998,6 +1000,8 @@ export class LiveController {
   };
 
   private opensGuide = false;
+  private opensUprightGuide = false;
+  private keepsGuideWatchPlace = false;
 
   private held = false;
   private heldTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1036,11 +1040,19 @@ export class LiveController {
     return opens;
   }
 
+  /** Keep the place even when a watch lasted past the ordinary return-to-now interval. */
+  takeGuideWatchPlace(): boolean {
+    const keep = this.keepsGuideWatchPlace;
+    this.keepsGuideWatchPlace = false;
+    return keep;
+  }
+
   /** Show the owned live session full screen. */
-  watch(channelId: string, retainGuide = false, promote?: boolean): void {
+  watch(channelId: string, retainGuide = false, promote?: boolean, origin?: GuideWatchOrigin): void {
     if (!channelId) return;
+    this.keepsGuideWatchPlace = origin !== undefined;
     const covered = retainGuide && this.coverGuide();
-    this.tile.watch(channelId, promote);
+    this.tile.watch(channelId, promote, origin);
     if (covered) this.sync();
   }
 
@@ -1076,9 +1088,16 @@ export class LiveController {
     this.releaseGuide();
   }
 
-  leaveWatch(channelId: string): void {
-    if (this.tile.target !== channelId) return;
-    this.tile.leaveWatch();
+  takeUprightGuideOpening(): boolean {
+    const opens = this.opensUprightGuide;
+    this.opensUprightGuide = false;
+    return opens;
+  }
+
+  leaveWatch(channelId: string, sidewaysGuide = false): void {
+    if (this.tile.target !== channelId || !this.tile.view().fullscreen) return;
+    if (sidewaysGuide) this.opensUprightGuide = true;
+    this.tile.leaveWatch(!sidewaysGuide);
     this.sync();
   }
 
@@ -1273,10 +1292,11 @@ export class LiveController {
     if (id !== playing && guideRowById(this.channels(), id)) this.watchNow(id, true);
   }
 
-  private watchNow(channelId: string, replace: boolean, promote?: boolean): void {
+  private watchNow(channelId: string, replace: boolean, promote?: boolean, origin?: GuideWatchOrigin): void {
     this.recentWatch = [channelId, ...this.recentWatch.filter(id => id !== channelId)].slice(0, 12);
     this.remember(channelId);
-    this.options.openWatch(channelId, replace, promote);
+    if (origin) this.options.openWatch(channelId, replace, promote, origin);
+    else this.options.openWatch(channelId, replace, promote);
   }
 
   private get active(): boolean {

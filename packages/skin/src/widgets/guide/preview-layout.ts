@@ -24,13 +24,15 @@ interface GuideHeaderLayout {
   landscape: boolean;
   cinematic: boolean;
   previewWidth: number;
+  sideways?: boolean;
 }
 
 export function guideHeaderLayout({ width, height, side, topBefore, reclaimed, pageY, pageHeight, bottom,
   groupHeight, contentHeight, requiredCopy, hasProgramme, touchHeader, tvHeader, phone, sidebar, landscape,
-  cinematic, previewWidth }: GuideHeaderLayout) {
+  cinematic, previewWidth, sideways }: GuideHeaderLayout) {
   const small = width < 640;
   const band = guideBand(width, height, topBefore, side);
+  if (sideways) return { band, fitCopy: false, headerBefore: 0, headerHeight: 0, tileHeight: 0 };
   const fitCopy = !touchHeader && !tvHeader && !phone && cinematic && !landscape && !band.stacked && hasProgramme;
   const contentWidth = width - 2 * side;
   let header: number, pictureBottom: number, maxPicture: number;

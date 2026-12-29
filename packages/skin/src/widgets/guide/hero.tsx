@@ -4,7 +4,7 @@ import { artworkPresentation } from '../../artwork-fit';
 // live preview tile, with Watch, its times and how far it has run.
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
 import { memo, useDeferredValue, useLayoutEffect, useState } from 'react';
 import { catchUpRefusalMessage, guideClockProgramme, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
 import { controlHeight } from '../../control-height';
@@ -155,6 +155,30 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
       </View>}
     </>
   );
+}
+
+/** Programme details overlay the guide when the full-width listings have no header. */
+export function GuideProgrammeDetails({ look, side, channel, programme, recordings, onWatch, onReplay, onClose }:
+  Pick<HeroProps, 'look' | 'side' | 'channel' | 'onWatch' | 'onReplay' | 'recordings'>
+  & { programme: GuideProgramme; onClose(): void }) {
+  return <Modal transparent visible supportedOrientations={['portrait', 'landscape']} onRequestClose={onClose}>
+    <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', paddingHorizontal: side, paddingVertical: 12 }}>
+      <Pressable accessible={false} onPress={onClose} style={[StyleSheet.absoluteFill, { backgroundColor: look.shadow }]} />
+      <View accessibilityViewIsModal style={{ width: '100%', maxWidth: 520, flexShrink: 1, borderRadius: look.radiusTile,
+        backgroundColor: look.ui.popover, borderWidth: 1, borderColor: look.edge }}>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 6 }}>
+          <View style={{ alignSelf: 'flex-end' }}>
+            <IconButton look={look} label={msg('ui.close')} glyph="close" onPress={onClose} phone />
+          </View>
+          <TouchProgrammeCopy look={look} channel={channel} programme={programme}
+            onWatch={id => { onClose(); onWatch(id); }}
+            onReplay={onReplay && ((id, programmeId, kind) => { onClose(); onReplay(id, programmeId, kind); })}
+            recordings={recordings} />
+          {programme.summary ? <Line look={look} size={13} lines={0}>{programme.summary}</Line> : null}
+        </ScrollView>
+      </View>
+    </View>
+  </Modal>;
 }
 
 function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recordings }:

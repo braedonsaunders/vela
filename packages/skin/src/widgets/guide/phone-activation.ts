@@ -8,8 +8,19 @@ export interface PhoneGuideActivation {
   watch: string;
 }
 
-export function phoneGuideTap(channelId: string, previewEnabled: boolean, tile: Pick<TileView, 'channelId' | 'state' | 'fullscreen'>) {
-  return previewEnabled && !tile.fullscreen && (tile.channelId !== channelId || tile.state !== 'playing')
+import type { GuidePhoneOrientation } from './phone-layout';
+
+export type GuideWatchOrigin = 'rotation' | 'sideways';
+
+export function guideRotationAction(previous: GuidePhoneOrientation, next: GuidePhoneOrientation,
+  previewEnabled: boolean, tile: Pick<TileView, 'state' | 'fullscreen'>, origin?: GuideWatchOrigin) {
+  if (!previewEnabled) return;
+  if (previous === 'upright' && next === 'sideways' && !tile.fullscreen && tile.state === 'playing') return 'promote';
+  if (previous === 'sideways' && next === 'upright' && tile.fullscreen && origin === 'rotation') return 'return';
+}
+
+export function phoneGuideTap(channelId: string, previewEnabled: boolean, tile: Pick<TileView, 'channelId' | 'state' | 'fullscreen'>, sideways = false) {
+  return !sideways && previewEnabled && !tile.fullscreen && (tile.channelId !== channelId || tile.state !== 'playing')
     ? 'preview' : 'watch';
 }
 

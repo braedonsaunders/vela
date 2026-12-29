@@ -184,7 +184,7 @@ internal class GuideCanvas(private val context: Context) {
       frame.number = if (touch) null else text(channel.number, numberFace, numberWidth)
       frame.displayName = channel.name
       val slimName = touch && style.small && identity == null
-      val nameLines = if (slimName && rowHeight - railTileHeight() - 2f <
+      val nameLines = if (style.landscapeRows || slimName && rowHeight - railTileHeight() - 2f <
         2f * (fonts.name.descent() - fonts.name.ascent())) 1 else 2
       frame.name = if (style.small && !slimName && identity == null) null
         else text(channel.name, fonts.name, if (slimName) rail - 10f else nameWidth, nameLines)
@@ -477,7 +477,11 @@ internal class GuideCanvas(private val context: Context) {
       canvas.clipRect(left, top, right, bottom)
       var labelX = left + cell.inset
       val mid = (top + bottom) / 2f
-      val titleY = if (cell.detail != null) mid - 12f else mid
+      val detail = cell.detail?.takeIf { !style.landscapeRows ||
+        ceil(title.height) + ceil(it.height) + 2f <= bottom - top }
+      val titleY = if (detail == null) mid
+        else if (style.landscapeRows) mid - (detail.height + 2f) / 2f else mid - 12f
+      val detailY = if (style.landscapeRows) mid + (title.height + 2f) / 2f else mid + 12f
       if (cell.replay) {
         replay(canvas, labelX + 6f, titleY)
         labelX += 17f
@@ -504,7 +508,7 @@ internal class GuideCanvas(private val context: Context) {
         labelX += 17f
       }
       title.draw(canvas, labelX, titleY)
-      cell.detail?.draw(canvas, left + cell.inset, mid + 12f)
+      detail?.draw(canvas, left + cell.inset, detailY)
       canvas.restoreToCount(clip)
     }
     if (cell.selected && drawFocus) outline(canvas, left, top, right, bottom, colours.accent, 2f, false)
@@ -521,7 +525,7 @@ internal class GuideCanvas(private val context: Context) {
     val width = if (compact) rail - 10f else name.layoutWidth
     val left = if (compact) 5f else identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
     val top = if (compact) compactRailTop(frame.y, name.height) + railTileHeight() + 2f
-      else frame.y + (rowHeight - (if (frame.progress >= 0f) 9f else 24f) - name.height) / 2f
+      else frame.y + (rowHeight - (if (style.landscapeRows) 0f else if (frame.progress >= 0f) 9f else 24f) - name.height) / 2f
     if (top < ruler || top + name.height > height) return null
     val colours = style.colours
     val railColour = over(colours.rail, colours.background)
@@ -593,6 +597,10 @@ internal class GuideCanvas(private val context: Context) {
       return
     }
     val nameLeft = identity?.let { it.inset + it.logoWidth + it.gap } ?: 140f
+    if (style.landscapeRows) {
+      name.draw(canvas, nameLeft, middle)
+      return
+    }
     val endPadding = identity?.inset ?: 14f
     val supportingHeight = if (row.progress >= 0f) 9f else 24f
     val nameY = middle - supportingHeight / 2f
