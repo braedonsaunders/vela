@@ -10,8 +10,8 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 // the selected programme beside the live preview tile, a toolbar of days, time and filters, the
 // owner's named Guides, then the EPG grid scrolling inside its panel. Phones open on the On now
 // list and switch to the grid. Its look comes from the document's `ui` block.
-import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
+import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Platform, StyleSheet, View, type LayoutChangeEvent, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
 import { guideModelTrace, guideScaleOf, viewerGuideView, msg, type GuideScale, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { useVelaState } from '@vela/core/react';
@@ -534,9 +534,20 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const band = guideBand(viewport.width, viewport.height, top, side);
   const previewWidth = Math.min(232, Math.round(viewport.width * (sidebar && !landscape ? 0.34 : 0.25)));
   const [contentHeight, setContentHeight] = useState(tvHeader ? TV_GUIDE_HEADER_ESTIMATE : TOUCH_GUIDE_HEADER_ESTIMATE);
+  const pageRef = useRef<ComponentRef<typeof View>>(null);
+  const [pageFrame, setPageFrame] = useState<{ y: number; height: number }>();
+  const measurePage = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
+    const { height } = nativeEvent.layout;
+    pageRef.current?.measureInWindow((_x, y) => {
+      setPageFrame(previous => previous?.y === y && previous.height === height ? previous : { y, height });
+    });
+  }, []);
+  const fallbackPageY = flowHeader ? barBottom : 0;
+  const pageY = pageFrame?.y ?? fallbackPageY;
+  const guideChrome = top + TOUCH_GUIDE_TOOLBAR + TOUCH_GUIDE_RULER + 1;
   const touchPicture = touchGuidePicture(contentHeight, viewport.width - 2 * side,
-    viewport.height - Math.max(top, barBottom) - viewport.insets.bottom - TOUCH_GUIDE_TOOLBAR - TOUCH_GUIDE_RULER - 1,
-    rowHeight(true));
+    (pageFrame?.height ?? viewport.height - fallbackPageY) - viewport.insets.bottom - guideChrome,
+    rowHeight(true), Math.floor(viewport.height * 0.38) - pageY - guideChrome);
   const tileHeight = touchHeader ? touchPicture.picture : tvHeader ? contentHeight : sidebar ? Math.floor((previewWidth - 16) * 9 / 16) : phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const [requiredCopy, setRequiredCopy] = useState(0);
   const fitCopy = !fittedHeader && !phone && cinematic && !landscape && !band.stacked && !!picked?.programme;
@@ -669,7 +680,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         grid.current?.jumpNow(highlighted.channel);
       }} />
     <RecordingsContext.Provider value={controller.recordings}>
-    <View style={{ flex: 1, minHeight: 0 }}>
+    <View ref={touchHeader ? pageRef : undefined} collapsable={!touchHeader} onLayout={touchHeader ? measurePage : undefined}
+      style={{ flex: 1, minHeight: 0 }}>
     <View style={page} aria-hidden={groupPanel.open || undefined}
       importantForAccessibility={groupPanel.open ? 'no-hide-descendants' : undefined} {...{ inert: groupPanel.open }}>
       {aura}

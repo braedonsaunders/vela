@@ -52,9 +52,10 @@ const MIN_GUIDE_COPY_WIDTH = 220;
 const MIN_VISIBLE_GUIDE_ROWS = 7;
 const MAX_GUIDE_HEADER_GROWTH = 40;
 
-export function touchGuidePicture(content: number, contentWidth: number, roomAboveRows: number, rowHeight: number) {
+export function touchGuidePicture(content: number, contentWidth: number, roomAboveRows: number, rowHeight: number,
+  firstRowLimit = Infinity) {
   const heightForWidth = Math.max(0, Math.floor((contentWidth - MIN_GUIDE_COPY_WIDTH - 8) * 9 / 16));
   const rowLimit = roomAboveRows - MIN_VISIBLE_GUIDE_ROWS * rowHeight;
-  const header = Math.max(content, Math.min(content + MAX_GUIDE_HEADER_GROWTH, rowLimit, heightForWidth));
+  const header = Math.max(content, Math.min(content + MAX_GUIDE_HEADER_GROWTH, rowLimit, heightForWidth, firstRowLimit));
   return { header, picture: Math.min(header, heightForWidth) };
 }

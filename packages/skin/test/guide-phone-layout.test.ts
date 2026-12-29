@@ -87,6 +87,18 @@ test('guide scale derives the same span from measured programme space on all sur
   expect(guideScaleMinutes(1400, 'automatic', true)).toBe(180);
 });
 
+test('a taller shell consumes the preview growth budget before it consumes a guide row', () => {
+  const viewport = 823;
+  const chrome = 44 + 32 + 1;
+  const shell = 132;
+  const content = 102;
+  const picture = touchGuidePicture(content, 651, viewport - shell - chrome, 68,
+    Math.floor(viewport * 0.38) - shell - chrome);
+  const firstRow = shell + chrome + picture.header;
+  expect(firstRow).toBeLessThanOrEqual(viewport * 0.38);
+  expect(Math.floor((viewport - firstRow) / 68)).toBeGreaterThanOrEqual(7);
+});
+
 test.each([
   // width, height, shell through guide padding, bottom safe area, old / new whole rows
   [360, 780, 92, 24, 7, 8],

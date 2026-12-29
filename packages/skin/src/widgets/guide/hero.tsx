@@ -88,7 +88,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         />
       </PagePaint>
       <View
-        style={fitted ? { marginLeft: side, marginRight: inset, paddingVertical: 4 } : phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
+        style={fitted ? { marginLeft: side, marginRight: inset, paddingVertical: tvHeader ? 4 : 2 } : phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
           position: 'absolute',
           left: side,
           right: inset,
