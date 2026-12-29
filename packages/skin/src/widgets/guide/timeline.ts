@@ -70,6 +70,22 @@ export function guidePageDay(entering: boolean, shown: number, kept: number | un
   return entering ? kept ?? handOffDay ?? 0 : shown;
 }
 
+export interface GuideGridVisit {
+  mountKey: number;
+  handOffKey: string;
+  mode: 'now' | 'guide';
+}
+
+/** A link can select a destination in the mounted grid. Only an explicit opening creates a new grid. */
+export function guideGridVisit(previous: GuideGridVisit | undefined, opening: number, handOffKey: string, timed: boolean): GuideGridVisit {
+  if (previous?.mountKey === opening && previous.handOffKey === handOffKey) return previous;
+  return {
+    mountKey: opening,
+    handOffKey,
+    mode: timed && previous?.handOffKey !== handOffKey ? 'guide' : previous?.mode ?? 'now',
+  };
+}
+
 /** Local-day blocks can land independently. Position each one by its absolute origin. */
 export function timeline(blocks: ReadonlyMap<number, GuideModel>, selected: number, pending?: PendingGuideDay,
   previous?: PendingGuideDay): GuideModel & { dayStarts: Record<number, number> } {

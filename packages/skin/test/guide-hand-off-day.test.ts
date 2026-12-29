@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import { guideClockEpoch, guideClockRows, guideFocus, loadGuide, VelaError, type GuideApi } from '@vela/core';
 import { LiveController } from '../src/widgets/guide/controller';
-import { guideDayStart, guidePageDay, guideRenderView, timeline } from '../src/widgets/guide/timeline';
+import { guideDayStart, guideGridVisit, guidePageDay, guideRenderView, timeline } from '../src/widgets/guide/timeline';
 import { guideHandOffLandingReport, guideHeroSelection, guidePageSelection, type GuideDetailsSelection } from '../src/widgets/guide/focus-selection';
 
 const DAY = 86400000;
@@ -132,4 +132,15 @@ test('a day that can\'t be read says so and can be tried again', async () => {
     await s.settle();
     expect(guideDayStart(s.controller.view().guide!, 1)).toBe(1440);
   } finally { console.warn = warn; s.controller.dispose(); }
+});
+
+test('clearing and replacing a deep link reuse the mounted guide grid', () => {
+  const fromSearch = guideGridVisit(undefined, 0, 'world-news/180', true);
+  const cleared = guideGridVisit(fromSearch, 0, '', false);
+  const nextLink = guideGridVisit(cleared, 0, 'sports-one/300', true);
+  const start = { mountKey: fromSearch.mountKey, mode: 'guide' };
+  expect(cleared).toMatchObject(start);
+  expect(nextLink).toMatchObject(start);
+  expect(nextLink.handOffKey).toBe('sports-one/300');
+  expect(guideGridVisit(cleared, 1, '', false).mountKey).not.toBe(fromSearch.mountKey);
 });

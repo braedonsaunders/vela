@@ -294,6 +294,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   };
   const restoreNativeFocus = useRef<(() => boolean) | null>(null);
   useImperativeHandle(props.handle, () => ({
+    land(channel, minute, programmeId) {
+      if (!index.has(channel)) return false;
+      waiting.current = null;
+      enter(channel, minute);
+      atHandOff.current = !!programmeId;
+      return true;
+    },
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
       const target = nativeGuidePlaybackTarget(Surface.retainWhileCovered === true, place.channel,

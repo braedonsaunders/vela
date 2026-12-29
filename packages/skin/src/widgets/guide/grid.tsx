@@ -37,6 +37,7 @@ interface PendingFocus { index: number; minute: number; after?: string; takeFocu
 interface GuideDestination { channel: string; programme?: string; minute: number; after?: string }
 
 export interface GridHandle {
+  land(channelId: string, minute: number, programmeId?: string): boolean;
   /** Enter the grid at the selected channel and visible time. */
   focusGrid(channelId?: string): void;
   /** Restore the retained viewport before taking back focus from fullscreen playback. */
@@ -533,6 +534,18 @@ function SharedGuideGrid(props: GridProps) {
       if (!channel) return false;
       const minute = focusMinute.current >= 0 ? focusMinute.current : currentX() / scale + visibleMinutes / 3;
       reveal(index, programmeOverlapping(channel, minute) ?? null, channel, false);
+      return true;
+    },
+    land(channelId, minute, programmeId) {
+      const index = guideRowIndex(rows, channelId);
+      const channel = rows[index];
+      if (!channel) return false;
+      clearDirection();
+      initialFocus.current = true;
+      followOpening.current = false;
+      focusMinute.current = minute;
+      const programme = channel.programmes.find(candidate => candidate.id === programmeId) ?? programmeOverlapping(channel, minute);
+      reveal(index, programme ?? null, channel, true, true, true);
       return true;
     },
     focusGrid: enterGrid,
