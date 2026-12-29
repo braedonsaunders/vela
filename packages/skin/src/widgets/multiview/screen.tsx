@@ -12,7 +12,7 @@ import { useAndroidMouse } from '../../android-pointer';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { AccessibilityInfo, Animated, Easing, PixelRatio, Platform, ScrollView, StyleSheet, View, useTVEventHandler, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { VelaPlayerViewProps } from '@vela/player-api';
-import { msg, type GuideChannel } from '@vela/core';
+import { hasLivePictureRecovery, msg, type GuideChannel } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { holdBack } from '../../menu-key';
 import type { Focusable } from '../../escape';
@@ -238,7 +238,7 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
             {/* The session at a new height plays muted under the current one until its first picture,
                 then takes its place under the same key, so the view is never remounted. */}
             {[tile.next, tile.plan].map(plan => plan ? (
-              <Player key={plan.sessionId} tile={tile.slot} plan={plan} livePictureRecovery={!!plan.live && !plan.catchUp && plan.live.mode !== 'startOver'} style={StyleSheet.absoluteFill}
+              <Player key={plan.sessionId} tile={tile.slot} plan={plan} livePictureRecovery={hasLivePictureRecovery(plan)} style={StyleSheet.absoluteFill}
                 command={plan === tile.next ? { id: tile.command?.id ?? 0, type: 'mute', muted: true } : tile.command ?? undefined}
                 onSnapshot={snapshot => controller.snapshot(tile.slot, snapshot)}
                 onError={failure => controller.failed(tile.slot, plan.sessionId, failure.message)} />

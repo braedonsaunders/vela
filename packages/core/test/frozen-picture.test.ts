@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { FrozenLivePicture, type LivePictureSample } from '../src/live/frozen-picture';
+import type { PlaybackPlan } from '../src/wire';
 
 const stalled: LivePictureSample = {
   timeline: 'first', state: 'playing', position: 236.221, presented: true, bufferAhead: 9,
@@ -127,4 +128,49 @@ test('occasional frames keep the picture alive without forgiving its last recove
   for (let sec = 0; sec <= 20; sec++) expect(sample({ frames: Math.floor(sec / 4) })).toBeUndefined();
   for (let sec = 1; sec < 6; sec++) expect(sample({ frames: 5 })).toBeUndefined();
   expect(sample({ frames: 5 })?.step).toBe('reopen');
+});
+
+test('a growing Start over playlist repairs at the programme cursor and waits through announcements', () => {
+  const plan: PlaybackPlan = {
+    sessionId: 'programme', sourceGeneration: 1, seekGeneration: 1, revision: 1, state: 'playing',
+    positionSeconds: 40, audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null,
+    selectedPathId: 'hls', paths: [], chapters: [], fallback: { state: 'unsupported' },
+    catchUp: { channelId: 'channel', startAt: '2026-10-01T00:00:00Z' },
+  };
+  const picture = new FrozenLivePicture();
+  const snapshot = { position: 40, state: 'playing', bufferAheadSeconds: 10, playable: [{ start: 20, end: 50 }] };
+  expect(picture.report(plan, snapshot, 0)).toBeUndefined();
+  expect(picture.report(plan, snapshot, 6000)).toBeUndefined();
+
+  const live = { mode: 'startOver', liveEdgeSeconds: 600 } as const;
+  for (const interruption of ['ad', 'server-restart'] as const) {
+    expect(picture.report({ ...plan, live: { ...live, interruption } }, snapshot, 20000)).toBeUndefined();
+    expect(picture.report({ ...plan, live: { ...live, interruption } }, snapshot, 40000)).toBeUndefined();
+  }
+  expect(picture.report({ ...plan, live }, snapshot, 40000)).toBeUndefined();
+  expect(picture.report({ ...plan, live }, snapshot, 46000)).toMatchObject({ step: 'seek', target: 41, rewound: true });
+});
+
+test('internal loading reports after a picture showed cannot extend a buffered stall', () => {
+  const { sample } = clock();
+  expect(sample()).toBeUndefined();
+  for (let sec = 1; sec < 6; sec++) {
+    expect(sample({ state: sec % 2 ? 'loading' : 'buffering' })).toBeUndefined();
+  }
+  expect(sample({ state: 'loading' })?.step).toBe('seek');
+});
+
+test('a position-only host can establish playback even if it always reports buffering', () => {
+  const { sample } = clock({ timeline: 'legacy', state: 'buffering', position: 0 });
+  for (let sec = 0; sec <= 10; sec++) expect(sample({ position: sec })).toBeUndefined();
+  for (let sec = 1; sec < 6; sec++) expect(sample({ position: 10 })).toBeUndefined();
+  expect(sample({ position: 10 })?.step).toBe('seek');
+});
+
+test('an automatic path change keeps the frozen deadline without counting its new cursor as movement', () => {
+  const { sample } = clock({ ...stalled, session: 'current' });
+  for (let sec = 0; sec < 6; sec++) {
+    expect(sample({ timeline: `generation-${sec}`, position: 93 + sec })).toBeUndefined();
+  }
+  expect(sample({ timeline: 'generation-6', position: 100 })?.step).toBe('seek');
 });

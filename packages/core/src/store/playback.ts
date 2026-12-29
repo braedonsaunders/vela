@@ -24,7 +24,7 @@ import { smallerTranscodes } from './recovery-paths';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
-import { FrozenLivePicture, livePictureDiagnostic, type LivePictureAction } from '../live/frozen-picture';
+import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, type LivePictureAction } from '../live/frozen-picture';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
 import type { Card } from '../models';
@@ -3551,10 +3551,8 @@ export class Playback {
   private checkLivePicture(plan: V.PlaybackPlan, snapshot: Parameters<Playback['snapshot']>[0], blocked: boolean,
     at: V.Generations): boolean {
     const host = this.livePictureHost;
-    const live = plan.live!;
     if (!host || host.sessionId !== plan.sessionId || this.watch?.session !== plan.sessionId ||
-        this.discOwned || plan.purpose === 'preview' || plan.media === 'audio' || snapshot.audioOnlyOutput ||
-        plan.catchUp || live.mode === 'startOver') return false;
+        this.discOwned || snapshot.audioOnlyOutput || !hasLivePictureRecovery(plan)) return false;
     const picture = this.watch.livePicture ??= new FrozenLivePicture();
     const now = Date.now();
     this.livePictureReportedAt = now;

@@ -403,8 +403,8 @@ async function create({ window, emit }) {
         liveBehind=false; liveSeek=null; subtitleWindow=undefined; appliedDelay=undefined;
         await cmd('set_property','speed',1);
       }
-      if (seek !== seekKey) {
-        const target = Math.max(0,plan.positionSeconds-(selected.timelineOriginSeconds || 0));
+      if (retry || seek !== seekKey) {
+        const target = Math.max(0,(retry ? c.position : plan.positionSeconds)-(selected.timelineOriginSeconds || 0));
         // A channel joins at its edge: its plan position is not on mpv's timeline. Start over starts at its position.
         pendingSeek = (target > 0 || !loading) && (!isLive(plan) || isStartOver(plan)) ? { target, issued: false } : null;
         if (pendingSeek) {

@@ -7,7 +7,7 @@
 // that tile; the others keep playing. Another channel on a playing tile is a handover (spec B): the
 // old channel plays on until the new one is ready, and stays when the new one is refused.
 import type { Command, Snapshot } from '@vela/player-api';
-import { FrozenLivePicture, livePictureDiagnostic, msg, VelaError } from '@vela/core';
+import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, msg, VelaError } from '@vela/core';
 import type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '@vela/protocol/live-events';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { ladderHeight, layoutsFor, MAX_TILES, settleLayout, type MultiviewLayout } from './layout';
@@ -455,7 +455,7 @@ export class MultiviewController {
   // Internals
 
   private checkLivePicture(tile: TileRecord, plan: PlaybackPlan, snapshot: Snapshot): boolean {
-    if (!plan.live || plan.live.mode === 'startOver' || plan.catchUp || plan.media === 'audio' ||
+    if (!hasLivePictureRecovery(plan) ||
         plan.sourceGeneration !== snapshot.sourceGeneration || plan.seekGeneration !== snapshot.seekGeneration) return false;
     const picture = tile.livePicture ??= new FrozenLivePicture();
     const action = picture.report(plan, snapshot, Date.now(), {

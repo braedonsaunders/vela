@@ -17,6 +17,7 @@ export interface LivePictureSample {
   presented?: boolean;
   frames?: number;
   timeline: string;
+  session?: string;
   seeking?: boolean;
   /** Viewer intent, visibility, and explicit interruptions all suspend the clock. */
   blocked?: boolean;
@@ -64,6 +65,12 @@ export function livePictureDiagnostic({ step, position, stillSeconds, bufferedAh
   return `Live picture ${step}, position=${position.toFixed(3)}s, still=${stillSeconds.toFixed(1)}s, bufferedAhead=${bufferedAhead?.toFixed(1) ?? 'unknown'}`;
 }
 
+/** Include growing Start over playlists. Finite catch-up uses the on-demand policy. */
+export function hasLivePictureRecovery(plan?: PlaybackPlan | null): boolean {
+  return !!plan?.live && (!plan.catchUp || plan.live.mode === 'startOver') &&
+    plan.purpose !== 'preview' && plan.media !== 'audio';
+}
+
 function validRanges(ranges?: readonly Range[] | null): Range[] {
   return (ranges ?? []).filter(({ start, end }) => Number.isFinite(start) && end > start);
 }
@@ -100,6 +107,7 @@ function seekTarget(sample: LivePictureSample, position: number, ahead: number |
 
 export class FrozenLivePicture {
   private timeline?: string;
+  private session?: string;
   private previous?: { position: number; frames?: number; at: number };
   private movedAt?: number;
   private step?: Step;
@@ -129,14 +137,15 @@ export class FrozenLivePicture {
   report(plan: PlaybackPlan, report: LivePictureReport, now: number,
     options: { blocked?: boolean; rewound?: boolean } = {}): LivePictureAction | undefined {
     const live = plan.live;
-    if (!live || plan.catchUp || live.mode === 'startOver' || plan.purpose === 'preview' || plan.media === 'audio') return;
+    if (!live || !hasLivePictureRecovery(plan)) return;
     const edge = report.live?.edgeSeconds ?? live.liveEdgeSeconds;
-    const rewound = !!live.timeshift && (options.rewound ?? (report.live?.canCatchUp === true ||
+    const rewound = live.mode === 'startOver' || !!live.timeshift && (options.rewound ?? (report.live?.canCatchUp === true ||
       report.position !== undefined && edge != null &&
         edge - report.position > Math.max(20, (plan.livePolicy?.targetLatencySeconds ?? 6) * 2)));
     return this.sample({
       position: report.position, frames: report.presentedFrames, presented: report.videoPresented,
       state: report.state, seeking: report.seekTarget != null,
+      session: plan.sessionId,
       timeline: `${plan.sessionId}:${plan.sourceGeneration}:${plan.seekGeneration}`,
       blocked: options.blocked || !!live.interruption || plan.state === 'paused' || plan.state === 'ended',
       bufferAhead: report.bufferAheadSeconds, ranges: report.playable, seekable: report.liveRecoverySeekable,
@@ -153,14 +162,16 @@ export class FrozenLivePicture {
     if (this.step === 'lost') return;
     const { state, position, frames } = input;
     if (this.timeline !== input.timeline) {
+      const newSession = (input.session ?? input.timeline) !== this.session;
+      this.session = input.session ?? input.timeline;
       this.timeline = input.timeline;
       this.previous = undefined;
       this.advanced = 0;
       this.deliveryAt = -Infinity;
       this.edge = this.bytes = undefined;
-      if (this.step === 'replace') {
+      if (newSession && this.step === 'replace') {
         this.movedAt = this.actedAt = undefined;
-      } else if (!this.step) {
+      } else if (newSession && !this.step) {
         this.ready = false;
         this.movedAt = undefined;
       }
@@ -169,19 +180,25 @@ export class FrozenLivePicture {
       this.suspend();
       return;
     }
-    const running = state === 'playing' || state === 'buffering' || state === 'recovering';
-    if (!input.seeking && (input.presented === true || (state === 'playing' && input.presented !== false))) this.ready = true;
-    if ((!this.step && (!this.ready || !running || input.seeking)) || position === undefined || !Number.isFinite(position)) {
+    if (position === undefined || !Number.isFinite(position) || (!this.step && input.seeking)) {
       this.suspend();
       return;
     }
-
+    const running = state === 'playing' || state === 'buffering' || state === 'recovering';
     const previous = this.previous;
     const elapsed = (now - (previous?.at ?? now)) / 1000;
     const delta = position - (previous?.position ?? position);
     const comparableFrames = frames !== undefined && previous?.frames !== undefined;
     const advancing = running && !input.seeking && previous && elapsed < STILL_MS / 1000 &&
       (comparableFrames ? frames! > previous.frames! : delta > MIN_ADVANCE && delta <= 1 + 4 * elapsed);
+    if (running && !input.seeking && (input.presented === true ||
+        (input.presented !== false && (state === 'playing' || advancing)))) this.ready = true;
+    if (!this.step && !this.ready) {
+      // An older host may call this buffering even while its clock starts moving.
+      // Keep only the baseline until there is evidence that the tune has played.
+      this.previous = running ? { position, frames, at: now } : undefined;
+      return;
+    }
     if (running && !input.seeking && input.presented !== false && (!this.step || advancing)) {
       this.resume = { position, rewound: input.rewound };
     }

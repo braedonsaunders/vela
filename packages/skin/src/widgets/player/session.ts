@@ -6,7 +6,7 @@ import { forcedMute, quietPlayback } from '../../quiet-playback';
 import { isTvFormFactor } from '../../tv-focus';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import { AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackState, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
+import { hasLivePictureRecovery, AUDIO_SHAPING_OFF, audioShapingDSP, shapingActive, shapingFor, adaptiveVodPolicy, AWAKE, hasResumePosition, commandOrigin, deliveryWatch, discReachedEnd, discTitleDuration, heardDelivery, msg, playerAdapts, recoveredPath, stepDown, TV_DESKTOP_FLOOR_BPS, sleepDue, sleepFrom, VelaError, versionUnavailableReason, withSessionVersions, type PlaybackChoices, type PlaybackState, type PlaybackTarget, type Sleep, type SleepMode, type StartRefusal, type StreamingSettings } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/protocol/types';
 import type { BufferedSeek, Command, Failure, PlaybackSound, RecoveryRefusal, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
@@ -574,7 +574,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
   }, [vela, sessionId, external, send]);
 
   const livePictureCommands = useRef(new Set<number>());
-  const livePictureRecovery = !!plan?.live && !plan.catchUp && plan.live.mode !== 'startOver' && plan.media !== 'audio';
+  const livePictureRecovery = hasLivePictureRecovery(plan);
   useLayoutEffect(() => {
     if (!sessionId || !livePictureRecovery) return;
     const disconnect = vela.playback.onLivePictureRecovery(sessionId, action => {

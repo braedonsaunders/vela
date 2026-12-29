@@ -135,4 +135,4 @@ export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';
 export * from './android-update';
 export * from './android-update-controller';
 
-export { FrozenLivePicture, livePictureDiagnostic } from './live/frozen-picture';
+export { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic } from './live/frozen-picture';
