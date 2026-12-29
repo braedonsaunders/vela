@@ -33,20 +33,27 @@ for (const action of ['Enter', 'click'] as const) {
     await app.open('/vela/live');
     const rail = page.getByTestId('guide-rail-channel-2');
     await rail.waitFor();
-    await rail.focus();
-    const old = await rail.elementHandle();
-    expect(await old?.evaluate(node => node === document.activeElement)).toBe(true);
+    // The guide still settles its opening focus and rows here: hold on to the button once it keeps focus.
+    const held: { button?: Awaited<ReturnType<typeof rail.elementHandle>> } = {};
+    await expect.poll(async () => {
+      await rail.focus();
+      await held.button?.dispose();
+      held.button = await rail.elementHandle();
+      return held.button?.evaluate(node => new Promise<boolean>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(node === document.activeElement)))));
+    }).toBe(true);
+    const old = held.button!;
 
     replace = true;
     await page.evaluate(relaunchClock);
     await page.getByRole('button', { name: /Watch Replacement channel/ }).waitFor();
-    await old!.evaluate((node, action) => {
+    await old.evaluate((node, action) => {
       if (action === 'click') (node as HTMLButtonElement).click();
       else node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
     }, action);
     await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     expect(new URL(page.url()).pathname).toBe('/vela/live');
-    await old?.dispose();
+    await old.dispose();
   });
 }
 
