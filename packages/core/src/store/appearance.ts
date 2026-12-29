@@ -126,11 +126,16 @@ export class Appearance {
     }
   }
 
-  private show(model: AppearanceModel, epoch: number): void {
+  /** The stream opens by repeating the revision a finished read already shows: only a newer one is
+   * news. A read replaces an equal one, having the built-in skins the stream may not know yet. */
+  private show(model: AppearanceModel, epoch: number, streamed = false): void {
     const sameScope = this.shownEpoch === epoch;
     this.shownEpoch = epoch;
-    this.box.update('appearance', current => sameScope && current.value && model.revision < current.value.revision
-      ? current : refreshed(current, model));
+    this.box.update('appearance', current => {
+      const shown = sameScope ? current.value?.revision : undefined;
+      if (shown !== undefined && (model.revision < shown || streamed && model.revision === shown && current.load === 'ready')) return current;
+      return refreshed(current, model);
+    });
   }
 
   private follower?: AbortController;
@@ -178,7 +183,7 @@ export class Appearance {
                 if (!current() || connection.signal.aborted) return;
                 failures = 0;
                 receivedOptInFrame ||= lineup;
-                if (hasAppearance(adapter)) this.show(model, epoch);
+                if (hasAppearance(adapter)) this.show(model, epoch, true);
               },
               () => this.catalog?.origin === this.builtInOrigin ? this.catalog : { documents: [], origin: this.builtInOrigin },
               lineup ? (event, snapshot) => {

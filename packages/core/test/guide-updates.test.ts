@@ -210,6 +210,13 @@ test('lineup stream foreground owner replaces the connection and keeps the same 
     expect(peak).toBe(1);
     await emit?.(frame);
     expect(box.get().appearance).toBe(before);
+    const noted = (revision: number) => ({ event: 'message', id: '1', data: JSON.stringify({ type: 'appearance', appearance: {
+      revision, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [], announcement: 'Movie night',
+    } }) });
+    await emit?.(noted(1)); // A revision already shown says nothing new.
+    expect(box.get().appearance).toBe(before);
+    await emit?.(noted(2));
+    expect(box.get().appearance.value).toMatchObject({ revision: 2, announcement: 'Movie night' });
     await emit?.({ event: 'lineup', id: '', data: JSON.stringify(lineup('one')) });
     expect(followsGuideUpdates('ether-owner-test|viewer')).toBe(true);
   } finally {
