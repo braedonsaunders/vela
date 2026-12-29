@@ -17,7 +17,7 @@ const WEB_SCENE = { flex: 1 } as const;
 const HIDDEN_WEB_SCENE = { flex: 1, opacity: 0, visibility: 'hidden' } as const;
 
 /** One scene in the directional slide shared by top-level sections and in-page library tabs. */
-export function SectionScene({ children, current, visible = true, animated, direction, axis = 'x', offset, testID, transitionKey }: {
+export function SectionScene({ children, current, visible = true, animated, direction, axis = 'x', offset, testID, transitionKey, keepLayout }: {
   children: ReactNode;
   current: boolean;
   visible?: boolean;
@@ -27,9 +27,10 @@ export function SectionScene({ children, current, visible = true, animated, dire
   offset?: Animated.Value;
   testID?: string;
   transitionKey?: string;
+  keepLayout?: boolean;
 }) {
   if (Platform.OS !== 'web' && transitionKey !== undefined) return <RetainedNativeScene current={current}
-    visible={visible} animated={animated} direction={direction} axis={axis} section={transitionKey} testID={testID}>{children}</RetainedNativeScene>;
+    visible={visible} animated={animated} direction={direction} axis={axis} section={transitionKey} testID={testID} keepLayout={keepLayout}>{children}</RetainedNativeScene>;
   const wanted = useMemo(() => visible && animated && Platform.OS === 'web'
     ? slide(sectionFrames(axis, current, direction)) : undefined, [visible, animated, axis, current, direction]);
   // Reanimated's web view applies a CSS animation while it renders, not when React commits. A
@@ -66,7 +67,7 @@ export function SectionScene({ children, current, visible = true, animated, dire
 
 /** A retained view owns its native value for life. Swapping incoming/outgoing values left
  * Fabric's retained Home at the outgoing transform when search returned to it. */
-function RetainedNativeScene({ children, current, visible, animated, direction, axis, section, testID }: {
+function RetainedNativeScene({ children, current, visible, animated, direction, axis, section, testID, keepLayout }: {
   children: ReactNode; current: boolean; visible: boolean; animated: boolean;
   direction: SectionDirection; axis: SectionAxis; section: string; testID?: string;
 }) {
@@ -91,7 +92,7 @@ function RetainedNativeScene({ children, current, visible, animated, direction, 
   // for focus on that commit, even if the native animation driver has yet to move the slide.
   return <View testID={testID} collapsable={false} pointerEvents={current ? 'auto' : 'none'}
     accessibilityElementsHidden={!current} importantForAccessibility={current ? 'auto' : 'no-hide-descendants'}
-    style={[StyleSheet.absoluteFill, { display: visible ? 'flex' : 'none' }]}>
+    style={[StyleSheet.absoluteFill, { display: visible || keepLayout ? 'flex' : 'none', opacity: visible ? 1 : 0 }]}>
     <Animated.View style={{ flex: 1, transform: [sectionTranslation(axis, offset)] }}
       passthroughAnimatedPropExplicitValues={settled && current ? { style: { transform: [sectionTranslation(axis, 0)] } } : undefined}>
       {children}

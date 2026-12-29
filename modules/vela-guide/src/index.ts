@@ -139,7 +139,7 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
     deliver(data);
   }, [data, encode, subscribeData]);
   return createElement(AndroidSurface, { ...surface, lineup: lineup.json, ref: view, onDataApplied });
-}), { selfDrawn: true, rowDeltas: true, directRowDelivery: true });
+}), { selfDrawn: true, rowDeltas: true, directRowDelivery: true, retainWhileCovered: true });
 
 let nextLineup = 0;
 const GroupStrip = AndroidGroupStrip && memo(function GroupStrip(props: NativeGuideGroupStripProps) {

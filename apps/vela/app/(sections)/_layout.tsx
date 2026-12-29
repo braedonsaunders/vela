@@ -9,6 +9,7 @@ import { useSideInsets, useVela } from '../../src/vela';
 import { retainedHost } from '../../src/retained-host';
 import Home from './index';
 import Calendar from './calendar';
+import { LiveSection, type LiveParams } from './live';
 import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
@@ -141,14 +142,14 @@ function SectionsContent() {
   useEffect(publishBodyFocus, [focused, key, session, retainFocusTarget, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
-    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
+    const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} retainGuide={retainGuide} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
     const style = { flex: 1, overflow: 'hidden' as const };
     return <SurfaceToastLayer active={focused}>
       <RegisterSectionEntry.Provider value={setLiveEntry}>
         <View style={style}>{scenes}</View>
       </RegisterSectionEntry.Provider>
     </SurfaceToastLayer>;
-  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, shell]);
+  }, [session, focused, key, reducedMotion, transition.current, bindSceneGuide, shell, retainGuide]);
   const framedHost = useMemo(() => shellHost ? { ...shellHost, children: content } : null, [shellHost, content]);
   // Skip to content comes before the shell's navigation, so it is the first tab stop.
   const drawn = framedHost && shell
@@ -176,10 +177,11 @@ function SectionsContent() {
 }
 
 /** Retain a bounded set of scenes. Only the active and briefly outgoing scenes are visible. */
-function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transition, guideBinder }: {
+function SectionScenes({ focused, sectionKey, fullWidth, retainGuide, reducedMotion, transition, guideBinder }: {
   focused: boolean;
   sectionKey: string;
   fullWidth: boolean;
+  retainGuide: boolean;
   reducedMotion: boolean;
   transition: SectionTransition;
   guideBinder: (sceneKey: string, guide: TvFocusGuideRef | null) => void;
@@ -189,8 +191,10 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   const libraryId = sectionKey.startsWith('library:') ? sectionKey.slice('library:'.length) : '';
   // Render data sections directly: Expo descriptors carry replaceable route identities
   // and navigation activity boundaries, which otherwise remount a revisited library.
+  const guideKey = retainGuide ? 'live:live' : undefined;
   const current = libraryId
     ? <LibrarySection id={libraryId} params={(route?.params as { id?: string })?.id === libraryId ? route.params as LibraryParams : {}} />
+    : sectionKey === guideKey ? <LiveSection params={route?.params as LiveParams | undefined} />
     : sectionKey === 'home:home' ? <Home /> : sectionKey === 'calendar:calendar' ? <Calendar /> : route ? descriptors[route.key]?.render() : null;
   const retained = useRef(new Map<string, { key: string; content: ReactNode }>());
   const last = useRef<{ key: string; content: ReactNode } | null>(null);
@@ -221,7 +225,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
     return () => cancelAnimationFrame(frame);
   }, [sectionKey, animated]);
   if (last.current) retained.current.set(last.current.key, last.current);
-  trimSectionCache(retained.current, sectionKey, outgoing.current?.key, recentSectionLimit(appDeviceFacts()));
+  trimSectionCache(retained.current, sectionKey, outgoing.current?.key, recentSectionLimit(appDeviceFacts()), guideKey);
   // Keep native child order independent of LRU order so revisits do not move mounted guides.
   const scenes = [...retained.current.keys()].sort().map(key => retained.current.get(key)!);
   const { left, right } = useVela().safeArea;
@@ -236,6 +240,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             testID={`section-${scene.key}`}
             current={isCurrent}
             visible={visible}
+            keepLayout={scene.key === guideKey}
             animated={animated}
             direction={transition.direction}
             axis={transition.axis}

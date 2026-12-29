@@ -38,3 +38,14 @@ test('a revisit promotes an existing scene and only the most recent extra scene 
   expect([...cache.keys()]).toEqual(['home:home', 'live', 'movies']);
   expect(cache.get('movies')).toBe(movies);
 });
+
+test('a retained guide survives tab returns even with no recent scene budget', () => {
+  const guide = {};
+  const cache = new Map([['live:live', guide], ['home:home', {}], ['movies', {}]]);
+  for (let visit = 0; visit < 10; visit++) {
+    trimSectionCache(cache, 'home:home', undefined, 0, 'live:live');
+    expect(cache.get('live:live')).toBe(guide);
+    trimSectionCache(cache, 'live:live', undefined, 0, 'live:live');
+  }
+  expect(cache.size).toBe(2);
+});

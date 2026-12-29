@@ -395,6 +395,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       applyCommand()
       fulfillFocus()
       requestFrame()
+      invalidate()
     } else {
       lineupDecoder.cancel()
       dataDecoder.cancel()
@@ -788,9 +789,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (needsPrepare || movingBefore) {
       val shift = !needsPrepare && previousX == horizontal.position && renderer.shiftRows(vertical.position, lineup.channels.size)
       if (!shift) {
-        renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
-          horizontal.position, vertical.position, selected, minute, isFocused)
-        logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
+        prepareDrawing(current)
       }
       needsPrepare = false
       hasDrawing = true
@@ -859,7 +858,20 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     logos.load(lineup.channels, renderer.firstRow, renderer.lastRow, density, current.style.small)
   }
 
+  private fun prepareDrawing(current: GuideData) {
+    renderer.prepare(current, lineup.channels, rows, logos, panelWidth, panelHeight, density,
+      horizontal.position, vertical.position, selected, minute, isFocused)
+    logos.recycle(lineup.channels, lineup.index, renderer.firstRow, renderer.lastRow)
+  }
+
   override fun onDraw(canvas: Canvas) {
+    // Visibility can commit after the last choreographer callback for this frame.
+    val current = data
+    if (ready && needsPrepare && current != null) {
+      prepareDrawing(current)
+      needsPrepare = false
+      hasDrawing = true
+    }
     // React Native turns child clipping off, so a plain fill would otherwise cover the page around the guide.
     val saved = canvas.save()
     canvas.clipRect(0, 0, width, height)

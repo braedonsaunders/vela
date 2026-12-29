@@ -16,8 +16,14 @@ import { useSectionFocus } from '../../src/section-focus';
 
 const backToHome = () => router.dismissTo('/');
 
+export type LiveParams = { ch?: string; prog?: string; at?: string; launch?: string };
+
 export default function Live() {
-  const { ch = '', prog = '', at = '', launch } = useLocalSearchParams<{ ch?: string; prog?: string; at?: string; launch?: string }>();
+  return <LiveSection params={useLocalSearchParams<LiveParams>()} />;
+}
+
+export function LiveSection({ params }: { params?: LiveParams }) {
+  const { ch = '', prog = '', at = '', launch } = params ?? {};
   const vela = useVela();
   const interactive = useContext(LaunchInteractive);
   const live = useLiveContext();
