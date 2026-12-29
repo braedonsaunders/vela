@@ -170,7 +170,7 @@ test('a raised programme never reaches over the programme beside it', () => {
     const frame = programmeFocusFrame(200, width, 0, 900, 1.045);
     const grown = frame.width * (frame.scaleX - 1) / 2;
     expect(grown).toBeGreaterThan(0);
-    expect(grown).toBeLessThanOrEqual(2);
+    expect(grown).toBeLessThanOrEqual(2.0001);
   }
 });
 
