@@ -142,6 +142,14 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         menuPress.allowedPressTypes = [NSNumber(value: UIPress.PressType.select.rawValue)]
         menuPress.delegate = self
         menuPress.require(toFail: longPress)
+        let sidePressTypes: [UIPress.PressType] = [.leftArrow, .rightArrow]
+        for side in sidePressTypes {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleSidePress(_:)))
+            tap.allowedPressTypes = [NSNumber(value: side.rawValue)]
+            tap.allowedTouchTypes = []
+            tap.delegate = self
+            collection.addGestureRecognizer(tap)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(remoteGlide(_:)),
             name: Notification.Name("RCTTVNavigationEventNotification"), object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(focusMovementFailed(_:)),
@@ -458,8 +466,14 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive press: UIPress) -> Bool {
-        guard gestureRecognizer === menuPress, focusedMenuRow != nil else { return false }
-        return press.type == .select
+        guard focusedMenuRow != nil else { return false }
+        if gestureRecognizer === menuPress { return press.type == .select }
+        return sideKeys && (press.type == .leftArrow || press.type == .rightArrow)
+    }
+
+    @objc private func handleSidePress(_ recognizer: UITapGestureRecognizer) {
+        guard sideKeys, focusedMenuRow != nil else { return }
+        onSide(["side": recognizer.allowedPressTypes.first?.intValue == UIPress.PressType.leftArrow.rawValue ? "left" : "right"])
     }
 
     @objc private func handleMenuPress(_ recognizer: UITapGestureRecognizer) {
@@ -598,10 +612,6 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     }
 
     override func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if active && sideKeys, let press = presses.first(where: { $0.type == .leftArrow || $0.type == .rightArrow }) {
-            onSide(["side": press.type == .leftArrow ? "left" : "right"])
-            return
-        }
         if active && dismissible && presses.contains(where: { $0.type == .menu }) {
             finishGlide()
             onClose([:])

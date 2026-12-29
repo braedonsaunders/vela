@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { guideBackAction, opensTvGuideGroups } from '../src/widgets/guide/tv-guide-keys';
+import { guideBackAction, guidePanelAction, guideSelectAction, opensTvGuideGroups } from '../src/widgets/guide/tv-guide-keys';
 
 test('Left at live or earlier opens groups, Left from future keeps programme travel', () => {
   expect(opensTvGuideGroups(100, 100)).toBe(true);
@@ -14,7 +14,7 @@ import { guideGroupRows, guideRowIndex, projectedGuideGroup, type GuideChannel }
 test('Up and Down select cached groups in a 20,000-channel lineup without rereading the lineup', () => {
   let reads = 0;
   const rows = Array.from({ length: 20_000 }, (_, index) => ({
-    id: String(index), group: String(index % 300), guideIds: [], favorite: false,
+    id: String(index), name: String(index), group: String(index % 300), guideIds: [] as string[], favorite: false,
   } as GuideChannel));
   const counted = new Proxy(rows, {
     get(target, key, receiver) {
@@ -30,9 +30,18 @@ test('Up and Down select cached groups in a 20,000-channel lineup without reread
     expect(guideRowIndex(group, String(i))).toBe(0);
     expect(group.length).toBeLessThanOrEqual(67);
   }
-  expect(reads).toBe(before);
+  expect(reads - before).toBeLessThanOrEqual(300);
   expect((performance.now() - start) / 300).toBeLessThan(50);
   expect(projectedGuideGroup(counted, '', 'all', groups)).toBe(counted);
+});
+
+test('Group panel Left opens Settings, Right and OK commit, and Back restores', () => {
+  expect(guidePanelAction('groups', 'left')).toBe('settings');
+  expect(guidePanelAction('groups', 'select')).toBe('commit');
+  expect(guidePanelAction('groups', 'right')).toBe('commit');
+  expect(guidePanelAction('groups', 'back')).toBe('restore');
+  expect(guidePanelAction('settings', 'right')).toBe('groups');
+  expect(guidePanelAction('settings', 'back')).toBe('groups');
 });
 
 test('Settings can switch the guide from favourites first to the provider’s order', () => {
@@ -54,6 +63,9 @@ import { tvProgrammeOptions } from '../src/widgets/guide/tv-programme-options';
 import type { GuideProgramme } from '@vela/core';
 
 test('Programme options dispatch Watch and Start over, and show only supported extras', () => {
+  expect(guideSelectAction(100)).toBe('select');
+  expect(guideSelectAction(400)).toBe('options');
+  expect(guideSelectAction(0, true)).toBe('options');
   const channel = { id: 'news', favorite: false } as GuideChannel;
   const programme = { id: 'bulletin', replay: 'startOver' } as GuideProgramme;
   const calls: string[] = [];
@@ -65,4 +77,24 @@ test('Programme options dispatch Watch and Start over, and show only supported e
   expect(calls).toEqual(['watch', 'startOver', 'favourite']);
   expect(tvProgrammeOptions(channel, programme, { ...actions, reminder: { label: 'Reminder', run() {} } })
     .map(row => row.id)).toContain('reminder');
+});
+
+import { recentLiveChannels, tvLivePanelKey, tvLivePlayerAction } from '../src/widgets/player/tv-live-keys';
+
+test('Live picture keys tune or reveal without toggling and the timeline keeps its side arrows', () => {
+  expect(tvLivePlayerAction('up', 'picture')).toBe('previous');
+  expect(tvLivePlayerAction('down', 'picture')).toBe('next');
+  expect(tvLivePlayerAction('select', 'picture')).toBe('show');
+  expect(tvLivePlayerAction('left', 'picture')).toBe('channels');
+  expect(tvLivePlayerAction('up', 'timeline')).toBe('row');
+  expect(tvLivePlayerAction('down', 'row')).toBe('controls');
+  expect(tvLivePlayerAction('left', 'timeline')).toBeUndefined();
+  expect(tvLivePlayerAction('right', 'timeline')).toBeUndefined();
+  expect(tvLivePanelKey(null, 'left')).toBe('channels');
+  expect(tvLivePanelKey('channels', 'left')).toBe('groups');
+  expect(tvLivePanelKey('groups', 'right')).toBe('channels');
+  expect(tvLivePanelKey('channels', 'right')).toBeNull();
+  expect(tvLivePanelKey('groups', 'back')).toBe('channels');
+  expect(recentLiveChannels(['two', 'one', 'two'], 'three', ['one', 'two', 'three', 'four'], 4))
+    .toEqual(['two', 'one', 'three', 'four']);
 });

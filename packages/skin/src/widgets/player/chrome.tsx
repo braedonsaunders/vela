@@ -30,6 +30,7 @@ import { STATS_CLOSE, StatsOverlay } from './stats-overlay';
 import { statsCardPlace } from './performance';
 import { playbackInfoLayout } from './info-layout';
 import { LiveDial, LiveNotice, useLiveWatchChrome } from './live';
+import { LIVE_ROW_HEIGHT, TvLivePlayerPanels, TvLivePlayerRow, useTvLivePlayer } from './tv-live';
 import { useShortcuts } from './keys';
 import { togglePlayerFullscreen, usePlayerFullscreen } from './fullscreen';
 import { usePlayerLook } from './look';
@@ -43,7 +44,7 @@ import { belongs, present, raiseTransportLayer, seekPreviewOnSource, seekPreview
 import { withClock } from './snapshot-pace';
 import { NO_CLICK, pictureClick, UNDO_AFTER_MS, type ClickMemory, type PlayCommand } from './picture-click';
 import { engineWindow, fingerPress, NO_GESTURE, NO_TAP, pictureGesture, pictureTap, TAP_RUN_MS, tapReach, tapSide, type PictureGesture, type TapMemory, type TapSide } from './picture-tap';
-import { PICTURE_TEST_ID, SCRUBBER_TEST_ID, type RemoteTimeline } from './remote-actions';
+import { PICTURE_TEST_ID, SCRUBBER_TEST_ID, setChannelFlip, type RemoteTimeline } from './remote-actions';
 import { REMOTE_TRACE, traceRemoteEntry } from './remote-trace';
 import { keepsStageOnReveal, stageInputFocusable, stageInputMounted, stageStillKept, timelineOnReveal } from './stage-input';
 import { barBleeds, watchFrames, watchPictureBounds, watchWidth } from './fold-layout';
@@ -335,6 +336,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     state.send(command);
   };
   const live = useLiveWatchChrome(state.plan, snapshot, state.target, sendLive, seeking ? liveSeek.seconds : undefined, seeking);
+  const liveRemote = useTvLivePlayer(live.channelId,
+    live.live && !live.archive && live.canZap && !failed && state.routeFocused !== false);
   // A watch that stops being a zappable live channel (a film, an archive programme,
   // multiview taking over) never holds the flip; the tune to a new channel keeps it.
   useEffect(() => { if (!live.live || live.archive) endChannelFlip(); }, [live.live, live.archive]);
@@ -367,7 +370,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const hidingRef = useRef(false);
   const idle = useIdle(holdsChrome({
     state: view.state, started: playedSession.current === watching,
-    panelOpen: opened !== null || info, active: active || hiding, failed: !!failed,
+    panelOpen: opened !== null || info || !!liveRemote.panel, active: active || hiding, failed: !!failed,
   }), remote.steps);
   const requestStartVersions = (id: string) => {
     if (currentStartVersions?.loading) return;
@@ -622,7 +625,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     setPanel(next.state);
   };
   const openInfo = (input: InfoInput) => handleInfo({ type: 'activate', input });
-  const rowInfoAvailable = rowInfoAllowed({ visible: idle.visible, presented: infoPresented || !!opened, upNext: showUpNext, failed: !!failed, active: state.routeFocused !== false });
+  const rowInfoAvailable = !liveRemote.active && rowInfoAllowed({ visible: idle.visible, presented: infoPresented || !!opened, upNext: showUpNext, failed: !!failed, active: state.routeFocused !== false });
   const openRowInfo = (opener: string) => handleInfo({ type: 'activate', input: 'remote', opener });
   const enterRowInfo = (move: FocusMove) => {
     const opener = rowInfoFromMove(move, {
@@ -754,6 +757,18 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     return true;
   };
   useEffect(() => { if (!idle.visible) runHandOff({ type: 'hidden' }); }, [idle.visible]);
+  useLayoutEffect(() => {
+    let frame = 0;
+    liveRemote.restore(idle.visible, () => {
+      idle.hide();
+      frame = requestAnimationFrame(() => {
+        const picture = pictureRef.current;
+        if (picture?.requestTVFocus) picture.requestTVFocus();
+        else picture?.focus?.();
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [liveRemote.restore]);
   // Outcomes of this player's requests: the picture's only while its hand-off runs, the timeline's only
   // while the picture is kept (the reducer ignores the rest, so a repeated answer does nothing).
   reportFocus.current = (target, outcome) => {
@@ -765,7 +780,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
   const backAction = watchBackAction({
     routeFocused: state.routeFocused !== false,
     upNext: showUpNext,
-    menuOpen: opened !== null,
+    menuOpen: opened !== null || !!liveRemote.panel,
     info,
     failed: !!failed,
     disc: !!state.disc,
@@ -822,6 +837,22 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     statsShown, rowControls: rowControls.current, unpinStats: () => leaveStats.current(),
     hideControls: hideToPicture,
     liveKey: live.live || live.archive ? live.key : undefined,
+    livePanelOpen: !!liveRemote.panel,
+    closeLivePanel: () => liveRemote.side('back'),
+    tvLiveKey: (key, origin) => liveRemote.key(key, origin ?? (pictureFocused.current ? PICTURE_TEST_ID
+      : remoteTimeline.current?.focused ? SCRUBBER_TEST_ID : rowOrigin.current?.id),
+    idle.visible && !channelFlip.active, rowControls.current, () => {
+      endChannelFlip();
+      wake('toggle');
+    }, input => {
+      if (live.dialled) return false;
+      const tuned = live.key(input);
+      if (tuned) {
+        setChannelFlip({ channelFlip, onChannelFlipChange: setFlipActive }, true);
+        idle.wake();
+      }
+      return tuned;
+    }),
     liveCanZap: live.live && !live.archive && live.canZap && !failed,
     liveDialled: () => live.dialled,
     liveCommit: () => live.commitDial(),
@@ -960,7 +991,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       lastTransport.current = { sessionId, paused: view.state === 'paused' };
     }
   }, [sessionId, view.state]);
-  const accessoriesVisible = !opened && !info && !card && state.routeFocused !== false;
+  const accessoriesVisible = !liveRemote.active && !opened && !info && !card && state.routeFocused !== false;
   // A pinned Playback info card already carries the stream facts and needs the room above the cast.
   const pausedAccessories = pausedAccessoryVisibility(view.state, active, scrubClearance > 0,
     lastTransport.current?.sessionId === sessionId && lastTransport.current.paused, statsEligible);
@@ -999,7 +1030,11 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     currentChapter: chapterAt(view.chapters, view.position),
   };
   const timelineNextFocusUp = pausedRowBounds ? pausedRowNode : undefined;
-  const accessoryBounds = pausedRowBounds;
+  const liveChannelRow = liveRemote.active && bottomBarVisible && !flipActive && !opened && !info && !card
+    && !liveRemote.panel && !live.dialled && !scrubPreviewUp;
+  const liveRowBottom = bottomClearance + look.size(6);
+  const accessoryBounds = liveChannelRow ? { top: height - frame.bottom - liveRowBottom - LIVE_ROW_HEIGHT,
+    bottom: height - frame.bottom - liveRowBottom } : pausedRowBounds;
   const pauseHeading = view.state === 'paused' && state.target?.kind === 'title'
     ? pausedTitle(state.target.id, state.title, state.playingTitle) : undefined;
   const episodeLine = pausedActiveTab === 'info' ? pauseHeading?.episode ?? '' : '';
@@ -1246,7 +1281,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         accessible={false}
         testID={PICTURE_TEST_ID}
         // The remote shortcut owns Select on the picture when the host supplies its focus.
-        onPress={guidedTV || reportsPressFocus() ? undefined : tapStage}
+        onPress={guidedTV || reportsPressFocus() ? undefined : liveRemote.active ? () => wake('toggle') : tapStage}
         onPointerDown={pictureDown}
         onPointerUp={pictureUp}
         onPointerCancel={pictureCancel}
@@ -1254,7 +1289,7 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
         ref={pictureRef as never}
         // Laid out while the controls hide: the picture asks for focus (Back, above).
         onLayout={() => { pictureLaidOut.current = true; runHandOff({ type: 'laidOut' }); }}
-        focusable={isTvFocus() ? stageInputFocusable(idle.visible, kept || hiding || flipActive) : Platform.OS === 'android'}
+        focusable={isTvFocus() || liveRemote.active ? stageInputFocusable(idle.visible, kept || hiding || flipActive) : Platform.OS === 'android'}
         // Focus has left the kept picture: it goes.
         onFocus={() => { pictureFocused.current = true; }}
         onBlur={() => {
@@ -1354,6 +1389,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           overlaySwitches={surfaces.switches}
         />
       </View>
+      {liveChannelRow ? <TvLivePlayerRow channel={live.channelId} remote={liveRemote} bottom={liveRowBottom} /> : null}
+      {liveRemote.panel ? <TvLivePlayerPanels channel={live.channelId} remote={liveRemote} /> : null}
       {/* Single paused accessory row directly above the timeline (Info | Chapters | Up next | Cast).
           Keep it above the transport fade without an elevated full-frame wrapper covering the timeline. */}
       {pausedRowBounds && pausedActiveTab ? (

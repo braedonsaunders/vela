@@ -131,7 +131,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
           scrollX={scrollX} rested={rested} width={timesWidth} /> : null}
       </View>
       {onNow ? <Press label={msg('live.jumpToNow')} onPress={onNow}
-        style={() => ({ ...StyleSheet.absoluteFillObject, left: rail, zIndex: 4 })}>{null}</Press> : null}
+        style={() => [StyleSheet.absoluteFill, { left: rail, zIndex: 4 }]}>{null}</Press> : null}
     </View>
   );
 }

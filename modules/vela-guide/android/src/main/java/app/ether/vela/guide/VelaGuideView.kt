@@ -50,7 +50,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     GuidePreviewMotion.hold(rootView, hold)
   }
   private val lineupDelivery = GuideLineupDelivery<GuideLineup, GuideData>()
-  private val lineupDecoder = GuideDecoder(::decodeTouchLineup) { value ->
+  private val railCache = GuideTVRailCache()
+  private val lineupDecoder = GuideDecoder(railCache::decode) { value ->
     pendingLineup = null
     lineupDelivery.lineup(value.generation, value.value)
     applyPending()
@@ -344,14 +345,15 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     pendingFocus = false
     command = Command(raw["channel"] as? String ?: "", (raw["minute"] as? Number)?.toDouble() ?: 0.0,
       (raw["startsAt"] as? Number)?.toLong(), raw["focus"] as? Boolean == true,
-      (raw["left"] as? Number)?.toDouble(), raw["retainPosition"] == true)
+      (raw["left"] as? Number)?.toDouble(), raw["retainPosition"] == true,
+      (raw["topRow"] as? Number)?.toInt(), raw["awaitChannel"] == true)
     applyCommand()
   }
 
   private fun applyCommand(): Boolean {
     val next = command ?: return false
     val current = data ?: return false
-    if (!ready) return false
+    if (!ready || next.awaitChannel && !lineup.index.containsKey(next.channel)) return false
     if (next.retainPosition && positioned) {
       command = null
       pendingFocus = next.focus && !isFocused
@@ -378,7 +380,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val left = next.left?.plus(delta) ?: (minute - timelineWidth / current.scale / 3)
     horizontal.snap(guideTimeOffset(left, current.scale, timelineWidth, current.minutes))
     lineupAnchored = false
-    vertical.snap(((selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
+    vertical.snap(((next.topRow ?: selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
       maxOf(0.0, lineup.channels.size * current.row.toDouble() - bodyHeight)))
     positioned = true
     val wasFocused = isFocused
@@ -932,7 +934,25 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private data class Command(val channel: String, val minute: Double, val startsAt: Long?, val focus: Boolean,
-    val left: Double?, val retainPosition: Boolean, var appliedMinute: Double? = null)
+    val left: Double?, val retainPosition: Boolean, val topRow: Int?, val awaitChannel: Boolean, var appliedMinute: Double? = null)
 
   private fun clampMinute(value: Double, minutes: Double) = value.coerceIn(0.0, minutes - 0.01)
+}
+
+/** Revisit a group using its decoded immutable rail. A new generation still pairs with fresh listings. */
+private class GuideTVRailCache {
+  private val large = android.util.LruCache<Long, GuideLineup>(4)
+  private val small = android.util.LruCache<Long, GuideLineup>(16)
+
+  fun decode(wire: String): GuideTouchLineup {
+    if (wire.startsWith("{")) return decodeTouchLineup(wire)
+    val first = wire.indexOf(':')
+    val second = wire.indexOf(':', first + 1)
+    val generation = wire.substring(0, first).toLong()
+    val id = wire.substring(first + 1, second).toLong()
+    val lineup = large.get(id) ?: small.get(id) ?: decodeLineup(wire.substring(second + 1)).also {
+      (if (it.channels.size > 1000) large else small).put(id, it)
+    }
+    return GuideTouchLineup(generation, lineup)
+  }
 }

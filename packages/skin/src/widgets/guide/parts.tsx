@@ -4,7 +4,7 @@ import { RegisterSectionEntry } from '../../focus-boundary';
 // fitted on its neutral tile.
 import { isFocusVisible } from '../../focus-visible';
 import { GuideNativeFocus, GuideRegion, useGuideNavigation } from './focus';
-import type { Focusable } from '../../escape';
+import { focusTarget, type Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { Image } from 'expo-image';
 import Animated, { useAnimatedStyle, useSharedValue, useReducedMotion, withSpring, ReduceMotion, type SharedValue } from 'react-native-reanimated';
@@ -111,6 +111,7 @@ interface PressProps {
   children: ReactNode | ((state: Interaction) => ReactNode);
   nativeID?: string;
   testID?: string;
+  focusID?: string;
   selected?: boolean;
   role?: 'button' | 'tab';
   toggled?: boolean;
@@ -153,8 +154,12 @@ export function Press(props: PressProps) {
   const handlesKeys = Boolean(onKey);
   const handlesQuiet = Boolean(onDirectionQuiet);
   const { focusable } = props;
+  const focusID = props.focusID;
+  const registered = useRef<(() => void) | void>(undefined);
   const attachTarget = useCallback((target: Focusable | null) => {
     sectionEntry?.(target);
+    registered.current?.();
+    registered.current = focusTarget(focusID)(target);
     if (!navigation) return;
     navigation.register(id, target ? {
       target,
@@ -165,7 +170,7 @@ export function Press(props: PressProps) {
     } : null);
     if (target && (Platform.isTV || remoteEventSource() === 'android' && handlesKeys) && focusable !== false)
       setNode(findNodeHandle(target) ?? undefined);
-  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged, sectionEntry]);
+  }, [navigation, id, handlesKeys, handlesQuiet, region, focusable, focusChanged, sectionEntry, focusID]);
   const [hovered, setHovered] = useState(false);
   const [pressed, setPressed] = useState(false);
   const state = { hovered, focused: focused && (framed || handlesKeys), pressed };

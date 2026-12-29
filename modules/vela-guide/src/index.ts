@@ -142,14 +142,15 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
 }), { selfDrawn: true, rowDeltas: true, directRowDelivery: true, retainWhileCovered: true });
 
 // Native generations advance as the viewer switches groups. Reuse the unchanged rail payload.
-const encodedTvChannels = new WeakMap<NativeGuideProps['channels'], string>();
+const encodedTvChannels = new WeakMap<NativeGuideProps['channels'], { id: number; content: string }>();
+let nextRail = 0;
 function encodeTvLineup(generation: number, channels: NativeGuideProps['channels']) {
   let encoded = encodedTvChannels.get(channels);
   if (!encoded) {
-    encoded = JSON.stringify(channels);
+    encoded = { id: ++nextRail, content: JSON.stringify(channels) };
     encodedTvChannels.set(channels, encoded);
   }
-  return `{"generation":${generation},"channels":${encoded}}`;
+  return `${generation}:${encoded.id}:${encoded.content}`;
 }
 
 let nextLineup = 0;
@@ -193,7 +194,9 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {
     const generation = ++nextLineup;
-    return { generation, json: encodeTvLineup(generation, props.channels) };
+    return { generation, json: Platform.isTV
+      ? encodeTvLineup(generation, props.channels)
+      : JSON.stringify({ generation, channels: props.channels }) };
   }, [props.channels]);
   const { data, onDataApplied } = useNativeGuideData(props, lineup.generation);
   const { channels: _channels, foldProgress: _fold, groups: _groups, subscribeData: _subscribe, holdBack: _back, ...surface } = props;

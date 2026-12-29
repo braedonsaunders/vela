@@ -584,16 +584,21 @@ final class VelaGuideCollectionView: ExpoView {
         let delta = ((command["startsAt"] as? NSNumber)?.doubleValue ?? startsAt) - startsAt
         let minute = CGFloat((command["minute"] as? NSNumber)?.doubleValue ?? 0) + CGFloat(delta / 60000)
         guard minute >= 0, minute < layout.minutes else { pendingCommand = command; return }
+        let id = command["channel"] as? String ?? ""
+        if command["awaitChannel"] as? Bool == true, channelIndices[id] == nil {
+            pendingCommand = command
+            return
+        }
         stopGlide()
         serial = next
-        let id = command["channel"] as? String ?? ""
         let section = channelIndices[id] ?? 0
         let left = (command["left"] as? NSNumber).map { CGFloat($0.doubleValue + delta / 60000) } ?? (minute - 60)
         focusMinute = minute
         target = path(section: section, minute: minute)
         hasPosition = true
         nameMotion.stop()
-        canvas.offset = clamped(CGPoint(x: left * layout.scale, y: CGFloat(max(0, section - 1)) * layout.row))
+        let top = (command["topRow"] as? NSNumber)?.intValue ?? section - 1
+        canvas.offset = clamped(CGPoint(x: left * layout.scale, y: CGFloat(max(0, top)) * layout.row))
         pendingFocus = nil
         if command["focus"] as? Bool == true { pendingFocus = next; fulfillFocus() }
         updateChrome(); reportWindow()

@@ -109,7 +109,7 @@ export function mergeRow(previous: Row | undefined, row: Data['rows'][number], d
   return { cells, ends: cells.map(cell => end = Math.max(end, cell.to)), coverage, unavailable, listed, progress, favourite };
 }
 
-const channelIndexes = new WeakMap<NativeGuideProps['channels'], Map<string, number>>();
+const channelIndexes = new WeakMap<Readonly<NativeGuideProps['channels']>, Map<string, number>>();
 
 export class GuideEngine {
   data: Data | undefined;
@@ -238,7 +238,7 @@ export class GuideEngine {
         this.x = command.left === undefined
           ? this.minute * this.scale - this.timeline / 3
           : (command.left + delta) * this.scale;
-        this.y = Math.max(0, this.index - 1) * this.rowHeight;
+        this.y = Math.max(0, command.topRow ?? this.index - 1) * this.rowHeight;
         this.positioned = true;
         this.openingAiring = command.openOnAiring === true;
       } else if (command.restoreSelection) {

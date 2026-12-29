@@ -12,7 +12,7 @@ type Target = { id: string; label: string; channel: string; index: number; minut
   recording?: RecordingMark; left: number; top: number; width: number; height: number; rail?: boolean };
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
-import { GUIDE_HOLD_MS, guideBackAction, opensTvGuideGroups } from '../tv-guide-keys';
+import { GUIDE_HOLD_MS, guideBackAction, guideSelectAction, opensTvGuideGroups } from '../tv-guide-keys';
 import { isTvFormFactor } from '../../../tv-focus';
 
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
@@ -473,7 +473,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       }, GUIDE_HOLD_MS);
       return;
     }
-    if (isTvFormFactor() && (key === 'ContextMenu' || key === 'F10' && event.shiftKey)) {
+    if (isTvFormFactor() && (key === 'ContextMenu' || key === 'Menu' || key === 'F10' && event.shiftKey)) {
       event.preventDefault();
       event.stopPropagation();
       if (!event.repeat && target.programme) sendSelection(false, target, true);
@@ -543,7 +543,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (event.key === 'Enter' && selectStart) {
       const { at, target } = selectStart;
       selectStart = undefined;
-      const options = event.timeStamp - at >= GUIDE_HOLD_MS;
+      const options = guideSelectAction(event.timeStamp - at) === 'options';
       if (read().active) sendSelection(!options, target, options);
       return;
     }

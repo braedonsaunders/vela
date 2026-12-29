@@ -298,7 +298,9 @@ export function projectedGuideGroup(rows: GuideChannel[], tab: string, filter: s
   if (!basis?.changed.size) return group.base;
   const changed = new Set<number>();
   let result = group.base;
-  for (const source of basis.changed) {
+  const candidates = basis.changed.size <= group.positions.size ? basis.changed : group.positions.keys();
+  for (const source of candidates) {
+    if (!basis.changed.has(source)) continue;
     const position = group.positions.get(source);
     if (position === undefined) continue;
     if (!changed.size) result = copyGuideRows(group.base);
@@ -319,7 +321,7 @@ export function guideFavouriteRows(rows: GuideChannel[], choices: ReadonlyMap<st
   let byChoice = favouriteBases.get(base);
   if (!byChoice) favouriteBases.set(base, byChoice = new WeakMap());
   let projection = byChoice.get(choices);
-  const decorate = (row: GuideChannel) => {
+  const decorate = <T extends GuideRail>(row: T): T => {
     const favorite = choices.get(row.id);
     return favorite === undefined || favorite === row.favorite ? row : { ...row, favorite };
   };
@@ -338,7 +340,7 @@ export function guideFavouriteRows(rows: GuideChannel[], choices: ReadonlyMap<st
     });
     const projected = deferredGuideRows({
       length: ordered.length, overrides: new Map(),
-      rail: i => decorate(base[ordered[i]!]!), read: i => decorate(base[ordered[i]!]!),
+      rail: i => decorate(guideRailAt(base, ordered[i]!)!), read: i => decorate(base[ordered[i]!]!),
     });
     setGuideRowsBasis(projected, { base: projected, changed: new Set(), index });
     projection = { base: projected, positions, index };

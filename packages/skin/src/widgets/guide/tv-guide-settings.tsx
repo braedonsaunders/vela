@@ -1,13 +1,22 @@
-import { useState } from 'react';
-import { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import { useState, type ReactNode } from 'react';
+import { View, type ViewStyle } from 'react-native';
+import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { msg, type GuideScale } from '@vela/core';
 import type { ListRow } from '../../native-list';
 import type { GuideLook } from './look';
 import { guidePanelAction } from './tv-guide-keys';
 import { TvLivePanel } from './tv-panel';
 
-export function useTvPanelOffset(open: boolean, still: boolean) {
-  return useAnimatedStyle(() => ({ transform: [{ translateX: still ? (open ? 350 : 0) : withTiming(open ? 350 : 0, { duration: 180 }) }] }), [open, still]);
+export function TvGuideViewport({ tv, groupsOpen, panelOpen, still, horizontal, children }: {
+  tv: boolean; groupsOpen: boolean; panelOpen: boolean; still: boolean; horizontal: boolean; children: ReactNode;
+}) {
+  const offset = useAnimatedStyle(() => ({
+    transform: [{ translateX: still ? (groupsOpen ? 350 : 0) : withTiming(groupsOpen ? 350 : 0, { duration: 180 }) }],
+  }), [groupsOpen, still]);
+  const style: ViewStyle = { flex: 1, minHeight: 0, flexDirection: horizontal ? 'row' : 'column' };
+  if (!tv) return <View style={style}>{children}</View>;
+  return <Animated.View aria-hidden={panelOpen || undefined} {...{ inert: panelOpen }}
+    style={[style, offset]}>{children}</Animated.View>;
 }
 
 const scales: readonly GuideScale[] = ['automatic', 'wider', 'closer'];

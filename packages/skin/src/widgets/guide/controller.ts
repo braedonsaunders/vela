@@ -5,7 +5,7 @@
 import type { Snapshot } from '@vela/player-api';
 import { beginGuideUpdate, followsGuideUpdates, guideListingsStale, guideUpdateImmediate, guideUpdatePending, hasGuideUpdateSupport, subscribeGuideUpdates, calendarDay, localeContext, guideViewOf, launchDestination, liveTvDestination, refreshGuideLineup, sameGuideClockDay, type GuideView, type GuideViewChoice, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
-import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideRunwayModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
+import { advanceGuideClock, guideOpeningFrame, guideOpeningRows, loadGuide, loadGuideRunway, time, guideRetry, LiveRecordings, VelaError, warmGuideListings, type Images, type GuideChannel, type GuideModel, type GuideProgramme, type GuideRunwayModel, type RecordingOffer, type RecordingsApi } from '@vela/core';
 import type { Channel } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { Tile, type TileSurface, type TileView } from './tile';
@@ -114,6 +114,7 @@ export interface LiveOptions {
   watchLineup?(): () => void;
   /** Open full-screen live watch; `replace` swaps the watched channel in place. */
   openWatch(channelId: string, replace: boolean, promote?: boolean): void;
+  openGuide?(): void;
   /** Open a programme from the channel's archive full screen (features.liveCatchUp): an ended one, or
    * with `from: 'start'` the one on air from its beginning. Absent: the host has no catch-up. */
   openCatchUp?(channelId: string, programmeId: string, from: 'start' | undefined, replace: boolean, range?: import('@vela/core').ArchiveRange): void;
@@ -1064,6 +1065,9 @@ export class LiveController {
   }
 
   enterWatch(channelId: string): void {
+    if (channelId && this.recentWatch[0] !== channelId) {
+      this.recentWatch = [channelId, ...this.recentWatch.filter(id => id !== channelId)].slice(0, 12);
+    }
     this.tile.enterWatch(channelId);
     this.releaseGuide();
   }
@@ -1250,7 +1254,19 @@ export class LiveController {
     try { storage.clear(); } catch { /* The server read still proceeds. */ }
   }
 
+  private recentWatch: string[] = [];
+
+  recentWatchChannels(): readonly string[] { return this.recentWatch; }
+
+  openWatchGuide(): void { this.options.openGuide?.(); }
+
+  pickWatchChannel(id: string, playing: string): void {
+    this.watchZap.cancel();
+    if (id !== playing && guideRowById(this.channels(), id)) this.watchNow(id, true);
+  }
+
   private watchNow(channelId: string, replace: boolean, promote?: boolean): void {
+    this.recentWatch = [channelId, ...this.recentWatch.filter(id => id !== channelId)].slice(0, 12);
     this.remember(channelId);
     this.options.openWatch(channelId, replace, promote);
   }

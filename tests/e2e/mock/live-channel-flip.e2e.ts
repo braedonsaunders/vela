@@ -61,7 +61,7 @@ for (const tv of [false, true]) test(`${tv ? 'a web TV remote' : 'a keyboard'} k
 
   // Another key ends it. On a TV that press enters the bar, and Up/Down moves between its controls again.
   await page.waitForTimeout(700);
-  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press(tv ? 'Enter' : 'ArrowLeft');
   if (tv) {
     await expect.poll(toggleFocused).toBe(true);
     await page.keyboard.press('ArrowDown');

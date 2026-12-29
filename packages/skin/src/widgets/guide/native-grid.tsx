@@ -3,7 +3,7 @@ import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRul
 import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, touchGuideRail } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
-import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
+import { guideCalendarDays, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
@@ -96,7 +96,7 @@ export interface NativeGuideProps {
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
   command: { serial: number; channel: string; minute: number; focus: boolean; left?: number; startsAt?: number; retainPosition?: boolean;
-    openOnAiring?: boolean; restoreSelection?: boolean };
+    openOnAiring?: boolean; restoreSelection?: boolean; topRow?: number; awaitChannel?: boolean };
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean } }): void;
@@ -269,12 +269,12 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     origin.current = model.startsAt;
   }, [model.startsAt]);
   const waiting = useRef<(TimeTarget & { channel?: string }) | null>(null);
-  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false) => {
+  const enter = (channel?: string, minute?: number, focus = !touch, left?: number, retainPosition = false, restoreSelection = false, topRow?: number) => {
     if (channel !== undefined || minute !== undefined) atHandOff.current = false;
     setCommand(old => ({
       serial: old.serial + 1, minute: minute ?? time.current, focus,
       left: left ?? (retainPosition && !latest.current.landing.explicit ? liveGuideLeft(time.current) : undefined),
-      retainPosition, restoreSelection,
+      retainPosition, restoreSelection, topRow, awaitChannel: topRow !== undefined,
       channel: nativeGuideCommandChannel(channel, touch, android, focus,
         nativeChannel.current, latest.current.selected.channel, rowIndex.current),
       startsAt: touch ? undefined : latest.current.model.startsAt,
@@ -325,8 +325,11 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   };
   const restoreNativeFocus = useRef<(() => boolean) | null>(null);
   useImperativeHandle(props.handle, () => ({
-    tvPlace: () => ({ channel: nativeChannel.current, minute: time.current, left: screenWindow().from }),
-    returnTvPlace: place => enter(place.channel, place.minute, true, place.left),
+    tvPlace: () => {
+      const window = screenWindow();
+      return { channel: nativeChannel.current, minute: time.current, left: window.from, topRow: window.visibleFirst ?? window.first };
+    },
+    returnTvPlace: place => enter(place.channel, place.minute, true, place.left, false, false, place.topRow),
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
       // A touch activation already updated the native cursor. Leave its scroll position alone.
@@ -413,9 +416,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     [Surface.nativeFold, rows.length, locale]);
   const paintRows = useCallback((listingModel: typeof model) => {
     const listingRows = directListings ? guideClockRows(listingModel) : rows;
-    return directListings ? nativeGuidePayloadRows(rows, listingRows, index, firstRow, endRow, android && !web)
+    return directListings ? nativeGuidePayloadRows(rows, listingRows, index, firstRow, endRow, android && !web && !props.tvPanelOpen)
       : rows.slice(firstRow, endRow);
-  }, [rows, index, firstRow, endRow, directListings, android, web]);
+  }, [rows, index, firstRow, endRow, directListings, android, web, props.tvPanelOpen]);
   const prepareData = useCallback((listingModel: typeof model, frameOnly = false): NativeGuideProps['data'] => {
     const pendingTail = !nowList && !androidTouch && guideTailPending(listingModel, viewport.from, viewport.to);
     const started = prepared && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? performance.now() : undefined;
@@ -687,7 +690,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   }, [android, androidTouch, androidTV, appleTablet, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web, wideTouchRunway]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
-    if (!p.active) return;
+    if (!p.active || p.tvPanelOpen) return;
     if (e.action === 'filter') {
       const choice = p.nativeGroups?.data.choices.find(choice => choice.id === e.filter);
       if (choice) p.nativeGroups?.onPick(choice.id);
@@ -723,7 +726,6 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     time.current = e.minute + delta;
     origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
-    if (p.tvPanelOpen) return;
     const retainedPress = e.press && Surface.retainWhileCovered;
     const runwayRow = androidTV && controller && p.model.startsAt !== undefined
       ? nativeTvConfirmedRow(controller.tvGuideRunways(), p.model.startsAt, e.channel, time.current) : undefined;
@@ -732,7 +734,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       : e.id ? listing.programmes.find(p => p.id === e.id) : programmeOverlapping(listing, time.current)) ?? null;
     if (e.id && !programme) return;
     if (e.action === 'options') {
-      if (programme) p.onTvOptions?.(guideRowById(p.rows, channel.id) ?? channel, programme);
+      if (programme) p.onTvOptions?.(guideRowById(p.rows, channel.id) ?? channel,
+        guideClockProgramme(programme, guideClockEpoch(p.model)));
       return;
     }
     atHandOff.current = false;

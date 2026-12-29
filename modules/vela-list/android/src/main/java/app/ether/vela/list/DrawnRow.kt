@@ -1,6 +1,10 @@
 package app.ether.vela.list
 
+import android.animation.AnimatorSet
+import android.animation.ValueAnimator
 import android.graphics.Canvas
+import android.view.animation.PathInterpolator
+import kotlin.math.ceil
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
@@ -31,7 +35,7 @@ internal data class ListPalette(
   val separator: Int, val imageBackground: Int, val font: String, val titleSize: Float,
   val titleWeight: Int, val titleLines: Int, val detailSize: Float, val padding: Float, val gap: Float,
   val radius: Float, val inset: Float, val imageWidth: Float, val imageHeight: Float, val imageRadius: Float,
-  val checkLeading: Boolean, val centred: Boolean,
+  val checkLeading: Boolean, val centred: Boolean, val nameMotion: JSONObject?,
 ) {
   constructor(raw: JSONObject) : this(
     raw.optDouble("height", 44.0).toFloat(), raw.optInt("ink"), raw.optInt("secondary"), raw.optInt("accent"), raw.optInt("warning", raw.optInt("ink")),
@@ -42,7 +46,7 @@ internal data class ListPalette(
     raw.optDouble("gap", 10.0).toFloat(), raw.optDouble("radius", 0.0).toFloat(),
     raw.optDouble("inset", 0.0).toFloat(), raw.optDouble("imageWidth", 0.0).toFloat(),
     raw.optDouble("imageHeight", 0.0).toFloat(), raw.optDouble("imageRadius", 0.0).toFloat(),
-    raw.optString("check") == "leading", raw.optBoolean("centred"),
+    raw.optString("check") == "leading", raw.optBoolean("centred"), raw.optJSONObject("nameMotion"),
   )
 }
 
@@ -63,6 +67,12 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private var chosen = false
   private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private var labels = emptyList<Label>()
+  private var titleIndex = -1
+  private var title = ""
+  private var movingName: StaticLayout? = null
+  private var nameShift = 0f
+  private var nameAnimation: AnimatorSet? = null
+  private val startName = Runnable(::animateName)
   private var iconPaths = emptyList<Path>()
   private var iconX = 0f
   private val imageBox = RectF()
@@ -76,6 +86,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private var imageKey: String? = null
 
   fun bind(value: Row, focused: Boolean) {
+    stopName()
     row = value
     contentDescription = value.label.ifEmpty {
       listOf(value.leading, value.title, value.detail, value.extra, value.trailing).filter(String::isNotEmpty).joinToString(", ")
@@ -149,11 +160,65 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       isSelected = chosen
       prepare()
     }
+    if (!focused) stopName()
+    else restName()
     invalidate()
   }
 
+  override fun onDetachedFromWindow() {
+    stopName()
+    super.onDetachedFromWindow()
+  }
+
+  private fun restName() {
+    val motion = owner.palette.nameMotion ?: return
+    if (!lit || owner.still || android.os.Build.VERSION.SDK_INT >= 26 && !ValueAnimator.areAnimatorsEnabled()) return
+    removeCallbacks(startName)
+    if (movingName == null) postDelayed(startName, motion.optLong("rest"))
+  }
+
+  private fun stopName() {
+    removeCallbacks(startName)
+    nameAnimation?.removeAllListeners()
+    nameAnimation?.cancel()
+    nameAnimation = null
+    movingName = null
+  }
+
+  private fun animateName() {
+    val motion = owner.palette.nameMotion ?: return
+    val slot = labels.getOrNull(titleIndex) ?: return
+    if (!lit || owner.still || !isAttachedToWindow) return
+    val measured = ceil(Layout.getDesiredWidth(title, slot.layout.paint)).toInt()
+    val overflow = (measured - slot.layout.width).toFloat()
+    if (overflow <= 0) return
+    movingName = StaticLayout.Builder.obtain(title, 0, title.length, TextPaint(slot.layout.paint), measured + 1)
+      .setIncludePad(false).setMaxLines(1).build()
+    val first = if (owner.rtl) -overflow else 0f
+    val last = if (owner.rtl) 0f else -overflow
+    val travel = maxOf(motion.optLong("minimum"), (overflow / owner.px(motion.optDouble("speed").toFloat()) * 1000).toLong())
+    fun shift(from: Float, to: Float) = ValueAnimator.ofFloat(from, to).apply {
+      duration = travel
+      interpolator = PathInterpolator(0.35f, 0f, 0.65f, 1f)
+      addUpdateListener { nameShift = it.animatedValue as Float; invalidate() }
+    }
+    nameAnimation = AnimatorSet().apply {
+      playSequentially(shift(first, last), shift(last, first).apply { startDelay = motion.optLong("pause") })
+      addListener(object : android.animation.AnimatorListenerAdapter() {
+        override fun onAnimationEnd(animation: android.animation.Animator) {
+          movingName = null
+          nameAnimation = null
+          invalidate()
+        }
+      })
+      start()
+    }
+  }
+
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+    stopName()
     prepare()
+    restName()
     if (isAttachedToWindow) loadImage()
   }
 
@@ -273,6 +338,8 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     val lines = 1 + (if (value.detail.isNotEmpty()) 1 else 0) + (if (value.extra.isNotEmpty()) 1 else 0)
     val step = maxOf(titleSize, detailSize) * 1.23f
     val y = rowHeight / 2 - (lines - 1) * step / 2
+    title = name
+    titleIndex = if (name.isNotEmpty() && w >= 1) output.size else -1
     text(name, left, w, y, titleSize, if (value.warning) p.warning else if (value.kind == "heading") p.secondary else p.ink, p.titleWeight, p.titleLines)
     text(value.detail, left, w, y + step, detailSize, p.secondary)
     text(value.extra, left, w, y + step * (lines - 1), detailSize, p.secondary)
@@ -374,11 +441,17 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     }
     for (index in labels.indices) {
       val text = labels[index]
-      text.layout.paint.color = if (lit && text.contrast) p.focusInk ?: text.ink else text.ink
-      if (value.disabled) text.layout.paint.alpha = text.layout.paint.alpha * 135 / 255
+      val motion = if (index == titleIndex && lit && !owner.still) movingName else null
+      val layout = motion ?: text.layout
+      layout.paint.color = if (lit && text.contrast) p.focusInk ?: text.ink else text.ink
+      if (value.disabled) layout.paint.alpha = layout.paint.alpha * 135 / 255
       canvas.save()
       canvas.translate(text.x, text.y)
-      text.layout.draw(canvas)
+      if (motion != null) {
+        canvas.clipRect(0, 0, text.layout.width, text.layout.height)
+        canvas.translate(nameShift, 0f)
+      }
+      layout.draw(canvas)
       canvas.restore()
     }
     if (value.progress >= 0f) {

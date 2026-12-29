@@ -5,6 +5,7 @@ import type { GridHandle } from './grid';
 import type { ChannelFilter } from './geometry';
 import type { GuideLook } from './look';
 import { channelFilterOptions } from './controls-bar';
+import { guidePanelAction } from './tv-guide-keys';
 import { TvLivePanel } from './tv-panel';
 
 export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHandle | null>) {
@@ -51,20 +52,20 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
     destination.current = undefined;
     const place = origin.current;
     origin.current = undefined;
-    if (place && grid.current?.returnTvPlace) grid.current.returnTvPlace({ ...place, channel: channel || place.channel });
+    if (place && grid.current?.returnTvPlace) grid.current.returnTvPlace({ ...place, channel: channel || place.channel, topRow: channel ? 0 : place.topRow });
     else grid.current?.focusGrid(channel || undefined);
   }, [enabled, grid, choice, options, revision]);
   return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview, options: enabled && options, showOptions, settings: enabled && settings, showSettings, closeSettings };
 }
 
-export function TvGuideGroups({ look, filter, groups, still, close, preview, commit, settings }: {
-  look: GuideLook; filter: ChannelFilter; groups: string[]; still: boolean; close(): void;
+export function TvGuideGroups({ look, filter, groups, still, close, preview, commit, settings, favourites }: {
+  look: GuideLook; filter: ChannelFilter; groups: string[]; still: boolean; favourites: boolean; close(): void;
   preview(filter: ChannelFilter): void; commit(filter: ChannelFilter): void; settings(): void;
 }) {
-  const rows = useMemo(() => channelFilterOptions(groups).filter(({ value }) => value !== 'listed').map(({ value, label }) => ({
+  const rows = useMemo(() => channelFilterOptions(groups).filter(({ value }) => value !== 'listed' && (favourites || value !== 'favourites')).map(({ value, label }) => ({
     id: value, title: label, testID: 'guide-tv-group',
-  })), [groups]);
+  })), [groups, favourites]);
   return <TvLivePanel {...{ look, rows, still }} title={msg('live.filter')} selected={filter}
     onPick={id => commit(id as ChannelFilter)} onFocus={id => preview(id as ChannelFilter)}
-    onSide={side => { if (side === 'right') commit(filter); else settings(); }} onClose={close} />;
+    onSide={side => { if (guidePanelAction('groups', side) === 'commit') commit(filter); else settings(); }} onClose={close} />;
 }

@@ -1,0 +1,174 @@
+import { useCallback, useLayoutEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { View } from 'react-native';
+import { guideClockChannel, guideClockEpoch, guideClockRows, guideFavouriteRows, guideGroupRows, guideRowById, msg, projectedGuideGroup, type GuideChannel } from '@vela/core';
+import { useHost } from '../../host';
+import { isTvFormFactor } from '../../tv-focus';
+import { useLiveContext, useLiveView } from '../guide/live';
+import { useGuideLook } from '../guide/look';
+import { Line, Press } from '../guide/parts';
+import { railId } from '../guide/geometry';
+import { useSharedGuideNameMotion } from '../guide/shared-name-motion';
+import { TvLivePanel } from '../guide/tv-panel';
+import { TvChannelName } from './tv-channel-name';
+import { focusPlayerButton } from './button';
+import { PICTURE_TEST_ID, SCRUBBER_TEST_ID } from './remote-actions';
+import { recentLiveChannels, tvLivePanelKey, tvLivePlayerAction, type TvLivePanelKind } from './tv-live-keys';
+
+const ROW_ENTRY = 'player-live-channel-0';
+const TO_GUIDE = 'player-live-open-guide';
+const ROW_PREFIX = 'player-live-channel-';
+export const LIVE_ROW_HEIGHT = 76;
+
+type LiveKey = 'up' | 'down' | 'left' | 'right' | 'select';
+
+export function useTvLivePlayer(channel: string, enabled: boolean) {
+  const active = isTvFormFactor() && enabled && !!channel;
+  const [panel, setPanel] = useState<TvLivePanelKind | null>(null);
+  const [group, setGroup] = useState<string>();
+  const [listFocus, setListFocus] = useState<string>();
+  const returnFocus = useRef<string | undefined>(undefined);
+  const controlsFocus = useRef('player-toggle');
+  const rowFocus = useRef(ROW_ENTRY);
+  const nativeFocus = useRef<string | undefined>(undefined);
+  const panelRef = useRef(panel);
+  panelRef.current = panel;
+  const side = useCallback((key: 'left' | 'right' | 'back') => {
+    const next = tvLivePanelKey(panelRef.current, key);
+    panelRef.current = next;
+    setPanel(next);
+  }, []);
+  const restore = useCallback((visible: boolean, picture: () => void) => {
+    if (panel || !returnFocus.current) return;
+    const target = returnFocus.current;
+    returnFocus.current = undefined;
+    if (target === PICTURE_TEST_ID) picture();
+    else if (!focusPlayerButton(target)) focusPlayerButton(visible ? 'player-toggle' : PICTURE_TEST_ID);
+  }, [panel]);
+  useLayoutEffect(() => {
+    if (active) return;
+    setPanel(null);
+    setGroup(undefined);
+    setListFocus(undefined);
+    returnFocus.current = undefined;
+  }, [active]);
+  function key(key: LiveKey, focus: string | null | undefined, visible: boolean, controls: ReadonlySet<string>,
+    show: () => void, tune: (key: string) => boolean) {
+    if (!active || panelRef.current) return false;
+    const id = focus || nativeFocus.current;
+    const where = !visible || id === PICTURE_TEST_ID ? 'picture'
+      : id === SCRUBBER_TEST_ID ? 'timeline' : id === ROW_ENTRY ? 'row-start'
+      : id?.startsWith(ROW_PREFIX) || id === TO_GUIDE ? 'row'
+      : id && controls.has(id) ? 'controls' : 'other';
+    switch (tvLivePlayerAction(key, where)) {
+      case 'show': show(); return true;
+      case 'channels':
+        returnFocus.current = id || (visible ? 'player-toggle' : PICTURE_TEST_ID);
+        side('left');
+        return true;
+      case 'previous': return tune('ChannelUp');
+      case 'next': return tune('ChannelDown');
+      case 'row':
+        if (id) controlsFocus.current = id;
+        return focusPlayerButton(rowFocus.current) || focusPlayerButton(ROW_ENTRY) || focusPlayerButton(TO_GUIDE);
+      case 'controls':
+        if (id) rowFocus.current = id;
+        return focusPlayerButton(controlsFocus.current) || focusPlayerButton('player-toggle');
+    }
+    return false;
+  }
+  return { active, panel: active ? panel : null, group, setGroup, listFocus, setListFocus, side, restore, key,
+    noteRowFocus: (id: string) => { nativeFocus.current = id; rowFocus.current = id; },
+    noteRowBlur: (id: string) => { if (nativeFocus.current === id) nativeFocus.current = undefined; },
+  };
+}
+export type TvLivePlayer = ReturnType<typeof useTvLivePlayer>;
+
+function channelDescription(row: GuideChannel, epoch: number | undefined) {
+  const now = guideClockChannel(row, epoch);
+  return { id: row.id, kind: 'channel' as const, title: row.name, leading: row.number, image: row.logo,
+    detail: now.now, progress: now.nowProgress / 100 };
+}
+
+export function TvLivePlayerRow({ channel, remote, bottom }: { channel: string; remote: TvLivePlayer; bottom: number }) {
+  const controller = useLiveContext()?.controller;
+  const guide = useLiveView().guide;
+  const look = useGuideLook();
+  const root = useRef<ComponentRef<typeof View>>(null);
+  const { env } = useHost();
+  const [selected, setSelected] = useState('');
+  useSharedGuideNameMotion(root, !env.still, selected, 200);
+  if (!controller) return null;
+  const lineup = guide ? guideClockRows(guide) : [];
+  const epoch = guideClockEpoch(guide);
+  const tiles = recentLiveChannels(controller.recentWatchChannels(), channel, guide?.tuneOrder ?? [], 5)
+    .flatMap(id => {
+      const row = guideRowById(lineup, id);
+      return row ? [channelDescription(row, epoch)] : [];
+    });
+  const focus = (id: string, name: string) => { setSelected(name); remote.noteRowFocus(id); };
+  return <View ref={root} testID="player-live-channel-row" pointerEvents="box-none" style={{
+    position: 'absolute', left: 24, right: 24, bottom, height: LIVE_ROW_HEIGHT,
+    flexDirection: 'row', gap: 8, zIndex: 3,
+  }}>
+    {tiles.map((item, i) => <Press key={item.id} testID={`${ROW_PREFIX}${i}`} focusID={`${ROW_PREFIX}${i}`} nativeID={railId(item.id)}
+      label={[item.title, item.detail].filter(Boolean).join(', ')}
+      onFocus={() => focus(`${ROW_PREFIX}${i}`, item.id)} onBlur={() => { setSelected(current => current === item.id ? '' : current); remote.noteRowBlur(`${ROW_PREFIX}${i}`); }}
+      onPress={() => controller.pickWatchChannel(item.id, channel)}
+      style={({ focused }) => ({
+        flex: 1, minWidth: 0, paddingHorizontal: 12, paddingVertical: 8, justifyContent: 'center', gap: 3,
+        borderWidth: 2, borderRadius: look.radiusControl, borderColor: focused ? look.accent : 'transparent',
+        backgroundColor: focused ? look.cellHover : item.id === channel ? look.railOn : look.panel,
+      })}>
+      <TvChannelName name={item.title} id={item.id} look={look} focused={selected === item.id} still={env.still} />
+      <Line look={look} size={13} color={look.inkSecondary}>{item.detail}</Line>
+      <View style={{ height: 2, backgroundColor: look.track }}>
+        <View style={{ height: 2, width: `${Math.min(1, Math.max(0, item.progress)) * 100}%`, backgroundColor: look.accent }} />
+      </View>
+    </Press>)}
+    <Press testID={TO_GUIDE} focusID={TO_GUIDE} label={msg('live.guide')} onFocus={() => focus(TO_GUIDE, '')} onBlur={() => remote.noteRowBlur(TO_GUIDE)}
+      onPress={() => controller.openWatchGuide()} style={({ focused }) => ({
+        flex: 1, minWidth: 0, paddingHorizontal: 12, justifyContent: 'center', alignItems: 'center',
+        borderRadius: look.radiusControl, borderWidth: 2, borderColor: focused ? look.accent : 'transparent',
+        backgroundColor: focused ? look.cellHover : look.panel,
+      })}><Line look={look} size={15} weight={650}>{msg('live.guide')}</Line></Press>
+  </View>;
+}
+
+export function TvLivePlayerPanels({ channel, remote }: { channel: string; remote: TvLivePlayer }) {
+  const controller = useLiveContext()?.controller;
+  const guide = useLiveView().guide;
+  const look = useGuideLook();
+  const { env } = useHost();
+  const { panel, side } = remote;
+  const favourites = useMemo(() => controller?.readGuideFavourites(), [controller]);
+  const lineup = useMemo(() => {
+    const rows = guide ? guideClockRows(guide) : [];
+    return favourites ? guideFavouriteRows(rows, favourites) : rows;
+  }, [guide, favourites]);
+  const named = controller?.guideView.tab;
+  const tab = guide?.guides.some(item => item.id === named) ? named ?? '' : '';
+  const groups = useMemo(() => guideGroupRows(lineup, tab), [lineup, tab]);
+  const current = remote.group ?? controller?.guideView.filter ?? 'all';
+  const group = groups.has(current) ? current : 'all';
+  const epoch = guideClockEpoch(guide);
+  const rows = useMemo(() => panel === 'groups' ? [
+    { id: 'all', title: msg('live.allChannels') },
+    ...[...groups.keys()].filter(id => id !== 'all').map(id => ({
+      id, title: id === 'favourites' ? msg('live.favourites') : id.slice('group:'.length),
+    })),
+  ] : projectedGuideGroup(lineup, tab, group, groups).map(row => channelDescription(row, epoch)),
+  [panel, groups, lineup, tab, group, epoch]);
+  const channelFocus = remote.listFocus && rows.some(row => row.id === remote.listFocus) ? remote.listFocus
+    : rows.some(row => row.id === channel) ? channel : rows[0]?.id ?? '';
+  if (!panel || !controller) return null;
+  return <TvLivePanel key={panel} look={look} rows={rows} still={env.still}
+    title={panel === 'groups' ? msg('live.filter') : group.startsWith('group:') ? group.slice(6) : msg(group === 'favourites' ? 'live.favourites' : 'live.allChannels')}
+    selected={panel === 'groups' ? group : channelFocus} onFocus={panel === 'channels' ? remote.setListFocus : undefined}
+    onSide={side} onClose={() => side('back')} onPick={id => {
+      if (panel === 'groups') { remote.setGroup(id); remote.setListFocus(undefined); side('right'); }
+      else {
+        side('right');
+        controller.pickWatchChannel(id, channel);
+      }
+    }} />;
+}

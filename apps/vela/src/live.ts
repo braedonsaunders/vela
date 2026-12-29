@@ -90,6 +90,7 @@ export function useLiveController(store: Store, session: number | null, offered?
           onGuideView: change => store.guideViews.remember(change),
           onActivity: notePreviewActivity,
           openWatch,
+          openGuide: () => router.navigate('/live'),
           catchUp: access.catchUp,
           ...(access.catchUp.archive ? { openCatchUp } : {}),
           ...(access.recordings ? { recordings: access.recordings } : {}),

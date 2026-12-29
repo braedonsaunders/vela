@@ -50,6 +50,11 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private(set) var rtl = false
     private(set) var fontScale: CGFloat = 1
     private var lit = false
+    private var nameLayer: CATextLayer?
+    private var nameFont: UIFont?
+    private var nameWork: DispatchWorkItem?
+    private let nameClip = CALayer()
+    private let nameMoving = CATextLayer()
     private var pendingLayout = true
     private var lastSize = CGSize.zero
     private final class Face {
@@ -95,6 +100,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     override func prepareForReuse() {
         super.prepareForReuse()
         cancelImage()
+        stopName()
         row = nil
         iconKey = nil
         iconMask.contents = nil
@@ -274,7 +280,10 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         let step = max(titleFont.ui.lineHeight, detailFont.ui.lineHeight)
         let y = height / 2 - CGFloat(lines - 1) * step / 2
         let available = end - start
+        let nameIndex = count
         text(name, start, available, y, titleFont, row.warning == true ? "warning" : row.kind == "heading" ? "secondary" : "ink", lines: palette.size("titleLines", 1))
+        nameLayer = count > nameIndex ? labels[nameIndex] : nil
+        nameFont = titleFont.ui
         text(row.detail, start, available, y + step, detailFont, "secondary")
         text(row.extra, start, available, y + CGFloat(lines - 1) * step, detailFont, "secondary")
         for i in count..<labels.count { labels[i].isHidden = true }
@@ -290,6 +299,7 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         }
         paintFocus()
         CATransaction.commit()
+        restName()
         if visible { loadImage() }
     }
 
@@ -322,11 +332,68 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     }
 
     func highlight(_ value: Bool) {
+        let changed = lit != value
         lit = value
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         paintFocus()
         CATransaction.commit()
+        if changed { if value { restName() } else { stopName() } }
+    }
+
+    private func stopName() {
+        nameWork?.cancel(); nameWork = nil
+        nameMoving.removeAllAnimations()
+        nameClip.removeFromSuperlayer()
+        nameLayer?.isHidden = false
+    }
+
+    private func restName() {
+        stopName()
+        guard lit, !UIAccessibility.isReduceMotionEnabled,
+              let motion = palette.raw["nameMotion"] as? [String: NSNumber],
+              let rest = motion["rest"]?.doubleValue else { return }
+        let work = DispatchWorkItem { [weak self] in self?.animateName(motion) }
+        nameWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + rest / 1000, execute: work)
+    }
+
+    private func animateName(_ motion: [String: NSNumber]) {
+        guard lit, window != nil, !UIAccessibility.isReduceMotionEnabled, let source = nameLayer,
+              let text = source.string as? String, let font = nameFont,
+              let speed = motion["speed"]?.doubleValue, speed > 0 else { return }
+        let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
+        let overflow = width - source.frame.width
+        guard overflow > 0 else { return }
+        let travel = max((motion["minimum"]?.doubleValue ?? 0) / 1000, Double(overflow) / speed)
+        let pause = (motion["pause"]?.doubleValue ?? 0) / 1000
+        let total = travel * 2 + pause
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        nameClip.frame = source.frame
+        nameClip.masksToBounds = true
+        nameMoving.frame = CGRect(x: rtl ? -overflow : 0, y: 0, width: width, height: source.frame.height)
+        nameMoving.string = text
+        nameMoving.font = source.font
+        nameMoving.fontSize = source.fontSize
+        nameMoving.contentsScale = source.contentsScale
+        nameMoving.alignmentMode = source.alignmentMode
+        nameMoving.foregroundColor = source.foregroundColor
+        nameClip.addSublayer(nameMoving)
+        contentView.layer.addSublayer(nameClip)
+        source.isHidden = true
+        CATransaction.commit()
+        let shift = rtl ? overflow : -overflow
+        let animation = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        animation.values = [0, shift, shift, 0]
+        animation.keyTimes = [0, NSNumber(value: travel / total), NSNumber(value: (travel + pause) / total), 1]
+        let ease = CAMediaTimingFunction(controlPoints: 0.35, 0, 0.65, 1)
+        animation.timingFunctions = [ease, CAMediaTimingFunction(name: .linear), ease]
+        animation.duration = total
+        nameMoving.add(animation, forKey: "listName")
+        let finish = DispatchWorkItem { [weak self] in self?.stopName() }
+        nameWork = finish
+        DispatchQueue.main.asyncAfter(deadline: .now() + total, execute: finish)
     }
 
     private func paintFocus() {
