@@ -69,7 +69,7 @@ export function SectionScene({ children, current, visible = true, animated, dire
  * Fabric's retained Home at the outgoing transform when search returned to it. */
 function RetainedNativeScene({ children, current, visible, animated, direction, axis, section, testID, keepLayout }: {
   children: ReactNode; current: boolean; visible: boolean; animated: boolean;
-  direction: SectionDirection; axis: SectionAxis; section: string; testID?: string;
+  direction: SectionDirection; axis: SectionAxis; section: string; testID?: string; keepLayout?: boolean;
 }) {
   const { width, height } = useWindowDimensions();
   const extent = axis === 'y' ? height : width;
