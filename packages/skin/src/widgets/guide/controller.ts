@@ -931,6 +931,14 @@ export class LiveController {
 
   // ---- The tile ----
 
+  get canSetGuidePreview(): boolean { return this.canPreview && this.options.previewMode !== 'off'; }
+
+  setGuidePreview(enabled: boolean): void {
+    if (!this.canSetGuidePreview) return;
+    this.tile.setMode(enabled ? this.options.previewMode ?? 'auto' : 'off');
+    this.sync();
+  }
+
   get guidePreviewEnabled(): boolean { return this.canPreview && this.tile.previewEnabled; }
 
   /** Put a channel on the monitor; a live home remembers it as the viewer's current channel. */

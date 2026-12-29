@@ -13,7 +13,7 @@ type Target = { id: string; label: string; channel: string; index: number; minut
 type Nodes = { root: HTMLDivElement; canvas: HTMLCanvasElement; scroll: HTMLDivElement; spacer: HTMLDivElement;
   buttons: HTMLDivElement; textSize: HTMLSpanElement; top: HTMLButtonElement };
 import { GUIDE_HOLD_MS, opensTvGuideGroups } from '../tv-guide-keys';
-import { isTvFocus } from '../../../tv-focus';
+import { isTvFormFactor } from '../../../tv-focus';
 
 const directions = new Set<string>(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'PageUp', 'PageDown']);
 const REST_WINDOW = 120;
@@ -452,7 +452,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       return;
     }
     if (!target) return;
-    if (key === 'ArrowLeft' && isTvFocus() && (pendingLeft !== undefined ||
+    if (key === 'ArrowLeft' && isTvFormFactor() && (pendingLeft !== undefined ||
         !event.repeat && opensTvGuideGroups(target.minute, read().data.now))) {
       event.preventDefault();
       event.stopPropagation();

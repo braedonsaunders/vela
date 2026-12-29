@@ -240,26 +240,32 @@ interface GuideGroupProjection {
   positions: ReadonlyMap<number, number>;
   index: ReadonlyMap<string, number>;
 }
-const groupsByBase = new WeakMap<GuideChannel[], Map<string, Map<string, GuideGroupProjection>>>();
+const groupsByBase = new WeakMap<GuideChannel[], Map<string, { order?: readonly string[]; groups: Map<string, GuideGroupProjection> }>>();
 
 /** Index the groups of the current named guide together, once per lineup. */
-export function guideGroupRows(rows: GuideChannel[], tab: string) {
+export function guideGroupRows(rows: GuideChannel[], tab: string, order?: readonly string[]) {
   const base = bases.get(rows)?.base ?? rows;
   let tabs = groupsByBase.get(base);
   if (!tabs) groupsByBase.set(base, tabs = new Map());
-  let groups = tabs.get(tab);
-  if (groups) return groups;
-  groups = new Map();
+  const cached = tabs.get(tab);
+  if (cached && cached.order === order) return cached.groups;
+  const groups = new Map<string, GuideGroupProjection>();
+  const sourceIndex = bases.get(base)?.index ?? (order && new Map(base.map((row, i) => [row.id, i])));
+  const positionsInOrder = order && sourceIndex ? order.flatMap(id => {
+    const position = sourceIndex.get(id);
+    return position === undefined ? [] : [position];
+  }) : undefined;
   const members = new Map<string, number[]>();
   const add = (group: string, position: number) => {
     let bucket = members.get(group);
     if (!bucket) members.set(group, bucket = []);
     bucket.push(position);
   };
-  for (let i = 0; i < base.length; i++) {
+  for (let at = 0; at < (positionsInOrder?.length ?? base.length); at++) {
+    const i = positionsInOrder?.[at] ?? at;
     if (tab && !base[i]!.guideIds.includes(tab)) continue;
     const channel = guideRailAt(base, i)!;
-    if (tab) add('all', i);
+    if (tab || order) add('all', i);
     if (channel.group) add(`group:${channel.group}`, i);
     if (channel.favorite) add('favourites', i);
   }
@@ -277,7 +283,7 @@ export function guideGroupRows(rows: GuideChannel[], tab: string) {
     setGuideRowsBasis(projected, { base: projected, changed: new Set(), index });
     groups.set(key, { base: projected, positions, index });
   }
-  tabs.set(tab, groups);
+  tabs.set(tab, { order, groups });
   return groups;
 }
 const emptyGroup: GuideChannel[] = [];
@@ -285,7 +291,7 @@ const emptyGroup: GuideChannel[] = [];
 /** Install only the listed rows over the indexed group, including sparse native guide frames. */
 export function projectedGuideGroup(rows: GuideChannel[], tab: string, filter: string,
   groups = guideGroupRows(rows, tab)): GuideChannel[] {
-  if (!tab && filter === 'all') return rows;
+  if (!tab && filter === 'all' && !groups.has('all')) return rows;
   const group = groups.get(filter);
   if (!group) return emptyGroup;
   const basis = bases.get(rows);

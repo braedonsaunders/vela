@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { msg } from '@vela/core';
-import { isTvFocus } from '../../tv-focus';
+import { isTvFormFactor } from '../../tv-focus';
 import type { GridHandle } from './grid';
 import type { ChannelFilter } from './geometry';
 import type { GuideLook } from './look';
@@ -12,7 +12,10 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
   const [revision, setRevision] = useState(0);
   const origin = useRef<ReturnType<NonNullable<GridHandle['tvPlace']>>>(undefined);
   const destination = useRef<'' | string | undefined>(undefined);
-  const enabled = isTvFocus() && visible;
+  const enabled = isTvFormFactor() && visible;
+  const [settings, setSettings] = useState(false);
+  const showSettings = useCallback(() => setSettings(true), []);
+  const closeSettings = useCallback(() => setSettings(false), []);
   const show = useCallback((filter: ChannelFilter) => {
     if (!enabled) return;
     origin.current = grid.current?.tvPlace?.();
@@ -21,6 +24,7 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
   const finish = useCallback((channel = '') => {
     destination.current = channel;
     setChoice(undefined);
+    setSettings(false);
     setRevision(value => value + 1);
   }, []);
   const preview = useCallback((filter: ChannelFilter) => {
@@ -31,6 +35,7 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
       destination.current = undefined;
       origin.current = undefined;
       setChoice(undefined);
+      setSettings(false);
       return;
     }
     if (choice || destination.current === undefined) return;
@@ -41,17 +46,17 @@ export function useTvGuidePanels(visible: boolean, grid: React.RefObject<GridHan
     if (place && grid.current?.returnTvPlace) grid.current.returnTvPlace({ ...place, channel: channel || place.channel });
     else grid.current?.focusGrid(channel || undefined);
   }, [enabled, grid, choice, revision]);
-  return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview };
+  return { open: enabled && !!choice, filter: enabled ? choice?.filter : undefined, finish, show, preview, settings: enabled && settings, showSettings, closeSettings };
 }
 
-export function TvGuideGroups({ look, filter, groups, still, close, preview, commit }: {
+export function TvGuideGroups({ look, filter, groups, still, close, preview, commit, settings }: {
   look: GuideLook; filter: ChannelFilter; groups: string[]; still: boolean; close(): void;
-  preview(filter: ChannelFilter): void; commit(filter: ChannelFilter): void;
+  preview(filter: ChannelFilter): void; commit(filter: ChannelFilter): void; settings(): void;
 }) {
   const rows = useMemo(() => channelFilterOptions(groups).filter(({ value }) => value !== 'listed').map(({ value, label }) => ({
     id: value, title: label, testID: 'guide-tv-group',
   })), [groups]);
   return <TvLivePanel {...{ look, rows, still }} title={msg('live.filter')} selected={filter}
     onPick={id => commit(id as ChannelFilter)} onFocus={id => preview(id as ChannelFilter)}
-    onSide={side => { if (side === 'right') commit(filter); }} onClose={close} />;
+    onSide={side => { if (side === 'right') commit(filter); else settings(); }} onClose={close} />;
 }

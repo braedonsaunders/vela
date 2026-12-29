@@ -34,3 +34,11 @@ test('Up and Down select cached groups in a 20,000-channel lineup without reread
   expect((performance.now() - start) / 300).toBeLessThan(50);
   expect(projectedGuideGroup(counted, '', 'all', groups)).toBe(counted);
 });
+
+test('Settings can switch the guide from favourites first to the provider’s order', () => {
+  const rows = [{ id: 'fav', favorite: true, group: 'News' }, { id: 'first', group: 'News' }] as GuideChannel[];
+  const byProvider = guideGroupRows(rows, '', ['first', 'fav']);
+  expect(projectedGuideGroup(rows, '', 'all', byProvider).map(row => row.id)).toEqual(['first', 'fav']);
+  expect(projectedGuideGroup(rows, '', 'group:News', byProvider).map(row => row.id)).toEqual(['first', 'fav']);
+  expect(projectedGuideGroup(rows, '', 'all').map(row => row.id)).toEqual(['fav', 'first']);
+});
