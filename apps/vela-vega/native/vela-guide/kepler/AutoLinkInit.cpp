@@ -143,6 +143,18 @@ private:
     GuideEngine::Delivery delivery_;
 };
 
+struct GuideVisibilityPayload : ApmfBase<GuideVisibilityPayload, IPayloadDelegate> {
+    explicit GuideVisibilityPayload(std::string serial) : serial_(std::move(serial)) {}
+
+    Ptr<IJsObject> getPayload(View<IJsObjectBuilder> out) {
+        out->setString("serial", asApmf(serial_));
+        return out->build();
+    }
+
+private:
+    std::string serial_;
+};
+
 // Keep a single pending input per surface. The sender only omits acknowledged
 // rows, so a superseded packet can be skipped without breaking later deltas.
 class GuideDecoder {
@@ -226,14 +238,13 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                            IAccessibilityDelegate> {
     GuideView(View<IGraphicsModule> graphics, View<IFocusManager> focus,
               View<IAccessibilityService> accessibility, View<IContext> react)
-        : drawing_(Ptr<GuideDrawing>::Make(graphics)), layer_(graphics->makeDrawableLayer(drawing_)),
+        : graphics_(graphics), drawing_(Ptr<GuideDrawing>::Make(graphics)),
           focus_(focus), accessibility_(accessibility), react_(react),
           emitter_(react ? react->getEventEmitter() : nullptr) {}
 
     void onCreate(View<IView> view, View<IViewContext> context) {
         view_ = view;
         context_ = context;
-        context->getAttachmentLayer()->addChild(layer_);
         context->addFrameEventListener(*this);
         view->addLifecycleListener(*this);
         focus_->addFocusChangeListener(view, *this);
@@ -242,6 +253,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
 
     void onMount(View<IView>) {
         mounted_ = true;
+        if (active_) attachLayer();
         requestFocus();
         invalidate();
     }
@@ -251,11 +263,15 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         frameRequested_ = false;
         focused_ = false;
         held_.reset();
+        visibilityAck_.clear();
         drawing_->engine.focus(false);
+        detachLayer();
     }
 
     void resize(Size size) {
-        layer_->setSize(size);
+        if (size.width <= 0 || size.height <= 0 || (size.width == size_.width && size.height == size_.height)) return;
+        size_ = size;
+        if (layer_) layer_->setSize(size_);
         // A Vega drawable layer uses the same coordinates as its Yoga content frame.
         drawing_->engine.setSize(size.width, size.height, 1);
         requestFocus();
@@ -273,9 +289,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
             } else if (key == "focusRequest") {
                 wantsFocus_ = props->getInt(key) >= 0;
             } else if (key == "guideActive") {
-                active_ = props->getBool(key);
-                focus_->getFocusState()->setFocusable(view_, active_);
-                if (!active_) onFocusChanged(view_, false);
+                setActive(props->getBool(key));
             } else if (key == "guideDiagnostics") {
                 diagnostics_ = props->getBool(key);
             }
@@ -310,6 +324,11 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                 if (emitter_) emitter_->emitWithPayload(view_, "guideDataApplied", Ptr<GuideDeliveryPayload>::Make(*delivery));
             }
         }
+        if (!active_) {
+            drawing_->engine.takeEvents();
+            if (decoding) requestFrame();
+            return true;
+        }
         if (!decoding && !command_.empty()) {
             drawing_->engine.setCommand(command_);
             command_.clear();
@@ -328,11 +347,20 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
                                            << " clock=" << now
                                            << " dirty=" << changed << " held=" << held_.has_value();
         }
-        if (changed) layer_->invalidate();
-        drawing_->canvas.artwork.emitRequests(view_, react_);
+        if (changed && layer_) layer_->invalidate();
+        if (!visibilityAck_.empty() && layer_ && emitter_) {
+            emitter_->emitWithPayload(view_, "guideVisibilityApplied",
+                Ptr<GuideVisibilityPayload>::Make(std::move(visibilityAck_)));
+            visibilityAck_.clear();
+        }
+        if (artworkReady_) drawing_->canvas.artwork.emitRequests(view_, react_);
         drawing_->canvas.artwork.takeEvictions();
         for (auto& event : drawing_->engine.takeEvents()) {
             if (!emitter_) break;
+            if (diagnostics_ && event.type == Event::Type::Programme) {
+                APMF_LOG(VelaGuideLogger, INFO) << "selection channel=" << asApmf(event.channel)
+                    << " minute=" << event.minute << " press=" << event.press << " focused=" << event.focused;
+            }
             if (event.type == Event::Type::Programme) accessibility_->invalidate(view_);
             const auto payload = Ptr<GuidePayload>::Make(std::move(event));
             emitter_->emitWithPayload(view_, payload->name(), payload);
@@ -343,6 +371,26 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
 
     void dispatchClock() {
         if (active_) requestFrame();
+    }
+
+    void restoreFocus() {
+        if (!mounted_ || !active_) return;
+        if (focused_) drawing_->engine.reportFocusedProgramme();
+        else {
+            wantsFocus_ = true;
+            requestFocus();
+        }
+        invalidate();
+    }
+
+    void dispatchVisibility(View<IJsArray> args) {
+        if (args->getElementCount() != 2) return;
+        const bool show = asStd(args->getString(0)) == "1";
+        const auto serial = args->getString(1);
+        visibilityAck_ = show ? std::string(asStd(serial)) : std::string{};
+        setActive(show);
+        requestFocus();
+        invalidate();
     }
 
     void dispatchData(View<IJsArray> args) {
@@ -358,16 +406,24 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         const auto json = args->getString(1);
         const auto first = args->getString(2);
         const auto last = args->getString(3);
+        if (diagnostics_ && asStd(first) == "1") {
+            APMF_LOG(VelaGuideLogger, INFO) << "lineup start=" << version;
+        }
         drawing_->engine.stageChannels(asStd(version), asStd(json), asStd(first) == "1", asStd(last) == "1");
         invalidate();
     }
 
     void dispatchArtwork(View<IJsArray> args) {
-        if (args->getElementCount() != 2) return;
+        if (!active_ || args->getElementCount() != 2) return;
         const auto key = args->getString(0);
         const auto bytes = args->getString(1);
         if (drawing_->canvas.artwork.receive(asStd(key), asStd(bytes))) invalidate();
         else requestFrame();
+    }
+
+    void artworkReady() {
+        artworkReady_ = true;
+        requestFrame();
     }
 
     void build(View<IAccessibilityContext> context, View<IAccessibilityDelegate> fallback) {
@@ -411,7 +467,7 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
         else if (held_ == key) {
             held_.reset();
             // The release resolves a tap to its final cell. Queue that paint now.
-            layer_->invalidate();
+            if (layer_) layer_->invalidate();
         }
         requestFrame();
         return true;
@@ -426,12 +482,42 @@ struct GuideView : ApmfBase<GuideView, IViewDelegate, IViewLifecycleListener,
     }
 
 private:
+    void attachLayer() {
+        if (layer_) return;
+        layer_ = graphics_->makeDrawableLayer(drawing_);
+        layer_->setSize(size_);
+        context_->getAttachmentLayer()->addChild(layer_);
+    }
+
+    void detachLayer() {
+        if (layer_) {
+            context_->getAttachmentLayer()->removeChild(layer_);
+            layer_ = nullptr;
+        }
+        drawing_->canvas.artwork.clear();
+    }
+
+    void setActive(bool active) {
+        if (active_ == active) return;
+        active_ = active;
+        focus_->getFocusState()->setFocusable(view_, active_);
+        if (diagnostics_) APMF_LOG(VelaGuideLogger, INFO) << "visible=" << active_
+            << " channel=" << asApmf(drawing_->engine.channelId()) << " minute=" << drawing_->engine.selectedMinute();
+        if (active_ && mounted_) attachLayer();
+        else if (!active_) {
+            artworkReady_ = false;
+            onFocusChanged(view_, false);
+            drawing_->engine.takeEvents();
+            detachLayer();
+        }
+    }
+
     void requestFrame() {
         if (mounted_ && !frameRequested_) frameRequested_ = context_->requestFrame();
     }
 
     void invalidate() {
-        layer_->invalidate();
+        if (layer_) layer_->invalidate();
         requestFrame();
     }
 
@@ -440,6 +526,7 @@ private:
         wantsFocus_ = !focus_->getFocusDelegate()->requestFocus(view_, nullptr, nullptr, nullptr);
     }
 
+    Ptr<IGraphicsModule> graphics_;
     Ptr<GuideDrawing> drawing_;
     Ptr<IDrawableLayer> layer_;
     Ptr<IFocusManager> focus_;
@@ -448,10 +535,13 @@ private:
     Ptr<IEventEmitter> emitter_;
     View<IView> view_;
     View<IViewContext> context_;
+    Size size_{};
     std::shared_ptr<GuideDecoder::Mailbox> decode_ = std::make_shared<GuideDecoder::Mailbox>();
     std::string command_;
+    std::string visibilityAck_;
     std::optional<Key> held_;
     bool active_ = false;
+    bool artworkReady_ = false;
     bool mounted_ = false;
     bool focused_ = false;
     bool wantsFocus_ = false;
@@ -487,9 +577,12 @@ struct GuideManager : ApmfBase<GuideManager, IViewManager, ILayoutDelegate, ICon
     void dispatchCommand(View<IView> view, StringView name, View<IJsArray> args) {
         const auto guide = view->getViewDelegate().ImplCast<GuideView>();
         if (name == "artwork") guide->dispatchArtwork(args);
+        else if (name == "artworkReady") guide->artworkReady();
         else if (name == "data") guide->dispatchData(args);
         else if (name == "lineup") guide->dispatchLineup(args);
         else if (name == "clock") guide->dispatchClock();
+        else if (name == "restoreFocus") guide->restoreFocus();
+        else if (name == "visibility") guide->dispatchVisibility(args);
     }
 
     void updateLayout(View<IView> view, View<ILayout> layout) {

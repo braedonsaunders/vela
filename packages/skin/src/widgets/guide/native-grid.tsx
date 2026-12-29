@@ -1,9 +1,9 @@
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
-import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideModelTrace, localeContext, msg } from '@vela/core';
+import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowsBasis, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideWindowStart, nativeTouchChannelCount, nativeTvConfirmedRow, nativeTvRunwayAt, nativeTouchDrawingWindow, nativeTouchTimeRead, tvGuideDrawingWindow } from './native-data';
+import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -14,7 +14,7 @@ import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type T
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
 import { useOptionalHost } from '../../host';
-import { useLiveContext } from './live';
+import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
 import { nativeTouchData, type TouchGuideStyle } from './native-touch-data';
 import { LaunchInteractive } from '../../launch-signal';
@@ -41,8 +41,12 @@ export type NativeGuideSurface = ComponentType<NativeGuideProps> & {
   rowBudgetMs?: number;
   /** A native worker formats raw listings and prepares their cell labels. */
   compactListings?: true;
-  /** This host frees the covered guide views while the full-screen live decoder is active. */
+  /** Free covered guide views for the full-screen decoder when retention is unavailable. */
   releaseDuringPlayback?: boolean;
+  /** Keep the guide mounted while the route is covered; the host releases its drawing resources. */
+  retainWhileCovered?: boolean;
+  /** Resume the controller after the retained surface acknowledges its first frame. */
+  acknowledgesReveal?: boolean;
 };
 
 export interface NativeGuideGroupStripProps {
@@ -65,6 +69,8 @@ export interface NativeGuideGroups {
 
 export interface NativeGuideProps {
   channels: ReturnType<typeof nativeGuideLineup>;
+  /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
+  railRows?: Readonly<GridProps['rows']>;
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean };
     days?: readonly GuideCalendarDay[]; nameMotion?: boolean;
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: (ReturnType<typeof nativeGuideChannels>[number] & { coverage?: GridProps['model']['loadedRanges'] })[];
@@ -76,6 +82,11 @@ export interface NativeGuideProps {
     minutes: number; scale: number; row: number; rail: number; now: number; startsAt: number;
     loadedRanges?: GridProps['model']['loadedRanges']; travelStartAt?: number; travelEndAt?: number };
   subscribeData?: (deliver: (data: NativeGuideProps['data']) => void | Promise<void>) => () => void;
+  /** Coverage can toggle the retained layer before the React preview commits. */
+  subscribeVisibility?: (show: (visible: boolean) => void) => () => void;
+  onRevealed?(): void;
+  /** Ask a revealed surface to restore focus on its retained cursor. */
+  restoreFocusRef?: Ref<() => boolean>;
   foldProgress?: SharedValue<number>;
   groups?: NativeGuideGroups;
   selection?: { channel: string; programme: string; times: string };
@@ -93,6 +104,7 @@ export interface NativeGuideProps {
 
 type GuideWindow = Parameters<NativeGuideProps['onWindow']>[0]['nativeEvent'];
 const surfaceStyle = { flex: 1, minHeight: 0 };
+const emptyNativeLineup: NativeGuideProps['channels'] = [];
 const subscribeIdle = () => () => {};
 const readIdle = () => null;
 
@@ -121,6 +133,8 @@ function NativeTouchGuideGrid(props: NativeGridProps) {
 
 function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchMetrics }) {
   const { model, rows, look, small, zoom, Surface, touchMetrics } = props;
+  const covered = useGuideCovered();
+  const active = props.active && !covered;
   const navigation = useGuideNavigation();
   const nativeClock = Surface.compactListings === true;
   const now = useGuideMinute(model, !nativeClock);
@@ -131,14 +145,20 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const androidTouch = android && touch && !web;
   const interactive = useContext(LaunchInteractive);
   const controller = useLiveContext()?.controller;
+  const shown = props.active;
+  const subscribeVisibility = useCallback<NonNullable<NativeGuideProps['subscribeVisibility']>>(show => {
+    if (controller) return controller.subscribeGuideVisibility(visible => show(shown && visible));
+    show(shown);
+    return subscribeIdle();
+  }, [controller, shown]);
   const directListings = !touch || !web && !nowList;
-  const readListings = useCallback(() => directListings && props.active ? props.liveView().guide : null,
-    [directListings, props.active, props.liveView]);
+  const readListings = useCallback(() => directListings && active ? props.liveView().guide : null,
+    [directListings, active, props.liveView]);
   const deliverDirect = Surface.directRowDelivery === true && directListings && !nowList;
   const rowBudget = deliverDirect ? Surface.rowBudgetMs : undefined;
   const androidTV = deliverDirect && android && !touch && rowBudget === undefined;
   const readRenderedListings = deliverDirect ? readIdle : readListings;
-  const latestListings = useSyncExternalStore(!deliverDirect && directListings && props.active ? controller?.subscribe ?? subscribeIdle : subscribeIdle,
+  const latestListings = useSyncExternalStore(!deliverDirect && directListings && active ? controller?.subscribe ?? subscribeIdle : subscribeIdle,
     readRenderedListings, readRenderedListings);
   // The chrome can defer its render. Match the timeline origin until the grid receives its new geometry.
   const listingModel = latestListings && latestListings.startsAt === model.startsAt && latestListings.minutes === model.minutes
@@ -158,10 +178,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     [touch, props.selected.channel, props.selected.programme, props.phone?.times]);
   const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
   const windowLogos = Surface.windowLogos === true;
+  const rowBasis = windowLogos ? guideRowsBasis(rows) : undefined;
+  const railRows = windowLogos ? rowBasis?.base ?? rows : undefined;
   const previousLineup = useRef<{ rows: typeof rows; channels: ReturnType<typeof nativeGuideLineup> } | undefined>(undefined);
   const channels = useMemo(() => {
+    if (windowLogos) return emptyNativeLineup;
     const previous = previousLineup.current;
-    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows, undefined, windowLogos);
+    const next = nativeGuideLineup(rows, previous?.channels, android || web, previous?.rows);
     previousLineup.current = { rows, channels: next };
     return next;
   }, [rows, android, web, windowLogos]);
@@ -171,7 +194,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     setFocusTarget?.(typeof target === 'number' ? target : findNodeHandle(target) ?? undefined);
   }, [setFocusTarget]);
   useEffect(() => android && !touch ? () => setFocusTarget?.(undefined) : undefined, [setFocusTarget, android, touch]);
-  const index = nativeGuideIndex(channels);
+  const index = rowBasis?.index ?? nativeGuideIndex(railRows ?? channels);
   const rowIndex = useRef(index); rowIndex.current = index;
   // The touch host knows the exact measured timeline width for the phone's third.
   const liveLeft = (minute: number) => phone || compact ? undefined : liveGuideLeft(minute);
@@ -186,16 +209,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const screenWindow = () => androidTouch || rowBudget !== undefined ? liveViewport.current : viewport;
   const lastPaintRow = useRef<number | undefined>(undefined);
   const rowDirection = useRef(1);
-  const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: props.active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
+  const [command, setCommand] = useState<NativeGuideProps['command']>({ serial: 0, channel: nowList ? rows[0]?.id ?? '' : props.landing.channelId || props.selected.channel, minute: props.landing.minute, focus: active && !touch && (!web || interactive), left: initialLeft, startsAt: touch ? undefined : model.startsAt,
     openOnAiring: web && !props.landing.explicit && !props.landing.known && model.nowMinute >= 0 });
-  const openedWebGuide = useRef(web && props.active && interactive);
+  const openedWebGuide = useRef(web && active && interactive);
   useEffect(() => {
-    if (!web || !interactive || !props.active || openedWebGuide.current) return;
+    if (!web || !interactive || !active || openedWebGuide.current) return;
     openedWebGuide.current = true;
     // The launch cover owns focus until it leaves; the canvas can paint behind it.
     setCommand(old => ({ ...old, serial: old.serial + 1, focus: true, retainPosition: true }));
-  }, [web, interactive, props.active]);
-  const latest = useRef(props); latest.current = props;
+  }, [web, interactive, active]);
+  const latest = useRef(props); latest.current = active === props.active ? props : { ...props, active };
   const selectionTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const pendingSelection = useRef<{ channel: typeof rows[number]; programme: typeof rows[number]['programmes'][number] | null } | null>(null);
   const flushSelection = useCallback(() => {
@@ -229,7 +252,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     navigation?.register('guide-native-grid', { target: { requestTVFocus: () => enter(undefined, undefined, true, undefined, true) }, nativeGrid: true });
     return () => navigation?.register('guide-native-grid', null);
   }, [navigation, touch]);
-  useEffect(() => props.active ? startGuideFrames() : undefined, [props.active]);
+  useEffect(() => active ? startGuideFrames() : undefined, [active]);
   const applyTime = () => {
     if (!waiting.current) return true;
     const live = waiting.current.kind === 'now' && waiting.current.offset === 0;
@@ -247,7 +270,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     enter(channel, target.minute, false, live ? liveLeft(target.minute) : target.left);
     return true;
   };
-  useEffect(() => { applyTime(); }, [model.day, model.dayStarts, model.minutes, now]);
+  useEffect(() => { if (!Surface.retainWhileCovered || active) applyTime(); }, [active, Surface.retainWhileCovered, model.day, model.dayStarts, model.minutes, now]);
   const toTop = () => {
     const channel = rows[0];
     if (!channel) return;
@@ -267,11 +290,20 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     waiting.current = null; time.current = now;
     enter(channel.id, now, false, liveLeft(now));
   };
+  const restoreNativeFocus = useRef<(() => boolean) | null>(null);
   useImperativeHandle(props.handle, () => ({
     focusGrid: channel => enter(channel, undefined, !touch, undefined, !touch && !channel),
     restoreAfterPlayback(place) {
-      const programme = rows[index.get(place.channel) ?? -1]?.programmes.find(candidate => candidate.id === place.programme);
-      enter(place.channel, programme ? programmeMinute(programme, time.current) : undefined,
+      const target = nativeGuidePlaybackTarget(Surface.retainWhileCovered === true, place.channel,
+        { channel: nativeChannel.current, minute: time.current });
+      if (target.retainPosition) {
+        if (!restoreNativeFocus.current?.()) {
+          setCommand(old => ({ ...old, ...target, serial: old.serial + 1, focus: true }));
+        }
+        return true;
+      }
+      const programme = rows[index.get(target.channel) ?? -1]?.programmes.find(candidate => candidate.id === place.programme);
+      enter(target.channel, programme ? programmeMinute(programme, target.minute) : undefined,
         !touch, web ? liveLeft(model.nowMinute) : undefined, web, web);
       return true;
     },
@@ -414,6 +446,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     [prepareData, deliverDirect, compatibleListings, listingModel, model]);
   const data = useMemo(() => prepareData(renderedListings, rowBudget !== undefined),
     [prepareData, renderedListings, rowBudget]);
+  const deliveredWindow = useRef<{ model: typeof model; prepare: typeof prepareData }>(undefined);
   const subscribeData = useCallback<NonNullable<NativeGuideProps['subscribeData']>>(deliver => {
     if (rowBudget !== undefined && prepared) {
       let generation = 0;
@@ -453,11 +486,18 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           }
           // The first delivery must fill the visible window before extending the runway.
           if (next >= visible) await deliver({ ...frame, rows: rows.slice(), drawings: drawings.slice() });
-          if (serial === generation && next < payload.length && latest.current.active) timer = setTimeout(slice, 0);
+          if (serial !== generation || !latest.current.active) return;
+          if (next < payload.length) timer = setTimeout(slice, 0);
+          else deliveredWindow.current = { model: current, prepare: prepareData };
         };
         timer = setTimeout(slice, 0);
       };
-      receive(compatibleListings() ?? model);
+      const initial = compatibleListings() ?? model;
+      const delivered = deliveredWindow.current;
+      if (delivered?.prepare === prepareData && guideClockRows(initial) === guideClockRows(delivered.model)
+          && initial.loadedRanges === delivered.model.loadedRanges
+          && (initial.nowMinute < 0) === (delivered.model.nowMinute < 0)) previous = initial;
+      else receive(initial);
       const unsubscribe = controller?.subscribe(() => {
         const current = compatibleListings();
         if (current) receive(current);
@@ -613,6 +653,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     time.current = e.minute + delta;
     origin.current = p.model.startsAt;
     nativeChannel.current = channel.id;
+    const retainedPress = e.press && Surface.retainWhileCovered;
     const runwayRow = androidTV && controller && p.model.startsAt !== undefined
       ? nativeTvConfirmedRow(controller.tvGuideRunways(), p.model.startsAt, e.channel, time.current) : undefined;
     const listing = runwayRow ?? channel;
@@ -620,21 +661,36 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       : e.id ? listing.programmes.find(p => p.id === e.id) : programmeOverlapping(listing, time.current)) ?? null;
     if (e.id && !programme) return;
     atHandOff.current = false;
-    p.onPreviewFocus(channel.id);
+    if (!retainedPress) p.onPreviewFocus(channel.id);
     if (!touch && e.focused !== false) navigation?.focused('guide-native-grid');
+    if (retainedPress) {
+      // The native cursor is already set. Let the action cover the guide
+      // before its pending selection can mount a different preview.
+      clearTimeout(selectionTimer.current);
+      selectionTimer.current = undefined;
+      pendingSelection.current = null;
+      if (programme) p.onPress(channel, programme);
+      else if (!touch && !web) p.onWatch(channel.id);
+      return;
+    }
     pendingSelection.current = { channel, programme };
     if (e.press || e.action === 'details') flushSelection();
     else { clearTimeout(selectionTimer.current); selectionTimer.current = setTimeout(flushSelection, 250); }
     if (e.press) { if (programme) p.onPress(channel, programme); else if (!touch && !web) p.onWatch(channel.id); }
-  }, [navigation, flushSelection, androidTV, controller, directListings, touch, web]);
+  }, [navigation, flushSelection, androidTV, controller, directListings, Surface.retainWhileCovered, touch, web]);
   const onExit = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onExit']>[0]) => {
+    if (Surface.retainWhileCovered && !latest.current.active) return;
     flushSelection();
     if (e.escape) { navigation?.escape(); return; }
     if (e.navigation) { navigation?.top(); return; }
     if (!touch) navigation?.blurred('guide-native-grid'); if (e.toolbar) navigation?.toolbar();
   }, [navigation, flushSelection, touch]);
   return <View style={surfaceStyle} onLayout={event => setMeasuredWidth(event.nativeEvent.layout.width)}>
-    <Surface channels={channels} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && props.active ? subscribeData : undefined} groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={props.active}
+    <Surface channels={channels} railRows={railRows} diagnostics={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'} style={android ? surfaceStyle : [surfaceStyle, { backgroundColor: look.page }]} data={data} subscribeData={deliverDirect && active ? subscribeData : undefined}
+      subscribeVisibility={Surface.retainWhileCovered ? subscribeVisibility : undefined}
+      onRevealed={Surface.acknowledgesReveal ? controller?.guideRevealed : undefined}
+      restoreFocusRef={Surface.acknowledgesReveal ? restoreNativeFocus : undefined}
+      groups={props.nativeGroups?.data} foldProgress={Surface.nativeFold ? props.phone?.nativeFoldProgress : undefined} selection={selection} command={command} active={active}
       onLayout={android && !touch && !web ? onNativeLayout : undefined} onWindow={onWindow} onProgramme={onProgramme} onExit={onExit} />
   </View>;
 }

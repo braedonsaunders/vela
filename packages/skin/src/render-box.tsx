@@ -43,7 +43,7 @@ import Animated from 'react-native-reanimated';
 import { documentScale, type Viewport } from './css';
 import { useSearchCardLayout } from './widgets/search/paint';
 import { TrackedHost, useHost, type SkinHost } from './host';
-import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, trackButton, type Focusable } from './escape';
+import { EscapeScope, focusAfterPress, focusPressed, focusTarget, leaveButton, noteOpener, notePress, scopeOpen, SectionPressScope, trackButton, type Focusable } from './escape';
 import { FocusPaintFrame, FocusPressable, GroupFocusPaint, focusPaintSignal, type FocusPaint, type GroupPaintState, type PaintStyle } from './focus-pressable';
 import { focusStyle, seatExpandedCard, supportsGroupFocusPaint } from './focus-style';
 import { InsetFocusRing } from './focus-ring';
@@ -1303,6 +1303,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const detailTitle = env.route === 'title' && node.testId === 'detail-play' && press?.action === 'play' && !disabled
       ? env.detail?.title[0]?.id : undefined;
     const detailPlayFocusId = detailTitle ? `detail-play:${detailTitle}` : undefined;
+    const pressScope = inHeader ? use(SectionPressScope) : undefined;
     const bindButton = (target: Focusable | null) => {
       // React Native Web's merged refs discard callback return values and detach with null.
       // Native React can call the returned cleanup instead. Both paths must release registrations.
@@ -1323,7 +1324,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       const unbindAndroidHero = heroRank >= 0 && guidedTV && tvHero ? bindAndroidHeroButton(target, tvHero) : undefined;
       const unregister = registerButton(target);
       const unfocusPrimary = detailPlayFocusId ? focusTarget(detailPlayFocusId)(target) : undefined;
-      const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`) : undefined;
+      const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`, pressScope) : undefined;
       const contextTarget = web && hasContextMenu ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
       if (contextTarget && contextHandler) contextTarget.addEventListener('contextmenu', contextHandler);

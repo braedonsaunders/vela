@@ -1,6 +1,63 @@
 import type { Channel } from '../wire';
 import type { GuideChannel } from './guide';
 
+type GuideRail = Pick<Channel, 'id' | 'name' | 'number' | 'group' | 'favorite'>;
+interface DeferredRows {
+  overrides: GuideChannel[];
+  read(index: number): GuideChannel;
+  rail(index: number): GuideRail;
+}
+const deferredRows = new WeakMap<readonly GuideChannel[], DeferredRows>();
+
+function rowPosition(key: PropertyKey, length: number): number {
+  if (typeof key !== 'string') return -1;
+  const index = Number(key);
+  return index >= 0 && index < length && Number.isInteger(index) && String(index) === key ? index : -1;
+}
+
+function deferredGuideRows(data: DeferredRows): GuideChannel[] {
+  const rows = new Proxy(data.overrides, {
+    get(target, key, receiver) {
+      const at = rowPosition(key, target.length);
+      return at < 0 ? Reflect.get(target, key, receiver) : target[at] ?? data.read(at);
+    },
+    has(target, key) {
+      return rowPosition(key, target.length) >= 0 || Reflect.has(target, key);
+    },
+  });
+  deferredRows.set(rows, data);
+  return rows;
+}
+
+/** Budgeted guides materialize blank channels only when a reader needs a row. */
+export function lazyGuideRows(channels: readonly Channel[], project: (channel: Channel) => GuideChannel): GuideChannel[] {
+  const recent = new Map<number, GuideChannel>();
+  return deferredGuideRows({
+    overrides: new Array(channels.length),
+    rail: index => channels[index]!,
+    read(index) {
+      const cached = recent.get(index);
+      if (cached) return cached;
+      if (recent.size === 96) recent.delete(recent.keys().next().value!);
+      const row = project(channels[index]!);
+      recent.set(index, row);
+      return row;
+    },
+  });
+}
+
+/** Snapshot only materialized listings when the shared lineup is lazy. */
+export function copyGuideRows(rows: GuideChannel[]): GuideChannel[] {
+  const data = deferredRows.get(rows);
+  return data ? deferredGuideRows({ ...data, overrides: data.overrides.slice() }) : rows.slice();
+}
+
+/** The native rail reads the wire metadata without creating a guide row. */
+export function guideRailAt(rows: readonly GuideChannel[], index: number): GuideRail | undefined {
+  const data = deferredRows.get(rows);
+  return data ? data.overrides[index] ?? data.rail(index) : rows[index];
+}
+
 /** Everything about a lineup that no listings answer can change, worked out once per lineup. */
 export interface GuideLineup {
   /** Favourites first, then the server's own order: the guide's rows. */
@@ -55,7 +112,7 @@ const places = new Map<string, number>();
 export function guideRowIndex(rows: readonly GuideChannel[], id: string): number {
   if (!id) return -1;
   const at = bases.get(rows)?.index.get(id) ?? places.get(id);
-  if (at !== undefined && rows[at]?.id === id) return at;
+  if (at !== undefined && guideRailAt(rows, at)?.id === id) return at;
   if (bases.has(rows)) return -1;
   for (let index = 0; index < rows.length; index++) if (rows[index]!.id === id) {
     if (places.size > 512) places.clear();
@@ -99,12 +156,23 @@ export function keepGuideRows(rows: GuideChannel[], key: string, keep: (row: Gui
   if (!choices) { choices = new Map(); kept.set(basis.base, choices); }
   let choice = choices.get(key);
   if (!choice) {
-    const base: GuideChannel[] = [], positions = new Map<number, number>(), index = new Map<string, number>();
+    const cachedBase: GuideChannel[] = [], sourcePositions: number[] = [];
+    const positions = new Map<number, number>(), index = new Map<string, number>();
+    const lazy = deferredRows.get(basis.base);
     for (let i = 0; i < basis.base.length; i++) {
       const channel = basis.base[i]!;
       if (!keep(channel)) continue;
-      positions.set(i, base.length); index.set(channel.id, base.length); base.push(channel);
+      const at = positions.size;
+      positions.set(i, at);
+      index.set(channel.id, at);
+      if (lazy) sourcePositions.push(i);
+      else cachedBase.push(channel);
     }
+    const base = lazy ? deferredGuideRows({
+      overrides: new Array(sourcePositions.length),
+      rail: index => lazy.rail(sourcePositions[index]!),
+      read: index => lazy.read(sourcePositions[index]!),
+    }) : cachedBase;
     choice = { base, positions, index, latest: base, changed: new Set() };
     setGuideRowsBasis(base, { base, changed: choice.changed, index });
     if (choices.size > 16) choices.clear();
@@ -115,7 +183,7 @@ export function keepGuideRows(rows: GuideChannel[], key: string, keep: (row: Gui
   let latest = previous;
   const update = (position: number, value: GuideChannel) => {
     if (latest[position] === value) return;
-    if (latest === previous) latest = latest.slice();
+    if (latest === previous) latest = copyGuideRows(latest);
     latest[position] = value;
   };
   for (const original of basis.changed) {
