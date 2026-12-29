@@ -24,7 +24,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var selectedChannel = "", selectedProgramme = ""
     private var retainedRows: [String: Int] = [:]
     private var details: [String: [String: Any]] = [:], drawings: [String: [String: Any]] = [:]
-    private var coverage: [String: GuideLoadedSpans] = [:]
     private var flingGoal: CGPoint?
     private var flingX: CGFloat?
     private var dragDirection: String?
@@ -36,11 +35,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var flingSpeed: CGFloat = 0
     private var horizontalFling: Bool { flingGoal.map { abs($0.x - guideOffset.x) > 0.5 } ?? false }
     private var flingStart: (offset: CGPoint, time: CFTimeInterval)?
-    private var flingBlocked: CFTimeInterval = 0
-    private var flingWait = GuideRunwayWait()
     private var dragPosition: CGPoint?
-    private var dragTarget: CGPoint?
-    private var dragWait = GuideRunwayWait()
     private var labels: [Int: (String, Bool)] = [:]
     private var style = GuideTouchStyle()
     private var minutes: CGFloat = 1440, scale: CGFloat = 6, row: CGFloat = 58, rail: CGFloat = 84
@@ -186,7 +181,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         } else { selected = nil }
         oldWindow = nil
         hovered = nil
-        details.removeAll(); drawings.removeAll(); coverage.removeAll(); retainedRows.removeAll()
+        details.removeAll(); drawings.removeAll(); retainedRows.removeAll()
         for slot in slots { slot.invalidate() }
     }
 
@@ -221,7 +216,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         listingClock = GuideListingClock(data)
         let delta = oldStart > 0 && startsAt > 0 ? CGFloat((oldStart - startsAt) / 60000) : 0
         if oldScale != scale || oldRow != row || styleVersion != oldVersion {
-            drawings.removeAll(keepingCapacity: true); coverage.removeAll(keepingCapacity: true)
+            drawings.removeAll(keepingCapacity: true)
             labels.removeAll(keepingCapacity: true)
         } else if delta != 0 {
             // A sliding date range changes coordinates even when the programme
@@ -231,7 +226,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 guard var drawing = drawings[id] else { continue }
                 drawing["originX"] = guideNumber(drawing["originX"], 0) + shift
                 drawings[id] = drawing
-                coverage[id] = coverage[id]?.shifted(by: shift)
             }
             labels = Dictionary(uniqueKeysWithValues: labels.map { ($0.key + Int(delta.rounded()), $0.value) })
         }
@@ -256,11 +250,10 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             if cells.isEmpty, drawings[id] != nil,
                details[id]?["empty"] as? Bool != true, details[id]?["unavailable"] as? Bool != true { continue }
             drawings[id] = raw
-            coverage[id] = GuideLoadedSpans(raw)
         }
         if retainedRows.count > 256 {
             let evicted = retainedRows.sorted { $0.value < $1.value }.prefix(retainedRows.count - 256)
-            for (id, _) in evicted { retainedRows.removeValue(forKey: id); details.removeValue(forKey: id); drawings.removeValue(forKey: id); coverage.removeValue(forKey: id) }
+            for (id, _) in evicted { retainedRows.removeValue(forKey: id); details.removeValue(forKey: id); drawings.removeValue(forKey: id) }
         }
         calendar = GuideViewportCalendar(data)
         canMoveName = data["nameMotion"] as? Bool == true
@@ -272,7 +265,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         if oldMode != style.nowList || lineupChanged && !horizontalFling { stopFling() }
         else if let goal = flingGoal, oldStart != startsAt || oldScale != scale {
             flingGoal = CGPoint(x: (goal.x / oldScale + delta) * scale, y: goal.y)
-            flingWait.reset()
         }
         ready = true
         if oldMode != style.nowList { oldWindow = nil; folded = false }
@@ -438,7 +430,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
 
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard ready, !applying else { return }
-        limitDrag()
+        trackDrag()
         if style.phone {
             let next = folded ? scroll.contentOffset.y > 2 : scroll.contentOffset.y >= 48
             if next != folded {
@@ -474,53 +466,25 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         nameMotion.stop()
         stopFling()
         dragPosition = scrollView.contentOffset
-        dragTarget = nil
         dragDirection = nil
-        dragWait.reset()
         hovered = nil
     }
 
-    private func limitDrag() {
+    private func trackDrag() {
         guard scroll.isDragging, let previous = dragPosition else { return }
         let proposed = scroll.contentOffset
         let dx = proposed.x - previous.x, dy = proposed.y - previous.y
         guard max(abs(dx), abs(dy)) > 0.01 else { return }
-        let horizontal = !style.nowList && abs(dx) > abs(dy)
-        if horizontal {
-            dragTarget = nil
-            dragDirection = dx > 0 ? "right" : "left"
-            dragPosition = proposed
-            dragWait.reset()
-            return
-        }
-        let position = previous.y
-        let change = dy
-        let forward = change > 0
-        let edge = loadedRowEdge(previous, forward: forward)
-        let room = max(0, edge.map { forward ? $0 - position : position - $0 } ?? 0)
-        dragTarget = proposed
-        dragDirection = nil
-        if room >= abs(change) {
-            dragWait.reset()
-            dragPosition = proposed
-        } else if dragWait.mayPass(edge: edge, now: CACurrentMediaTime()) {
-            dragPosition = proposed
-        } else {
-            let limited = position + (forward ? room : -room)
-            let next = CGPoint(x: previous.x, y: limited)
-            dragPosition = next
-            guard next != proposed else { return }
-            applying = true
-            scroll.setContentOffset(next, animated: false)
-            applying = false
-        }
+        dragPosition = proposed
+        dragDirection = !style.nowList && abs(dx) > abs(dy)
+            ? (dx > 0 ? "right" : "left")
+            : (dy > 0 ? "down" : "up")
     }
 
     func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         let position = scrollView.contentOffset
         dragPosition = nil
-        dragTarget = nil
         dragDirection = nil
         let natural = clamped(targetContentOffset.pointee)
         let dx = abs(natural.x - position.x), dy = abs(natural.y - position.y)
@@ -532,7 +496,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         // The scroll view continues to handle the finger. Once it lifts,
         // the phone timeline can translate directly on the display link.
         if horizontal, style.phone { flingX = position.x }
-        flingWait.reset()
     }
 
     func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
@@ -560,30 +523,12 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let horizontal = abs(goal.x - offset.x) > 0.5
         let distance = horizontal ? goal.x - offset.x : goal.y - offset.y
         guard abs(distance) > 0.5 else { stopFling(); scrollSettled(); return }
-        let forward = distance > 0
-        let elapsed = min(0.04, max(0, link.timestamp - flingClock))
+        let step = guideTouchFlingStep(distance: distance, speed: flingSpeed, elapsed: link.timestamp - flingClock,
+            unit: horizontal ? scale : row, horizontal: horizontal)
         flingClock = link.timestamp
-        let speed = horizontal
-            ? min(scale * 180, max(scale * 55, abs(distance) * 1.8))
-            : max(row * 4, abs(distance) * 3.5)
-        var room = CGFloat.infinity
-        if !horizontal {
-            let edge = loadedRowEdge(offset, forward: forward)
-            let covered = max(0, edge.map { forward ? $0 - offset.y : offset.y - $0 } ?? 0)
-            if covered >= min(abs(distance), speed * 0.1) {
-                flingWait.reset()
-                room = covered
-            } else if !flingWait.mayPass(edge: edge, now: link.timestamp) {
-                room = covered
-            }
-        }
-        let position = horizontal ? offset.x : offset.y
-        let wantedSpeed = min(speed, room * 12)
-        flingSpeed += (wantedSpeed - flingSpeed) * min(1, elapsed * 16)
-        let allowed = min(abs(distance), flingSpeed * elapsed, room)
-        if diagnostics, room < 1 { flingBlocked += elapsed }
-        let next = position + (forward ? allowed : -allowed)
-        let proposed = horizontal ? CGPoint(x: next, y: offset.y) : CGPoint(x: offset.x, y: next)
+        flingSpeed = step.speed
+        let proposed = horizontal ? CGPoint(x: offset.x + step.delta, y: offset.y)
+            : CGPoint(x: offset.x, y: offset.y + step.delta)
         if proposed != offset {
             if flingX != nil {
                 flingX = proposed.x
@@ -592,26 +537,6 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             } else { scroll.setContentOffset(proposed, animated: false) }
         }
         reportWindow()
-    }
-
-    private func loadedRowEdge(_ offset: CGPoint, forward: Bool) -> CGFloat? {
-        let height = scroll.bounds.height
-        let right = offset.x + timeline.bounds.width
-        func loaded(_ index: Int) -> Bool {
-            guard let id = channels[index]["id"] as? String, let facts = details[id] else { return false }
-            if style.nowList { return facts["loading"] as? Bool == false }
-            if facts["empty"] as? Bool == true || facts["unavailable"] as? Bool == true { return true }
-            return coverage[id]?.intersects(offset.x, right) == true
-        }
-        if forward {
-            let start = min(channels.count, rowAt(offset.y + height))
-            let missing = (start..<min(channels.count, start + 16)).first { !loaded($0) }
-            return missing.map { rowTop($0) - height - rowHeight(max(0, $0 - 1)) }
-                ?? min(scroll.contentSize.height - height, rowTop(min(channels.count, start + 15)) - height)
-        }
-        let start = firstRow
-        let missing = stride(from: start, through: max(0, start - 15), by: -1).first { !loaded($0) }
-        return missing.map { rowTop($0) + 2 * rowHeight($0) } ?? rowTop(max(0, start - 14))
     }
 
     private func stopFling() {
@@ -625,10 +550,10 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             applying = wasApplying
         }
         if let start = flingStart {
-            GuideNativeDiagnostics.trace("Vela native guide glide touch rows=\((offset.y - start.offset.y) / row) minutes=\((offset.x - start.offset.x) / scale) blockedMs=\(flingBlocked * 1000) duration=\(CACurrentMediaTime() - start.time)")
+            GuideNativeDiagnostics.trace("Vela native guide glide touch rows=\((offset.y - start.offset.y) / row) minutes=\((offset.x - start.offset.x) / scale) duration=\(CACurrentMediaTime() - start.time)")
         }
-        flingStart = nil; flingBlocked = 0
-        flingGoal = nil; flingSpeed = 0; flingWait.reset()
+        flingStart = nil
+        flingGoal = nil; flingSpeed = 0
     }
 
     private func scrollSettled() {
@@ -649,7 +574,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let x = guideOffset.x / scale
         let width = timeline.bounds.width / scale
         var requestedMinute: CGFloat?, drive: String?
-        if let goal = flingGoal ?? dragTarget {
+        if let goal = flingGoal {
             let target = goal.x / scale
             if abs(target - x) > 0.5 {
                 drive = target > x ? "right" : "left"

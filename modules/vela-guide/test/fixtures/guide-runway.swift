@@ -29,6 +29,20 @@ struct GuideRunwayProbe {
         waiting.reset()
         precondition(!waiting.mayPass(edge: nil, now: 2))
         precondition(waiting.mayPass(edge: nil, now: 2.61))
+        let rowHeight: CGFloat = 54
+        var y: CGFloat = 0, speed: CGFloat = 0
+        let last = guideViewportOffset(CGPoint(x: 420, y: 2_000_000), content: content, viewport: viewport).y
+        for _ in 0..<120 where y < last {
+            let step = guideTouchFlingStep(distance: last - y, speed: speed, elapsed: 1 / 60,
+                unit: rowHeight, horizontal: false)
+            precondition(step.delta > 0, "Missing programme rows must not stall the fling")
+            y += step.delta
+            speed = step.speed
+        }
+        precondition(y == last, "Momentum stops at the last viewport")
+        let reverse = guideTouchFlingStep(distance: -80, speed: 0, elapsed: 1 / 60,
+            unit: rowHeight, horizontal: false)
+        precondition(reverse.delta < 0, "A new gesture reverses travel immediately")
         televisionTravel()
         televisionSelection()
         rowDeliveries()
