@@ -10,9 +10,10 @@ final class NetworkPath {
     private let queue = DispatchQueue(label: "app.ether.vela.network")
     private let lock = NSLock()
     private var meteredValue = false
+    private var connected = false
     private var started = false
     /// Hears every change (on the monitor's queue), once the app listens.
-    var changed: ((Bool) -> Void)?
+    var changed: ((Bool, Bool) -> Void)?
 
     var metered: Bool {
         start()
@@ -25,16 +26,20 @@ final class NetworkPath {
         if started { lock.unlock(); return }
         started = true
         // The path as it stands now, before the monitor's first update arrives.
-        meteredValue = Self.metered(monitor.currentPath)
+        let current = monitor.currentPath
+        meteredValue = Self.metered(current)
+        connected = current.status == .satisfied
         lock.unlock()
         monitor.pathUpdateHandler = { [weak self] path in
             guard let self else { return }
             let next = Self.metered(path)
+            let connected = path.status == .satisfied
             self.lock.lock()
-            let moved = next != self.meteredValue
+            let moved = next != self.meteredValue || connected != self.connected
             self.meteredValue = next
+            self.connected = connected
             self.lock.unlock()
-            if moved { self.changed?(next) }
+            if moved { self.changed?(next, connected) }
         }
         monitor.start(queue: queue)
     }

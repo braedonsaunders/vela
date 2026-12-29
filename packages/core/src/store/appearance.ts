@@ -54,6 +54,7 @@ export class Appearance {
      * there is none, and the built-ins come from the selected Ether server. */
     private readonly appOrigin?: string,
     private readonly waitForFollow = waitForEvents,
+    private readonly onConnected?: () => void,
   ) {
     session.onReset(() => {
       this.follower?.abort();
@@ -192,7 +193,16 @@ export class Appearance {
             if (!current() || connection.signal.aborted) continue;
             const scope = `${record.id}|${tokens?.viewer.id ?? ''}`;
             const floor = this.shownEpoch === epoch ? this.box.get().appearance.value?.revision ?? 0 : 0;
-            await followAppearance(record.origin, onEvent => adapter.streamViewerEvents(onEvent, connection.signal, lineup), floor,
+            let connected = false;
+            const open = (onEvent: Parameters<typeof adapter.streamViewerEvents>[0]) =>
+              adapter.streamViewerEvents(event => {
+                if (current() && !connection.signal.aborted && !connected) {
+                  connected = true;
+                  this.onConnected?.();
+                }
+                onEvent(event);
+              }, connection.signal, lineup);
+            await followAppearance(record.origin, open, floor,
               model => {
                 if (!current() || connection.signal.aborted) return;
                 failures = 0;

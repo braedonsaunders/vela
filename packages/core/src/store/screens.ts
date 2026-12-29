@@ -89,6 +89,7 @@ interface Entry {
   timeouts: Map<string, number>;
   openingAttempts?: number;
   openingRetry?: ReturnType<typeof setTimeout>;
+  openingRead?: AbortController;
   retryTimers: Set<ReturnType<typeof setTimeout>>;
   /** Live `vela.*` sources this page follows while shown (source name -> stop following). */
   live: Map<string, () => void>;
@@ -106,7 +107,8 @@ export const isBuiltInHref = (href: string) => href.startsWith('vela:');
 export class Screens {
   readonly records = new RecordStore();
   private readonly entries = new Map<string, Entry>();
-  private readonly documentReads = new Map<string, Promise<void>>();
+  private readonly documentReads = new Map<string, { read: Promise<void>; signal?: AbortSignal }>();
+  private openingActive = true;
   private seq = 0;
   private order = 0;
   private alertFollowers = 0;
@@ -212,32 +214,35 @@ export class Screens {
   // Documents
 
   /** Revalidate on entry and foregrounding. Keep the resolved tree while the server answers. */
-  loadDocument(href: string, revalidate = false): Promise<void> {
+  loadDocument(href: string, revalidate = false, signal?: AbortSignal): Promise<void> {
     if (isBuiltInHref(href)) { this.builtIn(href); return Promise.resolve(); }
     revalidate = revalidate && !this.session.screenPreview;
     if (this.box.get().screens.documents[href]?.load === 'ready' && !revalidate) return Promise.resolve();
     const pending = this.documentReads.get(href);
-    if (pending) return pending;
-    const read = this.readDocument(href, revalidate).finally(() => {
-      if (this.documentReads.get(href) === read) this.documentReads.delete(href);
+    if (pending && !pending.signal?.aborted) return pending.read;
+    const read = this.readDocument(href, revalidate, signal).finally(() => {
+      if (this.documentReads.get(href)?.read === read) this.documentReads.delete(href);
     });
-    this.documentReads.set(href, read);
+    this.documentReads.set(href, { read, signal });
     return read;
   }
 
   revalidateOpenDocuments(): Promise<void[]> {
     const hrefs = new Set([...this.entries.values()].filter(entry => entry.opened).map(entry => entry.request.href));
-    return Promise.all([...hrefs].map(href => this.loadDocument(href, true)));
+    return Promise.all([...hrefs].filter(href => this.box.get().screens.documents[href]?.load !== 'failed')
+      .map(href => this.loadDocument(href, true)));
   }
 
-  private async readDocument(href: string, revalidate: boolean): Promise<void> {
+  private async readDocument(href: string, revalidate: boolean, signal?: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
     const preview = this.session.screenPreview;
     const previous = this.box.get().screens.documents[href];
-    const current = () => epoch === this.session.epoch && preview === this.session.screenPreview;
-    if (!previous?.value) this.set('documents', documents => ({ ...documents, [href]: loading(previous) }));
+    const current = () => !signal?.aborted && epoch === this.session.epoch && preview === this.session.screenPreview;
+    if (!previous?.value && !signal) this.set('documents', documents => ({ ...documents, [href]: loading(previous) }));
     try {
-      const document = await (await this.api()).screenDocument(href, undefined, revalidate);
+      const api = await this.api();
+      if (!current()) return;
+      const document = await api.screenDocument(href, signal, revalidate);
       if (!current()) return;
       const problem = documentProblem(document, this.rendererVersion);
       if (problem) throw new Error(problem);
@@ -382,8 +387,7 @@ export class Screens {
         this.setPage(key, page => ({ ...page, href: request.href }));
       }
       if (entry.stale === 'refresh' || entry.stale === 'answer' && this.page(key)?.changing?.length) this.refreshStale(key, entry);
-      else if (!entry.opened && this.page(key)?.load === 'failed') void this.retry(key);
-      else if (!entry.opened && entry.hiddenAt && now - entry.hiddenAt > RESHOW_GRACE_MS && this.page(key)?.load !== 'loading') this.refresh(key);
+      else if (!entry.opened && entry.hiddenAt && now - entry.hiddenAt > RESHOW_GRACE_MS && this.page(key)?.load === 'ready') this.refresh(key);
       else if (switchingParams && prior.pinReads?.size) {
         // A tap can return to an already cached address, including the implicit default.
         // Keep its correct cached rows while the viewer's request supersedes the pin.
@@ -401,7 +405,8 @@ export class Screens {
     }
     entry.shownAt = ++this.order;
     entry.hiddenAt = 0;
-    void this.loadDocument(request.href, entering);
+    if (this.box.get().screens.documents[request.href]?.load !== 'failed') void this.loadDocument(request.href, entering);
+    this.retryOpening(key, entry, true);
     this.bindLive(key, entry);
     this.startRefresh(key, entry);
     this.schedule();
@@ -459,8 +464,7 @@ export class Screens {
     entry.hiddenAt = Date.now();
     entry.hiddenOrder = ++this.order;
     if (entry.timer) { clearInterval(entry.timer); entry.timer = undefined; }
-    clearTimeout(entry.openingRetry);
-    entry.openingRetry = undefined;
+    this.cancelOpening(entry);
     // A hidden page stops following its live sources (a re-show follows them again).
     this.unbindLive(entry);
     this.evict();
@@ -491,6 +495,7 @@ export class Screens {
   /** Revalidate the published document even when the host's bootstrap href stays the same.
    * A changed document restarts the source read itself, using the new declarations. */
   private async refreshDocumentAndData(key: string, entry: Entry): Promise<void> {
+    if (!this.openingActive || this.page(key)?.load === 'failed') return;
     const href = entry.request.href;
     const before = this.documentOf(entry);
     await this.loadDocument(href, true);
@@ -498,22 +503,57 @@ export class Screens {
         (!before || this.documentOf(entry) === before)) this.refresh(key);
   }
 
-  /** Recover failed opening reads on the same backoff as sources. The failure stays actionable
-   * while waiting, and closing the page cancels its scheduled work. */
-  private retryOpening(key: string, entry: Entry): void {
-    if (this.entries.get(key) !== entry || !entry.opened || entry.openingRetry ||
-        isBuiltInHref(entry.request.href) || this.session.screenPreview) return;
+  setOpeningActive(active: boolean): void {
+    if (active === this.openingActive) return;
+    this.openingActive = active;
+    if (active) this.wakeOpeningRetries();
+    else for (const entry of this.entries.values()) this.cancelOpening(entry);
+  }
+
+  /** A foreground page can immediately probe again when connectivity is restored. */
+  wakeOpeningRetries(): void {
+    if (!this.openingActive) return;
+    for (const [key, entry] of this.entries) {
+      clearTimeout(entry.openingRetry);
+      entry.openingRetry = undefined;
+      this.retryOpening(key, entry, true);
+    }
+  }
+
+  private cancelOpening(entry: Entry): void {
+    clearTimeout(entry.openingRetry);
+    entry.openingRetry = undefined;
+    entry.openingRead?.abort();
+  }
+
+  /** Keep the opening error and its manual retry visible during automatic probes. */
+  private retryOpening(key: string, entry: Entry, immediate = false): void {
+    if (!this.openingActive || this.entries.get(key) !== entry || !entry.opened || entry.openingRetry ||
+        entry.openingRead || isBuiltInHref(entry.request.href) || this.session.screenPreview) return;
     const document = this.box.get().screens.documents[entry.request.href];
     const page = this.page(key);
     const docFailed = document?.load === 'failed' && (document.status === undefined || document.failure === 'temporary');
     const dataFailed = page?.load === 'failed' && !['not_found', 'update_required', 'preview_expired'].includes(page.failure ?? '');
-    const attempts = entry.openingAttempts ?? 0;
-    if ((!docFailed && !dataFailed) || attempts >= this.timeoutRetryMs.length) return;
+    if (!docFailed && !dataFailed) {
+      if (document?.load === 'ready' && page?.load === 'ready') entry.openingAttempts = 0;
+      return;
+    }
+    const attempt = entry.openingAttempts ?? 0;
+    const delay = this.timeoutRetryMs[attempt] ??
+      Math.min(30_000, (this.timeoutRetryMs.at(-1) ?? 1500) * 2 ** Math.min(20, attempt - this.timeoutRetryMs.length + 1));
     entry.openingRetry = setTimeout(() => {
       entry.openingRetry = undefined;
-      entry.openingAttempts = attempts + 1;
-      void this.retry(key).then(() => this.retryOpening(key, entry));
-    }, this.timeoutRetryMs[attempts]);
+      const controller = entry.openingRead = new AbortController();
+      const signal = controller.signal;
+      entry.openingAttempts = attempt + 1;
+      const reads: Promise<void>[] = [];
+      if (docFailed) reads.push(this.loadDocument(entry.request.href, true, signal));
+      if (dataFailed) reads.push(this.read(key, undefined, true, signal));
+      void Promise.all(reads).finally(() => {
+        if (entry.openingRead === controller) entry.openingRead = undefined;
+        this.retryOpening(key, entry, signal.aborted);
+      });
+    }, immediate ? 0 : delay);
   }
 
   /** Read again what the page shows: its eager sources and the lazy ones it asked for. */
@@ -570,6 +610,7 @@ export class Screens {
     const page = this.page(key);
     const entry = this.entries.get(key);
     if (!page || !entry) return;
+    if (!sources?.length) this.cancelOpening(entry);
     const document = this.box.get().screens.documents[entry.request.href];
     const reads: Promise<void>[] = [];
     if (!sources?.length && document?.load === 'failed') reads.push(this.loadDocument(entry.request.href, true));
@@ -588,9 +629,9 @@ export class Screens {
    * on the device; the rest go to Ether (never for a built-in page). Sources being read keep their
    * value with `pending`; an answer overtaken by a later read of the same source is dropped.
    */
-  private async read(key: string, sources?: readonly string[], quiet = false): Promise<void> {
+  private async read(key: string, sources?: readonly string[], quiet = false, signal?: AbortSignal): Promise<void> {
     const entry = this.entries.get(key);
-    if (!entry) return;
+    if (!entry || signal?.aborted) return;
     const document = this.documentOf(entry);
     const builtIn = isBuiltInHref(entry.request.href);
     if (builtIn && !document) {
@@ -599,7 +640,7 @@ export class Screens {
       this.setPage(key, page => ({ ...page, pending: {}, load: 'failed', error: problem, failure: 'not_found' }));
       return;
     }
-    if (!document) return this.readRemote(key, sources, quiet);
+    if (!document) return this.readRemote(key, sources, quiet, signal);
     const wanted = sources ? [...new Set(sources)] : eagerSources(document, entry.lazy);
     const local = wanted.filter(name => builtIn || LocalSources.isLocal(document.sources[name]));
     const remote = wanted.filter(name => !local.includes(name));
@@ -611,7 +652,7 @@ export class Screens {
     const reads: Promise<void>[] = [];
     if (local.length) reads.push(this.readLocal(key, entry, local, false, quiet));
     // A whole read stays whole for Ether (it skips `vela.*` sources), unless every source is local.
-    if (sources ? remote.length : remote.length || (!local.length && !builtIn)) reads.push(this.readRemote(key, sources ? remote : undefined, quiet));
+    if (sources ? remote.length : remote.length || (!local.length && !builtIn)) reads.push(this.readRemote(key, sources ? remote : undefined, quiet, signal));
     await Promise.all(reads);
   }
 
@@ -769,14 +810,14 @@ export class Screens {
   }
 
   /** Ether's half of a read. */
-  private async readRemote(key: string, sources?: readonly string[], quiet = false): Promise<void> {
+  private async readRemote(key: string, sources?: readonly string[], quiet = false, signal?: AbortSignal): Promise<void> {
     const entry = this.entries.get(key);
-    if (!entry) return;
+    if (!entry || signal?.aborted) return;
     // Ether reads at most 16 sources at once.
     if (sources && sources.length > MAX_SOURCES) {
       const names = [...new Set(sources)];
       const reads: Promise<void>[] = [];
-      for (let at = 0; at < names.length; at += MAX_SOURCES) reads.push(this.readRemote(key, names.slice(at, at + MAX_SOURCES), quiet));
+      for (let at = 0; at < names.length; at += MAX_SOURCES) reads.push(this.readRemote(key, names.slice(at, at + MAX_SOURCES), quiet, signal));
       await Promise.all(reads);
       return;
     }
@@ -788,14 +829,16 @@ export class Screens {
     const marked = named ?? [...new Set([...Object.keys(before?.sources ?? {}), ...(before?.changing ?? [])])]
       .filter(name => !isLazy(this.documentOf(entry), name) && !this.isLocalSource(entry, name));
     if (marked.length && !quiet) this.setPage(key, page => ({ ...page, pending: { ...page.pending, ...Object.fromEntries(marked.map(name => [name, true])) } }));
-    const valid = () => epoch === this.session.epoch && this.entries.get(key) === entry && seq > (entry.invalidatedAt ?? 0);
+    const valid = () => !signal?.aborted && epoch === this.session.epoch && this.entries.get(key) === entry && seq > (entry.invalidatedAt ?? 0);
     // An answer for a source is current unless a later read asked for it (by name, or as a whole
     // read covering every source that is not lazy).
     const current = (name: string) => Math.max(entry.seq.get(name) ?? 0, isLazy(this.documentOf(entry), name) || this.isLocalSource(entry, name) ? 0 : entry.whole) <= seq;
     try {
-      const data = await (await this.api()).screenData(entry.request.target, {
+      const api = await this.api();
+      if (!valid()) return;
+      const data = await api.screenData(entry.request.target, {
         ...(named ? { sources: named } : {}), params: entry.request.params, context: serverContext(entry.request.context), tz: localeContext().timeZone,
-      });
+      }, signal);
       if (!valid()) return;
       this.records.merge(data?.records);
       const answered = data?.sources && typeof data.sources === 'object' ? data.sources : {};
@@ -1221,7 +1264,11 @@ export class Screens {
     const now = Date.now();
     if (now - this.renewedAt < RENEW_MIN_MS) return;
     this.renewedAt = now;
-    for (const [key, entry] of this.entries) if (entry.opened) this.refresh(key);
+    for (const [key, entry] of this.entries) {
+      if (!entry.opened) continue;
+      if (this.page(key)?.load === 'failed') this.retryOpening(key, entry);
+      else this.refresh(key);
+    }
   }
 
   /** One frame: records into the pool (the pages reaching them move their rev), a source into
@@ -1289,7 +1336,7 @@ export class Screens {
     this.refused = undefined;
     for (const entry of this.entries.values()) {
       if (entry.timer) clearInterval(entry.timer);
-      clearTimeout(entry.openingRetry);
+      this.cancelOpening(entry);
       for (const timer of entry.retryTimers) clearTimeout(timer);
       this.unbindLive(entry);
     }
@@ -1301,7 +1348,7 @@ export class Screens {
     const preview = this.box.get().screens.preview;
     this.box.update('screens', () => ({ ...initialScreens, preview }));
     for (const [key, entry] of open) {
-      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, invalidatedAt: undefined, stale: undefined, refreshingAt: undefined, openingRetry: undefined, openingAttempts: undefined,
+      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, invalidatedAt: undefined, stale: undefined, refreshingAt: undefined, openingRetry: undefined, openingRead: undefined, openingAttempts: undefined,
         lazy: new Set(), revs: new Map(), refs: new Set(), timer: undefined, timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map(), continuations: undefined };
       this.entries.set(key, fresh);
       if (isBuiltInHref(entry.request.href)) this.builtIn(entry.request.href);
