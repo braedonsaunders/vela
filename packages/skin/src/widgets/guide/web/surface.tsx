@@ -156,11 +156,21 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     }
     if (engine.pending(index, minute) && !engine.unavailable(index, minute)) return;
     const watch = msg('ui.watchChannel', { channel: channel.name });
-    if (!row?.listed || engine.unavailable(index, minute)) return { id: `guide-empty-${channel.id}`, label: watch,
-      channel: channel.id, index, minute, left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12), height };
+    if (!row?.listed || engine.unavailable(index, minute)) return channelTarget(index, minute);
     const gap = engine.gap(index, minute);
     if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, channel: channel.id, index, minute,
       ...bounds(gap.from, gap.to), top, height };
+  }
+
+  /** The whole visible row, for a channel with no programme to name. */
+  function channelTarget(index: number, minute: number): Target | undefined {
+    const channel = engine.channels[index];
+    if (!channel) return;
+    const rowTop = index * engine.rowHeight + 5;
+    const top = Math.max(rowTop, engine.y);
+    return { id: `guide-empty-${channel.id}`, label: msg('ui.watchChannel', { channel: channel.name }), channel: channel.id, index, minute,
+      left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12),
+      height: Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top) };
   }
 
   function marker(node: HTMLButtonElement, mark: 'replay' | 'recording', testId: string | undefined, left: number) {
@@ -247,7 +257,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     movingButton = undefined;
     const window = engine.window();
     const ordered: Target[] = [];
-    const selected = programme(engine.index, engine.minute, true);
+    const active = activeButton();
+    // Focus rests on the row itself while its listings load. The channel name is another choice.
+    const selected = programme(engine.index, engine.minute, true)
+      ?? (active && !focusRail && !nativeScroll ? channelTarget(engine.index, engine.minute) : undefined);
     for (let i = window.first; i < window.last; i++) {
       const channel = engine.channels[i]!;
       const targets: Target[] = [];
@@ -273,7 +286,6 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     }
 
     const keep = new Set(ordered.map(target => target.id));
-    const active = activeButton();
     const selectedId = focusRail ? engine.channel && railId(engine.channel.id) : selected?.id;
     const entry = ordered.find(target => target.id === selectedId)
       ?? ordered.find(target => !!target.rail === focusRail) ?? ordered[0];
