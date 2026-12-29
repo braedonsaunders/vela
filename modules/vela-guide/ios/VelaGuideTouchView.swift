@@ -80,6 +80,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let first: Int, last: Int, from: CGFloat, to: CGFloat, folded: Bool
         let requestedMinute: CGFloat?, drive: String?, day: Int?
         let moving: Bool
+        let landingFirst: Int?, landingLast: Int?
     }
 
     required init(appContext: AppContext? = nil) {
@@ -589,6 +590,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let x = guideOffset.x / scale
         let width = timeline.bounds.width / scale
         var requestedMinute: CGFloat?, drive: String?
+        var landingFirst: Int?, landingLast: Int?
         if let goal = flingGoal {
             let target = goal.x / scale
             if abs(target - x) > 0.5 {
@@ -597,6 +599,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                     : max(0, floor((x - 120) / 30) * 30)
             } else if abs(goal.y - scroll.contentOffset.y) > 0.5 {
                 drive = goal.y > scroll.contentOffset.y ? "down" : "up"
+                let top = clamped(goal).y
+                // A downward phone gesture can fold the preview before it lands.
+                let height = style.phone && drive == "down" ? bounds.height : scroll.bounds.height
+                landingFirst = max(0, min(channels.count - 1, rowAt(top)))
+                landingLast = min(channels.count, rowAt(top + height) + 1)
             }
         }
         if scroll.isDragging, drive == nil { drive = dragDirection }
@@ -611,7 +618,8 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             from: floor(x / 30) * 30, to: min(minutes, ceil((x + width) / 30) * 30 + forwardRead), folded: folded,
             requestedMinute: requestedMinute, drive: drive,
             day: calendar.day(at: startsAt + Double(x) * 60_000)?.offset,
-            moving: !settled && (scroll.isDragging || scroll.isDecelerating || flingGoal != nil))
+            moving: !settled && (scroll.isDragging || scroll.isDecelerating || flingGoal != nil),
+            landingFirst: landingFirst, landingLast: landingLast)
         if rest { windowWork?.cancel(); windowWork = nil }
         guard next != oldWindow else { return }
         let time = CACurrentMediaTime()
@@ -623,6 +631,9 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             if let requestedMinute { event["requestedMinute"] = requestedMinute }
             if let drive { event["drive"] = drive }
             if let day = next.day { event["day"] = day }
+            if let first = next.landingFirst, let last = next.landingLast {
+                event["landingFirst"] = first; event["landingLast"] = last
+            }
             onWindow(event)
         } else if windowWork == nil {
             let work = DispatchWorkItem { [weak self] in self?.windowWork = nil; self?.reportWindow(rest: true) }

@@ -104,7 +104,7 @@ export interface NativeGuideProps {
     openOnAiring?: boolean; restoreSelection?: boolean; topRow?: number; awaitChannel?: boolean };
   active: boolean;
   diagnostics: boolean;
-  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean; nowList?: boolean } }): void;
+  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; landingFirst?: number; landingLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean; nowList?: boolean } }): void;
   onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'now' | 'earlier' | 'later' | 'details' | 'options' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean; groups?: boolean; heldBack?: boolean } }): void;
@@ -650,6 +650,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     };
   }, [androidTV, controller, compatibleListings, prepareData, data, wideTouchRunway, renderedListings, rowBudget, prepared, model,
     first, visibleCount, index, paintRows, drawingFrom, drawingTo, marks, reminders]);
+  const lastLanding = useRef<string | undefined>(undefined);
   const onWindow = useCallback(({ nativeEvent }: Parameters<NativeGuideProps['onWindow']>[0]) => {
     const p = latest.current;
     if (!p.active || nativeEvent.nowList !== undefined && nativeEvent.nowList !== (p.nowList === true)) return;
@@ -712,6 +713,15 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     });
     if (p.tvPanelOpen) return;
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
+    const landingKey = (!v.channel || p.rows[v.first]?.id === v.channel) &&
+      v.landingFirst !== undefined && v.landingLast !== undefined
+      ? `${v.landingFirst}:${v.landingLast}:${p.rows[v.landingFirst]?.id ?? ''}` : undefined;
+    if (landingKey !== lastLanding.current) {
+      lastLanding.current = landingKey;
+      if (landingKey && v.landingFirst !== undefined && v.landingLast !== undefined) {
+        controller?.prioritizeTouchGuideLanding(p.rows, v.landingFirst, v.landingLast);
+      } else if (v.drive === 'left' || v.drive === 'right') controller?.cancelTouchGuideLanding();
+    }
     const side = v.drive === 'left' || v.drive === 'right';
     // The time window can change while the channel index is stationary. Keep
     // the adjacent channels subscribed at that new time for the next gesture.

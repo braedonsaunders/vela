@@ -265,7 +265,7 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
     const lineup = guideLineup(channels);
     const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
     const start = Math.max(0, Math.min(anchor - 2, lineup.ordered.length - 30));
-    const firstRows = opening || initialLineup || ids?.length === 0
+    const firstRows = opening && !work?.landingViewport || initialLineup || ids?.length === 0
       ? lineup.ordered.slice(start, start + 30).map(c => c.id)
       : [];
     const requested = opening
@@ -512,7 +512,13 @@ export async function refreshGuideLineup(api: GuideApi, scope: string, clock: ()
 
 /** Open as soon as the pages read so far can show the requested channel and its neighbours. */
 async function openingLineup(api: GuideApi, scope: GuideScope, now: number, needs: string[], read?: object,
-  onLineupReady?: () => void, onFirstPage?: GuideReadOptions['onFirstPage'], beforePage?: GuideReadOptions['beforeLineupPage']): Promise<Channel[]> {
+  onLineupReady?: () => void, onFirstPage?: GuideReadOptions['onFirstPage'], beforePage?: GuideReadOptions['beforeLineupPage'],
+  landingViewport = false): Promise<Channel[]> {
+  const verified = scope.lineup?.last;
+  if (landingViewport && verified) {
+    const index = guideLineup(verified).index;
+    if (needs.every(id => index.has(id))) return verified;
+  }
   const whole = channelMetadata(api, scope, now, read, false, onFirstPage, beforePage);
   if (onLineupReady) void whole.then(onLineupReady, () => {});
   return scope.lineup?.opening?.read(whole, needs) ?? whole;
@@ -765,6 +771,8 @@ export interface GuideReadOptions {
   /** The server offers catch-up from channel archives (features.liveCatchUp): programmes carry `replay`. */
   archive?: boolean;
   archiveDays?: number;
+  /** An estimated touch destination already supplies the exact rows in the viewport. */
+  landingViewport?: boolean;
   /** The first visible rows must arrive together, including when a hand-off pins one channel. */
   initialLineup?: boolean;
   /** Open on the lineup's first page when it holds these channels; the model then says `partialLineup`. */
@@ -1126,7 +1134,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     channels: await cachedOpeningLineup(api, scope, now, options.openingRows, options.revalidate, options.onLineupReady, options.beforeLineupPage),
     anchor: options.opening?.[0],
   } : options?.opening && {
-    channels: await openingLineup(api, scope, now, options.opening, options.revalidate, options.onLineupReady, options.onFirstPage, options.beforeLineupPage),
+    channels: await openingLineup(api, scope, now, options.opening, options.revalidate, options.onLineupReady, options.onFirstPage, options.beforeLineupPage, options.landingViewport),
     anchor: options.opening[0],
   };
   if (cachedPriority) await cachedPriority;
