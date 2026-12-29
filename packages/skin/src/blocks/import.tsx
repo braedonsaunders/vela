@@ -181,7 +181,7 @@ export function PlaylistImportBlock({
         ))}
         {!batch.running && pickFiles ? (
           <View style={{ flexDirection: 'row' }}>
-            <ImportChip label={msg('music.import.pickFilesAgain')} on={false} onPress={() => void chooseFiles()} />
+            <ImportChip label={msg('music.import.pickFilesAgain')} onPress={() => void chooseFiles()} />
           </View>
         ) : null}
       </View>
@@ -231,8 +231,8 @@ export function PlaylistImportBlock({
               <>
                 {selected.map((file, index) => <Text key={index} style={m.text({ color: '$ui.ink' })}>{file.name}</Text>)}
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-                  <ImportChip label={msg('music.import.pickFilesAgain')} on={false} onPress={() => void chooseFiles()} />
-                  <ImportChip label={msg('music.import.clearFiles')} on={false} onPress={() => setSelected([])} />
+                  <ImportChip label={msg('music.import.pickFilesAgain')} onPress={() => void chooseFiles()} />
+                  <ImportChip label={msg('music.import.clearFiles')} onPress={() => setSelected([])} />
                   <ImportPrimaryButton label={msg('music.import.importFiles')} onPress={startSelectedFiles} testID="music-import-file-start" />
                 </View>
               </>
@@ -257,7 +257,7 @@ export function PlaylistImportBlock({
                     <ImportChip key={listed} label={importFormatName(listed)} on={format === listed} onPress={() => setFormat(listed)} />
                   )) : null}
                   {pickFiles ? (
-                    <ImportChip label={msg('music.import.pickFiles')} on={false} onPress={() => void chooseFiles()} />
+                    <ImportChip label={msg('music.import.pickFiles')} onPress={() => void chooseFiles()} />
                   ) : null}
                 </View>
               </View>
@@ -280,7 +280,7 @@ export function PlaylistImportBlock({
 
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                 {files.includes('m3u') ? (
-                  <ImportChip label={msg('music.import.loadSample')} on={false} onPress={() => { setFormat('m3u'); setFileName('Coastal M3U Mix'); setFileText(SAMPLE_M3U); }} />
+                  <ImportChip label={msg('music.import.loadSample')} onPress={() => { setFormat('m3u'); setFileName('Coastal M3U Mix'); setFileText(SAMPLE_M3U); }} />
                 ) : <View />}
                 <ImportPrimaryButton label={msg('music.import.start')} disabled={!fileText.trim() || load === 'loading'} onPress={() => void startFile()} testID="music-import-file-start" />
               </View>
@@ -465,7 +465,7 @@ export function ImportResultView({
           />
         </View>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10 }}>
-          {onReset ? <ImportChip label={resetLabel} on={false} onPress={onReset} /> : null}
+          {onReset ? <ImportChip label={resetLabel} onPress={onReset} /> : null}
           <ImportPrimaryButton
             label={saving ? msg('music.import.saving') : msg('music.import.savePlaylist', { count: number(includedCount) })}
             disabled={job.state !== 'done' || saving || includedCount <= 0}
@@ -473,7 +473,7 @@ export function ImportResultView({
             testID="music-import-save"
           />
         </View>
-      </View> : onReset ? <ImportChip label={resetLabel} on={false} onPress={onReset} /> : null}
+      </View> : onReset ? <ImportChip label={resetLabel} onPress={onReset} /> : null}
 
       {saveProblem ? <ImportNotice text={saveProblem} /> : null}
 
@@ -720,12 +720,12 @@ function UnmatchedTrackRow({
             const selected = candidate.id === chosenId;
             const album = candidate.media?.parents.find(p => p.role === 'album')?.name ?? '';
             const formatFact = candidate.media?.facts.find(f => f.label === 'Format')?.value ?? '';
-            const details = [
-              album,
+            const release = [
               candidate.yearLabel,
               formatFact,
               candidate.media?.clockLabel || (candidate.durationSeconds ? clock(candidate.durationSeconds) : ''),
             ].filter(Boolean).join(' · ');
+            const spoken = [candidate.name, album, release].filter(Boolean).join(', ');
 
             return (
               <Pressable
@@ -734,7 +734,7 @@ function UnmatchedTrackRow({
                 testID={`music-import-candidate-${item.index}-${candidate.id}`}
                 accessibilityRole="radio"
                 accessibilityState={{ checked: selected }}
-                accessibilityLabel={`${candidate.name}, ${details}`}
+                accessibilityLabel={spoken}
                 style={[
                   NO_RING,
                   {
@@ -754,7 +754,7 @@ function UnmatchedTrackRow({
                     {album || candidate.name}
                   </Text>
                   <Text numberOfLines={1} style={m.text({ 'font-size': '12px', color: '$ui.inkSecondary' })}>
-                    {details}
+                    {release}
                   </Text>
                 </View>
                 <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12, backgroundColor: selected ? m.ui.accent : m.ui.control }}>
@@ -771,12 +771,14 @@ function UnmatchedTrackRow({
   );
 }
 
-function ImportChip({ label, on, onPress }: { label: string; on: boolean; onPress(): void }) {
+/** One choice of a set (`on` says whether it is the chosen one), or without `on` a plain action. */
+function ImportChip({ label, on, onPress }: { label: string; on?: boolean; onPress(): void }) {
   const m = useMediaLook();
   const { state, handlers } = useInteraction();
   const lit = state.hover || state.focus;
   return (
-    <Pressable {...handlers} onPress={onPress} accessibilityRole="radio" accessibilityState={{ checked: on }} accessibilityLabel={label}
+    <Pressable {...handlers} onPress={onPress} accessibilityLabel={label}
+      {...(on === undefined ? { accessibilityRole: 'button' as const } : { accessibilityRole: 'radio' as const, accessibilityState: { checked: on } })}
       style={[NO_RING, { ...controlHeight(34), paddingHorizontal: 14, borderRadius: 17, justifyContent: 'center',
         backgroundColor: on ? m.ui.ink : lit ? m.ui.controlHover : m.ui.control,
         borderWidth: m.tv ? 2 : 0, borderColor: m.tv && state.focus ? m.ui.accent : 'transparent' },
