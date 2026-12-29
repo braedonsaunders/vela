@@ -583,13 +583,50 @@ test('a plugin action refreshes a recently hidden sibling once on return and rej
   await flush();
   expect(h.api.calls).toHaveLength(5);
   expect(h.api.calls[4]!.read.params).toEqual({ league: 'b' });
-  expect(h.page(b.key).sources.viewer).toEqual(['old-team']);
+  expect(h.page(b.key).sources.viewer).toEqual(['new-team']);
   h.api.calls[4]!.resolve({ sources: { viewer: ['new-team'], hero: 'held', schedule: [] } });
   await flush();
   beforeAction.resolve({ rev: 99, sources: { viewer: ['old-team'] }, live: { topic: 'stale' } });
   await flush();
   expect(h.page(b.key)).toMatchObject({ sources: { viewer: ['new-team'] }, pending: {} });
   expect(h.page(b.key).topic).toBeUndefined();
+});
+
+test('after a follow, a sibling whose reread fails keeps the followed teams, and says so while it retries', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { viewer: [], hero: 'held', schedule: ['before'] } });
+  const today = open(h);
+  const tomorrow = open(h, { date: 'tomorrow' });
+  await flush();
+  today.release();
+  h.api.auto = null;
+  const action = h.screens.action(tomorrow.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ sources: { viewer: ['team'], schedule: ['tomorrow'] } });
+  await action;
+  // The day picked decides the schedule, so that answer is not this page's.
+  expect(h.page(today.key).sources).toMatchObject({ viewer: ['team'], schedule: ['before'] });
+  h.api.auto = () => ({ sources: {}, errors: { viewer: { code: 'unavailable', retry: true }, schedule: { code: 'unavailable', retry: true } } });
+  open(h);
+  await flush();
+  expect(h.page(today.key).pending).toEqual({ viewer: true, schedule: true });
+  expect(h.page(today.key).sources.viewer).toEqual(['team']);
+  await settle();
+  await flush();
+  expect(h.page(today.key)).toMatchObject({ pending: {}, errors: { viewer: 'unavailable', schedule: 'unavailable' }, sources: { viewer: ['team'] } });
+});
+
+test('an action that answers a failed source ends its failure', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { hero: 'held' }, errors: { viewer: { code: 'unavailable' } } });
+  const a = open(h);
+  await flush();
+  expect(h.page(a.key).errors).toEqual({ viewer: 'unavailable' });
+  const action = h.screens.action(a.key, { name: 'follow' });
+  await flush();
+  h.api.actions[0]!.resolve({ sources: { viewer: ['team'] } });
+  await action;
+  expect(h.page(a.key)).toMatchObject({ errors: {}, sources: { viewer: ['team'] } });
 });
 
 test('a new parameter key seeded from the acting page reads all eager sources after a plugin action', async () => {
@@ -646,7 +683,7 @@ test('a parameter picked during reopen reads the viewer source even while the ol
   await flush();
   const reopenRead = h.api.calls[2]!;
   expect(reopenRead.read.params).toEqual({});
-  expect(h.page(reopened.key)).toMatchObject({ pending: {}, sources: { viewer: ['old-team'] } });
+  expect(h.page(reopened.key)).toMatchObject({ pending: {}, sources: { viewer: ['new-team'] } });
   reopened.release();
   const pinned = open(h, { standingsLeague: 'nba' }, reopened.key);
   await flush();
@@ -655,7 +692,7 @@ test('a parameter picked during reopen reads the viewer source even while the ol
   reopenRead.resolve({ sources: { viewer: ['new-team'] } });
   await flush();
   expect(h.page(reopened.key).sources.viewer).toEqual(['new-team']);
-  expect(h.page(pinned.key).sources.viewer).toEqual(['old-team']);
+  expect(h.page(pinned.key).sources.viewer).toEqual(['new-team']);
   pinRead.resolve({ sources: { viewer: ['new-team'] } });
   await flush();
   expect(h.page(pinned.key).sources.viewer).toEqual(['new-team']);

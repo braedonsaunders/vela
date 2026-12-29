@@ -768,7 +768,9 @@ export class Screens {
           failures[name] = typeof error?.code === 'string' && error.code ? error.code : 'unavailable';
         }
         for (const name of [...marked, ...Object.keys(answered), ...Object.keys(errors)]) if (current(name)) delete pending[name];
-        for (const name of retrying) if (!quiet || page.changing?.includes(name)) pending[name] = true;
+        // What a page held before the viewer's change says something untrue (no games for a team
+        // followed since): while its reread is being retried, the document can tell that it is waiting.
+        for (const name of retrying) if (!quiet || entry.stale || page.pending[name] || page.changing?.includes(name)) pending[name] = true;
         const topic = typeof data?.live?.topic === 'string' && data.live.topic ? data.live.topic : page.topic;
         const changing = page.changing?.filter(name => !Object.hasOwn(answered, name) || !current(name));
         return { ...page, sources: values, pending, errors: failures, continuations, changing, load: 'ready', rev: Math.max(page.rev, rev), ...(topic ? { topic } : {}) };
@@ -883,6 +885,7 @@ export class Screens {
       const affected = [...this.entries].filter(([, other]) => sameScreenPlugin(target, other.request.target));
       for (const [otherKey, other] of affected) this.invalidateRead(otherKey, other, otherKey === key ? 'answer' : 'refresh');
       this.apply(key, answer ?? {});
+      this.shareAnswer(entry, affected, answer ?? {});
       for (const [otherKey, other] of affected) if (other.opened) this.refreshStale(otherKey, other);
       return answer ?? {};
     } catch (error) {
@@ -916,6 +919,28 @@ export class Screens {
     return undefined;
   }
 
+  /** The same page under other params holds the answered sources too, where they read none of the
+   * params that differ: the viewer's followed teams do not depend on the day picked. They are still
+   * read again, but until then (or if that fails) they no longer show what was true before. */
+  private shareAnswer(from: Entry, affected: readonly (readonly [string, Entry])[], answer: V.ScreenActionAnswer): void {
+    const sources = answer.sources && typeof answer.sources === 'object' ? answer.sources : {};
+    const document = this.documentOf(from);
+    if (!document || !Object.keys(sources).length || Object.keys(serverContext(from.request.context)).length) return;
+    for (const [key, entry] of affected) {
+      const page = this.page(key);
+      if (entry === from || !page || !sameTarget(entry.request.target, from.request.target)) continue;
+      const names = Object.keys(sources);
+      const differing = new Set(sourcesToReread(document, changedParams(from.request.params, entry.request.params), names, entry.lazy));
+      const shared = names.filter(name => !differing.has(name) && (name in page.sources || name in page.errors));
+      if (!shared.length) continue;
+      this.setPage(key, page => ({ ...page,
+        sources: { ...page.sources, ...Object.fromEntries(shared.map(name => [name, sameJSON(page.sources[name], sources[name]) ? page.sources[name] : sources[name]])) },
+        errors: Object.fromEntries(Object.entries(page.errors).filter(([name]) => !shared.includes(name))),
+      }));
+      this.track(key);
+    }
+  }
+
   private apply(key: string, answer: V.ScreenActionAnswer): void {
     this.records.merge(answer.records);
     const sources = answer.sources && typeof answer.sources === 'object' ? answer.sources : {};
@@ -928,6 +953,7 @@ export class Screens {
           [name, sameJSON(page.sources[name], value) ? page.sources[name] : value])) },
         changing: page.changing?.filter(name => !Object.hasOwn(sources, name)),
         pending: Object.fromEntries(Object.entries(page.pending).filter(([name]) => !Object.hasOwn(sources, name))),
+        errors: Object.fromEntries(Object.entries(page.errors).filter(([name]) => !Object.hasOwn(sources, name))),
       }));
       this.track(key);
       if (entry) this.readDependents(key, entry, Object.keys(sources));
