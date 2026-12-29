@@ -17,6 +17,11 @@ describe('playlistImportSources', () => {
     expect(playlistImportSources({ ...deezerOnly, links: [...deezerOnly.links], files: [...deezerOnly.files] })).toEqual({ links: ['deezer'], files: ['m3u', 'csv'], maxTracks: 500 });
   });
 
+  test('accepts JSON alongside the older formats only when advertised', () => {
+    expect(playlistImportSources({ ...lab, files: ['json', 'm3u', 'csv', 'json'] })?.files).toEqual(['m3u', 'csv', 'json']);
+    expect(playlistImportSources(lab)?.files).toEqual(['m3u', 'csv']);
+  });
+
   test('offers nothing the server does not list', () => {
     expect(playlistImportSources(undefined)).toBeNull();
     expect(playlistImportSources({ available: false, links: ['deezer'], files: ['m3u'], maxTracks: 500 })).toBeNull();
@@ -84,7 +89,7 @@ describe('startPlaylistImport refusals', () => {
 
   test('a format the server does not list is refused without a round trip', async () => {
     const { music, box, calls } = harness({ ...lab, files: ['csv'] }, async () => ({ id: 'never' }));
-    await music.startPlaylistImport('10', { file: { name: 'mix.m3u', format: 'm3u', text: '#EXTM3U' } });
+    await music.startPlaylistImport('10', { file: { name: 'Music.json', format: 'json', text: '{}' } });
     expect(calls).toEqual([]);
     expect(box.get().music.playlistImport).toMatchObject({ load: 'failed', code: 'unsupported_file' });
   });
@@ -117,4 +122,71 @@ describe('startPlaylistImport refusals', () => {
     await music.startPlaylistImport('10', { url: 'https://www.deezer.com/playlist/908622995' });
     expect(box.get().music.playlistImport).toMatchObject({ load: 'failed', code: 'unavailable' });
   });
+});
+
+const picked = (name: string, text: string) => ({ name, size: 0, readText: async () => text });
+
+test('the file limit counts UTF-8 bytes per file before POST', async () => {
+  const { music, calls, box } = harness(lab, async () => ({ id: 'never' }));
+  const text = 'é'.repeat(2 * 1024 * 1024 + 1);
+  await music.importPlaylistFiles('music', [picked('Unicode.CSV', text)]);
+  expect(calls).toEqual([]);
+  expect(box.get().music.importBatch?.results[0]?.result).toMatchObject({ load: 'failed', code: 'file_too_large' });
+});
+
+test('serial file jobs preserve original filenames, applied 0, alternate albums and earlier results after a failure', async () => {
+  const requests: V.PlaylistImportRequest[] = [];
+  const firstMatching = Promise.withResolvers<void>();
+  const miss: V.PlaylistImportUnmatched = {
+    index: 1, source: { title: 'Unmapped Path', artist: 'Mock Meadow' }, reason: 'not_found',
+  };
+  const match: V.PlaylistImportMatch = {
+    index: 0,
+    by: 'another_album',
+    source: { title: 'Lanterns', artist: 'Mock Meadow', album: 'Clouds' },
+    matchedAlbum: 'Windows',
+    title: { id: 'lanterns', kind: 'episode', name: 'Lanterns', summary: '', genres: [], artwork: [] },
+  };
+  const feature: V.ServerCapabilities['features']['playlistImport'] = { ...lab, files: ['json', 'csv'] };
+  let firstPoll = true;
+  const { music, calls, box } = harness(feature, async request => {
+    requests.push(request);
+    return { id: String(requests.length) };
+  }, async id => {
+    if (id === '1' && firstPoll) {
+      firstPoll = false;
+      firstMatching.resolve();
+      return { id, state: 'matching', name: 'First', total: 2, done: 1, applied: 0, matched: [match], unmatched: [] };
+    }
+    if (id === '1') return {
+      id, state: 'done', name: 'First', total: 2, done: 2, applied: 0, matched: [match], unmatched: [miss],
+    };
+    if (id === '2') return { ...failedJob(id, 'import_failed'), total: 100, done: 50, applied: 9 };
+    return { id, state: 'done', name: 'Third', total: 1, done: 1, matched: [], unmatched: [miss] };
+  });
+
+  const files = [picked('Your Library.JSON', '{}\n'), picked('L’été.json', '{}'), picked('Review.csv', 'Track,Artist')];
+  const run = music.importPlaylistFiles('selected-library', files);
+  await firstMatching.promise;
+  expect(requests).toHaveLength(1);
+  await music.importPlaylistFiles('selected-library', [picked('Concurrent.json', '{}')]);
+  expect(requests).toHaveLength(1);
+  await run;
+
+  expect(calls).toEqual(['start:json', 'poll:1', 'poll:1', 'start:json', 'poll:2', 'start:csv', 'poll:3']);
+  expect(requests.map(({ library, file }) => ({ library, file }))).toEqual([
+    { library: 'selected-library', file: { name: 'Your Library.JSON', format: 'json', text: '{}\n' } },
+    { library: 'selected-library', file: { name: 'L’été.json', format: 'json', text: '{}' } },
+    { library: 'selected-library', file: { name: 'Review.csv', format: 'csv', text: 'Track,Artist' } },
+  ]);
+  const batch = box.get().music.importBatch!;
+  expect(batch.running).toBe(false);
+  expect(batch.results).toMatchObject([
+    { name: 'Your Library.JSON', result: { load: 'ready', value: {
+      applied: 0, matched: [{ by: 'another_album', source: match.source, matchedAlbum: 'Windows' }], unmatched: [miss],
+    } } },
+    { name: 'L’été.json', result: { load: 'failed', value: { state: 'failed', done: 50, applied: 9 } } },
+    { name: 'Review.csv', result: { load: 'ready', value: { state: 'done' } } },
+  ]);
+  expect(batch.results[2]?.result.value?.applied).toBeUndefined();
 });

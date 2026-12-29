@@ -69,7 +69,7 @@ export type SearchKind = string;
 export type SearchKindCapability = string | { id: string; label?: string };
 export interface SearchOptions { sort?: SearchSort; direction?: SearchDirection; kind?: SearchKind; library?: ID }
 export type HistoryRecapPeriod = 'week' | 'month' | 'year' | 'all';
-export type PlaylistImportFormat = 'm3u' | 'csv';
+export type PlaylistImportFormat = 'm3u' | 'csv' | 'json';
 export interface ServerCapabilities {
   /** Complete, unpaginated live guide windows when advertised. */
   liveGuideWindow?: { maxChannels: number; maxWindowMinutes: number };
@@ -865,12 +865,14 @@ export interface HistoryRecap {
 
 /** Source track metadata parsed from an imported playlist link or file (features.playlistImport). */
 export interface ImportSource { title: string; artist: string; album?: string; isrc?: string; durationSeconds?: number }
-export interface PlaylistImportMatch { index: number; source: ImportSource; title: Title; by: 'isrc' | 'title' }
+export interface PlaylistImportMatch { index: number; source: ImportSource; title: Title; by: 'isrc' | 'title' | 'another_album'; matchedAlbum?: string }
 export interface PlaylistImportUnmatched { index: number; source: ImportSource; reason: 'not_found' | 'ambiguous'; candidates?: Title[] }
 /** GET /playlists/import/:id (features.playlistImport). */
 export interface PlaylistImport {
   id: ID; state: 'reading' | 'matching' | 'done' | 'failed'; name: string; description?: string; artwork?: ArtworkRef[];
   total: number; done: number;
+  /** Entries already added by the server. Presence distinguishes automatic imports from review. */
+  applied?: number;
   matched: PlaylistImportMatch[];
   unmatched: PlaylistImportUnmatched[];
   error?: string;

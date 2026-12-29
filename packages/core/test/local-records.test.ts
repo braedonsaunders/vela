@@ -123,6 +123,18 @@ describe('the import record', () => {
     expect(value).toMatchObject({ state: 'matching', progress: 0.25, matched: [{ index: 0, item: { $record: 'item:m' }, by: 'isrc' }], unmatched: [{ index: 1, candidates: [{ $record: 'item:c1' }] }] });
     expect(Object.keys(records).sort()).toEqual(['item:c1', 'item:m']);
   });
+
+  test('automatic import fields reach the existing screen source when applied is zero', () => {
+    const { value } = importRecord({ load: 'ready', error: '', value: {
+      id: 'j', name: 'Library export', state: 'done', description: '', poster: '', total: 1, done: 1, applied: 0,
+      matched: [{ index: 0, card: card('m'), by: 'another_album', matchedAlbum: 'Windows',
+        source: { title: 'Lanterns', artist: 'Mock Meadow', album: 'Clouds' } }],
+      unmatched: [],
+    } });
+    expect(value).toMatchObject({
+      applied: 0, matched: [{ by: 'another_album', matchedAlbum: 'Windows', source: { title: 'Lanterns', album: 'Clouds' } }],
+    });
+  });
 });
 
 describe('lyrics lines', () => {
