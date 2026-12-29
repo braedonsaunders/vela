@@ -822,10 +822,11 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const canGoLive = live.behind > 0 || !!live.window?.delayed || !!live.archive || (live.paused && !!live.window?.seekable);
   const archiveStart = !timeline && live.archive === 'startOver' && !!live.window;
   const transport = tenFoot ? undefined : fitTransportControls(rowWidth === undefined ? Infinity : available,
-    [look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52), button, button, ...(timeline || rewind ? [button, button] : [])], {
+    [look.size(phoneRow ? PLAYER_BUTTON_WIDTH : 52), button, button, ...(timeline || rewind ? [button, button] : []),
+      ...(props.phoneNext ? [button + PHONE_NEXT_GAP] : [])], {
       liveMark: markOnBar ? [look.size(canGoLive ? LIVE_LABEL_WIDTH : 65)] : undefined,
       startOver: startOverLabel ? [look.size(START_OVER_LABEL_WIDTH)] : timeline || archiveStart ? [button] : undefined,
-      next: timeline && state.nextEpisode ? [button + (props.phoneNext ? PHONE_NEXT_GAP : 0)] : undefined,
+      next: timeline && state.nextEpisode && !props.phoneNext ? [button] : undefined,
       chapters: timeline ? [button] : undefined,
       fullscreen: view.fullscreen ? [button] : undefined,
       discTop: state.disc?.topMenu ? [button] : undefined,
