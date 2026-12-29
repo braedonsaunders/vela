@@ -5,7 +5,7 @@ import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '
 import { readManifestFiles, recordImmutableAssets } from '../../packages/skin/release/record-immutable-assets';
 import { command, keychain, output, sha256, verifySignature } from './signing';
 import { androidAssetName } from '../../packages/core/src/android-update';
-import { androidChannelName, checkAndroidApkBases, verifyAndroidChannel } from './android-channel';
+import { androidChannelName, androidPublicationPlan, checkAndroidApkBases, verifyAndroidChannel } from './android-channel';
 import { windowsReleaseAssets } from './windows-assets';
 const version = process.argv[2], dryRun = process.argv.includes('--dry-run'), testKey = process.argv.includes('--test-key');
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || testKey && !dryRun) throw new Error('Usage: publish.ts <version> --dry-run [--test-key] OR --approved=<version>');
@@ -41,7 +41,14 @@ const files = readManifestFiles(manifest.toString('utf8'));
 const record = resolve(import.meta.dir, '../..', publishedAssetsPath);
 checkImmutableAssets(files, await readPublishedAssets(record));
 if (await readFile(join(dir,'channel.json'),'utf8') !== bytes.toString('utf8') || await readFile(join(dir,'channel.json.sig'),'utf8') !== await readFile(descriptorFile+'.sig','utf8')) throw new Error('Stable channel differs from signed release');
-if (dryRun) { console.log(JSON.stringify({dryRun:true,version,filesVerified:uploads.length + (android ? android.versioned.length + android.aliases.length + android.metadata.length : 0),publicActions:0,directory:dir})); process.exit(0); }
+const androidPlan = android && androidPublicationPlan(version, android);
+if (dryRun) {
+  console.log(JSON.stringify({
+    dryRun: true, version, filesVerified: uploads.length + (androidPlan?.reduce((count, batch) => count + batch.files.length, 0) ?? 0),
+    publicActions: 0, directory: dir, androidPlan,
+  }));
+  process.exit(0);
+}
 const repo = 'braedonsaunders/vela', tag = `v${version}`;
 const notes = join(dir,'release-notes.txt');
 // Where to get each app, so the release page answers "how do I install this" on its own.
@@ -82,9 +89,8 @@ const recorded = await recordImmutableAssets(record, files);
 console.log(`Recorded ${recorded} new immutable asset paths in ${publishedAssetsPath}`);
 const channel = Bun.spawn(['gh','release','view','vela-stable','--repo',repo],{stdout:'ignore',stderr:'inherit'});
 if (await channel.exited) await command(['gh','release','create','vela-stable','--repo',repo,'--target',descriptor.sourceRevision,'--draft','--title','Vela stable channel','--notes','Signed channel pointer; versioned release assets are immutable.']);
-if (android) {
-  await command(['gh','release','upload','vela-stable','--repo',repo,'--clobber',...android.aliases]);
-  await command(['gh','release','upload','vela-stable','--repo',repo,'--clobber',...android.metadata]);
+for (const { tag, files } of androidPlan?.slice(1) ?? []) {
+  await command(['gh','release','upload',tag,'--repo',repo,'--clobber',...files.map(name => join(dir, name))]);
 }
 // Channel changes last. A reader spanning the two uploads rejects a mismatched signature.
 await command(['gh','release','upload','vela-stable','--repo',repo,'--clobber',join(dir,'channel.json'),join(dir,'channel.json.sig')]);

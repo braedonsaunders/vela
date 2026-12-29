@@ -1,12 +1,12 @@
 import { expect, test } from 'bun:test';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { androidUpdateBaseForBuild, androidUpdateBaseMetadata, androidUpdateOrigin } from '../../../packages/core/src/android-update-base.js';
 import { androidAssetName } from '../../../packages/core/src/android-update';
-import { assertInstallPermission, apkReleaseInfo, assertAndroidApkBase } from '../android-artifacts';
-import { androidChannelName, writeSignedAndroidManifest } from '../android-channel';
+import { assertInstallPermission, apkReleaseInfo, assertAndroidApkBase, assertPlayManifest } from '../android-artifacts';
+import { androidChannelName, androidPublicationPlan, writeSignedAndroidManifest } from '../android-channel';
 import { verifySignature } from '../signing';
 
 const permission = 'android.permission.REQUEST_INSTALL_PACKAGES';
@@ -26,6 +26,28 @@ test('Android release guard rejects an AAB with install permission and an APK wi
   expect(() => assertInstallPermission(manifest(), 'aab')).not.toThrow();
   expect(() => apkReleaseInfo(withPermission, 'fixture-pin')).toThrow('APK does not trust the Android release signing identity');
   expect(apkReleaseInfo(withPermission)).toEqual({ version: '0.3.30', versionCode: 1_003_030, minSdk: 25 });
+});
+
+test('Play rejects updater metadata even when install permission is absent', () => {
+  expect(() => assertPlayManifest('<manifest><application/></manifest>')).not.toThrow();
+  for (const name of [androidUpdateBaseMetadata, 'app.ether.vela.UPDATE_PUBLIC_KEYS']) {
+    expect(() => assertPlayManifest(`<manifest><application>
+      <meta-data android:name="${name}" android:value="fixture"/>
+    </application></manifest>`)).toThrow('AAB contains Android updater metadata');
+  }
+});
+
+test('Android publication puts versioned APKs before stable aliases and the signed channel', () => {
+  const plan = androidPublicationPlan('0.3.30', {
+    versioned: ['androidtv', 'android'].map(kind => ({ path: `/stage/Vela-0.3.30-${kind}.apk`, sha256: 'fixture' })),
+    aliases: ['/stage/Vela-androidtv.apk', '/stage/Vela-android.apk'],
+    metadata: ['/stage/android.json', '/stage/android.json.sig'],
+  });
+  expect(plan).toEqual([
+    { tag: 'v0.3.30', files: ['Vela-0.3.30-androidtv.apk', 'Vela-0.3.30-android.apk'] },
+    { tag: 'vela-stable', files: ['Vela-androidtv.apk', 'Vela-android.apk'] },
+    { tag: 'vela-stable', files: ['android.json', 'android.json.sig'] },
+  ]);
 });
 
 test('Android release signs android.json over its exact bytes with Ed25519', async () => {
@@ -96,6 +118,56 @@ async function withLabApks(pin: string, run: (dir: string, env: NodeJS.ProcessEn
 }
 
 const releasePath = (name: string) => join(import.meta.dir, '..', name);
+
+test('Android release entry point runs isolated APK-only and Play prebuilds', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'vela-android-wrapper-'));
+  try {
+    await mkdir(join(dir, 'tools'));
+    await mkdir(join(dir, 'bin'));
+    await mkdir(join(dir, 'apps/vela/android'), { recursive: true });
+    await writeFile(join(dir, 'apps/vela/android/gradlew'), '#!/bin/sh\ntest "$1" = --stop\n', { mode: 0o700 });
+    await writeFile(join(dir, 'tools/android-release.sh'), await readFile(releasePath('../android-release.sh')));
+    await writeFile(join(dir, 'tools/android-env.sh'), 'export GRADLE_USER_HOME="$FIXTURE/gradle-home"\n');
+    await writeFile(join(dir, 'tools/android-tv.sh'), `#!/bin/bash
+set -eu
+printf '%s|%s|%s\\n' "$VELA_ANDROID_DISTRIBUTION" "\${VELA_ANDROID_UPDATE_PUBLIC_KEYS:-}" "$*" >>"$FIXTURE/calls"
+outputs="$FIXTURE/gradle-build/android/Vela/app/outputs"
+case "$VELA_ANDROID_DISTRIBUTION" in
+  apk) artifact="$outputs/apk/release/app-release.apk" ;;
+  aab) artifact="$outputs/bundle/release/app-release.aab" ;;
+esac
+[[ ! -e "$artifact" ]]
+mkdir -p "$(dirname "$artifact")"
+printf 'fixture' >"$artifact"
+`, { mode: 0o700 });
+    await writeFile(join(dir, 'bin/node'), '#!/bin/sh\necho 0.3.30\n', { mode: 0o700 });
+    await writeFile(join(dir, 'bin/bun'), '#!/bin/sh\ntest -s "$2"\n', { mode: 0o700 });
+    await writeFile(join(dir, 'bin/sha256sum'), '#!/bin/sh\ntest -s "$1"\n', { mode: 0o700 });
+    const outputs = join(dir, 'gradle-build/android/Vela/app/outputs');
+    for (const [format, folder] of [['apk', 'apk'], ['aab', 'bundle']] as const) {
+      const release = join(outputs, folder, 'release');
+      await mkdir(release, { recursive: true });
+      await writeFile(join(release, `app-release.${format}`), 'stale fixture');
+    }
+    const env = {
+      PATH: join(dir, 'bin') + ':/usr/bin:/bin', FIXTURE: dir,
+      VELA_ANDROID_KEYSTORE: join(dir, 'tools/android-env.sh'),
+      VELA_ANDROID_STORE_PASSWORD: 'fixture', VELA_ANDROID_KEY_PASSWORD: 'fixture',
+      VELA_ANDROID_UPDATE_PUBLIC_KEYS: 'public-fixture',
+    };
+    for (const variant of ['--apk-only', '--play']) {
+      const result = Bun.spawnSync(['/bin/bash', join(dir, 'tools/android-release.sh'), '--phone', variant, join(dir, 'out')], { env });
+      expect(result.stderr.toString()).toBe('');
+      expect(result.exitCode).toBe(0);
+    }
+    expect(await readFile(join(dir, 'calls'), 'utf8')).toBe(
+      'apk|public-fixture|--prebuild --no-install --phone\naab||--prebuild --bundle --phone\n',
+    );
+    for (const format of ['apk', 'aab']) {
+      expect(await readFile(join(dir, 'out', `Vela-0.3.30-android.${format}`), 'utf8')).toBe('fixture');
+    }
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
 
 test('Android release check, signing, and publication all reject a lab-built APK', async () => {
   await withLabApks('fixture-pin', async (dir, env) => {

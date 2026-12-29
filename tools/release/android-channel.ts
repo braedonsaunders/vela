@@ -1,7 +1,7 @@
 import { createReadStream } from 'node:fs';
 import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { androidAssetName, androidUpdateOrigin, parseAndroidManifest, verifyUpdateURLs,
   type AndroidManifest } from '../../packages/core/src/android-update';
 import { apkManifest, apkReleaseInfo, assertAndroidApkBase } from './android-artifacts';
@@ -87,4 +87,12 @@ export async function verifyAndroidChannel(dir: string, version: string, publicK
     aliases.push(alias);
   }
   return { versioned, aliases, metadata: [descriptor, descriptor + '.sig'] };
+}
+
+export function androidPublicationPlan(version: string, channel: Awaited<ReturnType<typeof verifyAndroidChannel>>) {
+  return [
+    { tag: `v${version}`, files: channel.versioned.map(asset => basename(asset.path)) },
+    { tag: 'vela-stable', files: channel.aliases.map(path => basename(path)) },
+    { tag: 'vela-stable', files: channel.metadata.map(path => basename(path)) },
+  ];
 }
