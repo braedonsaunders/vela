@@ -110,6 +110,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private val gridArtwork = GridArtworkQueue<Any>()
   private val gridPosters = GridPosterCache(context)
   private var gridArtworkDirection = 1
+  private var gridArtworkTravel = 0
+  private var gridArtworkSample = 0L
   private var reportedPosterRange: Pair<IntRange, Int>? = null
   private var posterWindow: Triple<IntRange, Int, Int>? = null
   private val drainArtwork = Runnable { gridArtwork.drain() }
@@ -181,12 +183,28 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     addView(pull, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
     outer.addOnScrollListener(object : RecyclerView.OnScrollListener() {
       override fun onScrolled(view: RecyclerView, dx: Int, dy: Int) {
-        if (dy != 0) gridArtworkDirection = if (dy > 0) 1 else -1
+        if (dy != 0) {
+          gridArtworkDirection = if (dy > 0) 1 else -1
+          val now = SystemClock.uptimeMillis()
+          val lane = model?.lanes?.firstOrNull()
+          if (grid != null && lane != null && view.scrollState != RecyclerView.SCROLL_STATE_IDLE) {
+            val pitch = pixels(lane.cardHeight + lane.rowGap).coerceAtLeast(1)
+            val elapsed = (now - gridArtworkSample).takeIf { gridArtworkSample != 0L && it in 1..80 } ?: 16L
+            gridArtworkTravel = (abs(dy).toDouble() * 320 / elapsed / pitch).roundToInt().coerceAtMost(8)
+          }
+          gridArtworkSample = now
+        }
         outerOffset = scrollOffset() ?: (outerOffset + dy).coerceAtLeast(0)
         positionHeader()
         scheduleVisible()
       }
-      override fun onScrollStateChanged(view: RecyclerView, state: Int) = scheduleVisible()
+      override fun onScrollStateChanged(view: RecyclerView, state: Int) {
+        if (state == RecyclerView.SCROLL_STATE_IDLE) {
+          gridArtworkTravel = 0
+          gridArtworkSample = 0
+        }
+        scheduleVisible()
+      }
     })
   }
 
@@ -428,6 +446,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       grid = null
       gridPosters.clear()
       gridArtworkDirection = 1
+      gridArtworkTravel = 0
+      gridArtworkSample = 0
       reportedPosterRange = null
       posterWindow = null
       rows = null
@@ -585,7 +605,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
       if (grid != null && !layout.horizontal && (!isTelevision || lane.available != null)) {
         val state = data[lane.id]
         if (state != null) {
-          val ahead = gridPosterAhead(first - 1, end, lane.columns, lane.itemCount, gridArtworkDirection)
+          val ahead = gridPosterAhead(first - 1, end, lane.columns, lane.itemCount, gridArtworkDirection, gridArtworkTravel)
           val window = Triple(ahead, outer.width, sequence)
           if (posterWindow != window) {
             posterWindow = window
@@ -602,11 +622,14 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
               Log.i(TAG, "poster ahead from=${ahead.first} through=${ahead.last} known=$known visibleKnown=$visibleKnown visible=${end - maxOf(0, first - 1)}")
             }
             val keep = maxOf(lane.columns, end - first + 1) * 4
-            gridPosters.update(ahead, gridArtworkDirection > 0, keep, state.cards::get, { index, card ->
+            gridPosters.update(ahead, (first - 1).coerceAtLeast(0) until end, gridArtworkDirection > 0, keep, state.cards::get, { index, card ->
               val width = widthSamples[index % lane.columns]
               if (width <= 0) null else
                 drawing.scene(card.rest, width.toFloat(), pixels(lane.cardHeight).toFloat(), rtl).images
-            }, { uri, width -> if (isTelevision) gridArtworkURL(uri, width) else uri })
+            }, { uri, width -> if (isTelevision) gridArtworkURL(uri, width) else uri }, {
+              posterWindow = null
+              if (isAttachedToWindow) scheduleVisible()
+            })
           }
         }
       }
@@ -629,18 +652,24 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
   private fun reportRange(id: String, first: Int, end: Int, edge: Boolean = false) {
     val state = data[id] ?: return
-    // Overfetch one short page on both sides. JS aligns this request to its own page boundaries.
-    val start = (first - 12).coerceAtLeast(0)
+    // Request the card data that the poster warmer will need, in addition to the
+    // normal overscan. JS aligns the range to its own page boundaries.
+    val posterAhead = if (grid != null)
+      gridPosterAhead(first, end, state.lane.columns, state.lane.itemCount, gridArtworkDirection, gridArtworkTravel)
+      else IntRange.EMPTY
+    val start = minOf(first - 12, if (posterAhead.isEmpty()) first else posterAhead.first).coerceAtLeast(0)
     val holdingForward = gridHold?.let { it.lane == id && it.direction > 0 } == true
     val stride = pixels(state.lane.cardHeight + state.lane.rowGap).coerceAtLeast(1)
     val flingRows = if (gridFlingDirection > 0 && state.lane.available != null)
       (gridFlingSpeed / stride).toInt().coerceIn(0, 40) else 0
     val speed = state.lane.columns * if (holdingForward) GRID_ROWS_PER_SECOND else flingRows
-    val stop = (end + if (holdingForward) maxOf(12, speed) else 12).coerceAtMost(state.lane.total)
+    val normalEnd = end + if (holdingForward) maxOf(12, speed) else 12
+    val stop = maxOf(normalEnd, if (posterAhead.isEmpty()) end else posterAhead.last + 1).coerceAtMost(state.lane.total)
     val range = start until stop
     val previous = state.lastRange
     if (range.isEmpty() || !edge && speed == state.lastRangeSpeed &&
-      (range == previous || previous != null && first >= previous.first + 3 && end <= previous.last - 2)) return
+      (range == previous || previous != null && first >= previous.first + 3 && end <= previous.last - 2 &&
+        (posterAhead.isEmpty() || posterAhead.first in previous && posterAhead.last in previous))) return
     state.lastRange = range
     state.lastRangeSpeed = speed
     val generation = model?.generation ?: return

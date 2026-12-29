@@ -70,3 +70,14 @@ public struct BrowseFocusChoice<T> {
         return target
     }
 }
+/// Speculative posters occupy full rows ahead of the viewport. Treat the
+/// reported travel lead as cards, so narrow and wide grids warm similar rows.
+func collectionPosterRange(first: Int, end: Int, columns: Int, total: Int, lead: Int) -> Range<Int> {
+    let rows = min(8, max(3, (abs(lead) + columns - 1) / columns))
+    if lead < 0 {
+        let edge = min(total, max(0, first) / columns * columns)
+        return max(0, edge - columns * rows)..<edge
+    }
+    let edge = min(total, (max(0, end) + columns - 1) / columns * columns)
+    return edge..<min(total, edge + columns * rows)
+}

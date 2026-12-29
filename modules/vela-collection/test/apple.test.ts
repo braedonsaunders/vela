@@ -21,6 +21,16 @@ async function runTravelProbe(code: string) {
   }
 }
 
+(compiler ? test : test.skip)('Apple Movies warms complete poster rows in the fling direction and caps the horizon', async () => {
+  await runTravelProbe(`
+precondition(collectionPosterRange(first: 24, end: 38, columns: 6, total: 20163, lead: 42) == 42..<84)
+precondition(collectionPosterRange(first: 100, end: 114, columns: 6, total: 20163, lead: -72) == 48..<96)
+precondition(collectionPosterRange(first: 24, end: 38, columns: 6, total: 45, lead: 42) == 42..<45)
+precondition(collectionPosterRange(first: 0, end: 12, columns: 6, total: 45, lead: -18).isEmpty)
+precondition(collectionPosterRange(first: 0, end: 12, columns: 6, total: 45, lead: 0) == 12..<30)
+`);
+}, 120_000);
+
 (compiler ? test : test.skip)('Apple catalogue looks ahead and slows before the painted edge', async () => {
   await runTravelProbe(`
 precondition(collectionRangeLead(distance: 20, pitch: 100, cardsPerStep: 6, elapsed: 0.02) == 19)

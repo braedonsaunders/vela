@@ -16,17 +16,21 @@ internal class GridPosterCache(context: Context) {
 
   fun ready(index: Int, card: Card) = entries[index]?.let { it.card === card && it.ready } == true
 
-  fun update(ahead: IntRange, forward: Boolean, keep: Int, cardAt: (Int) -> Card?,
-    artwork: (Int, Card) -> Array<CardDrawing.Layer>?, requestUri: (String, Int) -> String) {
+  fun update(ahead: IntRange, visible: IntRange, forward: Boolean, keep: Int, cardAt: (Int) -> Card?,
+    artwork: (Int, Card) -> Array<CardDrawing.Layer>?, requestUri: (String, Int) -> String,
+    onSlot: () -> Unit) {
     val iterator = entries.iterator()
     while (iterator.hasNext()) {
       val (index, entry) = iterator.next()
-      if ((!entry.ready && index !in ahead) || (index in ahead && cardAt(index) !== entry.card)) {
+      val wanted = index in ahead || index in visible
+      if ((!entry.ready && !wanted) || (wanted && cardAt(index) !== entry.card)) {
         iterator.remove()
         entry.target?.let(requests::clear)
       }
     }
+    var slots = 4 - entries.values.count { !it.ready }
     for (index in if (forward) ahead else ahead.reversed()) {
+      if (slots <= 0) break
       if (entries.containsKey(index)) continue
       val card = cardAt(index) ?: continue
       val images = artwork(index, card) ?: continue
@@ -40,16 +44,23 @@ internal class GridPosterCache(context: Context) {
       if (width <= 0 || height <= 0) continue
       val target = object : CustomTarget<Drawable>(width, height) {
         override fun onResourceReady(resource: Drawable, transition: Transition<in Drawable>?) {
-          entries[index]?.takeIf { it.target === this }?.ready = true
+          finish()
         }
 
         override fun onLoadFailed(errorDrawable: Drawable?) {
-          entries[index]?.takeIf { it.target === this }?.ready = true
+          finish()
+        }
+
+        private fun finish() {
+          val entry = entries[index]?.takeIf { it.target === this } ?: return
+          entry.ready = true
+          onSlot()
         }
 
         override fun onLoadCleared(placeholder: Drawable?) = Unit
       }
       entries[index] = Entry(card, target)
+      slots--
       val draw = image.spec
       collectionArtworkRequest(requests, requestUri(draw.uri, width), draw.headers, width, height, draw.fit)
         .priority(Priority.LOW).into(target)
