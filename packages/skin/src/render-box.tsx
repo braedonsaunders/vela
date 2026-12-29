@@ -83,7 +83,7 @@ import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
-const ScrollingNavigation = createContext<((view: Focusable) => void) | null>(null);
+const ScrollingNavigation = createContext<((view: Focusable) => () => void) | null>(null);
 const NOTHING = () => {};
 const NO_LIBRARY: LibraryTopState = { status: false };
 
@@ -147,6 +147,51 @@ interface Scroller {
   scrollTo(options: { x?: number; y?: number; animated: boolean }): void;
   getNativeScrollRef?(): HostInstance | null;
   getInnerViewRef?(): unknown;
+}
+
+type NavigationScrollEvents = {
+  onScroll(event: NativeSyntheticEvent<NativeScrollEvent>): void;
+  onLayout(): void;
+};
+
+function NavigationStrip({ scroll, render }: {
+  scroll: { current: Scroller | null };
+  render(events: NavigationScrollEvents): ReactNode;
+}) {
+  const offset = useRef(0);
+  const current = useRef<Focusable | null>(null);
+  const reveal = useCallback(() => {
+    const view = current.current, scroller = scroll.current;
+    if (!view || !scroller) return;
+    scroller.getNativeScrollRef?.()?.measureInWindow?.((x, _y, width) => {
+      view.measureInWindow?.((left, _top, itemWidth) => {
+        if (current.current !== view) return;
+        const old = offset.current;
+        const next = navSelectionOffset(old, width, left - x, itemWidth);
+        if (Math.abs(next - old) > 1) scroller.scrollTo({ x: next, animated: false });
+      });
+    });
+  }, [scroll]);
+  const register = useCallback((view: Focusable) => {
+    current.current = view;
+    const frame = requestAnimationFrame(reveal);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (current.current === view) current.current = null;
+    };
+  }, [reveal]);
+  return <ScrollingNavigation.Provider value={register}>{render({
+    onScroll: event => { offset.current = event.nativeEvent.contentOffset.x; },
+    onLayout: reveal,
+  })}</ScrollingNavigation.Provider>;
+}
+
+function CurrentNavigationTab({ register, button }: {
+  register(view: Focusable): () => void;
+  button: { current: Focusable | null };
+}) {
+  useLayoutEffect(() => button.current ? register(button.current) : undefined, [button, register]);
+  return null;
 }
 
 const pagers = new Map<string, { view: Scroller; x: number; width: number; contentWidth: number }>();
@@ -1139,30 +1184,6 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const dialog = web && modalRoot
     ? { role: 'dialog' as const, 'aria-modal': true, 'aria-label': detailLabel(env) || 'Details' }
     : {};
-  const revealNavigationSelection = useContext(ScrollingNavigation);
-  const isCurrentDestination = !!node.a11y?.current && holds(node.a11y.current, ctx, env);
-  const currentNavigationTarget = useRef<Focusable | null>(null);
-  const navigationOffset = useRef(0);
-  const revealCurrentNavigation = useCallback((view = currentNavigationTarget.current) => {
-    if (!view) return;
-    currentNavigationTarget.current = view;
-    const scroller = scrollRef.current;
-    const frame = scroller?.getNativeScrollRef?.();
-    frame?.measureInWindow?.((x: number, _y: number, width: number) => {
-      view.measureInWindow?.((left, _top, itemWidth) => {
-        if (currentNavigationTarget.current !== view) return;
-        const old = navigationOffset.current;
-        const next = navSelectionOffset(old, width, left - x, itemWidth);
-        if (Math.abs(next - old) > 1) scroller?.scrollTo({ x: next, animated: false });
-      });
-    });
-  }, []);
-  useLayoutEffect(() => {
-    if (!revealNavigationSelection || !isCurrentDestination || !buttonRef.current) return;
-    const view = buttonRef.current;
-    const frame = requestAnimationFrame(() => revealNavigationSelection(view));
-    return () => cancelAnimationFrame(frame);
-  }, [revealNavigationSelection, isCurrentDestination]);
   const a11y = a11yProps(node, ctx, env);
   const directionScope = web && (node.profileMenu || overflowNavMenu) ? { velaDirectionScope: '' } : {};
   const hitEdge = (side: 'Top' | 'Right' | 'Bottom' | 'Left') => {
@@ -1263,12 +1284,31 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       }));
     }}>{content}</RevealPreview.Provider>;
     if (rowScroll) content = <RowScroll.Provider value={rowScroll}>{content}</RowScroll.Provider>;
-    if (navigationStrip) content = <ScrollingNavigation.Provider value={revealCurrentNavigation}>{content}</ScrollingNavigation.Provider>;
     const mediaViewport = env.route === 'title' && fill(node.id, ctx, env) === `title-scroll-${env.entry}`
       ? use(MediaFrameViewport) : undefined;
     // A phone's letter handle stands in for the vertical indicator, which measures only the loaded
     // window: only while its grip is on screen, so the indicator never goes with nothing in its place.
     const letterHandle = route && handleOn;
+    const drawScroll = (navigation?: NavigationScrollEvents) => (
+      <AScroll ref={scrollRef as never} horizontal={horizontal} scrollEnabled={!pointerRow} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
+        contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
+        // Let the search clear button receive taps while the keyboard is open.
+        keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
+        refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
+        StickyHeaderComponent={NativeStickyHeader}
+        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={navigation?.onScroll ?? onScroll} scrollEventThrottle={navigationStrip || previewRow ? 16 : 64}
+        onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
+        onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
+        {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
+        onLayout={navigation?.onLayout ?? mediaViewport?.onLayout ?? onPagerLayout}
+        onContentSizeChange={navigation?.onLayout ?? (openingAtTop ? () => { if (pinAtTop()) resetTop(); }
+          : posterOutline ? () => posterOutline.refresh() : onPagerContent)}
+        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
+        {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
+        {content}
+        {posterOutline && <HomePosterRing outline={posterOutline} />}
+      </AScroll>
+    );
     const scroller = nativePlan ? (
       <CollectionView key={nativePlan.key} plan={nativePlan} allowPull={!!route}
         connectPager={connectNativePager} onPagerScroll={nativePagerScroll} style={horizontal
@@ -1276,29 +1316,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         : [ROUTE_SCROLL, outerStyle as ViewStyle]}>
         {horizontal ? undefined : <View style={collectionHeaderStyle(contentStyle) as ViewStyle}>{content}</View>}
       </CollectionView>
-    ) : (
-      <AScroll ref={scrollRef as never} horizontal={horizontal} scrollEnabled={!pointerRow} style={pinIndex >= 0 ? ROUTE_SCROLL : [route ? ROUTE_SCROLL : BOX_SCROLL, outerStyle as ViewStyle]}
-        contentContainerStyle={contentStyle as ViewStyle} stickyHeaderIndices={sticky?.length ? sticky : undefined}
-        // Let the search clear button receive taps while the keyboard is open.
-        keyboardShouldPersistTaps={route && env.route === 'search' ? 'handled' : undefined}
-        refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
-        StickyHeaderComponent={NativeStickyHeader}
-        showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={navigationStrip ? event => {
-          navigationOffset.current = event.nativeEvent.contentOffset.x;
-          onScroll?.(event);
-        } : onScroll} scrollEventThrottle={navigationStrip || previewRow ? 16 : 64}
-        onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
-        onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
-        {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
-        onLayout={navigationStrip ? () => revealCurrentNavigation() : mediaViewport?.onLayout ?? onPagerLayout}
-        onContentSizeChange={navigationStrip ? () => revealCurrentNavigation() : openingAtTop ? () => { if (pinAtTop()) resetTop(); }
-          : posterOutline ? () => posterOutline.refresh() : onPagerContent}
-        {...(web ? { dataSet: { ...directionScope, ...(horizontal && rowId ? { velaRow: rowId } : {}) } } : {})} {...a11y} {...dialog}
-        {...homeViewportClipping(homeRoute, liteRender(), focusAwareClipping())}>
-        {content}
-        {posterOutline && <HomePosterRing outline={posterOutline} />}
-      </AScroll>
-    );
+    ) : navigationStrip ? <NavigationStrip scroll={scrollRef} render={drawScroll} /> : drawScroll();
     element = horizontal || nativePlan ? scroller : <KeyboardScrollRegion scroll={scrollRef}>{scroller}</KeyboardScrollRegion>;
     const HomeScroll = homeRoute && !horizontal && !nativePlan ? host.nativeCollections?.HomeScroll : undefined;
     if (HomeScroll) element = <HomeScroll style={ROUTE_SCROLL} reduceMotion={env.still} headerBottom={headerBottom}>{element}</HomeScroll>;
@@ -1726,6 +1744,9 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   if (posterRadius !== undefined) provided = <PosterRadius.Provider value={posterRadius}>{provided}</PosterRadius.Provider>;
   if (within) provided = <FocusWithin.Provider value={within}>{provided}</FocusWithin.Provider>;
   if (pointer.paintRoot) provided = <StillPaintLayer.Provider value={true}>{provided}</StillPaintLayer.Provider>;
+  const currentTab = node.press && node.a11y?.current ? use(ScrollingNavigation) : null;
+  if (currentTab) provided = <>{provided}{holds(node.a11y!.current!, ctx, env)
+    ? <CurrentNavigationTab register={currentTab} button={buttonRef} /> : null}</>;
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>

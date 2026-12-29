@@ -189,8 +189,15 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     func setSelection(_ state: [String: String]) {
-        selectedChannel = state["channel"] ?? ""
-        selectedProgramme = state["programme"] ?? ""
+        let channel = state["channel"] ?? ""
+        let programme = state["programme"] ?? ""
+        if let hit = selected, channel == selectedChannel, channels.indices.contains(hit.row),
+           channels[hit.row]["id"] as? String == channel, hit.id == selectedProgramme, hit.id != programme {
+            // A shared live-clock rollover updates the ring without moving the viewport.
+            selected = GuideHit(row: hit.row, minute: now, id: programme)
+        }
+        selectedChannel = channel
+        selectedProgramme = programme
         times.text = state["times"] ?? ""
         timesWidth = times.intrinsicContentSize.width + 12
         render()
