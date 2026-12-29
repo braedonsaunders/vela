@@ -1,3 +1,4 @@
+import { SectionChoice, type SectionChoiceBounds } from './blocks/section-choice';
 import { heldChoiceControls } from './screen/transition';
 import { planCollection } from './collection/plan';
 import { CollectionView } from './collection/view';
@@ -1299,6 +1300,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     // focus (keyboard, tvOS focus engine, D-pad) and carries the label; the box keeps its motion.
     // The button registers under the box's id, so Escape's returnFocus can land on it.
     const press = node.press;
+    const anchorChoice = node.role === 'tab' && press?.action === 'setParam' ? use(SectionChoice) : null;
     const focusable = node.directionalFocus !== false && selectable(node) && !unfocusable;
     const heroButton = !!tvHero && heroAction && focusable && !disabled;
     const registerHomeEntry = heroButton && env.route === 'home' && routeActive ? use(HomeEntryControl) : null;
@@ -1411,8 +1413,13 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       // Pausing or playing the slideshow clears the hold its keyboard focus placed, so play takes
       // effect while focus stays on the control.
       if (heroControl && press.action === 'toggle') host.setFlag('hero-interacting', false);
-      if (ctx.screen && host.screenPress) host.screenPress(screenPress(press, arg, node, ctx, env));
-      else host.dispatch(press.action, arg);
+      if (ctx.screen && host.screenPress) {
+        if (anchorChoice) {
+          const bounds = buttonRef.current as (Focusable & Partial<SectionChoiceBounds>) | null;
+          if (bounds?.measureLayout) anchorChoice(bounds as SectionChoiceBounds);
+        }
+        host.screenPress(screenPress(press, arg, node, ctx, env));
+      } else host.dispatch(press.action, arg);
       // press.focus: the element the action draws (a drawer's first row) takes focus once drawn.
       if (focus) focusAfterPress(focus);
     });
