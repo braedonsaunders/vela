@@ -258,6 +258,25 @@ export function nativeTouchDrawingWindow(viewport: { from: number; to: number; r
   return { from: Math.max(0, first - gutter), to: Math.min(minutes, last + gutter) };
 }
 
+/** Stage one additional guide bucket for the next rightward iPad gesture. */
+export function appleTabletGuideRead(viewport: { from: number; to: number }, minutes: number) {
+  const blockMinutes = 180;
+  const from = Math.floor((viewport.from - 120) / blockMinutes) * blockMinutes;
+  const nearTo = Math.ceil((viewport.to + 120) / blockMinutes) * blockMinutes;
+  return {
+    from,
+    to: nearTo + Math.max(0, Math.min(blockMinutes, minutes - nearTo)),
+    near: { from, to: nearTo, blockMinutes },
+  };
+}
+
+/** Send the prefetched cells to UIKit before the finger reaches them. */
+export function appleTabletGuideDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null },
+  minutes: number) {
+  const window = nativeTouchDrawingWindow(viewport, minutes);
+  return { ...window, to: Math.min(minutes, window.to + 180) };
+}
+
 /**
  * Query the same three-hour buckets while the finger and fling stay nearby.
  * Extend beyond the predicted edge and keep a bucket behind for a reversal.

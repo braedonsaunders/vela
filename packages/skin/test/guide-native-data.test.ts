@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -388,4 +388,15 @@ test('Android touch paints both directions from a standing or moved viewport', (
   expect(androidTouchDrawingWindow({ from: 720, to: 900 }, 1440)).toEqual({ from: 450, to: 1170 });
   expect(androidTouchDrawingWindow({ from: 735, to: 915 }, 1440)).toEqual({ from: 450, to: 1170 });
   expect(androidTouchDrawingWindow({ from: 20, to: 80 }, 120)).toEqual({ from: 0, to: 120 });
+});
+
+test('iPad prepares one extra rightward guide bucket before the first fling', () => {
+  const viewport = { from: 540, to: 660 };
+  const read = appleTabletGuideRead(viewport, 1440);
+  expect(read).toEqual({ from: 360, to: 1080, near: { from: 360, to: 900, blockMinutes: 180 } });
+  expect(appleTabletGuideRead({ from: 570, to: 690 }, 1440)).toEqual(read);
+  expect(appleTabletGuideDrawingWindow(viewport, 1440)).toEqual({ from: 480, to: 900 });
+  expect(appleTabletGuideDrawingWindow({ ...viewport, requestedMinute: 780 }, 1440)).toEqual({ from: 480, to: 1020 });
+  expect(appleTabletGuideRead(viewport, 960).to).toBe(960);
+  expect(appleTabletGuideDrawingWindow(viewport, 840).to).toBe(840);
 });

@@ -3,7 +3,7 @@ import { guideTailPending } from './timeline';
 import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
-import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
+import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
 import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
@@ -165,6 +165,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     ? latestListings : model;
   const fontScale = touchMetrics?.fontScale ?? 1, insets = touchMetrics?.insets;
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
+  const appleTablet = touch && !android && !web && !phone && !nowList;
   const groups = touch && (!!props.onGroups || !!props.nativeGroups), compact = (touch || web) && props.compact, still = (touch || web) && props.still;
   // The long projection competes with drawing on compact Android hardware.
   // Keep its bounded paint window and reserve the extra runway for wide layouts.
@@ -348,6 +349,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     : deliverDirect && rowBudget === undefined ? androidTVGuideDrawingWindow(viewport, model.minutes)
     : Surface.timePaintGutter !== undefined || appleTV && horizontalTravel
       ? tvGuideDrawingWindow(viewport, model.minutes, Surface.timePaintGutter)
+    : appleTablet ? appleTabletGuideDrawingWindow(viewport, model.minutes)
     : touch || web ? nativeTouchDrawingWindow(viewport, model.minutes, androidTouch && !phone)
       : { from: Math.max(0, viewport.from - 60), to: Math.min(model.minutes, viewport.to + 60) };
   const { from: drawingFrom, to: drawingTo } = drawingWindow;
@@ -588,8 +590,9 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       if (old.first !== v.first || old.last !== v.last || old.from !== v.from || old.to !== v.to || old.channel !== v.channel) return v;
       if ((!touch && !web) || p.nowList || old.requestedMinute === v.requestedMinute) return old;
       const wide = android && touch && !web && !p.phone;
-      const before = nativeTouchDrawingWindow(old, p.model.minutes, wide);
-      const after = nativeTouchDrawingWindow(v, p.model.minutes, wide);
+      const windowFor = appleTablet ? appleTabletGuideDrawingWindow : nativeTouchDrawingWindow;
+      const before = windowFor(old, p.model.minutes, wide);
+      const after = windowFor(v, p.model.minutes, wide);
       return before.from === after.from && before.to === after.to ? old : v;
     });
     if (v.folded !== undefined) p.phone?.onFold(v.folded);
@@ -632,10 +635,13 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       } else if (touch && !web && (v.drive === 'left' || v.drive === 'right')) {
         const { from, to } = nativeTouchTimeRead(v, v.drive);
         p.onRange(from, to);
+      } else if (appleTablet) {
+        const { from, to, near } = appleTabletGuideRead(v, p.model.minutes);
+        p.onRange(from, to, to > near.to ? near : undefined);
       } else p.onRange(Math.min(v.from, v.requestedMinute ?? v.from) - 120,
         Math.max(v.to, v.requestedMinute ?? v.to) + 120);
     }
-  }, [android, androidTouch, androidTV, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web, wideTouchRunway]);
+  }, [android, androidTouch, androidTV, appleTablet, appleTV, controller, deliverDirect, rowBudget, Surface.timePaintGutter, touch, web, wideTouchRunway]);
   const onProgramme = useCallback(({ nativeEvent: e }: Parameters<NativeGuideProps['onProgramme']>[0]) => {
     const p = latest.current;
     if (!p.active) return;

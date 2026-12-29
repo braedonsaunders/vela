@@ -4,6 +4,7 @@ import { LiveController, sameGuideChrome, type LiveOptions } from '../src/widget
 import { leftFor, liveGuideLeft, rebasedGuideLeft } from '../src/widgets/guide/geometry';
 import { guideTailPending } from '../src/widgets/guide/timeline';
 import { coversRange } from '../src/widgets/guide/navigation';
+import { appleTabletGuideRead } from '../src/widgets/guide/native-data';
 
 const MINUTE = 60000;
 const unavailable = (retryAfter: string | null = null) => new VelaError({ class: 'capacity', code: 'service_unavailable', message: 'Unavailable', retry: { allowed: true } }, 503, retryAfter);
@@ -529,6 +530,39 @@ test('held time navigation publishes nearby listings before requesting the dista
     close();
     controller.dispose();
   }
+});
+
+test('a standing iPad guide publishes the visible columns before reading one future bucket', async () => {
+  const time = clock();
+  const read = appleTabletGuideRead({ from: 540, to: 660 }, 1440);
+  const requested: { from: number; to: number }[] = [];
+  const controller = new LiveController({
+    timing: time.timing, scope: 'ipad-guide-lookahead', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guideWindowCapacity: () => ({ maxChannels: 128, maxWindowMinutes: 180 }),
+      guide: async query => {
+        requested.push({ from: Date.parse(query.from), to: Date.parse(query.until) });
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  controller.setGuideRange(540, 660);
+  const close = controller.open('guide');
+  try {
+    await time.advance(200);
+    const origin = controller.view().guide!.startsAt!;
+    const edge = origin + read.near.to * MINUTE;
+    controller.setGuideRange(read.from, read.to, read.near);
+    await time.advance(100);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 540, 660)).toBe(true);
+    expect(requested.filter(query => query.from >= edge)).toEqual([]);
+    await time.advance(200);
+    expect(requested.filter(query => query.from >= edge)).toEqual([{ from: edge, to: edge + 180 * MINUTE }]);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 900, 1080)).toBe(true);
+  } finally { close(); controller.dispose(); }
 });
 
 test('Android TV can load Right runway while the opening lineup still has pages outstanding', async () => {
