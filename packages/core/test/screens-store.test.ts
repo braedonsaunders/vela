@@ -544,6 +544,23 @@ test('return and foreground revalidate the published version and preserve an unc
   expect(h.box.get().screens.documents[HREF]!.value?.title).toBe('Foreground layout');
 });
 
+test('a page opened again at a new address reads that document, and its data, once', async () => {
+  const h = harness();
+  h.api.auto = () => ({ sources: { hero: 'held' } });
+  const first = open(h);
+  await flush();
+  first.release();
+  h.api.document = { ...DOC, version: '3', title: 'Updated plugin' };
+  h.api.documentReads = [];
+  const calls = h.api.calls.length;
+  const next = `${HREF}&v=next`;
+  opened.push(h.screens.open({ target: INDEX, href: next, params: {} }));
+  await flush();
+  expect(h.api.documentReads.map(read => read.href)).toEqual([next]);
+  expect(h.api.calls.length).toBe(calls + 1);
+  expect(h.box.get().screens.pages[first.key]!.href).toBe(next);
+});
+
 test('a plugin action refreshes a recently hidden sibling once on return and rejects its older answer', async () => {
   const h = harness();
   h.api.auto = () => ({ sources: { viewer: ['old-team'], hero: 'held' } });

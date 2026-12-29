@@ -23,6 +23,7 @@ import { resolveUi } from '../resolve/ui';
 import { SkinNodeFor, SkinRoot, SkinRoute } from '../render';
 import { ScreenBlockRuntimeProvider, createScreenBlockRuntime, samePageWithoutRev, useBlockLook, type ScreenBlockRuntime } from '../blocks';
 import { screenRoot } from './items';
+import { holdDocument, type HeldDocument } from './held-document';
 import { ParamWrites } from './param-writes';
 import { openLinkRefusal } from '../blocks/action-validation';
 import { useRemote } from '../widgets/player/remote';
@@ -153,7 +154,10 @@ function useResolved(doc: ScreenDocument | undefined, host: SkinHost): { resolve
 
 export function ScreenView({ target, href, params = {}, context, host, active, actions, route = true, section = false, refused, local, quiet = false, scrollKey, handle }: ScreenViewProps) {
   const vela = useVela();
-  const document = useScreenDocument(href);
+  const incoming = useScreenDocument(href);
+  const holding = useRef<HeldDocument<NonNullable<typeof incoming.value>> | undefined>(undefined);
+  holding.current = holdDocument(holding.current, target, incoming.value);
+  const document = incoming.value || !holding.current ? incoming : { ...incoming, value: holding.current.value };
   const previewExpired = useVelaState(state => state.screens.preview?.expired === true);
   const { resolved, problem } = useResolved(document.value, host);
   const remotePage = active && route && !section && target.kind === 'screen' && isTvFocus();

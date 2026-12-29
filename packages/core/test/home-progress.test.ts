@@ -7,7 +7,7 @@ const row = (id: string, purpose: Row['purpose'], item = id): Row => ({
   id, purpose, name: id, receipt: '', items: [card(item)], nextCursor: '', continuation: 'exhausted', previewOnFocus: false, presentation: '', layout: 'standard', personal: false,
 });
 const action = (heroId: string, kind: HeroAction['action'], progress = 0) => ({ heroId, action: kind, progress } as HeroAction);
-const home = (rows: Row[], hero: Card[] = [], heroActions: HeroAction[] = []) => ({ rows, hero, heroActions } as HomeModel);
+const home = (rows: Row[], hero: Card[] = [], heroActions: HeroAction[] = []) => ({ rows, hero, heroActions, screens: [] as HomeModel['screens'], surfaces: [] as HomeModel['surfaces'] } as HomeModel);
 
 describe('Background feed refresh', () => {
   const poster = (id: string, receipt = 'shown') => ({ ...card(id), receipt, poster: '/poster', backdrop: '', logo: '' });
@@ -34,6 +34,29 @@ describe('Background feed refresh', () => {
     expect(next!.items.map(card => card.id)).toEqual(['a', 'b']);
     expect(next!.items[0]).toBe(a);
     expect(next!.items[1]).toMatchObject({ progressSeconds: 42, receipt: 'shown', poster: '/poster' });
+  });
+});
+
+describe('Plugin pages announced by a background read', () => {
+  const screen = (id: string, v = '1') => ({ id, title: id, icon: '', page: 'index', document: { href: `/${id}?v=${v}`, renderer: 20 } });
+  const surface = (id: string, v = '1') => ({ id, document: { href: `/${id}?v=${v}`, renderer: 20 } } as HomeModel['surfaces'][number]);
+  const shown = { ...home([]), screens: [screen('sports'), screen('radio')], surfaces: [surface('scores')] };
+
+  for (const ambient of [true, false]) test(`an updated plugin's new address replaces the old one (${ambient ? 'ambient' : 'after a change'})`, () => {
+    const next = adoptHome(shown, { ...home([]), screens: [screen('sports', '2'), screen('radio')], surfaces: [surface('scores', '2')] }, ambient);
+    expect(next.screens[0]!.document.href).toBe('/sports?v=2');
+    expect(next.screens[1]).toBe(shown.screens[1]!);
+    expect(next.surfaces[0]!.document.href).toBe('/scores?v=2');
+  });
+
+  test('the same announcement changes nothing', () => {
+    expect(adoptHome(shown, { ...home([]), screens: [screen('sports'), screen('radio')], surfaces: [surface('scores')] }, true)).toBe(shown);
+  });
+
+  test('a plugin missing from one read keeps its place, and a new one joins', () => {
+    const next = adoptHome(shown, { ...home([]), screens: [screen('radio', '2'), screen('games')], surfaces: [] }, true);
+    expect(next.screens.map(value => value.document.href)).toEqual(['/sports?v=1', '/radio?v=2', '/games?v=1']);
+    expect(next.surfaces).toBe(shown.surfaces);
   });
 });
 
