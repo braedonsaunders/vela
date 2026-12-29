@@ -142,11 +142,12 @@ export function useShortcuts(shortcuts: Shortcuts, timeline: RefObject<RemoteTim
       if (s.active === false || event.defaultPrevented || event.isComposing || event.metaKey || event.ctrlKey || event.altKey || typing(event.target)) return;
       if (s.livePanelOpen) return;
       const liveKey = TV_LIVE_KEY[event.key];
+      const wasFlipping = s.channelFlip?.active;
       const target = document.activeElement?.getAttribute('data-testid') ?? undefined;
       if (!s.menuOpen && !s.infoOpen && !event.shiftKey && liveKey &&
           (event.repeat ? wakingKeys.has(event.code || event.key) : s.tvLiveKey?.(liveKey, target))) {
         wakingKeys.add(event.code || event.key);
-        if (event.key === 'Enter' && !s.visible) enterControls();
+        if (event.key === 'Enter' && (!s.visible || wasFlipping)) enterControls();
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
