@@ -78,6 +78,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var serial = Long.MIN_VALUE
   private var pendingOpeningLeft: Double? = null
   private var lastWindow: GuideWindow? = null
+  private var lastLanding: GuideTouchLanding? = null
   private var lastDrive: String? = null
   private var verticalDrive = "down"
   private var requestedMinute: Int? = null
@@ -86,6 +87,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private var folded = false
   private var reportedFold = false
   private var foldProgress = 0f
+  private var layoutFold = 0f
   private var selectedChannel = ""
   private var selectedProgramme = ""
   private var selectedMinute = 0.0
@@ -361,10 +363,18 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
 
   override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
     super.onSizeChanged(w, h, oldw, oldh)
+    val foldingDuringFling = w == oldw && h != oldh && layoutFold != foldProgress &&
+      data?.phone == true && axis == GuideTouchAxis.Vertical && !g.list && flingTarget != null
+    if (h != oldh) layoutFold = foldProgress
     nameMotion.stop()
-    scroller.forceFinished(true)
-    flingTarget = null
     updateGeometry()
+    if (foldingDuringFling) {
+      // Preview resizing changes the lower bound for the same vertical flight.
+      flingTarget = flingTarget?.coerceIn(0.0, g.maxY)
+    } else {
+      scroller.forceFinished(true)
+      flingTarget = null
+    }
     move(x, y)
     applyCommand()
     requestFrame()
@@ -581,16 +591,23 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
   private fun reportWindow(rest: Boolean, driveOverride: String? = null) {
     if (!ready || channels.isEmpty()) return
     val window = g.window(x, y)
+    val current = data ?: return
+    val goal = flingTarget?.takeIf { axis == GuideTouchAxis.Vertical }
+    val landing = goal?.let {
+      g.landingRows(y, it, if (current.phone) current.previewReserve else 0f, layoutFold)
+    }
     // Prepare rows before a touch starts. Once it moves, the same bounded batch follows the fling.
     val drive = driveOverride ?: when {
       g.list -> null
+      landing != null && goal != null -> if (goal > y) "down" else "up"
       resting -> "rest"
       axis == GuideTouchAxis.Vertical -> verticalDrive
       axis == GuideTouchAxis.Horizontal -> horizontalDrive
       else -> null
     }
     val day = if (g.list) null else data?.grid?.dayAt(x / g.scale)?.offset
-    if (day == reportedDay && window == lastWindow && drive == lastDrive && folded == reportedFold && requestedMinute == lastRequestedMinute) return
+    if (day == reportedDay && window == lastWindow && landing == lastLanding && drive == lastDrive &&
+      folded == reportedFold && requestedMinute == lastRequestedMinute) return
     if (!windowGate.take(SystemClock.uptimeMillis(), rest)) {
       if (!windowReportScheduled) {
         windowReportScheduled = true
@@ -601,12 +618,18 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     removeCallbacks(trailingWindow)
     windowReportScheduled = false
     lastWindow = window
+    lastLanding = landing
     reportedDay = day
     lastDrive = drive
     reportedFold = folded
     lastRequestedMinute = requestedMinute
-    onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
-      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive, "day" to day))
+    val event = mutableMapOf<String, Any?>("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
+      "channel" to channels[window.first].id, "folded" to folded, "requestedMinute" to requestedMinute, "drive" to drive, "day" to day)
+    if (landing != null) {
+      event["landingFirst"] = landing.first
+      event["landingLast"] = landing.last
+    }
+    onWindow(event)
   }
 
   private var reportedDay: Int? = null
@@ -684,6 +707,8 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
           else -> fling()
         }
         endTouch()
+        // The phone preview can resize the grid before its next animation frame.
+        if (axis == GuideTouchAxis.Vertical && flingTarget != null && !g.list) reportWindow(true)
         requestFrame()
         return true
       }

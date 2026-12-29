@@ -59,6 +59,7 @@ internal fun guideTouchDrawingCoverage(drawing: GuideTimeRange, visible: GuideTi
 }
 
 internal data class GuideTouchFlight(val distance: Int, val duration: Int)
+internal data class GuideTouchLanding(val first: Int, val last: Int)
 
 /** Offset before the first uncovered row enters the leading edge. A partially
  * visible pending row may remain visible while moving away from it. */
@@ -149,6 +150,17 @@ internal class GuideTouchGeometry {
     target > from -> minOf(ceil(minutes).toInt(), ceil((target + timeline) / scale / 30).toInt() * 30)
     target < from -> floor(target / scale / 30).toInt() * 30
     else -> null
+  }
+
+  fun landingRows(from: Double, target: Double, previewReserve: Float, layoutFold: Float): GuideTouchLanding? {
+    if (list || count == 0 || body == 0f || target == from) return null
+    val extra = if (target > from && previewReserve > 0f)
+      previewReserve * (guideTouchFoldProgress(target, phone = true, reduceMotion = false) - layoutFold).coerceAtLeast(0f)
+    else 0f
+    val height = body + extra
+    val top = target.coerceIn(0.0, maxOf(0.0, rowTop(count) + footer - height))
+    val first = rowAt(top).coerceIn(0, count - 1)
+    return GuideTouchLanding(first, (rowAt(top + height) + 1).coerceIn(first + 1, count))
   }
 
   fun window(x: Double, y: Double): GuideWindow {
