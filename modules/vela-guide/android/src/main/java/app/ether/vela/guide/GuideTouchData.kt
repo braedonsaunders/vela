@@ -20,6 +20,11 @@ internal data class GuideTouchData(
   val grid: GuideData,
   val list: Boolean,
   val phone: Boolean,
+  val fixedPreview: Boolean,
+  val compactRows: Boolean,
+  val previewAction: String,
+  val watchAction: String,
+  val previewPlaying: String,
   val wideRunway: Boolean,
   val groupSwipe: Boolean,
   val reduceMotion: Boolean,
@@ -48,6 +53,8 @@ internal fun decodeTouchData(json: String): GuideTouchData {
   val colours = touch.getJSONObject("colours")
   val fontScale = touch.optDouble("fontScale", 1.0).toFloat()
   val list = touch.optBoolean("nowList")
+  val compactRows = touch.optBoolean("compactRows")
+  val activation = touch.optJSONObject("activation")
   val facts = HashMap<String, GuideTouchFacts>()
   val items = touch.getJSONArray("rows")
   for (i in 0 until items.length()) {
@@ -59,9 +66,11 @@ internal fun decodeTouchData(json: String): GuideTouchData {
   val grid = decodeData(raw)
   return GuideTouchData(raw.getLong("generation"), raw.getLong("lineup"),
     grid.copy(loadedRanges = grid.loadedRanges?.let(::guideTouchListingRanges),
-      row = if (list) grid.row + maxOf(0f, fontScale - 1f) * 52 else grid.row,
+      row = if (list && !compactRows) grid.row + maxOf(0f, fontScale - 1f) * 52 else grid.row,
       ruler = if (list) 0f else grid.ruler + maxOf(0f, fontScale - 1f) * 14),
-    list, touch.optBoolean("phone"), !list && !touch.optBoolean("small", true),
+    list, touch.optBoolean("phone"), touch.optBoolean("fixedPreview"), compactRows,
+    activation?.optString("preview").orEmpty(), activation?.optString("watch").orEmpty(),
+    activation?.optString("playing").orEmpty(), !list && !touch.optBoolean("small", true),
     touch.optBoolean("groupSwipe"), touch.optBoolean("reduceMotion"),
     fontScale, touch.optDouble("bottom", 0.0).toFloat(), touch.optDouble("leading", 0.0).toFloat(),
     touch.optDouble("trailing", 0.0).toFloat(), touch.optDouble("controlRadius", 8.0).toFloat(),

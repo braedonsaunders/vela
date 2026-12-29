@@ -5,7 +5,8 @@ import { useNativeList, type ListRow, type ListWindow, type NativeListProps } fr
 import { useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref, type ComponentType } from 'react';
 import { FlatList, View } from 'react-native';
 import Animated, { useAnimatedStyle, type SharedValue } from 'react-native-reanimated';
-import { phonePreviewFolded } from './phone-layout';
+import { guideTapLabel, type PhoneGuideActivation } from './phone-activation';
+import { COMPACT_PHONE_GUIDE_ROW, phonePreviewFolded } from './phone-layout';
 import { guideClockChannel } from '@vela/core';
 import { useGuideClockEpoch } from './clock';
 import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
@@ -16,6 +17,8 @@ import { Glyph, Line, LogoTile, Press, Progress } from './parts';
 
 interface NowListProps {
   look: GuideLook;
+  activation?: PhoneGuideActivation;
+  compactPhone?: boolean;
   rows: GuideChannel[];
   lineup?: GuideChannel[];
   active?: boolean;
@@ -23,7 +26,7 @@ interface NowListProps {
   onWatch(channelId: string): void;
   onVisible(ids: string[]): void;
   handle?: Ref<{ toTop(): void }>;
-  phone?: { previewReserve: SharedValue<number>; bottomInset: number; onFold(folded: boolean): void };
+  phone?: { fixedPreview?: boolean; previewReserve: SharedValue<number>; bottomInset: number; onFold(folded: boolean): void };
   still?: boolean;
 }
 
@@ -32,17 +35,17 @@ export function NowList(props: NowListProps) {
   return NativeList ? <NativeNowList {...props} Surface={NativeList} /> : <ReactNowList {...props} />;
 }
 
-function channelRow(c: GuideChannel): ListRow {
+function channelRow(c: GuideChannel, activation?: PhoneGuideActivation, compactPhone?: boolean): ListRow {
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return {
     id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.logo || undefined,
-    detail: now, extra: c.nextLabel || undefined, marked: c.favorite,
-    trailing: c.nowId ? c.nowRemaining : undefined, progress: c.nowId ? c.nowProgress / 100 : undefined,
-    label: msg('ui.watchChannel', { channel: c.name }),
+    detail: now, extra: compactPhone ? undefined : c.nextLabel || undefined, marked: c.favorite,
+    trailing: c.nowId && !compactPhone ? c.nowRemaining : undefined, progress: c.nowId && !compactPhone ? c.nowProgress / 100 : undefined,
+    label: guideTapLabel(activation, c.id, c.name),
   };
 }
 
-function NativeNowList({ Surface, look, rows, lineup = rows, onWatch, onVisible, handle, phone, still, active, previewHeight = 0 }:
+function NativeNowList({ Surface, look, rows, lineup = rows, onWatch, onVisible, handle, phone, still, active, activation, compactPhone, previewHeight = 0 }:
 NowListProps & { Surface: ComponentType<NativeListProps> }) {
   const epoch = useGuideClockEpoch(active !== false);
   const [visible, setVisible] = useState({ first: 0, last: 11 });
@@ -51,10 +54,10 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
   const [top, setTop] = useState(0);
   const toTop = () => setTop(serial => serial + 1);
   useImperativeHandle(handle, () => ({ toTop }));
-  const nativeRows = useMemo(() => lineup.map(channelRow), [lineup]);
+  const nativeRows = useMemo(() => lineup.map(channel => channelRow(channel)), [lineup]);
   const updates = useMemo(() => listWindowUpdates(lineup, rows, visible.first, visible.last, 6,
-    channel => guideClockChannel(channel, epoch), channelRow),
-  [epoch, lineup, rows, visible]);
+    channel => guideClockChannel(channel, epoch), channel => channelRow(channel, activation, compactPhone)),
+  [epoch, lineup, rows, visible, activation, compactPhone]);
 
   // The same row window drives listing requests and compact programme overrides.
   useLayoutEffect(() => {
@@ -64,7 +67,7 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
 
   const onWindow = ({ first, last, offset, height }: ListWindow) => {
     setVisible(old => old.first === first && old.last === last ? old : { first, last });
-    if (phone) {
+    if (phone && !phone.fixedPreview) {
       const next = phonePreviewFolded(folded, offset);
       if (next !== folded) {
         setFolded(next);
@@ -78,15 +81,15 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
       bottomPadding={phone && folded ? previewHeight + PHONE_TOP_CLEARANCE + phone.bottomInset : 24}
       onWindow={onWindow} onPick={({ id }) => onWatch(id)} accessibilityLabel={msg('live.onNow')}
       style={{ flex: 1, minHeight: 0 }}
-      look={{ height: 100, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, focus: look.cell,
+      look={{ height: compactPhone ? COMPACT_PHONE_GUIDE_ROW : 100, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, focus: look.cell,
         focusEdge: look.accent, separator: look.hairline, font: look.font(600).fontFamily, titleSize: 12,
-        titleWeight: '600', detailSize: 14, padding: 16, gap: 14, imageWidth: 76, imageHeight: 48,
+        titleWeight: '600', detailSize: 14, padding: compactPhone ? 8 : 16, gap: 14, imageWidth: compactPhone ? 48 : 76, imageHeight: compactPhone ? 28 : 48,
         imageBackground: look.logoTile, imageRadius: 10 }} />
-    {(phone ? folded : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
+    {(phone && !phone.fixedPreview ? folded : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
   </View>;
 }
 
-function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: NowListProps) {
+function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still, activation, compactPhone }: NowListProps) {
   const list = useRef<FlatList<GuideChannel>>(null);
   const height = useRef(0);
   const [deep, setDeep] = useState(false);
@@ -98,7 +101,7 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: 
   const footer = useAnimatedStyle(() => ({
     height: (reserve?.value ?? 0) + (phoneDeep ? PHONE_TOP_CLEARANCE + bottomInset : 24),
   }));
-  const onFold = phone?.onFold;
+  const onFold = phone?.fixedPreview ? undefined : phone?.onFold;
   useLayoutEffect(() => {
     const next = !!onFold && phonePreviewFolded(false, offset.current);
     phoneFolded.current = next;
@@ -124,7 +127,7 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: 
       onScroll={event => {
         const y = event.nativeEvent.contentOffset.y;
         offset.current = y;
-        if (phone) {
+        if (phone && !phone.fixedPreview) {
           const next = phonePreviewFolded(phoneFolded.current, y);
           if (next !== phoneFolded.current) {
             phoneFolded.current = next;
@@ -136,7 +139,7 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: 
         const next = deepInGuide(y, height.current);
         setDeep(old => old === next ? old : next);
       }}
-      scrollEventThrottle={phone ? 16 : 100}
+      scrollEventThrottle={phone && !phone.fixedPreview ? 16 : 100}
       onViewableItemsChanged={changed}
       keyExtractor={c => c.id}
       maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
@@ -144,9 +147,9 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: 
       contentContainerStyle={phone ? undefined : { paddingBottom: 24 }}
       ListFooterComponent={phone ? <Animated.View style={footer} /> : undefined}
       accessibilityLabel={msg('live.onNow')}
-      renderItem={({ item }) => <NowRow look={look} channel={item} onWatch={onWatch} />}
+      renderItem={({ item }) => <NowRow look={look} channel={item} activation={activation} compactPhone={compactPhone} onWatch={onWatch} />}
     />
-    {(phone ? phoneDeep : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
+    {(phone && !phone.fixedPreview ? phoneDeep : deep) ? <BackToTop look={look} phone={!!phone} onPress={toTop} /> : null}
     </View>
   );
 }
@@ -154,23 +157,26 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: 
 function NowRow({
   look,
   channel,
-  onWatch,
+  onWatch, activation, compactPhone,
 }: {
   look: GuideLook;
   channel: GuideChannel;
+  activation?: PhoneGuideActivation;
+  compactPhone?: boolean;
   onWatch(channelId: string): void;
 }) {
   const c = guideClockChannel(channel, useGuideClockEpoch());
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
-      label={msg('ui.watchChannel', { channel: c.name })}
+      label={guideTapLabel(activation, c.id, c.name)}
       onPress={() => onWatch(c.id)}
       style={({ pressed, focused }) => ({
         flexDirection: 'row',
         gap: 14,
         alignItems: 'center',
-        paddingVertical: 12,
+        height: compactPhone ? COMPACT_PHONE_GUIDE_ROW : undefined,
+        paddingVertical: compactPhone ? 0 : 12,
         paddingHorizontal: 16,
         borderBottomWidth: 1,
         borderBottomColor: look.hairline,
@@ -178,9 +184,9 @@ function NowRow({
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      <LogoTile look={look} logo={c.logo} name={c.name} width={76} height={48} radius={10} size={15} />
+      <LogoTile look={look} logo={c.logo} name={c.name} width={compactPhone ? 48 : 76} height={compactPhone ? 28 : 48} radius={10} size={15} />
       <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
-        <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
+        {!compactPhone && <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
           <Line look={look} size={12} color={look.inkQuiet} tabular>
             {c.number}
           </Line>
@@ -188,11 +194,11 @@ function NowRow({
             {c.name}
           </Line>
           {c.favorite ? <Glyph name="star-fill" size={9} color={look.accent} /> : null}
-        </View>
-        <Line look={look} size={16} weight={c.now ? 640 : 500} color={c.now ? look.ink : look.inkQuiet}>
+        </View>}
+        <Line look={look} lines={compactPhone ? 1 : undefined} size={16} weight={c.now ? 640 : 500} color={c.now ? look.ink : look.inkQuiet}>
           {now}
         </Line>
-        {c.nowId ? (
+        {c.nowId && !compactPhone ? (
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
             <Progress look={look} percent={c.nowProgress} height={2} flex={1} />
             <Line look={look} size={12} color={look.inkQuiet} tabular>
@@ -200,7 +206,7 @@ function NowRow({
             </Line>
           </View>
         ) : null}
-        {c.nextLabel ? (
+        {c.nextLabel && !compactPhone ? (
           <Line look={look} size={12} color={look.inkQuiet}>
             {c.nextLabel}
           </Line>

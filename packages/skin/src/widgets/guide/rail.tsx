@@ -1,5 +1,6 @@
 // A channel's cell in the guide's rail: number, logo on its neutral tile, name, favourite star and
 // how far the programme on now has run. Pressing it watches the channel.
+import { guideTapLabel, type PhoneGuideActivation } from './phone-activation';
 import { Platform, View } from 'react-native';
 import { memo } from 'react';
 import { guideClockChannel } from '@vela/core';
@@ -12,6 +13,7 @@ import { useGuideChannelFocus, type GuideRowFocus } from './row-focus';
 
 interface RailProps {
   look: GuideLook;
+  activation?: PhoneGuideActivation;
   lightweight: boolean;
   channel: GuideChannel;
   small: boolean;
@@ -23,12 +25,12 @@ interface RailProps {
   onWatch(channelId: string): void;
 }
 
-export const RailCell = memo(function RailCell({ look, lightweight, channel, small, phone = false, width, row, selected, focus, onWatch }: RailProps) {
+export const RailCell = memo(function RailCell({ look, activation, lightweight, channel, small, phone = false, width, row, selected, focus, onWatch }: RailProps) {
   const logicalFocus = useGuideChannelFocus(focus, channel.id);
   return (
     <Press
       nativeID={railId(channel.id)}
-      label={msg('ui.watchChannel', { channel: channel.name })}
+      label={guideTapLabel(activation, channel.id, channel.name)}
       onPress={() => onWatch(channel.id)}
       // On TV the focus engine walks the programmes; the rail stays a pointer and touch target.
       focusable={!Platform.isTV}

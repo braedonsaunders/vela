@@ -17,7 +17,8 @@ struct GuideTouchStyle {
     private let fontScale: CGFloat
     let nowList: Bool, small: Bool, phone: Bool, reduceMotion: Bool
     let ruler: CGFloat, bottom: CGFloat, controlRadius: CGFloat, leading: CGFloat, trailing: CGFloat, reserve: CGFloat
-    let groupSwipe: Bool
+    let groupSwipe: Bool, fixedPreview: Bool, compactRows: Bool
+    let tapLabels: [String: String]
 
     init(_ raw: [String: Any] = [:], chrome: [String: Any] = [:]) {
         let palette = chrome.merging(raw["colours"] as? [String: Any] ?? [:], uniquingKeysWith: { _, touch in touch })
@@ -32,8 +33,15 @@ struct GuideTouchStyle {
         leading = guideNumber(raw["leading"], 0); trailing = guideNumber(raw["trailing"], 0)
         reserve = guideNumber(raw["reserve"], 0)
         groupSwipe = raw["groupSwipe"] as? Bool == true
+        fixedPreview = raw["fixedPreview"] as? Bool == true
+        compactRows = raw["compactRows"] as? Bool == true
+        tapLabels = raw["activation"] as? [String: String] ?? [:]
         controlRadius = guideNumber(raw["controlRadius"], 12)
-        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone]
+        appearance = ["colours": palette, "fonts": fonts, "scale": fontScale, "now": nowList, "small": small, "phone": phone, "compactRows": compactRows]
+    }
+
+    func tapAction(_ channel: String) -> String? {
+        tapLabels[tapLabels["playing"] == channel ? "watch" : "preview"]
     }
 
     func nowHeight(_ facts: [String: Any]) -> CGFloat {
@@ -137,7 +145,10 @@ private final class GuideTouchChannel: GuideTouchButton {
     func configure(_ channel: [String: Any], facts: [String: Any]?, style: GuideTouchStyle, now: Bool, rtl: Bool, watch: @escaping () -> Void) {
         self.channel = channel; self.style = style; self.now = now; self.rtl = rtl
         activate = watch
-        accessibilityLabel = facts?["watch"] as? String ?? channel["name"] as? String
+        let channelName = channel["name"] as? String
+        let action = (channel["id"] as? String).flatMap(style.tapAction)
+        accessibilityLabel = action.map { [channelName, $0].compactMap { $0 }.joined(separator: ", ") }
+            ?? facts?["watch"] as? String ?? channelName
         accessibilityIdentifier = channel["id"].map { "guide-rail-\($0)" }
         accessibilityValue = now ? [facts?["now"], facts?["remaining"], facts?["next"]]
             .compactMap { $0 as? String }.filter { !$0.isEmpty }.joined(separator: ", ") : nil
@@ -182,7 +193,11 @@ private final class GuideTouchChannel: GuideTouchButton {
             return CGRect(x: guideX(x, width, w, rtl), y: y, width: width, height: height)
         }
         separator.frame = CGRect(x: 0, y: h - 1, width: w, height: 1)
-        if now {
+        if now && style.compactRows {
+            logo.frame = box(8, (h - 28) / 2, 48, 28)
+            subtitle.frame = box(64, 0, w - 72, h)
+            for view in [name, number, favourite, remaining, upcoming, track] { view.frame = .zero }
+        } else if now {
             logo.frame = box(16, (h - 48) / 2, 76, 48)
             let x: CGFloat = 106, width = max(0, w - x - 16)
             let header = max(number.font.lineHeight, name.font.lineHeight)
@@ -249,8 +264,13 @@ private final class GuideTouchProgramme: GuideTouchButton {
     private let title = UILabel(), detail = UILabel(), replay = UIImageView(), record = UIView()
     private(set) var cell = GuideTouchCell([:])
     private var channelName = ""
+    var tapAction: String?
     override var accessibilityLabel: String? {
-        get { GuideListingClock.accessibilityLabel(channel: channelName, name: cell.name, start: cell.startLabel, end: cell.endLabel, legacy: cell.label) }
+        get {
+            let label = GuideListingClock.accessibilityLabel(channel: channelName, name: cell.name,
+                start: cell.startLabel, end: cell.endLabel, legacy: cell.label)
+            return tapAction.map { label + ", " + $0 } ?? label
+        }
         set { super.accessibilityLabel = newValue }
     }
     private var normal = UIColor.clear, hover = UIColor.clear
@@ -432,7 +452,7 @@ final class GuideTouchRow {
         if changed(index: index, facts: facts, drawing: drawing, version: version, revision: revision, rtl: rtl) || clockTime != clock?.time {
             gutter.configure(channel, facts: facts, style: style, now: false, rtl: rtl, watch: watch)
             let painting = drawing.map { clock?.drawing($0, touch: true) ?? $0 }
-            configure(painting, channelName: channel["name"] as? String ?? "", facts: facts, style: style, rtl: rtl)
+            configure(painting, channelId: channel["id"] as? String ?? "", channelName: channel["name"] as? String ?? "", facts: facts, style: style, rtl: rtl)
             clockTime = clock?.time
         }
         gutter.highlighted(channelSelected, pointer: hovered == "")
@@ -475,7 +495,7 @@ final class GuideTouchRow {
         }
     }
 
-    private func configure(_ drawing: [String: Any]?, channelName: String, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool) {
+    private func configure(_ drawing: [String: Any]?, channelId: String, channelName: String, facts: [String: Any]?, style: GuideTouchStyle, rtl: Bool) {
         let raw = drawing ?? [:]
         origin = guideNumber(raw["originX"], 0)
         let palette = (raw["colours"] as? [String: Any] ?? [:]).mapValues(guideColour)
@@ -488,6 +508,7 @@ final class GuideTouchRow {
         used = next.count
         for i in next.indices {
             let cell = GuideTouchCell(next[i])
+            cells[i].tapAction = cell.airing ? style.tapAction(channelId) : nil
             cells[i].configure(cell, channelName: channelName, drawing: raw, palette: palette, style: style, rtl: rtl, activate: { [weak self] in
                 guard let self else { return }
                 self.activateProgramme(self.index, cell, self.origin)
@@ -500,6 +521,7 @@ final class GuideTouchRow {
         placeholder.isHidden = !loading && !empty
         placeholder.isAccessibilityElement = empty; placeholder.accessibilityTraits = .button
         placeholder.accessibilityLabel = facts?["watch"] as? String; placeholder.activate = watch
+        placeholder.accessibilityHint = style.tapAction(channelId)
         placeholder.layer.cornerRadius = guideNumber(raw["radius"], 8)
         placeholder.backgroundColor = empty ? .clear : style.colour("cell")
         let emptyText = facts?["unavailable"] as? Bool == true ? "" : style.label("empty") + "  ·  "

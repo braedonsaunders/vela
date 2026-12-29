@@ -23,6 +23,8 @@ internal class GuideTouchChrome(private val context: Context) {
   private var height = 0f
   private var ruler = 0f
   private var rowHeight = 0f
+  private var logoHalfHeight = 24f
+  private var titleY = 0.40f
   private var rtl = false
   private var guideStyle: GuideStyle? = null
   private var scale = 0f
@@ -49,6 +51,8 @@ internal class GuideTouchChrome(private val context: Context) {
     ruler = g.header
     rtl = g.rtl
     rowHeight = g.row
+    logoHalfHeight = if (data.compactRows) 14f else 24f
+    titleY = if (data.compactRows) 0.64f else 0.40f
     count = label(data.count, 12f, colours.secondary, width - 24f)
     topLabel = label(if (data.phone) "↑" else data.top, if (data.phone) 20f else 14f, colours.ink, width - 40f)
     val topWidth = if (data.phone) 44f else maxOf(44f, (topLabel?.width ?: 0f) + 24f)
@@ -73,8 +77,8 @@ internal class GuideTouchChrome(private val context: Context) {
         item.name = label(channel.name, 12f, colours.secondary,
           textWidth - (item.number?.width ?: 0f) - if (favourite) 24f else 6f, true)
         item.title = label(info?.now.orEmpty(), 16f, colours.ink, textWidth, info?.airing == true)
-        item.remaining = label(info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
-        item.next = label(info?.next.orEmpty(), 12f, colours.secondary, textWidth)
+        item.remaining = label(if (data.compactRows) "" else info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
+        item.next = label(if (data.compactRows) "" else info?.next.orEmpty(), 12f, colours.secondary, textWidth)
         item.progress = (info?.progress ?: 0f).coerceIn(0f, 100f) / 100f
         item.bitmap = logos.bitmap(channel)
         item.monogram = label(channel.monogram, 12f, colours.secondary, 40f, true)
@@ -95,10 +99,10 @@ internal class GuideTouchChrome(private val context: Context) {
       val y = item.y
       if (item.selected) block(canvas, 0f, y, width, y + rowHeight, 0f, colours.railOn)
       val centreY = y + rowHeight / 2
-      block(canvas, 16f, centreY - 24, 92f, centreY + 24, 7f, colours.logo)
+      block(canvas, 16f, centreY - logoHalfHeight, 92f, centreY + logoHalfHeight, 7f, colours.logo)
       val bitmap = item.bitmap
       if (bitmap != null) {
-        val fit = minOf(64f / bitmap.width, 36f / bitmap.height)
+        val fit = minOf(64f / bitmap.width, (logoHalfHeight * 1.5f) / bitmap.height)
         val halfW = bitmap.width * fit / 2
         val halfH = bitmap.height * fit / 2
         val centre = if (rtl) width - 54f else 54f
@@ -111,7 +115,7 @@ internal class GuideTouchChrome(private val context: Context) {
       draw(canvas, item.number, 106f, headerY)
       draw(canvas, item.name, nameX, headerY)
       draw(canvas, item.favourite, nameX + (item.name?.width ?: 0f) + 6f, headerY)
-      draw(canvas, item.title, 106f, y + rowHeight * 0.40f)
+      draw(canvas, item.title, 106f, y + rowHeight * titleY)
       val remaining = item.remaining
       if (remaining != null) {
         val trackY = y + rowHeight * 0.65f

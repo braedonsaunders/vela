@@ -1,3 +1,4 @@
+import { guideTapLabel, type PhoneGuideActivation } from './phone-activation';
 // One channel's row on the timeline: the programmes near the visible time, or, for a channel
 // without listings, one wide "No listings · Watch live" button that stays in view.
 import { guideClockProgramme } from '@vela/core';
@@ -20,6 +21,7 @@ import { Line, Press } from './parts';
 
 interface RowProps {
   look: GuideLook;
+  activation?: PhoneGuideActivation;
   lightweight: boolean;
   channel: GuideChannel;
   scale: number;
@@ -99,6 +101,7 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
           look={look}
           lightweight={props.lightweight}
           programme={p}
+          activation={props.activation}
           recordingMark={marks?.get(p.id)}
           channel={channel}
           scale={scale}
@@ -124,11 +127,11 @@ export const TimelineRow = memo(function TimelineRow(props: RowProps) {
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.scale === b.scale && a.row === b.row && a.small === b.small && a.width === b.width
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.window.from === b.window.from && a.window.to === b.window.to && a.window.previous === b.window.previous
   && a.focus === b.focus && a.selectedMinute === b.selectedMinute && a.selectedChannel === b.selectedChannel && a.selectedProgramme === b.selectedProgramme && a.scrollX === b.scrollX
-  && a.focusTarget === b.focusTarget
+  && a.activation === b.activation && a.focusTarget === b.focusTarget
   && a.onFocus === b.onFocus && a.onPress === b.onPress && a.onKey === b.onKey && a.onWatch === b.onWatch
   && rowContentKey(a.channel) === rowContentKey(b.channel));
 
-function WatchChannelCell({ look, channel, row, visibleWidth, scrollX, onWatch, onFocus, onKey, selectedChannel }: RowProps) {
+function WatchChannelCell({ look, channel, activation, row, visibleWidth, scrollX, onWatch, onFocus, onKey, selectedChannel }: RowProps) {
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: scrollX.value }] }));
   return (
     <Animated.View
@@ -141,7 +144,7 @@ function WatchChannelCell({ look, channel, row, visibleWidth, scrollX, onWatch, 
         focusable={!Platform.isTV}
         nativeID={`guide-empty-${channel.id}`}
         onKey={(key, prevent) => onKey(channel, null, key, prevent)}
-        label={msg('ui.watchChannel', { channel: channel.name })}
+        label={guideTapLabel(activation, channel.id, channel.name)}
         onPress={() => onWatch(channel.id)}
         onFocus={() => onFocus(channel, null)}
         style={({ hovered, focused }) => ({
@@ -171,7 +174,7 @@ function WatchChannelCell({ look, channel, row, visibleWidth, scrollX, onWatch, 
 }
 
 /** A focused, known-empty interval stays at the same time when moving between channels. */
-function GapCell({ look, channel, scale, row, gap, scrollX, onFocus, onKey, onWatch, retainFocus }: RowProps & {
+function GapCell({ look, channel, activation, scale, row, gap, scrollX, onFocus, onKey, onWatch, retainFocus }: RowProps & {
   gap: GuideGap;
   retainFocus(gap?: GuideGap): void;
 }) {

@@ -1,5 +1,6 @@
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
+import { guideTapAction, type PhoneGuideActivation } from './phone-activation';
 import { useGuideCellClock } from './clock';
 import { guideRender } from './diagnostics';
 import { memo, type ComponentProps } from 'react';
@@ -15,6 +16,7 @@ import { recordingMarkLabel, type RecordingMark } from '@vela/core';
 
 export interface CellProps {
   look: GuideLook;
+  activation?: PhoneGuideActivation;
   lightweight: boolean;
   programme: GuideProgramme;
   recordingMark?: RecordingMark;
@@ -89,11 +91,13 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
   // A past programme the archive still holds looks playable: it keeps its colour and gains a replay mark.
   const replay = p.replay === 'catchUp';
   const id = cellId(p.id, channel.id);
-  const label = CellSurface === PassiveProgramme ? '' : msg('ui.programmeStartToEndChannelProgrammeDetails', {
+  const tapAction = p.airing && props.activation ? guideTapAction(props.activation, channel.id) : '';
+  const label = CellSurface === PassiveProgramme ? '' : msg(tapAction ? 'live.airingProgrammeTap' : 'ui.programmeStartToEndChannelProgrammeDetails', {
     programme: p.name,
     start: p.startLabel,
     end: p.endLabel,
     channel: channel.name,
+    action: tapAction,
   }) + (replay ? `, ${msg('catchUp.replayable')}` : '') + (mark ? `, ${recordingMarkLabel(mark)}` : '');
   return (
     <CellSurface
@@ -153,7 +157,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
-  && a.recordingMark === b.recordingMark
+  && a.activation === b.activation && a.recordingMark === b.recordingMark
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onBlur === b.onBlur && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name

@@ -69,7 +69,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private var repeatTimer: DispatchSourceTimer?
     private var lastFocusTime: CFTimeInterval = 0
     private var rtl = false
-    private var styleVersion = 0, revision = 0
+    private var styleVersion = 0, slotVersion = 0, revision = 0
     private var renderedY: CGFloat?
     private var renderedRows = 0..<0
     private var renderedSlotCount = 0
@@ -209,6 +209,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let next = GuideTouchStyle(touch, chrome: data["chrome"] as? [String: Any] ?? [:])
         revision += 1
         if style.appearance != next.appearance || row != guideNumber(data["row"], 58) { styleVersion += 1 }
+        if styleVersion != oldVersion || style.tapLabels != next.tapLabels { slotVersion += 1 }
         style = next
         row = max(1, guideNumber(data["row"], 58))
         rail = guideNumber(data["rail"], 84)
@@ -245,7 +246,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         for raw in facts {
             guard let id = raw["id"] as? String else { continue }
             details[id] = raw; retainedRows[id] = revision
-            if style.nowList, let index = indices[id] { rowOffsets.update(index, height: style.nowHeight(raw)) }
+            if style.nowList && !style.compactRows, let index = indices[id] { rowOffsets.update(index, height: style.nowHeight(raw)) }
         }
         for raw in data["drawings"] as? [[String: Any]] ?? [] {
             guard let id = raw["channelId"] as? String else { continue }
@@ -392,7 +393,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     }
 
     private func updateContentExtent() {
-        let footer = style.bottom + (style.phone ? (folded ? 60 + style.reserve : style.nowList ? 24 : 60) : 24)
+        let footer = style.bottom + (style.phone ? (folded && !style.fixedPreview ? 60 + style.reserve : style.nowList ? 24 : 60) : 24)
         let size = CGSize(width: style.nowList ? bounds.width : max(bounds.width, rail + minutes * scale),
                           height: rowTop(channels.count) + footer)
         if size != scroll.contentSize { scroll.contentSize = size }
@@ -437,7 +438,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard ready, !applying else { return }
         limitDrag()
-        if style.phone {
+        if style.phone && !style.fixedPreview {
             let next = folded ? scroll.contentOffset.y > 2 : scroll.contentOffset.y >= 48
             if next != folded {
                 folded = next
@@ -724,11 +725,11 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
             let y = rowTop(index) - offset.y, height = rowHeight(index)
             let hit = selected?.row == index ? selected : nil
             if style.nowList {
-                slot.showNow(index: index, channel: channel, facts: details[id], style: style, version: styleVersion, revision: revision,
+                slot.showNow(index: index, channel: channel, facts: details[id], style: style, version: slotVersion, revision: revision,
                     frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: height), rtl: rtl,
                     highlighted: keyboardFocus && hit != nil || hovered?.row == index)
             } else {
-                slot.showGrid(index: index, channel: channel, facts: details[id], drawing: drawings[id], style: style, version: styleVersion, revision: revision,
+                slot.showGrid(index: index, channel: channel, facts: details[id], drawing: drawings[id], style: style, version: slotVersion, revision: revision,
                     railFrame: CGRect(x: 0, y: y, width: rail, height: height),
                     frame: CGRect(x: 0, y: y, width: timeline.bounds.width, height: height), clock: listingClock,
                     offset: offset.x, rtl: rtl,
@@ -737,7 +738,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                     hovered: hovered?.row == index ? hovered?.id : nil)
             }
         }
-        top.isHidden = !(style.phone ? folded : offset.y >= scroll.bounds.height)
+        top.isHidden = !(style.phone && !style.fixedPreview ? folded : offset.y >= scroll.bounds.height)
         let needsClearance = !top.isHidden && !style.phone
         if needsClearance != (timeline.layer.mask != nil) {
             timeline.layer.mask = needsClearance ? topClearance : nil
@@ -933,7 +934,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func activate(_ hit: GuideHit) {
         if !hit.watch || style.nowList { selected = hit; render() }
         focusWork?.cancel(); focusWork = nil
-        send(hit, press: true, action: hit.watch ? "watch" : nil)
+        send(hit, press: true, action: hit.watch ? (style.fixedPreview ? "channelTap" : "watch") : nil)
     }
 
     private func send(_ hit: GuideHit, press: Bool, action: String? = nil) {

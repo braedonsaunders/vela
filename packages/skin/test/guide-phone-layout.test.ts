@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { phoneGuideTap, guideTapLabel } from '../src/widgets/guide/phone-activation';
 import { rulerTimesOffset } from '../src/widgets/guide/geometry';
-import { groupSwipeClaim, groupSwipeOpen, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
 
 describe('upright phone guide', () => {
   test('the preview grows with the phone and leaves one line for the actions', () => {
@@ -9,7 +10,7 @@ describe('upright phone guide', () => {
     expect(phonePreviewHeight(320, 16)).toBe(60);
   });
 
-  test('folds after scrolling down and only returns near the top', () => {
+  test('legacy narrow layouts fold after scrolling down and only return near the top', () => {
     expect(phonePreviewFolded(false, 20)).toBe(false);
     expect(phonePreviewFolded(false, 48)).toBe(true);
     expect(phonePreviewFolded(true, 20)).toBe(true);
@@ -40,4 +41,23 @@ describe('upright phone guide', () => {
     expect(groupSwipeOpen(true, -30, 0, 240)).toBe(true);
     expect(groupSwipeOpen(false, 90, -0.6, 240)).toBe(false);
   });
+});
+
+test('a short guide reserves the whole list height by moving its preview to the side', () => {
+  expect(phoneGuideSidebar(true, 440)).toBe(true);
+  expect(phoneGuideSidebar(false, 320)).toBe(true);
+  expect(phoneGuideSidebar(false, 520)).toBe(false);
+  expect(3 * COMPACT_PHONE_GUIDE_ROW).toBe(132);
+});
+
+test('only a channel already playing in preview opens full screen on a phone tap', () => {
+  const connecting = { state: 'connecting', channelId: 'one', fullscreen: false } as const;
+  const playing = { ...connecting, state: 'playing' } as const;
+  expect(phoneGuideTap('one', true, connecting)).toBe('preview');
+  expect(phoneGuideTap('other', true, playing)).toBe('preview');
+  expect(phoneGuideTap('one', true, playing)).toBe('watch');
+  expect(phoneGuideTap('one', false, connecting)).toBe('watch');
+  const spoken = { playing: 'one', watch: 'Watch full screen', preview: 'Play in preview' };
+  expect(guideTapLabel(spoken, 'one', 'News')).toBe('News, Watch full screen');
+  expect(guideTapLabel(spoken, 'other', 'Movies')).toBe('Movies, Play in preview');
 });

@@ -430,6 +430,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     if (axis == GuideTouchAxis.Vertical && offset != y) verticalDrive = if (offset < y) "up" else "down"
     y = offset
     val current = data ?: return
+    if (current.fixedPreview) return
     val progress = guideTouchFoldProgress(y, current.phone, current.reduceMotion)
     folded = guideTouchFolded(y, current.phone, folded)
     if (progress != foldProgress && isAttachedToWindow) {
@@ -788,7 +789,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     selectedProgramme = hit.cell?.id.orEmpty()
     selectedMinute = hit.minute
     gridDirty = true
-    send(hit, true, if (hit.cell == null) "watch" else null)
+    send(hit, true, if (hit.cell != null) null else if (data?.fixedPreview == true) "channelTap" else "watch")
     announceAccessibility = true
     requestFrame()
   }
@@ -903,9 +904,11 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       if (bottom <= top) continue
       val fact = facts[channel.id]
       val watch = Hit(channel.id, current.grid.now, current.grid.startsAt)
-      val label = if (g.list) listOf(fact?.watch ?: channel.name, fact?.now, fact?.remaining, fact?.next)
+      val action = if (current.previewPlaying == channel.id) current.watchAction else current.previewAction
+      val channelLabel = if (action.isEmpty()) null else "${channel.name}, $action"
+      val label = if (g.list) listOf(channelLabel ?: fact?.watch ?: channel.name, fact?.now, fact?.remaining, fact?.next)
         .filterNot { it.isNullOrEmpty() }.joinToString(", ")
-      else current.grid.clockCopy?.watch(channel.name) ?: fact?.watch ?: channel.name
+      else channelLabel ?: current.grid.clockCopy?.watch(channel.name) ?: fact?.watch ?: channel.name
       targets.add(GuideTouchAccessibility.Target(channel.id, "rail", label,
         bounds(0f, top, if (g.list) g.width else g.rail, bottom), selectedChannel == channel.id && selectedProgramme.isEmpty(),
         { activate(watch) }, { showContext(watch) }))
@@ -929,8 +932,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
         val right = minOf(g.width, g.rail + ((cell.end + offset) * g.scale - x).toFloat() - 2)
         if (right <= left) continue
         val hit = Hit(channel.id, maxOf(cell.start, from) + offset, current.grid.startsAt, cell)
+        val cellLabel = cell.accessibilityLabel(channel.name)
+        val airing = current.grid.now >= cell.start + offset && current.grid.now < cell.end + offset
         targets.add(GuideTouchAccessibility.Target(channel.id, "programme:${cell.id}",
-          cell.accessibilityLabel(channel.name), bounds(left, cellTop, right, cellBottom),
+          if (airing && action.isNotEmpty()) "$cellLabel, $action" else cellLabel, bounds(left, cellTop, right, cellBottom),
           selectedChannel == channel.id && selectedProgramme == cell.id, { activate(hit) }, { showContext(hit) }))
       }
     }

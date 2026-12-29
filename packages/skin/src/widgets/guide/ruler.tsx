@@ -12,6 +12,7 @@ import { useLiveContext } from './live';
 
 interface RulerProps {
   look: GuideLook;
+  height?: number;
   model: GuideModel;
   scale: number;
   rail: number;
@@ -27,7 +28,7 @@ interface RulerProps {
 const PILL_WIDTH = 88;
 const REST_MS = 450;
 
-export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, times = '' }: RulerProps) {
+export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, window, viewportWidth, times = '', height = RULER }: RulerProps) {
   const width = model.minutes * scale;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const day = viewportDay ?? model.day;
@@ -49,7 +50,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
     <View
       style={{
         flexDirection: 'row',
-        height: RULER,
+        height,
         backgroundColor: look.ruler,
         borderBottomWidth: 1,
         borderBottomColor: look.edge,
@@ -59,7 +60,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
       <View
         style={{
           width: rail,
-          height: RULER,
+          height,
           justifyContent: 'center',
           paddingLeft: small ? 12 : 20,
           flexShrink: 0,
@@ -84,7 +85,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
       >
-        <Animated.View style={[{ width, height: RULER }, follow]}>
+        <Animated.View style={[{ width, height }, follow]}>
           {model.ticks.filter(tick => guidePaints(window, tick.minute, tick.minute + 30)).map(tick => {
             const x = tick.minute * scale;
             // A label the now pill would cover fades out rather than colliding with it.

@@ -1,3 +1,4 @@
+import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
 import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
@@ -95,7 +96,7 @@ export interface NativeGuideProps {
   active: boolean;
   diagnostics: boolean;
   onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean } }): void;
-  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
+  onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'channelTap' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean } }): void;
   style?: StyleProp<ViewStyle>;
@@ -164,6 +165,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const listingModel = latestListings && latestListings.startsAt === model.startsAt && latestListings.minutes === model.minutes
     ? latestListings : model;
   const fontScale = touchMetrics?.fontScale ?? 1, insets = touchMetrics?.insets;
+  const fixedPreview = touch && props.fixedPreview === true;
+  const { activation, compactPhone } = props;
   const phone = touch && !!props.phone, reserve = touch ? props.phone?.nativePreviewHeight ?? 0 : 0;
   const appleTablet = touch && !android && !web && !phone && !nowList;
   const groups = touch && (!!props.onGroups || !!props.nativeGroups), compact = (touch || web) && props.compact, still = (touch || web) && props.still;
@@ -171,7 +174,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   // Keep its bounded paint window and reserve the extra runway for wide layouts.
   const wideTouchRunway = androidTouch && !small && !compact && !nowList;
   const dayLabel = touch && small ? model.days.find(d => d.offset === model.day)?.label ?? '' : model.dayLabel;
-  const row = nowList ? 72
+  const ruler = compactPhone ? COMPACT_PHONE_GUIDE_RULER : RULER;
+  const row = compactPhone ? COMPACT_PHONE_GUIDE_ROW : nowList ? 72
     : (compact ? 44 : rowHeight(small, !touch && !web, phone)) + (touch ? Math.ceil(Math.max(0, fontScale - 1) * 40) : 0);
   const rail = nowList ? 0 : railWidth(small || compact, !touch && !web);
   const fallbackStart = useRef(Date.now() - Math.max(0, model.nowMinute) * 60000);
@@ -427,14 +431,17 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
           ordinary ? Math.max(window.to, to) : to, false, marks, coverage)];
       }),
     ];
-    const touchStyle = touch ? nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
-      fontScale, still, groups, insets, androidTouch) : undefined;
+    const touchStyle = touch ? {
+      ...nativeTouchData(prepared ? [] : visible, epoch, look, small, compact, nowList, phone, reserve,
+        fontScale, still, groups, insets, androidTouch),
+      fixedPreview, compactRows: compactPhone, activation, ruler,
+    } : undefined;
     const result = { ...(web && { web: { look, still, small: small || compact } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
-      count: channelCount } : touchStyle), ticks, dayLabel, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
+      count: compactPhone ? undefined : channelCount } : touchStyle), ticks, dayLabel, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),
       rows: cached ? cached.map(entry => entry.row) : nowList ? [] : nativeGuideChannels(visible, window.from, window.to, android || web ? { epoch } : undefined),
-      ...(android && { android: { ruler: RULER, small, radius: look.radiusCell, logoRadius: 8,
+      ...(android && { android: { ruler, small, radius: look.radiusCell, logoRadius: 8,
         font: String(look.font(400).fontFamily ?? ''), mediumFont: String(look.font(620).fontFamily ?? ''),
         boldFont: String(look.font(680).fontFamily ?? ''), watch: msg('live.watch'),
         colours: { ruler: look.ruler, cell: look.cell, selected: look.cellHover, track: look.track,
@@ -449,7 +456,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         : listingModel.loadedRanges }) };
     if (started !== undefined) guideModelTrace('android row preparation', Math.round((performance.now() - started) * 10) / 10, payload.length);
     return result;
-  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, model.ticks, dayLabel, calendarDays, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, rail, look, small, marks, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
+  }, [paintRows, index, controller, firstRow, endRow, drawingFrom, drawingTo, viewport.from, viewport.to, viewport.drive, model.minutes, model.ticks, dayLabel, calendarDays, nameMotion, model.nowLabel, now, epoch, startsAt, scale, row, ruler, rail, look, small, marks, android, androidTouch, androidTV, androidClock, prepared, appleTV, touch, web, nowList, fontScale, compact, phone, fixedPreview, activation, compactPhone, reserve, still, groups, channelCount, Surface.nativeFold, insets?.bottom, insets?.left, insets?.right]);
   const { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay } = model;
   const compatibleListings = useCallback(() => compatibleNativeGuideListings(
     { startsAt: renderedStart, minutes: renderedMinutes, day: renderedDay }, readListings(), androidTV),
@@ -659,7 +666,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
     const channel = guide && (webActivation || guide.startsAt === p.model.startsAt && (!touch || guide.minutes === p.model.minutes))
       ? guideRowById(guideClockRows(guide), e.channel) ?? gridChannel : gridChannel;
     if (!channel) return;
-    if (e.action === 'watch' && (!web || !e.id)) { p.onWatch(channel.id, e.id); return; }
+    if (e.action === 'channelTap') { p.onWatch(channel.id); return; }
+    if (e.action === 'watch' && (!web || !e.id)) { (p.onWatchFull ?? p.onWatch)(channel.id, e.id); return; }
     // A stale web hit must have no effects, including changing the preview selection.
     const exactProgramme = webActivation && e.id ? channel.programmes.find(p => p.id === e.id) : undefined;
     if (webActivation && e.id && !exactProgramme) return;

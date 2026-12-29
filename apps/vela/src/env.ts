@@ -66,7 +66,7 @@ export function environment({ state, view, live, route, entry, library, width, h
     section: route === 'library' ? entry : route === 'live' ? 'live' : route === 'calendar' ? CALENDAR_DESTINATION : route === 'screen' ? screenDestinationId(entry) : route === 'search' ? 'search' : 'home',
     query: route === 'home' ? '' : state.search.query,
     small: !isTvFormFactor() && width < 640,
-    phoneGuide: !isTvFormFactor() && primaryInput() === 'touch' &&
+    phoneLayout: !isTvFormFactor() && primaryInput() === 'touch' &&
       !(Platform.OS === 'ios' && Platform.isPad) &&
       (appHasDisplayHinge() || Math.min(Dimensions.get('screen').width, Dimensions.get('screen').height) < 600 &&
         (width < 640 || isLandscapePhone(width, height ?? 0))),

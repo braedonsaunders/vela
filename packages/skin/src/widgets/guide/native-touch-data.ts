@@ -1,4 +1,5 @@
 import { guideClockChannel, msg, type GuideChannel } from '@vela/core';
+import type { PhoneGuideActivation } from './phone-activation';
 import { RULER } from './geometry';
 import type { GuideLook } from './look';
 
@@ -7,6 +8,9 @@ export interface TouchGuideStyle {
   nowList: boolean;
   small: boolean;
   phone: boolean;
+  fixedPreview?: boolean;
+  compactRows?: boolean;
+  activation?: PhoneGuideActivation;
   ruler: number;
   controlRadius: number;
   bottom: number;

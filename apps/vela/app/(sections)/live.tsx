@@ -44,7 +44,7 @@ export function LiveSection({ params }: { params?: LiveParams }) {
   // Fetch listings while the page resolves its skin. Only the ready page owns the preview.
   const listingsActive = active && vela.viewerReady && !held;
   useLiveSurface('guide', listingsActive || retainListings, false);
-  useLiveSurface('guide', listingsActive && interactive && !!host && host.env.landscapePhone !== true);
+  useLiveSurface('guide', listingsActive && interactive && !!host && (host.env.phoneLayout || host.env.landscapePhone !== true));
   const focus = useHandOff(ch, prog, at);
   if (!host || held) return <View style={{ flex: 1 }} />;
   // The page's own heading: the guide's programme titles are the headings below it.

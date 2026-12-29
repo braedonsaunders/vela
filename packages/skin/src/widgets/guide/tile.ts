@@ -126,6 +126,8 @@ export class Tile {
     return this.automatic.target;
   }
 
+  get previewEnabled(): boolean { return this.mode !== 'off'; }
+
   private get allowed(): boolean {
     if (this.fullscreen) return true;
     if (this.mode === 'off') return false;
