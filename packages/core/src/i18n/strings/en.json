@@ -101,6 +101,7 @@
   "liveReminder.cancel": "Cancel",
   "liveReminder.keepWatching": "Keep watching",
   "liveReminder.startsIn": "Starts in {minutes} min",
+  "liveReminder.switchesIn": "Switches in {minutes} min",
   "liveReminder.startsNow": "Starts now",
   "liveReminder.switching": "Switching in {seconds} s",
   "liveReminder.uncertain": "The time may have changed",

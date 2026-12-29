@@ -524,3 +524,33 @@ test('repeat preview updates reuse the remembered channel lookup until its input
     value.dispose();
   }
 });
+
+test('a preview nobody touches keeps its place with an offer to tune in, and the next touch brings it back', async () => {
+  const tuned: string[] = [], stopped: string[] = [];
+  const controller = new LiveController({
+    scope: 'resting-preview', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '101', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async id => { tuned.push(id); return plan(`session-${tuned.length}`); },
+      stop: async value => { stopped.push(value.sessionId); },
+    },
+  });
+  controller.setCanPreview(true);
+  const close = controller.open('guide');
+  try {
+    for (let i = 0; i < 20 && !controller.view().tile.plan; i++) await Bun.sleep(10);
+    controller.setAmbientAllowed(false, false);
+    await Bun.sleep(0);
+    expect(controller.view().tile).toMatchObject({ state: 'tune-in', channelId: 'one', plan: null });
+    expect(stopped).toEqual(['session-1']);
+    controller.setAmbientAllowed(true, true);
+    for (let i = 0; i < 20 && tuned.length < 2; i++) await Bun.sleep(10);
+    expect(tuned).toEqual(['one', 'one']);
+    expect(controller.view().tile.state).toBe('connecting');
+  } finally {
+    close();
+    controller.dispose();
+  }
+  expect(controller.view().tile.state).toBe('off');
+});

@@ -12,7 +12,7 @@ import { isTvFormFactor } from '@vela/skin/src/tv-focus';
 import { quietPlayback } from '@vela/skin/src/quiet-playback';
 import { readPreviewMute } from '@vela/skin/src/widgets/guide/tile';
 import { preferences, readPreference } from './data/preferences';
-import { notePreviewActivity } from './preview-activity';
+import { notePreviewActivity, notePreviewSound } from './preview-activity';
 
 const PREVIEW_SOUND = 'guide-preview-audio';
 
@@ -78,6 +78,7 @@ export function useLiveController(store: Store, session: number | null, offered?
     let made: LiveController | null = null;
     let current = true;
     let unsubscribeAudio: (() => void) | undefined;
+    let unsubscribeSound: (() => void) | undefined;
     let choice: boolean | null | undefined;
     // Start alongside controller discovery. If storage is still pending at playback,
     // the first picture can start silently and the choice applies at the next tune.
@@ -131,6 +132,11 @@ export function useLiveController(store: Store, session: number | null, offered?
         const updateListening = () => made?.setListening(listening(store));
         updateListening();
         unsubscribeAudio = store.subscribe(updateListening);
+        const controller = made;
+        unsubscribeSound = controller.subscribe(() => {
+          const { tile } = controller.view();
+          notePreviewSound(!tile.fullscreen && !tile.muted && tile.state === 'playing');
+        });
         setEntry({ session, controller: made });
       },
       () => { if (current) setEntry({ session, controller: null }); },
@@ -138,6 +144,8 @@ export function useLiveController(store: Store, session: number | null, offered?
     return () => {
       current = false;
       unsubscribeAudio?.();
+      unsubscribeSound?.();
+      notePreviewSound(false);
       made?.dispose();
       setEntry(null);
     };

@@ -128,7 +128,7 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   const channel = [item.channelNumber, item.channelName].filter(Boolean).join(' · ');
   const caption = item.uncertain ? msg('liveReminder.uncertain') : automatic && seconds <= 30
     ? msg('liveReminder.switching', { seconds }) : seconds
-      ? msg('liveReminder.startsIn', { minutes: Math.ceil(seconds / 60) }) : msg('liveReminder.startsNow');
+      ? msg(automatic ? 'liveReminder.switchesIn' : 'liveReminder.startsIn', { minutes: Math.ceil(seconds / 60) }) : msg('liveReminder.startsNow');
   const width = Math.min(size(420), viewport.width - 2 * gutter);
   const logo = safeLogo(item.channelLogo, origin);
   return (

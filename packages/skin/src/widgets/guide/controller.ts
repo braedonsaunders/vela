@@ -1959,9 +1959,10 @@ export class LiveController {
     const allowed = inGuide && this.retainCoveredPreview ? this.ambientForeground : this.ambientAllowed;
     if (!inGuide) this.openingTuneOrder = undefined;
     const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;
+    const ready = ambient && this.visible && (this.load === 'ready' || Boolean(opening?.length));
     this.tile.update({
-      open: this.guidePictureInPictureHeld ||
-        ambient && allowed && this.visible && (this.load === 'ready' || Boolean(opening?.length)),
+      open: this.guidePictureInPictureHeld || ready && allowed,
+      resting: ready && !allowed,
       order: this.guide?.tuneOrder ?? opening ?? [],
       remembered: this.options.memory.get(this.rememberKey) ?? '',
       quiet: this.quiet,

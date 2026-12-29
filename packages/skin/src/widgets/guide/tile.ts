@@ -46,6 +46,8 @@ export function initialWatchMute(tile: TileView | null): boolean | undefined {
 export interface TileInputs {
   /** A surface that can show the tile is visible and the channel lineup is known. */
   open: boolean;
+  /** Not open only because nobody has touched the app for a while: the place keeps an offer to tune in. */
+  resting?: boolean;
   /** Channel ids in the server's order. */
   order: readonly string[];
   remembered: string;
@@ -205,7 +207,8 @@ export class Tile {
   }
 
   private state(): TileState {
-    if (this.target === '' || !this.inputs.canPreview || !this.open || (this.mode === 'off' && !this.fullscreen)) return 'off';
+    if (this.target === '' || !this.inputs.canPreview || (this.mode === 'off' && !this.fullscreen)) return 'off';
+    if (!this.open) return this.inputs.resting ? 'tune-in' : 'off';
     if (!this.allowed) return 'tune-in';
     if (!this.held && [...this.stopping.values()].some(s => s.failed && s.timer === undefined)) return 'stuck';
     if (this.givenUp) return 'unavailable';
