@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { androidAssetName, androidUpdateOrigin, parseAndroidManifest, verifyUpdateURLs,
   type AndroidManifest } from '../../packages/core/src/android-update';
-import { apkManifest, apkReleaseInfo } from './android-artifacts';
+import { apkManifest, apkReleaseInfo, assertAndroidApkBase } from './android-artifacts';
 import { verifySignature } from './signing';
 
 export const androidChannelName = 'android.json';
@@ -20,16 +20,24 @@ async function apkDigest(path: string) {
   return { sha256: digest.digest('hex'), bytes };
 }
 
-export async function prepareAndroidManifest(input: string, output: string, version: string, publishedAt: Date, expiresAt: Date, publicKey: string) {
+export async function checkAndroidApkBases(dir: string, version: string) {
+  for (const kind of kinds) {
+    const file = join(dir, androidAssetName(version, kind));
+    if (await Bun.file(file).exists()) assertAndroidApkBase(await apkManifest(file));
+  }
+}
+
+export async function prepareAndroidManifest(input: string, output: string, version: string, publishedAt: Date, expiresAt: Date,
+  publicKey: string, base = androidUpdateOrigin) {
   async function asset(kind: typeof kinds[number]) {
     const name = androidAssetName(version, kind);
     const file = join(output, name);
     await copyFile(join(input, name), file);
-    const info = apkReleaseInfo(await apkManifest(file), publicKey);
+    const info = apkReleaseInfo(await apkManifest(file), publicKey, base);
     if (info.version !== version) throw new Error(`APK does not match release version: ${name}`);
     return {
       minSdk: info.minSdk,
-      ref: { versionCode: info.versionCode, url: androidUpdateOrigin + `v${version}/` + name, ...await apkDigest(file) },
+      ref: { versionCode: info.versionCode, url: base + `v${version}/` + name, ...await apkDigest(file) },
     };
   }
   const tv = await asset('tv');
@@ -42,9 +50,9 @@ export async function prepareAndroidManifest(input: string, output: string, vers
 }
 
 export async function writeSignedAndroidManifest(file: string, manifest: AndroidManifest, publicKey: string,
-  signFile: (file: string) => Promise<string>) {
+  signFile: (file: string) => Promise<string>, base = androidUpdateOrigin) {
   const text = JSON.stringify(manifest, null, 2) + '\n';
-  verifyUpdateURLs(parseAndroidManifest(text));
+  verifyUpdateURLs(parseAndroidManifest(text), base);
   await writeFile(file, text, { flag: 'wx' });
   const signature = await signFile(file);
   verifySignature(await readFile(file), signature, publicKey);

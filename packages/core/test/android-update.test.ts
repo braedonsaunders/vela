@@ -47,6 +47,28 @@ test('Android updater refuses foreign URLs, aliases, and unsupported SDKs', () =
   expect(() => select({ ...release, minSdk: 26 })).toThrow(new UpdateError('sdk'));
 });
 
+test('Android updater restricts lab manifests to the configured HTTPS directory and versioned names', () => {
+  const base = 'https://updates.example.test:8443/lab/vela/';
+  const matching = {
+    ...release,
+    phone: { ...release.phone, url: release.phone.url.replace(androidUpdateOrigin, base) },
+    tv: { ...release.tv, url: release.tv.url.replace(androidUpdateOrigin, base) },
+  };
+  const pick = (manifest: AndroidManifest, allowed = base) =>
+    selectAndroidUpdate(JSON.stringify(manifest), true, installed, now, allowed);
+  expect(pick(matching)?.url).toBe(matching.tv.url);
+  expect(() => pick(matching, androidUpdateOrigin)).toThrow(new UpdateError('url'));
+  for (const url of [
+    matching.tv.url.replace('https:', 'http:'),
+    matching.tv.url.replace('8443', '8444'),
+    matching.tv.url.replace('/lab/vela/', '/lab/other/'),
+    matching.tv.url.replace('/v0.3.31/', '/vela-stable/'),
+    matching.tv.url.replace('Vela-0.3.31-', 'Vela-0.3.32-'),
+  ]) {
+    expect(() => pick({ ...matching, tv: { ...matching.tv, url } })).toThrow(new UpdateError('url'));
+  }
+});
+
 test('Android updater refuses wrong size, hash, package, certificate, or APK version', () => {
   const update = select()!;
   expect(() => verifyUpdateBytes(update, { ...update, bytes: 1 })).toThrow(new UpdateError('size'));

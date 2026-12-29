@@ -5,12 +5,16 @@ import { checkImmutableAssets, publishedAssetsPath, readPublishedAssets } from '
 import { readManifestFiles, recordImmutableAssets } from '../../packages/skin/release/record-immutable-assets';
 import { command, keychain, output, sha256, verifySignature } from './signing';
 import { androidAssetName } from '../../packages/core/src/android-update';
-import { androidChannelName, verifyAndroidChannel } from './android-channel';
+import { androidChannelName, checkAndroidApkBases, verifyAndroidChannel } from './android-channel';
 import { windowsReleaseAssets } from './windows-assets';
 const version = process.argv[2], dryRun = process.argv.includes('--dry-run'), testKey = process.argv.includes('--test-key');
 if (!/^\d+\.\d+\.\d+$/.test(version ?? '') || testKey && !dryRun) throw new Error('Usage: publish.ts <version> --dry-run [--test-key] OR --approved=<version>');
 if (!dryRun && !process.argv.includes(`--approved=${version}`)) throw new Error('Public publication requires the owner go for this version, then --approved=<version>. Use --dry-run to validate locally.');
 const dir = resolve(process.argv.find(a=>a.startsWith('--output-dir='))?.slice(13) ?? join(output, `signed-${version}${testKey ? '-test' : ''}`));
+await checkAndroidApkBases(dir, version);
+if (await Bun.file(join(dir, 'vela-stable', androidChannelName)).exists()) {
+  throw new Error('Android lab channels cannot be published');
+}
 const descriptorName = `vela-${version}.release.json`, descriptorFile = join(dir,descriptorName);
 const bytes = await readFile(descriptorFile), descriptor = JSON.parse(bytes.toString('utf8'));
 const publicKey = await keychain('public', testKey ? 'lab-test-v1' : process.argv.includes('--next-key') ? 'production-v2' : 'production-v1');

@@ -1,5 +1,6 @@
 /** The Android stable document is signed over its exact UTF-8 bytes. */
-export const androidUpdateOrigin = 'https://github.com/braedonsaunders/vela/releases/download/';
+import { androidUpdateOrigin } from './android-update-base.js';
+export { androidUpdateOrigin };
 export const androidUpdateChannel = androidUpdateOrigin + 'vela-stable/android.json';
 export const androidPackageKind = (code: number) => code >= 1_000_000 ? 'tv' : 'phone';
 export const androidAssetName = (version: string, kind: 'tv' | 'phone') =>
@@ -43,22 +44,22 @@ export function parseAndroidManifest(text: string): AndroidManifest {
   return manifest;
 }
 
-export function verifyUpdateURLs(manifest: AndroidManifest) {
+export function verifyUpdateURLs(manifest: AndroidManifest, base = androidUpdateOrigin) {
   for (const kind of ['tv', 'phone'] as const) {
-    if (manifest[kind].url !== androidUpdateOrigin + `v${manifest.version}/` + androidAssetName(manifest.version, kind)) {
+    if (manifest[kind].url !== base + `v${manifest.version}/` + androidAssetName(manifest.version, kind)) {
       throw new UpdateError('url');
     }
   }
 }
 
 export type AndroidInstall = { version: string; versionCode: number; sdk: number; packageName: string; certificates: string[] };
-export function selectAndroidUpdate(text: string, signatureValid: boolean, installed: AndroidInstall, now: number): AndroidUpdate | undefined {
+export function selectAndroidUpdate(text: string, signatureValid: boolean, installed: AndroidInstall, now: number, base = androidUpdateOrigin): AndroidUpdate | undefined {
   if (!signatureValid) throw new UpdateError('signature');
   const manifest = parseAndroidManifest(text);
   if (date(manifest.expiresAt) <= now) throw new UpdateError('expired');
   const asset = manifest[androidPackageKind(installed.versionCode)];
   if (asset.versionCode <= installed.versionCode) return;
-  verifyUpdateURLs(manifest);
+  verifyUpdateURLs(manifest, base);
   if (manifest.minSdk > installed.sdk) throw new UpdateError('sdk');
   return { ...asset, version: manifest.version, expiresAt: manifest.expiresAt };
 }

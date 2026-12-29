@@ -32,7 +32,8 @@ class VelaAndroidUpdatesModule : Module() {
   private val context get() = requireNotNull(appContext.reactContext)
   private val manager get() = context.packageManager
   private val packageName get() = context.packageName
-  private val files by lazy { UpdateFiles(context.applicationContext) }
+  private lateinit var updateBase: AndroidUpdateBase
+  private val files by lazy { UpdateFiles(context.applicationContext, updateBase) }
   private var keys = emptyList<String>()
   private var enabled = false
   private data class InstallAttempt(val request: Int, val sessionId: Int, val finish: (String) -> Unit)
@@ -49,11 +50,13 @@ class VelaAndroidUpdatesModule : Module() {
         else manager.getInstallerPackageName(packageName)
       val metadata = manager.getApplicationInfo(packageName, PackageManager.GET_META_DATA).metaData
       keys = metadata?.getString(UPDATE_KEY_METADATA)?.takeIf { it.startsWith("ed25519:") }?.removePrefix("ed25519:")?.split(',').orEmpty()
-      enabled = installer != "com.android.vending" && keys.isNotEmpty() &&
+      val base = AndroidUpdateBase.parse(metadata?.getString(UPDATE_BASE_METADATA))
+      enabled = base != null && installer != "com.android.vending" && keys.isNotEmpty() &&
         installed.requestedPermissions.orEmpty().contains(INSTALL_PERMISSION)
-      if (enabled) {
+      if (enabled && base != null) {
+        updateBase = base
         files.cleanupInstalled(installed.code())
-        installed.identity()
+        installed.identity() + ("updateBase" to base.href)
       } else null
     }
 

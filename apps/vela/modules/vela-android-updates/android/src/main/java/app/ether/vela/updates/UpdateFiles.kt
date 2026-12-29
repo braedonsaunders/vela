@@ -18,14 +18,13 @@ import java.net.URL
 import java.security.MessageDigest
 import javax.net.ssl.HttpsURLConnection
 
-internal const val UPDATE_BASE = "https://github.com/braedonsaunders/vela/releases/download/"
 internal const val UPDATE_KEY_METADATA = "app.ether.vela.UPDATE_PUBLIC_KEYS"
 internal const val INSTALL_PERMISSION = "android.permission.REQUEST_INSTALL_PACKAGES"
 
 internal class UpdateRefused(val reason: String) : IOException(reason)
 internal class UpdatePaused : IOException()
 
-internal class UpdateFiles(private val context: Context) {
+internal class UpdateFiles(context: Context, private val base: AndroidUpdateBase) {
   private val directory = File(context.cacheDir, "vela-updates")
   private val channel = AtomicFile(File(context.cacheDir, "vela-update-channel"))
   private var fetchedChannel: Pair<ByteArray, ByteArray>? = null
@@ -64,7 +63,7 @@ internal class UpdateFiles(private val context: Context) {
   fun manifest(keys: List<String>, cached: Boolean): Map<String, Any>? {
     val token = generation
     requireForeground(token)
-    val url = UPDATE_BASE + "vela-stable/android.json"
+    val url = base.href + "vela-stable/android.json"
     val (bytes, signatureBytes) = if (cached) {
       try {
         val saved = JSONObject(channel.readFully().toString(Charsets.UTF_8))
@@ -148,10 +147,8 @@ internal class UpdateFiles(private val context: Context) {
     val token = generation
     progress = 0
     candidate = null
-    if (!url.matches(Regex("""https://github\.com/braedonsaunders/vela/releases/download/v\d+\.\d+\.\d+/Vela-\d+\.\d+\.\d+-android(tv)?\.apk""")) ||
-      bytes <= 0 || bytes > 2_147_483_647L) {
-      throw UpdateRefused("manifest")
-    }
+    if (!base.permitsApk(url)) throw UpdateRefused("url")
+    if (bytes <= 0 || bytes > 2_147_483_647L) throw UpdateRefused("manifest")
     if (!directory.isDirectory && !directory.mkdirs()) throw UpdateRefused("storage")
     val file = apkFile(versionCode, sha256)
     directory.listFiles()?.filter { it != file }?.forEach { it.delete() }
@@ -237,10 +234,9 @@ internal class UpdateFiles(private val context: Context) {
 
   private fun <T> request(initial: String, offset: Long, token: Int, block: (HttpsURLConnection) -> T): T {
     var url = URL(initial)
-    repeat(5) { hop ->
+    repeat(5) {
       requireForeground(token)
-      if (url.protocol != "https" || url.userInfo != null || url.port !in listOf(-1, 443) ||
-        (hop > 0 && url.host !in releaseHosts)) throw UpdateRefused("url")
+      if (!base.permitsRequest(url)) throw UpdateRefused("url")
       val response = url.openConnection() as HttpsURLConnection
       response.instanceFollowRedirects = false
       response.connectTimeout = 10_000
@@ -262,10 +258,6 @@ internal class UpdateFiles(private val context: Context) {
 
   private fun File.outputStreamFor(append: Boolean) =
     try { java.io.FileOutputStream(this, append) } catch (_: IOException) { throw UpdateRefused("storage") }
-
-  companion object {
-    private val releaseHosts = setOf("github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com")
-  }
 }
 
 private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

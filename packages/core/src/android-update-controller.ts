@@ -14,6 +14,7 @@ const scheduleTimeout = (run: () => void, delay: number) => {
 };
 const refusedFile = new Set<UpdateFailure>(['size', 'hash', 'package', 'certificate', 'version']);
 export interface AndroidUpdateHost {
+  updateBase?: string;
   manifest(): Promise<SignedManifest>;
   rememberManifest?(): Promise<void>;
   cachedManifest?(): Promise<SignedManifest | null>;
@@ -133,7 +134,7 @@ export class AndroidUpdater {
       const cached = await this.host.cachedManifest?.();
       if (!this.active) { this.restored = false; return; }
       if (cached) {
-        const update = selectAndroidUpdate(cached.text, cached.signatureValid, this.installed, this.now());
+        const update = selectAndroidUpdate(cached.text, cached.signatureValid, this.installed, this.now(), this.host.updateBase);
         this.set(update ? { phase: 'available', update } : { phase: 'current' });
       }
     } catch {
@@ -152,7 +153,7 @@ export class AndroidUpdater {
     if (manual) this.set({ phase: 'checking' });
     try {
       const { text, signatureValid } = await this.host.manifest();
-      const update = selectAndroidUpdate(text, signatureValid, this.installed, this.now());
+      const update = selectAndroidUpdate(text, signatureValid, this.installed, this.now(), this.host.updateBase);
       if (this.host.rememberManifest) await this.host.rememberManifest().catch(() => {});
       this.lastCheck = this.now();
       this.retryAfter = 0;
