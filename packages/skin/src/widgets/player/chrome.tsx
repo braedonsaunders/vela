@@ -1078,7 +1078,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     left: frame.left + statsBounds.left, right: frame.left + statsBounds.right,
     top: frame.top + statsTop, bottom: frame.top + statsTop + statsCard.height,
   } : undefined;
-  const columns = !view.subtitleId || captionColumns(subtitleTrack);
+  const subtitled = !!view.subtitleId;
+  const columns = !subtitled || captionColumns(subtitleTrack);
   const room = statsEligible && statsRect && statsPlace !== null ? statsCaptionRoom(picture, video, controlsTop, statsRect,
     controlsBottom, view.subtitleId ? captionFontSize(textHeight ?? video.bottom - video.top, textMinimum,
       state.snapshot?.subtitleStyle?.subtitleSize ?? 'medium') : 0, accessoryBounds?.top, columns) : undefined;
@@ -1108,8 +1109,9 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
       onCaptionInsets(geometry);
       markStatsClear(clearOfStatsRef.current(geometry));
     };
-    // Reserve room before painting pause accessories or stats. Animate the cue back after they leave.
-    if (!from || look.still || pauseAccessoryVisible || statsReserve) { put(target); return; }
+    // Reserve room in the frame that paints a menu, pause accessories or stats, so nothing the viewer opened
+    // waits for the cue. Animate the cue back after they leave. Without subtitles there is no cue to animate.
+    if (!from || look.still || !subtitled || hasPanel || pauseAccessoryVisible || statsReserve) { put(target); return; }
     // The scrubber can appear in the same frame. Reserve its band before animating any other inset.
     if (from.bottom < controlsInset) put(moveCaptionInsets(from, target, 0, controlsInset));
     let tick = 0;
@@ -1122,16 +1124,8 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
     };
     tick = requestAnimationFrame(animate);
     return () => cancelAnimationFrame(tick);
-  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, pauseAccessoryVisible,
-    statsReserve, onCaptionInsets]);
-  // Give the cue its column/band before mounting the panel. Closing removes the
-  // panel immediately so the cue has room to return along the same path.
-  const [presentedMenu, setPresentedMenu] = useState<Opened>(null);
-  useEffect(() => {
-    if (!hasPanel || look.still || dialogShown) { setPresentedMenu(opened); return; }
-    const timer = setTimeout(() => setPresentedMenu(opened), CAPTION_MOVE_MS + 34);
-    return () => clearTimeout(timer);
-  }, [opened, hasPanel, look.still, dialogShown]);
+  }, [left, right, captionTop, bottom, textHeight, textMinimum, authoredWidth, authoredHeight, controlsInset, look.still, subtitled, hasPanel,
+    pauseAccessoryVisible, statsReserve, onCaptionInsets]);
   // Fade across the whole picture, including the area under the safe-area insets or a book's other pane.
   const bleeds = useMemo(
     () => barBleeds({ top: frame.top, right: frame.right, bottom: frame.bottom, left: frame.left }, viewport.insets.top, look.small, barInset),
@@ -1336,7 +1330,6 @@ function Chrome({ state, onCaptionInsets, onCursorHidden }: ChromeProps & { stat
           blocked={blocked}
           opened={opened}
           inlineChapters={inlineChapters}
-          presentPanel={dialogShown || !hasPanel || presentedMenu === opened}
           dialogKey={dialogKey} onDialogEvent={dispatchMenu}
           menuFrom={stack.from}
           menuFocus={stack.focus}

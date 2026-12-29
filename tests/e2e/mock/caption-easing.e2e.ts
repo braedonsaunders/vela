@@ -52,9 +52,19 @@ test('captions ease back to their resting position after the scrubber hides', as
     await shown.waitFor({ state: 'attached' });
     const beforeWake = (await rows()).length;
     await page.clock.runFor(CAPTION_MOVE_MS + 32);
-    const settled = await rows();
+    let settled = await rows();
     expect(settled.length).toBeGreaterThan(beforeWake);
-    const shownY = settled.at(-1)!;
+    let shownY = settled.at(-1)!;
+
+    // The clock stands still: a menu that waited for the caption to move would never appear.
+    await page.getByTestId('player-quality-button').click();
+    const menu = page.getByTestId('player-menu');
+    await menu.waitFor({ state: 'visible' });
+    await page.getByTestId('player-quality-button').click();
+    await menu.waitFor({ state: 'detached' });
+    await page.clock.runFor(CAPTION_MOVE_MS + 32);
+    settled = await rows();
+    shownY = settled.at(-1)!;
 
     await page.clock.fastForward(PLAYER_CHROME_IDLE_MS);
     await hidden.waitFor({ state: 'attached' });
