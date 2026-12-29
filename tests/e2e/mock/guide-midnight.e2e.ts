@@ -1,7 +1,22 @@
 import { expect } from 'e2e';
 import { test } from '@e2e-dev/web';
 import { runningBrowserPage } from '../muted-browser';
+import { guideScaleMinutes } from '../../../packages/skin/src/widgets/guide/geometry';
 import { signInMockViewer } from './sign-in';
+
+/** The scrolled timeline around a drawn programme, at the automatic scale of its measured width. */
+async function timeline(programme: ReturnType<ReturnType<typeof runningBrowserPage>['getByTestId']>) {
+  const shown = await programme.evaluate(tile => {
+    let scroller = tile.parentElement;
+    while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
+      scroller = scroller.parentElement;
+    if (!scroller) return null;
+    const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
+    return { left: scroller.scrollLeft, contentWidth: scroller.scrollWidth,
+      width: scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0) };
+  });
+  return shown && { ...shown, pixelsPerMinute: shown.width / guideScaleMinutes(shown.width, 'automatic') };
+}
 
 for (const minute of [30, 92]) {
   test(`the guide lands on airing programmes at ${minute} minutes after midnight`, async ({ app, browser, screen }) => {
@@ -22,20 +37,13 @@ for (const minute of [30, 92]) {
     };
     const heading = page.getByRole('region', { name: 'Selected programme' }).getByRole('heading');
     const nowButton = page.getByRole('button', { name: 'Jump to now', exact: true });
-    const anchorError = () => cell(1).evaluate((tile, minute) => {
-      let scroller = tile.parentElement;
-      while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
-        scroller = scroller.parentElement;
-      if (!scroller) return Infinity;
-      // The default three-hour zoom fits the visible timeline. Check that
-      // yesterday has been prepended before checking the scroll offset.
-      const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
-      const width = scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0);
-      const pixelsPerMinute = width / 180;
-      if (scroller.scrollWidth + 1 < 2880 * pixelsPerMinute) return Infinity;
+    const anchorError = async () => {
+      const shown = await timeline(cell(1));
+      // Check that yesterday has been prepended before checking the scroll offset.
+      if (!shown || shown.contentWidth + 1 < 2880 * shown.pixelsPerMinute) return Infinity;
       // Live opens with the half hour before now at the left edge.
-      return Math.abs(scroller.scrollLeft - (1440 + Math.floor((minute - 30) / 30) * 30) * pixelsPerMinute);
-    }, minute);
+      return Math.abs(shown.left - (1440 + Math.floor((minute - 30) / 30) * 30) * shown.pixelsPerMinute);
+    };
     const onScreen = (row: number, requireFocus = false) => cell(row).evaluate((tile, requireFocus) => {
       let scroller = tile.parentElement;
       while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
@@ -93,15 +101,10 @@ for (const minute of [22 * 60 + 49, 23 * 60 + 55]) {
     await page.clock.setFixedTime(midnight + minute * 60_000);
     const tomorrow = page.getByTestId(`guide-programme-channel-1|${encodeURIComponent(`channel-1:${midnight + 1440 * 60_000}`)}`);
     // The clock time at the left edge, whichever days are already in the timeline.
-    const leftEdge = () => tomorrow.evaluate(tile => {
-      let scroller = tile.parentElement;
-      while (scroller && (scroller.scrollWidth <= scroller.clientWidth || getComputedStyle(scroller).overflowX !== 'auto'))
-        scroller = scroller.parentElement;
-      if (!scroller) return -1;
-      const rail = scroller.querySelector('[data-testid^="guide-rail-"]');
-      const width = scroller.getBoundingClientRect().width - (rail?.getBoundingClientRect().width ?? 0);
-      return Math.round(scroller.scrollLeft / (width / 180)) % 1440;
-    });
+    const leftEdge = async () => {
+      const shown = await timeline(tomorrow);
+      return shown ? Math.round(shown.left / shown.pixelsPerMinute) % 1440 : -1;
+    };
     const expected = Math.floor((minute - 30) / 30) * 30;
     try {
       await app.open('/vela/live');

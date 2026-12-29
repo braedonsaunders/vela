@@ -77,7 +77,8 @@ export function guideViewChoice(choice: GuideViewChoice, defaults: GuideView = D
     zoom !== undefined && zoom !== defaults.zoom ? zoom : undefined,
     filter && filter !== defaults.filter ? filter : undefined,
     text(choice.tab) && choice.tab !== defaults.tab ? text(choice.tab) : undefined,
-    isGuideScale(choice.scale) ? choice.scale : undefined,
+    // Automatic is the default; it is only kept to answer for an older saved zoom beside it.
+    isGuideScale(choice.scale) && (choice.scale !== 'automatic' || zoom !== undefined) ? choice.scale : undefined,
   );
 }
 
