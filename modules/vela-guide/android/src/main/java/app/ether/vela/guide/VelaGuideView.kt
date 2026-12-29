@@ -39,6 +39,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var previewHeld = false
   private var previewReleaseQueued = false
   private var previewReleaseAt = 0L
+  // Pausing the player takes a frame or two on these boxes. A tap moves first and leaves the preview running;
+  // only a key that stays down pauses it, before the travel that needs the bandwidth.
+  private val holdPreviewForTravel = Runnable {
+    if (heldKey != KeyEvent.KEYCODE_UNKNOWN) setPreviewHeld(true)
+  }
   private val releasePreview = Runnable {
     previewReleaseQueued = false
     if (!horizontal.moving && !vertical.moving && heldKey == KeyEvent.KEYCODE_UNKNOWN) setPreviewHeld(false)
@@ -503,7 +508,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
           if (holdPreview) {
             removeCallbacks(releasePreview)
             previewReleaseQueued = false
-            setPreviewHeld(true)
+            removeCallbacks(holdPreviewForTravel)
+            if (!previewHeld) postDelayed(holdPreviewForTravel, 150L)
           }
           travelSpeed = 0.0
           heldAt = SystemClock.uptimeMillis()
@@ -656,6 +662,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private fun endDirection(wasFocused: Boolean = isFocused) {
     removeCallbacks(startHeldTime)
     pendingGroupLeft = false
+    removeCallbacks(holdPreviewForTravel)
     val hadInput = heldKey != KeyEvent.KEYCODE_UNKNOWN
     heldKey = KeyEvent.KEYCODE_UNKNOWN
     travelSpeed = 0.0
@@ -907,6 +914,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     travelSpeed = 0.0
     clock.removeFrameCallback(frame)
     removeCallbacks(releasePreview)
+    removeCallbacks(holdPreviewForTravel)
     previewReleaseQueued = false
     setPreviewHeld(false)
     scheduled = false
