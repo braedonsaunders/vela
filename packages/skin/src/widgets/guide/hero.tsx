@@ -16,6 +16,7 @@ import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
 import { RecordingPills } from './recording';
+import { ReminderPill } from './reminder-button';
 import { useGuideClockEpoch } from './clock';
 import { useGuideCovered } from './live';
 
@@ -145,6 +146,7 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
         {programme && kind && onReplay ? <IconButton phone look={look} glyph="replay"
           label={msg(kind === 'startOver' ? 'catchUp.startOver' : 'catchUp.watch')}
           testID={kind === 'startOver' ? 'guide-start-over' : 'guide-replay'} onPress={() => onReplay(channel.id, programme.id, kind)} /> : null}
+        {programme ? <ReminderPill look={look} programme={programme} phone /> : null}
         {programme ? <RecordingPills look={look} programme={programme} recordings={recordings} note={false} phone /> : null}
       </View>}
     </>
@@ -446,6 +448,7 @@ function ProgrammeCopy({
           <WatchPill look={look} label={watchLabel} onPress={() => onWatch(channel.id)} testID="guide-watch" />
         ) : null}
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
+        <ReminderPill look={look} programme={programme} />
         <RecordingPills look={look} programme={programme} recordings={recordings} note={!compact} />
         <Line look={look} size={13} weight={600} tabular>
           {times}
@@ -533,6 +536,7 @@ function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay, re
         {programme.replay !== 'catchUp' ? <WatchPill look={look} label={programme.airing ? msg('live.watch') : msg('ui.watchChannel', { channel: channel.name })}
           onPress={() => onWatch(channel.id)} testID="guide-watch" /> : null}
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
+        <ReminderPill look={look} programme={programme} />
         <RecordingPills look={look} programme={programme} recordings={recordings} />
         <ReplayNote look={look} channel={channel} programme={programme} onReplay={onReplay} />
         {programme.genre ? <Line look={look} size={13} color={look.inkSecondary}>{programme.genre}</Line> : null}

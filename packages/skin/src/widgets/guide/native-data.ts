@@ -4,6 +4,7 @@ import { androidGuideDrawing } from './drawing';
 import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
 import { prefetchRows } from './navigation';
+import { reminderTitle } from './reminder-marks';
 
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
@@ -66,11 +67,11 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
   compact = false, reuseDrawings = false) {
   const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);
   const prepare = (channel: GuideChannel, from: number, to: number, pending: boolean,
-    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[], coverage?: GuideModel['loadedRanges']) => {
+    programmes: GuideChannel['programmes'], recording: (RecordingMark | undefined)[], reminders: boolean[], coverage?: GuideModel['loadedRanges']) => {
     const raw = compact ? programmes.map(p => core.guideProgrammeFacts(p)) : undefined;
     const compactRow = raw?.every(Boolean);
     return {
-      from, to, pending, programmes, recording, coverage,
+      from, to, pending, programmes, recording, reminders, coverage,
       row: { id: channel.id, name: channel.name, number: channel.number, logo: channel.logo,
         logoKey: logoIdentity(channel.id, channel.logo), loaded: channel.listingsLoaded && !pending, listed: channel.listed,
         unavailable: Boolean(channel.listingsUnavailable),
@@ -78,20 +79,20 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
         android: { favourite: channel.favorite, group: channel.group, listed: channel.listed,
           unavailable: Boolean(channel.listingsUnavailable), progress: null },
         cells: programmes.map((p, index) => ({ id: p.id, at: p.at, span: p.span,
-          ...(compactRow && { facts: raw![index], name: p.name, tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
+          ...(compactRow && { facts: raw![index], name: reminderTitle(p.name, reminders[index] === true), tone: p.tone >= 0 && p.span * scale > 24 ? look.tone(p.tone) : '',
             recording: recording[index] }) })) },
-      drawing: draw(channel, compactRow ? [] : programmes, from, to, recording),
+      drawing: draw(channel, compactRow ? [] : programmes, from, to, recording, reminders),
     };
   };
   const cache = new WeakMap<GuideChannel, ReturnType<typeof prepare>[]>();
   // A listing page outside the paint window can replace the channel object
   // without changing what Android touch needs to draw.
   const recent = new Map<string, { channel: GuideChannel; entries: ReturnType<typeof prepare>[] }>();
-  return (channel: GuideChannel, from: number, to: number, pendingTail: boolean, marks: ReadonlyMap<string, RecordingMark> | undefined, coverage?: GuideModel['loadedRanges']) => {
+  return (channel: GuideChannel, from: number, to: number, pendingTail: boolean, marks: ReadonlyMap<string, RecordingMark> | undefined, coverage?: GuideModel['loadedRanges'], reminderIds?: ReadonlySet<string>) => {
     const pending = pendingTail && channel.listingsLoaded;
     const entries = cache.get(channel) ?? [];
     const sameWindow = entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending && entry.coverage === coverage);
-    if (sameWindow && sameWindow.programmes.every((p, i) => sameWindow.recording[i] === marks?.get(p.id))) return sameWindow;
+    if (sameWindow && sameWindow.programmes.every((p, i) => sameWindow.recording[i] === marks?.get(p.id) && sameWindow.reminders[i] === (reminderIds?.has(p.id) === true))) return sameWindow;
     const programmes = sameWindow?.programmes ?? channel.programmes.filter(p => p.at + p.span > from && p.at < to);
     const last = reuseDrawings ? recent.get(channel.id) : undefined;
     const old = last?.channel;
@@ -101,8 +102,8 @@ export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boo
       old.listingsUnavailable === channel.listingsUnavailable;
     const reused = compatible ? last.entries.find(entry => entry.from === from && entry.to === to && entry.pending === pending && entry.coverage === coverage &&
       entry.programmes.length === programmes.length &&
-      entry.programmes.every((p, i) => p === programmes[i] && entry.recording[i] === marks?.get(p.id))) : undefined;
-    const entry = reused ?? prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)), coverage);
+      entry.programmes.every((p, i) => p === programmes[i] && entry.recording[i] === marks?.get(p.id) && entry.reminders[i] === (reminderIds?.has(p.id) === true))) : undefined;
+    const entry = reused ?? prepare(channel, from, to, pending, programmes, programmes.map(p => marks?.get(p.id)), programmes.map(p => reminderIds?.has(p.id) === true), coverage);
     const retained = [entry, ...entries.filter(item => item !== sameWindow).slice(0, 2)];
     cache.set(channel, retained);
     if (reuseDrawings) {

@@ -17,9 +17,14 @@ export function VelaProvider({ vela, children }: { vela: Vela; children?: ReactN
   return createElement(VelaContext.Provider, { value: vela }, children);
 }
 
+/** Use the store when this surface is mounted in an app rather than a standalone preview. */
+export function useOptionalVela(): Vela | null {
+  return useContext(VelaContext);
+}
+
 /** The store, for its actions. */
 export function useVela(): Vela {
-  const vela = useContext(VelaContext);
+  const vela = useOptionalVela();
   if (!vela) throw new Error('useVela outside <VelaProvider>');
   return vela;
 }

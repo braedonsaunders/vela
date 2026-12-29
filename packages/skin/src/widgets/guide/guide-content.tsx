@@ -27,6 +27,7 @@ import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
 import { RecordingsContext } from './recording';
+import { useGuideReminderWindow } from './reminder-button';
 import { useGuideCovered, useGuideInForeground, useLiveContext, useLiveTile, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
@@ -521,7 +522,17 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     controller.setRetainedChannels([selected.channel, handOff?.channelId ?? "", view.tunedId]);
   }, [controller, selected.channel, handOff?.channelId, view.tunedId, visible, Surface]);
   useEffect(() => () => controller.setRetainedChannels([]), [controller]);
-  const onRange = useCallback<BodyProps['onRange']>((from, to, near) => controller.setGuideRange(from, to, near), [controller]);
+  const [reminderRange, setReminderRange] = useState<{ from: number; to: number }>();
+  const reminderStart = Math.max(0, model.nowMinute);
+  const remindersOffered = useGuideReminderWindow(visible, model.startsAt, model.minutes,
+    reminderRange ?? { from: reminderStart, to: reminderStart + 180 });
+  const onRange = useCallback<BodyProps['onRange']>((from, to, near) => {
+    controller.setGuideRange(from, to, near);
+    if (!remindersOffered) return;
+    const first = Math.floor((near?.from ?? from) / 180) * 180;
+    const last = Math.ceil((near?.to ?? to) / 180) * 180;
+    setReminderRange(old => old?.from === first && old.to === last ? old : { from: first, to: last });
+  }, [controller, remindersOffered]);
   const onVisible = useCallback((ids: string[]) => controller.setGuideChannels(ids), [controller]);
   const onViewport = useCallback<GridProps['onViewport']>((rows, first, visible, drive) => controller.setGuideViewport(rows, first, visible, drive), [controller]);
   const pickDay = (day: number) => {

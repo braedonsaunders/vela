@@ -1,4 +1,5 @@
 import { GUIDE_COMPACT_CELL_WIDTH, guideCellInset, guideCellTitleFits } from './geometry';
+import { reminderAccessibility, reminderTitle } from './reminder-marks';
 // One programme block on the timeline. Its label stays readable beside the rail when the
 // programme began before the panel's left edge; an airing block fills as it runs.
 import { guideTapAction, type PhoneGuideActivation } from './phone-activation';
@@ -21,6 +22,7 @@ export interface CellProps {
   lightweight: boolean;
   programme: GuideProgramme;
   recordingMark?: RecordingMark;
+  reminder?: boolean;
   channel: GuideChannel;
   scale: number;
   row: number;
@@ -113,7 +115,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     end: p.endLabel,
     channel: channel.name,
     action: tapAction,
-  }) + (replay ? `, ${msg('catchUp.replayable')}` : '') + (mark ? `, ${recordingMarkLabel(mark)}` : '');
+  }) + (replay ? `, ${msg('catchUp.replayable')}` : '') + (mark ? `, ${recordingMarkLabel(mark)}` : '') + reminderAccessibility(props.reminder === true);
   return (
     <CellSurface
       lift
@@ -163,7 +165,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
           }}
         />
       ) : null}
-      {labelled ? <ProgrammeLabel look={look} small={small} title={p.name} airing={p.airing}
+      {labelled ? <ProgrammeLabel look={look} small={small} title={reminderTitle(p.name, props.reminder === true && showMarks)} airing={p.airing}
         replayId={showMarks && replay ? p.id : undefined} mark={showMarks ? mark : undefined} inset={guideCellInset(showMarks ? GUIDE_COMPACT_CELL_WIDTH : 0)}
         lightweight={lightweight} hasDetails={showDetails} details={!lightweight && showDetails ? metaLine(p) : undefined} /> : null}
       {Platform.isTV && selected ? <View pointerEvents="none" style={[StyleSheet.absoluteFill, {
@@ -172,7 +174,7 @@ export const ProgrammeCell = memo(function ProgrammeCell(props: CellProps) {
     </CellSurface>
   );
 }, (a, b) => a.look === b.look && a.lightweight === b.lightweight && a.channel.id === b.channel.id && a.channel.name === b.channel.name
-  && a.activation === b.activation && a.recordingMark === b.recordingMark
+  && a.activation === b.activation && a.recordingMark === b.recordingMark && a.reminder === b.reminder
   && a.visibleHeight === b.visibleHeight && a.rowTop === b.rowTop && a.scrollY === b.scrollY && a.visibleWidth === b.visibleWidth && a.scale === b.scale && a.row === b.row && a.small === b.small && a.selected === b.selected && a.focus === b.focus && a.scrollX === b.scrollX
   && a.onFocus === b.onFocus && a.onBlur === b.onBlur && a.onPress === b.onPress && a.onKey === b.onKey
   && a.programme.id === b.programme.id && a.programme.name === b.programme.name
