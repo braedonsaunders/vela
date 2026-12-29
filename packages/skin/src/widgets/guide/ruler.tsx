@@ -37,6 +37,7 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
   const width = model.minutes * scale;
   const { fontScale } = useWindowDimensions();
   const slimLabels = separateLabels === true && small;
+  const programmeTimes = slimLabels ? '' : times;
   const labelStride = separateLabels ? guideRulerLabelStride(scale, fontScale, slimLabels ? 44 : 82) : 1;
   const follow = useAnimatedStyle(() => ({ transform: [{ translateX: -scrollX.value }] }));
   const day = viewportDay ?? model.day;
@@ -126,14 +127,14 @@ export function Ruler({ look, model, scale, rail, small, viewportDay, scrollX, w
                 {guideRulerShowsLabel(tick.minute, labelStride) ? <TickLabel look={look} label={guideRulerTickText(tick.label, scale, fontScale, slimLabels)}
                   slim={slimLabels} fontScale={fontScale} hour={tick.hour} tick={tick.minute}
                   now={minute} scale={scale} viewportWidth={viewportWidth} scrollX={scrollX}
-                  rested={rested} timesWidth={timesWidth} clockWidth={times ? clockWidth : PILL_WIDTH} /> : null}
+                  rested={rested} timesWidth={timesWidth} clockWidth={separateLabels || programmeTimes ? clockWidth : PILL_WIDTH} /> : null}
               </View>
             );
           })}
           <NowPill look={look} model={model} minute={minute} scale={scale} scrollX={scrollX} viewportWidth={viewportWidth}
             width={clockWidth} setWidth={setClockWidth} />
         </Animated.View>
-        {times ? <ChosenTimes look={look} times={times} now={minute} scale={scale} viewportWidth={viewportWidth}
+        {programmeTimes ? <ChosenTimes look={look} times={programmeTimes} now={minute} scale={scale} viewportWidth={viewportWidth}
           scrollX={scrollX} rested={rested} width={timesWidth} clockWidth={clockWidth} /> : null}
       </View>
       {onNow ? <Press label={msg('live.jumpToNow')} onPress={onNow}
