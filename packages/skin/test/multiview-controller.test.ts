@@ -713,3 +713,61 @@ test('a buffered multiview tile repairs in place, then retunes only that tile on
     Date.now = originalNow;
   }
 });
+
+test('a failed multiview player retunes if its host stops reporting during a repair', async () => {
+  const { source, calls } = fakeSource();
+  const tune = source.tune;
+  source.tune = async (channel, request) => ({
+    ...await tune(channel, request), live: { mode: 'adaptive' }, state: 'ready', revision: 1,
+    sourceGeneration: 1, seekGeneration: 1,
+  });
+  const originalNow = Date.now;
+  const { setTimeout: originalSet, clearTimeout: originalClear } = globalThis;
+  let now = 0, sequence = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  Date.now = () => now;
+  globalThis.setTimeout = ((run: () => void, delay: number) => {
+    timers.set(++sequence, { at: now + delay, run });
+    return sequence;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: number) => { timers.delete(id); }) as typeof clearTimeout;
+  const advance = (to: number) => {
+    for (const [id, timer] of timers) {
+      if (timer.at > to) continue;
+      now = timer.at;
+      timers.delete(id);
+      timer.run();
+    }
+    now = to;
+  };
+
+  const mv = new MultiviewController({ source });
+  try {
+    mv.add('a');
+    mv.open();
+    await new Promise(setImmediate);
+    const first = mv.view().tiles[0]!.plan!.sessionId;
+    const report = (state: Snapshot['state']) => mv.snapshot(0, {
+      ...playing(first), state, position: 40, bufferAheadSeconds: 10, sourceGeneration: 1, seekGeneration: 1,
+    });
+    report('playing');
+    advance(6000);
+    report('buffering');
+    expect(mv.view().tiles[0]!.command?.type).toBe('seek');
+    advance(7000);
+    report('failed');
+    mv.failed(0, first, 'Read failed');
+    advance(12000);
+    expect(mv.view().tiles[0]!.command?.type).toBe('retry');
+    advance(18000);
+    await new Promise(setImmediate);
+    expect(mv.view().tiles[0]!.plan?.sessionId).not.toBe(first);
+    expect(calls.tunes).toHaveLength(2);
+    expect(calls.stopped).toEqual([first]);
+  } finally {
+    mv.dispose();
+    Date.now = originalNow;
+    globalThis.setTimeout = originalSet;
+    globalThis.clearTimeout = originalClear;
+  }
+});

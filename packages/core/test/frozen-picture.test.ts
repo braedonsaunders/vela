@@ -59,10 +59,35 @@ test('position and state alone detect freezing and ignore flips with advancing p
   expect(sample({ state: 'playing', position: 66 })?.step).toBe('seek');
 });
 
-test('actual video frames override a running audio clock when the host can count them', () => {
+test.each([
+  ['radio', () => 0],
+  ['radio without a frame counter', () => undefined],
+  ['still picture', (seconds: number) => Math.floor(seconds / 12)],
+  ['tunnelled playback with a constant frame counter', () => 120],
+  ['keyframes only', (seconds: number) => Math.floor(seconds / 8)],
+] as const)('%s keeps playing while its position advances', (_kind, frames) => {
   const { sample } = clock();
-  for (let sec = 0; sec < 6; sec++) expect(sample({ frames: 900, position: 100 + sec })).toBeUndefined();
-  expect(sample({ frames: 900, position: 106 })?.step).toBe('seek');
+  for (let sec = 0; sec <= 90; sec++) expect(sample({ frames: frames(sec), position: 100 + sec })).toBeUndefined();
+});
+
+test('60 fps video that stops while sound continues is repaired after ten seconds without a frame', () => {
+  const { sample } = clock();
+  const actions = [];
+  for (let sec = 0; sec <= 27; sec++) {
+    const action = sample({ frames: Math.min(sec, 5) * 60, position: 100 + sec });
+    if (action) actions.push([sec, action.step]);
+  }
+  expect(actions).toEqual([[15, 'seek'], [21, 'reopen'], [27, 'replace']]);
+});
+
+test('a channel that changes to a still card gets one video repair and can keep playing audio', () => {
+  const { sample } = clock();
+  for (let sec = 0; sec < 27; sec++) sample({ frames: Math.min(sec, 5) * 60, position: 100 + sec });
+  expect(sample({ frames: 300, position: 127 })?.step).toBe('replace');
+  const report = (sec: number, position: number) => sample({ timeline: 'replacement', frames: Math.floor(sec / 12), position });
+  for (let sec = 0; sec <= 90; sec++) expect(report(sec, 200 + sec)).toBeUndefined();
+  for (let sec = 91; sec < 96; sec++) expect(sample({ timeline: 'replacement', frames: 7, position: 290 })).toBeUndefined();
+  expect(sample({ timeline: 'replacement', frames: 7, position: 290 })?.step).toBe('seek');
 });
 
 test.each([
@@ -173,4 +198,14 @@ test('an automatic path change keeps the frozen deadline without counting its ne
     expect(sample({ timeline: `generation-${sec}`, position: 93 + sec })).toBeUndefined();
   }
   expect(sample({ timeline: 'generation-6', position: 100 })?.step).toBe('seek');
+});
+
+test('a previously steady picture only becomes suspect after ten seconds with data and a running clock', () => {
+  const { sample } = clock();
+  for (let sec = 0; sec <= 5; sec++) sample({ frames: sec * 60, position: sec });
+  for (let sec = 6; sec < 30; sec++) {
+    expect(sample({ frames: 300, position: sec, bufferAhead: 0 })).toBeUndefined();
+  }
+  for (let sec = 30; sec < 40; sec++) expect(sample({ frames: 300, position: sec })).toBeUndefined();
+  expect(sample({ frames: 300, position: 40 })?.step).toBe('seek');
 });

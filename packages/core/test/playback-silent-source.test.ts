@@ -425,3 +425,27 @@ test('a queued live-picture replacement waits while the viewer is away', async (
     disconnect();
   });
 });
+
+test.each(['seek', 'reopen'] as const)('a terminal failure during %s keeps a deadline without another host report', async step => {
+  await withPlayback(async h => {
+    await h.watch();
+    const movements: string[] = [];
+    const disconnect = h.playback.onLivePictureRecovery('old', action => movements.push(action.step));
+    h.answer(() => plan('replacement'));
+    const lastSecond = step === 'seek' ? 6 : 12;
+    for (let sec = 0; sec <= lastSecond; sec++) {
+      h.playback.snapshot({ sessionId: 'old', live: null, position: 92, state: 'playing', bufferAheadSeconds: 10 });
+      if (sec < lastSecond) await h.advance(1000);
+    }
+    expect(movements.at(-1)).toBe(step);
+    await h.advance(1000);
+    h.playback.snapshot({ sessionId: 'old', live: null, state: 'failed' });
+    expect(h.playback.recover('old')).toBe(false);
+    await h.advance((19 - (lastSecond + 1)) * 1000);
+    expect(movements).toEqual(['seek', 'reopen']);
+    expect(h.asks.map(ask => ask.time)).toEqual([19000]);
+    expect(h.stops).toEqual(['old']);
+    expect(h.state().sessionId).toBe('replacement');
+    disconnect();
+  });
+});

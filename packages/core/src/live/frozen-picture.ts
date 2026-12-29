@@ -4,7 +4,11 @@ import type { PlaybackPlan } from '../wire';
 const STILL_MS = 6_000;
 const HEALTHY_SECONDS = 10;
 const CONTINUOUS_MS = 2500;
+export const LIVE_PICTURE_REPORT_GRACE_MS = 2500;
 const NEW_SESSION_MS = 12_000;
+const STEADY_VIDEO_MS = 5_000;
+const VIDEO_STILL_MS = 10_000;
+const MIN_FRAMES_PER_SECOND = 5;
 const MIN_ADVANCE = 0.05;
 const MAX_REWIND_SKIP = 6;
 
@@ -108,7 +112,15 @@ function seekTarget(sample: LivePictureSample, position: number, ahead: number |
 export class FrozenLivePicture {
   private timeline?: string;
   private session?: string;
-  private previous?: { position: number; frames?: number; at: number };
+  private previous?: { position: number; at: number };
+  private lastPositionAdvance = -Infinity;
+  private frameSample?: { count: number; at: number };
+  private frameQuietFrom?: number;
+  private steadyVideoMs = 0;
+  private videoProven = false;
+  private frameRepair = false;
+  private ignoreVideoFreezeIn?: string;
+  private bufferedAhead: number | null = null;
   private movedAt?: number;
   private step?: Step;
   private resume?: { position: number; rewound?: boolean };
@@ -124,8 +136,24 @@ export class FrozenLivePicture {
   get repairing(): boolean { return this.step === 'seek' || this.step === 'reopen'; }
   get replacing(): boolean { return this.step === 'replace'; }
 
+  /** A repair keeps a deadline even if a failed player never reports again. */
+  repairDeadline(): number | undefined {
+    if (!this.repairing || !this.owned || this.actedAt === undefined || this.movedAt === undefined) return;
+    return Math.max(this.actedAt, this.movedAt) + STILL_MS;
+  }
+
+  expireRepair(now: number): LivePictureAction | undefined {
+    const due = this.repairDeadline();
+    if (due === undefined || now < due || !this.resume) return;
+    return this.takeStep(this.step === 'seek' ? 'reopen' : 'replace', this.resume.position, now);
+  }
+
   suspend(): void {
     this.previous = undefined;
+    this.lastPositionAdvance = -Infinity;
+    this.frameSample = undefined;
+    this.frameQuietFrom = undefined;
+    this.steadyVideoMs = 0;
     this.movedAt = undefined;
     this.actedAt = undefined;
     this.advanced = 0;
@@ -160,12 +188,25 @@ export class FrozenLivePicture {
 
   sample(input: LivePictureSample, now: number): LivePictureAction | undefined {
     if (this.step === 'lost') return;
-    const { state, position, frames } = input;
+    const { state } = input;
+    const frames = typeof input.frames === 'number' && Number.isFinite(input.frames) && input.frames >= 0
+      ? input.frames : undefined;
+    const position = input.position !== undefined && Number.isFinite(input.position)
+      ? input.position : state === 'failed' && this.repairing ? this.resume?.position : undefined;
     if (this.timeline !== input.timeline) {
       const newSession = (input.session ?? input.timeline) !== this.session;
       this.session = input.session ?? input.timeline;
       this.timeline = input.timeline;
       this.previous = undefined;
+      this.frameSample = undefined;
+      this.steadyVideoMs = 0;
+      if (newSession) {
+        this.lastPositionAdvance = -Infinity;
+        if (!this.frameRepair) {
+          this.videoProven = false;
+          this.frameQuietFrom = undefined;
+        }
+      }
       this.advanced = 0;
       this.deliveryAt = -Infinity;
       this.edge = this.bytes = undefined;
@@ -180,7 +221,7 @@ export class FrozenLivePicture {
       this.suspend();
       return;
     }
-    if (position === undefined || !Number.isFinite(position) || (!this.step && input.seeking)) {
+    if (position === undefined || (!this.step && input.seeking)) {
       this.suspend();
       return;
     }
@@ -188,15 +229,31 @@ export class FrozenLivePicture {
     const previous = this.previous;
     const elapsed = (now - (previous?.at ?? now)) / 1000;
     const delta = position - (previous?.position ?? position);
-    const comparableFrames = frames !== undefined && previous?.frames !== undefined;
-    const advancing = running && !input.seeking && previous && elapsed < STILL_MS / 1000 &&
-      (comparableFrames ? frames! > previous.frames! : delta > MIN_ADVANCE && delta <= 1 + 4 * elapsed);
+    const positionAdvancing = !!(running && !input.seeking && previous && elapsed < STILL_MS / 1000 &&
+      delta > MIN_ADVANCE && delta <= 1 + 4 * elapsed);
+    if (positionAdvancing) this.lastPositionAdvance = now;
+    const ahead = input.bufferAhead != null && Number.isFinite(input.bufferAhead) ? input.bufferAhead : null;
+    this.bufferedAhead = ahead;
+    const beyond = validRanges(input.ranges).some(range => range.end > position + MIN_ADVANCE);
+    if ((input.bytes != null && this.bytes != null && input.bytes > this.bytes) ||
+        (input.edge != null && this.edge != null && input.edge > this.edge + MIN_ADVANCE)) this.deliveryAt = now;
+    this.bytes = input.bytes;
+    this.edge = input.edge;
+    const publishedAhead = input.published && input.edge != null && input.edge > position + MIN_ADVANCE;
+    const hasData = (ahead !== null && ahead > MIN_ADVANCE) || beyond || publishedAhead || now - this.deliveryAt < STILL_MS;
+    const supplied = ahead === null || hasData;
+    const frameAdvanceMs = this.observeFrames(running && !input.seeking ? frames : undefined, now);
+    const framesAdvancing = frameAdvanceMs > 0;
+    if (!hasData || frames === undefined || now - this.lastPositionAdvance > CONTINUOUS_MS) this.frameQuietFrom = undefined;
+    else if (framesAdvancing || this.frameQuietFrom === undefined) this.frameQuietFrom = now;
+    const frameStill = now - (this.frameQuietFrom ?? now);
+    const videoFrozen = positionAdvancing && this.videoProven && this.ignoreVideoFreezeIn !== this.session &&
+      frameStill >= VIDEO_STILL_MS;
+    const advancing = framesAdvancing || (positionAdvancing && !videoFrozen);
     if (running && !input.seeking && (input.presented === true ||
         (input.presented !== false && (state === 'playing' || advancing)))) this.ready = true;
     if (!this.step && !this.ready) {
-      // An older host may call this buffering even while its clock starts moving.
-      // Keep only the baseline until there is evidence that the tune has played.
-      this.previous = running ? { position, frames, at: now } : undefined;
+      this.previous = running ? { position, at: now } : undefined;
       return;
     }
     if (running && !input.seeking && input.presented !== false && (!this.step || advancing)) {
@@ -205,10 +262,12 @@ export class FrozenLivePicture {
     if (advancing) {
       if (now - (this.movedAt ?? now) > CONTINUOUS_MS) this.advanced = 0;
       this.movedAt = now;
-      // Count only advancing presentation intervals. A seek/clock jump cannot pay off the ladder.
-      this.advanced += comparableFrames ? elapsed : Math.min(Math.max(0, delta), elapsed);
-      if (this.advanced >= HEALTHY_SECONDS) {
+      this.advanced += positionAdvancing ? Math.min(delta, elapsed) : frameAdvanceMs / 1000;
+      if (this.advanced >= HEALTHY_SECONDS && (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS ||
+          (frames === undefined && this.step !== 'replace'))) {
         this.step = undefined;
+        if (this.frameRepair && frames === undefined) this.videoProven = false;
+        this.frameRepair = false;
         this.actedAt = undefined;
       }
     } else if (input.seeking || !running || (previous && (delta < -MIN_ADVANCE || delta > 1 + 4 * elapsed))) {
@@ -216,17 +275,9 @@ export class FrozenLivePicture {
     }
     // Keep a clock baseline across small deltas so slow but genuine movement still counts.
     if (input.seeking || !running) this.previous = undefined;
-    else if (!previous || advancing || elapsed >= STILL_MS / 1000 || delta < -MIN_ADVANCE || delta > 1 + 4 * elapsed || comparableFrames) {
-      this.previous = { position, frames, at: now };
+    else if (!previous || positionAdvancing || elapsed >= STILL_MS / 1000 || delta < -MIN_ADVANCE || delta > 1 + 4 * elapsed) {
+      this.previous = { position, at: now };
     }
-    const ahead = input.bufferAhead != null && Number.isFinite(input.bufferAhead) ? input.bufferAhead : null;
-    const beyond = validRanges(input.ranges).some(range => range.end > position + MIN_ADVANCE);
-    if ((input.bytes != null && this.bytes != null && input.bytes > this.bytes) ||
-        (input.edge != null && this.edge != null && input.edge > this.edge + MIN_ADVANCE)) this.deliveryAt = now;
-    this.bytes = input.bytes;
-    this.edge = input.edge;
-    const publishedAhead = input.published && input.edge != null && input.edge > position + MIN_ADVANCE;
-    const supplied = ahead === null || ahead > MIN_ADVANCE || beyond || publishedAhead || now - this.deliveryAt < STILL_MS;
     // A reload or a local seek can briefly empty the host buffer. Once started,
     // grant that step its own deadline unless the source actually signals quiet.
     this.owned = this.step !== undefined || supplied;
@@ -238,15 +289,52 @@ export class FrozenLivePicture {
     this.movedAt ??= now;
     if (this.step) this.actedAt ??= now;
     const still = now - this.movedAt;
+    const waited = now - (this.actedAt ?? now);
+    if (this.step === 'replace' && this.frameRepair && waited >= NEW_SESSION_MS &&
+        now - this.lastPositionAdvance <= CONTINUOUS_MS && this.steadyVideoMs < STEADY_VIDEO_MS) {
+      // The replacement clock plays. A channel may have switched to a still card.
+      // A future stopped clock still gets the ordinary ladder.
+      this.ignoreVideoFreezeIn = this.session;
+      this.step = undefined;
+      this.frameRepair = false;
+      this.actedAt = undefined;
+      this.movedAt = now;
+      return;
+    }
     const wait = this.step === 'replace' ? NEW_SESSION_MS : STILL_MS;
-    if (still < STILL_MS || (this.actedAt !== undefined && now - this.actedAt < wait)) return;
-
+    if ((!videoFrozen && still < STILL_MS) || (this.step && waited < wait)) return;
+    // The ordinary clock has stayed still for six seconds, or a proven video
+    // stream has produced no new frame for ten while its media clock runs.
+    if (!this.step) this.frameRepair = videoFrozen;
     const step = this.step === 'seek' ? 'reopen' : this.step === 'reopen' ? 'replace' : this.step === 'replace' ? 'lost' : 'seek';
+    const action = this.takeStep(step, position, now, videoFrozen ? frameStill : still);
+    if (step === 'seek') action.target = seekTarget(input, position, ahead);
+    return action;
+  }
+
+  private takeStep(step: Step, position: number, now: number, still = now - (this.movedAt ?? now)): LivePictureAction {
+    this.resume ??= { position };
     this.step = step;
     this.actedAt = now;
     this.previous = undefined;
     this.advanced = 0;
-    return { step, position: this.resume?.position ?? position, stillSeconds: still / 1000, bufferedAhead: ahead, rewound: this.resume?.rewound,
-      ...(step === 'seek' ? { target: seekTarget(input, position, ahead) } : {}) };
+    return { step, position: this.resume?.position ?? position, stillSeconds: still / 1000,
+      bufferedAhead: this.bufferedAhead, rewound: this.resume?.rewound };
+  }
+
+  private observeFrames(count: number | undefined, now: number): number {
+    const previous = this.frameSample;
+    this.frameSample = count === undefined ? undefined : { count, at: now };
+    const elapsed = previous ? now - previous.at : 0;
+    const delta = count !== undefined && previous ? count - previous.count : 0;
+    const advanced = elapsed > 0 && elapsed <= CONTINUOUS_MS && delta > 0;
+    if (elapsed > CONTINUOUS_MS) this.frameQuietFrom = undefined;
+    // The source may restart its counter on a reload. The counter moving
+    // backwards is neither a new frame nor a reason to renew a repair deadline.
+    if (advanced && delta * 1000 >= MIN_FRAMES_PER_SECOND * elapsed) {
+      this.steadyVideoMs += elapsed;
+      if (this.steadyVideoMs >= STEADY_VIDEO_MS) this.videoProven = true;
+    } else this.steadyVideoMs = 0;
+    return advanced ? elapsed : 0;
   }
 }

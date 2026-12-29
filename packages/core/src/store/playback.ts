@@ -24,7 +24,7 @@ import { smallerTranscodes } from './recovery-paths';
 import { finalRefusal, serverRefused, startRefusal, startRetry, type StartRefusal } from './start-retry';
 import { audioClockProgress, type AudioClock, bufferedPlaybackContinues, engineCommandAnswered, engineCommandSent, eventsBack, eventsLost, heardEngine, heardServer, mediaPresented, PATIENCE_SECONDS, QUIET_SECONDS, retryStalledSource, stallDeadline, stallReason, stallVerdict, stallWatch, tailDeadline, type StallSample, type StallWatch } from './stall';
 import { liveStatus, type LiveObservation } from '../live/player';
-import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, type LivePictureAction } from '../live/frozen-picture';
+import { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, type LivePictureAction } from '../live/frozen-picture';
 import { card, knownPlaybackDuration } from '../discovery/models';
 import type { Watched } from '../discovery/progress';
 import type { Card } from '../models';
@@ -1654,8 +1654,10 @@ export class Playback {
     const picture = this.watch?.livePicture;
     // A host error from the seek/reopen can arrive before the next snapshot.
     // Let that step expire before replacing the session. Server ends own their path.
-    if (picture?.repairing && picture.owned && !endedPlan && !stalled &&
-        Date.now() - this.livePictureReportedAt < QUIET_SECONDS[0] * 1000) return false;
+    if (picture?.repairDeadline() !== undefined && !endedPlan && !stalled) {
+      this.armWatchdog(sessionId);
+      return false;
+    }
     if (picture?.replacing && !endedPlan && !stalled && reason !== FROZEN_LIVE_REASON) {
       this.giveUp();
       return false;
@@ -3562,7 +3564,10 @@ export class Playback {
         this.pendingLiveTransport?.sessionId === plan.sessionId || this.viewerSwitchPending(plan.sessionId),
       rewound: transport?.sessionId === plan.sessionId ? !transport.atLive : undefined,
     });
-    if (!action) return false;
+    return action ? this.applyLivePicture(plan, action) : false;
+  }
+
+  private applyLivePicture(plan: V.PlaybackPlan, action: LivePictureAction): boolean {
     const { step, position } = action;
     this.diagnostics?.log('warn', 'playback', livePictureDiagnostic(action));
     if (step === 'lost') {
@@ -3574,7 +3579,7 @@ export class Playback {
       this.recover(plan.sessionId, FROZEN_LIVE_REASON, position);
       return true;
     }
-    host.run(action);
+    this.livePictureHost?.run(action);
     return false;
   }
 
@@ -3714,7 +3719,10 @@ export class Playback {
   private stallDeadlineFor(watch: StallWatch, plan: V.PlaybackPlan | null): number | null {
     const picture = this.watch?.livePicture;
     if (plan?.live && this.livePictureHost?.sessionId === plan.sessionId) {
-      if (!this.viewerVisible || plan.live.interruption) return null;
+      if (!this.viewerVisible || plan.live.interruption || plan.state === 'paused' ||
+          this.pendingLiveTransport?.sessionId === plan.sessionId || this.viewerSwitchPending(plan.sessionId)) return null;
+      const repair = picture?.repairDeadline();
+      if (repair !== undefined) return Math.max(repair, this.livePictureReportedAt + LIVE_PICTURE_REPORT_GRACE_MS);
       // While this host still reports, the ladder owns a buffered stall. If
       // reporting stops altogether the ordinary lost-session watchdog takes over.
       if (picture?.owned && Date.now() - this.livePictureReportedAt < QUIET_SECONDS[0] * 1000) {
@@ -3758,6 +3766,13 @@ export class Playback {
       }
       const due = this.stallDeadlineFor(stall, plan);
       if (due === null || now < due) { this.armWatchdog(sessionId); return; }
+      if (this.livePictureHost?.sessionId === sessionId) {
+        const expiredRepair = this.watch?.livePicture?.expireRepair(now);
+        if (expiredRepair) {
+          if (!this.applyLivePicture(plan, expiredRepair)) this.armWatchdog(sessionId);
+          return;
+        }
+      }
       const retry = this.retrySource;
       const path = plan.paths?.find(path => path.id === plan.selectedPathId);
       const reopened = !plan.live && !this.discOwned && path?.original && path.transport === 'file' &&
