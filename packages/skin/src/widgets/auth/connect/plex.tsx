@@ -130,7 +130,7 @@ function PlexApprovalButton({ url, height }: { url: string; height: number }) {
     void Linking.openURL(url).catch(() => setFailed(true));
   };
   return <View style={{ width: '100%', gap: 8 }}>
-    <Pill primary label={msg('connect.plex.continue')} testID="plex-open-approval" height={height} onPress={open}><PlexMark /></Pill>
+    <Pill primary label={msg('connect.plex.openApproval')} testID="plex-open-approval" height={height} onPress={open}><PlexMark /></Pill>
     {failed ? <Alert>{msg('connect.plex.openApprovalFailed')}</Alert> : null}
   </View>;
 }

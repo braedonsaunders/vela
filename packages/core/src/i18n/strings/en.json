@@ -1170,7 +1170,7 @@
   "connect.plex.askingCode": "Asking Plex for a code…",
   "connect.plex.approveWindow": "Approve Vela in the Plex window that opened.\nThis page carries on by itself.",
   "connect.plex.reopenWindow": "Open the Plex window again",
-  "connect.plex.continue": "Continue with Plex",
+  "connect.plex.openApproval": "Open Plex",
   "connect.plex.scanOrEnter": "Scan with your phone, or enter the code at plex.tv/link",
   "connect.plex.qrLabel": "Plex approval QR code",
   "connect.plex.openLink": "Open plex.tv/link",
