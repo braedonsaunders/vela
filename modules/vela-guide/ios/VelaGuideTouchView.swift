@@ -162,13 +162,24 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
     private func setChannels(_ lineup: GuideLineup) {
         nameMotion.stop()
         let oldFirst = firstRow
-        let id = channels.indices.contains(oldFirst) ? channels[oldFirst]["id"] as? String : nil
-        let selectedID = selected.flatMap { channels.indices.contains($0.row) ? channels[$0.row]["id"] as? String : nil }
-        let offset = scroll.contentOffset.y - rowTop(oldFirst)
-        lineupAnchor = id.map { ($0, offset) }
+        let oldOffset = scroll.contentOffset.y
+        let hit = selected
+        let cursor = hit.map { item in
+            GuideLineupCursor(channel: channels.indices.contains(item.row) ? channels[item.row]["id"] as? String : nil, row: item.row)
+        }
+        let selectedRow = cursor?.restoredRow(in: lineup.indices, count: lineup.channels.count, previousCount: channels.count) {
+            channels[$0]["id"] as? String
+        }
+        let followsSelection = hit.map { rowTop($0.row + 1) > oldOffset && rowTop($0.row) < oldOffset + scroll.bounds.height } ?? false
+        let oldAnchor = followsSelection ? hit?.row ?? oldFirst : oldFirst
+        let nextAnchor = followsSelection ? selectedRow : GuideLineupCursor(
+            channel: channels.indices.contains(oldFirst) ? channels[oldFirst]["id"] as? String : nil, row: oldFirst
+        ).restoredRow(in: lineup.indices, count: lineup.channels.count, previousCount: channels.count,
+            previousChannel: { channels[$0]["id"] as? String })
+        lineupAnchor = nextAnchor.flatMap { lineup.channels[$0]["id"] as? String }.map { ($0, oldOffset - rowTop(oldAnchor)) }
         lineupChanged = true
         channels = lineup.channels; indices = lineup.indices
-        if let selectedID, let index = indices[selectedID], let hit = selected {
+        if let hit, let index = selectedRow {
             selected = GuideHit(row: index, minute: hit.minute, id: hit.id, watch: hit.watch)
         } else { selected = nil }
         oldWindow = nil
@@ -274,7 +285,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
                 selected = programme(at: hit.row, minute: hit.minute + delta)
             }
             let nextOffset = clamped(CGPoint(x: (oldOffset.x / oldScale + delta) * scale,
-                y: rowTop(index) + max(0, min(rowHeight(index) - 1, inset))))
+                y: rowTop(index) + min(rowHeight(index) - 1, inset)))
             if flingX != nil {
                 flingX = nextOffset.x
                 if nextOffset.y != scroll.contentOffset.y { stopFling() }

@@ -69,6 +69,7 @@ export function useLiveController(store: Store, session: number | null, offered?
           rowBudgetMs,
           nativeTvGuide: androidTv && rowBudgetMs === undefined,
           scope: access.scope,
+          ...(store.getState().auth.serverKind === 'ether' ? { watchLineup: () => store.appearance.watchLineup() } : {}),
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,

@@ -296,6 +296,16 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const state = useVelaState(selectHostState);
   const { auth, servers } = state;
   const signedIn = auth.phase === 'signed-in';
+  useEffect(() => {
+    if (!signedIn) return;
+    let stop: (() => void) | undefined;
+    const unwatch = watchViewerVisibility(away => {
+      if (away) { stop?.(); stop = undefined; }
+      else stop ??= store.appearance.follow();
+    });
+    return () => { unwatch(); stop?.(); };
+  }, [store, signedIn, auth.revision]);
+
   useMediaAccess(store, signedIn ? auth.revision : null);
   usePlayerSettings(store);
   useSeriesTracks(store);

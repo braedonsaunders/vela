@@ -495,7 +495,7 @@ export interface LiveTv {
  * A session's `onActivity` hears the stream open and every chunk on it, heartbeats included. */
 export interface EventStream {
   streamSession(sessionId: string, cursor: string, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void>;
-  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal): Promise<void>;
+  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup?: boolean): Promise<void>;
 }
 
 /** The server's chosen look and the skin documents it distributes. */

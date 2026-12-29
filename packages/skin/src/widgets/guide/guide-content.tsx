@@ -20,7 +20,7 @@ import { sameGuidePreview, type LiveController, type LiveView } from './controll
 import { DayChips, DayMenu, FilterMenu, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, channelFilterOptions, filterLabel } from './controls-bar';
 import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
-import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis } from '@vela/core';
+import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
@@ -328,7 +328,22 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const latestGuide = Surface?.rowBudgetMs === undefined ? undefined : controller.view().guide;
   const currentRow = latestGuide && latestGuide.day === model.day && latestGuide.startsAt === model.startsAt && guideRowById(rows, selected.channel)
     ? guideRowById(guideClockRows(latestGuide), selected.channel) : undefined;
-  const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, selected);
+  const previousRows = useRef(rows);
+  const before = previousRows.current;
+  let displayed = selected;
+  if (before !== rows && selected.channel && guideRowIndex(rows, selected.channel) < 0 && guideRowIndex(listingRows, selected.channel) < 0) {
+    const old = guideRowIndex(before, selected.channel);
+    if (old >= 0) {
+      const index = guideRowsBasis(rows)?.index ?? new Map(rows.map((item, at) => [item.id, at]));
+      const at = restoredGuideRow(before, old, rows.length, id => index.get(id));
+      if (at >= 0) displayed = { channel: rows[at]!.id, programme: '' };
+    }
+  }
+  useLayoutEffect(() => {
+    previousRows.current = rows;
+    if (displayed !== selected) setSelected(displayed);
+  }, [displayed, rows, selected, setSelected]);
+  const picked = guideHeroSelection(currentRow ? [currentRow] : rows, epoch, displayed);
   const pickedRef = useRef(picked);
   pickedRef.current = picked;
   const followsPreview = visible && (Surface?.retainWhileCovered || !tile.fullscreen) && !landscape && !expanded && (showGrid || cinematic);

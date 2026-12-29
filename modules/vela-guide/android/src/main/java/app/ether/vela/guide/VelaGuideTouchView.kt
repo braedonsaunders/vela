@@ -238,7 +238,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       GuideRowDelivery.Decision.Apply -> Unit
     }
     val old = data
-    val oldIndex = g.rowAt(y).coerceIn(0, maxOf(0, channels.lastIndex))
+    val previous = lineup.value
+    val first = g.rowAt(y).coerceIn(0, maxOf(0, channels.lastIndex))
+    val selected = if (replacement != null) previous.index[selectedChannel] else null
+    val oldIndex = selected?.takeIf { g.rowTop(it + 1) > y && g.rowTop(it) < y + g.body } ?: first
     val anchor = channels.getOrNull(oldIndex)?.id
     val inset = y - g.rowTop(oldIndex)
     val delta = if (old == null) 0.0 else (old.grid.startsAt - next.grid.startsAt) / 60_000.0
@@ -248,6 +251,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       lineup = replacement
       pendingLineup = null
       lastWindow = null
+      if (selected != null && !replacement.value.index.containsKey(selectedChannel)) {
+        selectedChannel = replacement.value.channels.getOrNull(replacement.value.restoreRow(previous, selected))?.id.orEmpty()
+        selectedProgramme = ""
+      }
     }
     if (replacement != null || !frameData.nameMotion || old?.grid?.style != frameData.style ||
       old?.grid?.rail != frameData.rail || old?.grid?.row != frameData.row) nameMotion.stop()
@@ -273,7 +280,7 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
     if (old?.list != next.list) facts.clear()
     facts.putAll(next.facts)
     updateGeometry()
-    val target = anchor?.let(lineup.value.index::get) ?: oldIndex
+    val target = anchor?.let(lineup.value.index::get) ?: lineup.value.restoreRow(previous, oldIndex)
     val opening = pendingOpeningLeft?.plus(delta)
     val prepared = (frameData.rows.asSequence().map { it.id } + frameData.delta?.keep?.keys.orEmpty().asSequence())
       .firstNotNullOfOrNull { id -> rows[id]?.takeIf { it.loaded && it.listed && it.startsAt == frameData.startsAt } }

@@ -338,11 +338,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const to = Math.ceil(next.to / 30) * 30;
     const requested = next.requestedMinute == null ? undefined : Math.round(next.requestedMinute / 30) * 30;
     const day = viewportGuideDay(engine.data.days, engine.data.startsAt, engine.x / engine.scale)?.offset;
-    const key = `${first}:${last}:${from}:${to}:${requested ?? ''}:${day ?? ''}`;
+    const moving = Boolean(held) || !resting;
+    const key = `${first}:${last}:${from}:${to}:${requested ?? ''}:${day ?? ''}:${moving}`;
     if (key === windowKey || !resting && now - windowAt < WINDOW_INTERVAL) return;
     windowAt = now;
     windowKey = key;
-    read().onWindow({ nativeEvent: { first, last, from, to, channel: engine.channels[first]?.id, requestedMinute: requested, day } });
+    read().onWindow({ nativeEvent: { first, last, from, to, channel: engine.channels[first]?.id, requestedMinute: requested, day, moving } });
   }
 
   function draw(now: number) {
@@ -628,7 +629,11 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     update(props: NativeGuideProps) {
       const resizedLineup = props.channels.length !== engine.channels.length;
       if (engine.channels !== props.channels) names.stop();
+      const oldChannel = engine.channel?.id;
+      const oldY = engine.y;
       engine.setChannels(props.channels);
+      if (oldY !== engine.y) nativeScroll = false;
+      if (oldChannel && oldChannel !== engine.channel?.id) selectionPending = true;
       if (data !== props.data) {
         const old = data;
         data = props.data;

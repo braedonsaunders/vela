@@ -1,0 +1,155 @@
+import { expect, test } from 'bun:test';
+import { guideUpdatePending, VelaError } from '@vela/core';
+import { dropGuideScopes, receiveGuideUpdate } from '../../core/src/live/guide';
+import type { Channel } from '@vela/protocol/types';
+import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
+
+const row = (id: string): Channel => ({ id, number: id, name: id, kind: 'tv', artwork: [], favorite: false });
+
+function fixture(scope: string) {
+  let now = Date.parse('2026-11-18T17:00:00Z'), serial = 0;
+  const tasks = new Map<number, { at: number; run(): void }>();
+  const timing: NonNullable<LiveOptions['timing']> = {
+    now: () => now,
+    set: (run, delay) => { tasks.set(++serial, { at: now + delay, run }); return serial as unknown as ReturnType<typeof setTimeout>; },
+    clear: id => { tasks.delete(id as unknown as number); },
+  };
+  const advance = async (ms: number) => {
+    const end = now + ms;
+    await Bun.sleep(0);
+    for (;;) {
+      const next = [...tasks.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > end) break;
+      now = next[1].at;
+      tasks.delete(next[0]);
+      next[1].run();
+      await Bun.sleep(0);
+    }
+    now = end;
+  };
+  const server = {
+    rows: ['1', '2', '3'].map(row),
+    reads: 0,
+    fail: false,
+    barrier: undefined as Promise<void> | undefined,
+  };
+  const watched: string[] = [];
+  const controller = new LiveController({
+    scope, timing, watchLineup: () => () => {}, memory: { get: () => null, set: () => {} },
+    openWatch: id => { watched.push(id); },
+    source: {
+      channels: async () => {
+        server.reads++;
+        const items = server.rows;
+        await server.barrier;
+        if (server.fail) throw new VelaError({ class: 'transient', code: 'unavailable', message: 'Guide unavailable', retry: { allowed: true } }, 503, '8');
+        return { items, continuation: 'exhausted' };
+      },
+      guide: async query => ({ from: query.from, until: query.until, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); },
+      stop: async () => {},
+    },
+  });
+  const change = (channelsRevision: string, snapshot = false) =>
+    receiveGuideUpdate(scope, { type: 'lineup', channelsRevision }, snapshot);
+  const order = () => controller.view().guide?.tuneOrder;
+  return { controller, advance, changed: change, server, order, watched, dispose: () => { controller.dispose(); dropGuideScopes(); } };
+}
+
+test('lineup stream defers inactive changes and replaces the open guide at rest', async () => {
+  const s = fixture('lineup-inactive');
+  try {
+    s.changed('one', true);
+    const close = s.controller.open('guide', false);
+    await s.advance(100);
+    expect(s.order()).toEqual(['1', '2', '3']);
+    close();
+    const before = s.server.reads;
+    s.server.rows = ['0', '1', '3'].map(row);
+    s.changed('two');
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before);
+    s.controller.open('guide', false);
+    s.controller.setGuideMotion(true);
+    await s.advance(6000);
+    expect(s.order()).toEqual(['1', '2', '3']);
+    s.controller.setGuideMotion(false);
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before + 1);
+    expect(s.order()).toEqual(['0', '1', '3']);
+    expect(s.controller.view().load).toBe('ready');
+  } finally { s.dispose(); }
+});
+
+test('lineup stream collapses changes during a read and zaps from a removed channel', async () => {
+  const s = fixture('lineup-coalesce');
+  try {
+    s.changed('one', true);
+    s.controller.open('guide', false);
+    s.controller.open('watch');
+    s.controller.enterWatch('2');
+    await s.advance(100);
+    const before = s.server.reads;
+    let finish!: () => void;
+    s.server.barrier = new Promise<void>(resolve => { finish = resolve; });
+    s.server.rows = ['1', '3', '4'].map(row);
+    s.changed('two');
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before + 1);
+    s.changed('three');
+    s.changed('four');
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before + 1);
+    s.server.rows = ['0', '1', '3', '4'].map(row);
+    s.server.barrier = undefined;
+    finish();
+    await s.advance(6000);
+    expect(s.server.reads).toBe(before + 2);
+    expect(s.order()).toEqual(['0', '1', '3', '4']);
+    expect(s.controller.view().tile.channelId).toBe('2');
+    expect(s.watched).toEqual([]);
+    s.controller.zapWatch(1, '2');
+    expect(s.watched).toEqual(['3']);
+  } finally { s.dispose(); }
+});
+
+test('lineup stream retries a reconnect revision after backoff with the last guide still visible', async () => {
+  const scope = 'lineup-failed';
+  const s = fixture(scope);
+  try {
+    s.changed('one', true);
+    s.controller.open('guide', false);
+    await s.advance(100);
+    const before = s.server.reads;
+    s.server.fail = true;
+    s.server.rows = ['1', '3'].map(row);
+    s.changed('two', true);
+    await s.advance(5001);
+    expect(s.server.reads).toBe(before + 1);
+    expect(s.order()).toEqual(['1', '2', '3']);
+    expect(guideUpdatePending(scope)).toBe(true);
+    s.server.fail = false;
+    s.changed('two', true);
+    await s.advance(8000);
+    expect(s.server.reads).toBe(before + 2);
+    expect(s.order()).toEqual(['1', '3']);
+    expect(guideUpdatePending(scope)).toBe(false);
+  } finally { s.dispose(); }
+});
+
+test('lineup stream an older Ether still refreshes a reopened guide after one minute', async () => {
+  const s = fixture('lineup-old-server');
+  try {
+    const close = s.controller.open('guide', false);
+    await s.advance(100);
+    const before = s.server.reads;
+    close();
+    await s.advance(61_000);
+    expect(s.server.reads).toBe(before);
+    s.server.rows = ['1', '3'].map(row);
+    s.controller.open('guide', false);
+    await s.advance(4500);
+    expect(s.server.reads).toBe(before + 1);
+    expect(s.order()).toEqual(['1', '3']);
+  } finally { s.dispose(); }
+});

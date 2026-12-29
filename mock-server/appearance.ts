@@ -84,14 +84,55 @@ export function setAppearance(change: { defaultSkinId?: unknown; force?: unknown
   return state;
 }
 
-/** `GET /events`: the current appearance on connect, then each change. */
+let channelsRevision = 0;
+const lineupListeners = new Set<(channels: boolean, listings: boolean, range?: Exclude<V.LineupEvent['listings'], 'all' | undefined>) => void>();
+export function publishLineup(channels: boolean, listings: boolean, range?: Exclude<V.LineupEvent['listings'], 'all' | undefined>): void {
+  if (channels) channelsRevision++;
+  if (channels || listings) for (const listener of lineupListeners) listener(channels, listings, range);
+}
+
+/** The viewer's appearance stream, optionally also carrying lineup revisions. */
 export function serverEvents(req: Request, authorized: () => boolean): Response {
+  const wantsLineup = new URL(req.url).searchParams.get('lineup') === '1' && process.env.VELA_MOCK_LINEUP_EVENTS !== '0';
+  const encoder = new TextEncoder();
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
-  const close = () => { if (heartbeat) clearInterval(heartbeat); if (controller) { listeners.delete(controller); try { controller.close(); } catch {} } };
+  let lineupTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastLineup = 0;
+  let pendingListings = false;
+  let range: Exclude<V.LineupEvent['listings'], 'all' | undefined> | undefined;
+  const close = () => {
+    clearInterval(heartbeat);
+    clearTimeout(lineupTimer);
+    req.signal.removeEventListener('abort', close);
+    lineupListeners.delete(lineupChanged);
+    if (controller) { listeners.delete(controller); try { controller.close(); } catch {} }
+  };
+  const sendLineup = () => {
+    lineupTimer = undefined;
+    if (!authorized()) { close(); return; }
+    const frame: V.LineupEvent = { type: 'lineup', channelsRevision: String(channelsRevision),
+      ...(pendingListings ? { listings: range ?? 'all' } : {}) };
+    try { controller?.enqueue(encoder.encode(`event: lineup\ndata: ${JSON.stringify(frame)}\n\n`)); } catch { close(); }
+    lastLineup = Date.now();
+    range = undefined;
+    pendingListings = false;
+  };
+  const lineupChanged = (_channels: boolean, listings: boolean, changed?: Exclude<V.LineupEvent['listings'], 'all' | undefined>) => {
+    if (listings) {
+      if (!pendingListings) range = changed;
+      else range = range?.from && range.until && changed?.from && changed.until ? {
+        from: range.from < changed.from ? range.from : changed.from,
+        until: range.until > changed.until ? range.until : changed.until,
+      } : undefined;
+      pendingListings = true;
+    }
+    lineupTimer ??= setTimeout(sendLineup, Math.max(0, 10_000 - (Date.now() - lastLineup)));
+  };
   const stream = new ReadableStream<Uint8Array>({ start(c) {
     controller = c; listeners.add(c); c.enqueue(encode(state));
-    heartbeat = setInterval(() => { if (!authorized()) close(); else c.enqueue(new TextEncoder().encode(': keepalive\n\n')); }, 15000);
+    if (wantsLineup) { lineupListeners.add(lineupChanged); sendLineup(); }
+    heartbeat = setInterval(() => { if (!authorized()) close(); else c.enqueue(encoder.encode(': keepalive\n\n')); }, 15000);
     req.signal.addEventListener('abort', close, { once: true });
   }, cancel: close });
   return new Response(stream, { headers: { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' } });

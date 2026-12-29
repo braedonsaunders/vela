@@ -4,13 +4,14 @@ import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
 import { guideModelTrace } from './diagnostics';
-import { copyGuideRows, guideLineup, guideRowsBasis, lazyGuideRows, setGuideRowsBasis } from './guide-rows';
+import { copyGuideRows, guideLineup, guideRowsBasis, lazyGuideRows, restoredGuideRow, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
+import { GuideUpdates, type GuideUpdate, type ListingChange } from './guide-updates';
 import { guidePagesExpired, readGuidePages } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { VelaError } from '../adapter/errors';
 import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
-import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme, ServerCapabilities } from '../wire';
+import type { ArtworkRef, Channel, GuideQuery, LineupEvent, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme, ServerCapabilities } from '../wire';
 
 /** A single bounded guide window. Times remain the server's original timestamps. */
 export interface GuideApi {
@@ -93,7 +94,7 @@ interface Listings { channels: Channel[]; archiveDays: Map<string, number>; prog
 // Viewport channel sets overlap. Reuse each channel's completed pages within
 // the same window, so expanding the initial 30 channels to 48 does not reissue
 // the first 30 channels' listings (and their image grants).
-interface ListingEntry { at: number; expires: number; lastReady?: Programme[]; archiveDays?: number; ready?: boolean; read?: object; value: Promise<ChannelListings> }
+interface ListingEntry { at: number; expires: number; lastReady?: Programme[]; archiveDays?: number; ready?: boolean; read?: object; revision?: object; value: Promise<ChannelListings> }
 
 // Some adapters return fresh objects for identical JSON, even when a listing
 // envelope only changed its validity time. Keep the facts and projections.
@@ -107,6 +108,9 @@ function sameGuideWireValue(a: unknown, b: unknown): boolean {
 }
 
 class GuideScope {
+  readonly updates = new GuideUpdates();
+  readonly listingRevisions = new WeakMap<Map<string, ListingEntry>, object>();
+  listingChanges?: ListingChange[] | null;
   lineup?: LineupEntry;
   readonly cache = new Map<string, { at: number; read?: object; value: Promise<Listings> }>();
   readonly listings = new Map<string, Map<string, ListingEntry>>();
@@ -128,12 +132,93 @@ export function dropGuideScopes(serverId?: string): void {
   else for (const id of guideScopes.keys()) if (id.startsWith(`${serverId}|`)) guideScopes.delete(id);
 }
 
+const updateListeners = new Map<string, Set<() => void>>();
+
+export function subscribeGuideUpdates(id: string, listener: () => void): () => void {
+  const listeners = updateListeners.get(id) ?? new Set();
+  updateListeners.set(id, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) updateListeners.delete(id);
+  };
+}
+
+export function receiveGuideUpdate(id: string, event: LineupEvent, snapshot: boolean): void {
+  const scope = guideScope(id);
+  // A cold opening already reading its first listings can use that answer.
+  const cachedListings = snapshot && [...scope.listings.values()].some(rows => {
+    for (const entry of rows.values()) if (entry.ready !== undefined || entry.lastReady) return true;
+    return false;
+  });
+  if (scope.updates.receive(event, snapshot, { channels: !!scope.lineup, listings: cachedListings })) {
+    updateListeners.get(id)?.forEach(listener => listener());
+  }
+}
+
+export function followsGuideUpdates(id: string): boolean {
+  return guideScopes.get(id)?.updates.supported ?? false;
+}
+
+export function guideUpdatePending(id: string): boolean {
+  return guideScopes.get(id)?.updates.pending ?? false;
+}
+
+/** Invalidate at the start of the coalesced read. Keep the last listing facts for painting
+ * and conditional requests, and mark windows rather than walking the channel lineup. */
+export function beginGuideUpdate(id: string): { update: GuideUpdate; finish(success: boolean): void } | undefined {
+  const scope = guideScopes.get(id);
+  const update = scope?.updates.take();
+  if (!scope || !update) return;
+  if (update.channels !== undefined && scope.lineup) scope.lineup.dirty = true;
+  if (update.listings !== undefined) {
+    const ranges = update.listings;
+    const remembered = ranges && scope.listingChanges !== null ? [...scope.listingChanges ?? [], ...ranges] : null;
+    scope.listingChanges = remembered && remembered.length <= 8 ? remembered : null;
+    for (const [key, entries] of scope.listings) {
+      const [from, until] = key.split('|').map(Number) as [number, number];
+      if (!ranges || ranges.some(range => range.from < until && range.until > from)) scope.listingRevisions.set(entries, {});
+    }
+  }
+  scope.cache.clear();
+  return { update, finish: success => scope.updates.finish(update, success,
+    success || !!scope.lineup?.last && !scope.lineup.dirty && !scope.lineup.refreshing) };
+}
+
+/** The controller can reuse its painted coverage only if the requested rows are still current. */
+export function guideListingsStale(id: string, from: number, until: number, channels: readonly string[]): boolean {
+  const scope = guideScopes.get(id);
+  if (!scope || scope.listingChanges === undefined) return false;
+  const affected = scope.listingChanges ?? [{ from, until }];
+  const spans = affected.filter(range => range.from < until && range.until > from);
+  if (!spans.length) return false;
+  const windows = [...scope.listings].map(([key, rows]) => {
+    const [a, b] = key.split('|').map(Number) as [number, number];
+    return { from: a, until: b, rows, revision: scope.listingRevisions.get(rows) };
+  }).filter(window => window.from < until && window.until > from).sort((a, b) => a.from - b.from);
+  // Painted day blocks can outlive evicted raw windows. Require fresh backing coverage
+  // just for the affected span when reusing a former viewport's projected rows.
+  return channels.some(channel => spans.some(span => {
+    let edge = Math.max(from, span.from);
+    const end = Math.min(until, span.until);
+    for (const window of windows) {
+      if (window.from > edge) break;
+      if (window.until <= edge) continue;
+      const entry = window.rows.get(channel);
+      if (!entry?.ready || entry.revision !== window.revision) continue;
+      edge = window.until;
+      if (edge >= end) return false;
+    }
+    return true;
+  }));
+}
+
 function retainedListings(scope: GuideScope, id: string, from: number, until: number, read?: object): ChannelListings | undefined {
   const pieces: { from: number; until: number; row: ListingEntry }[] = [];
   for (const [key, rows] of scope.listings) {
     const [a, b] = key.split('|').map(Number);
     const row = rows.get(id);
-    if (a === undefined || b === undefined || !row?.ready || read && row.read !== read || b <= from || a >= until) continue;
+    if (a === undefined || b === undefined || !row?.ready || row.revision !== scope.listingRevisions.get(rows) || read && row.read !== read || b <= from || a >= until) continue;
     pieces.push({ from: a, until: b, row });
   }
   pieces.sort((a, b) => a.from - b.from || b.until - a.until);
@@ -177,14 +262,15 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
         if (old !== windowKey && [...rows.values()].every(entry => entry.ready !== undefined)) channelListings.delete(old);
       }
     }
+    const revision = scope.listingRevisions.get(entries);
     const wanted = requested ?? channels.map(channel => channel.id);
     for (const id of wanted) if (!runwayRows && !entries.has(id)) {
       const retained = retainedListings(scope, id, from, until, read);
-      if (retained) entries.set(id, { at: now, expires: retained.expires, lastReady: retained.programmes, ready: true, read, value: Promise.resolve(retained) });
+      if (retained) entries.set(id, { at: now, expires: retained.expires, lastReady: retained.programmes, ready: true, read, revision, value: Promise.resolve(retained) });
     }
     const missing = wanted.filter(id => {
       const hit = entries.get(id);
-      return !hit || Boolean(read && hit.read !== read) ||
+      return !hit || hit.revision !== revision || Boolean(read && hit.read !== read) ||
         now >= hit.expires && (hit.ready === false || !!runwayRows && hit.ready === true);
     });
     const batches = Array.from({ length: Math.ceil(missing.length / 100) }, (_, i) => missing.slice(i * 100, (i + 1) * 100));
@@ -227,7 +313,7 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
           const programmes = new Map([...previous.lastReady, ...answer.programmes].map(p => [guideProgrammeKey(p), p]));
           return { ...answer, programmes: [...programmes.values()].sort(byStart) };
         });
-        const entry: ListingEntry = { at: now, expires: now + FRESH, lastReady: previous?.lastReady, read, value };
+        const entry: ListingEntry = { at: now, expires: now + FRESH, lastReady: previous?.lastReady, read, revision, value };
         entries.set(id, entry);
         value.then(answer => {
           if (entries.get(id) !== entry) return;
@@ -646,6 +732,8 @@ export interface GuideReadOptions {
   previousHalfHour?: boolean;
   /** Read the next calendar day independently of today's openings and now/next. */
   separateDays?: boolean;
+  /** Include new channels that enter the old viewport when an event replaces its lineup. */
+  lineupViewport?: { rows: readonly GuideChannel[]; first: number; count: number; keep?: (channel: Channel) => boolean };
   /** Keep previously published rows with the same day and time coverage. */
   retain?: GuideModel;
   scheduleRequest?: <T>(request: () => Promise<T>) => Promise<T>;
@@ -1018,6 +1106,39 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     if (priority) await priority;
     checkCancelled();
     options?.onOpeningLineup?.(guideLineup(opening.channels).tuneOrder);
+  }
+  if (options?.lineupViewport && channelIds) {
+    const viewport = options.lineupViewport;
+    const lineup = guideLineup(await channelMetadata(api, scope, now, options.revalidate, false, undefined, options.beforeLineupPage));
+    const anchor = restoredGuideRow(viewport.rows, viewport.first, lineup.ordered.length, id => lineup.index.get(id));
+    const nearby: string[] = [];
+    if (viewport.keep) {
+      let deadline = performance.now() + 6;
+      let start = Math.max(0, anchor);
+      let before = 0;
+      for (let at = start - 1; at >= 0 && before < 8; at--) {
+        if (viewport.keep(lineup.ordered[at]!)) { start = at; before++; }
+        if (at % 64 === 0 && performance.now() >= deadline) {
+          await yieldGuideRows(options);
+          checkCancelled();
+          deadline = performance.now() + 6;
+        }
+      }
+      for (let at = start; at < lineup.ordered.length && nearby.length < viewport.count + 16; at++) {
+        const channel = lineup.ordered[at]!;
+        if (viewport.keep(channel)) nearby.push(channel.id);
+        if (at % 64 === 0 && performance.now() >= deadline) {
+          await yieldGuideRows(options);
+          checkCancelled();
+          deadline = performance.now() + 6;
+        }
+      }
+    } else {
+      const start = Math.max(0, anchor - 8);
+      for (const channel of lineup.ordered.slice(start, start + viewport.count + 16)) nearby.push(channel.id);
+    }
+    channelIds = [...new Set([...channelIds, ...nearby])];
+    checkCancelled();
   }
   const requested = !opening && options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
     ? new Set(channelIds) : undefined;

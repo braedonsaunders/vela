@@ -9,7 +9,7 @@ import { VelaError } from '../adapter/errors';
 import type { Connection } from '../adapter/connection';
 import type { TransportCommand } from '../adapter';
 import type { Images } from '../discovery/artwork';
-import { guideFocus, liveIdentity, loadGuide, type GuideApi, type GuideModel } from '../live/guide';
+import { dropGuideScopes, guideFocus, liveIdentity, loadGuide, type GuideApi, type GuideModel } from '../live/guide';
 import type { Playback } from './playback';
 import type { Session } from './session';
 import { failed, loading, ready, type Loadable, type StateBox } from './state';
@@ -60,7 +60,10 @@ export class Live {
     private readonly session: Session,
     private readonly playback: Playback,
   ) {
-    session.onReset(() => this.box.update('live', () => initialLive));
+    session.onReset(() => {
+      dropGuideScopes();
+      this.box.update('live', () => initialLive);
+    });
   }
 
   private async tv(): Promise<{ connection: Connection; api: Connection['adapter'] & Parameters<typeof loadGuide>[0] }> {

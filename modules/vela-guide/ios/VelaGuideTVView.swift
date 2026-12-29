@@ -124,6 +124,9 @@ final class VelaGuideCollectionView: ExpoView {
     private lazy var bridge = GuideBridge(lineup: { [weak self] in self?.setChannels($0) },
         data: { [weak self] in self?.setData($0) }, acknowledge: { [weak self] delivery, needsFull in
             self?.onDataApplied(["delivery": delivery, "needsFull": needsFull])
+        }, canReplace: { [weak self] in
+            guard let self else { return false }
+            return self.held == nil && self.destination == nil && self.drive == nil
         })
     private var emptyLabel = "", watchLabel = ""
     private var colours: [String: UIColor] = [:]
@@ -175,6 +178,7 @@ final class VelaGuideCollectionView: ExpoView {
         let channel: String?
         let inset: CGFloat
         let offset: CGPoint
+        let followsSelection: Bool
     }
     private var lineupAnchor: LineupAnchor?
     private var focusedWindowWork: DispatchWorkItem?
@@ -374,9 +378,14 @@ final class VelaGuideCollectionView: ExpoView {
         if hasPosition, !channels.isEmpty {
             let offset = canvas.offset
             let first = max(0, Int(offset.y / layout.row))
-            let channel = channels.indices.contains(first) ? channels[first]["id"] as? String : nil
-            lineupAnchor = LineupAnchor(channel: channel, inset: offset.y - CGFloat(first) * layout.row,
-                offset: offset)
+            let selected = oldCursor?.row
+            let followsSelection = selected.map {
+                CGFloat($0 + 1) * layout.row > offset.y && CGFloat($0) * layout.row < offset.y + canvas.bounds.height
+            } ?? false
+            let row = followsSelection ? selected ?? first : first
+            let channel = channels.indices.contains(row) ? channels[row]["id"] as? String : nil
+            lineupAnchor = LineupAnchor(channel: channel, inset: offset.y - CGFloat(row) * layout.row,
+                offset: offset, followsSelection: followsSelection)
         }
         stopGlide()
         channels = lineup.channels; channelIndices = lineup.indices
@@ -470,8 +479,8 @@ final class VelaGuideCollectionView: ExpoView {
             self.target = path(section: target.section, minute: focusMinute)
         }
         if let anchor = lineupAnchor {
-            let index = anchor.channel.flatMap { channelIndices[$0] }
-            var y = index.map { CGFloat($0) * layout.row + min(anchor.inset, layout.row - 1) } ?? anchor.offset.y
+            let index = anchor.followsSelection ? target?.section : anchor.channel.flatMap { channelIndices[$0] }
+            var y = index.map { CGFloat($0) * layout.row + anchor.inset } ?? anchor.offset.y
             if let target {
                 let top = CGFloat(target.section) * layout.row
                 y = min(max(y, top + layout.row - canvas.bounds.height), top)
@@ -815,6 +824,7 @@ final class VelaGuideCollectionView: ExpoView {
             GuideNativeDiagnostics.trace("Vela native guide glide rows=\((offset.y - origin.y) / layout.row) minutes=\((offset.x - origin.x) / layout.scale) duration=\(CACurrentMediaTime() - motionStartTime)")
         }
         motionStart = nil
+        bridge.publish()
     }
 
     private func stopGlide() {
@@ -1111,6 +1121,7 @@ final class VelaGuideCollectionView: ExpoView {
             if CACurrentMediaTime() < self.driveUntil { self.scheduleDriveRest(); return }
             self.drive = nil
             self.horizontalWait.reset()
+            self.bridge.publish()
             self.reportWindow()
         }
         driveWork = work

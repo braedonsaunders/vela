@@ -24,6 +24,17 @@ internal class GuideLineup(val channels: List<GuideChannel>) {
   val index = HashMap<String, Int>(channels.size).apply {
     for (i in channels.indices) put(channels[i].id, i)
   }
+
+  fun restoreRow(previous: GuideLineup, row: Int): Int {
+    previous.channels.getOrNull(row)?.let { channel -> index[channel.id]?.let { return it } }
+    if (row in previous.channels.indices) {
+      for (distance in 1 until previous.channels.size) {
+        previous.channels.getOrNull(row + distance)?.let { channel -> index[channel.id]?.let { return it } }
+        previous.channels.getOrNull(row - distance)?.let { channel -> index[channel.id]?.let { return it } }
+      }
+    }
+    return row.coerceIn(0, maxOf(0, channels.lastIndex))
+  }
 }
 
 internal data class GuideCell(

@@ -12,7 +12,7 @@ import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
 import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type Ref } from 'react';
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
-import { guideRowById, guideRowIndex, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
+import { guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
 import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuideDrive, type GuidePaintWindow, type Zoom } from './geometry';
 import type { GuideLook } from './look';
 import { guideTailPending, prependOffset } from './timeline';
@@ -966,9 +966,64 @@ function SharedGuideGrid(props: GridProps) {
     drainDirectionKeys();
   }, [directionInput, drainDirectionKeys]);
   const keyHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null, key: string, prevent: () => void) => {
-    if (key.startsWith('Arrow') || key === 'PageUp' || key === 'PageDown') controller?.guideInput();
+    if (key.startsWith('Arrow') || key === 'PageUp' || key === 'PageDown') {
+      controller?.guideInput(Platform.OS !== 'web');
+    }
     events.current.onKey(channel, programme, key, prevent);
   }, [controller]);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !props.active || !controller) return;
+    const release = () => controller.setGuideMotion(false);
+    const keyUp = (event: KeyboardEvent) => {
+      if (event.key.startsWith('Arrow') || event.key === 'PageUp' || event.key === 'PageDown') release();
+    };
+    window.addEventListener('keyup', keyUp);
+    window.addEventListener('blur', release);
+    return () => {
+      window.removeEventListener('keyup', keyUp);
+      window.removeEventListener('blur', release);
+      release();
+    };
+  }, [controller, props.active]);
+  const oldLineup = useRef<{ rows: typeof rows; channel: string; owned: boolean } | undefined>(undefined);
+  useLayoutEffect(() => {
+    const previous = oldLineup.current;
+    const channel = nativeReady ? rowFocus.current().channel : selected.channel;
+    oldLineup.current = { rows, channel, owned: navigation?.inGrid() === true };
+    if (!props.active || !previous || rows === previous.rows ||
+        guideRowsBasis(rows)?.base === guideRowsBasis(previous.rows)?.base && guideRowsBasis(rows)) return;
+    const oldRow = guideRowIndex(previous.rows, previous.channel);
+    const y = currentY();
+    const first = Math.floor(y / row);
+    const visible = oldRow >= first && oldRow * row < y + body.height - RULER;
+    const anchor = visible ? oldRow : first;
+    const index = guideRowsBasis(rows)?.index ?? new Map(rows.map((item, at) => [item.id, at]));
+    const indexOf = (id: string) => index.get(id);
+    const next = restoredGuideRow(previous.rows, anchor, rows.length, indexOf);
+    const offset = Math.max(0, Math.min(y + (next - anchor) * row, rows.length * row - (body.height - RULER)));
+    if (offset !== y) {
+      position.current.y = offset;
+      if (nativeReady) rowFocus.setOffset(offset);
+      else {
+        setRowBase(Math.floor(offset / row / 4) * 4);
+        scrollY.value = offset;
+        takeListScroll();
+        list.current?.scrollToOffset({ offset, animated: false });
+      }
+    }
+    if (oldRow < 0 || indexOf(previous.channel) !== undefined || !rows.length) return;
+    const replacement = rows[restoredGuideRow(previous.rows, oldRow, rows.length, indexOf)]!;
+    const minute = Math.max(0, focusMinute.current);
+    const programme = programmeOverlapping(replacement, minute) ?? null;
+    const gap = !programme && replacement.listed ? programmeGap(replacement, minute, model.minutes) : undefined;
+    if (nativeReady) rowFocus.set({ channel: replacement.id, programme: programme?.id ?? '', minute }, offset);
+    else if (previous.owned || navigation?.inGrid()) {
+      const id = programme ? cellId(programme.id, replacement.id)
+        : gap ? gapId(replacement.id, gap.at) : `guide-empty-${replacement.id}`;
+      if (!navigation?.request(id) && programme) setFocusTarget({ channel: replacement.id, programme: programme.id });
+    }
+    props.onSelect(replacement, programme);
+  }, [rows, selected.channel, props.active, nativeReady, row, body.height]);
   const focusHandler = useCallback((channel: GuideChannel, programme: GuideProgramme | null) => {
     if (pending.current && !nativeReady) {
       // Keep the details on the actual focused cell while another destination loads.

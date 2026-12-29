@@ -202,3 +202,22 @@ export function keepGuideRows(rows: GuideChannel[], key: string, keep: (row: Gui
   }
   return latest;
 }
+
+/** Keep an existing selection, or prefer the following row on an equal-distance tie.
+ * Only a removed selection walks the old order, skipping whole runs of removed rows. */
+export function restoredGuideRow(previous: readonly { id: string }[], row: number, count: number,
+  indexOf: (id: string) => number | undefined, direction = 1): number {
+  if (!count) return -1;
+  const id = previous[row]?.id;
+  const kept = id === undefined ? undefined : indexOf(id);
+  if (kept !== undefined) return kept;
+  if (id !== undefined) for (let distance = 1; distance < previous.length; distance++) {
+    const next = previous[row + distance * direction];
+    const other = previous[row - distance * direction];
+    const index = next && indexOf(next.id);
+    if (index !== undefined) return index;
+    const fallback = other && indexOf(other.id);
+    if (fallback !== undefined) return fallback;
+  }
+  return Math.max(0, Math.min(row, count - 1));
+}

@@ -10,13 +10,14 @@ export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
 export type { FailureKind } from './store/state';
 export { advanceGuideClock, guideCalendarDays, guideFocus, guideOpeningFrame, guideOpeningRows, guideTicks, liveIdentity, loadGuide, loadGuideRunway, refreshGuideLineup, sameGuideClockDay, warmGuideListings } from './live/guide';
+export { beginGuideUpdate, followsGuideUpdates, guideListingsStale, guideUpdatePending, subscribeGuideUpdates } from './live/guide';
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
   guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
   guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, guideProgrammeFacts, placeGuideChannel, placeGuideProgramme,
   type GuideProgrammeFacts,
 } from './live/guide-clock';
-export { copyGuideRows, guideListedRows, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, setGuideRowsBasis } from './live/guide-rows';
+export { copyGuideRows, guideListedRows, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, restoredGuideRow, setGuideRowsBasis } from './live/guide-rows';
 export { guideRetry } from './live/retry';
 export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';

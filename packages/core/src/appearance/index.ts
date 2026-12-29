@@ -1,7 +1,7 @@
 // The server's appearance as the foundation sees it: the default skin, the owner's
 // force flag and each installed runtime skin pack, validated here so nothing a pack
 // carries reaches the page except colours, lengths and same-origin asset URLs.
-import type { Appearance, PackFont, ServerEvent, SkinDocumentRef, SkinPack } from '../wire';
+import type { Appearance, LineupEvent, PackFont, SkinDocumentRef, SkinPack } from '../wire';
 import type { EventHandler } from '../protocol/sse';
 import { fetchBounded, readJsonBody } from '../protocol/timeout';
 
@@ -122,17 +122,46 @@ export function followAppearance(
   floor: number,
   onAppearance: (model: AppearanceModel) => void,
   builtIns: () => { documents: SkinDocumentRef[]; origin: string },
+  onLineup?: (event: LineupEvent, snapshot: boolean) => void,
 ): Promise<void> {
   let newest = floor;
+  let snapshot = true;
   return open(event => {
-    const value = JSON.parse(event.data) as ServerEvent;
-    if (value.type !== 'appearance') return;
+    let value: unknown;
+    try { value = JSON.parse(event.data); } catch { return; }
+    if (!value || typeof value !== 'object' || !('type' in value)) return;
+    if (event.event === 'lineup' && value.type === 'lineup' && onLineup) {
+      const change = lineupEvent(value);
+      if (!change) return;
+      onLineup(change, snapshot);
+      snapshot = false;
+      return;
+    }
+    if (value.type !== 'appearance' || !('appearance' in value)) return;
+    const appearance = value.appearance as Appearance | undefined;
+    if (!appearance || !Number.isFinite(appearance.revision) || !Array.isArray(appearance.packs)) return;
     const catalog = builtIns();
-    const next = appearanceModel(value.appearance, origin, catalog.documents, catalog.origin);
+    let next: AppearanceModel;
+    try { next = appearanceModel(appearance, origin, catalog.documents, catalog.origin); } catch { return; }
     if (next.revision < newest) return;
     newest = next.revision;
     onAppearance(next);
   });
+}
+
+/** Keep the optional wire field and its conservative fallback in one place. */
+function lineupEvent(value: object): LineupEvent | undefined {
+  if (!('channelsRevision' in value) || typeof value.channelsRevision !== 'string') return;
+  const event: LineupEvent = { type: 'lineup', channelsRevision: value.channelsRevision };
+  if (!('listings' in value)) return event;
+  const range = value.listings;
+  const utc = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|\+00:00)$/i;
+  if (range && typeof range === 'object' && 'from' in range && 'until' in range &&
+      typeof range.from === 'string' && typeof range.until === 'string' &&
+      utc.test(range.from) && utc.test(range.until) && Date.parse(range.from) < Date.parse(range.until)) {
+    event.listings = { from: range.from, until: range.until };
+  } else event.listings = 'all';
+  return event;
 }
 
 /** Public owner images are resolved against the selected server, never the app origin. */

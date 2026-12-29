@@ -71,6 +71,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   private var selected = 0
   private var minute = 0.0
   private var positioned = false
+  private var lineupAnchored = false
   private var travelSpeed = 0.0
   private var travelAnchor = 0.0
   private var timeKeyAt = 0L
@@ -179,7 +180,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
   }
 
   private fun applyPending() {
-    val (replacement, frame) = lineupDelivery.take() ?: return
+    val canReplace = heldKey == KeyEvent.KEYCODE_UNKNOWN && !horizontal.moving && !vertical.moving
+    val (replacement, frame) = lineupDelivery.take(canReplace) ?: return
     replacement?.let(::applyLineup)
     applyData(frame)
   }
@@ -189,13 +191,21 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     if (diagnostics && lineup.channels.size != value.channels.size) {
       Log.i("VelaGuide", "diagnostic lineup channels=${value.channels.size}")
     }
-    val channel = lineup.channels.getOrNull(selected)?.id
+    val previous = lineup
+    val oldRow = selected
+    val channel = previous.channels.getOrNull(oldRow)?.id
     lineup = value
-    selected = channel?.let(value.index::get) ?: selected.coerceIn(0, maxOf(0, value.channels.lastIndex))
+    selected = value.restoreRow(previous, oldRow)
     lastWindow = null
     windowAtRest = true
     if (!applyCommand()) {
-      align()
+      val current = data
+      if (positioned && current != null && channel != null) {
+        val row = current.row.toDouble()
+        lineupAnchored = true
+        vertical.snap((vertical.position + (selected - oldRow) * row)
+          .coerceIn(0.0, maxOf(0.0, value.channels.size * row - bodyHeight(current))))
+      } else align()
       if (isFocused && channel != lineup.channels.getOrNull(selected)?.id) selectionChanged()
     }
     requestFrame()
@@ -304,7 +314,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
         align(followTime = true)
         selectionChanged()
       } else {
-        align()
+        align(followRow = !lineupAnchored || old == null || old.row != value.row)
         val cell = selectedCell(value)
         if (isFocused && positioned && (oldCell?.id != cell?.id ||
             oldCell?.clock?.name != cell?.clock?.name || oldCell?.label != cell?.label)) selectionChanged()
@@ -354,6 +364,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val bodyHeight = bodyHeight(current)
     val left = next.left?.plus(delta) ?: (minute - timelineWidth / current.scale / 3)
     horizontal.snap(guideTimeOffset(left, current.scale, timelineWidth, current.minutes))
+    lineupAnchored = false
     vertical.snap(((selected - 1).coerceAtLeast(0) * current.row.toDouble()).coerceIn(0.0,
       maxOf(0.0, lineup.channels.size * current.row.toDouble() - bodyHeight)))
     positioned = true
@@ -704,7 +715,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       "press" to press, "focused" to focused))
   }
 
-  private fun align(followTime: Boolean = false) {
+  private fun align(followTime: Boolean = false, followRow: Boolean = true) {
     val current = data ?: return
     if (!ready) return
     if (!positioned) {
@@ -719,8 +730,11 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       val limit = maxOf(0.0, current.minutes * current.scale - timelineWidth(current))
       if (horizontal.position > limit || horizontal.target > limit) horizontal.snap(minOf(horizontal.position, limit))
     }
-    vertical.follow(selected * current.row.toDouble(), current.row.toDouble(), bodyHeight(current),
-      lineup.channels.size * current.row.toDouble())
+    if (followRow) {
+      lineupAnchored = false
+      vertical.follow(selected * current.row.toDouble(), current.row.toDouble(), bodyHeight(current),
+        lineup.channels.size * current.row.toDouble())
+    }
   }
 
   private fun timelineWidth(current: GuideData) = maxOf(1.0, (panelWidth - current.rail).toDouble())
@@ -787,11 +801,12 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val held = heldKey != KeyEvent.KEYCODE_UNKNOWN
     if (refocusPending && isFocused && !held) selectionChanged()
     if (movingBefore && !moving) windowAtRest = true
+    if (!moving && !held && windowAtRest) applyPending()
     if (previewHeld && !held && !moving && !previewReleaseQueued) {
       previewReleaseQueued = true
       postDelayed(releasePreview, (previewReleaseAt - SystemClock.uptimeMillis()).coerceAtLeast(0L))
     }
-    reportWindow(current, windowAtRest && !moving && !held)
+    reportWindow(data ?: current, windowAtRest && !moving && !held)
     removeCallbacks(logoQuiet)
     if (!moving && !held) postDelayed(logoQuiet, 110)
     if (moving || held || !isFocused || !hasWindowFocus() || !current.nameMotion) nameMotion.stop()
@@ -833,6 +848,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       onWindow(mapOf("first" to window.first, "last" to window.last, "from" to window.from, "to" to window.to,
         "pageTurn" to (heldKey == KeyEvent.KEYCODE_PAGE_UP || heldKey == KeyEvent.KEYCODE_PAGE_DOWN),
         "visibleFirst" to first, "visibleLast" to last, "minute" to minute, "startsAt" to current.startsAt,
+        "moving" to (heldKey != KeyEvent.KEYCODE_UNKNOWN || horizontal.moving || vertical.moving),
         "requestedMinute" to edge, "drive" to drive, "day" to day))
     }
   }

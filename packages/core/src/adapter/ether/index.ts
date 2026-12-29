@@ -563,8 +563,8 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   }
 
   /** The viewer-level server event stream; its first event is the current appearance. */
-  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal): Promise<void> {
-    return this.http.stream('/events', {}, onEvent, signal);
+  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup = false): Promise<void> {
+    return this.http.stream(lineup ? '/events?lineup=1' : '/events', {}, onEvent, signal);
   }
 
   // Catalogue

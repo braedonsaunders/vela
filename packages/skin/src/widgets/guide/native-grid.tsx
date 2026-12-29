@@ -1,6 +1,6 @@
 import type { GuideCalendarDay } from './viewport-day';
 import { guideTailPending } from './timeline';
-import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowsBasis, guideModelTrace, localeContext, msg } from '@vela/core';
+import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, guideModelTrace, localeContext, msg } from '@vela/core';
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
@@ -94,7 +94,7 @@ export interface NativeGuideProps {
     openOnAiring?: boolean; restoreSelection?: boolean };
   active: boolean;
   diagnostics: boolean;
-  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number } }): void;
+  onWindow(event: { nativeEvent: { first: number; last: number; from: number; to: number; folded?: boolean; channel?: string; requestedMinute?: number | null; drive?: GuideDrive; visibleFirst?: number; visibleLast?: number; minute?: number; startsAt?: number; pageTurn?: boolean; day?: number; moving?: boolean } }): void;
   onProgramme(event: { nativeEvent: { channel: string; minute: number; press: boolean; id?: string; focused?: boolean; startsAt?: number; opening?: boolean; action?: 'watch' | 'top' | 'details' | 'groups' | 'filter'; filter?: string } }): void;
   /** Focus left the grid: for the toolbar, or (`navigation`) up from the first channel to the top bar. */
   onExit(event: { nativeEvent: { toolbar: boolean; navigation?: boolean; escape?: boolean } }): void;
@@ -205,6 +205,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   });
   const liveViewport = useRef(viewport);
   const reportedDay = useRef<number | undefined>(undefined);
+  const viewportRows = useRef(rows);
   const tvHeldRows = useRef<{ first: number; last: number } | undefined>(undefined);
   const screenWindow = () => androidTouch || rowBudget !== undefined ? liveViewport.current : viewport;
   const lastPaintRow = useRef<number | undefined>(undefined);
@@ -328,8 +329,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   // The Apple view anchors the old viewport to this channel during lineup replacement.
   // Include that row's listings in the same generation as the new lineup.
   const appleTV = !touch && !android && !web;
-  const first = appleTV && viewport.channel && !index.has(viewport.channel)
-    ? 0 : nativeGuideWindowStart(viewport, index);
+  const previousRows = viewportRows.current;
+  const first = useMemo(() => {
+    if (previousRows === rows || guideRowsBasis(previousRows)?.base === guideRowsBasis(rows)?.base && guideRowsBasis(rows)) {
+      return nativeGuideWindowStart(viewport, index);
+    }
+    const selected = guideRowIndex(previousRows, nativeChannel.current);
+    const anchor = selected >= viewport.first && selected < viewport.last ? selected : viewport.first;
+    const next = restoredGuideRow(previousRows, anchor, rows.length, id => index.get(id));
+    return Math.max(0, Math.min(viewport.first + next - anchor, rows.length - 1));
+  }, [previousRows, rows, viewport, index]);
   const visibleCount = Math.max(1, viewport.last - viewport.first);
   const { start: firstRow, end: endRow } = appleTV && lastPaintRow.current !== undefined
     ? appleGuidePaintRows(first, rows.length, visibleCount, rowDirection.current)
@@ -532,6 +541,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       reportedDay.current = v.day;
       p.onViewportDay?.(v.day);
     }
+    controller?.setGuideMotion(v.moving ?? (v.drive !== undefined && v.drive !== 'rest'));
+    if (!v.channel || p.rows[v.first]?.id === v.channel) viewportRows.current = p.rows;
     if (androidTV && v.startsAt !== undefined && v.minute !== undefined) {
       const first = v.visibleFirst ?? v.first;
       const last = v.visibleLast ?? v.last;
@@ -539,7 +550,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       controller?.setTvGuideViewport(p.rows, first, last, v.startsAt + v.minute * 60000, v.drive, v.pageTurn);
       // Native paints its confirmed runway as it moves. Rebuilding the small
       // chrome window on every reported time bucket is unnecessary.
-      if (tvHeldRows.current) return;
+      if (tvHeldRows.current) {
+        controller?.setGuideUpdateViewport(p.rows, first, last - first);
+        return;
+      }
       if (p.model.startsAt !== undefined) {
         const shift = (v.startsAt - p.model.startsAt) / 60000;
         if (shift) v = { ...v, from: v.from + shift, to: v.to + shift,
@@ -586,6 +600,10 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
       controller?.setNativeGuideRunway(p.rows, first, v.last - v.first, v.to, v.drive, androidTouch);
     if (!retainRows) p.onViewport(p.rows, first, v.last - v.first,
       android && touch && !web && side ? 'rest' : touch && web ? undefined : v.drive);
+    if (retainRows || v.visibleFirst !== undefined) {
+      const updateFirst = v.visibleFirst ?? first;
+      controller?.setGuideUpdateViewport(p.rows, updateFirst, (v.visibleLast ?? v.last) - updateFirst);
+    }
     if (!p.nowList) {
       if (deliverDirect && !touch) {
         const { from, to } = androidTVGuideDrawingWindow(v, p.model.minutes);

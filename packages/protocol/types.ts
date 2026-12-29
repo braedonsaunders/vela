@@ -993,7 +993,13 @@ export interface Appearance {
 /** Where a skin document is served (same-origin, under /vela/v0/appearance/), with its picker card. */
 export interface SkinDocumentRef { id: ID; name: string; version: string; url: string; tagline?: string; preview?: string; swatches: PackColor[] }
 /** Viewer-level server events (`GET /events`), distinct from playback SessionEvent. */
-export type ServerEvent = { cursor: Cursor } & ({ type: 'appearance'; appearance: Appearance });
+export type ServerEvent = { cursor: Cursor; type: 'appearance'; appearance: Appearance } | LineupEvent;
+export interface LineupEvent {
+  type: 'lineup';
+  channelsRevision: string;
+  /** The affected half-open interval, when known. Omitted from connect snapshots. */
+  listings?: 'all' | { from: Timestamp; until: Timestamp };
+}
 
 export interface WebCodeIssueRequest extends Mutation { targetOrigin: string; device: Device }
 export interface WebCodeIssueResponse { code: string; targetOrigin: string; expiresAt: Timestamp }

@@ -1,3 +1,4 @@
+import { restoredGuideRow } from '@vela/core';
 import type { NativeGuideProps } from '../native-grid';
 import type { RowDrawing } from '../drawing';
 import { bandOffset } from '../navigation';
@@ -146,16 +147,22 @@ export class GuideEngine {
 
   setChannels(channels: readonly Channel[]) {
     if (channels === this.channels) return;
+    const previous = this.channels;
     const oldIndex = this.index;
-    const old = this.channel?.id, first = this.channels[Math.floor(this.y / this.rowHeight)]?.id;
-    const delta = this.y % this.rowHeight;
+    const first = Math.floor(this.y / this.rowHeight);
+    const selectedOnScreen = oldIndex >= first && oldIndex * this.rowHeight < this.y + this.body;
     this.channels = channels;
     this.lineup = new Map(channels.map((channel, index) => [channel.id, index]));
-    this.index = (old && this.lineup.get(old)) || 0;
-    const anchor = first ? this.lineup.get(first) : undefined;
-    this.y = anchor === undefined ? this.index * this.rowHeight : anchor * this.rowHeight + delta;
-    if (old && !this.lineup.has(old)) this.stop();
-    else if (this.glide) this.glide.position += this.index - oldIndex;
+    const indexOf = (id: string) => this.lineup.get(id);
+    this.index = Math.max(0, restoredGuideRow(previous, oldIndex, channels.length, indexOf));
+    const anchor = selectedOnScreen ? oldIndex : first;
+    const next = selectedOnScreen ? this.index : restoredGuideRow(previous, first, channels.length, indexOf);
+    const shift = (Math.max(0, next) - anchor) * this.rowHeight;
+    this.y += shift;
+    const oldChannel = previous[oldIndex];
+    if (oldChannel && !this.lineup.has(oldChannel.id)) this.stop();
+    if (this.targetY !== undefined) this.targetY += shift;
+    if (this.glide) this.glide.position += this.index - oldIndex;
     this.layout();
   }
 
