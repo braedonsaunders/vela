@@ -283,3 +283,9 @@ internal class GuideEventGate(private val interval: Long) {
 /** An ordered decoder can deliver completed snapshots while newer work is queued. */
 internal fun guideDecodeCanApply(decoded: Long, latest: Long, cancelledThrough: Long, applyCompleted: Boolean): Boolean =
   decoded > cancelledThrough && (applyCompleted || decoded == latest)
+
+/** Line up the overlapping slots before filling the rows that entered the viewport. */
+internal fun <T> guideRecycleVisibleRows(slots: MutableList<T>, previousFirst: Int, first: Int) {
+  val shift = previousFirst - first
+  if (shift != 0 && shift > -slots.size && shift < slots.size) java.util.Collections.rotate(slots, shift)
+}

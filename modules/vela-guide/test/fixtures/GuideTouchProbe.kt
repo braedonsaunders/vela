@@ -3,6 +3,16 @@ package app.ether.vela.guide
 private data class TouchCell(override val start: Double, override val end: Double) : GuideInterval
 
 fun main() {
+  val slots = mutableListOf("10", "11", "12", "13")
+  guideRecycleVisibleRows(slots, 10, 12)
+  check(slots.take(2) == listOf("12", "13"))
+  slots[2] = "14"
+  slots[3] = "15"
+  guideRecycleVisibleRows(slots, 12, 11)
+  check(slots.drop(1) == listOf("12", "13", "14"))
+  guideRecycleVisibleRows(slots, 11, 100)
+  check(slots.drop(1) == listOf("12", "13", "14"))
+
   check(!guideDecodeCanApply(1, 2, 0, applyCompleted = false))
   check(guideDecodeCanApply(1, 2, 0, applyCompleted = true))
   check(!guideDecodeCanApply(1, 3, 2, applyCompleted = true))

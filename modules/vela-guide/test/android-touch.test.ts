@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 const compiler = process.env.VELA_KOTLINC || Bun.which('kotlinc');
 
-(compiler ? test : test.skip)('Android guide touch geometry and gestures run without Android', async () => {
+(compiler ? test : test.skip)('Android guide touch geometry, gestures and row reuse run without Android', async () => {
   const scratch = await mkdtemp(join(process.env.VELA_TEST_TMPDIR ?? tmpdir(), 'vela-guide-touch-'));
   try {
     const source = join(import.meta.dir, '../android/src/main/java/app/ether/vela/guide');

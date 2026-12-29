@@ -875,7 +875,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     // React Native turns child clipping off, so a plain fill would otherwise cover the page around the guide.
     val saved = canvas.save()
     canvas.clipRect(0, 0, width, height)
-    if (hasDrawing) renderer.draw(canvas)
+    if (hasDrawing) renderer.draw(canvas, record = active)
     else canvas.drawColor(0xff090b0e.toInt())
     canvas.restoreToCount(saved)
     if (active && diagnostics && hasDrawing) {
