@@ -76,6 +76,7 @@ export interface PlexChoice {
 export interface PlexLink {
   code: string;
   linkUrl: string;
+  approvalUrl?: string;
   state: 'waiting' | 'linked' | 'expired' | 'failed' | 'profiles';
   choices: PlexChoice[];
   error?: string;

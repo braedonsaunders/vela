@@ -995,6 +995,7 @@ test('TV Plex sign-in displays the short device code without opening a window', 
   await connectRemote(page);
   await page.getByRole('button', { name: 'Continue with Plex' }).click();
   await expect.poll(() => pins).toEqual(['false']);
+  await expect(screen.getByTestId('plex-approval-qr')).toHaveCount(0);
   await expect(screen.getByTestId('plex-code')).toHaveAttribute('aria-label', 'V4LA');
   expect(await page.evaluate(() => (window as typeof window & { popupCalls: number }).popupCalls)).toBe(0);
   await waitForPaint(page.getByTestId('plex-code').getByText('A', { exact: true }));

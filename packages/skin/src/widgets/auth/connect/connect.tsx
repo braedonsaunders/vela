@@ -57,6 +57,7 @@ function ConnectFlow({ servers, actions, onClose, onDownloads, auth, authActions
   const stage = useStage();
   const layout = stage?.layout;
   useEffect(() => () => authActions?.cancelPlex(), [authActions]);
+  useEffect(() => () => actions.plexCancel(), [actions]);
   const [flow, send] = useReducer(authFlow, servers.list.length, (count): AuthFlow => serverId
     ? selectedAuthFlow(serverId, count)
     : plexLink ? { step: { page: 'plex' }, history: [initialAuthFlow(count).step] } : initialAuthFlow(count));

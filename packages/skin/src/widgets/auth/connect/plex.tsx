@@ -1,5 +1,8 @@
-import type { RefObject } from 'react';
+import { useState, type ReactNode, type RefObject } from 'react';
 import Animated from 'react-native-reanimated';
+import { web } from '../../../render-shared';
+import { tvCanvasScale } from '../../../tv-scale';
+import { tvInterfaceMultiplier } from '../../../tv-pixel-scale';
 import { useHost } from '../../../host';
 import { animation } from '../../../motion';
 import { isTvFocus } from '../../../tv-focus';
@@ -11,7 +14,7 @@ import { PlexMark } from './plex-mark';
 // Linking a Plex server: a PIN entered at plex.tv/link (one tile per character), then the
 // account's servers to choose from, the recommended one marked. Only the chosen server's own
 // token is kept (the session store's concern); this view only starts, chooses and cancels.
-import { Linking, Platform, View, type ViewStyle } from 'react-native';
+import { Linking, View, type ViewStyle } from 'react-native';
 import { msg } from '@vela/core';
 import {
   APressable,
@@ -25,7 +28,7 @@ import {
   Words,
 } from '../../common/controls';
 import { useLook } from '../../common/look';
-import { useFocusClaim } from '../../common/focus-claim';
+import { QrCode } from '../../common/qr-code';
 import type { PlexChoice, PlexLink } from './model';
 import { ProfilePicker } from './profile-picker';
 export { nextProfilePin, profileGridColumns, profileInitials } from './plex-profile';
@@ -61,27 +64,40 @@ export function PlexStep({
 }) {
   const layout = useAuthLayout();
   const immersive = useStage()?.immersive;
+  const tv = isTvFocus();
   const waiting = starting || link?.state === 'waiting';
   const failure = error ? <Alert>{error}</Alert> : null;
   if (waiting && !starting && link && !link.code) {
     // A browser signs in through Plex's own window (no code to type): say where the viewer is needed.
     return <StepFrame title={title} align="centre" body={<View style={{ gap: layout?.tight ? 14 : 20, alignItems: 'center' }}>
-      <Rise index={2}><Words rows={{ 'font-size': '17px', 'line-height': '1.45', color: '$ui.inkSecondary' }} style={{ textAlign: 'center' }}>{'Approve Vela in the Plex window that opened.\nThis page carries on by itself.'}</Words></Rise>
+      <Rise index={2}><Words rows={{ 'font-size': '17px', 'line-height': '1.45', color: '$ui.inkSecondary' }} style={{ textAlign: 'center' }}>{msg('connect.plex.approveWindow')}</Words></Rise>
       <Rise index={3}><Waiting>{msg('connect.plex.waiting')}</Waiting></Rise>
-    </View>} actions={<Pill label="Open the Plex window again" testID="plex-reopen" height={(layout?.controlHeight ?? 56) - 6} onPress={onStart} />} />;
+    </View>} actions={<Pill label={msg('connect.plex.reopenWindow')} testID="plex-reopen" height={(layout?.controlHeight ?? 56) - 6} onPress={onStart} />} />;
   }
   if (waiting) {
-    // The code is the page: large tiles over a pool of light, the address to enter it at, and
-    // the horizon's light travelling while Plex is asked.
+    const approvalUrl = link?.approvalUrl;
+    const height = layout?.controlHeight ?? 56;
+    const entryLine = link?.code
+      ? <LinkLine url={link.linkUrl} alternate={!!approvalUrl} />
+      : <Words rows={{ 'font-size': '17px', color: '$ui.inkSecondary' }}>{msg('connect.plex.askingCode')}</Words>;
+    const tiles = <>
+      <CodeGlow />
+      {link?.code ? <CodeTiles code={link.code} testID="plex-code" large /> : <GhostTiles />}
+    </>;
     return <StepFrame title={title} align="centre" body={<View style={{ gap: layout?.tight ? 14 : 22, alignItems: 'center' }}>
-      <Rise index={2}>{link?.code ? <LinkLine url={link.linkUrl} /> : <Words rows={{ 'font-size': '17px', color: '$ui.inkSecondary' }}>Asking Plex for a code…</Words>}</Rise>
-      <View style={{ width: '100%', alignItems: 'center' }}>
-        <CodeGlow />
-        {link?.code ? <CodeTiles code={link.code} testID="plex-code" large /> : <GhostTiles />}
-      </View>
+      {approvalUrl && tv ? <>
+        <Rise index={2}><Words rows={{ 'font-size': '17px', color: '$ui.inkSecondary' }} style={{ textAlign: 'center' }}>{msg('connect.plex.scanOrEnter')}</Words></Rise>
+        <PlexCodeRow url={approvalUrl}>{tiles}</PlexCodeRow>
+      </> : <>
+        {approvalUrl ? <PlexApprovalButton url={approvalUrl} height={height} /> : null}
+        <Rise index={2}>{entryLine}</Rise>
+        <View style={{ width: '100%', alignItems: 'center' }}>{tiles}</View>
+      </>}
       <Rise index={4}><Waiting>{msg('connect.plex.waiting')}</Waiting></Rise>
       {failure}
-    </View>} actions={link?.linkUrl && !isTvFocus() ? <Pill label="Open plex.tv/link" testID="plex-open-link" height={layout?.controlHeight ?? 56} onPress={() => void Linking.openURL(link.linkUrl)} /> : undefined} />;
+    </View>} actions={!approvalUrl && link?.linkUrl && !tv
+      ? <Pill label={msg('connect.plex.openLink')} testID="plex-open-link" height={height} onPress={() => void Linking.openURL(link.linkUrl)} />
+      : undefined} />;
   }
   if (link?.state === 'profiles') {
     if (immersive) return <ProfilePicker tv backRef={backRef} onBack={onCancel} error={error}
@@ -100,11 +116,36 @@ export function PlexStep({
     const why = error || link?.error || (link?.state === 'expired' ? msg('connect.plex.expired') : msg('connect.plex.failed'));
     // An expired code is said by the title and its line; anything else needs its own words.
     return <StepFrame title={title} subtitle={subtitle} align="centre" body={link?.state === 'expired' && !error ? undefined : <Alert>{why}</Alert>} actions={<>
-      <Pill primary preferFocus label={link?.state === 'expired' ? 'Get a new code' : 'Try Plex again'} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height}><PlexMark /></Pill>
-      {onPassword ? <Pill label="Sign in with a username instead" testID="plex-use-password" height={height - 6} disabled={busy} onPress={onPassword} /> : null}
+      <Pill primary preferFocus label={msg(link?.state === 'expired' ? 'connect.plex.newCode' : 'connect.plex.retry')} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height}><PlexMark /></Pill>
+      {onPassword ? <Pill label={msg('connect.plex.usePassword')} testID="plex-use-password" height={height - 6} disabled={busy} onPress={onPassword} /> : null}
     </>} />;
   }
   return <StepFrame title={title} subtitle={subtitle} actions={<Pill primary preferFocus label={msg('connect.plex.start')} onPress={onStart} disabled={busy} busy={busy} testID="plex-start" height={height} />} />;
+}
+
+function PlexApprovalButton({ url, height }: { url: string; height: number }) {
+  const [failed, setFailed] = useState(false);
+  const open = () => {
+    setFailed(false);
+    void Linking.openURL(url).catch(() => setFailed(true));
+  };
+  return <View style={{ width: '100%', gap: 8 }}>
+    <Pill primary label={msg('connect.plex.continue')} testID="plex-open-approval" height={height} onPress={open}><PlexMark /></Pill>
+    {failed ? <Alert>{msg('connect.plex.openApprovalFailed')}</Alert> : null}
+  </View>;
+}
+
+function PlexCodeRow({ url, children }: { url: string; children: ReactNode }) {
+  const { viewport } = useHost();
+  const layout = useAuthLayout();
+  const scale = tvCanvasScale(viewport.height);
+  const size = Math.round(Math.min(256, 220 * tvInterfaceMultiplier(viewport.tvInterfaceSize)) * scale);
+  return <View style={{ width: '100%', maxWidth: layout?.contentWidth, flexDirection: 'row', alignItems: 'center', gap: 24 * scale }}>
+    <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
+    <View testID="plex-approval-qr" pointerEvents="none" style={{ flexShrink: 0 }}>
+      <QrCode url={url} pixels={size} label={msg('connect.plex.qrLabel')} />
+    </View>
+  </View>;
 }
 
 /** A pool of light under the code, breathing while it waits to be entered. */
@@ -155,7 +196,7 @@ function PlexChoices({ choices, busy, onChoose }: { choices: PlexChoice[]; busy:
 }
 
 /** "Enter this code at plex.tv/link": a link where a browser can open it, the address on a TV. */
-function LinkLine({ url }: { url: string }) {
+function LinkLine({ url, alternate }: { url: string; alternate: boolean }) {
   const look = useLook();
   const { state, handlers } = useInteraction();
   const canOpen = !isTvFocus();
@@ -164,12 +205,14 @@ function LinkLine({ url }: { url: string }) {
     <View
       style={{ flexDirection: 'row', gap: 6, alignItems: 'baseline', justifyContent: 'center', flexWrap: 'wrap' }}
     >
-      <Words rows={{ 'font-size': '17px', color: '$ui.inkSecondary' }}>{msg('connect.plex.enterAt')}</Words>
+      <Words rows={{ 'font-size': '17px', color: '$ui.inkSecondary' }}>
+        {msg(alternate ? 'connect.plex.orEnterAt' : 'connect.plex.enterAt')}
+      </Words>
       {canOpen ? (
         <APressable
-          onPress={Platform.OS === 'web' ? undefined : () => Linking.openURL(url)}
+          onPress={web ? undefined : () => Linking.openURL(url)}
           accessibilityRole="link"
-          {...(Platform.OS === 'web' ? { href: url, hrefAttrs: { target: '_blank', rel: 'noreferrer' } } : {})}
+          {...(web ? { href: url, hrefAttrs: { target: '_blank', rel: 'noreferrer' } } : {})}
           testID="plex-link"
           {...handlers}
           style={[
