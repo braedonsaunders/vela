@@ -127,7 +127,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   );
 });
 
-/** The picture stands close beside the touch copy: a name cut off by it must still end short of it. */
+/** The picture stands close beside the touch copy: a channel's name cut off by it must still end short of it. */
 const COPY_END = 8;
 
 function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, onReplay, recordings, touchActions }:
@@ -139,7 +139,7 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
         {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
         <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0, paddingEnd: COPY_END }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
       </View>
-      <Line look={look} size={18} heading={2} style={{ ...look.display(), paddingEnd: COPY_END }}>
+      <Line look={look} size={18} heading={2} style={look.display()}>
         {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
       </Line>
       {touchActions ? <TouchHeaderActions look={look} channel={channel} programme={programme} onWatch={onWatch}
@@ -164,7 +164,7 @@ function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recor
       {programme?.airing ? <LiveBadge look={look} size={9} /> : null}
       <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1, paddingEnd: COPY_END }}>{numberedChannelName(channel.name, channel.number)}</Line>
     </View>
-    <Line look={look} size={18} heading={2} style={{ ...look.display(), paddingEnd: COPY_END }}>
+    <Line look={look} size={18} heading={2} style={look.display()}>
       {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
     </Line>
     {programme ? <Line look={look} size={12} color={look.inkSecondary}>
