@@ -30,31 +30,45 @@ export function useGuideReminderWindow(active: boolean, origin: number | undefin
   return enabled;
 }
 
-export function ReminderPill({ look, programme, phone = false }: { look: GuideLook; programme: GuideProgramme; phone?: boolean }) {
+/** One reminder switch for the header buttons and the remote's options menu; undefined when none can be set. */
+export function useReminderAction(programme: GuideProgramme | undefined) {
   const vela = useOptionalVela();
   const subscribe = vela?.subscribe ?? noSubscribe;
+  const id = programme?.id ?? '';
   const available = useSyncExternalStore(subscribe,
     () => vela?.getState().ownerFeatures?.liveRemindersAvailable === true, () => false);
-  const marked = useSyncExternalStore(subscribe, () => vela?.getState().reminders?.programmeIds.has(programme.id) === true, () => false);
+  const marked = useSyncExternalStore(subscribe, () => vela?.getState().reminders?.programmeIds.has(id) === true, () => false);
   const connected = useSyncExternalStore(subscribe, () => vela?.getState().reminders?.connected === true, () => false);
   const [pending, setPending] = useState('');
   const [error, setError] = useState<{ programme: string; label: string }>();
-  if (!available || !vela || !canRemind(programme)) return null;
-  const label = msg(marked ? 'liveReminder.marked' : 'liveReminder.remind');
-  const action = () => {
-    if (pending || !connected) return;
-    const id = programme.id;
-    setPending(id);
-    setError(undefined);
-    void vela.reminders.set(id, !marked).catch(reason => {
-      const code = reason instanceof VelaError ? reason.detail.code : undefined;
-      setError({ programme: id, label: msg(code === 'reminder_started' ? 'liveReminder.started'
-        : code === 'reminder_limit' ? 'liveReminder.limit' : 'liveReminder.failed') });
-    }).finally(() => setPending(''));
+  if (!available || !vela || !programme || !canRemind(programme)) return;
+  return {
+    marked, label: msg(marked ? 'liveReminder.marked' : 'liveReminder.remind'), dimmed: !!pending || !connected,
+    error: error?.programme === id ? error.label : undefined,
+    run() {
+      if (pending || !connected) return;
+      setPending(id);
+      setError(undefined);
+      void vela.reminders.set(id, !marked).catch(reason => {
+        const code = reason instanceof VelaError ? reason.detail.code : undefined;
+        setError({ programme: id, label: msg(code === 'reminder_started' ? 'liveReminder.started'
+          : code === 'reminder_limit' ? 'liveReminder.limit' : 'liveReminder.failed') });
+      }).finally(() => setPending(''));
+    },
   };
-  const note = error?.programme === programme.id ? <Line look={look} size={12} color={look.inkSecondary}
-    style={{ flexShrink: 1, minWidth: 0 }}>{error.label}</Line> : null;
-  const dimmed = !!pending || !connected;
+}
+
+export function ReminderPill({ look, programme, phone = false }: { look: GuideLook; programme: GuideProgramme; phone?: boolean }) {
+  const reminder = useReminderAction(programme);
+  return reminder ? <ReminderControl look={look} reminder={reminder} phone={phone} /> : null;
+}
+
+export function ReminderControl({ look, reminder, phone = false }: {
+  look: GuideLook; reminder: NonNullable<ReturnType<typeof useReminderAction>>; phone?: boolean;
+}) {
+  const { marked, label, dimmed, run: action } = reminder;
+  const note = reminder.error ? <Line look={look} size={12} color={look.inkSecondary}
+    style={{ flexShrink: 1, minWidth: 0 }}>{reminder.error}</Line> : null;
   return phone ? <>
     <IconButton phone look={look} glyph="bell" label={label} testID="guide-reminder" onPress={action}
       color={marked ? look.accent : look.ink} on={marked} dimmed={dimmed} />

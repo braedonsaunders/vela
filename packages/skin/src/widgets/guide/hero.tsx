@@ -16,7 +16,7 @@ import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
 import { RecordingPills } from './recording';
-import { ReminderPill } from './reminder-button';
+import { ReminderControl, ReminderPill, useReminderAction } from './reminder-button';
 import { useGuideClockEpoch } from './clock';
 import { useGuideCovered } from './live';
 
@@ -177,6 +177,8 @@ function RemoteProgrammeCopy({ look, channel, programme, spacious, onWatch, onRe
   const [width, setWidth] = useState(0);
   const [watchWidth, setWatchWidth] = useState(0);
   const [replayWidth, setReplayWidth] = useState(0);
+  const [reminderWidth, setReminderWidth] = useState(0);
+  const reminder = useReminderAction(programme);
   if (!programme) return <ChannelCopy look={look} channel={channel} small={false} sidebar={false} onWatch={onWatch} />;
   const watch = programme.replay !== 'catchUp';
   const replay = !!programme.replay && !!onReplay;
@@ -200,8 +202,12 @@ function RemoteProgrammeCopy({ look, channel, programme, spacious, onWatch, onRe
       {replay ? <View onLayout={event => setReplayWidth(event.nativeEvent.layout.width)}>
         <ReplayPill look={look} channel={channel} programme={programme} onReplay={onReplay} />
       </View> : null}
+      {reminder ? <View onLayout={event => setReminderWidth(event.nativeEvent.layout.width)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap, flexShrink: 1 }}>
+        <ReminderControl look={look} reminder={reminder} />
+      </View> : null}
       <RecordingPills look={look} programme={programme} recordings={recordings} note={false} combined
-        choiceWidth={Math.max(0, width - (watch ? watchWidth + gap : 0) - (replay ? replayWidth + gap : 0))} choiceGap={gap} remote />
+        choiceWidth={Math.max(0, width - (watch ? watchWidth + gap : 0) - (replay ? replayWidth + gap : 0) - (reminder ? reminderWidth + gap : 0))} choiceGap={gap} remote />
     </View>
   </>;
 }
@@ -212,13 +218,15 @@ function TouchHeaderActions({ look, channel, programme, onWatch, onReplay, recor
   const [width, setWidth] = useState(0);
   const [primary, setPrimary] = useState(0);
   const [replayWidth, setReplayWidth] = useState(0);
+  const [reminderWidth, setReminderWidth] = useState(0);
+  const reminder = useReminderAction(programme);
   const watch = kind !== 'catchUp';
   const replay = !!programme && !!kind && !!onReplay;
   const label = msg('live.watch');
   return (
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: PHONE_CONTROL.slop.top }}>
-      {watch ? <View onLayout={event => setPrimary(event.nativeEvent.layout.width)} style={{ flexShrink: 1, minWidth: PHONE_CONTROL.target, maxWidth: width ? Math.max(PHONE_CONTROL.target, width - (replay ? 48 : 0) - (recordings ? 48 : 0)) : undefined }}>
+      {watch ? <View onLayout={event => setPrimary(event.nativeEvent.layout.width)} style={{ flexShrink: 1, minWidth: PHONE_CONTROL.target, maxWidth: width ? Math.max(PHONE_CONTROL.target, width - (replay ? 48 : 0) - (reminder ? 48 : 0) - (recordings ? 48 : 0)) : undefined }}>
         <Press label={label} testID="guide-watch" hitSlop={PHONE_CONTROL.slop}
           onPress={() => onWatch(channel.id)}
           style={({ pressed, focused }) => ({
@@ -234,8 +242,12 @@ function TouchHeaderActions({ look, channel, programme, onWatch, onReplay, recor
         <IconButton phone look={look} glyph="replay" label={msg(kind === 'startOver' ? 'catchUp.startOver' : 'catchUp.watch')}
           testID={kind === 'startOver' ? 'guide-start-over' : 'guide-replay'} onPress={() => onReplay(channel.id, programme.id, kind)} />
       </View> : null}
+      {reminder ? <View onLayout={event => setReminderWidth(event.nativeEvent.layout.width)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}>
+        <ReminderControl look={look} reminder={reminder} phone />
+      </View> : null}
       {programme ? <RecordingPills look={look} programme={programme} recordings={recordings} note={false} combined
-        choiceWidth={Math.max(0, width - (watch ? primary + 4 : 0) - (replay ? replayWidth + 4 : 0))} /> : null}
+        choiceWidth={Math.max(0, width - (watch ? primary + 4 : 0) - (replay ? replayWidth + 4 : 0) - (reminder ? reminderWidth + 4 : 0))} /> : null}
     </View>
   );
 }

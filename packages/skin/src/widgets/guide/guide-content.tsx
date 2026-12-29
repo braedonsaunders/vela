@@ -27,7 +27,7 @@ import { GuideTile } from './header-tile';
 import type { TileView } from './tile';
 import { GuideHero } from './hero';
 import { RecordingsContext } from './recording';
-import { useGuideReminderWindow } from './reminder-button';
+import { useGuideReminderWindow, useReminderAction } from './reminder-button';
 import { useGuideCovered, useGuideInForeground, useLiveContext, useLiveTile, useLiveView } from './live';
 import { useGuideLook, type GuideLook } from './look';
 import { NowList } from './now-list';
@@ -510,12 +510,14 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     else if (Surface?.retainWhileCovered) select(channel, programme);
   }, [controller, select, tapChannel, replay, Surface]);
   const archive = controller.catchUpOffer.archive;
+  const optionReminder = useReminderAction(tvGroups.options ? optionPick?.programme : undefined);
   const programmeOptions = tvGroups.options && optionPick ? tvProgrammeOptions(optionPick.channel, optionPick.programme, {
     watch: () => watch(optionPick.channel.id, optionPick.programme.id),
     replay: archive ? kind => replay(optionPick.channel.id, optionPick.programme.id, kind) : undefined,
     recordings: controller.recordings,
     favourite: () => setFavouriteChoices(controller.favouriteGuideChannel(favouriteChoices, optionPick.channel)),
     ...controller.guideProgrammeActions(optionPick.channel, optionPick.programme),
+    ...(optionReminder && { reminder: { label: msg(optionReminder.marked ? 'liveReminder.remove' : 'liveReminder.remind'), run: optionReminder.run } }),
   }) : undefined;
   useEffect(() => {
     if (Surface?.retainWhileCovered && (!visible || controller.guideIsCovered)) return;

@@ -84,6 +84,7 @@
   "catchUp.window": "Rewind window",
   "liveReminder.remind": "Remind me",
   "liveReminder.marked": "Reminder on",
+  "liveReminder.remove": "Remove reminder",
   "liveReminder.started": "This programme has already started.",
   "liveReminder.limit": "Your reminder list is full.",
   "liveReminder.failed": "Couldn’t change the reminder. Try again.",
