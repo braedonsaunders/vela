@@ -329,7 +329,6 @@ function ReviewImport({ job, sources, onNameChange, onReset, resetLabel, onSaved
   onSaved?(id: string): Promise<void>;
 }) {
   const store = useVela();
-  const m = useMediaLook();
   const [playlistName, setPlaylistName] = useState(job.name);
   const [excluded, setExcluded] = useState<Set<number>>(new Set());
   const [chosen, setChosen] = useState<Record<string, string>>({});
@@ -357,7 +356,7 @@ function ReviewImport({ job, sources, onNameChange, onReset, resetLabel, onSaved
   };
 
   const savePlaylist = async () => {
-    if (saving || job.state !== 'done' || job.applied !== undefined) return;
+    if (saving || savedName !== undefined || job.state !== 'done' || job.applied !== undefined) return;
     setSaving(true);
     setSaveCode(null);
     try {
@@ -378,9 +377,6 @@ function ReviewImport({ job, sources, onNameChange, onReset, resetLabel, onSaved
     }
   };
 
-  if (savedName !== undefined) return (
-    <Text style={m.text({ color: '$ui.ink' })}>{msg('music.import.playlistSaved', { name: savedName })}</Text>
-  );
   const chosenCount = Object.keys(chosen).filter(k => !excluded.has(Number(k))).length;
   return (
     <ImportResultView job={job} playlistName={playlistName}
@@ -388,7 +384,7 @@ function ReviewImport({ job, sources, onNameChange, onReset, resetLabel, onSaved
       excluded={excluded} onToggleExclude={toggleExclude} chosen={chosen} onChooseRelease={chooseRelease}
       includedCount={job.matched.length - excluded.size + chosenCount} saving={saving}
       saveProblem={saveCode === null ? '' : (importRefusalMessage(saveCode, sources) || msg('music.import.saveFailed'))}
-      onSave={() => void savePlaylist()} onReset={onReset} resetLabel={resetLabel} />
+      onSave={() => void savePlaylist()} onReset={onReset} resetLabel={resetLabel} savedName={savedName} />
   );
 }
 
@@ -417,6 +413,7 @@ export function ImportResultView({
   onSave,
   onReset,
   resetLabel = msg('music.import.startOver'),
+  savedName,
 }: {
   job: PlaylistImportModel;
   playlistName: string;
@@ -432,15 +429,19 @@ export function ImportResultView({
   onSave(): void;
   onReset?(): void;
   resetLabel?: string;
+  savedName?: string;
 }) {
   const m = useMediaLook();
   const inProgress = job.state === 'reading' || job.state === 'matching';
-  const review = job.applied === undefined && job.state !== 'failed';
+  const review = savedName === undefined && job.applied === undefined && job.state !== 'failed';
   const otherAlbums = review ? [] : job.matched.filter(match => match.by === 'another_album');
 
   return (
     <View style={{ gap: 24, marginTop: 10 }} testID="music-import-results">
       {inProgress ? <ImportProgress job={job} /> : <AppliedCount job={job} />}
+      {savedName !== undefined ? (
+        <Text style={m.text({ color: '$ui.ink' })}>{msg('music.import.playlistSaved', { name: savedName })}</Text>
+      ) : null}
 
       {job.truncated && review && !inProgress ? (
         <Text testID="music-import-truncated" accessibilityRole="alert" style={[m.text({ 'font-size': '14px', color: '$ui.inkSecondary' }), { maxWidth: 680 }]}>

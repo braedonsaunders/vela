@@ -473,7 +473,7 @@ export class Music {
     const names = files.map(file => file.name);
     const results: ImportFileResult[] = [];
     const setBatch = (running: boolean) => this.box.update('music', music => ({
-      ...music, playlistImport: running ? loading() : idle(),
+      ...music, playlistImport: running ? loading<PlaylistImportModel | null>() : idle<PlaylistImportModel | null>(),
       importBatch: { names, results: [...results], running },
     }));
     setBatch(true);
@@ -559,7 +559,7 @@ export class Music {
           source: m.source,
           card: card(m.title, '', images, width),
           by: m.by,
-          matchedAlbum: m.matchedAlbum,
+          ...(m.matchedAlbum !== undefined ? { matchedAlbum: m.matchedAlbum } : {}),
         })),
         unmatched: answer.unmatched.map(u => ({
           index: u.index,
@@ -607,7 +607,7 @@ export class Music {
   resetPlaylistImport(): void {
     if (this.box.get().music.importBatch?.running) return;
     this.importRevision++;
-    this.box.update('music', music => ({ ...music, playlistImport: idle(), importBatch: undefined }));
+    this.box.update('music', music => ({ ...music, playlistImport: idle<PlaylistImportModel | null>(), importBatch: undefined }));
   }
 
   /** Duplicate recording groups in `libraryId`, most copies first. */
