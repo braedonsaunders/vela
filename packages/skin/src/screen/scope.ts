@@ -33,6 +33,8 @@ export interface ScreenScope {
   items: Record<string, Bound>;
   /** The tabs picker may keep its own option list while the selected data is changing. */
   pickerSource?: string;
+  /** Previous values drawn by a section while its new choice is pending. */
+  retainedSources?: ReadonlySet<string>;
 }
 
 export function screenSourceName(path: string): string | undefined {
@@ -40,7 +42,7 @@ export function screenSourceName(path: string): string | undefined {
 }
 
 export function screenSource(scope: ScreenScope | undefined, name: string): unknown {
-  if (scope?.page.changing?.includes(name) && scope.pickerSource !== name) return undefined;
+  if (scope?.page.changing?.includes(name) && scope.pickerSource !== name && !scope.retainedSources?.has(name)) return undefined;
   return scope?.page.sources[name];
 }
 

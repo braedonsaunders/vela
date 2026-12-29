@@ -70,7 +70,7 @@ export function pathValue(path: string, scope: HoleScope): Value {
       const [id, ...path] = rest;
       if (id) scope.notePageRead?.(id);
       if (!id) throw new Error(`A source path names its source: {${path}}`);
-      if (path[0] === '$pending') return c => c.screen?.page.pending[id] === true;
+      if (path[0] === '$pending') return c => c.screen?.page.pending[id] === true && !c.screen.retainedSources?.has(id);
       if (path[0] === '$error') return c => c.screen?.page.errors[id] ?? '';
       return c => walk(screenSource(c.screen, id), path, reader(c));
     }

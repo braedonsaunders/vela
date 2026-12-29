@@ -1,15 +1,17 @@
 import { expect, test } from 'bun:test';
 import { createElement } from 'react';
+import sports from '@vela/protocol/fixtures/screens/sports/index.json';
 import type { ScreenDocument } from '@vela/protocol/screen';
 import type { TabsNode } from '@vela/protocol/skin';
 import { fill, screenNodeReads } from '../src/resolve';
 import { resolveScreenDocument } from '../src/resolve/screen';
 import { pageFocusTarget } from '../src/route-focus-policy';
 import { screenItems, screenRoot } from '../src/screen/items';
-import { failedScreenSources, failedSections, hasChoiceControls, hasVisibleRetry, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
+import { failedScreenSources, failedSections, hasChoiceControls, hasVisibleRetry, heldChoiceControls, heldSourceConditions, sectionContent, sectionKeepsRows, sectionVisibility } from '../src/screen/transition';
 import type { Ctx, Env } from '../src/vocabulary';
 import { resolveActiveTabValue, shelfFocusPadding } from '../src/blocks/layout-math';
 import { allowsScreenActivation } from '../src/screen/opening-activation';
+import { pathValue } from '../src/screen/holes';
 import { pickerWaitsForRow, screenSource, type ScreenScope } from '../src/screen/scope';
 
 test('a picker keeps its choices while the dependent row waits for the selected parameter', () => {
@@ -30,6 +32,29 @@ test('a picker keeps its choices while the dependent row waits for the selected 
     sources: { schedule: { games: ['Tuesday game'] } } } };
   expect(screenSource(next, 'schedule')).toEqual({ games: ['Tuesday game'] });
   expect(pickerWaitsForRow(next, 'date', 'src.schedule.choices')).toBe(false);
+});
+
+test('Sports retains old schedule cards and the selected day while unrelated sections stay shown', () => {
+  const tree = resolveScreenDocument(sports as ScreenDocument, { width: 1000 }, 'en', {}).tree;
+  if (tree.kind !== 'sections') throw new Error('Expected Sports sections');
+  const schedule = tree.children.find(node => node.id === 'schedule')!;
+  const leagues = tree.children.find(node => node.id === 'leagues')!;
+  const old = { date: '2026-12-01', days: [], events: ['old game'] };
+  const ctx = screenRoot({
+    href: '', key: '', params: { date: '2026-12-02' },
+    sources: { leagues: { leagues: [] }, schedule: old }, pending: { schedule: true },
+    changing: ['schedule'], errors: {}, load: 'ready', rev: 1,
+  }, () => undefined);
+  const env = { width: 1000 } as Env;
+  const held = heldSourceConditions(ctx);
+  expect(sectionVisibility(schedule, ctx, env, held)).toBe('held');
+  expect(sectionKeepsRows(schedule, held)).toBe(true);
+  expect(sectionVisibility(leagues, ctx, env, held)).toBe('shown');
+  expect(sectionKeepsRows(leagues, held)).toBe(false);
+  expect(screenSource(held?.screen, 'schedule')).toBe(old);
+  expect(pathValue('src.schedule.$pending', { strings: {}, args: {}, aliases: new Set(), page: '' })(held!, env)).toBe(false);
+  expect(pickerWaitsForRow(held?.screen, 'date', 'src.schedule.days')).toBe(true);
+  expect(held?.screen?.page.params.date).toBe('2026-12-02');
 });
 
 test('a shelf with authored horizontal-only padding still clears the vertical ring', () => {
@@ -125,7 +150,7 @@ test('a timed-out choice shows its empty branch and retry while another source i
 });
 
 
-test('an unconditional section that reads an invalidated source shows a placeholder', () => {
+test('an unconditional dependent section retains its rows without dimming unrelated sections', () => {
   const { env, full, pending } = sectionFixture();
   const section = { ...full, when: [] };
   screenNodeReads.set(section, new Set(['results']));

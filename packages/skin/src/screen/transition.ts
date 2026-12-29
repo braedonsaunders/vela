@@ -15,16 +15,20 @@ export function hasChoiceControls(node: RNode): boolean {
   return has;
 }
 
+/** Show the last values while their replacements are pending. Terminal failures stay masked. */
 export function heldSourceConditions(ctx: Ctx): Ctx | undefined {
   const screen = ctx.screen;
-  if (!screen?.page.changing?.some(name => screen.page.pending[name])) return;
-  // Only use values for still-loading sections to place placeholders. A terminal failure
-  // must stay masked even when another section starts loading.
-  const changing = screen.page.changing.filter(name => !screen.page.pending[name]);
-  return { ...ctx, screen: { ...screen, page: { ...screen.page, changing } } };
+  const names = screen?.page.changing?.filter(name => screen.page.pending[name]);
+  if (!names?.length || !screen) return;
+  const retainedSources = new Set(names.filter(name => Object.hasOwn(screen.page.sources, name)));
+  return { ...ctx, screen: { ...screen, retainedSources } };
 }
 
-/** The held scope is for visibility only. All actual content still reads the current scope. */
+export function sectionKeepsRows(node: RNode, held: Ctx | undefined): boolean {
+  const reads = screenNodeReads.get(node);
+  return !!held?.screen?.retainedSources?.size && [...held.screen.retainedSources].some(name => reads?.has(name));
+}
+
 export function sectionVisibility(node: RNode, ctx: Ctx, env: Env, held: Ctx | undefined): 'shown' | 'held' | 'hidden' {
   if (holds(node.when, ctx, env)) {
     // Masked sources are unknown, so a negated condition must not reveal an empty branch early.

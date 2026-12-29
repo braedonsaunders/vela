@@ -13,7 +13,7 @@ import { Component, memo, startTransition, useCallback, useContext, useEffect, u
 import { Platform, ScrollView, Text, TVFocusGuideView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
 import { ScreenRetry } from '../screen/retry';
-import { failedSections, hasChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../screen/transition';
+import { failedSections, hasChoiceControls, heldSourceConditions, sectionContent, sectionKeepsRows, sectionVisibility } from '../screen/transition';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { ScreenActive } from '../screen-active';
@@ -81,7 +81,7 @@ function useStreamedCount(count: number, active: boolean, page: string) {
   return { shown, advance };
 }
 
-function SectionRise({ still, index, children, onLayout }: { still: boolean; index: number; children: ReactNode; onLayout: (event: LayoutChangeEvent) => void }) {
+function SectionRise({ still, index, children, onLayout, dimmed, minHeight }: { still: boolean; index: number; children: ReactNode; dimmed: boolean; minHeight?: number; onLayout: (event: LayoutChangeEvent) => void }) {
   const t = useSharedValue(still ? 1 : 0);
   useEffect(() => {
     if (still) { t.value = 1; return; }
@@ -93,10 +93,10 @@ function SectionRise({ still, index, children, onLayout }: { still: boolean; ind
     return () => cancelAnimation(t);
   }, [still, index, t]);
   const animated = useAnimatedStyle(() => ({
-    opacity: t.value,
+    opacity: t.value * (dimmed ? 0.55 : 1),
     transform: [{ translateY: (1 - t.value) * 18 }],
   }));
-  return <Animated.View onLayout={onLayout} style={animated}>{children}</Animated.View>;
+  return <Animated.View onLayout={onLayout} style={[animated, { minHeight }]}>{children}</Animated.View>;
 }
 
 function SectionsPlaceholder({ look }: { look: BlockLook }) {
@@ -129,24 +129,26 @@ function SectionsPlaceholder({ look }: { look: BlockLook }) {
   );
 }
 
-const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ctx, look, renderNode, directional, guided, measured, retry }: {
-  child: SectionsBlockNode['children'][number]; id: string; index: number; loading: boolean; ctx: Ctx;
+const SectionFrame = memo(function SectionFrame({ child, id, index, loading, retaining, minHeight, ctx, look, renderNode, directional, guided, measured, retry }: {
+  child: SectionsBlockNode['children'][number]; id: string; index: number; loading: boolean; retaining: boolean; minHeight?: number; ctx: Ctx;
   look: BlockLook; renderNode: NonNullable<ReturnType<typeof useScreenBlockRuntime>>['renderNode'];
   directional: boolean; guided: boolean; measured(child: SectionsBlockNode['children'][number], height: number): void; retry: ReactNode;
 }) {
-  const onLayout = useCallback((event: LayoutChangeEvent) => measured(child, event.nativeEvent.layout.height), [child, measured]);
+  const onLayout = useCallback((event: LayoutChangeEvent) => {
+    if (!loading) measured(child, event.nativeEvent.layout.height);
+  }, [child, loading, measured]);
   const keepControls = hasChoiceControls(child);
   const [content, placeholder] = sectionContent<ReactNode>(
     renderNode(child, ctx),
-    loading ? <SectionsPlaceholder look={look} /> : null, loading, keepControls,
+    loading && !retaining ? <SectionsPlaceholder look={look} /> : null, loading && !retaining, keepControls,
   );
   const rendered = <>{content}{placeholder}{retry}</>;
   // Guided focus is already remembered inside tabs and shelves. Empty outer guides steal it.
-  const band = directional && !guided && (keepControls || !loading && hasFocusableChild(child))
+  const band = directional && !guided && (keepControls || (!loading || retaining) && hasFocusableChild(child))
     ? <FocusBand>{rendered}</FocusBand> : rendered;
   const body = directional ? <PageFocusGroup kind="section">{band}</PageFocusGroup> : band;
   return <SectionBoundary name={id}>
-    <SectionRise still={look.still} index={index} onLayout={onLayout}>{body}</SectionRise>
+    <SectionRise still={look.still} index={index} onLayout={onLayout} dimmed={retaining} minHeight={minHeight}>{body}</SectionRise>
   </SectionBoundary>;
 });
 
@@ -341,13 +343,14 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         </Text>
       ) : null}
       {shown.map(({ child, index, loading }, idx) => {
-        const keepControls = hasChoiceControls(child);
         const rawId = child.id ?? child.testId;
-        // A label or id bound to the changing data cannot identify a mounted control shell.
-        const id = (keepControls && typeof rawId !== 'string' ? '' : rawId
-          ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
+        // A bound label cannot identify a section that stays mounted while its data changes.
+        const id = typeof rawId === 'string' && rawId.trim() || `section-${index}`;
+        const retaining = loading && sectionKeepsRows(child, held);
         return <SectionFrame key={id} id={id} child={child} index={Math.min(idx, 3)} loading={loading}
-          ctx={ctx} look={look} renderNode={runtime.renderNode} directional={directional} guided={guidedTV} measured={measured} retry={retries.get(child) ?? null} />;
+          retaining={retaining} minHeight={loading ? heights.get(child) : undefined}
+          ctx={retaining ? held ?? ctx : ctx} look={look} renderNode={runtime.renderNode}
+          directional={directional} guided={guidedTV} measured={measured} retry={retries.get(child) ?? null} />;
       })}
       {staging ? <View onLayout={({ nativeEvent: { layout } }) => {
         tailTop.current = layout.y;
