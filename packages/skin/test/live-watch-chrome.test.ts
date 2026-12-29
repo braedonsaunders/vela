@@ -11,16 +11,18 @@ const healthy: Live = {
   reconnecting: false, delivery: 'available', canCatchUp: false,
 };
 
-test('Watch only receives listings and clock changes for its own channel', () => {
+test('Watch receives lineup changes and its own channel listings or clock changes', () => {
   const channel = { id: 'shown', name: 'Shown', programmes: [] } as unknown as GuideChannel;
   const other = { id: 'other', name: 'Other', programmes: [] } as unknown as GuideChannel;
-  let guide: GuideModel | null = { channels: [channel, other], startsAt: 0 } as GuideModel;
+  let guide: GuideModel | null = { channels: [channel, other], tuneOrder: ['shown', 'other'], startsAt: 0 } as GuideModel;
   let watchZap = '';
   const read = watchGuideSnapshot(channel.id, () => ({ guide, watchZap }));
   const first = read();
   expect(first.guide).toBe(guide);
   guide = { ...guide, channels: [channel, { ...other, name: 'Updated' }] };
   expect(read()).toBe(first);
+  guide = { ...guide, channels: [channel], tuneOrder: ['shown'] };
+  expect(read().guide).toBe(guide);
   watchZap = 'shown';
   expect(read()).toEqual({ guide, dialled: true });
   const dialling = read();

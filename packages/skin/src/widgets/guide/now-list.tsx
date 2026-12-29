@@ -139,6 +139,7 @@ function ReactNowList({ look, rows, onWatch, onVisible, handle, phone, still }: 
       scrollEventThrottle={phone ? 16 : 100}
       onViewableItemsChanged={changed}
       keyExtractor={c => c.id}
+      maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
       style={{ flex: 1, minHeight: 0 }}
       contentContainerStyle={phone ? undefined : { paddingBottom: 24 }}
       ListFooterComponent={phone ? <Animated.View style={footer} /> : undefined}

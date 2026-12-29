@@ -768,6 +768,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
+  const searchLineup = pathname === '/search' && surfaceVisible && state.auth.phase === 'signed-in' && state.auth.serverKind === 'ether';
+  useEffect(() => {
+    if (searchLineup) return store.search.watchLineup(changed => store.appearance.watchLineup(changed));
+  }, [store, searchLineup, state.auth.revision]);
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
   const [viewerPickerOpen, setViewerPickerOpen] = useState(false);
   const [viewerPrompted, setViewerPrompted] = useState(false);

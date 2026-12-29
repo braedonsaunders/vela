@@ -204,7 +204,9 @@ test('lineup stream foreground owner replaces the connection and keeps the same 
     await emit?.(frame);
     const before = box.get().appearance;
     expect(before.value?.revision).toBe(1);
+    let changed = 0;
     appearance.watchLineup();
+    const forget = appearance.watchLineup(() => { changed++; });
     await Bun.sleep(345);
     expect(modes).toEqual([false, true]);
     expect(peak).toBe(1);
@@ -219,6 +221,14 @@ test('lineup stream foreground owner replaces the connection and keeps the same 
     expect(box.get().appearance.value).toMatchObject({ revision: 2, announcement: 'Movie night' });
     await emit?.({ event: 'lineup', id: '', data: JSON.stringify(lineup('one')) });
     expect(followsGuideUpdates('ether-owner-test|viewer')).toBe(true);
+    expect(changed).toBe(1);
+    await emit?.({ event: 'lineup', id: '', data: JSON.stringify(lineup('one', 'all')) });
+    expect(changed).toBe(1);
+    await emit?.({ event: 'lineup', id: '', data: JSON.stringify(lineup('two')) });
+    expect(changed).toBe(2);
+    forget();
+    await emit?.({ event: 'lineup', id: '', data: JSON.stringify(lineup('three')) });
+    expect(changed).toBe(2);
   } finally {
     stop();
     await Bun.sleep(0);

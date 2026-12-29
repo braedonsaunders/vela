@@ -409,6 +409,7 @@ export class LiveController {
     this.clockWork.clear();
     this.clearRowMotion();
     this.cancelRunway();
+    this.setGuideMotion(false);
     this.publishGuideVisibility(false);
     return true;
   }
@@ -517,7 +518,7 @@ export class LiveController {
     if (this.options.watchLineup && ids[0]) {
       this.updateViewport = undefined;
       this.updateViewportAnchor = { channel: ids[0], count: ids.length };
-      this.noteGuidePresentation();
+      this.presentChannelList();
     }
     this.clearRowMotion();
     this.setRequestedGuideChannels(ids);
@@ -556,7 +557,7 @@ export class LiveController {
     if (!this.options.watchLineup) return;
     this.updateViewport = { rows, first: Math.max(0, first), count };
     this.updateViewportAnchor = undefined;
-    if (count > 0 && rows.length > 0) this.noteGuidePresentation();
+    if (count > 0 && rows.length > 0) this.presentChannelList();
   }
 
   /** Measure the moving edge from actual viewport reports, regardless of the input device. */
@@ -1201,7 +1202,8 @@ export class LiveController {
     this.emit();
   }
 
-  private noteGuidePresentation(): void {
+  /** A grid viewport or a rendered channel list can open the shared lineup stream. */
+  presentChannelList(): void {
     if (!this.options.watchLineup || this.guidePresented || !this.surfaces.has('guide')) return;
     this.guidePresented = true;
     this.updateLineupInterest();
@@ -1217,9 +1219,13 @@ export class LiveController {
     }
   }
 
+  private get channelListOpen(): boolean {
+    return this.surfaces.has('watch') || this.surfaces.has('multiview');
+  }
+
   private scheduleGuideUpdate(delay?: number): void {
     const scope = this.options.scope;
-    if (this.disposed || !this.active || this.guideCovered || this.guideMoving || this.updateWork || !guideUpdatePending(scope)) return;
+    if (this.disposed || !this.active || this.guideCovered && !this.channelListOpen || this.guideMoving || this.updateWork || !guideUpdatePending(scope)) return;
     const now = this.timing.now();
     const backoff = this.backoff.remaining(now);
     if (guideUpdateImmediate(scope) && (this.updateDueAt === undefined || this.updateDueAt > now + backoff)) {
@@ -1438,7 +1444,8 @@ export class LiveController {
 
   /** Read the newest viewport when a slot frees up. One read per day can land independently. */
   private fetch(): void {
-    if (this.disposed || !this.now || !this.active || this.guideCovered) return;
+    if (this.disposed || !this.now || !this.active ||
+        this.guideCovered && (!this.channelListOpen || this.guide && !this.updateWork && this.updateDueAt === undefined)) return;
     if (this.tvTimeHold) { this.fetchQueued = true; return; }
     if (this.backoff.remaining(this.timing.now())) { this.armRetry(); return; }
     // A pending event leaves ordinary viewport reads alone until its deadline.
@@ -1814,7 +1821,10 @@ export class LiveController {
   private compose(): LiveView {
     const tile = this.tile.view();
     const dialled = this.homeZap.target;
-    const zapped = dialled ? guideRowById(this.channels(), dialled) : undefined;
+    const rows = this.channels();
+    const zapped = dialled ? guideRowById(rows, dialled) : undefined;
+    const remembered = this.options.memory.get(this.rememberKey) ?? '';
+    const knownRemembered = !this.guide || this.guide.partialLineup || guideRowById(rows, remembered);
     return {
       load: this.load,
       guide: this.guide,
@@ -1823,7 +1833,7 @@ export class LiveController {
       clock: this.now ? time(this.now) : '',
       tile,
       tunedId: dialled || tile.channelId,
-      rememberedId: this.options.memory.get(this.rememberKey) ?? '',
+      rememberedId: knownRemembered ? remembered : '',
       zapping: zapped?.number ?? '',
       watchZap: this.watchZap.target,
     };

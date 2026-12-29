@@ -1210,3 +1210,43 @@ test('filtering preserves the visible page until the latest response, even when 
   await settle();
   expect(searchList(state()).items).toEqual([]);
 });
+
+test('an open search refreshes live hits in place and fences a late reply after leaving', async () => {
+  const channel = (id: string): V.Channel => ({ id, name: id, number: id, kind: 'tv', artwork: [], favorite: false });
+  let changed: (() => void) | undefined;
+  let rows = ['gone', 'keep', 'also'];
+  let barrier: Promise<void> | undefined;
+  const { search, state } = harness({
+    async search(request) {
+      const live = { channels: rows.map(channel), programmes: [] };
+      await barrier;
+      return { ...answer(request, [title('title')]), nextCursor: 'next', live };
+    },
+  }, false);
+  const close = search.watchLineup(listener => {
+    changed = listener;
+    return () => { changed = undefined; };
+  });
+  search.setQuery('news', true);
+  await settle();
+  const before = state();
+  rows = ['new', 'also', 'keep'];
+  changed?.();
+  await settle();
+  expect(state().fast.liveChannels.map(hit => hit.id)).toEqual(['keep', 'also', 'new']);
+  expect(state().query).toBe(before.query);
+  expect(state().generation).toBe(before.generation);
+  expect(state().fast.items).toBe(before.fast.items);
+  expect(state().fast.nextCursor).toBe('next');
+
+  const pending = Promise.withResolvers<void>();
+  barrier = pending.promise;
+  rows = ['late'];
+  changed?.();
+  await settle();
+  close();
+  pending.resolve();
+  await settle();
+  expect(changed).toBeUndefined();
+  expect(state().fast.liveChannels.map(hit => hit.id)).toEqual(['keep', 'also', 'new']);
+});

@@ -58,6 +58,7 @@ export class Appearance {
     session.onReset(() => {
       this.follower?.abort();
       this.lineupInterest.reset();
+      this.lineupRevision = undefined;
       void this.load();
     });
   }
@@ -143,8 +144,21 @@ export class Appearance {
   private connection?: AbortController;
   private readonly lineupInterest = new LineupInterest(() => this.connection?.abort());
 
-  /** A Live TV surface has painted and can opt the shared stream into lineup events. */
-  watchLineup(): () => void { return this.lineupInterest.acquire(); }
+  private lineupRevision?: { scope: string; revision: string };
+  private readonly lineupListeners = new Set<() => void>();
+
+  /** A visible channel consumer can opt the shared stream into lineup events. */
+  watchLineup(changed?: () => void): () => void {
+    const release = this.lineupInterest.acquire();
+    if (changed) {
+      this.lineupListeners.add(changed);
+      if (this.lineupRevision) changed();
+    }
+    return () => {
+      if (changed) this.lineupListeners.delete(changed);
+      release();
+    };
+  }
 
   /** One foreground owner, with appearance and lineup handlers on the same connection. */
   follow(): () => void {
@@ -192,6 +206,11 @@ export class Appearance {
                 receivedOptInFrame = true;
                 failures = 0;
                 receiveGuideUpdate(scope, event, snapshot, snapshot && !afterLoss);
+                const previous = this.lineupRevision;
+                this.lineupRevision = { scope, revision: event.channelsRevision };
+                if (previous?.scope !== scope || previous.revision !== event.channelsRevision) {
+                  for (const listener of this.lineupListeners) listener();
+                }
               } : undefined);
           } catch (error) {
             if (connection.signal.aborted) continue;

@@ -1,5 +1,5 @@
 import { expect, spyOn, test } from 'bun:test';
-import { guideUpdatePending, VelaError } from '@vela/core';
+import { guideClockRows, guideUpdatePending, VelaError } from '@vela/core';
 import { closeGuideUpdateStream, dropGuideScopes, receiveGuideUpdate } from '../../core/src/live/guide';
 import type { Channel } from '@vela/protocol/types';
 import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
@@ -35,8 +35,10 @@ function fixture(scope: string) {
     barrier: undefined as Promise<void> | undefined,
   };
   const watched: string[] = [];
+  let listeners = 0;
+  let remembered: string | null = null;
   const controller = new LiveController({
-    scope, timing, watchLineup: () => () => {}, memory: { get: () => null, set: () => {} },
+    scope, timing, watchLineup: () => { listeners++; return () => { listeners--; }; }, memory: { get: () => remembered, set: (_key, value) => { remembered = value; } },
     openWatch: id => { watched.push(id); },
     source: {
       channels: async () => {
@@ -57,7 +59,7 @@ function fixture(scope: string) {
   const change = (channelsRevision: string, snapshot = false, immediate = false, allListings = false) =>
     receiveGuideUpdate(scope, { type: 'lineup', channelsRevision, ...(allListings ? { listings: 'all' as const } : {}) }, snapshot, immediate);
   const order = () => controller.view().guide?.tuneOrder;
-  return { controller, advance, changed: change, server, order, watched, dispose: () => { controller.dispose(); dropGuideScopes(); } };
+  return { controller, advance, changed: change, server, order, watched, remember: (id: string) => { remembered = id; }, listeners: () => listeners, dispose: () => { controller.dispose(); dropGuideScopes(); } };
 }
 
 test('lineup stream defers inactive changes and replaces the open guide at rest', async () => {
@@ -220,5 +222,40 @@ test('lineup follow-up uses the one-minute guide rule during a stream outage', a
     await s.advance(4001);
     expect(s.server.reads).toBe(before + 1);
     expect(s.order()).toEqual(['1', '3']);
+  } finally { s.dispose(); }
+});
+
+test('On now can open lineup events without a grid and update the covered watch list', async () => {
+  const s = fixture('lineup-on-now');
+  try {
+    s.changed('one', true);
+    s.controller.open('guide', false);
+    await s.advance(100);
+    expect(s.listeners()).toBe(0);
+    s.controller.presentChannelList();
+    expect(s.listeners()).toBe(1);
+
+    s.server.rows = [{ ...row('0'), group: 'News', favorite: true }, { ...row('1'), group: 'News' }, row('3')];
+    s.changed('two');
+    await s.advance(6000);
+    const guide = s.controller.view().guide!;
+    expect(guide.tuneOrder).toEqual(['0', '1', '3']);
+    expect(guide.groups).toEqual(['News']);
+    expect(guideClockRows(guide).filter(row => row.group === 'News')).toHaveLength(2);
+    expect(guideClockRows(guide).filter(row => row.favorite).map(row => row.id)).toEqual(['0']);
+
+    s.controller.open('watch');
+    s.controller.enterWatch('1');
+    s.remember('1');
+    s.controller.setGuideCovered(true);
+    s.server.rows = [row('0'), row('3'), row('4')];
+    s.changed('three');
+    await s.advance(6000);
+    expect(s.controller.guideIsCovered).toBe(true);
+    expect(s.order()).toEqual(['0', '3', '4']);
+    expect(s.controller.view().tile.channelId).toBe('1');
+    expect(s.controller.view().rememberedId).toBe('');
+    s.controller.zapWatch(1, '1');
+    expect(s.watched).toEqual(['3']);
   } finally { s.dispose(); }
 });

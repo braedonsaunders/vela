@@ -18,7 +18,7 @@ export function watchGuideSnapshot(channelId: string, current: () => Pick<LiveVi
     if (previousGuide === guide && snapshot.dialled === dialled) return snapshot;
     const channel = previousGuide === guide ? previousChannel : guide && channelId
       ? guideRowById(guideClockRows(guide), channelId) : undefined;
-    if (channel !== previousChannel || snapshot.dialled !== dialled ||
+    if (guide?.tuneOrder !== previousGuide?.tuneOrder || channel !== previousChannel || snapshot.dialled !== dialled ||
       (channel && (guide?.startsAt !== previousGuide?.startsAt || guideClockEpoch(guide) !== guideClockEpoch(previousGuide)))) {
       snapshot = { guide, dialled };
     }
