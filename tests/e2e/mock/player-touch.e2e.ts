@@ -363,9 +363,19 @@ describe('Player touch release gate', () => {
       await page.goto(origin + '/vela/watch/' + FILM + '?positionSeconds=60');
       const toggle = page.getByTestId('player-toggle');
       await toggle.waitFor({ timeout: 45_000 });
-      // WebKit can leave a loaded video paused when playback starts after navigation.
-      if (await toggle.getAttribute('aria-label') === 'Play') await toggle.press('Enter');
-      await expect.poll(() => toggle.getAttribute('aria-label'), { timeout: 45_000 }).toBe('Pause');
+      // WebKit can leave a loaded video paused when playback starts after navigation. The button also
+      // says Play for a moment before a normal start: a press then would pause the film, so only a
+      // film that stays paused gets one.
+      let pausedSince = Date.now();
+      await expect.poll(async () => {
+        const label = await toggle.getAttribute('aria-label');
+        if (label !== 'Play') pausedSince = Date.now();
+        else if (Date.now() - pausedSince > 5_000) {
+          await toggle.press('Enter');
+          pausedSince = Date.now();
+        }
+        return label;
+      }, { timeout: 45_000 }).toBe('Pause');
       await expect.poll(() => page.getByTestId('vela-launch').isVisible()).toBe(false);
       const position = () => page.evaluate(() => {
         for (const element of document.querySelector('[data-testid="watch-stage"]')?.querySelectorAll('*') ?? []) {
