@@ -3,7 +3,7 @@ import { guideChannelIdentity, numberedChannelName, guideChannelRail, guideRuler
 import { guideNameLines } from '../src/widgets/guide/name-motion';
 import { phoneGuideTap, guideTapLabel } from '../src/widgets/guide/phone-activation';
 import { guideScaleMinutes, guideBand, gutter, rowHeight, rulerTimesOffset, RULER } from '../src/widgets/guide/geometry';
-import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, touchGuidePicture, fitGuideRecordings, fittedGuideTop, phoneGuideActions, guideDaysFit, guideMenuFrame, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
+import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, touchGuidePicture, fitGuideRecordings, guideHeaderSpace, phoneGuideActions, guideDaysFit, guideMenuFrame, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
 
 test('the recording, filter and day menus stay eight points inside both sides of the window', () => {
   const insets = { top: 24, left: 0, right: 0, bottom: 16 };
@@ -188,10 +188,10 @@ test('the phone toolbar keeps the full measured switch inside its normal gutters
   expect(phoneGuideActions(room, 190, 4, 44)).toBe(2);
 });
 
-test('guide chrome respects a top bar, a window inset and the TV safe margin', () => {
-  expect(fittedGuideTop(0, 0, true, true, 0)).toBe(24);
-  expect(fittedGuideTop(0, 0, true, true, 62)).toBe(12);
-  expect(fittedGuideTop(62, 24, false, true, 0)).toBe(74);
-  expect(fittedGuideTop(0, 30, true, false, 0)).toBe(30);
-  expect(fittedGuideTop(0, 30, true, false, 56)).toBe(8);
+test('guide chrome respects a floating bar, a window inset and the TV focus margin', () => {
+  expect(guideHeaderSpace(0, 0, true, true, 0).top).toBe(24);
+  expect(guideHeaderSpace(0, 0, true, true, 62).top).toBe(8);
+  expect(guideHeaderSpace(62, 24, false, true, 0)).toEqual({ top: 70, previous: 74, reclaimed: 4 });
+  expect(guideHeaderSpace(0, 30, true, false, 0).top).toBe(30);
+  expect(guideHeaderSpace(0, 30, true, false, 56).top).toBe(4);
 });

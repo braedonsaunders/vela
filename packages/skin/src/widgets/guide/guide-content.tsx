@@ -20,7 +20,8 @@ import { HostContext, useHost, type WidgetProps } from '../../host';
 import { hasBackPressPhases, isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
-import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
+import { gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
+import { guideHeaderLayout } from './preview-layout';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { GuideTile } from './header-tile';
@@ -39,7 +40,7 @@ import { notePress } from '../../escape';
 import { PhoneGuidePreviewSlot, usePhoneGuidePicture } from './phone-picture';
 import { guideReturnClock } from './return-time';
 import { phoneGuideTap, type PhoneGuideActivation } from './phone-activation';
-import { fittedGuideTop, phoneGuideActions, phoneGuideSidebar, phonePreviewHeight, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TOUCH_GUIDE_TOOLBAR_GAP, TV_GUIDE_HEADER_ESTIMATE, touchGuidePicture } from './phone-layout';
+import { guideHeaderSpace, GUIDE_PREVIEW_GAP, phoneGuideActions, phoneGuideSidebar, TOUCH_GUIDE_HEADER_ESTIMATE, TV_GUIDE_HEADER_ESTIMATE } from './phone-layout';
 import { TvLivePanel } from './tv-panel';
 import { tvProgrammeOptions } from './tv-programme-options';
 import { TvGuideSettings, TvGuideViewport } from './tv-guide-settings';
@@ -141,8 +142,6 @@ interface PageProps extends GuideProps {
   controller: LiveController;
   active: boolean;
 }
-
-const PHONE_PREVIEW_HEIGHT = 92;
 
 const GuidePage = memo(function GuidePage({ look, model, view, tile, controller, focus, layout, active, onGridBack, canvasScale = 1 }: PageProps) {
   const host = useHost();
@@ -577,32 +576,27 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const [pageFrame, setPageFrame] = useState<{ y: number; height: number }>();
   const measurePage = useCallback(({ nativeEvent }: LayoutChangeEvent) => {
     const { height } = nativeEvent.layout;
+    if (height <= 0) return;
     pageRef.current?.measureInWindow((_x, windowY) => {
       const y = windowY / canvasScale;
       setPageFrame(previous => previous?.y === y && previous.height === height ? previous : { y, height });
     });
   }, [canvasScale]);
   const canvasSafeTop = viewport.headerTop ?? viewport.insets.top;
-  const top = fittedHeader || phoneLayout
-    ? fittedGuideTop(barBottom, canvasSafeTop, flowHeader, tvHeader, pageFrame?.y)
-    : flowHeader ? 0 : barBottom + 12;
-  const band = guideBand(viewport.width, viewport.height, top, side);
+  const { top, previous, reclaimed } = guideHeaderSpace(barBottom, canvasSafeTop,
+    flowHeader, tvHeader, pageFrame?.y, fittedHeader || phoneLayout);
   const fallbackPageY = flowHeader ? barBottom : 0;
   const pageY = pageFrame?.y ?? fallbackPageY;
   const [guideGroupHeight, setGuideGroupHeight] = useState(0);
-  const guideChrome = top + TOUCH_GUIDE_TOOLBAR + TOUCH_GUIDE_TOOLBAR_GAP + TOUCH_GUIDE_RULER + 1 +
-    (model.guides.length ? guideGroupHeight : 0);
-  const touchPicture = touchGuidePicture(contentHeight, viewport.width - 2 * side,
-    (pageFrame?.height ?? viewport.height - fallbackPageY) - viewport.insets.bottom - guideChrome,
-    rowHeight(true), Math.floor(viewport.height * 0.38) - pageY - guideChrome);
-  const tileHeight = touchHeader ? touchPicture.picture : tvHeader ? contentHeight : sidebar ? Math.floor((previewWidth - 16) * 9 / 16) : phone ? phonePreviewHeight(viewport.width, side) : cinematic ? band.pictureHeight : Platform.isTV ? 200 : small ? 72 : Math.round(clamp(viewport.height * 0.16 - 14, 120, 168) * 0.7);
   const [requiredCopy, setRequiredCopy] = useState(0);
-  const fitCopy = !fittedHeader && !phone && cinematic && !landscape && !band.stacked && !!picked?.programme;
-  const headerHeight = touchHeader ? touchPicture.header : tvHeader ? contentHeight : phone ? PHONE_PREVIEW_HEIGHT : cinematic
-    ? fitCopy ? guideHeaderHeight(band.height, requiredCopy, small ? 12 : 8) : band.height
-    : Platform.isTV ? tileHeight + 32 : small ? 196 : 60 + Math.round(clamp(viewport.height * 0.16, 128, 168) * 0.7);
+  const { band, headerHeight, tileHeight, fitCopy } = guideHeaderLayout({
+    width: viewport.width, height: viewport.height, side, topBefore: previous, reclaimed, pageY,
+    pageHeight: pageFrame?.height ?? viewport.height - fallbackPageY, bottom: viewport.insets.bottom,
+    groupHeight: model.guides.length ? guideGroupHeight : 0, contentHeight, requiredCopy,
+    hasProgramme: !!picked?.programme, touchHeader, tvHeader, phone, sidebar, landscape, cinematic, previewWidth,
+  });
   const foldStyle = useAnimatedStyle(() => ({
-    height: fittedHeader || horizontalPreview ? undefined : phone ? (previewHeight || PHONE_PREVIEW_HEIGHT) - previewReserve.value
+    height: fittedHeader || horizontalPreview ? undefined : phone ? (previewHeight || headerHeight) - previewReserve.value
       : landscape ? undefined : headerHeight,
   }));
   const rememberedOpening = Surface?.selfDrawn && !Surface.touch && !Surface.web && model.partialLineup
@@ -665,8 +659,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           tvHeader={tvHeader}
           touchActions={touchGuide}
           onContentHeight={setContentHeight}
+          alignPreview={tileVisible && !horizontalPreview && (!cinematic || !band.stacked || phone)}
           side={fittedHeader ? side : sidebar ? 8 : landscape ? 12 : side}
-          inset={fittedHeader ? side + (tileVisible ? tileHeight * 16 / 9 + 8 : 0) : sidebar ? 8 : phone ? (tileVisible ? side + tileHeight * 16 / 9 + 8 : side) : landscape ? 12 : cinematic && band.stacked ? side : small && !cinematic ? 16 + 132 : side + (tileHeight * 16) / 9 + 28}
+          inset={fittedHeader ? side + (tileVisible ? tileHeight * 16 / 9 + GUIDE_PREVIEW_GAP : 0) : sidebar ? 8 : phone ? (tileVisible ? side + tileHeight * 16 / 9 + GUIDE_PREVIEW_GAP : side) : landscape ? 12 : cinematic && band.stacked ? side : side + (tileVisible ? tileHeight * 16 / 9 + GUIDE_PREVIEW_GAP : 0)}
           spacious={cinematic && !landscape && !phone}
           height={headerHeight}
           headerTop={top}
@@ -675,14 +670,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           sidebar={horizontalPreview}
           phone={phone && !sidebar}
           tileMarksLive={!touchGuide && tileVisible && tile.channelId === previewPick.channel.id}
-          copyTop={sidebar && tileVisible ? tileHeight + 12 : landscape ? 8 : cinematic && band.stacked ? tileHeight + band.gap : 0}
+          copyTop={sidebar && tileVisible ? tileHeight + 8 : landscape ? 8 : cinematic && band.stacked ? tileHeight + band.gap : 0}
           compact={horizontalPreview || cinematic && band.stacked}
           onWatch={watch}
           onReplay={archive ? replay : undefined}
           recordings={controller.recordings}
         />
         {tileVisible ? (
-          <View style={fittedHeader ? { position: 'absolute', right: side, top: 0, zIndex: 2 } : sidebar ? { position: 'absolute', right: 8, top: 4, zIndex: 2 } : phone ? { position: 'absolute', right: side, top: 0, bottom: 0, justifyContent: 'center', zIndex: 2 } : { position: 'absolute', right: cinematic && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side, ...(cinematic ? { top: band.stacked ? 0 : band.gap } : { bottom: small ? 12 : 8 }), zIndex: 2 }}>
+          <View style={{ position: 'absolute',
+            right: sidebar ? 8 : cinematic && !fittedHeader && !phone && band.stacked ? (viewport.width - tileHeight * 16 / 9) / 2 : side,
+            top: 0, zIndex: 2 }}>
             <GuidePreviewPicture>
               {sharedPicture ? <PhoneGuidePreviewSlot transformed={tvHeader} height={tileHeight} radius={small ? 10 : look.radiusTile}
                 shown={visible && !phoneFolded && !hiddenTouchPreview} holdWhileHidden={visible && hiddenTouchPreview} chrome={tileChrome} /> : tileChrome}
@@ -703,7 +700,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     <Animated.View collapsable={false} style={[
       { flexShrink: 0, overflow: tvHeader ? 'visible' : 'hidden', zIndex: tvHeader ? 11 : undefined },
       horizontalPreview && { width: previewWidth },
-      touchHeader && tile.state !== 'off' && { minHeight: touchPicture.header },
+      fittedHeader && tile.state !== 'off' && { minHeight: headerHeight },
       foldStyle,
       hiddenTouchPreview && { position: 'absolute', top: 0, left: 0, right: horizontalPreview ? undefined : 0, opacity: 0 },
     ]} pointerEvents={phoneFolded || hiddenTouchPreview ? 'none' : 'auto'}
@@ -727,7 +724,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         grid.current?.jumpNow(highlighted.channel);
       }} />
     <RecordingsContext.Provider value={controller.recordings}>
-    <View ref={fittedHeader ? pageRef : undefined} collapsable={!fittedHeader} onLayout={fittedHeader ? measurePage : undefined}
+    <View ref={pageRef} collapsable={false} onLayout={measurePage}
       style={{ flex: 1, minHeight: 0 }}>
     <View style={page} aria-hidden={groupPanel.open || undefined}
       importantForAccessibility={groupPanel.open ? 'no-hide-descendants' : undefined} {...{ inert: groupPanel.open }}>
@@ -1160,8 +1157,4 @@ function GuidePreviewPicture({ children }: { children: ReactNode }) {
   const lightweight = useGuideLightweight();
   const deferred = useDeferredValue(lightweight);
   return <View style={lightweight || deferred ? { display: 'none' } : undefined}>{children}</View>;
-}
-
-function clamp(value: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, value));
 }

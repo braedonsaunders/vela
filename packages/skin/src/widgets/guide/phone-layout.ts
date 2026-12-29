@@ -7,9 +7,9 @@ export function phoneGuideSidebar(landscape: boolean, usableHeight: number): boo
 }
 
 /** The upright guide's preview, as tall as its header where the four actions still fit on one line beside it. */
-export function phonePreviewHeight(width: number, side: number): number {
+export function phonePreviewHeight(width: number, side: number, cap = 86, gap = 8): number {
   const actions = 4 * 44 + 3 * 4;
-  return Math.max(60, Math.min(86, Math.floor((width - side * 2 - 8 - actions) * 9 / 16)));
+  return Math.max(60, Math.min(cap, Math.floor((width - side * 2 - gap - actions) * 9 / 16)));
 }
 
 // Keep the existing fold behaviour for narrow layouts outside the phone layout.
@@ -72,9 +72,13 @@ const MIN_GUIDE_COPY_WIDTH = 220;
 const MIN_VISIBLE_GUIDE_ROWS = 7;
 const MAX_GUIDE_HEADER_GROWTH = 40;
 
+export function touchGuidePictureWidthLimit(contentWidth: number): number {
+  return Math.max(0, Math.floor((contentWidth - MIN_GUIDE_COPY_WIDTH - 8) * 9 / 16));
+}
+
 export function touchGuidePicture(content: number, contentWidth: number, roomAboveRows: number, rowHeight: number,
   firstRowLimit = Infinity) {
-  const heightForWidth = Math.max(0, Math.floor((contentWidth - MIN_GUIDE_COPY_WIDTH - 8) * 9 / 16));
+  const heightForWidth = touchGuidePictureWidthLimit(contentWidth);
   const rowLimit = roomAboveRows - MIN_VISIBLE_GUIDE_ROWS * rowHeight;
   const header = Math.max(content, Math.min(content + MAX_GUIDE_HEADER_GROWTH, rowLimit, heightForWidth, firstRowLimit));
   return { header, picture: Math.min(header, heightForWidth) };
@@ -85,9 +89,23 @@ export function phoneGuideActions(width: number, switchWidth: number, gap: numbe
   return Math.max(0, Math.floor((width - switchWidth) / (target + gap)));
 }
 
-export function fittedGuideTop(barBottom: number, safeTop: number, flow: boolean, tv: boolean, pageTop?: number) {
-  const gap = tv ? 12 : 8;
+export const GUIDE_PREVIEW_GAP = 4;
+
+/** Clear the window inset and whatever part of a floating bar extends into the page. */
+export function guideHeaderSpace(barBottom: number, safeTop: number, flow: boolean, tv: boolean,
+  pageTop = 0, fitted = true) {
+  const gap = tv ? 8 : 4;
   const safe = Math.max(tv ? 24 : 0, safeTop);
-  if (!flow && barBottom > 0) return Math.max(safe, barBottom + gap);
-  return Math.max(gap, safe - (pageTop ?? 0));
+  const previousGap = tv ? 12 : 8;
+  const previous = fitted
+    ? !flow && barBottom > 0 ? Math.max(safe, barBottom + previousGap) : Math.max(previousGap, safe - pageTop)
+    : flow ? 0 : barBottom + 12;
+  const top = Math.max(barBottom + gap, safe - pageTop);
+  return { top, previous, reclaimed: previous - top };
+}
+
+/** Trade the former space above the header for the picture and copy without moving the grid down. */
+export function guidePreviewSpace(header: number, pictureBottom: number, reclaimed: number, widthLimit = Infinity) {
+  const height = Math.max(0, header + reclaimed);
+  return { height, picture: Math.max(0, Math.min(height, widthLimit, pictureBottom + reclaimed)) };
 }

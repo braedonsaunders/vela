@@ -31,6 +31,7 @@ interface HeroProps {
   side: number;
   spacious?: boolean;
   copyTop?: number;
+  alignPreview?: boolean;
   height: number;
   pageHeight: number;
   headerTop: number;
@@ -51,7 +52,7 @@ interface HeroProps {
   recordings?: LiveRecordings;
 }
 
-export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, onContentHeight }: HeroProps) {
+export const GuideHero = memo(function GuideHero({ look, channel, programme, small, still, inset, side, onWatch, onReplay, recordings, spacious = false, copyTop = 0, alignPreview = false, height, pageHeight, headerTop, onRequiredHeight, compact = false, sidebar = false, phone = false, tileMarksLive = false, localClock = false, touchHeader = false, touchActions = false, tvHeader = false, onContentHeight }: HeroProps) {
   const lightweight = useGuideLightweight();
   const covered = useGuideCovered();
   const deferArtwork = useDeferredValue(lightweight);
@@ -59,7 +60,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   const fitted = touchHeader || tvHeader;
   if (lightweight) return fitted ? <View style={{ height }} /> : null;
   const fitCopy = spacious && !compact && !!programme;
-  const top = fitCopy ? copyTop + guideCopyTop(height) : copyTop;
+  const top = fitCopy && !alignPreview ? copyTop + guideCopyTop(height) : copyTop;
   const bottom = small ? 12 : 8;
   const artwork = programme && !deferArtwork ? programme : undefined;
   const composition = artwork && guideHeroPaint(look, { uri: artwork.art, fit: artwork.artFit,
@@ -68,7 +69,7 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
   return (
     <View nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-hero' : undefined}
       onLayout={fitted && onContentHeight ? event => onContentHeight(event.nativeEvent.layout.height) : undefined}
-      style={fitted ? undefined : phone ? { minHeight: height, justifyContent: 'center' } : StyleSheet.absoluteFill}>
+      style={fitted ? undefined : phone ? { minHeight: height, justifyContent: alignPreview ? 'flex-start' : 'center' } : StyleSheet.absoluteFill}>
       <PagePaint composition={composition} plain={artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} glowOpacity={0.04} /> : null}>
         {artwork ? <HeroArt look={look} programme={artwork} small={small} still={still} /> : null}
         <LinearGradient
@@ -89,13 +90,13 @@ export const GuideHero = memo(function GuideHero({ look, channel, programme, sma
         />
       </PagePaint>
       <View
-        style={fitted ? { marginLeft: side, marginRight: inset, paddingVertical: tvHeader ? 4 : 2 } : phone ? { marginLeft: side, marginRight: inset, paddingVertical: 2 } : {
+        style={fitted ? { marginLeft: side, marginRight: inset, paddingBottom: tvHeader ? 4 : 2 } : phone ? { marginLeft: side, marginRight: inset, paddingTop: alignPreview ? 0 : 2, paddingBottom: 2 } : {
           position: 'absolute',
           left: side,
           right: inset,
           top,
           bottom: 0,
-          justifyContent: fitCopy || compact && copyTop > 0 ? 'flex-start' : spacious ? 'center' : 'flex-end',
+          justifyContent: alignPreview || fitCopy || compact && copyTop > 0 ? 'flex-start' : spacious ? 'center' : 'flex-end',
           paddingBottom: bottom,
         }}
       >

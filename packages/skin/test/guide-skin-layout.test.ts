@@ -10,6 +10,8 @@ import { tenFootUnit, tvPixelScale } from '../src/tv-pixel-scale';
 import { playerPalette } from '../src/widgets/player/palette';
 import { fitTransportControls, phoneControlLayout } from '../src/widgets/player/phone-layout';
 import { guideBand, gutter, railWidth, rowHeight, RULER } from '../src/widgets/guide/geometry';
+import { guideHeaderLayout } from '../src/widgets/guide/preview-layout';
+import { guideHeaderSpace, phonePreviewHeight, TOUCH_GUIDE_TOOLBAR_GAP } from '../src/widgets/guide/phone-layout';
 import { guideChannelRail } from '../src/widgets/guide/channel-layout';
 import { TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, TV_GUIDE_HEADER_ESTIMATE, fitGuideRecordings } from '../src/widgets/guide/phone-layout';
 
@@ -100,6 +102,53 @@ for (const skin of documents) {
     cells.push(`${mouseHeader + 56} / ${Math.round(mouseTop + mouseHeader + 56 + RULER + 1)}`);
     report.push(`| ${skin.name} | ${cells.join(' | ')} | ${rails.join(', ')} |`);
   });
+}
+
+
+const previewSizes = [
+  { name: 'phone', width: 390, height: 844, safe: 44, bottom: 24, phone: true },
+  { name: 'Fold outer', width: 360, height: 780, safe: 24, bottom: 24, phone: true },
+  { name: 'Fold inner', width: 707, height: 823, safe: 24, bottom: 24, touchHeader: true },
+  { name: 'tablet', width: 820, height: 1180, safe: 24, bottom: 24, touchHeader: true },
+  { name: 'TV', width: 1920, height: 1080, safe: 0, bottom: 0, tvHeader: true },
+  { name: 'desktop', width: 1440, height: 900, safe: 0, bottom: 0 },
+];
+
+test('all shipped skins participate in the preview layout matrix', () => expect(documents).toHaveLength(14));
+
+for (const skin of documents) {
+  for (const device of previewSizes) {
+    test(`${skin.name} ${device.name} aligns the preview and keeps its guide rows`, () => {
+      const doc = withBase(skin, velaBase);
+      const guide = doc.routes?.live;
+      const cinematic = guide === undefined || guide.type === 'widget' && guide.params?.layout === 'cinematic';
+      const { width, height, safe, bottom, phone = false, touchHeader = false, tvHeader = false } = device;
+      const shell = doc.slots?.shell;
+      const flow = hasFlowHeader(shell);
+      const viewport = { width, height, insets: { top: safe, right: 0, bottom, left: 0 } };
+      const overlay = overlayHeaderOffset(shell);
+      const bar = flow ? 0 : points(phone ? overlay.small : overlay.wide, { viewport, axis: 'y', fontSize: 14 }) ?? 0;
+      const pageY = flow ? safe + 56 : 0;
+      const { top, previous, reclaimed } = guideHeaderSpace(bar, safe, flow, tvHeader, pageY, touchHeader || tvHeader || phone);
+      const side = gutter(phone, width);
+      const frame = guideHeaderLayout({
+        width, height, side, topBefore: previous, reclaimed, pageY, pageHeight: height - pageY, bottom, groupHeight: 0,
+        contentHeight: tvHeader ? TV_GUIDE_HEADER_ESTIMATE : TOUCH_GUIDE_HEADER_ESTIMATE, requiredCopy: 0, hasProgramme: true,
+        phone, touchHeader, tvHeader, sidebar: false, landscape: false, cinematic, previewWidth: 0,
+      });
+      const chrome = touchHeader ? TOUCH_GUIDE_TOOLBAR + TOUCH_GUIDE_TOOLBAR_GAP + TOUCH_GUIDE_RULER + 1 : 56 + RULER + 1;
+      const row = rowHeight(touchHeader || phone, tvHeader, phone);
+      const before = Math.floor((height - pageY - previous - frame.headerBefore - chrome - bottom) / row);
+      const after = Math.floor((height - pageY - top - frame.headerHeight - chrome - bottom) / row);
+      expect(after).toBeGreaterThanOrEqual(before);
+      if (device.name === 'Fold inner') expect(after).toBeGreaterThanOrEqual(6);
+      expect(pageY + top).toBeGreaterThanOrEqual(safe);
+      expect(top - bar).toBeGreaterThanOrEqual(tvHeader ? 8 : 4);
+      expect(frame.tileHeight).toBeGreaterThan(0);
+      expect(frame.tileHeight).toBeLessThanOrEqual(frame.headerHeight);
+      if (phone) expect(frame.tileHeight).toBeGreaterThan(phonePreviewHeight(width, side));
+    });
+  }
 }
 
 if (process.env.VELA_GUIDE_LAYOUT_TABLE) {
