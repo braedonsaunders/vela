@@ -107,7 +107,8 @@ export function tvFocus(): TvFocusMode {
 }
 
 export function hasAutonomousFocus(): boolean {
-  return facts.autonomousFocus ?? isTvFocus();
+  // A web page on a TV lands on its first control as it opens, as a native TV focus engine does.
+  return facts.autonomousFocus ?? isTvFormFactor();
 }
 
 export function libraryPressScope() {

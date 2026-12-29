@@ -480,6 +480,9 @@ test.each([
       const frames = second <= 5 ? second * 60 : returns && second >= 47 ? (second - 46) * 60 : 0;
       if (sessionId) h.playback.snapshot({ sessionId, live: null, position: second, state: 'playing',
         bufferAheadSeconds: 10, receivedMediaBytes: second * 4096, videoPresented: frames > 0, presentedFrames: frames });
+      // Picture returns at 47 s: the message goes with the first movement, not after ten healthy seconds.
+      if (returns && second === 45) expect(h.state().reconnectingPicture).toBe(true);
+      if (returns && second >= 49) expect(h.state().reconnectingPicture).toBe(false);
       if (second === 44 && name === 'leaving during backoff') await h.playback.stop();
       await h.advance(1000);
     }

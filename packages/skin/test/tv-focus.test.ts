@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import {
   capturesTvRemote,
   guidedTvFocus,
+  hasAutonomousFocus,
   isTvFocus,
   offersTvKeyboardPreference,
   menuPressReachesBackHandler,
@@ -37,6 +38,15 @@ function walkTs(dir: string): string[] {
 describe('host-supplied TV focus and keyboard facts', () => {
   afterEach(() => {
     setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+  });
+
+  test('a TV can move focus on its own, also when its interface is a web page; a browser cannot', () => {
+    setTvHostFacts({ tvFocus: 'none', tvKeyboard: false });
+    expect(hasAutonomousFocus()).toBe(false);
+    setTvHostFacts({ tvFocus: 'none', tvFormFactor: true, tvKeyboard: false });
+    expect(hasAutonomousFocus()).toBe(true);
+    setTvHostFacts({ tvFocus: 'system', tvKeyboard: true });
+    expect(hasAutonomousFocus()).toBe(true);
   });
 
   test('a TV marks the focused control with an outline outside it, which needs no shadow', () => {

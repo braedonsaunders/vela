@@ -3611,10 +3611,15 @@ export class Playback {
         this.pendingLiveTransport?.sessionId === plan.sessionId || this.viewerSwitchPending(plan.sessionId),
       rewound: transport?.sessionId === plan.sessionId ? !transport.atLive : undefined,
     });
-    if (this.frozenReconnect === picture && !picture.replacing && !picture.retrying && action?.step !== 'lost') {
-      this.silentSource.cancel();
-      this.frozenReconnect = undefined;
-      this.patch({ reconnectingPicture: false });
+    if (this.frozenReconnect === picture) {
+      const healthy = !picture.replacing && !picture.retrying && action?.step !== 'lost';
+      if (healthy) {
+        this.silentSource.cancel();
+        this.frozenReconnect = undefined;
+      }
+      // The message covers the picture, so it goes as soon as that moves. The retry budget is kept until it is healthy.
+      const reconnectingPicture = !healthy && !picture.moving(now);
+      if (reconnectingPicture !== this.box.get().playback.reconnectingPicture) this.patch({ reconnectingPicture });
     }
     return action ? this.applyLivePicture(plan, action) : false;
   }

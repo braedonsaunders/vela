@@ -157,6 +157,11 @@ export class FrozenLivePicture {
       (!this.frameRepair || this.steadyVideoMs >= STEADY_VIDEO_MS);
   }
 
+  /** Whether the viewer sees movement now. A clock that runs over a still image does not count. */
+  moving(now: number): boolean {
+    return this.advanced > 0 && now - (this.movedAt ?? -Infinity) <= CONTINUOUS_MS && (!this.frameRepair || this.steadyVideoMs > 0);
+  }
+
   /** A repair keeps a deadline even if a failed player never reports again. */
   repairDeadline(): number | undefined {
     if (!this.repairing || !this.owned || this.actedAt === undefined || this.movedAt === undefined) return;
