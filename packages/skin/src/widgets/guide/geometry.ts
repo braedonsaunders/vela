@@ -1,6 +1,6 @@
 // Guide grid geometry in points. Zoom fits the selected duration between the channel rail and
 // the right edge of the timeline. Phones keep one scale.
-import { keepGuideRows, type GuideChannel, type GuideProgramme } from '@vela/core';
+import { keepGuideRows, type GuideChannel, type GuideProgramme, type GuideScale } from '@vela/core';
 import { fittingLines } from '../../vertical-fit';
 
 export type Zoom = 0 | 1 | 2;
@@ -302,4 +302,15 @@ export function rulerTimesOffset(clock: number | null, clockWidth: number, width
   const right = clock + clockWidth;
   if (right + width <= viewport) return right;
   return clock - width >= 0 ? clock - width : Math.max(0, viewport - width);
+}
+
+
+/** Ten average-width characters plus the cell's horizontal padding. */
+const GUIDE_HALF_HOUR_WIDTH = 88;
+
+export function guideScaleMinutes(programmeWidth: number, preference: GuideScale, normalTv = false): number {
+  const periods = Math.floor(programmeWidth / GUIDE_HALF_HOUR_WIDTH);
+  const automatic = normalTv ? 180 : Math.max(90, Math.min(270, periods * 30));
+  const bias = preference === 'wider' ? 30 : preference === 'closer' ? -30 : 0;
+  return Math.max(90, Math.min(270, automatic + bias));
 }

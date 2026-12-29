@@ -2,8 +2,8 @@ import { describe, expect, test } from 'bun:test';
 import { guideChannelIdentity, guideChannelName, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel } from '../src/widgets/guide/channel-layout';
 import { guideNameLines } from '../src/widgets/guide/name-motion';
 import { phoneGuideTap, guideTapLabel } from '../src/widgets/guide/phone-activation';
-import { guideBand, gutter, rowHeight, rulerTimesOffset, RULER } from '../src/widgets/guide/geometry';
-import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, fitGuideRecordings, fitGuideToolbar, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
+import { guideScaleMinutes, guideBand, gutter, rowHeight, rulerTimesOffset, RULER } from '../src/widgets/guide/geometry';
+import { COMPACT_PHONE_GUIDE_ROW, TOUCH_GUIDE_HEADER_ESTIMATE, TOUCH_GUIDE_RULER, TOUCH_GUIDE_TOOLBAR, fitGuideRecordings, guideDaysFit, groupSwipeClaim, groupSwipeOpen, phoneGuideSidebar, phonePreviewFolded, phonePreviewHeight } from '../src/widgets/guide/phone-layout';
 
 describe('upright phone guide', () => {
   test('the preview grows with the phone and leaves one line for the actions', () => {
@@ -72,10 +72,18 @@ test('a recording choice depends on full measured labels, including long transla
   expect(fitGuideRecordings(90, [65], 4)).toBe('pills');
 });
 
-test('the time-range switch collapses before the day buttons have to collapse', () => {
-  expect(fitGuideToolbar(640, 350, 142, 140, 44)).toBe('full');
-  expect(fitGuideToolbar(631, 350, 142, 140, 44)).toBe('zoom-menu');
-  expect(fitGuideToolbar(535, 350, 142, 140, 44)).toBe('menus');
+test('day buttons both fit and otherwise give way to a single menu', () => {
+  expect(guideDaysFit(492, 350, 142)).toBe(true);
+  expect(guideDaysFit(491, 350, 142)).toBe(false);
+});
+
+test('guide scale derives the same span from measured programme space on all surfaces', () => {
+  expect(guideScaleMinutes(228, 'automatic')).toBe(90);
+  expect(guideScaleMinutes(495, 'automatic')).toBe(150);
+  expect(guideScaleMinutes(495, 'wider')).toBe(180);
+  expect(guideScaleMinutes(495, 'closer')).toBe(120);
+  expect(guideScaleMinutes(1400, 'automatic')).toBe(270);
+  expect(guideScaleMinutes(1400, 'automatic', true)).toBe(180);
 });
 
 test.each([

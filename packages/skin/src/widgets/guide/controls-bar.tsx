@@ -15,14 +15,14 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { msg, type GuideModel } from '@vela/core';
-import { dayChipOffset, type ChannelFilter, type Zoom } from './geometry';
+import { dayChipOffset, type ChannelFilter } from './geometry';
 import type { GuideLook } from './look';
 import { Glyph, Line, Press, type Interaction } from './parts';
 import { holdBack } from '../../menu-key';
 import { GuideRegion, useGuideNavigation } from './focus';
 import { useHost } from '../../host';
 import { blurSurfaceBackground } from '../../backdrop-blur';
-import { fitGuideToolbar, TOUCH_GUIDE_TOOLBAR } from './phone-layout';
+import { guideDaysFit, TOUCH_GUIDE_TOOLBAR } from './phone-layout';
 import { menuRoom } from './geometry';
 
 /** The compact scale on a phone (vela-base/look.ts `phone`): 36pt controls whose touch reaches 44pt. */
@@ -639,31 +639,27 @@ export function GuideChoiceButton<T extends string | number>({ look, label, glyp
   </GuideRegion.Provider>;
 }
 
-/** The touch toolbar measures localized chips and zoom choices once, outside the grid. */
-export function TouchGuideToolbar({ look, model, viewportDay, onDay, zoom, onZoom, zoomOptions, side, covered, children }: {
+/** The touch toolbar measures localized day chips once, outside the grid. */
+export function TouchGuideToolbar({ look, model, viewportDay, onDay, side, covered, children }: {
   look: GuideLook; model: GuideModel; viewportDay?: number; onDay(day: number): void;
-  zoom: Zoom; onZoom(zoom: Zoom): void; zoomOptions: { value: Zoom; label: string; name: string }[];
   side: number; covered: boolean; children: React.ReactNode;
 }) {
   const [width, setWidth] = useState(0);
   const [fixed, setFixed] = useState(0);
   const [daysWidth, setDaysWidth] = useState(0);
-  const [zoomWidth, setZoomWidth] = useState(0);
   const shownDay = viewportDay ?? model.day;
   const dayChips = model.days.filter(day => day.offset === 0 || day.offset === 1).map(day => (
     <Chip key={day.offset} look={look} label={day.label} on={day.offset === shownDay} onPress={() => onDay(day.offset)} height={TOUCH_GUIDE_TOOLBAR}>
       <Line look={look} size={13} weight={650} color={day.offset === shownDay ? look.inkInverse : look.ink}>{day.label}</Line>
     </Chip>
   ));
-  const zoomSegments = <Segments<Zoom> look={look} label={msg('live.zoom')} value={zoom} onPick={onZoom} options={zoomOptions} phone />;
   const gap = 4;
-  const fit = fitGuideToolbar(width, fixed + 3 * gap + PHONE_CONTROL.target,
-    daysWidth ? daysWidth + dayChips.length * gap : Infinity, zoomWidth || Infinity, PHONE_CONTROL.target);
+  const showDays = guideDaysFit(width, fixed + 2 * gap + PHONE_CONTROL.target, daysWidth ? daysWidth + dayChips.length * gap : Infinity);
   const currentDay = model.days.find(day => day.offset === shownDay);
   return <View style={{ paddingHorizontal: side, zIndex: 10 }}>
     <View onLayout={event => setWidth(event.nativeEvent.layout.width)}
       style={{ flexDirection: 'row', alignItems: 'center', gap, minHeight: TOUCH_GUIDE_TOOLBAR }}>
-      {fit !== 'menus' ? dayChips : null}
+      {showDays ? dayChips : null}
       <GuideChoiceButton look={look} label={currentDay ? `${msg('live.day')}: ${currentDay.label}` : msg('live.day')}
         glyph="calendar" options={model.days.map(day => ({ value: day.offset, label: `${day.label} ${day.date}` }))}
         selected={shownDay} onPick={onDay} covered={covered} testID="guide-day-menu" />
@@ -672,13 +668,10 @@ export function TouchGuideToolbar({ look, model, viewportDay, onDay, zoom, onZoo
         style={{ flexDirection: 'row', alignItems: 'center', gap, flexShrink: 0 }}>
         {children}
       </View>
-      {fit === 'full' ? zoomSegments : <GuideChoiceButton look={look} label={msg('live.zoom')} glyph="sliders"
-        options={zoomOptions.map(option => ({ value: option.value, label: option.name }))} selected={zoom} onPick={onZoom} />}
     </View>
     <View pointerEvents="none" aria-hidden importantForAccessibility="no-hide-descendants"
       style={{ position: 'absolute', opacity: 0, flexDirection: 'row', width: 4096 }}>
       <View onLayout={event => setDaysWidth(event.nativeEvent.layout.width)} style={{ flexDirection: 'row', gap }}>{dayChips}</View>
-      <View onLayout={event => setZoomWidth(event.nativeEvent.layout.width)}>{zoomSegments}</View>
     </View>
   </View>;
 }

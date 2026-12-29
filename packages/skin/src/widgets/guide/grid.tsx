@@ -1,3 +1,5 @@
+import type { GuideScale } from '@vela/core';
+import { guideScaleMinutes } from './geometry';
 import { guideChannelIdentity, guideChannelRail } from './channel-layout';
 import { useSharedGuideNameMotion } from './shared-name-motion';
 // The EPG grid: one panel that scrolls on both axes, with a time ruler that follows it sideways,
@@ -14,7 +16,7 @@ import { memo, startTransition, useCallback, useContext, useDeferredValue, useEf
 import { FlatList, Platform, Text, TVFocusGuideView, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
 import Animated, { runOnJS, scrollTo as scrollNative, useAnimatedReaction, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useSharedValue, withSpring, type SharedValue } from 'react-native-reanimated';
 import { guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
-import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, minuteWidth, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuideDrive, type GuidePaintWindow, type Zoom } from './geometry';
+import { cellId, guideColumn, guideColumnMinute, guidePaints, guideScrollCommandReady, guideScrollLayoutReady, rebasedGuideLeft, leftFor, liveGuideLeft, openingGuideTop, openingLeft, programmeOverlapping, programmeGap, gapId, railWidth, rowHeight, RULER, type GuideDrive, type GuidePaintWindow } from './geometry';
 import type { GuideLook } from './look';
 import { guideTailPending, prependOffset } from './timeline';
 import { Press } from './parts';
@@ -81,7 +83,8 @@ export interface GridProps {
     onFold(folded: boolean): void;
     railGesture: PanResponderInstance['panHandlers'];
   };
-  zoom: Zoom;
+  guideScale: GuideScale;
+  normalTv: boolean;
   still: boolean;
   lite?: boolean;
   onViewportDay?(day: number): void;
@@ -112,7 +115,7 @@ const HELD_TIME_LOOKAHEAD = 48 * 60;
 const HELD_TIME_NEAR = 9 * 60;
 
 export const GuideGrid = memo(GuideGridContent, (a, b) =>
-  a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.zoom === b.zoom && a.still === b.still && a.lite === b.lite && a.onViewportDay === b.onViewportDay
+  a.liveView === b.liveView && a.look === b.look && a.small === b.small && a.compact === b.compact && a.guideScale === b.guideScale && a.normalTv === b.normalTv && a.still === b.still && a.lite === b.lite && a.onViewportDay === b.onViewportDay
   && a.phone === b.phone && a.active === b.active && a.initialWidth === b.initialWidth
   && a.selected.channel === b.selected.channel && a.selected.programme === b.selected.programme
   && a.landing.explicit === b.landing.explicit && a.landing.known === b.landing.known && a.landing.channelId === b.landing.channelId && a.landing.programmeId === b.landing.programmeId && (!a.landing.explicit || a.landing.minute === b.landing.minute)
@@ -137,7 +140,7 @@ function SharedGuideGrid(props: GridProps) {
   const deferredLightweight = useDeferredValue(lightweight);
   const simplifyRows = lightweight || deferredLightweight;
   useEffect(() => props.active ? startGuideFrames() : undefined, [props.active]);
-  const { look, model, rows, small, zoom, still, selected, landing, phone, active } = props;
+  const { look, model, rows, small, guideScale, normalTv, still, selected, landing, phone, active } = props;
   const phoneLayout = !!phone;
   const bottomInset = phone?.bottomInset ?? 0;
   const row = props.compact ? 44 : rowHeight(small || props.touchGuide === true, Platform.isTV, !!props.phone);
@@ -153,7 +156,10 @@ function SharedGuideGrid(props: GridProps) {
   const channelIdentity = useMemo(() => props.touchGuide && !small ? guideChannelIdentity(false, false) : undefined, [props.touchGuide, small]);
   const rail = guideChannelRail(ordinaryRail, body.width, !!channelIdentity);
   useSharedGuideNameMotion(nameRoot, props.active && !props.lite && !still, selected.channel, rail);
-  const scale = minuteWidth(small, zoom, body.width - rail);
+  const programmeWidth = Math.max(1, body.width - rail);
+  const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
+  const scale = programmeWidth / span;
+  useLayoutEffect(() => { if (active) controller?.setGuideSpan(span); }, [active, controller, span]);
   const width = model.minutes * scale;
   const [canvasWidth, setCanvasWidth] = useState(0);
   const scrollable = !Platform.isTV;

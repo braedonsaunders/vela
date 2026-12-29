@@ -98,7 +98,7 @@ export type { SeriesTracksState } from './store/series-tracks';
 export { arrangeLibraries, libraryQualifiers, orderLibraries, shownHeroCards, withoutHiddenLibraries, type LibraryOrder, type LibraryQualifier, type OrderedLibrary } from './library-order';
 export { homeHiddenLibraries, LIVE_TV_DESTINATION_ID, manageableLibraries, viewerLibraryOrder, type LibraryOrdersState } from './store/library-orders';
 export { libraryFilters, libraryViewKey, viewerLibraryView, type LibraryFilters, type LibraryViewChoice } from './store/library-views';
-export { DEFAULT_GUIDE_VIEW, guideViewChoice, guideViewKey, guideViewOf, storedGuideViews, viewerGuideView, type GuideView, type GuideViewChoice, type GuideViewsState, type GuideZoom } from './store/guide-views';
+export { DEFAULT_GUIDE_VIEW, guideViewChoice, guideViewKey, guideViewOf, guideScaleOf, storedGuideViews, viewerGuideView, type GuideView, type GuideViewChoice, type GuideViewsState, type GuideScale, type GuideZoom } from './store/guide-views';
 export { autoplayNext, current as currentInQueue, queuedNext, sourceNext, upNext, type AudioQueue, type RepeatMode } from './audio/queue';
 export { albumOrder, audioCardsOf, listenFrom, playStart, resumePoint } from './audio/cards';
 export { audioKey, isLiked, likedTitleIds, nextRate, playingItem, runAudioKey, setTitleLiked, type AudioKeyCommand, type AudioKeyInput } from './audio/keys';

@@ -1455,8 +1455,16 @@ export class LiveController {
     this.clockUntil = 0;
   }
 
+  private measuredGuideSpan: number | undefined;
+
+  setGuideSpan(minutes: number): void {
+    if (this.measuredGuideSpan === minutes) return;
+    this.measuredGuideSpan = minutes;
+    this.updateLiveWidth();
+  }
+
   private get liveWindow(): number {
-    return guideVisibleMinutes(this.guideViewState.zoom, this.guideWidth) + GUIDE_TIME_RESERVE;
+    return (this.measuredGuideSpan ?? guideVisibleMinutes(this.guideViewState.zoom, this.guideWidth)) + GUIDE_TIME_RESERVE;
   }
 
   /** Reserve calendar geometry before the adjacent listings arrive. */

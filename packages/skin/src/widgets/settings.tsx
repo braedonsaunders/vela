@@ -1,7 +1,7 @@
 // Settings, from the profile menu: the viewer's playback choices that the player menus also offer,
 // one screen on every device. The host gives it its place (safe area, Back); everything drawn here
 // takes the active document's look.
-import { msg, type LaunchSettings, type LiveTvEntry } from '@vela/core';
+import { guideScaleOf, msg, viewerGuideView, type GuideScale, type LaunchSettings, type LiveTvEntry } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
 import { useEffect, useRef, type ComponentRef } from 'react';
 import { ScrollView, View, type LayoutChangeEvent } from 'react-native';
@@ -34,6 +34,7 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
 }) {
   const vela = useVela();
   const settings = useVelaState(state => state.playerSettings);
+  const guideScale = useVelaState(state => guideScaleOf(viewerGuideView(state)));
   const { box } = useLook();
   const { viewport } = useHost();
   const scale = isTvFormFactor() ? tvCanvasScale(viewport.height) * tvInterfaceMultiplier(viewport.tvInterfaceSize) : 1;
@@ -59,6 +60,18 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
       ...(startupRows ?? []),
     ],
   });
+  if (liveTv) {
+    const choices: GuideScale[] = ['automatic', 'wider', 'closer'];
+    groups.splice(1, 0, {
+      id: 'live-tv', title: msg('ui.live'),
+      rows: [{ id: 'guide-scale', name: msg('live.guideScale'), current: guideScale, enabled: true,
+        choices: choices.map(value => ({ value, label: msg(`live.guideScale.${value}`) })),
+        pick: value => {
+          const scale = choices.find(choice => choice === value);
+          if (scale) vela.guideViews.remember({ scale, zoom: undefined });
+        } }],
+    });
+  }
   if (interfaceSize) {
     const sizes = Object.keys(TV_INTERFACE_SCALES) as TvInterfaceSize[];
     groups.splice(1, 0, {

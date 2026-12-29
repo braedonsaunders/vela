@@ -46,7 +46,6 @@ export function fitGuideRecordings(width: number, labels: readonly number[], gap
   return labels.length > 1 ? 'menu' : 'single';
 }
 
-export function fitGuideToolbar(width: number, fixed: number, days: number, zoom: number, zoomMenu: number) {
-  if (fixed + days + zoom <= width) return 'full';
-  return fixed + days + zoomMenu <= width ? 'zoom-menu' : 'menus';
+export function guideDaysFit(width: number, fixed: number, days: number): boolean {
+  return fixed + days <= width;
 }

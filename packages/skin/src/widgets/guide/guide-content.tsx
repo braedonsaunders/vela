@@ -13,12 +13,13 @@ import { PageHeaderBottom, usePageTop } from '../../page-header';
 import { memo, useMemo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useDerivedValue, useSharedValue, withTiming } from 'react-native-reanimated';
-import { guideModelTrace, msg, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
+import { guideModelTrace, guideScaleOf, viewerGuideView, msg, type GuideScale, type GuideChannel, type GuideModel, type GuideProgramme } from '@vela/core';
+import { useVelaState } from '@vela/core/react';
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import { isTvFocus, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
 import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
-import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter, type Zoom } from './geometry';
+import { guideBand, guideHeaderHeight, gutter, keeps, programmeAt, keptGuideRows, type ChannelFilter } from './geometry';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
 import { GuideTile } from './header-tile';
@@ -195,7 +196,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     if (handedTime) setSelection(old => ({ ...old, mode: next }));
     else setOrdinaryMode(next);
   };
-  const [zoom, setZoomState] = useState<Zoom>(() => controller.guideView.zoom);
+  const guideScale = useVelaState(state => guideScaleOf(viewerGuideView(state)));
+  const normalTv = tvHeader && (viewport.tvInterfaceSize === undefined || viewport.tvInterfaceSize === 'normal');
   const [choiceTouched, setChoiceTouched] = useState(false);
   const heldController = useRef(controller);
   useEffect(() => {
@@ -204,7 +206,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const remembered = controller.guideView;
     setFilterState(remembered.filter as ChannelFilter);
     setTabState(remembered.tab);
-    setZoomState(remembered.zoom);
     setChoiceTouched(false);
   }, [controller]);
   const setFilter = useCallback((next: ChannelFilter) => {
@@ -212,10 +213,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   }, [controller]);
   const setTab = useCallback((next: string) => {
     setChoiceTouched(true); setTabState(next); controller.setGuideView({ tab: next });
-  }, [controller]);
-  const setZoom = useCallback((next: Zoom) => {
-    // Zoom leaves the fallback to All channels (below) as it is.
-    setZoomState(next); controller.setGuideView({ zoom: next });
   }, [controller]);
   const [expanded, setExpanded] = useState(false);
   const hiddenTouchPreview = expanded && touchGuide && sharedPicture;
@@ -511,10 +508,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     known: !!handOff || !!landingId && landingId === view.rememberedId,
     programmeId: handOff?.programmeId,
   };
-  const zoomOptions = ([0, 1, 2] as Zoom[]).map(z => {
-    const hours = z === 0 ? '4½' : z === 1 ? '3' : '2';
-    return { value: z, label: msg('live.hours', { hours }), name: msg('live.hoursAcross', { hours }) };
-  });
   const favourites = shownFilter === 'favourites';
   const toggleFavourites = () => setFilter(favourites ? 'all' : 'favourites');
   const page = {
@@ -657,8 +650,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           </> : null}
         </View>
       ) : touchToolbar && showGrid ? (
-        <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay} zoom={zoom}
-          onZoom={setZoom} zoomOptions={zoomOptions} side={side} covered={groupPanel.open}>
+        <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay}
+          side={side} covered={groupPanel.open}>
           <IconButton look={look} label={msg('ui.earlierProgrammes')} glyph="back" onPress={() => shift(-2)} phone />
           <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
           <IconButton look={look} label={msg('ui.laterProgrammes')} glyph="forward-chevron" onPress={() => shift(2)} phone />
@@ -742,7 +735,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             />
           </View>
           <View style={{ flex: 1, minWidth: 0 }} />
-          <Segments<Zoom> look={look} label={msg('live.zoom')} value={zoom} onPick={setZoom} options={zoomOptions} />
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 0 }}>
             <IconButton
               look={look}
@@ -791,7 +783,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
           phone={phoneGrid}
           showGrid={showGrid}
           active={visible}
-          zoom={zoom}
+          guideScale={guideScale}
+          normalTv={normalTv}
           still={still}
           selected={highlighted}
           landing={landing}
@@ -843,7 +836,8 @@ interface BodyProps {
   phone?: GridProps['phone'];
   showGrid: boolean;
   active: boolean;
-  zoom: Zoom;
+  guideScale: GuideScale;
+  normalTv: boolean;
   still: boolean;
   selected: { channel: string; programme: string };
   landing: GridProps['landing'];
@@ -910,7 +904,8 @@ function GuideBody(props: BodyProps) {
         topInToolbar={props.topInToolbar}
         activation={props.activation}
         phone={props.phone}
-        zoom={props.zoom}
+        guideScale={props.guideScale}
+        normalTv={props.normalTv}
         lite={props.lite}
         onViewportDay={props.onViewportDay}
         still={props.still}

@@ -1,3 +1,4 @@
+import { guideScaleMinutes } from './geometry';
 import { guideChannelIdentity, guideChannelRail, guideRulerLabelStride, guideRulerShowsLabel, type GuideChannelIdentity } from './channel-layout';
 import { COMPACT_PHONE_GUIDE_ROW, COMPACT_PHONE_GUIDE_RULER, TOUCH_GUIDE_RULER, touchGuideRail } from './phone-layout';
 import type { GuideCalendarDay } from './viewport-day';
@@ -6,12 +7,12 @@ import { guideCalendarDays, guideClockChannel, guideClockProgramme, guideClockRo
 import type { SharedValue } from 'react-native-reanimated';
 import { useGuideClockEpoch, useGuideMinute } from './clock';
 import { androidGuideRowCache, androidTVGuideDrawingWindow, androidTouchDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvRunwayAt, tvGuideDrawingWindow } from './native-data';
-import { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useImperativeHandle, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type Ref } from 'react';
 import { View, findNodeHandle, useWindowDimensions, type StyleProp, type ViewProps, type ViewStyle } from 'react-native';
 import { GuideNativeFocus, useGuideNavigation } from './focus';
 import type { GridProps } from './grid';
 import { rowDrawing, type RowDrawing } from './drawing';
-import { liveGuideLeft, minuteWidth, railWidth, rowHeight, programmeOverlapping, RULER, type GuideDrive } from './geometry';
+import { liveGuideLeft, railWidth, rowHeight, programmeOverlapping, RULER, type GuideDrive } from './geometry';
 import { guideDayAtMinute, programmeMinute, rowWindow, resolveTimeTarget, type TimeTarget } from './navigation';
 import { startGuideFrames } from './diagnostics';
 import { useRecordingMarks } from './recording';
@@ -135,7 +136,7 @@ function NativeTouchGuideGrid(props: NativeGridProps) {
 }
 
 function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchMetrics }) {
-  const { model, rows, look, small, zoom, Surface, touchMetrics } = props;
+  const { model, rows, look, small, guideScale, normalTv, Surface, touchMetrics } = props;
   const covered = useGuideCovered();
   const active = props.active && !covered;
   const navigation = useGuideNavigation();
@@ -188,13 +189,16 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   const panelWidth = measuredWidth || props.initialWidth;
   const rail = nowList ? 0 : guideChannelRail(touchGuideRail(railWidth(small || compact && !touchGuide, !touch && !web), touchGuide),
     panelWidth, touchGuide && !small);
-  const rulerLabelStride = touchGuide ? guideRulerLabelStride(minuteWidth(small, zoom, panelWidth - rail), fontScale) : 1;
+  const programmeWidth = Math.max(1, panelWidth - rail);
+  const span = guideScaleMinutes(programmeWidth, guideScale, normalTv);
+  const scale = programmeWidth / span;
+  useLayoutEffect(() => { if (active && !nowList) controller?.setGuideSpan(span); }, [active, controller, span, nowList]);
+  const rulerLabelStride = touchGuide ? guideRulerLabelStride(scale, fontScale) : 1;
   const guideTicks = useMemo(() => rulerLabelStride === 1 ? model.ticks : model.ticks.map(tick =>
     guideRulerShowsLabel(tick.minute, rulerLabelStride) ? tick : { ...tick, label: '' }), [model.ticks, rulerLabelStride]);
   const fallbackStart = useRef(Date.now() - Math.max(0, model.nowMinute) * 60000);
   const selection = useMemo(() => touch ? { ...props.selected, times: props.phone?.times ?? '' } : undefined,
     [touch, props.selected.channel, props.selected.programme, props.phone?.times]);
-  const scale = minuteWidth(small, zoom, (measuredWidth || props.initialWidth) - rail);
   const windowLogos = Surface.windowLogos === true;
   const rowBasis = windowLogos ? guideRowsBasis(rows) : undefined;
   const railRows = windowLogos ? rowBasis?.base ?? rows : undefined;
