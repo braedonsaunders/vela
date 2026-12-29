@@ -16,7 +16,7 @@ import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
 import { SectionPressScope, type Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
-import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
+import { SectionCurrentContext, SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
 import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
@@ -248,10 +248,12 @@ function SectionScenes({ focused, sectionKey, fullWidth, retainGuide, reducedMot
           >
             <SectionFocusBoundary sceneKey={scene.key} bind={guideBinder}
               active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}>
-              <SectionFocusContext.Provider value={focused && isCurrent}>
-                {!fullWidth || scene.key === 'home:home' ? scene.content
-                  : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
-              </SectionFocusContext.Provider>
+              <SectionCurrentContext.Provider value={isCurrent}>
+                <SectionFocusContext.Provider value={focused && isCurrent}>
+                  {!fullWidth || scene.key === 'home:home' ? scene.content
+                    : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
+                </SectionFocusContext.Provider>
+              </SectionCurrentContext.Provider>
             </SectionFocusBoundary>
           </SectionScene>
         );

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
-import { PanResponder, StyleSheet, View, type ViewStyle } from 'react-native';
+import { Modal, PanResponder, StyleSheet, View, type ViewStyle } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { msg } from '@vela/core';
 import { hexColour, parseColour } from '../../screen/colour';
@@ -111,7 +111,7 @@ export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bott
     node?.querySelector<HTMLElement>('[role="button"]')?.focus({ preventScroll: true });
   }, [open]);
 
-  return (
+  const content = (
     <View pointerEvents={open ? 'box-none' : 'none'} aria-hidden={!open} importantForAccessibility={open ? 'auto' : 'no-hide-descendants'}
       {...{ inert: !open }} style={[StyleSheet.absoluteFill, { zIndex: 30, overflow: 'hidden', touchAction: 'pan-y pinch-zoom' } as ViewStyle]}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: look.scrimMid }, dim]} {...gestures.panel}>
@@ -138,4 +138,6 @@ export function GuideGroupPanel({ look, filter, groups, onPick, width, top, bott
       </Animated.View>
     </View>
   );
+  return open ? <Modal visible transparent animationType="none" statusBarTranslucent navigationBarTranslucent
+    supportedOrientations={['portrait', 'landscape']} onRequestClose={() => settle(false)}>{content}</Modal> : content;
 }

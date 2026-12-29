@@ -535,7 +535,8 @@ export function FilterMenu({
   maxWidth?: number;
 }) {
   const gap = compact ? 6 : 0;
-  const { open, close, box, room, anchor, toggle } = useGuideMenu(gap);
+  const floating = phone || FLOATS;
+  const { open, close, box, room, anchor, toggle } = useGuideMenu(gap, false, floating);
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
     <View ref={box} style={{ position: 'relative', zIndex: 20 }}>
@@ -562,7 +563,7 @@ export function FilterMenu({
           <Glyph name="forward-chevron" size={12} color={look.inkSecondary} />
         </View>
       </Chip>}
-      {open ? <GuideMenuPopover look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth} anchor={anchor} onClose={close}>
+      {open ? <GuideMenuPopover floating={floating} look={look} top={(compact ? COMPACT.size : 44) + gap} room={room} maxWidth={maxWidth} anchor={anchor} onClose={close}>
         <GuideMenuItems look={look} options={channelFilterOptions(groups)} selected={filter} room={room - 14} maxWidth={maxWidth} onClose={close} onPick={value => {
           onPick(value);
           close();

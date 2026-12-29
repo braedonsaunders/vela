@@ -112,8 +112,10 @@ const none = () => () => {};
 
 export function useGuideCovered(): boolean {
   const live = useLiveContext();
-  const controller = live?.GuideSurface?.retainWhileCovered ? live.controller : undefined;
-  const read = useCallback(() => controller?.guideIsCovered === true, [controller]);
+  const controller = live?.controller;
+  const canRetain = live?.GuideSurface?.retainWhileCovered === true;
+  const read = useCallback(() => !!controller?.guideIsCovered &&
+    (canRetain || controller.guidePreviewRetained), [canRetain, controller]);
   return useSyncExternalStore(controller?.subscribe ?? none, read, read);
 }
 

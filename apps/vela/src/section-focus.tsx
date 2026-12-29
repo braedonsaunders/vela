@@ -1,5 +1,7 @@
 import { createContext, useContext } from 'react';
 
+export const SectionCurrentContext = createContext(false);
+
 export const SectionFocusContext = createContext<boolean | null>(null);
 
 export function useSectionFocus(): boolean | null {

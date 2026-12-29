@@ -72,10 +72,13 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
     },
   }));
 
+  const retainedSession = useRef<string | undefined>(undefined);
   const previewShown = !!preview?.shown && !covered && !tile.fullscreen;
   const pipHeld = live?.controller.guidePictureInPictureHeld === true;
+  const retainsPresentedSession = live?.controller.guidePreviewRetained === true &&
+    retainedSession.current !== undefined && retainedSession.current === tile.plan?.sessionId;
   const plan = phonePicturePlan(tile, promoted.current,
-    pipHeld || keepsGuidePreview(preview, covered, tile.muted), watch?.view.plan);
+    pipHeld || keepsGuidePreview(preview, covered, tile.muted, retainsPresentedSession), watch?.view.plan);
   const previewPip = !tile.fullscreen &&
     (pipHeld || automaticPreviewPiP && previewShown && tile.state === 'playing' && tile.picturePresented);
   const pipCandidate = previewPip ? plan?.sessionId : undefined;
@@ -86,7 +89,10 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const Player = live?.Player;
   useEffect(() => { if (!plan) setPictureInPictureWindow(false); }, [plan]);
   useLayoutEffect(() => {
-    if (!watch && previewShown) promoted.current = null;
+    if (!watch && previewShown) {
+      promoted.current = null;
+      retainedSession.current = plan?.sessionId;
+    }
     drawn.current = Player && previewShown && plan ? { channel: tile.channelId, session: plan.sessionId } : null;
   }, [Player, plan, previewShown, tile.channelId, watch]);
   const watchView = watch?.view;

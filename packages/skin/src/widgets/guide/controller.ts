@@ -178,6 +178,15 @@ export class LiveController {
   private readEpoch = 0;
   private guideVisit = 0;
   private guideCovered = false;
+  private retainCoveredPreview = false;
+
+  get guidePreviewRetained(): boolean { return this.retainCoveredPreview; }
+
+  retainGuidePreview(retain: boolean): void {
+    if (this.retainCoveredPreview === retain) return;
+    this.retainCoveredPreview = retain;
+    this.sync();
+  }
   private guideRevealing = false;
   private visibleRows?: string[];
   private calendar = 0;
@@ -1885,7 +1894,7 @@ export class LiveController {
   }
 
   private updateTile(): void {
-    const inGuide = !this.guideCovered && (this.surfaces.get('guide')?.previews ?? 0) > 0;
+    const inGuide = (!this.guideCovered || this.retainCoveredPreview) && (this.surfaces.get('guide')?.previews ?? 0) > 0;
     const ambient = inGuide || (this.surfaces.get('home')?.previews ?? 0) > 0;
     if (!inGuide) this.openingTuneOrder = undefined;
     const opening = this.load === 'loading' ? this.openingTuneOrder : undefined;

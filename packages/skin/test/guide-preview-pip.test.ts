@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { PlaybackPlan } from '@vela/player-api';
 import { LiveController, type LiveOptions } from '../src/widgets/guide/controller';
+import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer } from '../src/widgets/guide/phone-picture-plan';
 
 async function preview() {
   const plan = { sessionId: 'preview-one', channelId: 'one' } as PlaybackPlan;
@@ -88,5 +89,48 @@ test('leaving with automatic PiP off, or without a native PiP entry, releases th
     } finally {
       controller.dispose();
     }
+  }
+});
+
+test('touch covers and slot changes keep the presented plan and player identity until Live TV is left', async () => {
+  const { controller, plan, starts, stops } = await preview();
+  const Player = () => null;
+  const shown = { shown: true };
+  const picture = (slot: { shown: boolean; holdWhileHidden?: boolean } | null) => {
+    const tile = controller.view().tile;
+    const selected = phonePicturePlan(tile, null, keepsGuidePreview(slot, controller.guideIsCovered, tile.muted,
+      controller.guidePreviewRetained && tile.plan?.sessionId === plan.sessionId));
+    return selected && phonePicturePlayer(Player, selected, {});
+  };
+  try {
+    controller.retainGuidePreview(true);
+    const original = picture(shown);
+    expect(original?.key).toBe(plan.sessionId);
+    const expectSame = (slot: Parameters<typeof picture>[0]) => {
+      const current = picture(slot);
+      expect(current?.props.plan).toBe(plan);
+      expect(current?.key).toBe(original?.key);
+      expect(current?.type).toBe(original?.type);
+    };
+    for (const covered of [false, true]) {
+      controller.setGuideCovered(covered);
+      expectSame(shown);
+      expectSame({ shown: false, holdWhileHidden: true });
+      expectSame(null);
+      controller.setGuideWidth(707);
+      expectSame(null);
+      controller.setGuideWidth(823);
+      expectSame(shown);
+      controller.setGuideCovered(false);
+      expectSame(shown);
+    }
+    expect(starts).toEqual(['one']);
+    expect(stops).toEqual([]);
+    controller.setGuideCovered(true);
+    controller.retainGuidePreview(false);
+    expect(picture(null)).toBeUndefined();
+    expect(stops).toEqual([plan.sessionId]);
+  } finally {
+    controller.dispose();
   }
 });

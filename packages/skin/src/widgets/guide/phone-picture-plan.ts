@@ -26,8 +26,8 @@ export function phonePictureSnapshot(plan: PlaybackPlan | null, snapshot: Snapsh
     ? snapshot : undefined;
 }
 
-/** A touch guide can hide its picture without giving up the preview. Covered routes still release it. */
+/** A cover or temporarily absent slot can retain only the already presented preview. */
 export function keepsGuidePreview(preview: { shown: boolean; holdWhileHidden?: boolean } | null,
-  covered: boolean, muted: boolean): boolean {
-  return !!preview && !covered && (preview.shown || preview.holdWhileHidden === true || !muted);
+  covered: boolean, muted: boolean, retainsPresentedSession = false): boolean {
+  return retainsPresentedSession || !!preview && !covered && (preview.shown || preview.holdWhileHidden === true || !muted);
 }
