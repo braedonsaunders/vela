@@ -27,13 +27,13 @@ export type RecordingMark = 'scheduled' | 'recording' | 'conflict' | '';
 
 export type RecordingAction = 'record' | 'recordSeries' | 'cancel' | 'stop' | 'cancelSeries';
 
-export interface RecordableProgramme { id: string; ended: boolean; seriesEligible?: boolean }
+export interface RecordableProgramme { id: string; ended: boolean; seriesEligible?: boolean; guideGap?: boolean }
 
 const ACTIVE: ReadonlySet<V.LiveRecordingStatus> = new Set(['scheduled', 'conflict', 'recording']);
 
-/** A programme the guide can name to the server: archive ranges have no programme id. */
-export function recordable(programme: Pick<RecordableProgramme, 'id'>): boolean {
-  return !!programme.id && !programme.id.startsWith('archive-range:');
+/** A programme the guide can name to the server: archive ranges have no programme id, filled time is no programme. */
+export function recordable(programme: Pick<RecordableProgramme, 'id' | 'guideGap'>): boolean {
+  return !!programme.id && !programme.guideGap && !programme.id.startsWith('archive-range:');
 }
 
 /** Which recording actions a programme offers, in display order. */

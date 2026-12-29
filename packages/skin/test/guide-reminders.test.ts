@@ -15,6 +15,9 @@ test('the guide offers a reminder only on an identified future programme with a 
   expect(canRemind({ ...future, ended: true })).toBe(false);
   expect(canRemind({ ...future, id: '' })).toBe(false);
   expect(canRemind({ ...future, span: 0 })).toBe(false);
+  // Time the server filled in has no programme to wait for, unless it is an event's confirmed start.
+  expect(canRemind({ ...future, id: 'gap:one:1', guideGap: true })).toBe(false);
+  expect(canRemind({ ...future, id: 'event:one:abc', guideGap: true })).toBe(true);
 });
 
 test('reminder mark queries stay in stable visible guide buckets', () => {

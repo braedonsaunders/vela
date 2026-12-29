@@ -42,6 +42,20 @@ function fakeApi(channels: V.Channel[], programmes: V.Programme[], pageSize = 10
 let scopes = 0;
 const scope = () => `test-${++scopes}`;
 
+test('what the server says about recording a programme reaches the guide, before and after the clock moves', async () => {
+  const { api } = fakeApi([channel(1)], [
+    programme('c1', 'film', NOW + HOUR, NOW + 2 * HOUR, { seriesEligible: false }),
+    programme('c1', 'event:c1:cup', NOW + 2 * HOUR, NOW + 3 * HOUR, { seriesEligible: false, guideGap: true }),
+    programme('c1', 'show', NOW + 3 * HOUR, NOW + 4 * HOUR),
+  ]);
+  const model = await loadGuide(api, 0, NOW, scope());
+  const facts = (list: typeof model.channels[number]['programmes']) =>
+    ['film', 'event:c1:cup', 'show'].map(id => list.find(p => p.id === id)).map(p => [p?.seriesEligible, p?.guideGap === true]);
+  const expected = [[false, false], [false, true], [true, false]];
+  expect(facts(model.channels[0]!.programmes)).toEqual(expected);
+  expect(facts(model.channels[0]!.programmes.map(p => guideClockProgramme(p, NOW + MINUTE)))).toEqual(expected);
+});
+
 for (const status of [404, 503]) {
   test(`Android TV runway uses paged listings when the wide endpoint returns ${status}`, async () => {
     const channels = [channel(1), channel(2)];

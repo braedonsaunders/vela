@@ -29,6 +29,12 @@ describe('guide eligibility', () => {
     expect(programmeCatchUp(programme(NOW - 10 * MINUTE, NOW + 20 * MINUTE), 7, NOW, both)).toBe('startOver');
   });
 
+  test('time the server filled in has nothing to replay, whatever the channel archives', () => {
+    const filled = { ...programme(NOW - 2 * HOUR, NOW - HOUR), guideGap: true };
+    expect(programmeCatchUp(filled, 7, NOW, both)).toBeNull();
+    expect(programmeCatchUp({ ...filled, catchUp: true }, 7, NOW, both)).toBeNull();
+  });
+
   test('upcoming programmes and channels without an archive are not replayable', () => {
     expect(programmeCatchUp(programme(NOW + MINUTE, NOW + HOUR), 7, NOW, both)).toBeNull();
     expect(programmeCatchUp(programme(NOW - 2 * HOUR, NOW - HOUR), undefined, NOW, both)).toBeNull();

@@ -1,6 +1,7 @@
 import { msg, type GuideProgramme } from '@vela/core';
 
-export function canRemind(programme: Pick<GuideProgramme, 'id' | 'name' | 'airing' | 'ended' | 'span'>): boolean {
+export function canRemind(programme: Pick<GuideProgramme, 'id' | 'name' | 'airing' | 'ended' | 'span' | 'guideGap'>): boolean {
+  if (programme.guideGap && !programme.id.startsWith('event:')) return false;
   return !!programme.id && !!programme.name.trim() && programme.span > 0 && !programme.airing && !programme.ended;
 }
 

@@ -33,6 +33,8 @@ export interface GuideProgramme {
   /** A future programme's start for people: minutes within the hour, else its clock time and day. */
   startsLabel: string;
   seriesEligible?: boolean;
+  /** The server filled unlisted time with this; only an `event:` one stands for something that starts. */
+  guideGap?: boolean;
   episode: string; rating: string; genre: string; tone: number; art: string; artFit?: ArtworkRef['fit'];
   /** Plays from the channel's archive if the server offers catch-up: ended (catchUp), or on air from its
    * start (startOver); '' otherwise. Projected with the clock, so a cached page moves along. */
@@ -1022,7 +1024,7 @@ function projectGuideProgramme(p: Programme, { from: a, until: b, labels }: Guid
     const depth = Math.max(0, archiveDays ?? 0);
     const limit = a + depth * DAY;
     const indefinite = p.catchUp === true || p.catchUp == null && !depth && p.startOver === true;
-    const replay = !offer.archive || p.catchUp === false ? 0
+    const replay = !offer.archive || p.guideGap || p.catchUp === false ? 0
       : indefinite ? Number.MAX_SAFE_INTEGER : limit >= b ? limit : 0;
     raw = [a, b, p.episodeTitle ?? '', p.seasonNumber ?? 0, p.episodeNumber ?? 0, replay];
   }
@@ -1055,6 +1057,7 @@ function projectGuideProgramme(p: Programme, { from: a, until: b, labels }: Guid
     get art() { return labels.art; },
     get artFit() { return labels.artFit; },
     airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
+    seriesEligible: labels.seriesEligible, ...(p.guideGap ? { guideGap: true } : {}),
     at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
   }, clockProgramme, raw);
 }

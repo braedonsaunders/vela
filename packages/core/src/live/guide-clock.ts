@@ -64,7 +64,7 @@ export function guideClockProgramme(programme: GuideProgramme, now: number | und
     get remainingLabel() { return current.remainingLabel; },
     get startsInLabel() { return current.startsInLabel; },
     get startsLabel() { return current.startsLabel; },
-    replay: current.replay, seriesEligible: programme.seriesEligible,
+    replay: current.replay, seriesEligible: programme.seriesEligible, guideGap: programme.guideGap,
     archiveRange: current.archiveRange,
   }, clock, rawProgrammes.get(programme));
 }

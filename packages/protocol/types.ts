@@ -741,6 +741,9 @@ export interface Channel { id: ID; number: string; name: string; kind: string; a
 export interface Programme { id: ID; channelId: ID; name: string; summary: string; start: Timestamp; end: Timestamp;
   titleId?: ID; episodeTitle?: string; seasonNumber?: number; episodeNumber?: number; artwork: ArtworkRef[]; rating?: string; genres?: string[];
   seriesEligible?: boolean;
+  /** Fills time without a listing: never recorded or replayed. One with an `event:` id is an event
+   * channel's confirmed start, which takes a reminder; any other takes none. */
+  guideGap?: boolean;
   /** Hints from the server, absent when false: ended and inside the archive (catchUp), or on air with its
    * start inside the archive (startOver). Clients recompute from archiveDays as time passes. */
   catchUp?: boolean; startOver?: boolean }

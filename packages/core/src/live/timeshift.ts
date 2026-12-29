@@ -34,7 +34,7 @@ export function guideProgrammeKey(programme: Pick<V.Programme, 'id' | 'channelId
 /** Why a programme cannot play from the archive, for the programme panel's note. */
 export type CatchUpRefusal = 'no-archive' | 'too-old' | 'upcoming';
 
-type Timed = Pick<V.Programme, 'start' | 'end' | 'catchUp' | 'startOver'>;
+type Timed = Pick<V.Programme, 'start' | 'end' | 'catchUp' | 'startOver' | 'guideGap'>;
 
 /**
  * The A4 rule, recomputed with the caller's clock because guide pages are cached for minutes and a
@@ -43,7 +43,7 @@ type Timed = Pick<V.Programme, 'start' | 'end' | 'catchUp' | 'startOver'>;
  * Without archive depth, a cached Start over flag can carry forward when the programme ends.
  */
 export function programmeCatchUp(programme: Timed, archiveDays: number | undefined, now: number, offer: CatchUpOffer): CatchUpKind | null {
-  if (!offer.archive) return null;
+  if (!offer.archive || programme.guideGap) return null;
   const start = Date.parse(programme.start), end = Date.parse(programme.end);
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start || start > now) return null;
   const ended = end <= now;
