@@ -7,11 +7,12 @@
 //   `min(index, 3) * 70ms`, skipped when `still` is true).
 // - Calls `requestNeeds` when a section with `needs: string[]` is about to mount.
 // - Gives standalone pages a hidden level-1 heading on the web.
-// - Wraps Apple TV sections with focusable children in a `FocusBand` for per-section focus
+// - Wraps sections with focusable children on hosts with system focus in a `FocusBand` for per-section focus
 //   memory. `ScopedRecordNode` limits record-driven updates to the section reading the record.
 import { Component, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
+import { hasChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../screen/transition';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { InheritedContext, useHost } from '../host';
@@ -164,7 +165,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const viewportTop = guidedTV && !embedded && !isPage ? look.barTop : 0;
   const bottomPad = embedded ? content.bottom ?? 0 : px(isPage ? 48 : 64) + (isPage ? 0 : gap);
   // The surrounding route has already applied the horizontal safe area.
-  // Pre-27 plugin pages keep their own insets on child sections (including Sports).
+  // Pre-27 plugin pages keep their own insets on child sections.
   const measure = { viewport: host.viewport, fontSize: parentText.fontSize, axis: 'x' as const };
   const rootPadding = !embedded && node.pageGutter
     ? boxStyle(sectionsPagePadding(node, ctx, host.env), measure).style
@@ -190,26 +191,20 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   }
   const text = inheritText(parentText, inheritedRows, host.viewport);
 
-  const page = ctx.screen?.page;
-  const inTransition = page?.changing?.some(name => page.pending[name]);
-  // Check the previous values only to reserve the section's place. Its content always reads the
-  // current scope, even when a condition that normally hides empty sections would hide loading.
-  const held = inTransition && ctx.screen
-    ? { ...ctx, screen: { ...ctx.screen, page: { ...ctx.screen.page, changing: undefined } } }
-    : undefined;
+  const held = heldSourceConditions(ctx);
   const visibleChildren = loading ? [] : node.children.flatMap((child, index) => {
-    if (sectionWhenHolds(child, ctx, host.env)) return [{ child, index, loading: false }];
-    return held && sectionWhenHolds(child, held, host.env) ? [{ child, index, loading: true }] : [];
+    const visibility = sectionVisibility(child, ctx, host.env, held);
+    return visibility === 'hidden' ? [] : [{ child, index, loading: visibility === 'held' }];
   });
   const mountedCount = useStreamedCount(visibleChildren.length);
 
   // Trigger lazy `needs` for sections that are mounted or next up to mount.
   useEffect(() => {
     if (!runtime?.requestNeeds || loading) return;
-    const upcoming = visibleChildren.slice(0, Math.min(visibleChildren.length, mountedCount + 1));
+    const upcoming = visibleChildren.slice(0, mountedCount + 1);
     const needed = new Set<string>();
     // An experience page reads only what its shown branches need (music Home never reads the spoken
-    // shelves); a plugin page keeps reading every child's, as Sports was tuned against.
+    // shelves); a standalone page also preloads its other sections.
     for (const child of embedded ? [] : node.children) {
       for (const s of collectNodeNeeds(child)) needed.add(s);
     }
@@ -279,19 +274,25 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
           </Text>
         ) : null}
         {shown.map(({ child, index, loading }, idx) => {
-          const rawId = (child as { id?: Template; testId?: Template })?.id ?? (child as { testId?: Template })?.testId;
-          const id = (rawId ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
-          const rendered = loading ? <SectionsPlaceholder look={look} />
-            : <ScopedRecordNode node={child} ctx={ctx} renderNode={runtime.renderNode} />;
+          const keepControls = hasChoiceControls(child);
+          const rawId = child.id ?? child.testId;
+          // A label or id bound to the changing data cannot identify a mounted control shell.
+          const id = (keepControls && typeof rawId !== 'string' ? '' : rawId
+            ? fill(rawId, loading ? held ?? ctx : ctx, host.env).trim() : '') || `section-${index}`;
+          const [content, placeholder] = sectionContent<ReactNode>(
+            <ScopedRecordNode key="content" node={child} ctx={ctx} renderNode={runtime.renderNode} />,
+            loading ? <SectionsPlaceholder key="loading" look={look} /> : null, loading, keepControls,
+          );
+          const rendered = <>{content}{placeholder}</>;
+          // Hosts with guided focus already remember focus in tabs and shelves. An outer
+          // guide would intercept vertical navigation when its conditional content is empty.
+          const band = !guidedTV && (keepControls || !loading && hasFocusableChild(child))
+            ? <FocusBand>{rendered}</FocusBand>
+            : rendered;
           return (
             <SectionBoundary key={id} name={id}>
               <SectionRise look={look} index={Math.min(idx, FIRST_SECTIONS)}>
-                {/* Android offers autoFocus guides to FocusFinder even when conditional
-                    content leaves them empty. Tabs and shelves retain focus at the row
-                    level without an outer guide intercepting vertical navigation. */}
-                {!guidedTV && !loading && hasFocusableChild(child)
-                  ? <FocusBand>{rendered}</FocusBand>
-                  : rendered}
+                {band}
               </SectionRise>
             </SectionBoundary>
           );

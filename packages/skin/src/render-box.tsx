@@ -1,3 +1,4 @@
+import { heldChoiceControls } from './screen/transition';
 import { planCollection } from './collection/plan';
 import { CollectionView } from './collection/view';
 import type { ArtworkAvailability } from './artwork-failure';
@@ -1048,7 +1049,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     } else {
       const cells = node.children.flatMap((child, i) => child.kind === 'repeat'
         ? items(child, ctx, env).filter(c => holds(child.when, c, env)).map(c => <SkinNode key={`${i}:${itemKey(child, c, env)}`} node={child.item} ctx={c} />)
-        : holds(child.when, ctx, env) ? [<SkinNode key={i} node={child} ctx={ctx} />] : []);
+        : holds(child.when, ctx, env) || heldChoiceControls(child, ctx, env) ? [<SkinNode key={i} node={child} ctx={ctx} />] : []);
       const search = repeat?.kind === 'repeat' && (repeat.over === 'search.titles' || repeat.over === 'search.sectionResults');
       const libraryItems = repeat?.kind === 'repeat' && repeat.over === 'library.items'
         && repeat.implicitLimit && !repeat.when.length;

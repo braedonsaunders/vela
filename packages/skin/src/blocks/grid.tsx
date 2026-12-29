@@ -13,6 +13,7 @@ import { useBlockLook } from './look';
 import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type GridBlockNode } from './types';
 import { PillButton } from './media/parts';
+import { screenSourceName } from '../screen/scope';
 import { ContentLoader } from '../widgets/common/loading';
 import { ScrollSentinel } from '../widgets/common/sentinel';
 import { LARGE_CARD_TEXT_SCALE, titleGridColumns } from '../title-text';
@@ -54,7 +55,10 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
     ? sourcePageCursor(page?.sources[paging.source], paging.spec) : undefined;
   const continuation = paging ? page?.continuations?.[paging.source] : undefined;
   const loadMore = () => { if (paging) runtime.loadNextPage?.(paging.source); };
-  if (!rows.length && !cursor) return null;
+  const source = screenSourceName(node.items.path);
+  if (!rows.length && !cursor) {
+    return source && page?.pending[source] && page.changing?.includes(source) ? <ContentLoader inline /> : null;
+  }
 
   const ownStyle = translateOwnStyle(node, ctx, host.env, host);
   const hasOwnPadding =

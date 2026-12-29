@@ -5,7 +5,7 @@
 // page of the same experience moves the address; the rest leaves as any screen's actions do. Each
 // page keeps its scroll by its key. The active skin's overrides of the experience apply to both
 // (resolveScreenDocument). The app shows this only where the experience has a shell.
-import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { FocusBoundary } from '../focus-boundary';
 import { ScreenActive } from '../screen-active';
@@ -14,7 +14,7 @@ import { usePageTop } from '../page-header';
 import { builtinDocument, builtinHref, builtinScreenId } from '../resolve/builtin';
 import type { TvFocusGuideRef } from '../tv-focus';
 import { ScreenView, type ScreenAppActions, type ScreenDestination, type ScreenStateHandle } from './host';
-import { HOME_PLACE, placeKey, retainExperiencePages, type ExperiencePlace } from './experience-route';
+import { HOME_PLACE, placeKey, showExperiencePage, type ExperiencePlace, type MountedExperiencePage } from './experience-route';
 
 export interface ExperienceViewProps {
   experience: string;
@@ -51,13 +51,26 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
   const screen = builtinScreenId(experience);
   const place = drawnPlace(experience, asked);
   const key = placeKey(place);
-  const [history, setHistory] = useState(() => ({ current: place, pages: [place] as readonly ExperiencePlace[] }));
-  if (retainPage && placeKey(history.current) !== key) {
-    setHistory({ current: place, pages: retainExperiencePages(history.pages, history.current, place) });
+  const [history, setHistory] = useState(() => {
+    const current = { place, instance: 0, scrollAddress: key };
+    return { current, pages: [current] as readonly MountedExperiencePage[] };
+  });
+  const replacements = useRef<string[]>([]);
+  if (placeKey(history.current.place) !== key) {
+    setHistory(showExperiencePage(history.pages, history.current, place, !!retainPage, replacements.current.includes(key)));
   }
+  useLayoutEffect(() => {
+    const at = replacements.current.lastIndexOf(key);
+    replacements.current = at >= 0 ? replacements.current.slice(at + 1) : [];
+  }, [key]);
+  const replacePlace = useCallback((next: ExperiencePlace) => {
+    if (placeKey(next) !== key) replacements.current.push(placeKey(next));
+    go(next, { replace: true });
+  }, [go, key]);
   // A navigate within the experience is a new address; setParams replaces the page's.
   const navigate = useCallback((to: ScreenDestination) => {
     if (to.kind === 'page' && (!to.screen || to.screen === screen)) {
+      replacements.current = [];
       go({ page: to.page || 'home', params: Object.fromEntries(Object.entries(to.params).filter(([name, v]) => name !== 'library' && typeof v === 'string')) });
       return;
     }
@@ -65,29 +78,30 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
   }, [actions, go, screen]);
   const pageActions = useMemo<ScreenAppActions>(() => ({
     ...actions, navigate,
-    setParams: params => go({ page: place.page, params: Object.fromEntries(Object.entries(params).filter(([name]) => name !== 'library')) }, { replace: true }),
-  }), [actions, navigate, go, place.page]);
+    setParams: params => replacePlace({ page: place.page, params: Object.fromEntries(Object.entries(params).filter(([name]) => name !== 'library')) }),
+  }), [actions, navigate, replacePlace, place.page]);
   const shellParams = useMemo(() => ({ library: libraryId }), [libraryId]);
   const shellTarget = useMemo(() => ({ kind: 'screen' as const, id: screen, page: 'shell' }), [screen]);
   const inline = content !== undefined;
   const pageChildren = inline ? content : pageHeader;
   const pageHost = useMemo(() => pageChildren === undefined ? host : { ...host, children: pageChildren }, [pageChildren, host]);
-  const pageFor = (entry: ExperiencePlace) => (
-    <ExperiencePage key={placeKey(entry)} place={entry} experience={experience} libraryId={libraryId} host={pageHost}
-      active={active} route={!inline && pageHeader === undefined} actions={actions} navigate={navigate} go={go} rememberScroll={pageHeader === undefined} />
+  const pageFor = (entry: MountedExperiencePage) => (
+    <ExperiencePage key={entry.instance} place={entry.place} experience={experience} libraryId={libraryId} host={pageHost}
+      active={active} route={!inline && pageHeader === undefined} actions={actions} navigate={navigate} replacePlace={replacePlace}
+      scrollAddress={entry.scrollAddress} rememberScroll={pageHeader === undefined} />
   );
   const page = retainPage ? (
     <View style={{ flex: 1 }}>
       {history.pages.map(entry => {
-        const shown = placeKey(entry) === key;
+        const shown = entry === history.current;
         return (
-          <RetainedPage key={placeKey(entry)} shown={shown} active={active}>
-            {retainPage(entry, pageFor(entry))}
+          <RetainedPage key={entry.instance} shown={shown} active={active}>
+            {retainPage(entry.place, pageFor(entry))}
           </RetainedPage>
         );
       })}
     </View>
-  ) : pageFor(place);
+  ) : pageFor(history.current);
   // The shell draws the page where its document puts the `children` slot.
   const shellHost = useMemo<SkinHost>(() => ({ ...host, children: page }), [host, page]);
   // The shell starts below the skin's navigation, wherever the skin draws it (overlay or in flow): the
@@ -103,10 +117,12 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
   );
 }
 
-function ExperiencePage({ place, experience, libraryId, host, active, route, actions, navigate, go, rememberScroll }: {
+function ExperiencePage({ place, experience, libraryId, host, active, route, actions, navigate, replacePlace, scrollAddress, rememberScroll }: {
   place: ExperiencePlace; experience: string; libraryId: string; host: SkinHost;
   active: boolean; route: boolean; actions: ScreenAppActions; rememberScroll: boolean;
-  navigate(to: ScreenDestination): void; go: ExperienceViewProps['go'];
+  navigate(to: ScreenDestination): void;
+  replacePlace(next: ExperiencePlace): void;
+  scrollAddress: string;
 }) {
   const key = placeKey(place);
   const screen = builtinScreenId(experience);
@@ -116,10 +132,10 @@ function ExperiencePage({ place, experience, libraryId, host, active, route, act
   const params = useMemo(() => ({ ...place.params, library: libraryId }), [key, libraryId]);
   const pageActions = useMemo<ScreenAppActions>(() => ({
     ...actions, navigate,
-    setParams: next => go({ page: place.page, params: Object.fromEntries(Object.entries(next).filter(([name]) => name !== 'library')) }, { replace: true }),
-  }), [actions, navigate, go, place.page]);
+    setParams: next => replacePlace({ page: place.page, params: Object.fromEntries(Object.entries(next).filter(([name]) => name !== 'library')) }),
+  }), [actions, navigate, replacePlace, place.page]);
   return <ScreenView target={target} href={builtinHref(experience, place.page)} params={params} host={host}
-    active={active} route={route} actions={pageActions} scrollKey={rememberScroll ? `${experience}:${libraryId}:${key}` : undefined} />;
+    active={active} route={route} actions={pageActions} scrollKey={rememberScroll ? `${experience}:${libraryId}:${scrollAddress}` : undefined} />;
 }
 
 function RetainedPage({ shown, active, children }: { shown: boolean; active: boolean; children: ReactNode }) {

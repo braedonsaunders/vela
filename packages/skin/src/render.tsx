@@ -29,6 +29,7 @@ import { screenNodeReads, fill, holds, type RNode, type RPress } from './resolve
 import { trailerCard } from './resolve/trailer-card';
 import { type Ctx, type Env } from './vocabulary';
 import { itemKey, items, sameScreenBindings } from './screen/items';
+import { heldChoiceControls } from './screen/transition';
 import { BlockView } from './screen/block-view';
 import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
@@ -545,7 +546,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const box = <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
     return <MenuPresence shown={holds(node.when, ctx, env, artwork)} still={env.still}>{withBoxArtwork(node, ctx, artwork, box)}</MenuPresence>;
   }
-  if (!holds(node.when, ctx, env, artwork)) return null;
+  if (!holds(node.when, ctx, env, artwork) && !heldChoiceControls(node, ctx, env)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
   if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} artwork={artwork} />;
   switch (node.kind) {

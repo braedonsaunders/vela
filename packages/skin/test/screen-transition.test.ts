@@ -1,4 +1,12 @@
 import { expect, test } from 'bun:test';
+import { createElement } from 'react';
+import type { ScreenDocument } from '@vela/protocol/screen';
+import type { TabsNode } from '@vela/protocol/skin';
+import { fill } from '../src/resolve';
+import { resolveScreenDocument } from '../src/resolve/screen';
+import { screenItems, screenRoot } from '../src/screen/items';
+import { hasChoiceControls, heldChoiceControls, heldSourceConditions, sectionContent, sectionVisibility } from '../src/screen/transition';
+import type { Ctx, Env } from '../src/vocabulary';
 import { resolveActiveTabValue, shelfFocusPadding } from '../src/blocks/layout-math';
 import { allowsScreenActivation } from '../src/screen/opening-activation';
 import { pickerWaitsForRow, screenSource, type ScreenScope } from '../src/screen/scope';
@@ -33,3 +41,64 @@ test('a remote opening press and repeat cannot activate the destination', () => 
   expect(allowsScreenActivation(1600, 1000, 1590)).toBe(false);
   expect(allowsScreenActivation(1600, 1000, -Infinity)).toBe(true);
 });
+
+test('a held section keeps its control element in the same slot and hides its old rows', () => {
+  const before = sectionFixture();
+  const { env, full, empty, ctx, pending } = before;
+  expect(sectionVisibility(full, ctx, env, undefined)).toBe('shown');
+  expect(sectionVisibility(full, pending, env, heldSourceConditions(pending))).toBe('held');
+  expect(sectionVisibility(empty, pending, env, heldSourceConditions(pending))).toBe('hidden');
+  expect(hasChoiceControls(full)).toBe(true);
+  expect(heldChoiceControls(full, pending, env)).toBe(true);
+  expect(screenSource(pending.screen, 'results')).toBeUndefined();
+  const section = createElement('section', { key: 'content' }, createElement('button', { key: 'picker-b' }));
+  const placeholder = createElement('div', { key: 'loading', role: 'progressbar' });
+  expect(sectionContent(section, placeholder, false, true)).toEqual([section, null]);
+  expect(sectionContent(section, placeholder, true, true)[0]).toBe(section);
+  expect(sectionContent(section, placeholder, true, true)[1]).toBe(placeholder);
+  expect(sectionContent(section, placeholder, false, true)[0]).toBe(section);
+  expect(sectionContent(section, placeholder, true, false)).toEqual([null, placeholder]);
+});
+
+test('the empty answer reveals a different section with the same picker identity', () => {
+  const { env, full, empty, ctx, answered } = sectionFixture();
+  expect(sectionVisibility(full, answered, env, undefined)).toBe('hidden');
+  expect(sectionVisibility(empty, answered, env, undefined)).toBe('shown');
+  const chipId = (section: typeof full, scope: Ctx) => {
+    const picker = section.children[0]!;
+    if (picker.kind !== 'tabs') throw new Error('Expected a picker');
+    const item = screenItems(picker.items, scope, env)[1]!;
+    return fill(picker.chip.testId, item, env);
+  };
+  expect(chipId(full, ctx)).toBe('picker-b');
+  expect(chipId(empty, answered)).toBe(chipId(full, ctx));
+});
+
+function sectionFixture() {
+  const picker: TabsNode = {
+    type: 'tabs', over: 'src.options', as: 'option', value: '{option.id}', label: '{option.id}',
+    bind: { param: 'choice' }, testId: 'picker-{option.id}',
+  };
+  const document: ScreenDocument = {
+    schema: 1, kind: 'screen', screen: 'fixture', page: 'index', version: '1', title: 'Fixture',
+    renderer: 19, presentation: 'section', sources: {}, tree: {
+      type: 'sections', children: [
+        { type: 'box', when: [{ test: 'src.results.rows.0' }], children: [picker] },
+        { type: 'box', when: [{ test: 'src.results.rows.0', not: true }], children: [picker] },
+      ],
+    },
+  };
+  const tree = resolveScreenDocument(document, { width: 1000 }, 'en', {}).tree;
+  if (tree.kind !== 'sections') throw new Error('Expected sections');
+  const [full, empty] = tree.children;
+  if (full?.kind !== 'box' || empty?.kind !== 'box') throw new Error('Expected section boxes');
+  const env = { width: 1000 } as Env;
+  const page = {
+    href: '', key: '', params: { choice: 'a' }, sources: { results: { rows: ['a-row'] }, options: [{ id: 'a' }, { id: 'b' }] },
+    pending: {}, errors: {}, load: 'ready' as const, rev: 1,
+  };
+  const ctx = screenRoot(page, () => undefined);
+  const pending = screenRoot({ ...page, params: { choice: 'b' }, pending: { results: true }, changing: ['results'] }, () => undefined);
+  const answered = screenRoot({ ...page, params: { choice: 'b' }, sources: { ...page.sources, results: { rows: [] } } }, () => undefined);
+  return { env, full, empty, ctx, pending, answered };
+}

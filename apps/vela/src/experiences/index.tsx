@@ -15,7 +15,7 @@ export type LibrarySectionProps = { id: string; params: LibraryParams & { m?: st
 /** Live TV: today the standard library's live tabs, whose channels open the guide and the player. */
 function LiveLibrary(props: LibrarySectionProps) { return <WatchLibrary {...props} />; }
 /** Music, audiobooks and podcasts: the listen experience's documents. */
-function ListenLibrary({ id, params }: LibrarySectionProps) { return <ListenSection libraryId={id} at={params.m} />; }
+function ListenLibrary({ id, params }: LibrarySectionProps) { return <ListenSection libraryId={id} address={params} />; }
 
 export const EXPERIENCE_SECTIONS: Record<VelaExperience, ComponentType<LibrarySectionProps>> = {
   watch: WatchLibrary,
