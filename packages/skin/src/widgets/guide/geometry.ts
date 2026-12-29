@@ -273,8 +273,12 @@ export function rulerLabelVisible(labelLeft: number, labelWidth: number, pillLef
   return labelLeft + labelWidth <= pillLeft - 4 || labelLeft >= pillLeft + pillWidth + 4;
 }
 
+/** The empty space between two programmes: each cell stays 2 px inside its times. */
+export const PROGRAMME_GAP = 4;
+
 /** Crop at time-window edges before lifting. A small gutter contains the shadow;
- * clamping the spring itself also keeps overshoot out of the channel layer. */
+ * clamping the spring itself also keeps overshoot out of the channel layer. Sideways the frame may
+ * grow only into its own half of the gap, never over the neighbouring programme. */
 export function programmeFocusFrame(left: number, width: number, viewportLeft: number, viewportWidth: number, lift: number, shadowGutter = 6) {
   'worklet';
   const gutter = Math.min(shadowGutter, Math.max(0, viewportWidth / 4));
@@ -282,7 +286,7 @@ export function programmeFocusFrame(left: number, width: number, viewportLeft: n
   const end = Math.min(left + width, viewportLeft + viewportWidth - gutter);
   const visibleWidth = Math.max(0, end - start);
   const scale = Math.max(0.98, Math.min(1.045, lift));
-  const scaleX = visibleWidth > 0 ? Math.min(scale, Math.max(1, (viewportWidth - 2 * gutter) / visibleWidth)) : 0;
+  const scaleX = visibleWidth > 0 ? Math.min(scale, 1 + PROGRAMME_GAP / visibleWidth, Math.max(1, (viewportWidth - 2 * gutter) / visibleWidth)) : 0;
   const half = visibleWidth * scaleX / 2;
   const centre = Math.max(viewportLeft + gutter + half, Math.min(viewportLeft + viewportWidth - gutter - half, (start + end) / 2));
   return { left: start, width: visibleWidth, scaleX, scaleY: scale, translateX: centre - (start + visibleWidth / 2) };

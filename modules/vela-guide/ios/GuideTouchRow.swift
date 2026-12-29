@@ -409,7 +409,7 @@ private final class GuideTouchProgramme: GuideTouchButton {
         let minimum = 2.25 * title.font.pointSize
         title.isHidden = readableWidth < minimum
         let compact = layout.inset == 5
-        title.lineBreakMode = compact ? .byClipping : .byTruncatingTail
+        title.lineBreakMode = .byTruncatingTail
         replay.isHidden = compact || !cell.replay || readableWidth - 17 < minimum
         record.isHidden = compact || cell.recording == nil || readableWidth - (replay.isHidden ? 13 : 30) < minimum
         bell.isHidden = compact || title.isHidden || cell.title.isEmpty || bell.image == nil

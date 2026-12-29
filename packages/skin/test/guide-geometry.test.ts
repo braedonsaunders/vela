@@ -164,6 +164,16 @@ test('cropping follows a scrolled time window and handles narrow visible tails',
   expect(wide.scaleX).toBe(1);
 });
 
+test('a raised programme never reaches over the programme beside it', () => {
+  // Cells start 2 px inside their times, so 4 px of page lie between two of them.
+  for (const width of [30, 90, 300]) {
+    const frame = programmeFocusFrame(200, width, 0, 900, 1.045);
+    const grown = frame.width * (frame.scaleX - 1) / 2;
+    expect(grown).toBeGreaterThan(0);
+    expect(grown).toBeLessThanOrEqual(2);
+  }
+});
+
 test('the capped vertical lift leaves room for the compact shadow at the first and last row', () => {
   for (const height of [68, 72, 96]) {
     const body = height - 11;

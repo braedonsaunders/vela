@@ -207,7 +207,7 @@ const ProgrammeLabel = memo(function ProgrammeLabel({ look, small, title, airing
       </View>}
       {mark ? <RecordDot look={look} mark={mark} size={small ? 7 : 8} /> : null}
       {reminder && !lightweight ? <Glyph name="bell" size={Platform.isTV ? GUIDE_REMINDER_SIZE / 1.3 : GUIDE_REMINDER_SIZE} color={look.accent} /> : null}
-      <Line look={look} size={small ? 13 : 14} clip={inset < 12} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
+      <Line look={look} size={small ? 13 : 14} weight={airing ? 680 : 600} color={look.programmeInk} style={{ flexShrink: 1, minWidth: 0 }}>{title}</Line>
     </View>
     {hasDetails ? <View style={{ height: 20 }}>
       {details === undefined ? null : <Line look={look} size={12} color={airing ? look.programmeLiveInk : look.programmeSecondary} tabular>{details}</Line>}

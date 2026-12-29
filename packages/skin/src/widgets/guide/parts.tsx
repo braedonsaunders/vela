@@ -62,7 +62,6 @@ interface LineProps {
   color?: string;
   /** Lines before the text ends in an ellipsis; 0 lets it wrap. */
   lines?: number;
-  clip?: boolean;
   tabular?: boolean;
   /** A heading at this level (the programme on show), for screen readers. */
   heading?: number;
@@ -71,7 +70,7 @@ interface LineProps {
 }
 
 /** Text in the document's body face. */
-export function Line({ nativeID, look, size, weight = 400, color, lines = 1, clip, tabular, heading, style, children }: LineProps) {
+export function Line({ nativeID, look, size, weight = 400, color, lines = 1, tabular, heading, style, children }: LineProps) {
   const face = look.font(weight);
   const variant: TextStyle = tabular ? { fontVariant: ['tabular-nums'] } : {};
   return (
@@ -80,8 +79,7 @@ export function Line({ nativeID, look, size, weight = 400, color, lines = 1, cli
       maxFontSizeMultiplier={Platform.OS === 'android' && lines === 1 ? 1.5 : undefined}
       {...(heading ? { accessibilityRole: 'header' as const, ...(Platform.OS === 'web' ? { 'aria-level': heading } : {}) } : {})}
       numberOfLines={lines || undefined}
-      ellipsizeMode={clip ? 'clip' : undefined}
-      style={[face, clip && Platform.OS === 'web' ? { textOverflow: 'clip' } as TextStyle : undefined, { fontSize: Platform.isTV ? size * 1.3 : size, color: color ?? look.ink }, variant, style]}
+      style={[face, { fontSize: Platform.isTV ? size * 1.3 : size, color: color ?? look.ink }, variant, style]}
     >
       {children}
     </Text>
