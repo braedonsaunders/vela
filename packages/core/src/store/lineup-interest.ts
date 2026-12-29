@@ -7,8 +7,9 @@ export class LineupInterest {
 
   constructor(
     private readonly change: () => void,
-    private readonly set = setTimeout,
-    private readonly clear = clearTimeout,
+    // Called through `this`, a browser's own timer functions throw: they only accept the window.
+    private readonly set = (run: () => void, ms: number): ReturnType<typeof setTimeout> => setTimeout(run, ms),
+    private readonly clear = (timer?: ReturnType<typeof setTimeout>): void => clearTimeout(timer),
   ) {}
 
   acquire(): () => void {

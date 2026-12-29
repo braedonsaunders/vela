@@ -309,3 +309,18 @@ test('lineup follow-up stops retrying on viewer stream authorization failures an
     } finally { stop(); }
   }
 });
+
+test('the lineup stream calls the timer functions free of its own object, as browsers demand', () => {
+  const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+  const receivers: unknown[] = [];
+  globalThis.setTimeout = function (this: unknown) { receivers.push(this); return 1; } as unknown as typeof setTimeout;
+  globalThis.clearTimeout = function (this: unknown) { receivers.push(this); } as unknown as typeof clearTimeout;
+  try {
+    new LineupInterest(() => {}).acquire()();
+  } finally {
+    globalThis.setTimeout = real.set;
+    globalThis.clearTimeout = real.clear;
+  }
+  expect(receivers.length).toBeGreaterThan(1);
+  for (const receiver of receivers) expect(receiver === undefined || receiver === globalThis).toBe(true);
+});
