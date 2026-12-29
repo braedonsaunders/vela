@@ -1016,8 +1016,9 @@ test('Android TV sends its opening runway before requesting a second lineup page
     id: String(at), name: String(at), number: String(at), kind: 'tv' as const, favorite: false, artwork: [],
   }));
   const windows: import('@vela/protocol/types').GuideWindowRequest[] = [];
-  let release!: () => void;
+  let release!: () => void, releaseTail!: () => void;
   const firstAnswer = new Promise<void>(resolve => { release = resolve; });
+  const tail = new Promise<void>(resolve => { releaseTail = resolve; });
   const controller = new LiveController({
     timing: timing.timing, nativeTvGuide: true, scope: `guide-tv-first-${++sequence}`,
     memory: { get: () => '12', set: () => {} }, openWatch: () => {},
@@ -1032,8 +1033,12 @@ test('Android TV sends its opening runway before requesting a second lineup page
         calls.push('window');
         windows.push(query);
         if (windows.length === 1) await firstAnswer;
+        if (windows.length === 2) await tail;
         return { ...query, revision: 'runway', validUntil: new Date(timing.timing.now() + MINUTE).toISOString(),
-          channels: query.channelIds.map(channelId => ({ channelId, state: 'ready', programmes: [] })) };
+          channels: query.channelIds.map(channelId => ({ channelId, state: 'ready', programmes: [{
+            id: channelId, channelId, name: 'Opening programme', summary: '', artwork: [],
+            start: query.from, end: query.until,
+          }] })) };
       },
       guide: async query => ({ ...query, items: [], continuation: 'exhausted' }),
       tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
@@ -1054,7 +1059,11 @@ test('Android TV sends its opening runway before requesting a second lineup page
     const now = timing.timing.now();
     expect(firstWindow?.channelIds).toEqual(early.slice(7, 20).map(row => row.id));
     expect(Date.parse(firstWindow!.from)).toBe(now - 120 * MINUTE);
-    expect(Date.parse(firstWindow!.until)).toBe(now + 1440 * MINUTE);
+    expect(Date.parse(firstWindow!.until)).toBe(now + 240 * MINUTE);
+    expect(controller.tvGuideRunways().at(-1)?.channels.find(row => row.id === '12')?.programmes[0]?.name)
+      .toBe('Opening programme');
+    releaseTail();
+    await timing.settle();
 
     const rows = guideClockRows(controller.view().guide!);
     const count = windows.length;
@@ -1075,10 +1084,10 @@ test('Android TV sends its opening runway before requesting a second lineup page
     await timing.settle();
     expect(windows).toHaveLength(beforeDown + 1);
     expect(windows.at(-1)?.channelIds).toEqual(early.slice(31, 44).map(row => row.id));
-  } finally { release(); close(); controller.dispose(); }
+  } finally { release(); releaseTail(); close(); controller.dispose(); }
 });
 
-test('Android TV verifies a saved opening channel against the current lineup', async () => {
+test('Android TV opens with saved rows while it verifies the lineup', async () => {
   const time = clock();
   const scope = `guide-tv-saved-${++sequence}`;
   const removed = { id: 'removed', name: 'Removed channel', number: '1', kind: 'tv' as const, favorite: false, artwork: [] };
@@ -1101,12 +1110,13 @@ test('Android TV verifies a saved opening channel against the current lineup', a
   const close = controller.open('guide', false);
   try {
     await time.advance(200);
-    expect(controller.view().guide).toBeNull();
-    expect(requested).toEqual([]);
+    expect(controller.view().guide?.partialLineup).toBe(true);
+    expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([removed.id]);
+    expect(requested).toContain(removed.id);
     finish();
-    await time.advance(500);
+    await waitForGuidePublication(time, () => controller.view().guide?.partialLineup !== true);
     expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([current.id]);
-    expect(requested).not.toContain(removed.id);
+    expect(requested).toContain(current.id);
   } finally { finish(); close(); controller.dispose(); }
 });
 
@@ -1142,9 +1152,10 @@ test('Android TV refreshes an expired runway without waiting for the viewer to s
     const rows = guideClockRows(controller.view().guide!);
     controller.setTvGuideViewport(rows, 0, 1, start, 'rest');
     expect(read()).toEqual(['programme']);
+    expect(wideReads).toBe(2);
     cancelled = true;
     await time.advance(2 * MINUTE);
-    expect(wideReads).toBe(2);
+    expect(wideReads).toBe(3);
     expect(read()).toEqual([]);
   } finally { close(); controller.dispose(); }
 });

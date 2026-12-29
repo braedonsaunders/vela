@@ -840,7 +840,7 @@ interface GuideRunwayFacts {
 export type GuideRunwayModel = GuideModel & GuideRunwayFacts & { travelStartAt: number; travelEndAt: number };
 
 /** Project a small group of known rows across midnight without waiting for the lineup or day reads. */
-export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean },
+export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean; opening?: boolean },
   options: Pick<GuideReadOptions, 'archive' | 'archiveDays' | 'clock' | 'cancelled'> & { onVisible?(model: GuideRunwayModel): void },
   images?: Images): Promise<GuideRunwayModel> {
   const travelStartAt = midnight(now, -Math.max(1, Math.min(30, Math.floor(options.archiveDays ?? 0))));
@@ -849,9 +849,13 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
   const capacity = api.guideWindowCapacity?.();
   const limit = capacity && read.channels.length <= capacity.maxChannels && capacity.maxWindowMinutes > 0
     ? capacity.maxWindowMinutes * MINUTE : 6 * HOUR;
-  const parts = Array.from({ length: Math.ceil((until - from) / limit) }, (_, i) => read.backward
+  // The opening viewport is at most 4½ hours wide. Its left edge is up to
+  // 90 minutes before now, so six hours from the existing start covers it.
+  const openingEnd = read.opening && !read.backward ? Math.min(until, from + Math.min(limit, 6 * HOUR)) : from;
+  const parts = Array.from({ length: Math.ceil((until - openingEnd) / limit) }, (_, i) => read.backward
     ? { from: Math.max(from, until - (i + 1) * limit), until: until - i * limit }
-    : { from: from + i * limit, until: Math.min(until, from + (i + 1) * limit) });
+    : { from: openingEnd + i * limit, until: Math.min(until, openingEnd + (i + 1) * limit) });
+  if (openingEnd > from) parts.unshift({ from, until: openingEnd });
   const atBounds = (model: GuideModel & Partial<GuideRunwayFacts>): GuideRunwayModel => ({
     ...guideClockSource(model), travelStartAt, travelEndAt, runwayValidUntil: model.runwayValidUntil ?? from,
     runwayRowCoverage: model.runwayRowCoverage ?? new Map(),
@@ -890,6 +894,12 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
         options.onVisible?.(atBounds(model));
       }, () => {});
     } : undefined;
+    if (openingEnd > from && openingEnd < until && options.onVisible) {
+      const first = projectWindow({ channels: read.channels, from, until: openingEnd, parts: parts.slice(0, 1) });
+      const model = await first;
+      delivered = 1;
+      options.onVisible(atBounds(model));
+    }
     const whole = projectWindow({ channels: read.channels, from, until, parts, partReady });
     try { return atBounds(await whole); }
     finally { complete = true; }

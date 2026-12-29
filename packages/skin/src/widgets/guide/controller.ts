@@ -309,7 +309,7 @@ export class LiveController {
         const rows = guideClockRows(this.guide);
         const id = this.options.memory.get(this.rememberKey) ?? '';
         const first = Math.max(0, guideRowIndex(rows, id) - 1);
-        this.setTvGuideViewport(rows, first, first + 5, now);
+        this.setTvGuideViewport(rows, first, first + 5, now, undefined, false, true);
       }
       if (this.guide && !this.refreshOnStart && !this.pendingRead &&
           this.lastLineupCheck !== undefined && now - this.lastLineupCheck >= LINEUP_REFRESH_MS &&
@@ -598,7 +598,7 @@ export class LiveController {
     return this.tvRunwayPartial ? [...models, this.tvRunwayPartial] : models;
   }
 
-  setTvGuideViewport(rows: readonly GuideChannel[], first: number, last: number, at: number, drive?: GuideDrive, pageTurn = false): void {
+  setTvGuideViewport(rows: readonly GuideChannel[], first: number, last: number, at: number, drive?: GuideDrive, pageTurn = false, opening = false): void {
     if (!this.options.nativeTvGuide) return;
     if (drive === 'left' || drive === 'right') {
       if (!this.tvTimeHold) {
@@ -624,7 +624,7 @@ export class LiveController {
       id: row.id, kind: 'tv' as const, name: row.name, number: row.number, favorite: row.favorite, artwork: [], archiveDays: row.archiveDays,
     }));
     this.tvViewport = { rows: channels, at, backward: this.tvBackward };
-    this.requestTvRunway(channels, at, this.tvBackward);
+    this.requestTvRunway(channels, at, this.tvBackward, opening);
   }
 
   private releaseTvTimeHold(): void {
@@ -638,7 +638,7 @@ export class LiveController {
     ? this.tvRunway.priority.then(() => this.tvTimeHold?.done)
     : this.tvTimeHold?.done;
 
-  private requestTvRunway(rows: Channel[], at: number, backward: boolean): Promise<void> | undefined {
+  private requestTvRunway(rows: Channel[], at: number, backward: boolean, opening = false): Promise<void> | undefined {
     if (!rows.length || !this.active || !this.surfaces.has('guide') || this.backoff.remaining(this.timing.now())) return;
     const anchor = Math.floor(at / MINUTE) * MINUTE;
     const from = anchor - (backward ? 1440 : 120) * MINUTE;
@@ -665,7 +665,7 @@ export class LiveController {
     let publish!: () => void;
     const priority = new Promise<void>(resolve => { publish = resolve; });
     this.tvRunway = { request, priority };
-    void loadGuideRunway(this.options.source, this.options.scope, now, day, { channels: rows, from, until, backward },
+    void loadGuideRunway(this.options.source, this.options.scope, now, day, { channels: rows, from, until, backward, opening },
       { archive: this.catchUpOffer.archive, archiveDays: this.catchUpOffer.maxDays, clock: () => this.timing.now(), cancelled,
         onVisible: model => {
           this.tvRunwayPartial = model;
@@ -1525,8 +1525,7 @@ export class LiveController {
       this.openingLineupReady = true;
       this.scheduleFetch(0);
     } : undefined;
-    // Android TV can activate the first native frame. Wait for the lineup page to verify its channels.
-    const openingRows = readingGuide && !this.guide && !this.options.nativeTvGuide ? this.rememberedOpening(openingChannel) : undefined;
+    const openingRows = readingGuide && !this.guide ? this.rememberedOpening(openingChannel) : undefined;
     const previousGuide = this.guide;
     const lookahead = this.guideLookahead;
     const projectRequestedChannels = readingGuide && this.guideIds.length > 0;
@@ -1546,7 +1545,7 @@ export class LiveController {
       const range = dayStart !== undefined && reported ? timeWindow(reported.from, reported.to, dayStart, minutes)
         : reserved ? { from: 0, to: liveEnd } : preceding ? { from: minutes - 30, to: minutes } : { from: -1, to: 0 };
       if (reserved && range.from === 0) range.to = Math.max(range.to, liveEnd);
-      const initialLineup = readingGuide && !base.length;
+      const initialLineup = readingGuide && (!base.length || this.guide?.partialLineup === true && this.openingLineupReady);
       const key = JSON.stringify([ids, range.from, Math.ceil(range.to / 180), this.clockUntil, projectRequestedChannels, opening, initialLineup]);
       const done = this.completed.get(offset);
       const revalidate = read && done?.read !== read ? read : undefined;
@@ -1637,7 +1636,7 @@ export class LiveController {
         const first = Math.max(0, channel - 1);
         const now = this.timing.now();
         const anchor = this.day === 0 ? now : (this.todayBounds?.start ?? this.now) + this.day * 1440 * MINUTE;
-        const priority = this.requestTvRunway(tvRunwayRows(ordered, first, first + 5), anchor, false);
+        const priority = this.requestTvRunway(tvRunwayRows(ordered, first, first + 5), anchor, false, true);
         if (!this.guide && ordered.length) {
           // Mount the guide without the cost of allocating the opening page's
           // other rows twice. Their real model follows the visible window.
@@ -1657,8 +1656,9 @@ export class LiveController {
           rowBudgetMs: budget ?? (update ? 6 : undefined),
           ...(readingGuide && budget !== undefined && !update && { visibleRows: this.visibleRows, onVisible: (model: GuideModel) => apply(model, false) }),
         });
-      void readDay(openingRows).catch(error => {
-        if (!openingRows || !(error instanceof VelaError) || error.status !== 400) throw error;
+      const cached = offset === this.day ? openingRows : undefined;
+      void readDay(cached).catch(error => {
+        if (!cached || !(error instanceof VelaError) || error.status !== 400) throw error;
         return readDay(undefined);
       }).then(async model => {
         if (this.tvTimeHold) await this.tvTimeHold.done;
