@@ -579,6 +579,7 @@ test('a document needing a newer renderer is refused whole', async () => {
   const document = h.box.get().screens.documents[HREF]!;
   expect(document.load).toBe('failed');
   expect(document.error).toContain('renderer 20');
+  expect(document.code).toBe('update_required');
   expect(document.value).toBeUndefined();
 });
 
@@ -1149,6 +1150,75 @@ test('opening probes stop when backgrounded or released and wake on foreground o
   await flush();
   await flush();
   expect(h.api.calls).toHaveLength(3);
+});
+
+test('a permanently failed document and page get one quiet read per visit and foreground return', async () => {
+  const h = harness(19, undefined, [2, 4, 8]);
+  const missing = new VelaError({ class: 'not-found', code: 'screen_not_found', message: 'Page unavailable', retry: { allowed: false } }, 404);
+  h.api.documentFailure = missing;
+  const first = open(h);
+  await until(() => h.api.calls.length === 1);
+  h.api.calls[0]!.reject(missing);
+  await until(() => h.page(first.key).load === 'failed');
+  h.screens.wakeOpeningRetries();
+  await settle();
+  expect(h.api.calls).toHaveLength(1);
+  expect(h.api.documentReads).toHaveLength(1);
+
+  first.release();
+  const loads: string[] = [];
+  const stop = h.box.subscribe(() => {
+    loads.push(h.page(first.key).load, h.box.get().screens.documents[HREF]!.load);
+  });
+  try {
+    const second = open(h);
+    await until(() => h.api.calls.length === 2);
+    h.api.calls[1]!.reject(missing);
+    await settle();
+    expect(h.api.calls).toHaveLength(2);
+    expect(h.api.documentReads).toHaveLength(2);
+    expect(h.page(second.key).load).toBe('failed');
+    expect(loads).not.toContain('loading');
+
+    h.screens.setOpeningActive(false);
+    h.api.documentFailure = null;
+    h.screens.setOpeningActive(true);
+    h.screens.wakeOpeningRetries();
+    await until(() => h.api.calls.length === 3);
+    expect(h.page(second.key).load).toBe('failed');
+    h.api.calls[2]!.resolve({ sources: { hero: 'recovered' } });
+    await settle();
+    expect(h.api.calls).toHaveLength(3);
+    expect(h.api.documentReads).toHaveLength(3);
+    expect(h.box.get().screens.documents[HREF]?.load).toBe('ready');
+    expect(h.page(second.key)).toMatchObject({ load: 'ready', sources: { hero: 'recovered' } });
+    expect(loads).not.toContain('loading');
+  } finally { stop(); }
+});
+
+test('re-entering or foregrounding quietly reads a missing source without reloading the rest of its page', async () => {
+  const h = harness(19, undefined, [2, 4, 8]);
+  const first = open(h);
+  await until(() => h.api.calls.length === 1);
+  const errors = { schedule: { code: 'not_found' } };
+  h.api.calls[0]!.resolve({ sources: { hero: 'held' }, errors });
+  await until(() => h.page(first.key).load === 'ready');
+  first.release();
+  const second = open(h);
+  await until(() => h.api.calls.length === 2);
+  expect(h.api.calls[1]!.read.sources).toEqual(['schedule']);
+  h.api.calls[1]!.resolve({ errors });
+  await settle();
+  expect(h.api.calls).toHaveLength(2);
+  h.screens.setOpeningActive(false);
+  h.screens.setOpeningActive(true);
+  await until(() => h.api.calls.length === 3);
+  expect(h.api.calls[2]!.read.sources).toEqual(['schedule']);
+  expect(h.page(second.key)).toMatchObject({ load: 'ready', sources: { hero: 'held' }, pending: {}, errors: { schedule: 'not_found' } });
+  h.api.calls[2]!.resolve({ sources: { schedule: 'recovered' } });
+  await settle();
+  expect(h.api.calls).toHaveLength(3);
+  expect(h.page(second.key)).toMatchObject({ load: 'ready', sources: { hero: 'held', schedule: 'recovered' }, errors: {} });
 });
 
 test('load failures preserve authored and server messages and log technical exceptions', () => {
