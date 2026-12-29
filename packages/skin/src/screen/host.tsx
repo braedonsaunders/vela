@@ -328,18 +328,22 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   }, [scrollKey, resolved, href]);
   const title = resolved && ctx ? fill(resolved.title, ctx, screenHost.env) : '';
   const firstFocus = resolved?.focusInitial && ctx && Platform.isTV ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
+  const loadingInSections = route && resolved?.tree.kind === 'sections' && (!page || page.load === 'loading');
+  const loadingNode = loadingInSections ? resolved?.loading : undefined;
+  const loadingRoot = loadingInSections ? resolved?.tree : undefined;
   const runtime = useMemo<ScreenBlockRuntime>(() => createScreenBlockRuntime(
     (node, at) => <SkinNodeFor node={node as RNode} ctx={at} />,
     {
       requestNeeds: sources => { if (pageKey) void vela.screens.need(pageKey, sources); },
       loadNextPage: source => { if (pageKey && active) void vela.screens.nextSourcePage(pageKey, source); },
       pageTitle: title,
+      loadingNode, loadingRoot,
       presentation: doc?.presentation === 'page' ? 'page' : 'section',
       ...(scrollKey ? { scrollKey } : {}),
       // Blocks that hold the named element make it the preferred focus from their first frame.
       ...(firstFocus ? { focusInitial: firstFocus } : {}),
     },
-  ), [pageKey, vela, active, title, doc?.presentation, scrollKey, firstFocus]);
+  ), [pageKey, vela, active, title, doc?.presentation, scrollKey, firstFocus, loadingNode, loadingRoot]);
 
   // The element the document names first (focus.initial) takes focus once the page draws; without
   // it (a final game has no Watch button) route focus gives the first control or reading stop.
@@ -365,16 +369,15 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   if (reason) return <>{quiet ? null : refused ? refused(reason) : <Refused host={host} reason={reason} />}</>;
   if (quiet && (!resolved || !ctx || !page || page.load !== 'ready')) return null;
   if (!resolved) return <ScreenLoadingShelf host={host} inset={section ? look.barTop : 0} />;
-  if (!ctx || !page) {
-    return <Draw host={screenHost} node={resolved.loading} ctx={screenRoot(LOADING, record, state, pool)} runtime={runtime} route={route} status={statusTop} />;
-  }
-  // The skeleton starts below the shell's bar; the failure centres in the whole section, as the built-in Sports screen drew them.
-  const status = page.load !== 'ready';
-  const statusInset = page.load === 'loading' ? statusTop : 0;
-  const node = page.load === 'failed' ? resolved.failure : page.load === 'loading' ? resolved.loading : resolved.tree;
+  // Keep the same sections scroller mounted from its opening placeholder through the first answer.
+  const status = !loadingInSections && page?.load !== 'ready';
+  const statusInset = page?.load === 'failed' ? 0 : statusTop;
+  const node = page?.load === 'failed' ? resolved.failure
+    : status ? resolved.loading : resolved.tree;
   const drawn = <>
     {remotePage && <ScreenOpeningRemote opening={opening} />}
-    <Draw host={screenHost} node={node} ctx={ctx} runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
+    <Draw host={screenHost} node={node} ctx={ctx ?? screenRoot(LOADING, record, state, pool)}
+      runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
   </>;
   if (!toast) return drawn;
   const scale = fixedInterfaceScale(host.viewport);

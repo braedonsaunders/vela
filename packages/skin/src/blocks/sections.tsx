@@ -142,6 +142,8 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const host = useHost();
   const look = useBlockLook();
   const runtime = useScreenBlockRuntime();
+  const loadingNode = runtime?.loadingNode;
+  const loading = ctx.screen?.page.load === 'loading' && runtime?.loadingRoot === node ? loadingNode : undefined;
   const parentText = useContext(InheritedContext);
   const inheritedContentWidth = useContext(PageContentWidth);
   const { px } = look;
@@ -195,7 +197,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const held = inTransition && ctx.screen
     ? { ...ctx, screen: { ...ctx.screen, page: { ...ctx.screen.page, changing: undefined } } }
     : undefined;
-  const visibleChildren = node.children.flatMap((child, index) => {
+  const visibleChildren = loading ? [] : node.children.flatMap((child, index) => {
     if (sectionWhenHolds(child, ctx, host.env)) return [{ child, index, loading: false }];
     return held && sectionWhenHolds(child, held, host.env) ? [{ child, index, loading: true }] : [];
   });
@@ -203,7 +205,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
 
   // Trigger lazy `needs` for sections that are mounted or next up to mount.
   useEffect(() => {
-    if (!runtime?.requestNeeds) return;
+    if (!runtime?.requestNeeds || loading) return;
     const upcoming = visibleChildren.slice(0, Math.min(visibleChildren.length, mountedCount + 1));
     const needed = new Set<string>();
     // An experience page reads only what its shown branches need (music Home never reads the spoken
@@ -216,22 +218,19 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
       for (const s of collectNodeNeeds(child, shown)) needed.add(s);
     }
     if (needed.size > 0) runtime.requestNeeds([...needed]);
-  }, [runtime, visibleChildren.length, mountedCount, node.children, embedded, ctx, host.env]);
+  }, [runtime, loading, visibleChildren.length, mountedCount, node.children, embedded, ctx, host.env]);
 
   // A page in an experience's shell keeps its scroll by its key and is put back where it was once its
   // content is tall enough (a drag first leaves it where the viewer takes it).
   const scrollKey = runtime?.scrollKey;
   const resume = useRef(scrollKey ? pageScrollMemory.resume(scrollKey) : 0);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [holdOpeningExtent, setHoldOpeningExtent] = useState(false);
   const keep = (event: NativeSyntheticEvent<NativeScrollEvent>) => { if (scrollKey) pageScrollMemory.keep(scrollKey, event.nativeEvent.contentOffset.y); };
   const memory = scrollKey ? {
     ref: scroller,
-    onScrollBeginDrag: () => { resume.current = 0; },
     onScrollEndDrag: keep,
     onMomentumScrollEnd: keep,
-    onContentSizeChange: (_width: number, height: number) => {
-      if (resume.current > 0 && height > resume.current) { scroller.current?.scrollTo({ y: resume.current, animated: false }); resume.current = 0; }
-    },
     scrollEventThrottle: 64,
   } : {};
 
@@ -241,6 +240,9 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   // with the document title would repeat the visible heading in the accessibility tree.
   const title = embedded ? undefined : runtime.pageTitle;
   const shown = visibleChildren.slice(0, mountedCount);
+  const staging = mountedCount < visibleChildren.length;
+  // Leave room for an opening swipe, including during the first staged content paint.
+  const openingHeight = look.height + px(180);
   const testID = node.testId ? fill(node.testId as Template, ctx, host.env).trim() || undefined : undefined;
 
   return (
@@ -250,15 +252,28 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         testID={testID}
         style={{ flex: 1, marginTop: viewportTop }}
         contentContainerStyle={{
-          paddingTop: topPad - viewportTop,
-          paddingBottom: bottomPad + (scrollKey?.startsWith('listen:') ? miniPlayerInset : 0),
-          ...sidePads,
+          paddingTop: loading ? headerClearance - viewportTop : topPad - viewportTop,
+          paddingBottom: loading ? 0 : bottomPad + (scrollKey?.startsWith('listen:') ? miniPlayerInset : 0),
+          ...(loading ? {} : sidePads),
+          minHeight: loading || holdOpeningExtent ? openingHeight : undefined,
           gap,
         }}
         showsVerticalScrollIndicator={!Platform.isTV}
         {...memory}
+        onScrollBeginDrag={() => {
+          resume.current = 0;
+          if (loading) setHoldOpeningExtent(true);
+        }}
+        onContentSizeChange={(_width, height) => {
+          if (!loading && holdOpeningExtent && height > openingHeight) setHoldOpeningExtent(false);
+          if (resume.current > 0 && height > resume.current) {
+            scroller.current?.scrollTo({ y: resume.current, animated: false });
+            resume.current = 0;
+          }
+        }}
       >
-        {Platform.OS === 'web' && title ? (
+        {loading ? runtime.renderNode(loading, ctx) : null}
+        {!loading && Platform.OS === 'web' && title ? (
           <Text accessibilityRole="header" {...{ 'aria-level': 1 }} style={HIDDEN_H1}>
             {title}
           </Text>
@@ -281,7 +296,7 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
             </SectionBoundary>
           );
         })}
-        {mountedCount < visibleChildren.length ? <SectionsPlaceholder look={look} /> : null}
+        {staging ? <SectionsPlaceholder look={look} /> : null}
       </ScrollView>
       </PageContentWidth.Provider>
     </InheritedContext.Provider>

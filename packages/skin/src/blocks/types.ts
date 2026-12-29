@@ -60,6 +60,8 @@ export interface ScreenBlockRuntime {
   resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
   /** Optional title for the hidden web `<h1>` of standalone `sections` pages. */
   pageTitle?: string;
+  loadingNode?: RNode;
+  loadingRoot?: RNode;
   /** The document's focus.initial, filled (a TV's first focus, named by an element id). */
   focusInitial?: string;
   presentation?: 'section' | 'page';
@@ -84,6 +86,8 @@ export function createScreenBlockRuntime(
     loadNextPage?(source: string): void;
     resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
     pageTitle?: string;
+    loadingNode?: RNode;
+    loadingRoot?: RNode;
     focusInitial?: string;
     presentation?: 'section' | 'page';
     scrollKey?: string;
