@@ -8,9 +8,14 @@ test('Down from a section tab or the overflow trigger enters the body', () => {
   expect(entersSectionBody('only', 'more')).toBe(true);
 });
 
+test('Down from Search and the profile button enters the body, until the profile menu is open', () => {
+  expect(entersSectionBody('search', '')).toBe(true);
+  expect(entersSectionBody('toggle', 'menu')).toBe(true);
+  expect(entersSectionBody('toggle', 'menu', true)).toBe(false);
+  expect(entersSectionBody('only', 'more', true)).toBe(false);
+});
+
 test('header actions that open their own surface keep ordinary directional focus', () => {
-  expect(entersSectionBody('search', '')).toBe(false);
-  expect(entersSectionBody('toggle', 'menu')).toBe(false);
   expect(entersSectionBody('only', 'filters')).toBe(false);
   expect(entersSectionBody(undefined, '')).toBe(false);
 });

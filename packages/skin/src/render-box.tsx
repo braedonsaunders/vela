@@ -1491,7 +1491,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
     const toggled = toggledFlag ? selectEnv(env, 'flags', `flag:${toggledFlag}`, flags => flags.includes(toggledFlag)) : undefined;
     const expanded = a11y.accessibilityState?.expanded ?? toggled;
     // A floating header can overlap the body, so geometry alone cannot find a way in.
-    const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg);
+    const entersBody = inHeader && focusable && !disabled && entersSectionBody(press?.action, pressArg, expanded === true);
     const sectionBody = entersBody ? use(SectionBodyFocus) : undefined;
     const sectionEntry = entersBody ? use(SectionBodyEntry) : null;
     const homeEntry = entersBody && env.route === 'home' ? use(HomeEntryDestination) : undefined;
