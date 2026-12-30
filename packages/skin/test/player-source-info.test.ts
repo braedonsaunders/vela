@@ -109,6 +109,8 @@ test('Plex keeps server directories private and names a remux independently of i
     label: '1080p HEVC', releaseName: 'Feature.mkv', details: 'Extended · 2.0 GB',
     delivery: 'Remux · 1080p · HEVC · 4 Mbps',
   });
+  // A restart at a smaller size can still name the size announced first.
+  expect(playbackSourceInfo(p, path, { resolution: '720p', video: 'HEVC' })?.delivery).toBe('Remux · 720p · HEVC · 4 Mbps');
   expect(plexVersion({ Part: [{ file: '/media/Part1.mkv' }, { file: '/media/Part2.mkv' }] }, 0).releaseName)
     .toBeUndefined();
 });

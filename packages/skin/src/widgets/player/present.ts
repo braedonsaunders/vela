@@ -240,8 +240,9 @@ export function playbackSourceInfo(
   let delivery = '';
   if (path?.kind === 'remux' || path?.kind === 'transcode') {
     const quality = path.qualities.find(item => item.id === renditionId) ?? path.quality;
+    // What the engine draws wins over what the server announced: a restart can deliver less.
     const target = quality
-      ? [resolutionOf(quality), codecName(quality.videoCodec ?? quality.codec), rangeName(quality.dynamicRange), rate(quality.bitrate)]
+      ? [output?.resolution || resolutionOf(quality), codecName(quality.videoCodec ?? quality.codec), rangeName(quality.dynamicRange), rate(quality.bitrate)]
       : [output?.resolution, output?.video, ...(!output?.resolution && !output?.video && path.kind === 'remux' ? video : [])];
     const conversion = msg(path.kind === 'remux' ? 'data.remux' : 'player.info.transcode');
     delivery = [conversion, ...target].filter(Boolean).join(' · ');

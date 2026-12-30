@@ -1716,7 +1716,7 @@ export class Playback {
     }
     if (!frozenLive) this.diagnostics?.playback({ ...this.diagnosticContext(current), phase: 'recovering', error: { message: reason } });
     const restartNumber = Math.min(attempt + 1, QUIET_SECONDS.length - 1);
-    if (!frozenLive) this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; ${limit ? 'restarting at a smaller resolution' : `restart ${restartNumber} of ${QUIET_SECONDS.length - 1}`}`);
+    if (!frozenLive) this.warnPlayback(`Vela playback: session ${sessionId} ${reason}; ${limit ? `restarting within ${limit.maxWidth}x${limit.maxHeight}` : `restart ${restartNumber} of ${QUIET_SECONDS.length - 1}`}`);
     const recoveryBitrateBps = stalled && !stallLimit && current.target.kind === 'title' && !this.fixedQuality &&
       adaptiveVodPolicy(current.plan) ? this.stall?.workingBitrateBps : undefined;
     const direct = this.opening;
@@ -3440,7 +3440,7 @@ export class Playback {
     const limit = this.frameDrops.observe(
       `${plan.sessionId}/${at.sourceGeneration}/${at.seekGeneration}/${display?.width}x${display?.height}/${snapshot.video?.width}x${snapshot.video?.height}`,
       display, snapshot.video ?? undefined, eligible, snapshot.position ?? NaN, snapshot.droppedFrames, snapshot.totalFrames, Date.now());
-    return limit ? this.recover(plan.sessionId, 'sustained dropped frames', undefined, false, undefined, undefined, false, limit) : undefined;
+    return limit ? this.recover(plan.sessionId, `sustained dropped frames (${snapshot.droppedFrames} of ${snapshot.totalFrames}, ${snapshot.video?.width ?? '?'}x${snapshot.video?.height ?? '?'}, ${Math.round(snapshot.bufferAheadSeconds ?? 0)} s ready)`, undefined, false, undefined, undefined, false, limit) : undefined;
   }
 
   private canReduceResolution({ target, phase, versions }: PlaybackState, plan: V.PlaybackPlan): boolean {
