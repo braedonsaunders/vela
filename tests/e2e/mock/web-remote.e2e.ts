@@ -1009,7 +1009,7 @@ test('TV Plex sign-in displays the short device code and approval QR without ope
   expect((await qr.locator('path').getAttribute('d'))?.length ?? 0).toBeGreaterThan(0);
   const bounds = await qr.boundingBox();
   const codeBounds = await page.getByTestId('plex-code').boundingBox();
-  expect(bounds?.width).toBe(256);
+  expect(bounds?.width).toBe(340);
   expect((codeBounds?.x ?? Infinity) + (codeBounds?.width ?? 0)).toBeLessThan(bounds?.x ?? 0);
   await expect(screen.getByTestId('plex-code')).toHaveAttribute('aria-label', 'V4LA');
   expect(await page.evaluate(() => (window as typeof window & { popupCalls: number }).popupCalls)).toBe(0);
