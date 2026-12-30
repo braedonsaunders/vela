@@ -18,8 +18,7 @@ import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
 import { guideEscapeKey } from './navigation';
 import { remoteEventSource } from '../../tv-focus';
-import { ChannelFailureSign } from './channel-failure-badge';
-import type { GuideChannelFailure } from './channel-failure';
+import { guideFailureSignSize, guidePillMetrics, type GuideChannelFailure } from './channel-failure';
 import { guideChannelStar, guideChannelStarEdge, guideChannelStarPath } from './channel-star';
 import type { GuideLook } from './look';
 
@@ -256,24 +255,45 @@ export function Press(props: PressProps) {
 
 /** The broadcast "LIVE" badge. */
 export function LiveBadge({ look, size = 12 }: { look: GuideLook; size?: number }) {
+  return <GuidePill look={look} size={size} fill={look.now} ink={look.liveInk} live>{msg('live.liveBadge')}</GuidePill>;
+}
+
+export function GuidePill({ look, size, fill, ink, live, label, children }: {
+  look: GuideLook; size: number; fill: string; ink: string; live?: boolean; label?: string; children: string;
+}) {
+  const { weight, paddingY, paddingX, radius } = guidePillMetrics(size);
   return (
     <View
+      accessible={label ? true : undefined}
+      accessibilityLabel={label}
       style={{
         flexDirection: 'row',
         gap: size * 0.5,
         alignItems: 'center',
-        paddingVertical: size < 9 ? 1 : 2,
-        paddingHorizontal: size < 9 ? 4 : 7,
-        borderRadius: size < 9 ? 4 : 6,
-        backgroundColor: look.now,
+        alignSelf: 'center',
+        flexShrink: 0,
+        paddingVertical: paddingY,
+        paddingHorizontal: paddingX,
+        borderRadius: radius,
+        backgroundColor: fill,
       }}
     >
-      <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: look.liveInk }} />
-      <Line look={look} size={size} weight={750} color={look.liveInk} style={{ letterSpacing: size * 0.14 }}>
-        {msg('live.liveBadge')}
+      {live ? <View style={{ width: size * 0.5, height: size * 0.5, borderRadius: size * 0.25, backgroundColor: ink }} /> : null}
+      <Line look={look} size={size} weight={weight} color={ink} style={live ? { letterSpacing: size * 0.14 } : undefined}>
+        {children}
       </Line>
     </View>
   );
+}
+
+export function ChannelFailureSign({ status, tileHeight }: { status: GuideChannelFailure; tileHeight: number }) {
+  const { inset, fill, ink, sign } = status;
+  const size = guideFailureSignSize(status, tileHeight);
+  return <Text accessible={false} aria-hidden pointerEvents="none" allowFontScaling={false} style={{
+    position: 'absolute', top: inset - 1, start: inset - 1, width: size, height: size,
+    backgroundColor: fill, color: ink, borderColor: ink, borderWidth: 1, borderRadius: size / 2,
+    textAlign: 'center', fontWeight: '800', fontSize: size * 0.75, lineHeight: size - 2, includeFontPadding: false,
+  }}>{sign}</Text>;
 }
 
 /** A thin progress track, filled to `percent`. */
@@ -358,7 +378,7 @@ export const LogoTile = memo(function LogoTile({
           {monogram(name)}
         </Line>
       )}
-      {failure ? <ChannelFailureSign status={failure} /> : null}
+      {failure ? <ChannelFailureSign status={failure} tileHeight={height} /> : null}
       {favourite ? (
         <Svg width={guideChannelStar.size} height={guideChannelStar.size} pointerEvents="none"
           style={{ position: 'absolute', top: guideChannelStar.inset - 1,

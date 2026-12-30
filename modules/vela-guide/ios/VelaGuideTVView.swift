@@ -65,6 +65,7 @@ private final class GuideRail: UIView {
     private var artwork: GuideLogoStar?
     private var status: GuideChannelFailure?
     private let failure = GuideFailureBadge()
+    private let subtitle = UILabel()
     private let separator = CALayer(), logoTile = UIView()
     private lazy var logo = GuideLogoRequest(image)
     private var colourVersion = -1
@@ -76,6 +77,8 @@ private final class GuideRail: UIView {
         image.contentMode = .scaleAspectFit; image.clipsToBounds = true
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
         title.numberOfLines = 2; title.lineBreakMode = .byTruncatingTail
+        subtitle.font = .systemFont(ofSize: 15.6); subtitle.lineBreakMode = .byTruncatingTail
+        subtitle.isHidden = true
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true
         initials.fontSize = 17
@@ -86,7 +89,7 @@ private final class GuideRail: UIView {
         star.zPosition = 1
         logoTile.layer.addSublayer(star)
         logoTile.addSubview(failure)
-        [logoTile, title, number].forEach(addSubview)
+        [logoTile, title, number, subtitle].forEach(addSubview)
         layer.addSublayer(separator)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -97,11 +100,18 @@ private final class GuideRail: UIView {
         backgroundColor = palette[focused ? "railOn" : "rail"]; image.backgroundColor = .clear
         logoTile.backgroundColor = palette["logo"]; separator.backgroundColor = palette["separator"]?.cgColor
         title.textColor = palette["ink"]; number.textColor = palette["secondary"]
+        subtitle.textColor = focused ? status?.railOnInk : status?.railInk
         initials.foregroundColor = palette["secondary"]?.cgColor
     }
     func show(_ channel: [String: Any], artwork: GuideLogoStar?, status: GuideChannelFailure?) {
         self.artwork = artwork
-        self.status = status
+        if self.status != status {
+            self.status = status
+            subtitle.text = status?.label
+            subtitle.textColor = lastPaintedFocus ? status?.railOnInk : status?.railInk
+            subtitle.isHidden = status == nil
+            setNeedsLayout()
+        }
         failure.show(status, in: logoTile.bounds)
         star.show(artwork, in: logoTile.bounds)
         let nextTitle = channel["name"] as? String, nextNumber = channel["number"] as? String
@@ -124,8 +134,12 @@ private final class GuideRail: UIView {
         initials.frame = CGRect(x: 0, y: 13, width: logoTile.bounds.width, height: 22)
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
         let right = bounds.width - 8
-        let nameHeight = min(bounds.height, ceil(title.font.lineHeight * 2))
-        title.frame = CGRect(x: 132, y: (bounds.height - nameHeight) / 2, width: max(0, right - 132), height: nameHeight)
+        let subtitleHeight = subtitle.isHidden ? 0 : ceil(subtitle.font.lineHeight)
+        let gap: CGFloat = subtitle.isHidden ? 0 : 3
+        let nameHeight = max(0, min(bounds.height - subtitleHeight - gap, ceil(title.font.lineHeight * 2)))
+        let x: CGFloat = 132, width = max(0, right - x)
+        title.frame = CGRect(x: x, y: (bounds.height - nameHeight - subtitleHeight - gap) / 2, width: width, height: nameHeight)
+        subtitle.frame = CGRect(x: x, y: title.frame.maxY + gap, width: width, height: subtitleHeight)
     }
 }
 

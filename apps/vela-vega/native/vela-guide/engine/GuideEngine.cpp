@@ -87,8 +87,8 @@ RGBA over(RGBA foreground, RGBA background) {
 
 struct ChannelFailure {
     std::string label, sign;
-    RGBA fill, ink;
-    float size, inset;
+    RGBA fill, ink, railInk, railOnInk;
+    float minSize, tileFraction, inset;
 };
 
 struct Channel {
@@ -212,9 +212,11 @@ float dimension(const Json& raw, float fallback, double low = 0, double high = 1
 Data dataFrom(const Json& raw) {
     Data data;
     for (const auto& [key, status] : raw.get("channelFailures").object) {
+        const auto fill = colour(status.get("fill"), 0);
         data.channelFailures.emplace(key, ChannelFailure{status.get("label").string, status.get("sign").string,
-            colour(status.get("fill"), 0), colour(status.get("ink"), 0),
-            dimension(status.get("size"), 12, 1, 24), dimension(status.get("inset"), 3, 0, 12)});
+            fill, colour(status.get("ink"), 0), colour(status.get("railInk"), fill), colour(status.get("railOnInk"), fill),
+            dimension(status.get("minSize"), 12, 1, 24), dimension(status.get("tileFraction"), 1.0 / 3, 0, 1),
+            dimension(status.get("inset"), 3, 0, 12)});
     }
     data.startsAt = raw.get("startsAt").numeric();
     data.origin = data.startsAt / millisecondsPerMinute;
@@ -1051,8 +1053,8 @@ struct GuideEngine::State {
 
     static constexpr float nameLine = 18;
 
-    float nameWidth(bool favourite) const {
-        return rail() - 154 - (favourite ? 16 : 0);
+    float nameWidth() const {
+        return rail() - 154;
     }
 
     float nameTop(float rowY) const {
@@ -1066,8 +1068,7 @@ struct GuideEngine::State {
     std::optional<NameCaption> nameCaption() const {
         if (!ready() || !focused || data.look.small || !data.nameMotion) return {};
         const auto& channel = channels[selected];
-        const auto* row = rowFor(channel);
-        const float width = nameWidth(row ? row->favourite.value_or(channel.favourite) : channel.favourite);
+        const float width = nameWidth();
         const float top = nameTop(static_cast<float>(ruler() + selected * static_cast<double>(data.row) - y));
         if (channel.name.empty() || width < 1 || top < ruler() || top + nameLine * 2 > height) return {};
         const auto& look = data.look;
@@ -1093,16 +1094,17 @@ struct GuideEngine::State {
             canvas.sink.image((tileLeft + 6) * density, (tileTop + 6) * density, (tileWidth - 12) * density,
                               (tileHeight - 12) * density, s.logoRadius * density, logo);
         }
-        if (const auto* status = failureFor(channel)) {
+        const auto* status = failureFor(channel);
+        if (status) {
             const float x = tileLeft + status->inset, y = tileTop + status->inset;
-            const float size = status->size;
+            const float size = std::max(status->minSize, tileHeight * status->tileFraction);
             canvas.round(x, y, size, size, size / 2, status->fill);
             canvas.round(x + 0.5f, y + 0.5f, size - 1, size - 1, size / 2, status->ink, 1);
-            canvas.text(x, y + size / 2, size, 9, status->ink, {}, status->sign, 800, TextAlign::Center);
+            canvas.text(x, y + size / 2, size, size * 0.75f, status->ink, {}, status->sign, 800, TextAlign::Center);
         }
         const bool favourite = row ? row->favourite.value_or(channel.favourite) : channel.favourite;
         if (favourite) {
-            canvas.text(rail() - 22, s.small ? rowY + 11 : mid - 12, 16, 14, s.accent,
+            canvas.text(tileLeft + tileWidth - 16, tileTop + 8, 14, 14, s.accent,
                         {}, "★", 600, TextAlign::Center);
         }
         if (s.small) {
@@ -1111,9 +1113,13 @@ struct GuideEngine::State {
             return;
         }
         canvas.text(16, mid, 42, 18, s.secondary, s.medium, channel.number, 620, TextAlign::Right);
-        if (const auto width = nameWidth(favourite); width > 0 && !channel.name.empty()) {
+        if (const auto width = nameWidth(); width > 0 && !channel.name.empty()) {
             canvas.sink.textBlock(140 * density, nameTop(rowY) * density, width * density,
                                   nameLine * 2 * density, nameStyle(), channel.name, 2, nameLine * density);
+        }
+        if (status) {
+            canvas.text(140, mid + 13, nameWidth(), 15, selection ? status->railOnInk : status->railInk, s.font, status->label);
+            return;
         }
         auto progress = row ? row->progress : std::optional<float>{};
         if (row && data.clockMinute) {

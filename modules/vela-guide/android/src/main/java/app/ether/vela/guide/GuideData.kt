@@ -225,8 +225,14 @@ internal fun decodeData(raw: JSONObject): GuideData {
   val failures = raw.child("channelFailures")
   val channelFailures = failures.keys().asSequence().associateWith { key ->
     val status = failures.child(key)
-    GuideChannelFailure(status.text("label"), status.text("sign"), status.colour("fill"), status.colour("ink"),
-      status.dp("size", 12f), status.dp("inset", 3f))
+    val pill = status.child("pill")
+    val label = status.text("label")
+    val sign = status.text("sign")
+    val fill = status.colour("fill")
+    GuideChannelFailure(label, status.optString("text").ifEmpty { "$sign $label" }, sign, fill, status.colour("ink"),
+      status.colour("railInk", fill), status.colour("railOnInk", fill),
+      status.dp("minSize", 12f), status.dp("tileFraction", 1f / 3f), status.dp("inset", 3f),
+      pill.dp("size", 9f), pill.optInt("weight", 750), pill.dp("paddingX", 7f), pill.dp("paddingY", 2f), pill.dp("radius", 6f))
   }
   val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),

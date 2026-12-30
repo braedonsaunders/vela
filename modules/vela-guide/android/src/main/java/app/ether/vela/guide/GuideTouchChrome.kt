@@ -85,9 +85,9 @@ internal class GuideTouchChrome(private val context: Context) {
         val nameWidth = textWidth - (if (layout == null) item.number?.width ?: 0f else 0f) - 6f
         item.name = label(name, if (data.compactRows && layout != null) 11f else 12f, colours.secondary, nameWidth, true, if (layout != null && data.compactRows) 2 else 1)
         val status = current.channelFailures[channel.failing]
-        item.failure = status?.let { label("${it.sign} ${it.label}", 11f, it.ink, textWidth * .56f, true) }
-        item.failureFill = status?.fill ?: 0
-        val badgeWidth = item.failure?.let { it.width + 14f } ?: 0f
+        item.status = status
+        item.failure = status?.let { label(it.text, it.pillSize, it.ink, textWidth * .56f, weight = it.pillWeight) }
+        val badgeWidth = if (status != null) item.failure?.let { it.width + status.pillPaddingX * 2 + 6f } ?: 0f else 0f
         item.title = label(info?.now.orEmpty(), if (data.compactRows && layout != null) 13f else 16f, colours.ink, textWidth - badgeWidth, info?.airing == true)
         item.remaining = label(if (data.compactRows) "" else info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
         item.next = label(if (data.compactRows) "" else info?.next.orEmpty(), 12f, colours.secondary, textWidth)
@@ -129,17 +129,21 @@ internal class GuideTouchChrome(private val context: Context) {
       } else item.monogram?.let { draw(canvas, it, logoCentre - it.width / 2, centreY) }
       if (item.favourite) guideStyle?.logoStar?.draw(canvas,
         if (rtl) width - logoX - logoWidth else logoX, centreY - logoHalfHeight, logoWidth, colours.accent)
+      val status = item.status
+      status?.draw(canvas, if (rtl) width - logoX - logoWidth else logoX, centreY - logoHalfHeight,
+        logoWidth, logoHalfHeight * 2, mirrored = false)
       val nameX = textX + (if (layout == null) item.number?.let { it.width + 6f } ?: 0f else 0f)
       val nameY = y + rowHeight * headerY
       if (layout == null) draw(canvas, item.number, textX, nameY)
       draw(canvas, item.name, nameX, nameY)
       val titleMid = y + rowHeight * titleY
       draw(canvas, item.title, textX, titleMid)
-      item.failure?.let { status ->
+      val failure = item.failure
+      if (status != null && failure != null) {
         val end = width - (layout?.inset ?: 16f)
-        val half = status.paint.textSize * .66f
-        block(canvas, end - status.width - 8f, titleMid - half, end, titleMid + half, 5f, item.failureFill)
-        draw(canvas, status, end - status.width - 4f, titleMid)
+        val half = failure.halfHeight + status.pillPaddingY
+        block(canvas, end - failure.width - status.pillPaddingX * 2, titleMid - half, end, titleMid + half, status.pillRadius, status.fill)
+        draw(canvas, failure, end - failure.width - status.pillPaddingX, titleMid)
       }
       val remaining = item.remaining
       if (remaining != null) {
@@ -185,16 +189,20 @@ internal class GuideTouchChrome(private val context: Context) {
     canvas.drawRoundRect(if (rtl) width - right else left, top, if (rtl) width - left else right, bottom, r, r, paint)
   }
 
-  private fun label(value: String, size: Float, ink: Int, maxWidth: Float, bold: Boolean = false, lines: Int = 1): Label? {
+  private fun label(value: String, size: Float, ink: Int, maxWidth: Float, bold: Boolean = false, lines: Int = 1,
+    weight: Int = if (bold) 620 else 400): Label? {
     if (value.isEmpty() || maxWidth < 8) return null
-    val key = LabelKey(value, size, ink, maxWidth.toInt(), bold, lines)
+    val key = LabelKey(value, size, ink, maxWidth.toInt(), weight, lines)
     labels.get(key)?.let { return it }
     val textPaint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG).apply {
       color = ink
       textSize = size * scale
-      typeface = ReactFontManager.getInstance().getTypeface(
-        (if (bold) guideStyle?.mediumFont else guideStyle?.font).orEmpty().ifEmpty { "sans-serif" },
-        if (bold) 620 else 400, false, context.assets)
+      val family = when {
+        weight >= 700 -> guideStyle?.boldFont
+        weight > 400 -> guideStyle?.mediumFont
+        else -> guideStyle?.font
+      }
+      typeface = ReactFontManager.getInstance().getTypeface(family.orEmpty().ifEmpty { "sans-serif" }, weight, false, context.assets)
     }
     val layout = if (lines > 1) StaticLayout.Builder.obtain(value, 0, value.length, textPaint, maxWidth.toInt())
       .setIncludePad(false).setAlignment(Layout.Alignment.ALIGN_NORMAL).setMaxLines(lines)
@@ -204,10 +212,11 @@ internal class GuideTouchChrome(private val context: Context) {
       .also { labels.put(key, it) }
   }
 
-  private data class LabelKey(val text: String, val size: Float, val ink: Int, val width: Int, val bold: Boolean, val lines: Int)
+  private data class LabelKey(val text: String, val size: Float, val ink: Int, val width: Int, val weight: Int, val lines: Int)
   private class Label(val text: String, val paint: TextPaint, val layout: StaticLayout?) {
     val width = layout?.let { (0 until it.lineCount).maxOfOrNull(it::getLineWidth) } ?: paint.measureText(text)
     private val baseline = -(paint.ascent() + paint.descent()) / 2
+    val halfHeight = (paint.descent() - paint.ascent()) / 2
     fun draw(canvas: Canvas, x: Float, y: Float) {
       if (layout == null) canvas.drawText(text, x, y + baseline, paint)
       else {
@@ -232,6 +241,6 @@ internal class GuideTouchChrome(private val context: Context) {
     var monogram: Label? = null
     var favourite = false
     var failure: Label? = null
-    var failureFill = 0
+    var status: GuideChannelFailure? = null
   }
 }

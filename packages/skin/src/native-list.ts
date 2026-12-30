@@ -15,7 +15,7 @@ export interface ListRow {
   image?: string;
   checked?: boolean;
   marked?: boolean;
-  status?: Pick<GuideChannelFailure, 'label' | 'sign' | 'fill' | 'ink'>;
+  status?: Pick<GuideChannelFailure, 'label' | 'text' | 'sign' | 'fill' | 'ink' | 'pill' | 'minSize' | 'tileFraction' | 'inset'>;
   warning?: boolean;
   pending?: boolean;
   disabled?: boolean;

@@ -23,6 +23,10 @@ internal data class Rows(
 
 internal data class RowPatch(val base: Long, val generation: Long, val updates: Map<Int, Row>)
 
-internal data class RowStatus(val label: String, val sign: String, val fill: Int, val ink: Int)
+internal data class RowStatus(
+  val text: String, val sign: String, val fill: Int, val ink: Int,
+  val pillSize: Float, val weight: Int, val paddingX: Float, val paddingY: Float, val radius: Float,
+  val minSize: Float, val tileFraction: Float, val inset: Float,
+)
 
 internal data class RowIcon(val paths: List<String>, val stroke: Boolean)

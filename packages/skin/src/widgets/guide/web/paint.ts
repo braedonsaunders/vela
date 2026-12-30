@@ -1,4 +1,4 @@
-import type { GuideChannelFailure } from '../channel-failure';
+import { guideFailureSignSize, guideRailSubtitle, type GuideChannelFailure } from '../channel-failure';
 import { GUIDE_REMINDER_SIZE, GUIDE_REMINDER_WIDTH, guideReminderIcon } from '../reminder-marks';
 import { guideChannelStar, guideChannelStarCanvasX, guideChannelStarEdge, guideChannelStarPath } from '../channel-star';
 import { shortGuideClock } from '../channel-layout';
@@ -48,8 +48,9 @@ export function guideFont(look: GuideLook, weight: number, size: number) {
   return `${font.fontWeight ?? weight} ${size}px ${font.fontFamily || 'sans-serif'}`;
 }
 
-function paintGuideChannelFailure(ctx: Context, status: GuideChannelFailure, left: number, top: number, width: number, rtl: boolean) {
-  const { fill, ink, size, inset, sign } = status;
+function paintGuideChannelFailure(ctx: Context, status: GuideChannelFailure, left: number, top: number, width: number, height: number, rtl: boolean) {
+  const { fill, ink, inset, sign } = status;
+  const size = guideFailureSignSize(status, height);
   const start = left + (rtl ? width - inset - size : inset);
   const x = start + size / 2;
   const y = top + inset + size / 2;
@@ -61,7 +62,8 @@ function paintGuideChannelFailure(ctx: Context, status: GuideChannelFailure, lef
   ctx.lineWidth = 1;
   ctx.stroke();
   ctx.translate(x, y);
-  if (rtl) ctx.scale(-1, 1);
+  const scale = size / 12;
+  ctx.scale(rtl ? -scale : scale, scale);
   ctx.font = '800 9px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -78,7 +80,7 @@ export class GuidePainter {
   private readonly nameBlocks = new Map<string, ReturnType<typeof guideNameLines>>();
   private readonly images = new Map<string, HTMLImageElement>();
   private readonly decoded = new WeakSet<HTMLImageElement>();
-  private readonly rows = new Map<string, { bitmap: HTMLCanvasElement; channel: Channel; row?: Row; logo?: HTMLImageElement }>();
+  private readonly rows = new Map<string, { bitmap: HTMLCanvasElement; channel: Channel; row?: Row; logo?: HTMLImageElement; failure?: GuideChannelFailure }>();
   private readonly reminderGlyph = typeof Path2D === 'function' ? new Path2D(guideReminderIcon) : undefined;
   private readonly replayGlyph = typeof Path2D === 'function' ? new Path2D(SYMBOLS.replay!.paths[0]) : undefined;
   private look: GuideLook | undefined;
@@ -232,8 +234,8 @@ export class GuidePainter {
     const look = this.look!;
     const channel = engine.channels[index]!;
     const { rail, rowHeight } = engine;
-    const hovered = this.hovered?.index === index && this.hovered.rail;
-    rect(ctx, index === engine.index || hovered ? look.railOn : look.rail, 0, 0, rail, rowHeight);
+    const highlighted = index === engine.index || this.hovered?.index === index && this.hovered.rail;
+    rect(ctx, highlighted ? look.railOn : look.rail, 0, 0, rail, rowHeight);
     rect(ctx, look.hairline, 0, rowHeight - 1, rail, 1);
     if (this.railFocused && index === engine.index) {
       ctx.strokeStyle = look.accent;
@@ -292,7 +294,7 @@ export class GuidePainter {
       ctx.restore();
     }
     const failure = engine.channelFailure(channel);
-    if (failure) paintGuideChannelFailure(ctx, failure, logoX, logoY, logoWidth, this.rtl);
+    if (failure) paintGuideChannelFailure(ctx, failure, logoX, logoY, logoWidth, logoHeight, this.rtl);
     if (slimName) {
       const width = rail - 10;
       ctx.font = this.font(620, 11);
@@ -316,13 +318,14 @@ export class GuidePainter {
     const halfLine = block.second ? 8 * this.textScale : 0;
     this.text(ctx, block.first, nameX, centre - halfLine, room, look.ink, 14, 620);
     if (block.second) this.text(ctx, block.second, nameX, centre + halfLine, room, look.ink, 14, 620);
-    if (row?.progress != null) {
+    if (!failure && row?.progress != null) {
       rect(ctx, look.track, nameX, rowHeight / 2 + 9 * this.textScale + halfLine, room, 2);
       rect(ctx, look.accent, nameX, rowHeight / 2 + 9 * this.textScale + halfLine, room * row.progress, 2);
     } else {
-      const subtitle = row && !row.listed && !engine.pending(index, engine.minute)
-        ? engine.data?.emptyLabel : channel.group;
-      this.text(ctx, subtitle ?? '', nameX, rowHeight / 2 + 12 * this.textScale + halfLine, room, look.inkQuiet, 12);
+      const subtitle = guideRailSubtitle(failure, row?.progress, channel.group, engine.data?.emptyLabel,
+        !failure && !!row && !row.listed && !engine.pending(index, engine.minute));
+      const ink = (highlighted ? failure?.railOnInk : failure?.railInk) ?? look.inkQuiet;
+      this.text(ctx, subtitle ?? '', nameX, rowHeight / 2 + 12 * this.textScale + halfLine, room, ink, 12);
     }
   }
 
@@ -573,8 +576,9 @@ export class GuidePainter {
       const cacheKey = `${channel.id}:${i === engine.index && this.railFocused ? 'rail' : selection}:${hover}`;
       const row = engine.rows.get(channel.id);
       const logo = this.image(channel.logo);
+      const failure = engine.channelFailure(channel);
       let cached = this.rows.get(cacheKey);
-      if (cached?.row !== row || cached?.channel !== channel || cached?.logo !== logo) {
+      if (cached?.row !== row || cached?.channel !== channel || cached?.logo !== logo || cached?.failure !== failure) {
         const bitmap = canvas.ownerDocument.createElement('canvas');
         bitmap.width = physicalWidth;
         bitmap.height = Math.ceil(rowHeight * dpr);
@@ -583,7 +587,7 @@ export class GuidePainter {
         rowContext.direction = 'ltr';
         this.row(rowContext, engine, i);
         if (this.rows.size >= CACHE_ROWS && !cached) this.rows.delete(this.rows.keys().next().value!);
-        cached = { bitmap, channel, row, logo };
+        cached = { bitmap, channel, row, logo, failure };
         this.rows.set(cacheKey, cached);
       }
       ctx.drawImage(cached.bitmap, 0, top, width, rowHeight);

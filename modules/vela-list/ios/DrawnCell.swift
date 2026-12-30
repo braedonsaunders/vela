@@ -71,7 +71,7 @@ struct ListLogoStar {
 final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let fill = CALayer(), imageSurface = CALayer(), picture = CALayer()
     private let iconSurface = CALayer(), iconMask = CALayer(), star = CALayer()
-    private let statusBadge = UILabel()
+    private let statusBadge = UILabel(), statusSign = UILabel()
     private let progress = CALayer(), elapsed = CALayer(), separator = CALayer()
     private let labels = (0..<11).map { _ in CATextLayer() }
     private var inks: [CGColor?] = Array(repeating: nil, count: 11)
@@ -132,11 +132,12 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             contentView.layer.addSublayer(layer)
         }
         contentView.layer.addSublayer(star)
-        statusBadge.textAlignment = .center
-        statusBadge.layer.cornerRadius = 5
-        statusBadge.clipsToBounds = true
-        statusBadge.isAccessibilityElement = false
-        contentView.addSubview(statusBadge)
+        for badge in [statusBadge, statusSign] {
+            badge.textAlignment = .center
+            badge.clipsToBounds = true
+            badge.isAccessibilityElement = false
+            contentView.addSubview(badge)
+        }
         isAccessibilityElement = true
         #if os(iOS)
         accessoryTap.delegate = self
@@ -335,16 +336,32 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
         }
 
         statusBadge.isHidden = row.status == nil
+        statusSign.isHidden = row.status == nil || imageSurface.isHidden
         if let status = row.status {
-            statusBadge.text = "\(status.sign) \(status.label)"
-            statusBadge.font = .systemFont(ofSize: 11 * fontScale, weight: .bold)
-            statusBadge.textColor = listColour(status.ink ?? 0)
-            statusBadge.backgroundColor = listColour(status.fill ?? 0)
-            let w = min(max(0, (end - start) * 0.58 + gap), ceil(statusBadge.intrinsicContentSize.width) + 8)
-            let h = ceil(statusBadge.font.lineHeight) + 2
+            let ink = listColour(status.ink ?? 0), fill = listColour(status.fill ?? 0)
+            let size = (status.pill?.size ?? 9) * fontScale
+            statusBadge.text = status.text ?? "\(status.sign) \(status.label)"
+            statusBadge.font = font(size: size, weight: String(status.pill?.weight ?? 750)).ui
+            statusBadge.textColor = ink
+            statusBadge.backgroundColor = fill
+            statusBadge.layer.cornerRadius = status.pill?.radius ?? 6
+            let w = min(max(0, (end - start) * 0.58 + gap), ceil(statusBadge.intrinsicContentSize.width) + (status.pill?.paddingX ?? 7) * 2)
+            let h = ceil(statusBadge.font.lineHeight) + (status.pill?.paddingY ?? 2) * 2
             end -= w
             statusBadge.frame = CGRect(x: x(end, w), y: (height - h) / 2, width: w, height: h)
             end -= 6
+            if !statusSign.isHidden {
+                let tile = imageSurface.frame, inset = status.inset ?? 3
+                let side = max(status.minSize ?? 12, tile.height * (status.tileFraction ?? 1.0 / 3))
+                statusSign.frame = CGRect(x: tile.minX + inset, y: tile.minY + inset, width: side, height: side)
+                statusSign.text = status.sign
+                statusSign.font = .systemFont(ofSize: side * 0.75, weight: .heavy)
+                statusSign.textColor = ink
+                statusSign.backgroundColor = fill
+                statusSign.layer.cornerRadius = side / 2
+                statusSign.layer.borderColor = ink.cgColor
+                statusSign.layer.borderWidth = 1
+            }
         }
         let name = row.kind == "channel" ? row.leading.map { "\($0) · \(row.title)" } ?? row.title : row.title
         let lines = 1 + (row.detail?.isEmpty == false ? 1 : 0) + (row.extra?.isEmpty == false ? 1 : 0)

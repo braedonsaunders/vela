@@ -133,7 +133,7 @@ private final class GuideTouchLogo: UIView {
 
     func show(_ channel: [String: Any], style: GuideTouchStyle, now: Bool, starred: Bool) {
         star.show(starred ? style.logoStar : nil, in: bounds)
-        showFailure(now ? nil : style.channelFailures[channel["failing"] as? String ?? ""])
+        showFailure(style.channelFailures[channel["failing"] as? String ?? ""])
         let uri = channel["logo"] as? String ?? ""
         backgroundColor = style.colour("logo"); layer.borderColor = style.colour("separator").cgColor
         layer.cornerRadius = now ? 10 : 8
@@ -162,6 +162,7 @@ private final class GuideTouchChannel: GuideTouchButton {
     private let track = UIView(), fill = UIView(), separator = UIView()
     private var style = GuideTouchStyle()
     private var channel: [String: Any] = [:]
+    private var status: GuideChannelFailure?
     private var progress: CGFloat = 0
     private var now = false, rtl = false, active = false
 
@@ -184,7 +185,10 @@ private final class GuideTouchChannel: GuideTouchButton {
         let action = (channel["id"] as? String).flatMap(style.tapAction)
         starred = (facts?["favourite"] as? Bool ?? channel["favourite"] as? Bool) == true
         let status = style.channelFailures[channel["failing"] as? String ?? ""]
-        failure.configure(now ? status : nil, words: true, font: style.font(11, 700))
+        self.status = status
+        if now, let status {
+            failure.configure(status, words: true, font: style.font(status.pillSize, status.pillWeight))
+        } else { failure.isHidden = true }
         accessibilityLabel = [spokenChannel, action, starred ? style.favouriteLabel : nil, status?.label]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
         accessibilityIdentifier = channel["id"].map { "guide-rail-\($0)" }
@@ -197,7 +201,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         name.text = channel["name"] as? String
         name.font = style.font(now && style.compactRows && style.identity != nil ? 11 : now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
         name.numberOfLines = style.landscapeRows || now && !style.compactRows ? 1 : 2; name.textAlignment = rtl ? .right : .left
-        subtitle.text = facts?[now ? "now" : "group"] as? String
+        subtitle.text = (now ? nil : status?.label) ?? facts?[now ? "now" : "group"] as? String
         let airing = facts?["airing"] as? Bool == true
         subtitle.font = style.font(now && style.compactRows && style.identity != nil ? 13 : now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
         subtitle.textColor = style.colour(now && airing ? "ink" : "quiet"); subtitle.textAlignment = name.textAlignment
@@ -206,10 +210,11 @@ private final class GuideTouchChannel: GuideTouchButton {
         for label in [remaining, upcoming] { label.font = style.font(12); label.textColor = style.colour("quiet"); label.textAlignment = name.textAlignment }
         remaining.isHidden = !now || remaining.text?.isEmpty != false
         upcoming.isHidden = !now || upcoming.text?.isEmpty != false
-        track.isHidden = remaining.text?.isEmpty != false || (!now && style.small)
+        let supportingLine = (!style.small || style.identity != nil) && !style.landscapeRows
+        track.isHidden = remaining.text?.isEmpty != false || (!now && (!supportingLine || status != nil))
         track.backgroundColor = style.colour("track"); fill.backgroundColor = style.colour("accent")
         progress = min(100, max(0, guideNumber(facts?["progress"], 0))) / 100
-        subtitle.isHidden = !now && (style.small || !track.isHidden)
+        subtitle.isHidden = !now && (!supportingLine || !track.isHidden)
         if now && style.identity != nil && !channelNumber.isEmpty {
             name.text = channelNumber + " · " + (channelName ?? "")
         }
@@ -222,6 +227,10 @@ private final class GuideTouchChannel: GuideTouchButton {
         if active != highlighted { active = highlighted; accessibilityTraits = highlighted ? [.button, .selected] : .button }
         let colour = style.colour(now ? (highlighted || pointer ? "cell" : "background") : (highlighted || pointer ? "railOn" : "rail"))
         if backgroundColor != colour { backgroundColor = colour }
+        if !now, let status {
+            let ink = highlighted || pointer ? status.railOnInk : status.railInk
+            if subtitle.textColor != ink { subtitle.textColor = ink }
+        }
     }
 
     override func layoutSubviews() {
@@ -242,7 +251,7 @@ private final class GuideTouchChannel: GuideTouchButton {
                 name.frame = box(x, (h - nameHeight) / 2, width, nameHeight)
                 subtitle.frame = .zero
                 track.frame = .zero
-                logo.showFailure(style.channelFailures[channel["failing"] as? String ?? ""])
+                logo.show(channel, style: style, now: now, starred: starred)
                 return
             }
             if !now, let first = name.text?.split(whereSeparator: \.isWhitespace).first {
@@ -309,10 +318,10 @@ private final class GuideTouchChannel: GuideTouchButton {
             subtitle.frame = box(x, name.frame.maxY + 4, width, 20)
             track.frame = box(x, name.frame.maxY + 7, width, 2)
         }
-        if now && !failure.isHidden {
+        if now, let status, !failure.isHidden {
             let title = subtitle.frame
-            let width = min(ceil(failure.intrinsicContentSize.width) + 8, title.width * 0.58)
-            let height = min(title.height, ceil(failure.font.lineHeight) + 2)
+            let width = min(ceil(failure.intrinsicContentSize.width) + status.pillPaddingX * 2, title.width * 0.58)
+            let height = ceil(failure.font.lineHeight) + status.pillPaddingY * 2
             let titleWidth = max(0, title.width - width - 6)
             failure.frame = CGRect(x: rtl ? title.minX : title.maxX - width,
                                    y: title.midY - height / 2, width: width, height: height)

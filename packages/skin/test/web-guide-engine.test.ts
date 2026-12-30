@@ -3,6 +3,7 @@ import { firstEndingAfter, GuideEngine, mergeRow } from '../src/widgets/guide/we
 import type { NativeGuideProps } from '../src/widgets/guide/native-grid';
 import { GuidePainter } from '../src/widgets/guide/web/paint';
 import { guideChannelFailures } from '../src/widgets/guide/channel-failure';
+import { guideProgrammeColours } from '../src/widgets/guide/contrast';
 import { resolveUi } from '../src/resolve/ui';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { guideChannelStar } from '../src/widgets/guide/channel-star';
@@ -275,35 +276,66 @@ test('adding or removing a reminder refreshes the cached cell without changing i
   expect(cleared.cells[0]?.reminder).toBeUndefined();
 });
 
-test.each([false, true])('the web painter marks only failing channels in the logo corner, RTL %p', rtl => {
+test.each([false, true])('the web painter replaces the rail subtitle and keeps the logo sign, RTL %p', rtl => {
   const guide = engine();
   const ui = resolveUi(undefined);
-  const channelFailures = guideChannelFailures(ui);
-  guide.setData({ ...guide.data!, channelFailures });
-  guide.setChannels(channels.map((channel, index) => index === 0 ? { ...channel, failing: 'recently' }
+  const { railOn } = guideProgrammeColours(ui);
+  const channelFailures = guideChannelFailures(ui, ui.page, railOn);
+  const rows = [
+    { ...raw('c0', [slot('current', 30, 90)]), android: { progress: 50, group: '', favourite: false, listed: true, unavailable: false } },
+    raw('c1', []), raw('c2', [], true, false),
+  ];
+  guide.setData({ ...payload(rows), channelFailures });
+  const lineup = channels.slice(0, 3).map((channel, index) => ({ ...channel, group: index === 1 ? 'Documentaries' : '' }));
+  guide.setChannels(lineup.map((channel, index) => index === 0 ? { ...channel, failing: 'recently' }
     : index === 1 ? { ...channel, failing: 'for_a_day' } : channel));
 
   let currentX = 0;
   const signs: { glyph: string; ink: string; x: number }[] = [];
+  const subtitles: { text: string; ink: string; font: string }[] = [];
   const fills: string[] = [];
+  let bars = 0;
   const context = new Proxy({
     fillStyle: '',
+    font: '',
     translate(x: number) { currentX = x; },
     measureText(value: string) { return { width: value.length * 6 }; },
     fill() { fills.push(this.fillStyle); },
+    fillRect(x: number, _y: number, _w: number, h: number) {
+      if (x === 140 && h === 2 && this.fillStyle === ui.track) bars++;
+    },
     fillText(glyph: string) {
       if (glyph === '!') signs.push({ glyph, ink: this.fillStyle, x: currentX });
+      if (['Failed recently', 'Down over a day', 'No listings', 'Documentaries'].includes(glyph)) {
+        subtitles.push({ text: glyph, ink: this.fillStyle, font: this.font });
+      }
     },
   }, { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } });
-  const canvas = { ownerDocument: {} } as HTMLCanvasElement;
+  const canvas = { ownerDocument: { createElement: () => ({ getContext: () => context }) } } as unknown as HTMLCanvasElement;
   const painter = new GuidePainter(canvas, context as unknown as CanvasRenderingContext2D, () => {});
-  painter.prepare({ ui, font: () => ({ fontFamily: 'sans-serif' }) } as unknown as GuideLook);
+  painter.prepare({ ui, rail: ui.page, railOn, track: ui.track, inkQuiet: ui.inkQuiet,
+    font: () => ({ fontFamily: 'sans-serif' }) } as unknown as GuideLook);
   painter.setLayout(rtl, 1);
   expect(painter.paint(guide, 1)).toBe(true);
   const x = 70 + (rtl ? 58 - 3 - 6 : 3 + 6);
   expect(signs).toEqual([
-    { glyph: '!', ink: channelFailures.recently!.ink, x },
-    { glyph: '!', ink: channelFailures.for_a_day!.ink, x },
+    { glyph: '!', ink: channelFailures.recently.ink, x },
+    { glyph: '!', ink: channelFailures.for_a_day.ink, x },
   ]);
   expect(fills.filter(fill => fill === ui.highlight || fill === ui.live)).toEqual([ui.highlight, ui.live]);
+  expect(subtitles).toContainEqual({ text: 'Failed recently', ink: channelFailures.recently.railOnInk, font: '400 12px sans-serif' });
+  expect(subtitles).toContainEqual({ text: 'Down over a day', ink: channelFailures.for_a_day.railInk, font: '400 12px sans-serif' });
+  expect(subtitles).toContainEqual({ text: 'No listings', ink: ui.inkQuiet, font: '400 12px sans-serif' });
+  expect(subtitles.some(({ text }) => text === 'Documentaries')).toBe(false);
+  expect(bars).toBe(0);
+
+  // Warm the row images, then clear the failure without changing the listing or viewport.
+  expect(painter.paint(guide, 1)).toBe(true);
+  guide.setChannels(lineup);
+  subtitles.length = 0;
+  signs.length = 0;
+  expect(painter.paint(guide, 1)).toBe(true);
+  expect(signs).toEqual([]);
+  expect(subtitles).toContainEqual({ text: 'Documentaries', ink: ui.inkQuiet, font: '400 12px sans-serif' });
+  expect(bars).toBe(1);
 });

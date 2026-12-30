@@ -102,7 +102,8 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
     const changed = new Set(packet.rows.map(row => row.id));
     const sample = paint[0];
     const failures = channelFailures && Object.fromEntries(Object.entries(channelFailures).map(([key, status]) =>
-      [key, status && { ...status, fill: processColor(status.fill), ink: processColor(status.ink) }]));
+      [key, { ...status, fill: processColor(status.fill), ink: processColor(status.ink),
+        railInk: processColor(status.railInk), railOnInk: processColor(status.railOnInk) }]));
     const json = JSON.stringify({ ...frame, channelFailures: failures, delivery: packet.delivery,
       ...(lineup !== undefined && { generation: packet.delivery, lineup }),
       ...(frame.androidClock && { rowDelta: { base: packet.base, keep: packet.keep } }),

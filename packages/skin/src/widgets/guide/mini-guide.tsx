@@ -35,7 +35,7 @@ export function MiniGuide({ playingId, small, still }: { playingId: string; smal
     >
       {NativeList ? <NativeList
         rows={around.map(c => {
-          const status = guideChannelFailure(c.failing, look.ui);
+          const status = guideChannelFailure(c.failing, look.channelFailures);
           return {
             id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.id === view.watchZap ? c.logo || undefined : undefined,
             detail: c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings')),
@@ -113,7 +113,7 @@ function DialledCard({
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
-      label={guideChannelFailureLabel(msg('ui.watchChannel', { channel: c.name }), guideChannelFailure(c.failing, look.ui))}
+      label={guideChannelFailureLabel(msg('ui.watchChannel', { channel: c.name }), guideChannelFailure(c.failing, look.channelFailures))}
       onPress={onPress}
       style={({ focused }) => ({
         flexDirection: 'row',
@@ -130,7 +130,8 @@ function DialledCard({
           : `0px 24px 70px ${look.shadow}`,
       })}
     >
-      <LogoTile look={look} logo={c.logo} name={c.name} width={88} height={54} radius={10} size={16} />
+      <LogoTile look={look} logo={c.logo} name={c.name} width={88} height={54} radius={10} size={16}
+        failure={guideChannelFailure(c.failing, look.channelFailures)} />
       <View style={{ flex: 1, minWidth: 0, gap: 5 }}>
         <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
           <Line look={look} size={12} weight={650} color={look.accent} tabular>

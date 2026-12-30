@@ -170,6 +170,7 @@ internal class GuideCanvas(private val context: Context) {
         frame.selected == selectedRow && frame.outline == (selectedRow && focused)) continue
       frame.generation = preparedGeneration
       frame.channel = channel
+      frame.failure = style.channelFailures[channel.failing]
       frame.id = channel.id
       frame.listing = row
       frame.selected = selectedRow
@@ -193,7 +194,8 @@ internal class GuideCanvas(private val context: Context) {
       frame.name = if (style.small && !slimName && identity == null) null
         else text(channel.name, fonts.name, if (slimName) rail - 10f else nameWidth, nameLines)
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
-      val progress = if (style.small && identity == null) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
+      val supportingLine = !(style.small && identity == null || style.landscapeRows)
+      val progress = if (!supportingLine || frame.failure != null) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
         intervals.cells.getOrNull(intervals.at(listingMinute - rowOrigin))?.let { cell ->
           ((listingMinute - rowOrigin - cell.start) * 100 / (cell.end - cell.start)).toFloat()
         }
@@ -210,9 +212,10 @@ internal class GuideCanvas(private val context: Context) {
         minute >= row.from + rowOrigin && minute < row.to + rowOrigin &&
         guideTimeAvailable(minute, data.minutes, data.loadedRanges)
       frame.empty = !previousWindow && row != null && (row.unavailable || row.loaded && !row.listed && selectedTimeAvailable)
-      val subtitle = if (row?.loaded == true && !row.listed && selectedTimeAvailable) data.style.emptyLabel
+      val subtitle = frame.failure?.label ?: if (row?.loaded == true && !row.listed && selectedTimeAvailable) data.style.emptyLabel
         else row?.group ?: channel.group
-      frame.subtitle = if (style.small && identity == null || progress != null) null else text(subtitle, fonts.secondary, nameWidth)
+      frame.subtitle = if (!supportingLine || progress != null) null
+        else text(subtitle, fonts.subtitle(channel.failing, selectedRow), nameWidth)
       frame.unavailable = row?.unavailable == true
       frame.placeholder = previousWindow || row != null && !row.unavailable &&
         (!row.loaded || frame.selected && !selectedTimeAvailable || !touch && coverage == null)
@@ -598,7 +601,7 @@ internal class GuideCanvas(private val context: Context) {
       val centre = tileLeft + tileWidth * (if (splitTile) 0.25f else 0.5f)
       monogram.draw(canvas, centre - monogram.width / 2f, tileCentre)
     }
-    row.channel?.let { style.channelFailures[it.failing]?.draw(canvas, tileLeft, top, tileWidth, rtl) }
+    row.failure?.draw(canvas, tileLeft, top, tileWidth, tileHeight, rtl)
     if (row.favourite) style.logoStar?.draw(canvas, tileLeft, top, tileWidth, colours.accent, mirrored = rtl)
     if (number != null) {
       when {
@@ -784,6 +787,13 @@ internal class GuideCanvas(private val context: Context) {
     val splitNumber = face(style.boldFont, 700, 12f, c.ink, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
     val secondary = face(style.font, 400, 12f * 1.3f, c.secondary)
+    private val failureFaces = style.channelFailures.mapValues { (_, status) ->
+      TextPaint(secondary).apply { color = status.railInk } to TextPaint(secondary).apply { color = status.railOnInk }
+    }
+    fun subtitle(failing: String, selected: Boolean): TextPaint {
+      val pair = failureFaces[failing] ?: return secondary
+      return if (selected) pair.second else pair.first
+    }
     val empty = face(style.font, 400, 13f * 1.3f, c.secondary)
     val watch = face(style.mediumFont, 600, 13f * 1.3f, c.secondary)
     val day = face(style.mediumFont, 650, 12f * 1.3f, c.secondary)
@@ -974,6 +984,7 @@ internal class GuideCanvas(private val context: Context) {
     var displayName = ""
     var name: Run? = null
     var subtitle: Run? = null
+    var failure: GuideChannelFailure? = null
     var monogram: Run? = null
     var bitmap: android.graphics.Bitmap? = null
     private var logoWidth = 0f

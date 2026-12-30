@@ -219,8 +219,16 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     }, value.optDouble("progress", -1.0).toFloat(), value.optString("label"),
     value.optString("testID"), value.optBoolean("warning"), value.optBoolean("pending"), value.optString("accessory"),
     value.optString("album"), value.optString("favoriteAction"),
-    value.optJSONObject("status")?.let { RowStatus(it.getString("label"), it.getString("sign"),
-      it.optLong("fill").toInt(), it.optLong("ink").toInt()) },
+    value.optJSONObject("status")?.let {
+      val pill = it.optJSONObject("pill")
+      val sign = it.getString("sign")
+      val text = it.optString("text").ifEmpty { "$sign ${it.getString("label")}" }
+      RowStatus(text, sign, it.optLong("fill").toInt(), it.optLong("ink").toInt(),
+        pill?.optDouble("size", 9.0)?.toFloat() ?: 9f, pill?.optInt("weight", 750) ?: 750,
+        pill?.optDouble("paddingX", 7.0)?.toFloat() ?: 7f, pill?.optDouble("paddingY", 2.0)?.toFloat() ?: 2f,
+        pill?.optDouble("radius", 6.0)?.toFloat() ?: 6f, it.optDouble("minSize", 12.0).toFloat(),
+        it.optDouble("tileFraction", 1.0 / 3).toFloat(), it.optDouble("inset", 3.0).toFloat())
+    },
   )
 
   internal fun receivePatch(json: String) {

@@ -8,6 +8,7 @@ import kotlin.math.ceil
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.os.Bundle
@@ -99,6 +100,14 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private var labels = emptyList<Label>()
   private val statusBox = RectF()
+  private val statusSignPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    typeface = Typeface.DEFAULT_BOLD
+    textAlign = Paint.Align.CENTER
+  }
+  private var statusSignRadius = 0f
+  private var statusSignX = 0f
+  private var statusSignY = 0f
+  private var statusSignBaseline = 0f
   private var titleIndex = -1
   private var title = ""
   private var movingName: StaticLayout? = null
@@ -367,22 +376,32 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       left += w + gap
     }
     statusBox.setEmpty()
+    statusSignRadius = 0f
     value.status?.let { status ->
-      val size = owner.px(11f) * owner.fontScale.coerceAtLeast(1f)
-      val copy = "${status.sign} ${status.label}"
+      val size = owner.px(status.pillSize) * owner.fontScale.coerceAtLeast(1f)
+      val paddingX = owner.px(status.paddingX)
       val paint = TextPaint().apply {
         textSize = size
-        typeface = ReactFontManager.getInstance().getTypeface(p.font.ifEmpty { "sans-serif" }, 700, false, resources.assets)
+        typeface = ReactFontManager.getInstance().getTypeface(p.font.ifEmpty { "sans-serif" }, status.weight, false, resources.assets)
       }
       val room = right - left
-      val w = minOf(room, room * .58f + gap, owner.px(8f) + paint.measureText(copy))
+      val w = minOf(room, room * .58f + gap, paddingX * 2 + paint.measureText(status.text))
       val x = right - w
       val middle = rowHeight / 2f
-      val half = size * .72f
+      val half = (paint.descent() - paint.ascent()) / 2f + owner.px(status.paddingY)
       val physical = start(x, w)
       statusBox.set(physical, middle - half, physical + w, middle + half)
-      text(copy, x + owner.px(4f), w - owner.px(8f), middle, size, status.ink, 700, contrast = false)
+      text(status.text, x + paddingX, w - paddingX * 2, middle, size, status.ink, status.weight, contrast = false)
       right = x - owner.px(6f)
+      if (!imageBox.isEmpty) {
+        val signSize = maxOf(owner.px(status.minSize), imageBox.height() * status.tileFraction)
+        statusSignRadius = signSize / 2
+        statusSignX = imageBox.left + owner.px(status.inset) + statusSignRadius
+        statusSignY = imageBox.top + owner.px(status.inset) + statusSignRadius
+        statusSignPaint.color = status.ink
+        statusSignPaint.textSize = signSize * .75f
+        statusSignBaseline = statusSignY - (statusSignPaint.ascent() + statusSignPaint.descent()) / 2
+      }
     }
     val w = right - left
     val name = if (value.kind == "channel" && value.leading.isNotEmpty()) "${value.leading} · ${value.title}" else value.title
@@ -491,8 +510,11 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       canvas.restore()
     }
     if (!statusBox.isEmpty) {
-      brush.color = value.status?.fill ?: 0
-      canvas.drawRoundRect(statusBox, owner.px(5f), owner.px(5f), brush)
+      value.status?.let { status ->
+        brush.color = status.fill
+        val radius = owner.px(status.radius)
+        canvas.drawRoundRect(statusBox, radius, radius, brush)
+      }
     }
     for (index in labels.indices) {
       val text = labels[index]
@@ -521,6 +543,14 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     }
     if (value.kind == "channel" && value.marked && !imageBox.isEmpty) {
       p.logoStar?.draw(canvas, imageBox, owner.px(1f), p.accent)
+    }
+    val status = value.status
+    if (status != null && statusSignRadius > 0f) {
+      brush.color = status.ink
+      canvas.drawCircle(statusSignX, statusSignY, statusSignRadius, brush)
+      brush.color = status.fill
+      canvas.drawCircle(statusSignX, statusSignY, statusSignRadius - owner.px(1f), brush)
+      canvas.drawText(status.sign, statusSignX, statusSignBaseline, statusSignPaint)
     }
   }
 }

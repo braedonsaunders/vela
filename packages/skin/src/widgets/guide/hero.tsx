@@ -5,7 +5,7 @@ import { artworkPresentation } from '../../artwork-fit';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View, type ViewStyle } from 'react-native';
-import { memo, useDeferredValue, useLayoutEffect, useState } from 'react';
+import { memo, useDeferredValue, useLayoutEffect, useState, type ReactNode } from 'react';
 import { catchUpRefusalMessage, guideClockProgramme, msg, type GuideChannel, type GuideProgramme, type LiveRecordings } from '@vela/core';
 import { controlHeight } from '../../control-height';
 import { PagePaint } from '../../page-paint';
@@ -13,6 +13,7 @@ import { guideHeroPaint } from './hero-paint';
 import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
 import { alpha, type GuideLook } from './look';
 import { ChannelFailureBadge } from './channel-failure-badge';
+import { GUIDE_COMPACT_PILL_SIZE } from './channel-failure';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
@@ -136,11 +137,9 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
   const kind = programme?.replay;
   return (
     <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5, minWidth: 0 }}>
-        {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
-        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0, paddingEnd: COPY_END }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
-      </View>
-      <ChannelFailureBadge look={look} failing={channel.failing} />
+      <ChannelLine look={look} channel={channel} live={programme?.airing && !tileMarksLive} compact>
+        <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flexShrink: 1, minWidth: 0 }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
+      </ChannelLine>
       <Line look={look} size={18} heading={2} style={look.display()}>
         {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
       </Line>
@@ -186,11 +185,9 @@ export function GuideProgrammeDetails({ look, side, channel, programme, recordin
 function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recordings }:
   Pick<HeroProps, 'look' | 'channel' | 'programme' | 'onWatch' | 'onReplay' | 'recordings'>) {
   return <>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-      {programme?.airing ? <LiveBadge look={look} size={9} /> : null}
-      <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1, paddingEnd: COPY_END }}>{numberedChannelName(channel.name, channel.number)}</Line>
-    </View>
-    <ChannelFailureBadge look={look} failing={channel.failing} />
+    <ChannelLine look={look} channel={channel} live={programme?.airing} compact>
+      <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flexShrink: 1, minWidth: 0 }}>{numberedChannelName(channel.name, channel.number)}</Line>
+    </ChannelLine>
     <Line look={look} size={18} heading={2} style={look.display()}>
       {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
     </Line>
@@ -215,11 +212,9 @@ function RemoteProgrammeCopy({ look, channel, programme, spacious, onWatch, onRe
   const replay = !!programme.replay && !!onReplay;
   const gap = 12;
   return <>
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-      {programme.airing ? <LiveBadge look={look} /> : null}
+    <ChannelLine look={look} channel={channel} live={programme.airing}>
       <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
-      <ChannelFailureBadge look={look} failing={channel.failing} />
-    </View>
+    </ChannelLine>
     <Line look={look} size={spacious ? 44 : 26} heading={2} style={look.display()}>{programme.name}</Line>
     <Line look={look} size={spacious ? 16 : 13} weight={600} tabular>
       {msg('ui.startEnd', { start: programme.startLabel, end: programme.endLabel })}
@@ -344,11 +339,23 @@ function Eyebrow({ look, children, size = 12 }: { look: GuideLook; children: str
       size={size}
       weight={650}
       color={look.inkSecondary}
-      style={{ letterSpacing: size * 0.18, textTransform: 'uppercase', flexShrink: 1 }}
+      style={{ letterSpacing: size * 0.18, textTransform: 'uppercase', flexShrink: 1, minWidth: 0 }}
     >
       {children}
     </Line>
   );
+}
+
+function ChannelLine({ look, channel, live, compact, children }: {
+  look: GuideLook; channel: GuideChannel; live?: boolean; compact?: boolean; children: ReactNode;
+}) {
+  const size = compact ? GUIDE_COMPACT_PILL_SIZE : 12;
+  return <View style={{ flexDirection: 'row', alignItems: 'center', flexShrink: 1, minWidth: 0,
+    gap: compact ? 5 : 10, paddingEnd: compact ? COPY_END : undefined }}>
+    {live ? <LiveBadge look={look} size={size} /> : null}
+    {children}
+    <ChannelFailureBadge look={look} failing={channel.failing} size={size} />
+  </View>;
 }
 
 function WatchPill({
@@ -462,11 +469,9 @@ function ProgrammeCopy({
   return (
     <>
       <View style={sidebar ? { gap: 4, alignItems: 'flex-start' } : { flexDirection: 'row', gap: 10, alignItems: 'center', minWidth: 0 }}>
-        {programme.airing ? <LiveBadge look={look} /> : null}
-        <View style={sidebar ? { width: '100%' } : { flexShrink: 1, minWidth: 0 }}>
+        <ChannelLine look={look} channel={channel} live={programme.airing}>
           <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
-          <ChannelFailureBadge look={look} failing={channel.failing} />
-        </View>
+        </ChannelLine>
         {programme.genre && !small ? (
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
             <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: look.tone(programme.tone) }} />
@@ -557,11 +562,9 @@ function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay, re
   return (
     <>
       <View style={{ gap: GUIDE_COPY_GAP, flexShrink: 0 }} onLayout={event => setHeadingHeight(event.nativeEvent.layout.height)}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-          {programme.airing ? <LiveBadge look={look} /> : null}
+        <ChannelLine look={look} channel={channel} live={programme.airing}>
           <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
-          <ChannelFailureBadge look={look} failing={channel.failing} />
-        </View>
+        </ChannelLine>
         <Line look={look} size={44} lines={1} heading={2} style={look.display()}>{programme.name}</Line>
         <View style={{ gap: 8, maxWidth: 760 }}>
           <Line look={look} size={16} weight={600} tabular>
@@ -608,10 +611,11 @@ function ChannelCopy({
   return (
     <>
       <Eyebrow look={look}>{channel.number}</Eyebrow>
-      <ChannelFailureBadge look={look} failing={channel.failing} />
-      <Line look={look} size={sidebar ? 20 : small ? 24 : 26} heading={2} style={look.display()}>
-        {channel.name}
-      </Line>
+      <ChannelLine look={look} channel={channel}>
+        <Line look={look} size={sidebar ? 20 : small ? 24 : 26} heading={2} style={[look.display(), { flexShrink: 1, minWidth: 0 }]}>
+          {channel.name}
+        </Line>
+      </ChannelLine>
       <View style={sidebar ? { gap: 4, alignItems: 'flex-start' } : { flexDirection: 'row', gap: 12, alignItems: 'center' }}>
         {!small ? <WatchPill look={look} label={msg('live.watch')} onPress={() => onWatch(channel.id)} /> : null}
         <Line look={look} size={13} color={look.inkSecondary} style={sidebar ? { maxWidth: '100%' } : undefined}>

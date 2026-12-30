@@ -27,6 +27,31 @@ export function readableInk(background: string, light: string, dark: string): st
   return guideTextContrast(light, background) >= guideTextContrast(dark, background) ? light : dark;
 }
 
+/** Move a status colour only as far toward black or white as the surface requires. */
+export function guideReadableColour(colour: string, background: string): string {
+  if (guideTextContrast(colour, background) >= GUIDE_TEXT_CONTRAST) return colour;
+  const source = parseColour(colour);
+  const endpoint = readableInk(background, '#ffffff', '#000000');
+  if (!source) return endpoint;
+  const target = endpoint === '#ffffff' ? 255 : 0;
+  let low = 0, high = 1, ink = endpoint;
+  for (let step = 0; step < 10; step++) {
+    const fraction = (low + high) / 2;
+    const mix = (channel: number) => channel + (target - channel) * fraction;
+    const candidate = hexColour({ r: mix(source.r), g: mix(source.g), b: mix(source.b), a: 1 });
+    if (guideTextContrast(candidate, background) >= GUIDE_TEXT_CONTRAST) {
+      high = fraction;
+      ink = candidate;
+    } else low = fraction;
+  }
+  return ink;
+}
+
+export function guideRailSurfaces(rail: string, railOn: string, page: string) {
+  const normal = composite(rail, page);
+  return { normal, highlighted: composite(railOn, normal) };
+}
+
 type GuideColours = Pick<UiTokens, 'page' | 'raised' | 'ink' | 'inkSecondary' | 'inkQuiet' | 'inkInverse' | 'accent' | 'onAccent' | 'live' | 'control' | 'controlHover'>;
 
 function readableOn(backgrounds: readonly string[], ...inks: string[]) {

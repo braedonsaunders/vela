@@ -42,7 +42,7 @@ export function NowList(props: NowListProps) {
 
 function channelRow(look: GuideLook, c: GuideChannel, activation?: PhoneGuideActivation, compactPhone?: boolean): ListRow {
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
-  const status = guideChannelFailure(c.failing, look.ui);
+  const status = guideChannelFailure(c.failing, look.channelFailures);
   return {
     status, id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.logo || undefined,
     detail: now, extra: compactPhone ? undefined : c.nextLabel || undefined, marked: c.favorite,
@@ -175,7 +175,7 @@ function NowRow({
   onWatch(channelId: string): void;
 }) {
   const c = guideClockChannel(channel, useGuideClockEpoch());
-  const status = guideChannelFailure(c.failing, look.ui);
+  const status = guideChannelFailure(c.failing, look.channelFailures);
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
@@ -194,7 +194,7 @@ function NowRow({
         boxShadow: focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined,
       })}
     >
-      <LogoTile look={look} logo={c.logo} name={c.name} favourite={c.favorite} width={identity?.logoWidth ?? (compactPhone ? 48 : 76)}
+      <LogoTile look={look} logo={c.logo} name={c.name} favourite={c.favorite} failure={status} width={identity?.logoWidth ?? (compactPhone ? 48 : 76)}
         height={identity?.logoHeight ?? (compactPhone ? 28 : 48)} radius={10} size={15} />
       <View style={{ flex: 1, minWidth: 0, gap: identity && compactPhone ? 0 : 4 }}>
         {(!compactPhone || identity) && <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center' }}>
@@ -220,7 +220,7 @@ function NowRow({
           </Line>
         ) : null}
       </View>
-      {status ? <View style={{ maxWidth: '44%' }}><ChannelFailureBadge look={look} failing={c.failing} /></View> : null}
+      <ChannelFailureBadge look={look} failing={c.failing} />
     </Press>
   );
 }

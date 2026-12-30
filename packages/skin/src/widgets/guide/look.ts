@@ -2,12 +2,14 @@
 // document gets a coherent guide through the Vela base. With Cinematic's values (the defaults)
 // it reproduces the compiled Cinematic guide's tokens (cinematic.guide-*).
 import { useMemo } from 'react';
+import { localeContext } from '@vela/core';
 import type { TextStyle } from 'react-native';
 import { resolveUi } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
 import { fontFace } from '../../fonts';
 import { useOptionalHost } from '../../host';
 import { guideProgrammeColours } from './contrast';
+import { guideChannelFailures, type GuideChannelFailures } from './channel-failure';
 
 /** Genre cues: the data module's tone slots (news, sport, film, kids, factual, drama, comedy,
  * music, lifestyle, other). Fixed hues, so a genre reads the same in every document. */
@@ -91,6 +93,7 @@ export interface GuideLook {
   panel: string;
   rail: string;
   railOn: string;
+  channelFailures: GuideChannelFailures;
   ruler: string;
   rulerNow: string;
   logoTile: string;
@@ -145,6 +148,7 @@ export function guideLook(ui: UiTokens): GuideLook {
     aura: alpha(ui.accent, 0.12),
     panel: alpha(mix(page, ui.raised, 0.15), 0.8),
     rail: page,
+    channelFailures: guideChannelFailures(ui, page, programme.railOn),
     logoTile: mix(page, ui.ink, 0.065),
     liveEdge: alpha(ui.accent, 0.35),
     hour: alpha(ui.ink, 0.08),
@@ -176,5 +180,6 @@ export function guideLook(ui: UiTokens): GuideLook {
 export function useGuideLook(): GuideLook {
   const host = useOptionalHost();
   const block = host?.doc.document.ui;
-  return useMemo(() => guideLook(resolveUi(block)), [block]);
+  const { resolvedLocale } = localeContext();
+  return useMemo(() => guideLook(resolveUi(block)), [block, resolvedLocale]);
 }
