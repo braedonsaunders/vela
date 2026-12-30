@@ -247,7 +247,7 @@ function FullscreenPhoto({ card, ratio, navigation, reveal, hide }: {
       navigationBarTranslucent={Platform.OS === 'android' && !Platform.isTV}
       onShow={() => { focusElement(SURFACE_ID); }}>
       <View style={{ flex: 1, backgroundColor: m.ui.page }} testID="gallery-photo-fullscreen-stage">
-        <FocusPressable ref={focusTarget(SURFACE_ID)} nativeID={SURFACE_ID} testID={SURFACE_ID} accessibilityRole="button"
+        <FocusPressable bare ref={focusTarget(SURFACE_ID)} nativeID={SURFACE_ID} testID={SURFACE_ID} accessibilityRole="button"
           {...(web ? { dataSet: { velaFocus: 'frame' } } : {})}
           accessibilityLabel={msg(navigation.chrome ? 'gallery.hideControls' : 'gallery.showControls')}
           hasTVPreferredFocus={Platform.isTV} onPress={() => {
