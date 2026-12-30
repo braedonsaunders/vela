@@ -10,7 +10,8 @@ import { keepsGuidePreview, phonePicturePlan, phonePicturePlayer, phonePictureSn
 
 type ViewRef = ComponentRef<typeof View>;
 type Frame = { left: number; top: number; width: number; height: number };
-type Preview = { frame: Frame; geometry: object; radius: number; chrome: ReactNode; shown: boolean; holdWhileHidden?: boolean };
+/** `scale` is what the page draws the slot at: the picture's chrome and corner follow it. */
+type Preview = { frame: Frame; scale: number; geometry: object; radius: number; chrome: ReactNode; shown: boolean; holdWhileHidden?: boolean };
 type Watch = { view: VelaPlayerViewProps; chrome: ReactNode; frame: { top: number; right: number; bottom: number; left: number } };
 
 const PictureContext = createContext<{
@@ -175,13 +176,16 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
         <View pointerEvents="none" collapsable={false} style={[
           StyleSheet.absoluteFill,
           !pictureInPictureWindow && watch?.frame,
-          previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewFrame.frame, borderRadius: previewFrame.radius },
+          previewSurface && previewFrame && { right: undefined, bottom: undefined, ...previewFrame.frame, borderRadius: previewFrame.radius * previewFrame.scale },
           { overflow: 'hidden', opacity: previewPositioned || heldWatch || watch || pictureInPictureWindow ? 1 : 0,
             backgroundColor: heldWatch || watch || pictureInPictureWindow ? '#000' : undefined },
         ]}>
           {player}
         </View>
-        {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...preview.frame }}>
+        {previewPositioned && !pictureInPictureWindow && preview && <View pointerEvents="box-none" style={{ position: 'absolute', ...preview.frame, ...(preview.scale !== 1 && {
+          width: preview.frame.width / preview.scale, height: preview.frame.height / preview.scale,
+          transform: [{ scale: preview.scale }], transformOrigin: 'left top',
+        }) }}>
           {preview.chrome}
         </View>}
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
@@ -194,20 +198,22 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
 }
 
 /** Measure after layout, including rotation. The slot never reads scroll offsets. */
-export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden, transformed }: {
+export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhileHidden, transformed, children }: {
   height: number;
   radius: number;
   shown: boolean;
   holdWhileHidden?: boolean;
   transformed?: boolean;
   chrome: ReactNode;
+  /** What stays in the page under the picture. */
+  children?: ReactNode;
 }) {
   const picture = usePhoneGuidePicture();
   const anchor = useRef<ViewRef>(null);
   const geometry = picture?.geometry;
   const applyPreview = picture?.setPreview;
   const measureSlot = picture?.measure;
-  const [measured, setMeasured] = useState<{ geometry: object; frame: Frame }>();
+  const [measured, setMeasured] = useState<{ geometry: object; frame: Frame; scale: number }>();
   const currentGeometry = useRef(geometry);
   currentGeometry.current = geometry;
   const measure = useCallback(() => {
@@ -215,10 +221,11 @@ export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhile
     if (!view || !geometry) return;
     measureSlot?.(view, next => {
       if (anchor.current !== view || currentGeometry.current !== geometry) return;
-      setMeasured(old => old?.geometry === geometry && old.frame.top === next.top && old.frame.left === next.left &&
-        old.frame.width === next.width && old.frame.height === next.height ? old : { geometry, frame: next });
+      const scale = transformed ? next.height / height : 1;
+      setMeasured(old => old?.geometry === geometry && old.scale === scale && old.frame.top === next.top && old.frame.left === next.left &&
+        old.frame.width === next.width && old.frame.height === next.height ? old : { geometry, frame: next, scale });
     }, transformed);
-  }, [geometry, measureSlot, transformed]);
+  }, [geometry, measureSlot, transformed, height]);
   useLayoutEffect(() => {
     if (!shown) return;
     measure();
@@ -229,7 +236,7 @@ export function PhoneGuidePreviewSlot({ height, radius, shown, chrome, holdWhile
     if (measured) applyPreview?.({ ...measured, radius, chrome, shown, holdWhileHidden });
   }, [applyPreview, measured, radius, chrome, shown, holdWhileHidden]);
   useLayoutEffect(() => () => applyPreview?.(null), [applyPreview]);
-  return <View ref={anchor} collapsable={false} onLayout={measure} style={{ height, aspectRatio: 16 / 9 }} />;
+  return <View ref={anchor} collapsable={false} onLayout={measure} style={{ height, aspectRatio: 16 / 9 }}>{children}</View>;
 }
 
 export function PhoneGuideWatchSlot({ view, chrome, frame }: Watch) {

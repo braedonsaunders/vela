@@ -1,6 +1,6 @@
 // The guide header's preview tile: the ambient picture with its channel and an honest state.
 // Pressing it opens full watch with the owned session; the speaker unmutes in place.
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -16,7 +16,7 @@ import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
 import { Glyph, Line, LiveBadge, Press } from './parts';
 import { TilePicture } from './picture';
-import { previewFailureMessage, type TileView } from './tile';
+import { previewFailureMessage, type TileFocus, type TilePart, type TileView } from './tile';
 
 interface TileProps {
   look: GuideLook;
@@ -32,12 +32,15 @@ interface TileProps {
   still: boolean;
   controller: LiveController;
   onWatch(channelId: string): void;
+  /** Drawn away from its page: the page keeps the controls (GuideTileTargets) and says here which has focus. */
+  targets?: TileFocus;
 }
 
-export function GuideTile({ look, tile, channelName, channelChrome, height, small, phone = false, folded = false, externalPicture = false, fittedTv = false, still, controller, onWatch }: TileProps) {
+function speakerBox(small: boolean) { return small ? { size: 26, inset: 4 } : { size: 30, inset: 8 }; }
+
+export function GuideTile({ look, tile, channelName, channelChrome, height, small, phone = false, folded = false, externalPicture = false, fittedTv = false, still, controller, onWatch, targets }: TileProps) {
   const radius = small ? 10 : look.radiusTile;
-  const speakerSize = small ? 26 : 30;
-  const speakerInset = small ? 4 : 8;
+  const speaker = speakerBox(small);
   const hasSpeaker = tile.state === 'playing';
   const nativeFirstPicture = useLiveContext()?.nativeFirstPicture;
   const tuning = tile.state === 'connecting' ? <Tuning look={look} still={still} channelName={channelName} /> : null;
@@ -45,6 +48,7 @@ export function GuideTile({ look, tile, channelName, channelChrome, height, smal
     <View
       nativeID={process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? 'vela-guide-picture' : undefined}
       testID="guide-tile-container"
+      pointerEvents={targets ? 'none' : 'auto'}
       style={{
         position: 'relative',
         height: externalPicture ? '100%' : height,
@@ -61,7 +65,7 @@ export function GuideTile({ look, tile, channelName, channelChrome, height, smal
         borderRadius: radius, borderWidth: 1, borderColor: look.edgeStrong,
       }]} /> : null}
       <TileAction look={look} tile={tile} channelName={channelName} controller={controller} onWatch={onWatch}
-        phone={phone} reserveRight={hasSpeaker ? speakerSize + speakerInset : 0} />
+        phone={phone} reserveRight={hasSpeaker ? speaker.size + speaker.inset : 0} targets={targets} />
       {channelChrome !== 'none' ? <View
         style={[styles.top, phone ? { padding: 4 } : { backgroundColor: look.previewShade, paddingVertical: small ? 5 : 8, paddingHorizontal: small ? 6 : 10 }]}
         pointerEvents="none"
@@ -80,10 +84,54 @@ export function GuideTile({ look, tile, channelName, channelChrome, height, smal
         ) : null}
       </View> : null}
       {hasSpeaker ? (
-        <Speaker look={look} muted={tile.muted} size={speakerSize} inset={speakerInset} onPress={() => controller.toggleMute()} />
+        <Speaker look={look} muted={tile.muted} {...speaker} onPress={() => controller.toggleMute()} targets={targets} />
       ) : null}
     </View>
   );
+}
+
+/** The controls of a tile that is drawn above the route stack, where its page would be one closed block to
+ * the remote. They lie under the drawing, in the page, so every direction leads on from them. */
+export function GuideTileTargets({ tile, channelName, small, controller, onWatch, focus }:
+  Pick<TileProps, 'tile' | 'channelName' | 'small' | 'controller' | 'onWatch'> & { focus: TileFocus }) {
+  const speaker = speakerBox(small);
+  const hasSpeaker = tile.state === 'playing';
+  return <>
+    <Press {...tileAction(tile, channelName, controller, onWatch)}
+      onFocus={() => focus.set('action', true)} onBlur={() => focus.set('action', false)}
+      style={() => [StyleSheet.absoluteFill, { right: hasSpeaker ? speaker.size + speaker.inset : 0 }]}>{null}</Press>
+    {hasSpeaker ? <Press {...speakerAction(tile.muted)} onPress={() => controller.toggleMute()}
+      onFocus={() => focus.set('speaker', true)} onBlur={() => focus.set('speaker', false)}
+      style={() => ({ position: 'absolute', right: speaker.inset, bottom: speaker.inset, width: speaker.size, height: speaker.size })}>
+      {null}
+    </Press> : null}
+  </>;
+}
+
+const NO_FOCUS = () => null;
+const NO_CHANGE = () => () => {};
+
+/** A control of the tile, or only its look while the page holds the control itself. */
+function TileControl({ part, targets, style, children, ...press }: Omit<ComponentProps<typeof Press>, 'children'> & {
+  part: TilePart; targets?: TileFocus; children: ReactNode;
+}) {
+  const focused = useSyncExternalStore(targets?.observe ?? NO_CHANGE, targets?.current ?? NO_FOCUS, NO_FOCUS) === part;
+  return targets
+    ? <View pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden
+      style={style({ hovered: false, focused, pressed: false })}>{children}</View>
+    : <Press {...press} style={style}>{children}</Press>;
+}
+
+function tileAction(tile: TileView, channelName: string, controller: LiveController, onWatch: (channelId: string) => void) {
+  const failure = previewFailureMessage(tile.state);
+  if (failure) return { label: msg(failure), onPress: () => controller.retryPreview() };
+  if (tile.state === 'tune-in') return { label: msg('live.tuneInTo', { channel: channelName }), onPress: () => controller.tuneIn() };
+  return { label: msg('ui.watchChannel', { channel: channelName }), onPress: () => onWatch(tile.channelId), testID: 'guide-tile' };
+}
+
+function speakerAction(muted: boolean) {
+  return { label: muted ? msg('live.unmutePreview') : msg('live.mutePreview'), selected: !muted, role: 'button' as const,
+    testID: 'guide-preview-mute', toggled: !muted };
 }
 
 /** Coverage releases only the decoder and tuning animation. The tile's controls stay attached. */
@@ -107,14 +155,15 @@ function TileAction({
   onWatch,
   reserveRight,
   phone,
-}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch'> & { reserveRight: number; phone: boolean }) {
+  targets,
+}: Pick<TileProps, 'look' | 'tile' | 'channelName' | 'controller' | 'onWatch' | 'targets'> & { reserveRight: number; phone: boolean }) {
+  const action = { ...tileAction(tile, channelName, controller, onWatch), part: 'action' as const, targets };
   const inset = (focused: boolean) => (focused ? `inset 0px 0px 0px 2px ${look.accent}` : undefined);
   const failureMessage = previewFailureMessage(tile.state);
   if (failureMessage) {
     return (
-      <Press
-        label={msg(failureMessage)}
-        onPress={() => controller.retryPreview()}
+      <TileControl
+        {...action}
         style={({ hovered, focused }) => [
           StyleSheet.absoluteFill,
           styles.centre,
@@ -127,14 +176,13 @@ function TileAction({
           </Line>
           <Line look={look} size={12} color={look.previewInk} weight={650}>{msg('ui.tryAgain')}</Line>
         </>}
-      </Press>
+      </TileControl>
     );
   }
   if (tile.state === 'tune-in') {
     return (
-      <Press
-        label={msg('live.tuneInTo', { channel: channelName })}
-        onPress={() => controller.tuneIn()}
+      <TileControl
+        {...action}
         style={({ hovered, focused }) => [
           StyleSheet.absoluteFill,
           styles.centre,
@@ -150,14 +198,12 @@ function TileAction({
         {!phone ? <Line look={look} size={13} color={look.previewInk} weight={650}>
           {msg('live.tuneIn')}
         </Line> : null}
-      </Press>
+      </TileControl>
     );
   }
   return (
-    <Press
-      label={msg('ui.watchChannel', { channel: channelName })}
-      onPress={() => onWatch(tile.channelId)}
-      testID="guide-tile"
+    <TileControl
+      {...action}
       style={({ hovered, focused }) => [
         StyleSheet.absoluteFill,
         // Keep the speaker outside the watch target's focus rectangle so Right can reach it.
@@ -165,7 +211,7 @@ function TileAction({
       ]}
     >
       {null}
-    </Press>
+    </TileControl>
   );
 }
 
@@ -207,20 +253,20 @@ function Speaker({
   size,
   inset,
   onPress,
+  targets,
 }: {
   look: GuideLook;
   muted: boolean;
   size: number;
   inset: number;
   onPress(): void;
+  targets?: TileFocus;
 }) {
   return (
-    <Press
-      label={muted ? msg('live.unmutePreview') : msg('live.mutePreview')}
-      selected={!muted}
-      role="button"
-      testID="guide-preview-mute"
-      toggled={!muted}
+    <TileControl
+      {...speakerAction(muted)}
+      part="speaker"
+      targets={targets}
       onPress={onPress}
       style={({ hovered, focused }) => ({
         position: 'absolute',
@@ -237,7 +283,7 @@ function Speaker({
       })}
     >
       <Glyph name={muted ? 'speaker-mute' : 'speaker'} size={inset === 4 ? 14 : 16} color={look.ink} />
-    </Press>
+    </TileControl>
   );
 }
 

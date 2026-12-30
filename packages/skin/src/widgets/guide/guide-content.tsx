@@ -26,8 +26,8 @@ import { gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilte
 import { guideHeaderLayout } from './preview-layout';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
 import { guideFavouriteRows, guideGroupRows, projectedGuideGroup, guideClockChannel, guideClockEpoch, guideClockProgramme, guideClockRows, guideRowById, guideRowIndex, guideRowsBasis, restoredGuideRow } from '@vela/core';
-import { GuideTile } from './header-tile';
-import type { TileView } from './tile';
+import { GuideTile, GuideTileTargets } from './header-tile';
+import { createTileFocus, type TileView } from './tile';
 import { GuideHero, GuideProgrammeDetails } from './hero';
 import { RecordingsContext } from './recording';
 import { useGuideReminderWindow, useReminderAction } from './reminder-button';
@@ -157,6 +157,8 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   const touchGuide = !tvHeader && host.primaryInput === 'touch' && !Platform.isTV;
   const tvPromote = tvHeader && hasBackPressPhases();
   const sharedPicture = !!phonePicture && (touchGuide || phoneLayout || tvPromote || phonePicture.supportsPreviewPiP);
+  const [tileFocus] = useState(createTileFocus);
+  const remoteTile = sharedPicture && tvHeader ? tileFocus : undefined;
   const touchHeader = !sideways && touchGuide && !phone && !sidebar;
   const fittedHeader = touchHeader || tvHeader;
   const horizontalPreview = !sideways && !touchHeader && (landscape || sidebar);
@@ -690,7 +692,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const tileChrome = <GuideTile look={look} tile={tile} channelName={tunedName} height={tileHeight}
       channelChrome={touchGuide || tvHeader ? (tile.channelId === previewPick.channel.id ? 'none' : 'name') : undefined}
       small={small || sidebar} phone={phone || sidebar} folded={phoneFolded} still={still} controller={controller} onWatch={watch}
-      externalPicture={sharedPicture} fittedTv={tvHeader} />;
+      externalPicture={sharedPicture} fittedTv={tvHeader} targets={remoteTile} />;
     return (
       <>
         <GuideHero
@@ -727,7 +729,9 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             top: 0, zIndex: 2 }}>
             <GuidePreviewPicture>
               {sharedPicture ? <PhoneGuidePreviewSlot transformed={tvHeader} height={tileHeight} radius={small ? 10 : look.radiusTile}
-                shown={visible && !phoneFolded && !hiddenTouchPreview} holdWhileHidden={visible && hiddenTouchPreview} chrome={tileChrome} /> : tileChrome}
+                shown={visible && !phoneFolded && !hiddenTouchPreview} holdWhileHidden={visible && hiddenTouchPreview} chrome={tileChrome}>
+                {remoteTile ? <GuideTileTargets tile={tile} channelName={tunedName} small={small || sidebar} controller={controller} onWatch={watch} focus={remoteTile} /> : null}
+              </PhoneGuidePreviewSlot> : tileChrome}
             </GuidePreviewPicture>
           </View>
         ) : null}

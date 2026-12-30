@@ -666,3 +666,23 @@ export class Tile {
     this.changed();
   }
 }
+
+export type TilePart = 'action' | 'speaker';
+
+/** Which of the tile's two controls has the remote. */
+export interface TileFocus { current(): TilePart | null; set(part: TilePart, focused: boolean): void; observe(changed: () => void): () => void }
+
+export function createTileFocus(): TileFocus {
+  let part: TilePart | null = null;
+  const changed = new Set<() => void>();
+  return {
+    current: () => part,
+    set: (next, focused) => {
+      const value = focused ? next : part === next ? null : part;
+      if (value === part) return;
+      part = value;
+      changed.forEach(call => call());
+    },
+    observe: call => { changed.add(call); return () => { changed.delete(call); }; },
+  };
+}
