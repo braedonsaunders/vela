@@ -80,6 +80,33 @@ test('an Android delta resends a row reverting while a newer write may still app
   expect(sender.acknowledge(intermediate.delivery, true)).toBe(false);
 });
 
+test('Android skips the second copy of a delivery until its rows, its frame or the view itself changes', () => {
+  const sender = guideRowDelivery<{ id: string }>();
+  const rows = [{ id: 'one' }, { id: 'two' }];
+  expect(sender.repeats(rows, 'frame')).toBe(false);
+  expect(sender.repeats([...rows], 'frame')).toBe(true);
+  expect(sender.repeats(rows, 'later')).toBe(false);
+  expect(sender.repeats([rows[0]!, { id: 'two' }], 'later')).toBe(false);
+  expect(sender.repeats(rows.slice(0, 1), 'later')).toBe(false);
+  expect(sender.repeats(rows, 'later')).toBe(false);
+  const packet = sender.send(rows);
+  sender.acknowledge(packet.delivery, true);
+  expect(sender.repeats(rows, 'later')).toBe(false);
+  sender.lost();
+  expect(sender.repeats(rows, 'later')).toBe(false);
+});
+
+test('Android TV keeps a prepared row when listings arrive outside its window', () => {
+  const look = { ui: {}, font: () => ({}), tone: () => '#abc' } as unknown as GuideLook;
+  const prepare = androidGuideRowCache(look, false, false, 6, 64, 0, false, true);
+  const channel = { id: 'row', name: 'Channel', logo: '', listed: true, listingsLoaded: true,
+    programmes: [{ id: 'current', at: 0, span: 30, name: 'Programme', tone: -1 }] } as unknown as GuideChannel;
+  const original = prepare(channel, 0, 60, false, undefined);
+  const later = { ...channel, programmes: [...channel.programmes, { ...channel.programmes[0]!, id: 'later', at: 75 }] };
+  expect(prepare(later, 0, 60, false, undefined)).toBe(original);
+  expect(prepare(later, 0, 120, false, undefined)).not.toBe(original);
+});
+
 test('the wide Android touch runway keeps the paint row when a listing page changes outside its window', () => {
   const look = { ui: {}, font: () => ({}), tone: () => '#abc' } as unknown as GuideLook;
   const prepare = androidGuideRowCache(look, false, true, 6, 64, 0, false, true);

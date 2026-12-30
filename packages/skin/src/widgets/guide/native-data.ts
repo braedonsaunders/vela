@@ -135,7 +135,18 @@ export function guideRowDelivery<T extends { id: string }>() {
   let acknowledged = 0;
   let delivery = 0;
   const pending = new Map<number, { rows: Map<string, Version>; writes: Map<string, Version> }>();
+  let sent: { rows: readonly T[]; frame: string } | undefined;
   return {
+    /** The page can render again right after a direct delivery. The view decodes its newest delivery
+     * last, so sending the same rows and frame once more would only cost time. */
+    repeats(rows: readonly T[], frame: string) {
+      const same = sent !== undefined && sent.frame === frame && sent.rows.length === rows.length &&
+        rows.every((row, i) => row === sent!.rows[i]);
+      sent = { rows, frame };
+      return same;
+    },
+    /** A delivery that never reached the view must not count as the one it shows. */
+    lost() { sent = undefined; },
     send(current: readonly T[], full = false) {
       if (full || pending.size >= 8) {
         confirmed.clear();
@@ -169,6 +180,7 @@ export function guideRowDelivery<T extends { id: string }>() {
       const packet = pending.get(serial);
       if (!packet) return false;
       if (needsFull) {
+        sent = undefined;
         confirmed.clear();
         pending.clear();
         acknowledged = 0;

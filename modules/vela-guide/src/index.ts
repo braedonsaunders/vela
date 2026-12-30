@@ -91,12 +91,13 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
   const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
   const scope = useRef<readonly unknown[]>([]);
   const [recovery, recover] = useReducer((n: number) => n + 1, 0);
-  const encode = useCallback((data: NativeGuideProps['data']) => {
+  const encode = useCallback((data: NativeGuideProps['data'], direct = false) => {
     const { rows, drawings: paint, chrome, android, touch, ...frame } = data;
     const started = Platform.OS === 'android' && frame.androidClock && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? performance.now() : undefined;
     const identity = [props.channels, props.active, frame.startsAt, frame.scale, frame.row, Boolean(frame.androidClock), recovery];
     const full = identity.some((value, i) => value !== scope.current[i]);
     scope.current = identity;
+    if (frame.androidClock && sender.repeats(rows, JSON.stringify({ ...frame, chrome, android, touch })) && !full && direct) return undefined;
     const packet = sender.send(rows, full || !frame.androidClock);
     const changed = new Set(packet.rows.map(row => row.id));
     const sample = paint[0];
@@ -114,12 +115,12 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
   const onDataApplied = useCallback(({ nativeEvent }: GuideDeliveryEvent) => {
     if (sender.acknowledge(nativeEvent.delivery, Boolean(nativeEvent.needsFull))) recover();
   }, [sender]);
-  return { encode, onDataApplied };
+  return { encode, onDataApplied, lost: sender.lost };
 }
 
 function useNativeGuideData(props: NativeGuideProps, lineup?: number) {
   const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup);
-  return { data: useMemo(() => encode(props.data), [encode, props.data]), onDataApplied };
+  return { data: useMemo(() => encode(props.data)!, [encode, props.data]), onDataApplied };
 }
 
 const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
@@ -127,13 +128,14 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
     const generation = ++nextLineup;
     return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
   }, [props.channels]);
-  const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
+  const { encode, onDataApplied, lost } = useNativeGuideEncoder(props, lineup.generation);
   const view = useRef<GuideDeliveryView>(null);
   const { channels: _channels, data, subscribeData, foldProgress: _fold, groups: _groups, ...surface } = props;
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
       const target = view.current;
-      if (target) void target.deliverData(encode(value)).catch(() => {});
+      const json = target && encode(value, true);
+      if (json) void target!.deliverData(json).catch(lost);
     };
     if (subscribeData) return subscribeData(deliver);
     deliver(data);
@@ -162,12 +164,13 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
     const generation = ++nextLineup;
     return { generation, json: JSON.stringify({ generation, channels }) };
   }, [channels]);
-  const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
+  const { encode, onDataApplied, lost } = useNativeGuideEncoder(props, lineup.generation);
   const view = useRef<GuideDeliveryView>(null);
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
       const target = view.current;
-      if (target) void target.deliverData(encode(value)).catch(() => {});
+      const json = target && encode(value, true);
+      if (json) void target!.deliverData(json).catch(lost);
     };
     if (subscribeData) return subscribeData(deliver);
     deliver(data);
