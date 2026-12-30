@@ -5,7 +5,7 @@ import { signInMockViewer } from './sign-in';
 
 test('a failed filtered library keeps its controls above the error and recovers on Retry', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
-  await browser.setViewport({ width: 390, height: 844 });
+  await browser.setViewport({ width: 500, height: 844 });
   await app.open('/vela/library/movies?view=library');
   const filters = screen.getByTestId('library-filters').first();
   const retry = screen.getByRole('button', 'Try again', { exact: true }).first();
@@ -13,12 +13,7 @@ test('a failed filtered library keeps its controls above the error and recovers 
   const origin = await browser.evaluate(() => location.origin);
   const page = runningBrowserPage(origin);
   const toolbar = page.getByTestId('library-toolbar').filter({ visible: true });
-  const searchPrompt = async () => {
-    await toolbar.getByTestId('library-search-open').click();
-    const placeholder = await toolbar.getByTestId('library-search-field').getAttribute('placeholder');
-    await toolbar.getByTestId('library-search-close').click();
-    return placeholder;
-  };
+  const searchPrompt = () => toolbar.getByTestId('library-search-field').getAttribute('placeholder');
   await expect.poll(searchPrompt).toBe('Search 166 titles');
   const arm = (reads: number) => page.request.post(new URL('/__admin/faults', origin).href, { data: { libraryBrowseFailures: reads } });
   const screenshot = async (label: string, message: string) => {

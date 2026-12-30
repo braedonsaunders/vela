@@ -46,7 +46,7 @@ describe('Library tab strip layout release gate', () => {
 
   test('compact collections use one row and keep the query on resize', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
-    await browser.setViewport({ width: 390, height: 844 });
+    await browser.setViewport({ width: 340, height: 844 });
     await app.open('/vela/library/movies');
     const page = runningBrowserPage(new URL(await browser.url()).origin);
     const toolbar = page.getByTestId('library-toolbar').filter({ visible: true });
@@ -61,7 +61,7 @@ describe('Library tab strip layout release gate', () => {
     await search.click();
     await expect.poll(() => field.evaluate(node => node === document.activeElement)).toBe(true);
     expect(await views.count()).toBe(0);
-    expect((await field.boundingBox())!.width).toBeGreaterThan(245);
+    expect((await field.boundingBox())!.width).toBeGreaterThan(215);
     expect((await toolbar.boundingBox())!.height).toBe(height);
     await field.fill('zz');
     await close.click();

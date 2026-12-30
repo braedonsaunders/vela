@@ -75,10 +75,18 @@ export function hasFilterControls(model: LibraryModel | undefined, locked?: stri
     || model.kinds.length > 1 || model.canPlayed || model.canFavorite || model.canAvailability || model.genres.length > 0 || model.canYear;
 }
 
-/** Budget in document units for a scrolling tab strip and the labelled browse controls. */
+/** What one toolbar row shows at a width, in document units. The views stay visible longest beside
+ * a search field; labels go first, then the tabs fold into one button, then the field into its icon. */
 export function toolbarPresentation(width: number, unit: number, fontScale: number) {
   const available = width / unit;
+  const scale = Math.max(1, fontScale);
   const iconOnly = fontScale >= 1.5 || available < 300;
-  const compact = iconOnly || available < 900 * Math.max(1, fontScale);
-  return { compact, iconOnly };
+  return {
+    iconOnly,
+    compact: iconOnly || available < 900 * scale,
+    menu: iconOnly || available < 640 * scale,
+    inlineSearch: !iconOnly && available >= 340 * scale,
+    /** A field that shares its row with the view button has no room for the title count. */
+    countInSearch: available >= 420 * scale,
+  };
 }

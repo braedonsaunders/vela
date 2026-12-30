@@ -50,17 +50,11 @@ test('Movies Library Filters opens with one tablet touch in every built-in skin'
           return { topInset, rightInset, width: document.documentElement.clientWidth };
         });
         const rail = await page.getByTestId('index-rail-header').boundingBox();
-        const back = await page.getByTestId('index-library-back').boundingBox();
         const search = await page.getByTestId('index-header-search').boundingBox();
-        if (!rail || !back || !search) throw new Error('Index header controls are hidden');
+        if (!rail || !search) throw new Error('Index header controls are hidden');
         expect(rail.y).toBeGreaterThanOrEqual(topInset);
-        expect(back.y).toBeGreaterThanOrEqual(topInset);
         expect(search.y).toBeGreaterThanOrEqual(topInset);
-        expect(search.x + search.width).toBeLessThanOrEqual(back.x);
-        const railRight = rail.x + rail.width;
-        const catalogueGutter = (width - railRight) * 0.04;
-        expect(Math.abs(back.x - railRight)).toBeLessThanOrEqual(1);
-        expect(back.x + back.width).toBeLessThanOrEqual(width - rightInset - catalogueGutter + 1);
+        expect(search.x + search.width).toBeLessThanOrEqual(rail.x + rail.width);
         expect(search.width).toBeGreaterThanOrEqual(44);
         expect(search.height).toBeGreaterThanOrEqual(44);
       }

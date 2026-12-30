@@ -13,7 +13,7 @@ import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
 import { TextField } from '../common/text-field';
 import { tabOverflow, toolbarFrame } from './toolbar-layout';
-import { Button, control, controlText, useCompactControls } from './toolbar-controls';
+import { Button, COMPACT_CHIP, control, controlText, useCompactControls } from './toolbar-controls';
 import { anchorOf, ToolbarChoices, type Anchor } from '../common/choice-panel';
 import { FiltersPanel, JumpPanel, SortPanel } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
@@ -222,7 +222,7 @@ function LibraryToolbarFrame({ ctx, includeViews }: { ctx: WidgetProps['ctx']; i
   </ToolbarChainProvider>;
 }
 
-function LibraryToolbarRow({ ctx, hasViews, browse, search, presentation: { compact, iconOnly } }: {
+function LibraryToolbarRow({ ctx, hasViews, browse, search, presentation: { compact, menu, iconOnly, inlineSearch, countInSearch } }: {
   ctx: WidgetProps['ctx']; hasViews: boolean; browse: boolean; search: boolean;
   presentation: ReturnType<typeof toolbarPresentation>;
 }) {
@@ -237,7 +237,8 @@ function LibraryToolbarRow({ ctx, hasViews, browse, search, presentation: { comp
   const focusSearchButton = useRef(false);
   const searchButton = useRef<ComponentRef<typeof Button>>(null);
   const editor = useRef<ComponentRef<typeof TextField>>(null);
-  const editing = compact && searchOpen && search;
+  const editing = !inlineSearch && searchOpen && search;
+  const wideField = editing || menu || !hasViews;
   const query = (browse ? model?.query : page?.tabQuery) ?? '';
   const [draft, setDraft] = useState(query);
   useEffect(() => setDraft(query), [query]);
@@ -263,17 +264,17 @@ function LibraryToolbarRow({ ctx, hasViews, browse, search, presentation: { comp
   const placeholder = browse ? msg('library.search') : tab?.searchPlaceholder || msg('library.searchTab', { tab: tab?.label ?? '' });
   const fieldText = look.text(controlText);
   const controlHeight = Number(look.box(control).height) || look.px(44);
-  const fieldHeight = Math.max(controlHeight, Math.ceil((Number(fieldText.fontSize) || 16) * fontScale * 1.25));
+  const fieldHeight = Math.max(phoneControls ? COMPACT_CHIP : controlHeight, Math.ceil((Number(fieldText.fontSize) || 16) * fontScale * 1.25));
   const height = Math.max(phoneControls ? 44 : 0, search ? fieldHeight : controlHeight);
   const field = <TextField ref={editor} testID="library-search-field" accessibilityLabel={placeholder}
-    accessibilityHint={compact ? total : undefined} placeholder={compact && total ? msg('library.searchWithCount', { count: total }) : placeholder}
+    accessibilityHint={compact ? total : undefined} placeholder={!compact ? placeholder : total && countInSearch ? msg('library.searchWithCount', { count: total }) : browse ? msg('ui.search') : placeholder}
     placeholderTextColor={look.ui.inkSecondary} value={draft} maxLength={browse ? undefined : 100} onChangeText={setDraft}
     entryRef={fieldLink.ref} onFocus={fieldLink.focused} nextFocusLeft={fieldLink.nextFocusLeft} nextFocusRight={fieldLink.nextFocusRight}
-    frameStyle={[look.box({ ...control, width: editing || !hasViews ? 'auto' : '180px' }),
-      { flexGrow: editing || !hasViews ? 1 : 0, flexShrink: 1, minWidth: 0, height: fieldHeight }]}
+    frameStyle={[look.box({ ...control, width: wideField ? 'auto' : '180px' }),
+      { flexGrow: wideField ? 1 : 0, flexShrink: 1, minWidth: 0, height: fieldHeight }, wideField && { flexBasis: 0 }]}
     style={fieldText} />;
-  const lead = hasViews && (page?.facetTitle ? <CollectionHeading compact={compact} />
-    : compact ? <ViewMenu tabs={toolbarTabs(page)} activeId={page?.tabId ?? page?.view} iconOnly={iconOnly}
+  const lead = hasViews && (page?.facetTitle ? <CollectionHeading compact={menu} />
+    : menu ? <ViewMenu tabs={toolbarTabs(page)} activeId={page?.tabId ?? page?.view} iconOnly={iconOnly}
       select={id => host.dispatch('libraryView', id)} /> : <LibraryTabs atToolbar />);
   return <View style={{ flexDirection: 'row', alignItems: 'center', minWidth: 0, minHeight: height, gap: compact ? 8 : 12 }}>
     {editing ? <>
@@ -281,8 +282,8 @@ function LibraryToolbarRow({ ctx, hasViews, browse, search, presentation: { comp
       <Button chain={{ key: 'search-close', rank: CHAIN.close }} icon="close" iconOnly label={msg('library.closeSearch')}
         testID="library-search-close" singleLine onPress={() => { focusSearchButton.current = true; setSearchOpen(false); }} />
     </> : <>
-      {lead && <View style={{ flexShrink: 1, flexGrow: compact ? 0 : 1, minWidth: 0, flexDirection: 'row' }}>{lead}</View>}
-      {search && (compact
+      {lead && <View style={{ flexShrink: 1, flexGrow: menu ? 0 : 1, maxWidth: menu && search ? '46%' : undefined, minWidth: 0, flexDirection: 'row' }}>{lead}</View>}
+      {search && (!inlineSearch
         ? <Button ref={searchButton} chain={{ key: 'search-button', rank: CHAIN.search }} testID="library-search-open"
           icon="search" iconOnly label={placeholder} selected={!!(draft || query)} expanded={false}
           accessibilityLabel={draft || query ? msg('library.searchActive', { search: placeholder, query: draft || query }) : placeholder}
@@ -325,12 +326,12 @@ function BrowseControls({ ctx, compact }: { ctx: WidgetProps['ctx']; compact: bo
     setOpen({ panel: 'jump', anchor });
   };
   return <>
-    {(active > 0 || hasFilterControls(model, locked)) && <View style={{ maxWidth: look.px(140) }}>
+    {(active > 0 || hasFilterControls(model, locked)) && <View style={{ flexShrink: 0 }}>
       <Button ref={filtersButton} chain={{ key: 'filters', rank: CHAIN.filters }} testID="library-filters" icon="filter" iconOnly={compact}
         singleLine label={msg('library.filters')} accessibilityLabel={filtersLabel} badge={active} selected={active > 0}
         expanded={open?.panel === 'filters'} onPress={() => anchorOf(filtersButton.current, anchor => setOpen({ panel: 'filters', anchor }))} />
     </View>}
-    {(model.sorts.length > 1 || showJumpInSort) && <View style={{ maxWidth: look.px(170) }}>
+    {(model.sorts.length > 1 || showJumpInSort) && <View style={{ flexShrink: compact ? 0 : 1, minWidth: 0 }}>
       <Button ref={sortButton} chain={{ key: 'sort', rank: CHAIN.sort }} testID="library-sort" icon="sort" iconOnly={compact}
         singleLine label={sortLabel} accessibilityLabel={msg('library.sortSummary', { sort: sort?.label ?? '', direction })}
         expanded={open?.panel === 'sort'} onPress={() => anchorOf(sortButton.current, anchor => setOpen({ panel: 'sort', anchor }))} />

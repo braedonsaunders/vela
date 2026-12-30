@@ -58,7 +58,7 @@ export interface ButtonProps {
   nextFocusDown?: number;
   nextFocusLeft?: number;
   /** Match the exact frame of an adjacent field. */
-  frame?: { height: number; borderRadius: number };
+  frame?: { height: number; borderRadius: number; paddingLeft?: number; paddingRight?: number };
   progress?: { label: string; testID: string };
   /** Its place along the toolbar's Left/Right chain (toolbar-chain.ts). */
   chain?: { key: string; rank: number };

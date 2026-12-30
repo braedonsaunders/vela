@@ -44,17 +44,10 @@ test('a searchable plugin level tab keeps its query and filtered results on Back
       ['compact-820x540', 820, 540], ['phone-390x844', 390, 844],
     ] as const) {
       await browser.setViewport({ width, height });
-      if (width <= 820) {
-        const toolbar = page.getByTestId('library-toolbar').filter({ visible: true });
-        const open = toolbar.getByTestId('library-search-open');
-        await expect.poll(() => open.getAttribute('aria-label')).toBe('Search this library: orbit');
-        await open.click();
-      }
       await expect(input).toBeVisible();
       await expect(input).toHaveValue('orbit');
       await expect(first).toBeVisible();
       await app.screenshot(size);
-      if (width <= 820) await page.getByTestId('library-search-close').filter({ visible: true }).click();
     }
 
     await browser.setViewport({ width: 1440, height: 900 });

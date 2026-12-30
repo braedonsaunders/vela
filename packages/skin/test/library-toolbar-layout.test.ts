@@ -3,25 +3,30 @@ import { tabOverflow, toolbarFrame } from '../src/widgets/library/toolbar-layout
 import { tenFootUnit } from '../src/widgets/library/jump-model';
 import { toolbarPresentation } from '../src/widgets/library/toolbar-model';
 
+const full = { compact: false, menu: false, inlineSearch: true, iconOnly: false, countInSearch: true };
+
 test('the full row fits when the measured space reaches the scaled budget', () => {
   for (const unit of [0.5, 1, 1.2]) {
-    expect(toolbarPresentation(900 * unit, unit, 1)).toEqual({ compact: false, iconOnly: false });
-    expect(toolbarPresentation(900 * unit - 1, unit, 1)).toEqual({ compact: true, iconOnly: false });
+    expect(toolbarPresentation(900 * unit, unit, 1)).toEqual(full);
+    expect(toolbarPresentation(900 * unit - 1, unit, 1)).toEqual({ ...full, compact: true });
   }
 });
 
-test('phones and narrow tablets use the view menu, while very narrow widths use only icons', () => {
-  for (const width of [320, 390, 820]) {
-    expect(toolbarPresentation(width, 1, 1)).toEqual({ compact: true, iconOnly: false });
+test('a tablet keeps its tabs and field, a phone folds the tabs, and only a very narrow row hides the field', () => {
+  for (const width of [764, 820]) expect(toolbarPresentation(width, 1, 1)).toEqual({ ...full, compact: true });
+  expect(toolbarPresentation(600, 1, 1)).toEqual({ ...full, compact: true, menu: true });
+  for (const width of [354, 390]) {
+    expect(toolbarPresentation(width, 1, 1)).toEqual({ ...full, compact: true, menu: true, countInSearch: false });
   }
-  expect(toolbarPresentation(280, 1, 1)).toEqual({ compact: true, iconOnly: true });
+  expect(toolbarPresentation(320, 1, 1)).toMatchObject({ menu: true, inlineSearch: false, iconOnly: false });
+  expect(toolbarPresentation(280, 1, 1)).toMatchObject({ menu: true, inlineSearch: false, iconOnly: true });
 });
 
 test('larger labels need more space, and accessibility text always uses the icon row', () => {
-  expect(toolbarPresentation(1000, 1, 1.25)).toEqual({ compact: true, iconOnly: false });
-  expect(toolbarPresentation(1200, 1, 1.25)).toEqual({ compact: false, iconOnly: false });
+  expect(toolbarPresentation(1000, 1, 1.25)).toMatchObject({ compact: true, menu: false });
+  expect(toolbarPresentation(1200, 1, 1.25)).toEqual(full);
   for (const scale of [1.5, 2, 3.2]) {
-    expect(toolbarPresentation(1920, 1, scale)).toEqual({ compact: true, iconOnly: true });
+    expect(toolbarPresentation(1920, 1, scale)).toMatchObject({ compact: true, menu: true, inlineSearch: false, iconOnly: true });
   }
 });
 

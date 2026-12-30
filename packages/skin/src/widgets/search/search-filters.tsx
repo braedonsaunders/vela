@@ -48,7 +48,8 @@ export function SearchFilters({ frame, iconOnly, nextFocusLeft, onTag, standalon
   };
   const close = () => setPanel(current => current && { ...current, open: false });
   return <View style={standalone ? { alignSelf: 'flex-start', marginHorizontal: px(36) } : { flexShrink: 0 }}>
-    <Button ref={bind} id={FILTERS_ID} testID={FILTERS_ID} label={label} icon="filter" iconOnly={iconOnly} frame={frame}
+    <Button ref={bind} id={FILTERS_ID} testID={FILTERS_ID} label={label} icon="filter" iconOnly={iconOnly}
+      frame={iconOnly ? frame : { ...frame, paddingLeft: Math.round(frame.height * 0.36), paddingRight: Math.round(frame.height * 0.36) }}
       accessibilityLabel={count ? msg('library.filtersActive', { count }) : label}
       badge={count} expanded={!!panel?.open} nextFocusLeft={nextFocusLeft} nextFocusDown={nextFocusDown}
       progress={host.env.search?.filtering ? { label: msg('search.filtering'), testID: 'search-filter-progress' } : undefined}

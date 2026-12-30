@@ -845,8 +845,6 @@ test('the compact Movies toolbar keeps one row while scrolling and filtering', a
   const { context, page } = await etherPage(origin, { width: 390, height: 844 });
   try {
     const toolbar = page.getByTestId('library-toolbar');
-    const views = toolbar.getByTestId('library-view-menu');
-    const search = toolbar.getByTestId('library-search-open');
     const filters = toolbar.getByTestId('library-filters');
     const sort = toolbar.getByTestId('library-sort');
     for (const width of [320, 375, 430, 820]) {
@@ -854,6 +852,8 @@ test('the compact Movies toolbar keeps one row while scrolling and filtering', a
       await page.goto(origin + etherMovies);
       await firstRow(page).waitFor();
       await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
+      const views = toolbar.getByTestId(width < 640 ? 'library-view-menu' : 'library-scrolling-tabs');
+      const search = toolbar.getByTestId(width < 376 ? 'library-search-open' : 'library-search-field');
       await views.waitFor();
       const height = (await toolbar.boundingBox())!.height;
       for (const scrolled of [false, true]) {

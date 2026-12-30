@@ -245,7 +245,7 @@ export function SearchField() {
   const iconOnly = usableWidth < px(380) * Math.max(1, Math.min(fontScale, 1.5));
 
   return (
-    <View style={[styles.page, { paddingTop: pageTop + px(compact ? 24 : 40), paddingHorizontal: horizontal }]}>
+    <View style={[styles.page, { paddingTop: pageTop + px(compact ? 14 : 22), paddingHorizontal: horizontal }]}>
       <Text accessibilityRole="header" aria-level={1} style={styles.heading}>{msg('ui.search')}</Text>
       <View style={[styles.row, { gap: px(10) }]} onLayout={event => setRowWidth(event.nativeEvent.layout.width)}
         {...(Platform.OS === 'web' ? { dataSet: { velaDirectionRow: '', velaSearchRow: '' } } : {})}>

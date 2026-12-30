@@ -12,7 +12,7 @@ import { episodePage } from '../../../episode-page';
 import type { BoxNode, Condition, Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
 const id = 'index';
-const version = '1.0.30';
+const version = '1.0.31';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 const serif = 'Georgia, serif';
 const railWidth = 'clamp(180px, calc(17vw - 24px), 248px)';
@@ -435,14 +435,14 @@ const home: Node = {
 };
 
 // ---------------------------------------------------------------- library
-// A library's titles in the server's order, a way back and a way to load more.
+// A library's titles in the server's order and a way to load more.
 const library: Node = {
   type: 'box',
   style: { display: 'flex', 'flex-direction': 'column' },
   children: [
     status('{s:findingTitles}', [{ test: 'env.load', is: 'eq', value: 'loading' }]),
     status('{s:libraryFailed}', [{ test: 'env.load', is: 'eq', value: 'failed' }], true),
-    // The way back, the library's name and the views. On a TV they stay above the titles (the route
+    // The library's name and the views. On a TV they stay above the titles (the route
     // pins a sticky toolbar there), so Back from a card can step to the tab without moving the list.
     // The name sits over the views as the renderer lifts it for a plain list (resolve/inherit.ts).
     {
@@ -451,19 +451,6 @@ const library: Node = {
       style: { display: 'flex', 'flex-direction': 'column' },
       tv: { position: 'sticky', top: '0px' },
       children: [
-        {
-          type: 'box',
-          style: { 'padding-right': columnGutter },
-          children: [{
-            type: 'box',
-            press: { action: 'home' },
-            label: '{s:back}',
-            testId: 'index-library-back',
-            style: { ...bordered, 'margin-right': 'env(safe-area-inset-right)' },
-            ...borderedStates,
-            children: [{ type: 'text', text: '{s:back}' }],
-          }],
-        },
         {
           type: 'box',
           style: { display: 'flex', 'flex-direction': 'column', padding: `20px ${columnGutter}`, gap: '4px', 'padding-bottom': '0px' },
