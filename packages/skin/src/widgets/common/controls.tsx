@@ -14,7 +14,8 @@ import { TextField } from './text-field';
 import { FieldEntry } from './field-entry';
 import { fillFieldEditor } from './field-entry-layout';
 import { FieldFrame } from './field-frame';
-import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { afterKeyboardReturn } from './keyboard-return';
+import { TvKeyboard } from './tv-keyboard';
 import { guidedTvFocus, isTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import Animated from 'react-native-reanimated';
 import Svg, { Path } from 'react-native-svg';
@@ -397,10 +398,10 @@ export function Field(props: FieldProps) {
 function KeyboardField({ onSubmit, ...props }: FieldProps) {
   const [typing, setTyping] = useState(false);
   const entry = useRef<ComponentRef<typeof Pressable>>(null);
-  const move = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const move = useRef<(() => void) | undefined>(undefined);
   const { label, kind = 'username', value, onChangeText, placeholder: hint, testID, doneLabel, bare } = props;
   const placeholder = hint ?? (bare ? label : undefined);
-  useEffect(() => () => clearTimeout(move.current), []);
+  useEffect(() => () => move.current?.(), []);
 
   return <>
     <SystemField {...props} entryRef={entry} onSubmit={onSubmit} openKeyboard={() => setTyping(true)} />
@@ -415,7 +416,7 @@ function KeyboardField({ onSubmit, ...props }: FieldProps) {
         onDone={() => {
           setTyping(false);
           // Let the dialog restore focus to the activity before Next moves to another editor.
-          if (onSubmit) move.current = setTimeout(onSubmit, RETURN_FOCUS_MS + 50);
+          if (onSubmit) move.current = afterKeyboardReturn(onSubmit);
         }}
         onClose={() => setTyping(false)}
         returnFocus={entry}

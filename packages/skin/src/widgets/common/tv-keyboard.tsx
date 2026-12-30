@@ -10,6 +10,7 @@ import type { Focusable } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { modalFocus } from '../../tv-focus';
 import { useFocusClaim } from './focus-claim';
+import { keyboardOpened } from './keyboard-return';
 import { SheetPortal } from './sheet-portal';
 import { TextField } from './text-field';
 import { useKeyboardLook } from './look';
@@ -33,11 +34,6 @@ export interface TvKeyboardProps {
    * unless something else takes it first (search's first result, the next field's keyboard). */
   returnFocus?: { current: Focusable | null };
 }
-
-/** How long Android takes to close the sheet's dialog window and hand focus back to the activity's
- * window: a request made before that lands in the closing dialog, and the activity then restores
- * whatever it held, which after the page redrew under the sheet was the shell's first tab. */
-export const RETURN_FOCUS_MS = 120;
 
 const KEY = 46;
 const GAP = 6;
@@ -177,10 +173,12 @@ function KeyboardWindow({ label, onClose, children }: { label: string; onClose()
 function useReturnFocusOnClose(target: { current: Focusable | null } | undefined): void {
   const latest = useRef(target);
   latest.current = target;
-  useEffect(() => () => {
-    const ref = latest.current;
-    if (!ref || !Platform.isTV) return;
-    setTimeout(() => focusOn(ref.current), RETURN_FOCUS_MS);
+  useEffect(() => {
+    const closed = keyboardOpened();
+    return () => {
+      const ref = latest.current;
+      closed(ref && Platform.isTV ? () => focusOn(ref.current) : undefined);
+    };
   }, []);
 }
 

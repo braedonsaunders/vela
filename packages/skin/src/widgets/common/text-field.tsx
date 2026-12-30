@@ -12,7 +12,8 @@ import { useFocusStyles } from '../../focus';
 import { guidedTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import { FieldFrame } from './field-frame';
 import { fieldKeyboardKind } from './field-keyboard';
-import { RETURN_FOCUS_MS, TvKeyboard } from './tv-keyboard';
+import { afterKeyboardReturn } from './keyboard-return';
+import { TvKeyboard } from './tv-keyboard';
 import { FieldEntry } from './field-entry';
 import { fillFieldEditor, splitFieldStyle } from './field-entry-layout';
 import { useSheetEntryFocus } from './sheet-modal';
@@ -54,8 +55,8 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   const opener = useRef<ComponentRef<typeof Pressable>>(null);
   const framed = Platform.isTV && !!frameStyle;
   const focused = editorFocused || entryFocused;
-  const submitTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(submitTimer.current), []);
+  const submitMove = useRef<(() => void) | undefined>(undefined);
+  useEffect(() => () => submitMove.current?.(), []);
   const attach = useCallback((node: Input | null) => {
     input.current = node;
     if (!wrapped) entryRef?.(node);
@@ -85,10 +86,10 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     const submit = props.onSubmitEditing;
     if (!submit) return;
     const text = latestText.current;
-    clearTimeout(submitTimer.current);
-    submitTimer.current = setTimeout(() => {
+    submitMove.current?.();
+    submitMove.current = afterKeyboardReturn(() => {
       submit({ nativeEvent: { text, eventCount: 0, target: 0 } } as TextInputSubmitEditingEvent);
-    }, RETURN_FOCUS_MS + 50);
+    });
   };
   const paint = wrapped ? splitFieldStyle(StyleSheet.flatten(props.style)) : undefined;
   const NativeField = systemTvFocus() ? RemadeTextField : TextInput;
