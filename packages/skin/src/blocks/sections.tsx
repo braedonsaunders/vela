@@ -28,7 +28,7 @@ import type { Ctx, Env } from '../vocabulary';
 import { PageFocusGroup } from '../escape';
 import { FocusBand, hasFocusableChild } from './focus';
 import { initialStreamedCount, nextStreamedCount, parsePoints, sectionResumeOffset } from './layout-math';
-import { SectionChoice, sectionChoicePlacement, sectionChoiceScrollAnchor, type SectionChoiceBounds } from './section-choice';
+import { SectionChoice, sectionChoicePlacement, sectionChoiceRelease, sectionChoiceScrollAnchor, type SectionChoiceBounds } from './section-choice';
 import { sectionsContentPadding, sectionsPagePadding } from './sections-padding';
 import { boxStyle } from '../translate';
 import { PageContentWidth, useBlockLook, type BlockLook } from './look';
@@ -329,7 +329,26 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const [choiceExtent, setChoiceExtent] = useState(0);
   const [choiceLead, setChoiceLead] = useState(0);
   const laidOutLead = useRef(0);
-  useLayoutEffect(() => { laidOutLead.current = choiceLead; }, [choiceLead]);
+  const releasedTo = useRef<number>(undefined);
+  const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(settle.current), []);
+  useLayoutEffect(() => {
+    laidOutLead.current = choiceLead;
+    const y = releasedTo.current;
+    releasedTo.current = undefined;
+    if (y === undefined || choiceLead) return;
+    scroller.current?.scrollTo({ y, animated: false });
+    scrollOffset.current = y;
+  }, [choiceLead]);
+  const releaseLead = (y: number) => {
+    // The chip's own placement stays at zero while there is a lead, so an offset past it is the viewer's.
+    const released = sectionChoiceRelease(choiceLead, y, choiceExtent);
+    if (!released) return;
+    clearAnchor();
+    releasedTo.current = released.offset;
+    setChoiceLead(0);
+    setChoiceExtent(released.minimumContentHeight);
+  };
   const reflowed = useCallback(() => {
     const choice = anchor.current;
     if (choice?.chipViewportY === undefined) return;
@@ -427,9 +446,15 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
       showsVerticalScrollIndicator={!Platform.isTV}
       ref={scroller}
       onLayout={event => { viewportHeight.current = event.nativeEvent.layout.height; }}
-      onScrollEndDrag={scrollKey ? keep : undefined}
-      onMomentumScrollEnd={scrollKey ? keep : undefined}
-      scrollEventThrottle={staging ? 16 : 64}
+      onScrollEndDrag={scrollKey || choiceLead ? event => {
+        keep(event);
+        if (!event.nativeEvent.velocity?.y) releaseLead(event.nativeEvent.contentOffset.y);
+      } : undefined}
+      onMomentumScrollEnd={scrollKey || choiceLead ? event => {
+        keep(event);
+        releaseLead(event.nativeEvent.contentOffset.y);
+      } : undefined}
+      scrollEventThrottle={staging || choiceLead ? 16 : 64}
       onScroll={staging || scrollKey || page ? event => {
         const { contentOffset, layoutMeasurement } = event.nativeEvent;
         scrollOffset.current = contentOffset.y;
@@ -445,6 +470,11 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
           }
         }
         if (!loading) keep(event);
+        // A wheel or a remote ends a scroll without an event of its own.
+        if (choiceLead && (Platform.OS === 'web' || Platform.isTV)) {
+          clearTimeout(settle.current);
+          settle.current = setTimeout(() => releaseLead(scrollOffset.current), 200);
+        }
       } : undefined}
       onScrollBeginDrag={() => {
         resume.current = 0;

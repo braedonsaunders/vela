@@ -16,6 +16,13 @@ export function sectionChoicePlacement(chipTop: number, chipViewportY: number, v
   return { offset, leadingSpace: Math.max(0, -delta), minimumContentHeight: Math.ceil(offset + viewportHeight) };
 }
 
+/** The space above a shorter page only holds the chip under the finger. Once it is scrolled out of sight it can go,
+ * together with as much offset, so nothing on screen moves. */
+export function sectionChoiceRelease(leadingSpace: number, offset: number, minimumContentHeight: number) {
+  if (leadingSpace <= 0 || offset < leadingSpace) return undefined;
+  return { offset: offset - leadingSpace, minimumContentHeight: Math.max(0, minimumContentHeight - leadingSpace) };
+}
+
 /** The native scroll view measures this child before and after the same layout commit. */
 export function sectionChoiceScrollAnchor<T>(shown: readonly { child: T }[], choice: T | undefined) {
   if (choice === undefined) return undefined;
