@@ -6,7 +6,7 @@ import { localeContext } from '@vela/core';
 import type { TextStyle } from 'react-native';
 import { resolveUi } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
-import { fontFace } from '../../fonts';
+import { faceRevision, fontFace } from '../../fonts';
 import { useOptionalHost } from '../../host';
 import { guideProgrammeColours } from './contrast';
 import { guideChannelFailures, type GuideChannelFailures } from './channel-failure';
@@ -179,7 +179,7 @@ export function guideLook(ui: UiTokens): GuideLook {
 /** The guide look for the document being drawn (Cinematic's outside a document, e.g. over the player). */
 export function useGuideLook(): GuideLook {
   const host = useOptionalHost();
-  const block = host?.doc.document.ui;
+  const block = host?.doc.document.ui, faces = faceRevision();
   const { resolvedLocale } = localeContext();
-  return useMemo(() => guideLook(resolveUi(block)), [block, resolvedLocale]);
+  return useMemo(() => guideLook(resolveUi(block)), [block, resolvedLocale, faces]);
 }

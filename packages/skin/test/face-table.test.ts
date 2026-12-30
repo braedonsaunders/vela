@@ -12,6 +12,7 @@ test('a face is not named until it can be drawn with', async () => {
   land();
   await loaded;
   expect(table.of('MARKER')).toEqual([regular]);
+  expect(table.revision).toBe(1);
 });
 
 test('a second request waits for the load under way, and a listed face is not loaded again', async () => {

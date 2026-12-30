@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 mock.module('react-native', () => ({ Platform: { OS: 'web' } }));
 mock.module('react-native-reanimated', () => ({ cubicBezier: (...values: number[]) => values }));
-mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
+mock.module('../src/fonts', () => ({ faceRevision: () => 0, fontFace: (name: string) => name }));
 const { boxStyle } = await import('../src/translate');
 const { GEOMETRY, guidedScrollStyles, rowGuideStyles, scrollGuide, scrollStyles } = await import('../src/scroll-styles');
 const { resolveDocument } = await import('../src/resolve');

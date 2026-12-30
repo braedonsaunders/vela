@@ -67,7 +67,7 @@ mock.module('../../src/background-paint', () => ({ paintBackground: () => null }
 mock.module('../../src/focus-ring', () => ({ InsetFocusRing: () => null }));
 mock.module('../../src/route-focus', () => ({ useRouteFocusContext: () => null }));
 
-mock.module('../../src/fonts', () => ({ fontFace: () => undefined }));
+mock.module('../../src/fonts', () => ({ faceRevision: () => 0, fontFace: () => undefined }));
 
 mock.module('../../src/widgets/search/paint', () => ({ profileSearchImage: () => undefined }));
 mock.module('../../src/home-poster', () => ({ PosterRadius: {} }));

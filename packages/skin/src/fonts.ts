@@ -10,6 +10,8 @@ import { faceStyle, faceWeight, fontFaceRule } from './font-face';
 import { FaceTable, type Face } from './face-table';
 
 const faces = new FaceTable();
+/** Which faces text can name now, for whoever keeps a translated text style. */
+export const faceRevision = () => faces.revision;
 const web = Platform.OS === 'web';
 
 /** System families the Apple platforms ship, usable by name in a stack. */

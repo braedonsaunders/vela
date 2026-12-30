@@ -7,7 +7,7 @@ import { resolveUi } from '../../resolve/ui';
 import { uiDefaults } from '../../resolve/ui-defaults';
 import { colour, documentScale } from '../../css';
 import { detailMetadataSize } from '../../resolve/vela-base/look';
-import { fontFace } from '../../fonts';
+import { faceRevision, fontFace } from '../../fonts';
 import { useHost } from '../../host';
 import { watchFrames, watchWidth } from './fold-layout';
 import { phoneControlLayout } from './phone-layout';
@@ -75,7 +75,7 @@ export function usePlayerLook(): PlayerLook {
   const stackPlayerFacts = stackFacts && !tenFoot;
   const factScale = tenFoot ? documentScale(viewport) : 1;
   const factStep = viewport.pxStep ?? 0.5;
-  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize);
+  const scale = sheetScale(viewport.height, viewport.tvInterfaceSize), faces = faceRevision();
   return useMemo(() => {
     const ui = resolveUi(doc.document.ui);
     const colours = {} as Colours;
@@ -125,5 +125,5 @@ export function usePlayerLook(): PlayerLook {
         return tenFoot ? { ...style, fontSize: factSize, lineHeight: factLineHeight, includeFontPadding: false } : style;
       },
     };
-  }, [doc, tv, tenFoot, factScale, factStep, small, touch, short, showSteps, stackPlayerFacts, width, gutter, env.still, scale]);
+  }, [doc, tv, tenFoot, factScale, factStep, small, touch, short, showSteps, stackPlayerFacts, width, gutter, env.still, scale, faces]);
 }
