@@ -77,6 +77,23 @@ ${homeScroll}
     })
   }
 
+  // A view that becomes focusable while nothing has focus is offered up to the window, which focuses it.
+  // React Native's texts become so for an instant each time their content changes (the accessibility
+  // helper it attaches), so a font arriving put focus on every text in turn: each scrolled its row and was
+  // left behind as the row guide's remembered control. A text never takes a TV's focus.
+  private class VelaRootFrame(context: android.content.Context) : android.widget.FrameLayout(context) {
+    override fun focusableViewAvailable(view: android.view.View) {
+      if (view !is com.facebook.react.uimanager.ReactCompoundView) super.focusableViewAvailable(view)
+    }
+  }
+
+  override fun setContentView(view: android.view.View?) {
+    if (view == null || !isVelaTelevision()) return super.setContentView(view)
+    super.setContentView(VelaRootFrame(this).apply {
+      addView(view, android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT)
+    })
+  }
+
   // The control focus was last on. A press that finds a scroll around that control holding focus
   // (Android's scroll takes focus when a press scrolls the focused control away, or finds nothing to
   // move to) puts it back on the control. Focus on nothing is left alone: the player wants that.

@@ -101,3 +101,11 @@ test('no press trusts a focus guide that only says it took focus', async () => {
   expect(body(source, 'velaAdvanceHomeScroll')).toContain('WindowFocus.move(focus, next');
   expect(body(source, 'velaReplayHeld')).toContain('WindowFocus.move(focused, next');
 });
+
+test('a text that turns focusable for an instant is never offered to the window on a TV', async () => {
+  const source = await mainActivity();
+  expect(source).toContain('if (view !is com.facebook.react.uimanager.ReactCompoundView) super.focusableViewAvailable(view)');
+  const content = source.slice(source.indexOf('override fun setContentView('));
+  expect(content).toContain('!isVelaTelevision()) return super.setContentView(view)');
+  expect(content).toContain('super.setContentView(VelaRootFrame(this)');
+});
