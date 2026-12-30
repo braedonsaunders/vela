@@ -54,7 +54,8 @@ export function libraryBrowseFacets(facets: LibraryFacet[] | undefined) {
     });
 }
 
-/** A level's own art choice takes precedence over the library-wide default. */
+/** The picture a card shows in a row or library of this shape: the wide one in a wide frame, its
+ * poster only when no wide one came. A level's own art choice takes precedence. */
 export function libraryCardArtwork(card: Card, shape: unknown): Card {
   return !card.cardShape && libraryCard(shape) === 'landscape'
     ? { ...card, poster: card.thumbnail || card.backdrop || card.poster,

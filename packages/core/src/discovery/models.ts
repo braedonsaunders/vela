@@ -10,6 +10,7 @@ import { artworkURL, type Images } from './artwork';
 import { seriesOrder } from '../adapter/series';
 import { clock, duration as timeLeft, minute, msg, number, percent, plural, localeContext, withLocale } from '../i18n';
 import { dateText } from '../i18n/date';
+import { libraryCardArtwork } from '../library-presentation';
 import { pluginLevelsOf } from '../plugin-levels';
 import { extraPlayback, hiddenExtra } from '../trailer-embed';
 import { cardMedia, mediaCardKind, mediaFacts as mediaCardFacts, videoParents, videoRole } from '../media';
@@ -345,7 +346,9 @@ export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2
       surface: row.surface, ...(text(row.plugin) ? { plugin: text(row.plugin) } : {}), ...(library ? { library } : {}) };
   }
   const name = rowLabel(row.name);
-  const card = known(CARDS, row.card), role = text(row.role), library = text(row.library), experience = known(EXPERIENCES, row.experience);
+  const layout = known(LAYOUTS, row.layout) ?? 'standard';
+  // A wide row is wide whatever shape its library's cards have.
+  const card = layout === 'wide' ? 'landscape' : known(CARDS, row.card), role = text(row.role), library = text(row.library), experience = known(EXPERIENCES, row.experience);
   return {
     id: row.id,
     ...(typeof row.key === 'string' && row.key ? { key: row.key } : {}),
@@ -353,14 +356,14 @@ export function feedRow(row: WireRow | SurfaceRow, images?: Images, artWidth = 2
     ...(name !== row.name ? { sourceName: row.name } : {}),
     purpose: row.purpose,
     receipt: row.receiptToken,
-    items: items ?? (row.items ?? []).map(item => entry(item, images, artWidth)),
+    items: (items ?? (row.items ?? []).map(item => entry(item, images, artWidth))).map(item => libraryCardArtwork(item, card)),
     nextCursor: row.nextCursor ?? '',
     continuation: row.continuation,
     ...(row.collectionId ? { collectionId: row.collectionId } : {}),
     ...(text(row.seeAll?.href) ? { seeAll: row.seeAll } : {}),
     previewOnFocus: row.previewOnFocus ?? false,
     presentation: row.presentation === 'ranked' ? 'ranked' : '',
-    layout: known(LAYOUTS, row.layout) ?? 'standard',
+    layout,
     personal: row.personal === true,
     ...(card ? { card } : {}), ...(role ? { role } : {}), ...(library ? { library } : {}), ...(experience ? { experience } : {}),
   };

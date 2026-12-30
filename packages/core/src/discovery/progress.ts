@@ -96,7 +96,8 @@ export function freshCard(shown: Card | undefined, fresh: Card): Card {
  * card it still holds through freshCard. */
 export function freshRow(shown: Row | undefined, fresh: Row): Row {
   if (!shown) return fresh;
-  const known = new Map(shown.items.map(value => [value.id, value]));
+  // A row given another shape shows other pictures: those on show are the old shape's.
+  const known = new Map(shown.card === fresh.card ? shown.items.map(value => [value.id, value]) : []);
   const items = fresh.items.map(value => freshCard(known.get(value.id), value));
   const next = { ...fresh, items };
   const sameItems = items.length === shown.items.length && items.every((value, index) => value === shown.items[index]);
@@ -158,7 +159,7 @@ export function matchRows(shown: readonly Row[], fresh: readonly Row[]): Map<Row
 function adoptRow(shown: Row | undefined, fresh: Row): Row {
   if (!shown) return fresh;
   const drawn = drawnAs(shown);
-  const further = fresh.continuation === 'more' && shown.items.length > fresh.items.length
+  const further = shown.card === fresh.card && fresh.continuation === 'more' && shown.items.length > fresh.items.length
     && fresh.items.every((value, index) => shown.items[index]?.id === value.id);
   const { drawnAs: _, ...own } = fresh;
   const next: Row = { ...own, ...(drawn !== (fresh.key ?? fresh.id) ? { drawnAs: drawn } : {}),

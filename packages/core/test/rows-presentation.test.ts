@@ -1,10 +1,12 @@
 // Ether's Recommendations wire as core reads it: a row's layout, card, role, personal, library and
 // experience; unknown values as a standard shelf; plugin surface rows kept in page order, read by
 // their plugin, surface and library (never their id); the retired style ignored.
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import type * as V from '../src/wire';
-import { matchRows } from '../src/discovery/progress';
+import { freshRow, matchRows } from '../src/discovery/progress';
 import { feedRow, homeModel, isSurfaceRow } from '../src/discovery/models';
+import type { Row } from '../src/models';
+import { mergeRow } from '../src/store/rows';
 
 const title = (id: string): V.RowEntry => ({ id: `e-${id}`, kind: 'title', receiptToken: '', title: { id, kind: 'movie', name: id, artwork: [], genres: [] } as unknown as V.Title });
 const row = (id: string, more: Partial<V.Row> & Record<string, unknown> = {}): V.Row =>
@@ -58,4 +60,35 @@ test('a legacy plugin label is readable while reminted rows match their original
   expect(matchRows([first], [other, reminted]).get(reminted)).toBe(first);
   expect(matchRows([first], [other]).size).toBe(0);
   expect(feedRow(row('opaque-4', { name: 'English Dubs' })).name).toBe('English Dubs');
+});
+
+describe('The picture of a wide row', () => {
+  const image = (kind: V.ArtworkRef['kind'], name: string = kind): V.ArtworkRef =>
+    ({ id: name, kind, tag: '', sizes: [{ width: 640, height: 360, url: `https://example.test/${name}.jpg` }] });
+  const film = (id: string, ...kinds: V.ArtworkRef['kind'][]) => ({ id, kind: 'title' as const, receiptToken: '',
+    title: { id, kind: 'movie' as const, name: id, summary: '', genres: [], artwork: kinds.map(kind => image(kind, `${id}-${kind}`)) } });
+  const items = [film('both', 'poster', 'backdrop'), film('tall', 'poster'), film('titled', 'poster', 'backdrop', 'thumb')];
+  const posters = (value: Row) => value.items.map(card => card.poster.split('/').pop());
+
+  test('wide cards draw the wide picture, and the poster only when no wide one came', () => {
+    for (const presentation of [undefined, 'ranked'] as const)
+      expect(posters(feedRow(row('wide', { card: 'landscape', presentation, items })))).toEqual(['both-backdrop.jpg', 'tall-poster.jpg', 'titled-thumb.jpg']);
+    for (const card of ['poster', 'square', undefined] as const)
+      expect(posters(feedRow(row('other', { card, items })))).toEqual(['both-poster.jpg', 'tall-poster.jpg', 'titled-poster.jpg']);
+  });
+
+  test('a wide row is wide even where its library has posters', () => {
+    const wide = feedRow(row('wide', { layout: 'wide', card: 'poster', items }));
+    expect(wide.card).toBe('landscape');
+    expect(posters(wide)[0]).toBe('both-backdrop.jpg');
+  });
+
+  test('later cards of a wide row and a row given another shape take the matching picture', () => {
+    const wide = feedRow(row('r', { card: 'landscape', items: items.slice(0, 1) }));
+    const page = feedRow(row('r', { items: [film('later', 'poster', 'backdrop')] }));
+    expect(posters(mergeRow(wide, page))).toEqual(['both-backdrop.jpg', 'later-backdrop.jpg']);
+    const tall = feedRow(row('r', { card: 'poster', items: items.slice(0, 1) }));
+    expect(posters(freshRow(tall, wide))).toEqual(['both-backdrop.jpg']);
+    expect(posters(freshRow(wide, tall))).toEqual(['both-poster.jpg']);
+  });
 });
