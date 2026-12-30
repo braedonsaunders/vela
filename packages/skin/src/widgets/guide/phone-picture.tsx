@@ -1,5 +1,5 @@
 import {
-  createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState,
+  createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState,
   type ComponentRef, type ReactNode,
 } from 'react';
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
@@ -26,21 +26,22 @@ const PictureContext = createContext<{
 
 export function usePhoneGuidePicture() { return useContext(PictureContext); }
 
-const AbovePictureContext = createContext<{ picturing: boolean; place(node: ReactNode): void } | null>(null);
+const AbovePictureContext = createContext<{ picturing: boolean; place(id: string, node: ReactNode): void } | null>(null);
 
 /**
  * The shared picture draws above every route, so a route's own notice would lie under it.
- * While a picture shows, the notice is handed up here and drawn over it; the return value is
- * what the route still draws itself.
+ * While a picture shows, the notice is handed up here and drawn over it, beside any other route
+ * notice; the return value is what the route still draws itself.
  */
 export function useAbovePicture(node: ReactNode): ReactNode {
+  const id = useId();
   const above = useContext(AbovePictureContext);
   const place = above?.picturing ? above.place : undefined;
   useLayoutEffect(() => {
     if (!place || !node) return;
-    place(node);
-    return () => place(null);
-  }, [place, node]);
+    place(id, node);
+    return () => place(id, null);
+  }, [place, id, node]);
   return place ? null : node;
 }
 
@@ -60,7 +61,11 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
   const [preview, setPreview] = useState<Preview | null>(null);
   const [watch, setWatch] = useState<Watch | null>(null);
   const [pip, setPip] = useState({ active: false, resizes: false });
-  const [notice, place] = useState<ReactNode>(null);
+  const [notices, setNotices] = useState<Readonly<Record<string, ReactNode>>>({});
+  const place = useCallback((id: string, node: ReactNode) => setNotices(old => {
+    const { [id]: _, ...rest } = old;
+    return node ? { ...rest, [id]: node } : rest;
+  }), []);
   const pictureInPictureWindow = pip.active && pip.resizes;
   const promoted = useRef<string | null>(null);
   const lastCommandId = useRef(0);
@@ -160,7 +165,7 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
 
   const slots = useMemo(() => ({ ...context, supportsPreviewPiP, geometry }), [context, supportsPreviewPiP, geometry]);
   const picturing = !!watch || !!previewPositioned;
-  const above = useMemo(() => ({ picturing, place }), [picturing]);
+  const above = useMemo(() => ({ picturing, place }), [picturing, place]);
   return <PictureContext.Provider value={slots}><AbovePictureContext.Provider value={above}>
     <View ref={root} collapsable={false} style={{ flex: 1 }} onLayout={({ nativeEvent: { layout: box } }) =>
       setLayout(old => old?.left === box.x && old.top === box.y && old.width === box.width && old.height === box.height
@@ -182,7 +187,8 @@ export function PhoneGuidePictureProvider({ children, automaticPreviewPiP, suppo
         {watch && <View pointerEvents={pictureInPictureWindow ? 'none' : 'auto'}
           style={[StyleSheet.absoluteFill, { zIndex: 1, opacity: pictureInPictureWindow ? 0 : 1 }]}>{watch.chrome}</View>}
       </View>
-      {notice && !pictureInPictureWindow ? <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 2 }]}>{notice}</View> : null}
+      {pictureInPictureWindow ? null : Object.entries(notices).map(([id, notice]) =>
+        <View key={id} pointerEvents="box-none" style={[StyleSheet.absoluteFill, { zIndex: 2 }]}>{notice}</View>)}
     </View>
   </AbovePictureContext.Provider></PictureContext.Provider>;
 }

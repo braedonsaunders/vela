@@ -120,3 +120,34 @@ test('a close-game alert is actionable above an open title', async ({ app, brows
   await expect(screen.getByTestId('live-alert')).toBeHidden();
   await expect(screen.getByTestId('detail-close')).toBeVisible();
 });
+
+test('a close-game alert is actionable above the guide picture', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await browser.setViewport({ width: 402, height: 874 });
+  await app.open('/vela/live?ch=channel-2');
+  await expect(screen.getByTestId('vela-launch')).toBeHidden({ timeout: 45_000 });
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const mute = page.getByTestId('guide-preview-mute');
+  const tuneIn = page.getByRole('button', { name: /^Tune in to / });
+  await mute.or(tuneIn).first().waitFor({ state: 'visible' });
+  // A viewer may need to opt in to preview playback with reduced motion.
+  if (await tuneIn.isVisible()) await tuneIn.click();
+  await mute.waitFor({ state: 'visible' });
+
+  const alert = page.getByTestId('live-alert');
+  await expect.poll(async () => {
+    if (await alert.getByText('Close game', { exact: true }).first().isVisible()) return true;
+    const response = await page.request.post(new URL('/__admin/sports', page.url()).href, { data: { alert: { kind: 'close', eventId } } });
+    expect(response.status()).toBe(200);
+    return false;
+  }, { interval: 1_000 }).toBe(true);
+  expect(await page.getByTestId('live-alerts').count()).toBe(1);
+  // The alert must really lie over the picture for the press below to mean anything.
+  const [box, picture] = [await alert.boundingBox(), await page.locator('video').first().boundingBox()];
+  expect(!!box && !!picture && box.y < picture.y + picture.height && picture.y < box.y + box.height).toBe(true);
+  await app.screenshot('score-alert-over-guide-picture');
+  await alert.getByTestId('live-alert-watch').click({ trial: true });
+  await alert.getByTestId('live-alert-dismiss').click();
+  await expect(screen.getByTestId('live-alert')).toBeHidden();
+  await mute.waitFor({ state: 'visible' });
+});

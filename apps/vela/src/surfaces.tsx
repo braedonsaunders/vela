@@ -97,9 +97,10 @@ const SIGNED_OUT = ['/sign-in', '/connect'];
  * wraps this layer so its menus still paint over the alerts. */
 export function SurfaceToastLayer({ children, active }: { children: ReactNode; active?: boolean }) {
   const focused = useIsFocused();
+  const shown = active ?? focused;
   return <View style={{ flex: 1 }}>
     {children}
-    {(active ?? focused) ? <SurfaceToasts /> : null}
+    {useAbovePicture(useMemo(() => shown && <SurfaceToasts />, [shown]))}
   </View>;
 }
 
