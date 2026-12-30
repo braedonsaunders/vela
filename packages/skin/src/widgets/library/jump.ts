@@ -6,7 +6,7 @@ import type { LibraryJumpBucket } from '@vela/core';
 import type { SkinHost } from '../../host';
 import { focusPressDoing } from '../../escape';
 import type { RouteLayoutValue } from '../../render-shared';
-import { RETURN_FOCUS_MS } from '../common/tv-keyboard';
+import { RETURN_FOCUS_MS } from '../common/keyboard-return';
 import { firstPosterTarget, jumpFocusLoop } from './jump-model';
 import type { LibraryPage } from './model';
 
