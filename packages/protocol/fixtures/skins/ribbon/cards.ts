@@ -55,7 +55,16 @@ const ranked: Node = {
       style: { 'font-size': '250px', 'font-weight': '900', 'line-height': '0.9', 'letter-spacing': '-0.1em',
         'white-space': 'nowrap', 'margin-right': '-16px', color: '#000000', 'text-shadow': '0px 0px 5px #ffffff' },
       small: { 'font-size': '176px', 'margin-right': '-12px' },
-      states: [{ when: [set('env.lite')], style: { color: '#aaaaaa', 'text-shadow': 'none' } }],
+      states: [
+        // A number is as tall as its card, whatever shape the row gives it.
+        ...(['landscape', 'square'] as const).flatMap(shape => [true, false].flatMap(small => {
+          const size = shape === 'landscape' ? small ? 76 : 106 : small ? 134 : 190;
+          const style = { 'font-size': `${size}px`, 'margin-right': `${-Math.round(size / 15)}px` };
+          const when = [is('row.card', shape), small ? set('env.small') : off('env.small')];
+          return [{ when: [...when, set('env.lite')], style: { ...style, color: '#aaaaaa', 'text-shadow': 'none' } }, { when, style }];
+        })),
+        { when: [set('env.lite')], style: { color: '#aaaaaa', 'text-shadow': 'none' } },
+      ],
     },
     { type: 'use', template: 'poster' },
   ],

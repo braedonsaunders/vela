@@ -6,6 +6,7 @@ import type { Ctx, Env } from '../src/vocabulary';
 import type { Card, Row } from '@vela/core';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
 import broadcast from '@vela/protocol/fixtures/skins/broadcast/document';
+import hubline from '@vela/protocol/fixtures/skins/hubline/document';
 import index from '@vela/protocol/fixtures/skins/index/document';
 import jellytwin from '@vela/protocol/fixtures/skins/jellytwin/document';
 import kids from '@vela/protocol/fixtures/skins/kids/document';
@@ -124,4 +125,23 @@ test('only TV recommendations default standard episode progress shelves to lands
   expect(artwork({ items: [episode, { ...episode, kind: 'movie' }] })).toEqual(poster);
   expect(artwork({ card: 'poster' })).toEqual(poster);
   expect(artwork({ layout: 'tiles' })).toEqual({ aspects: ['1 / 1'], sources: ['poster.jpg'] });
+});
+
+test('a name written over the picture stays away from a wide picture that has the title on it', () => {
+  const document = resolveDocument(hubline, 1440);
+  function names(card: Partial<Card>) {
+    const ctx = { index: 0, card: { id: 'harbor', kind: 'movie', name: 'Harbor', poster: '', backdrop: '', ...card } as Card, row: { items: [], card: 'landscape' } as unknown as Row } satisfies Ctx;
+    const env = { flags: [] } as unknown as Env, found: string[] = [];
+    function visit(node: RNode) {
+      if (!holds(node.when, ctx, env)) return;
+      if (node.kind === 'repeat' && ['home.rows', 'row.items'].includes(node.over)) visit(node.item);
+      if (node.kind === 'text' && fill(node.text, ctx, env) === 'Harbor') found.push('Harbor');
+      if (node.kind === 'box') node.children.forEach(visit);
+    }
+    visit(document.routes.home!);
+    return found;
+  }
+  expect(names({ backdrop: 'wide.jpg', backdropTitled: true })).toEqual([]);
+  expect(names({ backdrop: 'wide.jpg' })).toEqual(['Harbor']);
+  expect(names({ backdropTitled: true })).toEqual(['Harbor']);
 });

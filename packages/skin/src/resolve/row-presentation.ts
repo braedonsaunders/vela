@@ -16,3 +16,19 @@ function hasCardArt(node: Node): boolean {
 export function isRowCardFrame(node: BoxNode, style: Style): boolean {
   return !!style['aspect-ratio'] && !!node.children?.some(hasCardArt);
 }
+
+const missingArt = (node: Node) => !!node.when?.some(test => test.not && (test.test === 'card.poster' || test.test === 'card.backdrop'));
+
+function writesOnlyName(node: Node): boolean {
+  if (node.type === 'text') return node.text === '{card.name}';
+  return node.type === 'box' && !!node.children?.length && node.children.every(writesOnlyName);
+}
+
+/** A name a skin writes over its card's picture stays away from a picture that has the title on it
+ * already, and comes back when that picture cannot be shown. */
+export function withPictureTitle(children: Node[]): Node[] {
+  return children.flatMap(child => writesOnlyName(child) && !missingArt(child) ? [
+    { ...child, when: [...child.when ?? [], { test: 'card.artTitled', not: true }] },
+    { ...child, when: [...child.when ?? [], { test: 'card.artTitled' }, { test: 'card.backdrop', not: true }] },
+  ] as Node[] : [child]);
+}

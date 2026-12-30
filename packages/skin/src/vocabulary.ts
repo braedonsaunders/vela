@@ -351,6 +351,7 @@ export const VOCABULARY: Record<string, Accessor> = {
   'card.durationLabel': from('card', x => x.durationLabel),
   'card.progressPct': from('card', x => reading(x) > 0 ? pct(reading(x), 1) : pct(x.progressSeconds, x.durationSeconds)),
   /** Music, book and audiobook cards (docs/media-kinds.md): the cover shape ('' follows the row or library), role and byline. */
+  'card.artTitled': from('card', x => yes(!!x.backdropTitled)),
   'card.shape': from('card', x => x.shape ?? ''),
   'card.artworkShape': from('card', x => x.cardShape ?? ''),
   'card.role': from('card', x => x.media?.role ?? ''),
