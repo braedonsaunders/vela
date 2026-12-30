@@ -55,8 +55,9 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   // A native editor by itself may be skipped by the D-pad focus engine.
   const selectToEdit = !keyboardManaged && guidedTvFocus() && props.editable !== false && props.focusable !== false;
   const wrapped = fallback || selectToEdit;
-  // The remote stops on the destination around the editor, never on the bare line inside it.
-  const guarded = guidedTvFocus() && !ownKeyboard && (selectToEdit || !!destination);
+  // The remote stops on the destination around the editor, never on the bare line inside it. Android
+  // offers a native editor to the focus search even where `focusable` is off.
+  const guarded = guidedTvFocus() && (wrapped || !!destination);
   const [asked] = useState(askedEditor);
   const [typing, setTyping] = useState(false);
   const opener = useRef<ComponentRef<typeof Pressable>>(null);
@@ -110,7 +111,7 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     showSoftInputOnFocus={fallback || entryBlocked ? false : props.showSoftInputOnFocus}
     accessible={fallback ? false : props.accessible}
     testID={fallback ? undefined : props.testID}
-    onPressIn={guarded ? event => { asked.ask(); props.onPressIn?.(event); } : props.onPressIn}
+    onPressIn={guarded && !ownKeyboard ? event => { asked.ask(); props.onPressIn?.(event); } : props.onPressIn}
     onFocus={event => {
       if (guarded && !asked.landed()) {
         ((destination ?? opener).current as Focusable | null)?.requestTVFocus?.();
