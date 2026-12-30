@@ -22,6 +22,8 @@ export interface Card {
   thumbnailFit?: V.ArtworkRef['fit'];
   posterFit?: V.ArtworkRef['fit'];
   backdropFit?: V.ArtworkRef['fit'];
+  /** The wide picture already has the title on it, so a card need not write its name over it. */
+  backdropTitled?: true;
   id: string;
   /** A title kind (`movie`, `show`, `season`, `episode`) or the entry's kind (`collection`, `channel`, …). */
   kind: string;

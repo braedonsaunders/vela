@@ -20,6 +20,9 @@ function picture(ref: ArtworkRef | undefined, width: number, height: number, ima
   if (url) return { url, fit: ref.fit === 'contain' || ref.fit === 'cover' ? ref.fit : undefined };
 }
 
+/** Ether marks a wide picture it drew the title on by its tag's first part. */
+const titled = (ref: ArtworkRef | undefined) => typeof ref?.tag === 'string' && ref.tag.startsWith('widecard-');
+
 function art(artwork: ArtworkRef[], kind: ArtworkRef['kind'], width: number, height: number, images?: Images) {
   return picture(artwork.find(item => item.kind === kind), width, height, images);
 }
@@ -40,6 +43,7 @@ function pictures(artwork: ArtworkRef[], images: Images | undefined, artWidth: n
     posterFit: poster?.fit,
     backdrop: backdrop?.url ?? '',
     backdropFit: backdrop?.fit,
+    ...(!preferStill && titled(artwork.find(item => item.kind === 'backdrop')) ? { backdropTitled: true as const } : {}),
     logo: art(artwork, 'logo', logoWidth, Math.ceil(logoWidth / 2), images)?.url ?? '',
     accent: artwork.find(a => a.color)?.color ?? '',
   };

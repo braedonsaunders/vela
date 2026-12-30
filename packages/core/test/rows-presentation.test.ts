@@ -77,6 +77,15 @@ describe('The picture of a wide row', () => {
       expect(posters(feedRow(row('other', { card, items })))).toEqual(['both-poster.jpg', 'tall-poster.jpg', 'titled-poster.jpg']);
   });
 
+  test('a wide picture is known to have the title on it by its mark', () => {
+    const marked = (tag: string) => { const item = film('marked', 'poster', 'backdrop'); item.title.artwork[1]!.tag = tag; return feedRow(row('wide', { card: 'landscape', items: [item] })).items[0]!; };
+    expect(marked('widecard-v1:abc').backdropTitled).toBe(true);
+    expect(marked('widecard-v2:abc').backdropTitled).toBe(true);
+    expect('backdropTitled' in marked('abc')).toBe(false);
+    const plain = marked('abc'), kept = freshRow({ ...feedRow(row('r', { card: 'landscape' })), items: [plain] }, { ...feedRow(row('r', { card: 'landscape' })), items: [marked('widecard-v1:abc')] }).items[0]!;
+    expect([kept.backdrop, kept.backdropTitled]).toEqual([plain.backdrop, plain.backdropTitled]);
+  });
+
   test('a wide row is wide even where its library has posters', () => {
     const wide = feedRow(row('wide', { layout: 'wide', card: 'poster', items }));
     expect(wide.card).toBe('landscape');
