@@ -75,7 +75,7 @@ module.exports = `
         val focusLine = if (scroll.canScrollVertically(1)) .75f else 1f
         if (hold.bounds.centerY() <= scroll.scrollY + scroll.height * focusLine) {
           velaArmFocusMove(focus, "down")
-          if (!next.requestFocus(android.view.View.FOCUS_DOWN)) hold.next = null
+          if (!app.ether.vela.player.WindowFocus.move(focus, next, android.view.View.FOCUS_DOWN)) hold.next = null
         }
       }
     }
