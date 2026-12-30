@@ -248,6 +248,7 @@ function reconnectHarness() {
   const session = { epoch: 0, names: new Map(), onReset: (listener: typeof listeners[number]) => listeners.push(listener),
     hasServer: () => true, servers: { standalone: true }, selected: () => ({ ...connection, record: { ...connection.record, id: selected } }),
     demoSignIn: () => false, key: () => 'key', tokens: async () => saved,
+    noteSessionEnd: () => undefined,
     resetSession: () => { session.epoch++; listeners.forEach(listener => listener('session')); },
     validate: async (target: typeof connection) => { if (target.record.id === 'saved') validations++; if (rejected) { saved = null; throw new VelaError({ class: 'auth', code: 'invalid', message: 'Rejected', retry: { allowed: false } }, 401); } if (!available) throw failure; return saved; } };
   const box = new StateBox({ auth: { ...initialAuth } } as VelaState);
