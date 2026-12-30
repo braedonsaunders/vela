@@ -566,7 +566,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         let held = now - holdStart
         let elapsed = now - holdFrame
         holdFrame = now
-        guard held >= 0.15 else { return }
+        guard remoteHoldRuns(held) else { return }
         let delta = holdDirection > 0 ? model.forward : -model.back
         let next = scrubTravel(position: position, start: start, end: end, step: delta, held: held, elapsed: elapsed)
         guard position != next else { return }
