@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test';
 import { androidGuidePress, bandOffset, coversRange, gapStep, guideDayAtMinute, guideRunwayHorizon, PreviewDebounce, rowWindow, prefetchRows, retainedGuideNearRange } from '../src/widgets/guide/navigation';
+import { guideViewportMinute } from '../src/widgets/guide/viewport-day';
 import { programmeAt } from '../src/widgets/guide/geometry';
 import type { GuideChannel } from '@vela/core';
 
@@ -12,6 +13,18 @@ test('the TV warms its first twelve hours once and tops up a six-hour block near
   expect(guideRunwayHorizon(9 * hour - 1, end, 'right')).toBeUndefined();
   expect(guideRunwayHorizon(9 * hour, end, 'right')).toBe(18 * hour);
   expect(guideRunwayHorizon(11 * hour, end, 'down')).toBeUndefined();
+});
+
+test('a guide standing at now is on today, although its left edge is still before midnight', () => {
+  const starts = { [-1]: 0, 0: 1440, 1: 2880 };
+  const day = (left: number, now: number) => guideDayAtMinute(starts, guideViewportMinute(left, now));
+  expect(day(1410, 1448)).toBe(0);
+  expect(day(1358, 1448)).toBe(0);
+  expect(day(1350, 1448)).toBe(-1);
+  expect(day(1260, 1448)).toBe(-1);
+  expect(day(1440, 1448)).toBe(0);
+  expect(day(2880, 1448)).toBe(1);
+  expect(day(1410, -1)).toBe(-1);
 });
 
 test('scroll band preserves position inside it and advances by a single row at the edge', () => {

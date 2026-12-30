@@ -602,7 +602,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let next = Window(first: y, last: min(channels.count, rowAt(scroll.contentOffset.y + scroll.bounds.height) + 1),
             from: floor(x / 30) * 30, to: min(minutes, ceil((x + width) / 30) * 30 + forwardRead), folded: folded,
             requestedMinute: requestedMinute, drive: drive,
-            day: calendar.day(at: startsAt + Double(x) * 60_000)?.offset,
+            day: calendar.day(startsAt: startsAt, left: Double(x), now: Double(now))?.offset,
             moving: !settled && (scroll.isDragging || scroll.isDecelerating || flingGoal != nil),
             landingFirst: landingFirst, landingLast: landingLast)
         if rest { windowWork?.cancel(); windowWork = nil }
@@ -696,7 +696,7 @@ final class VelaGuideCollectionView: ExpoView, UIScrollViewDelegate, UIContextMe
         let width = ruler.bounds.width
         guard width > 0, !style.nowList else { return }
         let left = guideOffset.x
-        let day = calendar.day(at: startsAt + Double(left / scale) * 60_000)
+        let day = calendar.day(startsAt: startsAt, left: Double(left / scale), now: Double(now))
         updateDayLabel((style.small ? day?.shortLabel : day?.label) ?? calendar.fallback)
         let slot = scale * 30
         let start = Int(floor(left / slot)) * 30

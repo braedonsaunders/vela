@@ -349,7 +349,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const from = Math.floor(next.from / 30) * 30;
     const to = Math.ceil(next.to / 30) * 30;
     const requested = next.requestedMinute == null ? undefined : Math.round(next.requestedMinute / 30) * 30;
-    const day = viewportGuideDay(engine.data.days, engine.data.startsAt, engine.x / engine.scale)?.offset;
+    const day = viewportGuideDay(engine.data.days, engine.data.startsAt, engine.x / engine.scale, engine.data.now)?.offset;
     const moving = Boolean(held) || !resting;
     const key = `${first}:${last}:${from}:${to}:${requested ?? ''}:${day ?? ''}:${moving}`;
     if (key === windowKey || !resting && now - windowAt < WINDOW_INTERVAL) return;

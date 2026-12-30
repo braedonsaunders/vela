@@ -1109,7 +1109,7 @@ final class VelaGuideCollectionView: ExpoView {
         let forwardRead: CGFloat = drive == .right ? 180 : 0
         let to = min(layout.minutes, ceil((canvas.offset.x + canvas.bounds.width) / layout.scale / 30) * 30 + forwardRead)
         let next = Window(first: first, last: last, from: from, to: to, requestedMinute: requestedMinute, drive: drive,
-                          day: calendar.day(at: startsAt + Double(canvas.offset.x / layout.scale) * 60_000)?.offset)
+                          day: calendar.day(startsAt: startsAt, left: Double(canvas.offset.x / layout.scale), now: Double(now))?.offset)
         guard next != lastWindow else { return }
         let time = CACurrentMediaTime()
         if time - lastWindowTime >= 0.1 {
@@ -1130,7 +1130,7 @@ final class VelaGuideCollectionView: ExpoView {
     private func updateChrome() {
         guard !channels.isEmpty else { return }
         let offset = canvas.offset, size = canvas.bounds.size
-        let day = calendar.day(at: startsAt + Double(offset.x / layout.scale) * 60_000)?.label ?? calendar.fallback
+        let day = calendar.day(startsAt: startsAt, left: Double(offset.x / layout.scale), now: Double(now))?.label ?? calendar.fallback
         if dayLabel.text != day { dayLabel.text = day }
         let visibleLeft = offset.x
         CATransaction.begin(); CATransaction.setDisableActions(true)

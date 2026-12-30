@@ -19,7 +19,10 @@ struct GuideViewportCalendar {
         }
     }
 
-    func day(at: Double) -> Day? {
-        days.last { $0.at <= at }
+    /// The day at the left edge. A guide standing at now is on today, although shortly after
+    /// midnight its left edge is still yesterday (`guideViewportMinute` in viewport-day.ts).
+    func day(startsAt: Double, left: Double, now: Double) -> Day? {
+        let at = startsAt + (now >= left && now <= left + 95 ? now : left) * 60_000
+        return days.last { $0.at <= at }
     }
 }
