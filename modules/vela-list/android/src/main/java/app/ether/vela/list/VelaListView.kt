@@ -219,6 +219,8 @@ class VelaListView(context: Context, appContext: AppContext) : ExpoView(context,
     }, value.optDouble("progress", -1.0).toFloat(), value.optString("label"),
     value.optString("testID"), value.optBoolean("warning"), value.optBoolean("pending"), value.optString("accessory"),
     value.optString("album"), value.optString("favoriteAction"),
+    value.optJSONObject("status")?.let { RowStatus(it.getString("label"), it.getString("sign"),
+      it.optLong("fill").toInt(), it.optLong("ink").toInt()) },
   )
 
   internal fun receivePatch(json: String) {

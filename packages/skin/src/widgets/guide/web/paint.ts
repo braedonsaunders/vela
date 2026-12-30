@@ -1,3 +1,4 @@
+import type { GuideChannelFailure } from '../channel-failure';
 import { GUIDE_REMINDER_SIZE, GUIDE_REMINDER_WIDTH, guideReminderIcon } from '../reminder-marks';
 import { guideChannelStar, guideChannelStarCanvasX, guideChannelStarEdge, guideChannelStarPath } from '../channel-star';
 import { shortGuideClock } from '../channel-layout';
@@ -45,6 +46,28 @@ function clip(ctx: Context, x: number, y: number, width: number, height: number)
 export function guideFont(look: GuideLook, weight: number, size: number) {
   const font = look.font(weight);
   return `${font.fontWeight ?? weight} ${size}px ${font.fontFamily || 'sans-serif'}`;
+}
+
+function paintGuideChannelFailure(ctx: Context, status: GuideChannelFailure, left: number, top: number, width: number, rtl: boolean) {
+  const { fill, ink, size, inset, sign } = status;
+  const start = left + (rtl ? width - inset - size : inset);
+  const x = start + size / 2;
+  const y = top + inset + size / 2;
+  ctx.save();
+  round(ctx, start + 0.5, top + inset + 0.5, size - 1, size - 1, size / 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+  ctx.translate(x, y);
+  if (rtl) ctx.scale(-1, 1);
+  ctx.font = '800 9px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = ink;
+  ctx.fillText(sign, 0, 0);
+  ctx.restore();
 }
 
 const CACHE_ROWS = 24;
@@ -268,6 +291,8 @@ export class GuidePainter {
       ctx.fill(star);
       ctx.restore();
     }
+    const failure = engine.channelFailure(channel);
+    if (failure) paintGuideChannelFailure(ctx, failure, logoX, logoY, logoWidth, this.rtl);
     if (slimName) {
       const width = rail - 10;
       ctx.font = this.font(620, 11);

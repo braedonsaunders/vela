@@ -44,6 +44,7 @@ export interface GuideProgramme {
 }
 export interface GuideChannel {
   id: string; number: string; listingsUnavailable?: boolean; name: string; favorite: boolean; logo: string; group: string; listed: boolean; listingsLoaded: boolean;
+  failing?: Channel['failing'];
   /** The owner-defined Guides this channel belongs to, by id; empty when none or unknown. */
   guideIds: string[];
   now: string; next: string; nowId: string; nowProgress: number; nowRemaining: string; nextLabel: string;
@@ -738,6 +739,7 @@ function guideRow(channel: Channel, images: Images | undefined, archiveDays: num
   let guideIds: string[] | undefined;
   return {
     id: channel.id, number: channel.number, name: channel.name, favorite: channel.favorite, group: channel.group ?? '',
+    ...(channel.failing && { failing: channel.failing }),
     // Outside the painted window, most rows need only their place in the lineup.
     get guideIds() { return guideIds ??= channel.guides?.length ? [...new Set(channel.guides.map(guide => guide.id))] : []; },
     get logo() { return channelLogo(channel, images); },

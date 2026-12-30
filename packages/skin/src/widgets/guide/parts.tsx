@@ -18,6 +18,8 @@ import { logoIdentity } from './logo';
 import { programmeFocusFrame, monogram } from './geometry';
 import { guideEscapeKey } from './navigation';
 import { remoteEventSource } from '../../tv-focus';
+import { ChannelFailureSign } from './channel-failure-badge';
+import type { GuideChannelFailure } from './channel-failure';
 import { guideChannelStar, guideChannelStarEdge, guideChannelStarPath } from './channel-star';
 import type { GuideLook } from './look';
 
@@ -310,6 +312,7 @@ export const LogoTile = memo(function LogoTile({
   size = 13,
   padding = 6,
   favourite = false,
+  failure,
 }: {
   look: GuideLook;
   logo: string;
@@ -321,6 +324,7 @@ export const LogoTile = memo(function LogoTile({
   size?: number;
   padding?: number;
   favourite?: boolean;
+  failure?: GuideChannelFailure;
 }) {
   return (
     <View
@@ -354,6 +358,7 @@ export const LogoTile = memo(function LogoTile({
           {monogram(name)}
         </Line>
       )}
+      {failure ? <ChannelFailureSign status={failure} /> : null}
       {favourite ? (
         <Svg width={guideChannelStar.size} height={guideChannelStar.size} pointerEvents="none"
           style={{ position: 'absolute', top: guideChannelStar.inset - 1,

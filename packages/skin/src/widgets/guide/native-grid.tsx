@@ -20,6 +20,7 @@ import { useGuideReminderMarks } from './reminder-button';
 import { useOptionalHost } from '../../host';
 import { useGuideCovered, useLiveContext } from './live';
 import type { GuideLook } from './look';
+import { guideChannelFailures } from './channel-failure';
 import { guideChannelStar, type GuideChannelStar } from './channel-star';
 import { nativeTouchData, type TouchGuideStyle } from './native-touch-data';
 import { LaunchInteractive } from '../../launch-signal';
@@ -82,7 +83,7 @@ export interface NativeGuideProps {
   /** Stream metadata from a shared lineup instead of keeping a second array of channel objects. */
   railRows?: Readonly<GridProps['rows']>;
   data: { touch?: TouchGuideStyle; web?: { look: GuideLook; still: boolean; small: boolean; identity?: GuideChannelIdentity; touch?: boolean; ruler: number; landscapeRows?: boolean };
-    days?: readonly GuideCalendarDay[]; nameMotion?: boolean; logoStar: GuideChannelStar; favouriteLabel: string;
+    days?: readonly GuideCalendarDay[]; nameMotion?: boolean; logoStar: GuideChannelStar; favouriteLabel: string; channelFailures?: ReturnType<typeof guideChannelFailures>;
     ticks: { minute: number; label: string; hour: boolean }[]; dayLabel: string; naturalCorner?: boolean; nowLabel: string; chrome: { background: string; surface: string; rail: string; railOn: string; separator: string; logo: string; ink: string; secondary: string; accent: string; now: string }; emptyLabel: string; rows: (ReturnType<typeof nativeGuideChannels>[number] & { coverage?: GridProps['model']['loadedRanges'] })[];
     drawings: RowDrawing[];
     androidClock?: { locale: string; minutesLeft: string; watchChannel: string };
@@ -548,7 +549,7 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
         title: copy.title, detail: copy.detail } : undefined,
       activation, ruler, topInToolbar, compactHeader: touchGuide,
     } : undefined;
-    const result = { logoStar: guideChannelStar, favouriteLabel: msg('live.favourite'), ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler, landscapeRows } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
+    const result = { channelFailures: guideChannelFailures(look.ui), logoStar: guideChannelStar, favouriteLabel: msg('live.favourite'), ...(web && { web: { look, still, small: small || compact, identity, touch: touchGuide, ruler, landscapeRows } }), touch: touchStyle && (Surface.nativeFold ? { ...touchStyle,
       labels: { ...touchStyle.labels, guide: msg(nowList ? 'live.onNow' : 'live.guide') },
       count: compactPhone || props.touchGuide ? undefined : channelCount } : touchStyle), ticks, dayLabel, naturalCorner: !!cornerCount, days: calendarDays, nameMotion, nowLabel: props.liveView().guide?.nowLabel ?? model.nowLabel, chrome: { background: look.page, surface: look.ui.raised, rail: look.rail, railOn: look.railOn, separator: look.hairline, logo: look.logoTile, ink: look.ink, secondary: look.inkQuiet, accent: look.accent, now: look.rulerNow, ...(appleTV && { liveNow: look.now, liveNowInk: look.liveInk, focusFill: look.cellHover }) }, emptyLabel: msg('live.noListings'), watchLabel: msg('live.watch'),
       ...(androidClock && { androidClock, clockAt: epoch === undefined ? undefined : Math.floor(epoch / 60_000) * 60_000 }),

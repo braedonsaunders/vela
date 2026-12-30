@@ -59,8 +59,8 @@ function useLineup(ref: RefObject<View | null>, channels: NativeGuideProps['chan
         const rows = [];
         for (let at = index; at < end; at++) {
           const channel = rail ? guideRailAt(rail, at)! : channels[at]!;
-          const { id, number, name, group } = channel;
-          rows.push({ id, number, name, group, favourite: 'favorite' in channel ? channel.favorite : channel.favourite });
+          const { id, number, name, group, failing } = channel;
+          rows.push({ id, number, name, group, failing, favourite: 'favorite' in channel ? channel.favorite : channel.favourite });
         }
         const chunk = JSON.stringify(rows);
         sendSurfaceCommand(ref, 'lineup', [version, chunk, index === 0 ? '1' : '0', end === lineup.length ? '1' : '0']);

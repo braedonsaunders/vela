@@ -98,6 +98,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
   private var chosen = false
   private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
   private var labels = emptyList<Label>()
+  private val statusBox = RectF()
   private var titleIndex = -1
   private var title = ""
   private var movingName: StaticLayout? = null
@@ -269,7 +270,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
     val detailSize = owner.px(p.detailSize * owner.fontScale)
 
 
-    fun text(value: String, x: Float, w: Float, y: Float, size: Float, color: Int, weight: Int = 400, maxLines: Int = 1) {
+    fun text(value: String, x: Float, w: Float, y: Float, size: Float, color: Int, weight: Int = 400, maxLines: Int = 1, contrast: Boolean = true) {
       if (value.isEmpty() || w < 1) return
       val key = TextKey(value, w.toInt(), size, p.font, weight, maxLines, owner.rtl, p.centred)
       val layout = textCache.get(key) ?: run {
@@ -282,7 +283,7 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
           .setIncludePad(false).setMaxLines(maxLines).setEllipsize(TextUtils.TruncateAt.END).build()
           .also { textCache.put(key, it) }
       }
-      output.add(Label(layout, start(x, w), y - layout.height / 2f, color, true))
+      output.add(Label(layout, start(x, w), y - layout.height / 2f, color, contrast))
     }
 
     for (bounds in accessories) bounds.setEmpty()
@@ -364,6 +365,24 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
         text(fallback, left + w * .27f, w * .7f, rowHeight / 2, detailSize, p.secondary, 600)
       }
       left += w + gap
+    }
+    statusBox.setEmpty()
+    value.status?.let { status ->
+      val size = owner.px(11f) * owner.fontScale.coerceAtLeast(1f)
+      val copy = "${status.sign} ${status.label}"
+      val paint = TextPaint().apply {
+        textSize = size
+        typeface = ReactFontManager.getInstance().getTypeface(p.font.ifEmpty { "sans-serif" }, 700, false, resources.assets)
+      }
+      val room = right - left
+      val w = minOf(room, room * .58f + gap, owner.px(8f) + paint.measureText(copy))
+      val x = right - w
+      val middle = rowHeight / 2f
+      val half = size * .72f
+      val physical = start(x, w)
+      statusBox.set(physical, middle - half, physical + w, middle + half)
+      text(copy, x + owner.px(4f), w - owner.px(8f), middle, size, status.ink, 700, contrast = false)
+      right = x - owner.px(6f)
     }
     val w = right - left
     val name = if (value.kind == "channel" && value.leading.isNotEmpty()) "${value.leading} · ${value.title}" else value.title
@@ -470,6 +489,10 @@ internal class DrawnRow(private val owner: VelaListView) : View(owner.context) {
       for (index in iconPaths.indices) canvas.drawPath(iconPaths[index], brush)
       brush.style = Paint.Style.FILL
       canvas.restore()
+    }
+    if (!statusBox.isEmpty) {
+      brush.color = value.status?.fill ?: 0
+      canvas.drawRoundRect(statusBox, owner.px(5f), owner.px(5f), brush)
     }
     for (index in labels.indices) {
       val text = labels[index]

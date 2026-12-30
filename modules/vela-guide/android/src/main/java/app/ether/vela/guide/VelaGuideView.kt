@@ -349,6 +349,7 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
       if (isFocused && positioned && (oldCell?.id != cell?.id ||
           oldCell?.clock?.name != cell?.clock?.name || oldCell?.label != cell?.label)) selectionChanged()
     }
+    if (isFocused) updateAccessibility(announce = false)
     requestFrame()
   }
 
@@ -719,7 +720,8 @@ class VelaGuideView(context: Context, appContext: AppContext) : ExpoView(context
     val label = selectedCell(current)?.accessibilityLabel(channel.name, current?.style?.reminderLabel.orEmpty()) ?: channel.name
     val favourite = rows[channel.id]?.favourite ?: channel.favourite
     val marker = current?.style?.favouriteLabel.orEmpty()
-    return if (favourite && marker.isNotEmpty()) "$label, $marker" else label
+    val failure = current?.style?.channelFailures?.get(channel.failing)?.label
+    return listOfNotNull(label, marker.takeIf { favourite && it.isNotEmpty() }, failure).joinToString(", ")
   }
 
   private fun updateAccessibility(announce: Boolean) {

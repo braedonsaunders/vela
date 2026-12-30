@@ -946,9 +946,10 @@ class VelaGuideTouchView(context: Context, appContext: AppContext) : ExpoView(co
       val channelLabel = if (action.isEmpty()) null else "$spokenChannel, $action"
       val favourite = if (g.list) fact?.favourite ?: channel.favourite else rows[channel.id]?.favourite ?: channel.favourite
       val favouriteLabel = current.grid.style.favouriteLabel.takeIf { favourite && it.isNotEmpty() }
-      val label = if (g.list) listOf(channelLabel ?: spokenChannel, favouriteLabel, fact?.now, fact?.remaining, fact?.next)
+      val failure = current.grid.style.channelFailures[channel.failing]?.label
+      val label = if (g.list) listOf(channelLabel ?: spokenChannel, favouriteLabel, failure, fact?.now, fact?.remaining, fact?.next)
         .filterNot { it.isNullOrEmpty() }.joinToString(", ")
-      else listOfNotNull(channelLabel ?: current.grid.clockCopy?.watch(spokenChannel) ?: spokenChannel, favouriteLabel)
+      else listOfNotNull(channelLabel ?: current.grid.clockCopy?.watch(spokenChannel) ?: spokenChannel, favouriteLabel, failure)
         .joinToString(", ")
       targets.add(GuideTouchAccessibility.Target(channel.id, "rail", label,
         bounds(0f, top, if (g.list) g.width else g.rail, bottom), selectedChannel == channel.id && selectedProgramme.isEmpty(),

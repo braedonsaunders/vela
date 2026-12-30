@@ -92,16 +92,18 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
   const scope = useRef<readonly unknown[]>([]);
   const [recovery, recover] = useReducer((n: number) => n + 1, 0);
   const encode = useCallback((data: NativeGuideProps['data'], direct = false) => {
-    const { rows, drawings: paint, chrome, android, touch, ...frame } = data;
+    const { rows, drawings: paint, chrome, android, touch, channelFailures, ...frame } = data;
     const started = Platform.OS === 'android' && frame.androidClock && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? performance.now() : undefined;
     const identity = [props.channels, props.active, frame.startsAt, frame.scale, frame.row, touch?.nowList, Boolean(frame.androidClock), recovery];
     const full = identity.some((value, i) => value !== scope.current[i]);
     scope.current = identity;
-    if (frame.androidClock && sender.repeats(rows, JSON.stringify({ ...frame, chrome, android, touch })) && !full && direct) return undefined;
+    if (frame.androidClock && sender.repeats(rows, JSON.stringify({ ...frame, chrome, android, touch, channelFailures })) && !full && direct) return undefined;
     const packet = sender.send(rows, full || !frame.androidClock);
     const changed = new Set(packet.rows.map(row => row.id));
     const sample = paint[0];
-    const json = JSON.stringify({ ...frame, delivery: packet.delivery,
+    const failures = channelFailures && Object.fromEntries(Object.entries(channelFailures).map(([key, status]) =>
+      [key, status && { ...status, fill: processColor(status.fill), ink: processColor(status.ink) }]));
+    const json = JSON.stringify({ ...frame, channelFailures: failures, delivery: packet.delivery,
       ...(lineup !== undefined && { generation: packet.delivery, lineup }),
       ...(frame.androidClock && { rowDelta: { base: packet.base, keep: packet.keep } }),
       touch: touch && { ...touch, colours: colours(touch.colours) },
@@ -181,7 +183,7 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
   // Mount and switch presentation with a frame in the same native prop transaction as the lineup.
   // Subsequent row updates still use direct delivery and do not re-render the native wrapper.
   const nowList = data.touch?.nowList;
-  const opening = useMemo(() => ({ frame: data, json: encode(data) }), [lineup, nowList]);
+  const opening = useMemo(() => ({ frame: data, json: encode(data)! }), [lineup, nowList]);
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
       if (value === opening.frame) return;

@@ -14,6 +14,8 @@ import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
 import { deepInGuide } from './navigation';
 import { msg, type GuideChannel } from '@vela/core';
 import type { GuideLook } from './look';
+import { ChannelFailureBadge } from './channel-failure-badge';
+import { guideChannelFailure, guideChannelFailureLabel } from './channel-failure';
 import { guideChannelStar, guideChannelStarLabel } from './channel-star';
 import { Line, LogoTile, Press, Progress } from './parts';
 
@@ -38,13 +40,14 @@ export function NowList(props: NowListProps) {
   return NativeList && !props.touchGuide ? <NativeNowList {...props} Surface={NativeList} /> : <ReactNowList {...props} />;
 }
 
-function channelRow(c: GuideChannel, activation?: PhoneGuideActivation, compactPhone?: boolean): ListRow {
+function channelRow(look: GuideLook, c: GuideChannel, activation?: PhoneGuideActivation, compactPhone?: boolean): ListRow {
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
+  const status = guideChannelFailure(c.failing, look.ui);
   return {
-    id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.logo || undefined,
+    status, id: c.id, title: c.name, kind: 'channel', leading: c.number, image: c.logo || undefined,
     detail: now, extra: compactPhone ? undefined : c.nextLabel || undefined, marked: c.favorite,
     trailing: c.nowId && !compactPhone ? c.nowRemaining : undefined, progress: c.nowId && !compactPhone ? c.nowProgress / 100 : undefined,
-    label: guideChannelStarLabel(guideTapLabel(activation, c.id, c.name), c.favorite),
+    label: guideChannelFailureLabel(guideChannelStarLabel(guideTapLabel(activation, c.id, c.name), c.favorite), status),
   };
 }
 
@@ -57,10 +60,10 @@ NowListProps & { Surface: ComponentType<NativeListProps> }) {
   const [top, setTop] = useState(0);
   const toTop = () => setTop(serial => serial + 1);
   useImperativeHandle(handle, () => ({ toTop }));
-  const nativeRows = useMemo(() => lineup.map(channel => channelRow(channel)), [lineup]);
+  const nativeRows = useMemo(() => lineup.map(channel => channelRow(look, channel)), [lineup, look]);
   const updates = useMemo(() => listWindowUpdates(lineup, rows, visible.first, visible.last, 6,
-    channel => guideClockChannel(channel, epoch), channel => channelRow(channel, activation, compactPhone)),
-  [epoch, lineup, rows, visible, activation, compactPhone]);
+    channel => guideClockChannel(channel, epoch), channel => channelRow(look, channel, activation, compactPhone)),
+  [look, epoch, lineup, rows, visible, activation, compactPhone]);
 
   // The same row window drives listing requests and compact programme overrides.
   useLayoutEffect(() => {
@@ -172,10 +175,11 @@ function NowRow({
   onWatch(channelId: string): void;
 }) {
   const c = guideClockChannel(channel, useGuideClockEpoch());
+  const status = guideChannelFailure(c.failing, look.ui);
   const now = c.now || (!c.listingsLoaded ? '' : c.listed ? msg('live.nothingNow') : msg('live.noListings'));
   return (
     <Press
-      label={guideChannelStarLabel(guideTapLabel(activation, c.id, identity ? numberedChannelName(c.name, c.number) : c.name), c.favorite)}
+      label={guideChannelFailureLabel(guideChannelStarLabel(guideTapLabel(activation, c.id, identity ? numberedChannelName(c.name, c.number) : c.name), c.favorite), status)}
       onPress={() => onWatch(c.id)}
       style={({ pressed, focused }) => ({
         flexDirection: 'row',
@@ -216,6 +220,7 @@ function NowRow({
           </Line>
         ) : null}
       </View>
+      {status ? <View style={{ maxWidth: '44%' }}><ChannelFailureBadge look={look} failing={c.failing} /></View> : null}
     </Press>
   );
 }

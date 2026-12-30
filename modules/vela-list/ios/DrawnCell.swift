@@ -4,6 +4,12 @@ import SDWebImage
 import SDWebImageSVGCoder
 import UIKit
 
+private func listColour(_ value: Int64) -> UIColor {
+    let n = UInt32(truncatingIfNeeded: value)
+    return UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
+                   blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255)
+}
+
 struct ListPalette {
     let raw: [String: Any]
     private let colours: [String: CGColor]
@@ -13,9 +19,7 @@ struct ListPalette {
         let resolved: [String: CGColor] = ["ink", "secondary", "accent", "warning", "focus", "focusInk", "focusEdge", "selected",
                    "background", "separator", "imageBackground"].reduce(into: [:]) { result, key in
             guard let number = raw[key] as? NSNumber else { return }
-            let n = UInt32(truncatingIfNeeded: number.int64Value)
-            result[key] = UIColor(red: CGFloat((n >> 16) & 255) / 255, green: CGFloat((n >> 8) & 255) / 255,
-                                  blue: CGFloat(n & 255) / 255, alpha: CGFloat(n >> 24) / 255).cgColor
+            result[key] = listColour(number.int64Value).cgColor
         }
         colours = resolved
         logoStar = ListLogoStar(raw["logoStar"] as? [String: Any], accent: resolved["accent"])
@@ -67,6 +71,7 @@ struct ListLogoStar {
 final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
     private let fill = CALayer(), imageSurface = CALayer(), picture = CALayer()
     private let iconSurface = CALayer(), iconMask = CALayer(), star = CALayer()
+    private let statusBadge = UILabel()
     private let progress = CALayer(), elapsed = CALayer(), separator = CALayer()
     private let labels = (0..<11).map { _ in CATextLayer() }
     private var inks: [CGColor?] = Array(repeating: nil, count: 11)
@@ -127,6 +132,11 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             contentView.layer.addSublayer(layer)
         }
         contentView.layer.addSublayer(star)
+        statusBadge.textAlignment = .center
+        statusBadge.layer.cornerRadius = 5
+        statusBadge.clipsToBounds = true
+        statusBadge.isAccessibilityElement = false
+        contentView.addSubview(statusBadge)
         isAccessibilityElement = true
         #if os(iOS)
         accessoryTap.delegate = self
@@ -324,6 +334,18 @@ final class DrawnCell: UICollectionViewCell, UIGestureRecognizerDelegate {
             star.contents = nil
         }
 
+        statusBadge.isHidden = row.status == nil
+        if let status = row.status {
+            statusBadge.text = "\(status.sign) \(status.label)"
+            statusBadge.font = .systemFont(ofSize: 11 * fontScale, weight: .bold)
+            statusBadge.textColor = listColour(status.ink ?? 0)
+            statusBadge.backgroundColor = listColour(status.fill ?? 0)
+            let w = min(max(0, (end - start) * 0.58 + gap), ceil(statusBadge.intrinsicContentSize.width) + 8)
+            let h = ceil(statusBadge.font.lineHeight) + 2
+            end -= w
+            statusBadge.frame = CGRect(x: x(end, w), y: (height - h) / 2, width: w, height: h)
+            end -= 6
+        }
         let name = row.kind == "channel" ? row.leading.map { "\($0) · \(row.title)" } ?? row.title : row.title
         let lines = 1 + (row.detail?.isEmpty == false ? 1 : 0) + (row.extra?.isEmpty == false ? 1 : 0)
         let step = max(titleFont.ui.lineHeight, detailFont.ui.lineHeight)

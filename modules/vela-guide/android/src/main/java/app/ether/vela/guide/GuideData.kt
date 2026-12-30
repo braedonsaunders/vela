@@ -18,6 +18,7 @@ internal data class GuideChannel(
   val group: String,
   val favourite: Boolean,
   val monogram: String,
+  val failing: String,
 )
 
 internal class GuideLineup(val channels: List<GuideChannel>) {
@@ -137,6 +138,7 @@ internal data class GuideStyle(
   val reminderLabel: String = "",
   val landscapeRows: Boolean = false,
   val landscapeCell: GuideLandscapeCell? = null,
+  val channelFailures: Map<String, GuideChannelFailure> = emptyMap(),
 )
 
 internal data class GuideLandscapeCell(
@@ -184,7 +186,7 @@ internal fun decodeLineup(json: String): GuideLineup = decodeLineup(JSONArray(js
 internal fun decodeLineup(raw: JSONArray): GuideLineup = GuideLineup(raw.objects().map {
   val name = it.text("name")
   GuideChannel(it.getString("id"), name, it.text("number"), it.text("logo"),
-    it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()))
+    it.text("group"), it.optBoolean("favourite"), name.take(2).uppercase(Locale.getDefault()), it.text("failing"))
 })
 
 internal fun decodeData(json: String): GuideData = decodeData(JSONObject(json))
@@ -220,12 +222,18 @@ internal fun decodeData(raw: JSONObject): GuideData {
     GuideLandscapeCell(it.dp("top", 5f), it.dp("height", 0f), it.dp("title", 0f),
       it.dp("detail", 0f), it.dp("gap", 2f), it.dp("edge", 2f))
   }
+  val failures = raw.child("channelFailures")
+  val channelFailures = failures.keys().asSequence().associateWith { key ->
+    val status = failures.child(key)
+    GuideChannelFailure(status.text("label"), status.text("sign"), status.colour("fill"), status.colour("ink"),
+      status.dp("size", 12f), status.dp("inset", 3f))
+  }
   val style = GuideStyle(colours, options.optBoolean("small"), options.dp("radius", 8f),
     options.dp("logoRadius", 8f), options.text("font"), options.text("mediumFont"), options.text("boldFont"),
     sample.text("font"), options.text("font"), sample.dp("titleSize", 18.2f), sample.dp("detailSize", 15.6f),
     raw.text("emptyLabel"), options.text("watch"), identity,
     raw.optJSONObject("logoStar")?.let(::guideLogoStar), raw.text("favouriteLabel"),
-    sample.text("reminderIcon"), sample.text("reminderLabel"), touch.optBoolean("landscapeRows"), landscapeCell)
+    sample.text("reminderIcon"), sample.text("reminderLabel"), touch.optBoolean("landscapeRows"), landscapeCell, channelFailures)
   val rows = raw.optJSONArray("rows").objects().map { row ->
     val id = row.getString("id")
     val rail = row.child("android")

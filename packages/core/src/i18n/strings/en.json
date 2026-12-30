@@ -673,6 +673,8 @@
   "live.withListings": "With listings",
   "live.jumpToNow": "Jump to now",
   "live.noMatches": "No channels match this filter.",
+  "live.failedRecently": "Failed recently",
+  "live.downOverADay": "Down over a day",
   "live.noListings": "No listings",
   "live.selectedProgramme": "Selected programme",
   "live.liveBadge": "LIVE",

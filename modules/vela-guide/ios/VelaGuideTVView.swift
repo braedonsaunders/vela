@@ -63,6 +63,8 @@ private final class GuideRail: UIView {
     let image = UIImageView(), title = UILabel(), number = UILabel()
     private let star = GuideLogoStarLayer(), initials = CATextLayer()
     private var artwork: GuideLogoStar?
+    private var status: GuideChannelFailure?
+    private let failure = GuideFailureBadge()
     private let separator = CALayer(), logoTile = UIView()
     private lazy var logo = GuideLogoRequest(image)
     private var colourVersion = -1
@@ -83,6 +85,7 @@ private final class GuideRail: UIView {
         logoTile.addSubview(image)
         star.zPosition = 1
         logoTile.layer.addSublayer(star)
+        logoTile.addSubview(failure)
         [logoTile, title, number].forEach(addSubview)
         layer.addSublayer(separator)
     }
@@ -96,8 +99,10 @@ private final class GuideRail: UIView {
         title.textColor = palette["ink"]; number.textColor = palette["secondary"]
         initials.foregroundColor = palette["secondary"]?.cgColor
     }
-    func show(_ channel: [String: Any], artwork: GuideLogoStar?) {
+    func show(_ channel: [String: Any], artwork: GuideLogoStar?, status: GuideChannelFailure?) {
         self.artwork = artwork
+        self.status = status
+        failure.show(status, in: logoTile.bounds)
         star.show(artwork, in: logoTile.bounds)
         let nextTitle = channel["name"] as? String, nextNumber = channel["number"] as? String
         let missingLogo = (channel["logo"] as? String ?? "").isEmpty
@@ -114,6 +119,7 @@ private final class GuideRail: UIView {
         number.frame = CGRect(x: 10, y: 0, width: 46, height: bounds.height)
         logoTile.frame = CGRect(x: 62, y: (bounds.height - 48) / 2, width: 64, height: 48)
         image.frame = logoTile.bounds.insetBy(dx: 6, dy: 6)
+        failure.show(status, in: logoTile.bounds)
         star.show(artwork, in: logoTile.bounds)
         initials.frame = CGRect(x: 0, y: 13, width: logoTile.bounds.width, height: 22)
         separator.frame = CGRect(x: 0, y: bounds.height - 1, width: bounds.width, height: 1)
@@ -154,6 +160,7 @@ final class VelaGuideCollectionView: ExpoView {
     private var emptyRows: [String: String] = [:]
     private var star: GuideLogoStar?
     private var favouriteLabel = ""
+    private var channelFailures: [String: GuideChannelFailure] = [:]
     private var accent: CGColor = UIColor.white.cgColor
     private var placeholderColor = guideInitialSurface.cgColor
     private var placeholderBorder = UIColor.lightGray.withAlphaComponent(0.22).cgColor
@@ -466,6 +473,7 @@ final class VelaGuideCollectionView: ExpoView {
         let palette = (data["chrome"] as? [String: Any] ?? [:]).mapValues { guideColour($0) }
         star = GuideLogoStar.artwork(data["logoStar"], accent: palette["accent"] ?? .clear)
         favouriteLabel = data["favouriteLabel"] as? String ?? ""
+        channelFailures = GuideChannelFailure.decode(data["channelFailures"])
         if palette != colours {
             colours = palette; colourVersion += 1
             backgroundColor = colours["background"]
@@ -1078,8 +1086,10 @@ final class VelaGuideCollectionView: ExpoView {
                         start: clock?["startLabel"] as? String ?? "", end: clock?["endLabel"] as? String ?? "",
                         legacy: programme?["label"] as? String ?? fallback,
                         reminder: programme?["reminder"] as? Bool == true ? drawings[id]?["reminderLabel"] as? String : nil)
-                    element.accessibilityLabel = channel["favourite"] as? Bool == true && !favouriteLabel.isEmpty
-                        ? "\(label), \(favouriteLabel)" : label
+                    let favourite = channel["favourite"] as? Bool == true ? favouriteLabel : nil
+                    let status = channelFailures[channel["failing"] as? String ?? ""]
+                    element.accessibilityLabel = [label, favourite, status?.label]
+                        .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: ", ")
                     element.accessibilityFrameInContainerSpace = convert(rect, from: canvas)
                     element.accessibilityTraits = target.map { $0.section == row && layout.metadata(at: $0).minute == item.minute } == true
                         ? [.button, .selected] : .button
@@ -1237,7 +1247,8 @@ final class VelaGuideCollectionView: ExpoView {
             v.isHidden = false
             v.frame = CGRect(x: 0, y: CGFloat(index) * layout.row, width: rail, height: layout.row)
             v.colours(colours, version: colourVersion, focused: target?.section == index)
-            v.show(channel, artwork: channel["favourite"] as? Bool == true ? star : nil)
+            v.show(channel, artwork: channel["favourite"] as? Bool == true ? star : nil,
+                   status: channelFailures[channel["failing"] as? String ?? ""])
             let drawing = drawings[id]
             paint.view.layer.zPosition = focusedPath?.section == index ? 1 : 0.5
             if paint.channel != id || paint.version != paintVersion {

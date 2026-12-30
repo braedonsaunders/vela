@@ -736,7 +736,9 @@ export interface ProtocolError { class: 'auth' | 'policy' | 'not-found' | 'sourc
   details?: ProviderCapDetails | Record<string, unknown> }
 export interface ErrorResponse { error: ProtocolError }
 export interface LiveGuide { id: ID; name: string }
+export type ChannelFailure = 'recently' | 'for_a_day';
 export interface Channel { id: ID; number: string; name: string; kind: string; artwork: ArtworkRef[]; favorite: boolean; rating?: string; group?: string; guides?: LiveGuide[];
+  /** Present while the channel and its backups are failing. The channel stays playable. */ failing?: ChannelFailure;
   /** Days of provider archive (features.liveCatchUp); absent: none. */ archiveDays?: number }
 export interface Programme { id: ID; channelId: ID; name: string; summary: string; start: Timestamp; end: Timestamp;
   titleId?: ID; episodeTitle?: string; seasonNumber?: number; episodeNumber?: number; artwork: ArtworkRef[]; rating?: string; genres?: string[];

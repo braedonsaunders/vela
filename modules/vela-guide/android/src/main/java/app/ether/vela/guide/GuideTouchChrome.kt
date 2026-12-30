@@ -84,7 +84,11 @@ internal class GuideTouchChrome(private val context: Context) {
           channel.number} · ${channel.name}" else channel.name
         val nameWidth = textWidth - (if (layout == null) item.number?.width ?: 0f else 0f) - 6f
         item.name = label(name, if (data.compactRows && layout != null) 11f else 12f, colours.secondary, nameWidth, true, if (layout != null && data.compactRows) 2 else 1)
-        item.title = label(info?.now.orEmpty(), if (data.compactRows && layout != null) 13f else 16f, colours.ink, textWidth, info?.airing == true)
+        val status = current.channelFailures[channel.failing]
+        item.failure = status?.let { label("${it.sign} ${it.label}", 11f, it.ink, textWidth * .56f, true) }
+        item.failureFill = status?.fill ?: 0
+        val badgeWidth = item.failure?.let { it.width + 14f } ?: 0f
+        item.title = label(info?.now.orEmpty(), if (data.compactRows && layout != null) 13f else 16f, colours.ink, textWidth - badgeWidth, info?.airing == true)
         item.remaining = label(if (data.compactRows) "" else info?.remaining.orEmpty(), 12f, colours.secondary, textWidth / 2)
         item.next = label(if (data.compactRows) "" else info?.next.orEmpty(), 12f, colours.secondary, textWidth)
         item.progress = (info?.progress ?: 0f).coerceIn(0f, 100f) / 100f
@@ -129,7 +133,14 @@ internal class GuideTouchChrome(private val context: Context) {
       val nameY = y + rowHeight * headerY
       if (layout == null) draw(canvas, item.number, textX, nameY)
       draw(canvas, item.name, nameX, nameY)
-      draw(canvas, item.title, textX, y + rowHeight * titleY)
+      val titleMid = y + rowHeight * titleY
+      draw(canvas, item.title, textX, titleMid)
+      item.failure?.let { status ->
+        val end = width - (layout?.inset ?: 16f)
+        val half = status.paint.textSize * .66f
+        block(canvas, end - status.width - 8f, titleMid - half, end, titleMid + half, 5f, item.failureFill)
+        draw(canvas, status, end - status.width - 4f, titleMid)
+      }
       val remaining = item.remaining
       if (remaining != null) {
         val trackY = y + rowHeight * 0.65f
@@ -220,5 +231,7 @@ internal class GuideTouchChrome(private val context: Context) {
     var next: Label? = null
     var monogram: Label? = null
     var favourite = false
+    var failure: Label? = null
+    var failureFill = 0
   }
 }

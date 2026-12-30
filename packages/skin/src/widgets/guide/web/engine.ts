@@ -1,3 +1,4 @@
+import type { GuideChannelFailure } from '../channel-failure';
 import { restoredGuideRow } from '@vela/core';
 import type { NativeGuideProps } from '../native-grid';
 import type { RowDrawing } from '../drawing';
@@ -274,6 +275,12 @@ export class GuideEngine {
       }
     }
     this.openingAiring = false;
+  }
+
+  channelFailure(channel: Channel): GuideChannelFailure | undefined {
+    const { failing } = channel;
+    const statuses = this.data?.channelFailures;
+    return failing && statuses && Object.hasOwn(statuses, failing) ? statuses[failing] : undefined;
   }
 
   favourite(channel: Channel, row = this.rows.get(channel.id)): boolean {

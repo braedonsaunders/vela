@@ -12,6 +12,7 @@ import { PagePaint } from '../../page-paint';
 import { guideHeroPaint } from './hero-paint';
 import { GUIDE_COPY_GAP, guideCopyTop, guideDescriptionLines } from './geometry';
 import { alpha, type GuideLook } from './look';
+import { ChannelFailureBadge } from './channel-failure-badge';
 import { Glyph, Line, LiveBadge, Press, Progress } from './parts';
 import { useGuideLightweight } from './focus';
 import { IconButton, PHONE_CONTROL } from './controls-bar';
@@ -139,6 +140,7 @@ function PhoneProgrammeCopy({ look, channel, programme, tileMarksLive, onWatch, 
         {programme?.airing && !tileMarksLive ? <LiveBadge look={look} size={9} /> : null}
         <Line look={look} size={11} weight={650} color={look.inkSecondary} style={{ flex: 1, minWidth: 0, paddingEnd: COPY_END }}>{touchActions ? numberedChannelName(channel.name, channel.number) : channel.name}</Line>
       </View>
+      <ChannelFailureBadge look={look} failing={channel.failing} />
       <Line look={look} size={18} heading={2} style={look.display()}>
         {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
       </Line>
@@ -188,6 +190,7 @@ function TouchProgrammeCopy({ look, channel, programme, onWatch, onReplay, recor
       {programme?.airing ? <LiveBadge look={look} size={9} /> : null}
       <Line look={look} size={12} weight={650} color={look.inkSecondary} style={{ flex: 1, paddingEnd: COPY_END }}>{numberedChannelName(channel.name, channel.number)}</Line>
     </View>
+    <ChannelFailureBadge look={look} failing={channel.failing} />
     <Line look={look} size={18} heading={2} style={look.display()}>
       {programme?.name ?? (!channel.listingsLoaded ? '' : channel.listed ? msg('live.nothingNow') : msg('live.noListings'))}
     </Line>
@@ -215,6 +218,7 @@ function RemoteProgrammeCopy({ look, channel, programme, spacious, onWatch, onRe
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
       {programme.airing ? <LiveBadge look={look} /> : null}
       <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
+      <ChannelFailureBadge look={look} failing={channel.failing} />
     </View>
     <Line look={look} size={spacious ? 44 : 26} heading={2} style={look.display()}>{programme.name}</Line>
     <Line look={look} size={spacious ? 16 : 13} weight={600} tabular>
@@ -461,6 +465,7 @@ function ProgrammeCopy({
         {programme.airing ? <LiveBadge look={look} /> : null}
         <View style={sidebar ? { width: '100%' } : { flexShrink: 1, minWidth: 0 }}>
           <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
+          <ChannelFailureBadge look={look} failing={channel.failing} />
         </View>
         {programme.genre && !small ? (
           <View style={{ flexDirection: 'row', gap: 6, alignItems: 'center', flexShrink: 0 }}>
@@ -555,6 +560,7 @@ function SpaciousProgrammeCopy({ look, channel, programme, onWatch, onReplay, re
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           {programme.airing ? <LiveBadge look={look} /> : null}
           <Eyebrow look={look}>{`${channel.number} · ${channel.name}`}</Eyebrow>
+          <ChannelFailureBadge look={look} failing={channel.failing} />
         </View>
         <Line look={look} size={44} lines={1} heading={2} style={look.display()}>{programme.name}</Line>
         <View style={{ gap: 8, maxWidth: 760 }}>
@@ -602,6 +608,7 @@ function ChannelCopy({
   return (
     <>
       <Eyebrow look={look}>{channel.number}</Eyebrow>
+      <ChannelFailureBadge look={look} failing={channel.failing} />
       <Line look={look} size={sidebar ? 20 : small ? 24 : 26} heading={2} style={look.display()}>
         {channel.name}
       </Line>

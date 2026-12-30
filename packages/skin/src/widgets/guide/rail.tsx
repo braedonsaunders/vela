@@ -9,6 +9,8 @@ import { useGuideClockEpoch } from './clock';
 import { msg, type GuideChannel } from '@vela/core';
 import { railId } from './geometry';
 import type { GuideLook } from './look';
+import { ChannelFailureSign } from './channel-failure-badge';
+import { guideChannelFailure, guideChannelFailureLabel } from './channel-failure';
 import { guideChannelStarLabel } from './channel-star';
 import { Line, LogoTile, Press, Progress } from './parts';
 import { useGuideChannelFocus, type GuideRowFocus } from './row-focus';
@@ -35,14 +37,15 @@ export const RailCell = memo(function RailCell({ look, identity, touch, landscap
   const slim = !!touch && small && !identity;
   const logoHeight = identity?.logoHeight ?? (slim ? Math.min(24, Math.floor(row * 0.42)) : phone ? 32 : small ? 40 : 36);
   const logoWidth = identity?.logoWidth ?? (small ? 64 : 58);
+  const failure = guideChannelFailure(channel.failing, look.ui);
   const tile = lightweight ? null : <LogoTile
-    look={look} channelId={channel.id} logo={channel.logo} name={channel.name} favourite={channel.favorite}
+    look={look} channelId={channel.id} logo={channel.logo} name={channel.name} favourite={channel.favorite} failure={failure}
     width={logoWidth} height={logoHeight} padding={slim ? 3 : undefined} size={slim ? 11 : undefined}
   />;
   return (
     <Press
       nativeID={railId(channel.id)}
-      label={guideChannelStarLabel(guideTapLabel(activation, channel.id, touch ? numberedChannelName(channel.name, channel.number) : channel.name), channel.favorite)}
+      label={guideChannelFailureLabel(guideChannelStarLabel(guideTapLabel(activation, channel.id, touch ? numberedChannelName(channel.name, channel.number) : channel.name), channel.favorite), failure)}
       onPress={() => onWatch(channel.id)}
       // On TV the focus engine walks the programmes; the rail stays a pointer and touch target.
       focusable={!Platform.isTV}
@@ -75,6 +78,7 @@ export const RailCell = memo(function RailCell({ look, identity, touch, landscap
       ) : null}
       {lightweight ? (
         <View style={{ width: logoWidth, height: logoHeight, justifyContent: 'center' }}>
+          {failure ? <ChannelFailureSign status={failure} /> : null}
           {small && !slim ? <Line look={look} size={12} lines={2}>{channel.name}</Line> : null}
         </View>
       ) : small && !touch && !phone ? (

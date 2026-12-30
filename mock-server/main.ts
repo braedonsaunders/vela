@@ -1888,16 +1888,20 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
       : json(recordingAnswer);
   }
   if (method === 'GET' && path === '/live/channels') {
-    const lineup = faults.noLiveChannels ? [] : channels;
+    const lineup = faults.noLiveChannels ? [] : faults.failingChannels
+      ? channels.map((channel, index): V.Channel => index < 2
+        ? { ...channel, failing: index === 0 ? 'recently' : 'for_a_day' } : channel)
+      : channels;
+    const revision = `${faults.noLiveChannels}:${faults.failingChannels}`;
     const batch = capabilities.features.liveLineupBatch;
     if (url.searchParams.get('compact') === '1' && batch?.available) {
       const input = Number(url.searchParams.get('limit'));
       const limit = Number.isInteger(input) && input > 0 ? Math.min(input, batch.maxLimit) : 50;
       const query = new URL(url);
       query.searchParams.set('limit', String(limit));
-      return cached(req, page(lineup, query, g, `channels:compact:${limit}:${faults.noLiveChannels}`, 50, batch.maxLimit), g.id);
+      return cached(req, page(lineup, query, g, `channels:compact:${limit}:${revision}`, 50, batch.maxLimit), g.id);
     }
-    return cached(req, page(lineup, url, g, `channels:${faults.noLiveChannels}`), g.id);
+    return cached(req, page(lineup, url, g, `channels:${revision}`), g.id);
   }
   if (method === 'GET' && path === '/live/guide') {
     const from = Date.parse(url.searchParams.get('from') ?? ''), until = Date.parse(url.searchParams.get('until') ?? '');

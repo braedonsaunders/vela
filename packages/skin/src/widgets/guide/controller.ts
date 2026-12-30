@@ -806,6 +806,7 @@ export class LiveController {
     if (drive === 'left' || drive === 'right') this.tvBackward = drive === 'left';
     const channels = tvRunwayRows(rows, first, last).map(row => ({
       id: row.id, kind: 'tv' as const, name: row.name, number: row.number, favorite: row.favorite, artwork: [], archiveDays: row.archiveDays,
+      ...(row.failing && { failing: row.failing }),
     }));
     this.tvViewport = { rows: channels, at, backward: this.tvBackward };
     this.requestTvRunway(channels, at, this.tvBackward, opening);

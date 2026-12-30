@@ -171,3 +171,22 @@ test('batched lineup restarts a stale cursor with the same opt-in and limit', as
   adapter.resetOptionalCapabilities();
   expect(await adapter.guideLineup()).toBeNull();
 });
+
+test('both Ether channel page modes keep known failures and drop unknown values', async () => {
+  const values = ['recently', 'for_a_day', 'future_status', null, 42, undefined];
+  const items = values.map((failing, index) => ({
+    id: String(index), number: String(index + 1), name: 'News', kind: 'tv', artwork: [], favorite: false, failing,
+  }));
+  routeFetch({
+    'GET /vela/v0/capabilities': { features: { liveLineupBatch: { available: true, maxLimit: 1024 } } },
+    'GET /vela/v0/live/channels': { items, continuation: 'exhausted' },
+  });
+  const adapter = new EtherAdapter('https://ether.example', new FakeCredentials(), 'web');
+  await adapter.viewerLiveFeatures();
+  const legacy = (await adapter.channels()).items;
+  const compact = (await adapter.guideLineup())!;
+  expect(compact).toEqual(legacy);
+  expect(compact.map(channel => channel.failing)).toEqual(['recently', 'for_a_day', undefined, undefined, undefined, undefined]);
+  for (const channel of compact.slice(2)) expect(channel).not.toHaveProperty('failing');
+  expect(compact.map(channel => channel.id)).toEqual(items.map(channel => channel.id));
+});

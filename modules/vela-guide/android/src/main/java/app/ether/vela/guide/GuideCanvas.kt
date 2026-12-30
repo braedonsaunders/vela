@@ -598,6 +598,7 @@ internal class GuideCanvas(private val context: Context) {
       val centre = tileLeft + tileWidth * (if (splitTile) 0.25f else 0.5f)
       monogram.draw(canvas, centre - monogram.width / 2f, tileCentre)
     }
+    row.channel?.let { style.channelFailures[it.failing]?.draw(canvas, tileLeft, top, tileWidth, rtl) }
     if (row.favourite) style.logoStar?.draw(canvas, tileLeft, top, tileWidth, colours.accent, mirrored = rtl)
     if (number != null) {
       when {
@@ -803,7 +804,7 @@ internal class GuideCanvas(private val context: Context) {
 
   private data class RailKey(
     val number: Run?, val name: Run?, val subtitle: Run?, val monogram: Run?,
-    val bitmap: android.graphics.Bitmap?, val favourite: Boolean,
+    val bitmap: android.graphics.Bitmap?, val favourite: Boolean, val failing: String?,
     val progress: Float, val style: GuideStyle, val rail: Float, val rowHeight: Float,
     val density: Float, val rtl: Boolean, val touch: Boolean,
   )
@@ -851,7 +852,7 @@ internal class GuideCanvas(private val context: Context) {
     fun rail(canvas: Canvas, row: RowFrame) {
       if (row.selected) rect(canvas, 0f, row.y, rail, row.y + rowHeight, style.colours.railOn)
       rows.getOrPut(row.id) { RecordedRow() }.rail.draw(canvas, 0f, row.y, rail, rowHeight, row.generation, keyFor = {
-        RailKey(row.number, row.name, row.subtitle, row.monogram, row.bitmap, row.favourite,
+        RailKey(row.number, row.name, row.subtitle, row.monogram, row.bitmap, row.favourite, row.channel?.failing,
           row.progress, style, rail, rowHeight, density, rtl, touch)
       }) { target ->
         drawRail(target, row, 0f, selected = false)

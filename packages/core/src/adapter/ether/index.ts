@@ -101,6 +101,17 @@ function playableSuccessor(value: unknown): Successor | null | undefined {
 /** Ether speaks the v0 protocol natively, so it offers every capability Vela knows. */
 const DESCRIBE_REUSE_MS = 5000;
 
+/** Preserve known statuses and ignore values introduced by a newer server. */
+function parseChannelPage<T extends V.Page<V.Channel>>(page: T): T {
+  let items: V.Channel[] | undefined;
+  for (const [index, channel] of page.items.entries()) {
+    if (channel.failing === undefined || channel.failing === 'recently' || channel.failing === 'for_a_day') continue;
+    const { failing: _unknown, ...known } = channel;
+    (items ??= page.items.slice())[index] = known;
+  }
+  return items ? { ...page, items } : page;
+}
+
 export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, WebCodeSignIn, DeviceGrantSignIn,
   QuickConnectSignIn, ClientDeclaration, DescriptiveSearch, AiSearch, TrailerPreviews, Interactions,
   AudioFallback, TrackChanges, PathSwitching, ProactiveFallback, LiveTv, LibraryLive, LibraryJumpIndex, LibraryJumpKeys, EventStream, LiveReminders, Appearance, Versions,
@@ -1184,7 +1195,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
   // Live TV
 
   channels(cursor?: string, limit?: number, signal?: AbortSignal) {
-    return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal });
+    return this.http.request<V.Page<V.Channel>>('GET', `/live/channels${query({ cursor, limit })}`, undefined, { ...CACHED, signal }).then(parseChannelPage);
   }
 
   async guideLineup(first?: (channels: V.Channel[]) => void, prefix?: (channels: readonly V.Channel[]) => void,
@@ -1192,7 +1203,7 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     const limit = this.lineupBatchLimit;
     if (!limit) return null;
     return readLineupPages(cursor => this.http.request<ChannelPage>(
-      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED), first, prefix, beforePage, revision);
+      'GET', `/live/channels${query({ compact: 1, limit, cursor })}`, undefined, CACHED).then(parseChannelPage), first, prefix, beforePage, revision);
   }
 
   guide(guideQuery: V.GuideQuery) {

@@ -1,7 +1,7 @@
 import type { Channel } from '../wire';
 import type { GuideChannel } from './guide';
 
-type GuideRail = Pick<Channel, 'id' | 'name' | 'number' | 'group' | 'favorite'>;
+type GuideRail = Pick<Channel, 'id' | 'name' | 'number' | 'group' | 'favorite' | 'failing'>;
 interface DeferredRows {
   length: number;
   overrides: Map<number, GuideChannel>;

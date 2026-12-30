@@ -1,3 +1,4 @@
+import { guideChannelFailureLabel } from '../channel-failure';
 import { guideChannelStarLabel } from '../channel-star';
 import { viewportGuideDay } from '../viewport-day';
 import { restingGuideName } from '../name-motion';
@@ -174,7 +175,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const box = programmeBox(engine.rowHeight);
     const rowTop = index * engine.rowHeight + box.top;
     const top = Math.max(rowTop, engine.y);
-    return { id: `guide-empty-${channel.id}`, label: msg('ui.watchChannel', { channel: channel.name }), channel: channel.id, index, minute,
+    return { id: `guide-empty-${channel.id}`, label: guideChannelFailureLabel(msg('ui.watchChannel', { channel: channel.name }), engine.channelFailure(channel)), channel: channel.id, index, minute,
       left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12),
       height: Math.max(1, Math.min(rowTop + box.height, engine.y + engine.body) - top) };
   }
@@ -224,8 +225,8 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function railTarget(index: number): Target | undefined {
     const channel = engine.channels[index];
     if (!channel) return;
-    return { id: railId(channel.id), label: guideChannelStarLabel(msg('ui.watchChannel', { channel: channel.name }),
-      engine.favourite(channel)),
+    return { id: railId(channel.id), label: guideChannelFailureLabel(guideChannelStarLabel(msg('ui.watchChannel', { channel: channel.name }),
+      engine.favourite(channel)), engine.channelFailure(channel)),
       channel: channel.id, index, minute: engine.minute, rail: true,
       left: scroll.scrollLeft * scrollDirection(), top: index * engine.rowHeight, width: engine.rail, height: engine.rowHeight };
   }

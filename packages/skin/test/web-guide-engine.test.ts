@@ -1,6 +1,10 @@
 import { expect, test } from 'bun:test';
 import { firstEndingAfter, GuideEngine, mergeRow } from '../src/widgets/guide/web/engine';
 import type { NativeGuideProps } from '../src/widgets/guide/native-grid';
+import { GuidePainter } from '../src/widgets/guide/web/paint';
+import { guideChannelFailures } from '../src/widgets/guide/channel-failure';
+import { resolveUi } from '../src/resolve/ui';
+import type { GuideLook } from '../src/widgets/guide/look';
 import { guideChannelStar } from '../src/widgets/guide/channel-star';
 import type { RowDrawing } from '../src/widgets/guide/drawing';
 
@@ -269,4 +273,37 @@ test('adding or removing a reminder refreshes the cached cell without changing i
   const cleared = mergeRow(marked, row, paint, 0, 4);
   expect(cleared).not.toBe(marked);
   expect(cleared.cells[0]?.reminder).toBeUndefined();
+});
+
+test.each([false, true])('the web painter marks only failing channels in the logo corner, RTL %p', rtl => {
+  const guide = engine();
+  const ui = resolveUi(undefined);
+  const channelFailures = guideChannelFailures(ui);
+  guide.setData({ ...guide.data!, channelFailures });
+  guide.setChannels(channels.map((channel, index) => index === 0 ? { ...channel, failing: 'recently' }
+    : index === 1 ? { ...channel, failing: 'for_a_day' } : channel));
+
+  let currentX = 0;
+  const signs: { glyph: string; ink: string; x: number }[] = [];
+  const fills: string[] = [];
+  const context = new Proxy({
+    fillStyle: '',
+    translate(x: number) { currentX = x; },
+    measureText(value: string) { return { width: value.length * 6 }; },
+    fill() { fills.push(this.fillStyle); },
+    fillText(glyph: string) {
+      if (glyph === '!') signs.push({ glyph, ink: this.fillStyle, x: currentX });
+    },
+  }, { get(target, key) { return Reflect.get(target, key) ?? (() => {}); } });
+  const canvas = { ownerDocument: {} } as HTMLCanvasElement;
+  const painter = new GuidePainter(canvas, context as unknown as CanvasRenderingContext2D, () => {});
+  painter.prepare({ ui, font: () => ({ fontFamily: 'sans-serif' }) } as unknown as GuideLook);
+  painter.setLayout(rtl, 1);
+  expect(painter.paint(guide, 1)).toBe(true);
+  const x = 70 + (rtl ? 58 - 3 - 6 : 3 + 6);
+  expect(signs).toEqual([
+    { glyph: '!', ink: channelFailures.recently!.ink, x },
+    { glyph: '!', ink: channelFailures.for_a_day!.ink, x },
+  ]);
+  expect(fills.filter(fill => fill === ui.highlight || fill === ui.live)).toEqual([ui.highlight, ui.live]);
 });

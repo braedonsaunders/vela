@@ -474,3 +474,15 @@ test('a listing snapshot shares untouched rows without reading or copying the li
   expect(second.slice(-2)).toEqual(base.slice(-2));
   expect(reads).toBe(2);
 });
+
+test('the guide projects failures through both its rows and its lazy rail', async () => {
+  const [first, second, third] = makeChannels(3);
+  const rows: Channel[] = [{ ...first!, failing: 'recently' }, { ...second!, failing: 'for_a_day' }, third!];
+  const model = await loadGuide(api(rows), 0, NOW, 'channel-failures', undefined, undefined, ['c0'], { from: 600, to: 780 }, {
+    clock: () => NOW, rowBudgetMs: 8,
+  });
+  expect(model.tuneOrder).toEqual(['c0', 'c1', 'c2']);
+  expect(guideRowById(model.channels, 'c0')?.failing).toBe('recently');
+  expect(guideRailAt(model.channels, 1)?.failing).toBe('for_a_day');
+  expect(guideRailAt(model.channels, 2)?.failing).toBeUndefined();
+});

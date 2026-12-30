@@ -1,3 +1,4 @@
+import type { GuideChannelFailure } from './widgets/guide/channel-failure';
 import type { GuideChannelStar } from './widgets/guide/channel-star';
 import { createContext, useContext, type ComponentType } from 'react';
 import type { ViewProps } from 'react-native';
@@ -14,6 +15,7 @@ export interface ListRow {
   image?: string;
   checked?: boolean;
   marked?: boolean;
+  status?: Pick<GuideChannelFailure, 'label' | 'sign' | 'fill' | 'ink'>;
   warning?: boolean;
   pending?: boolean;
   disabled?: boolean;

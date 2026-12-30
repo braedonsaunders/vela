@@ -85,8 +85,14 @@ RGBA over(RGBA foreground, RGBA background) {
     return result;
 }
 
+struct ChannelFailure {
+    std::string label, sign;
+    RGBA fill, ink;
+    float size, inset;
+};
+
 struct Channel {
-    std::string id, name, number, logo, group, monogram;
+    std::string id, name, number, logo, group, monogram, failing;
     bool favourite = false;
 };
 
@@ -98,6 +104,7 @@ Channel channelFrom(const Json& raw) {
     result.logo = raw.get("logo").string;
     result.group = raw.get("group").string;
     result.favourite = raw.get("favourite").flag();
+    result.failing = raw.get("failing").string;
     // Keep UTF-8 codepoints intact in channel initials.
     size_t count = 0;
     for (unsigned char byte : result.name) {
@@ -195,6 +202,7 @@ struct Data {
     std::vector<Json> digits;
     mutable std::unordered_map<int, std::string> remainingLabels;
     Style look;
+    std::unordered_map<std::string, ChannelFailure> channelFailures;
 };
 
 float dimension(const Json& raw, float fallback, double low = 0, double high = 100000) {
@@ -203,6 +211,11 @@ float dimension(const Json& raw, float fallback, double low = 0, double high = 1
 
 Data dataFrom(const Json& raw) {
     Data data;
+    for (const auto& [key, status] : raw.get("channelFailures").object) {
+        data.channelFailures.emplace(key, ChannelFailure{status.get("label").string, status.get("sign").string,
+            colour(status.get("fill"), 0), colour(status.get("ink"), 0),
+            dimension(status.get("size"), 12, 1, 24), dimension(status.get("inset"), 3, 0, 12)});
+    }
     data.startsAt = raw.get("startsAt").numeric();
     data.origin = data.startsAt / millisecondsPerMinute;
     data.minutes = std::clamp(raw.get("minutes").numeric(1), 1.0, 1e7);
@@ -584,6 +597,19 @@ struct GuideEngine::State {
         const auto* row = rowFor(channels[selected]);
         return row ? row->at(data.origin + minute) : nullptr;
     }
+    const ChannelFailure* failureFor(const Channel& channel) const {
+        if (channel.failing.empty()) return nullptr;
+        const auto status = data.channelFailures.find(channel.failing);
+        return status == data.channelFailures.end() ? nullptr : &status->second;
+    }
+
+    std::string_view failureLabel() const {
+        if (!channels.empty()) {
+            if (const auto* failure = failureFor(channels[selected])) return failure->label;
+        }
+        return {};
+    }
+
     std::string_view label() const {
         if (const auto* cell = selectedCell()) {
             if (!cell->label.empty()) return cell->label;
@@ -596,9 +622,10 @@ struct GuideEngine::State {
         resetName();
         const auto oldChannel = channels.empty() ? std::string() : channels[selected].id;
         const auto oldMinute = minute;
+        const std::string oldFailure(failureLabel());
         hasChannels = true;
         setLineup(std::move(next));
-        if (ready() && (oldChannel != channels[selected].id || oldMinute != minute)) programme(false);
+        if (ready() && (oldChannel != channels[selected].id || oldMinute != minute || oldFailure != failureLabel())) programme(false);
     }
 
     void setLineup(std::vector<Channel> next) {
@@ -1066,6 +1093,13 @@ struct GuideEngine::State {
             canvas.sink.image((tileLeft + 6) * density, (tileTop + 6) * density, (tileWidth - 12) * density,
                               (tileHeight - 12) * density, s.logoRadius * density, logo);
         }
+        if (const auto* status = failureFor(channel)) {
+            const float x = tileLeft + status->inset, y = tileTop + status->inset;
+            const float size = status->size;
+            canvas.round(x, y, size, size, size / 2, status->fill);
+            canvas.round(x + 0.5f, y + 0.5f, size - 1, size - 1, size / 2, status->ink, 1);
+            canvas.text(x, y + size / 2, size, 9, status->ink, {}, status->sign, 800, TextAlign::Center);
+        }
         const bool favourite = row ? row->favourite.value_or(channel.favourite) : channel.favourite;
         if (favourite) {
             canvas.text(rail() - 22, s.small ? rowY + 11 : mid - 12, 16, 14, s.accent,
@@ -1247,7 +1281,7 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
         const auto oldX = s.x, oldY = s.y;
         const auto oldSelection = s.selected;
         const bool fontChanged = s.data.look.bold != next.look.bold;
-        const std::string oldLabel(s.label());
+        const std::string oldLabel(s.label()), oldFailure(s.failureLabel());
         const bool wasPositioned = s.positioned;
         bool edgeArrived = false;
         if (s.hasData) {
@@ -1303,7 +1337,7 @@ std::optional<GuideEngine::Delivery> GuideEngine::applyData(DataPacket& packet) 
             }
             s.requestedMinute.reset();
         }
-        if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && oldLabel != s.label())) s.programme(false);
+        if (edgeArrived || (!wasPositioned && s.positioned) || (s.focused && (oldLabel != s.label() || oldFailure != s.failureLabel()))) s.programme(false);
         if (s.nameRest) {
             const auto caption = s.nameCaption();
             if (oldX != s.x || oldY != s.y || oldSelection != s.selected || fontChanged ||
@@ -1551,11 +1585,14 @@ std::string_view GuideEngine::accessibilityLabel() const noexcept {
 std::string GuideEngine::accessibilityDescription() const {
     if (!state) return {};
     const auto* cell = state->selectedCell();
-    if (!cell || !cell->clock) return std::string(state->label());
-    std::string label = state->channels[state->selected].name;
-    label += ", " + cell->clock->name;
-    const auto& time = cell->detail.empty() ? cell->clock->startLabel : cell->detail;
-    if (!time.empty()) label += ", " + time;
+    std::string label(state->label());
+    if (cell && cell->clock) {
+        label = state->channels[state->selected].name + ", " + cell->clock->name;
+        const auto& time = cell->detail.empty() ? cell->clock->startLabel : cell->detail;
+        if (!time.empty()) label += ", " + time;
+    }
+    const auto failure = state->failureLabel();
+    if (!failure.empty()) label.append(", ").append(failure);
     return label;
 }
 

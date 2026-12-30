@@ -451,3 +451,14 @@ test('wide touch runway requires the host capability and a settled, full guide',
   expect(settledTouchRowRunway({ ...wide, nowList: true })).toBe(false);
   expect(settledTouchRowRunway({ moving: false })).toBe(false);
 });
+
+test('the native lineup delivers and clears failure marks without a programme window', () => {
+  const ordinary = { id: 'one', name: 'News', number: '1', logo: '', favorite: false } as GuideChannel;
+  const initial = nativeGuideLineup([ordinary]);
+  const failing = { ...ordinary, failing: 'recently' as const };
+  const next = nativeGuideLineup([failing], initial, false, [ordinary], () => new Set([0]));
+  expect(next[0]?.failing).toBe('recently');
+  expect(nativeGuideLineup([{ ...failing }], next)).toBe(next);
+  const recovered = nativeGuideLineup([ordinary], next, false, [failing], () => new Set([0]));
+  expect(recovered).toEqual(initial);
+});
