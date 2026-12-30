@@ -285,7 +285,10 @@ export class Auth {
     const connection = this.session.viewerConnection(serverId, selection);
     const account = roster.accounts().find(row => row.id === selection.accountId);
     const active = this.session.servers.read().selectedId === serverId && this.session.selected() === connection;
-    if (active) await this.session.beforeViewerChange?.();
+    if (active) {
+      if (connection.record.kind === 'plex') this.session.noteSessionEnd(serverId);
+      await this.session.beforeViewerChange?.();
+    }
     // Silo profiles share a login. Logging out one profile would also log out its siblings.
     if (connection.record.kind !== 'silo' || (account?.profiles.length ?? 0) < 2) await endSession(connection, this.session);
     const viewer = account?.profiles.find(row => row.id === selection.profileId)?.providerId;
@@ -1173,6 +1176,7 @@ export class Auth {
 
 /** Revoke a server's session, then forget it locally; a token the server already rejected needs no revocation. */
 export async function endSession(connection: Connection, session: Session): Promise<void> {
+  if (connection.record.kind === 'plex') session.noteSessionEnd(connection.record.id);
   await session.beforeEndSession?.(connection);
   const tokens = await session.tokens(connection);
   if (!tokens) return;

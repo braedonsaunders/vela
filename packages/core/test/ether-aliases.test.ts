@@ -1,18 +1,20 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, jest, test } from 'bun:test';
+import { plexServerTokens } from '../src/adapter/plex/home';
 import { ServerCredentials, ServerRegistry } from '../src/session/servers';
 import { ViewerRoster } from '../src/session/viewers';
-import { createVela } from '../src/store';
+import { createVela, type VelaOptions } from '../src/store';
+import type { DownloadRecord, DownloadsPort } from '../src/store/downloads';
 import { etherAliasMerges } from '../src/store/ether-aliases';
 import type { Session } from '../src/store/session';
 import { device, MemoryStore, restoreFetch, routeFetch, tokens, type Seen } from './helpers';
 
 afterEach(restoreFetch);
 
-function storeFor(secrets: MemoryStore) {
+function storeFor(secrets: MemoryStore, options: Partial<VelaOptions> = {}) {
   return createVela({ secrets, device, appVersion: '0.2.78', rendererVersion: 1, artWidth: 390, media: {
     containers: [], videoCodecs: [], audioCodecs: [], subtitleFormats: [], hdr: [],
     maxWidth: 1920, maxHeight: 1080, hls: false, mse: false,
-  } });
+  }, ...options });
 }
 
 function fixture() {
@@ -219,4 +221,279 @@ test('keeps saved compatibility records when their origin lacks supported Ether 
   await storeFor(secrets).servers.migrateCompatibility();
   expect(seen.map(call => call.url.origin)).toEqual([missing.origin, unsupported.origin]);
   expect(registry.read()).toEqual(before);
+});
+
+const plexMachine = 'saved-plex-machine';
+const plexTokens = plexServerTokens('saved-server-access', { id: 'plex-viewer', name: 'Viewer', policyRevision: 'plex' });
+const etherTokens = tokens('new-ether-access', 'ether-viewer');
+const etherCapabilities = { protocolVersion: 0, server: { id: 'shared', name: 'Ether' }, features: {}, plexAccountSignIn: true };
+const plexIdentity = { MediaContainer: { machineIdentifier: plexMachine } };
+
+async function savedPlex({ origin = 'https://plex.example', machine = plexMachine, roster = false } = {}) {
+  const secrets = new MemoryStore();
+  const registry = new ServerRegistry(secrets);
+  const old = registry.add('plex', 'Plex', origin, machine || undefined);
+  registry.select(old.id);
+  const credentials = new ServerCredentials(secrets, device, () => 'key', old.id);
+  const viewers = new ViewerRoster(secrets, old.id);
+  const plexAccount = 'separate-home-account-token';
+  const viewer = roster ? viewers.add({ tokens: plexTokens, plexAccount }) : undefined;
+  if (viewer) viewers.select(viewer);
+  else {
+    credentials.setLegacyTokens(plexTokens);
+    await credentials.setPlexAccount(plexAccount);
+  }
+  return { secrets, registry, old, credentials, viewers, viewer, plexAccount };
+}
+
+function plexRoutes(overrides: Parameters<typeof routeFetch>[0] = {}) {
+  return routeFetch({
+    'GET /vela/v0/capabilities': etherCapabilities,
+    'GET /identity': plexIdentity,
+    'GET /library/sections': { MediaContainer: { Directory: [] } },
+    'GET /': { MediaContainer: { friendlyName: 'Plex' } },
+    'GET /api/v2/home/users': [],
+    'POST /vela/v0/auth/plex': etherTokens,
+    'POST /vela/v0/auth/refresh': etherTokens,
+    ...overrides,
+  });
+}
+
+test('launch restores Plex while Ether discovery waits, then switches signed in using only the saved server access token', async () => {
+  const { secrets, registry, old, viewers, viewer } = await savedPlex({ roster: true });
+  const probe = Promise.withResolvers<Response>();
+  const exchange = Promise.withResolvers<Response>();
+  const requested = Promise.withResolvers<void>();
+  const seen = plexRoutes({
+    'GET /vela/v0/capabilities': () => probe.promise.then(response => response.clone()),
+    'POST /vela/v0/auth/plex': () => { requested.resolve(); return exchange.promise; },
+  });
+  const download: DownloadRecord = {
+    serverId: old.id, viewerId: plexTokens.viewer.id, titleId: 'movie',
+    title: { id: 'movie', kind: 'movie', name: 'Movie', summary: '', genres: [], artwork: [] },
+    mimeType: 'video/mp4', container: 'mp4', bytesWritten: 10, byteLength: 10,
+    status: 'completed', createdAt: '2026-01-01T00:00:00Z', mediaPath: `${old.id}/plex-viewer/movie/media.mp4`,
+    audioTracks: [], subtitleTracks: [], selectedSubtitleTrackId: null, chapters: [], sidecars: [],
+  };
+  const downloads: DownloadsPort = {
+    baseDirectoryUrl: () => 'file:///downloads/', freeBytes: async () => null,
+    readSnapshot: async () => ({ items: [download], outbox: [] }), writeSnapshot: jest.fn(async () => {}),
+    startTransfer: async () => {}, pauseTransfer: async () => {}, resumeTransfer: async () => {},
+    removeTitle: async () => {}, removeViewer: async () => {}, removeServer: jest.fn(async () => {}),
+  };
+  const vela = storeFor(secrets, { downloads });
+  const switched = Promise.withResolvers<void>();
+  const phases = new Set<string>();
+  const unsubscribe = vela.subscribe(() => {
+    const { auth } = vela.getState();
+    phases.add(auth.phase);
+    if (auth.serverKind === 'ether' && auth.phase === 'signed-in') switched.resolve();
+  });
+  try {
+    await vela.start();
+    expect(vela.getState().auth).toMatchObject({ serverId: old.id, serverKind: 'plex', phase: 'signed-in' });
+    expect(vela.downloads.item('movie')).toEqual(download);
+    vela.libraryViews.remember('movies', { sort: 'title', direction: 'desc' }, {});
+    expect(Object.keys(vela.getState().libraryViews)).toHaveLength(1);
+    expect(seen.some(call => call.url.pathname === '/library/sections' && call.headers.get('X-Plex-Token') === plexTokens.accessToken)).toBe(true);
+    probe.resolve(Response.json(etherCapabilities));
+    await requested.promise;
+    expect(registry.read().selectedId).toBe(old.id);
+    const exchangeCalls = seen.filter(call => call.url.pathname === '/vela/v0/auth/plex');
+    expect(exchangeCalls).toHaveLength(1);
+    expect(exchangeCalls[0]!.url.href).toBe(`${old.origin}/vela/v0/auth/plex`);
+    expect(exchangeCalls[0]!.body).toEqual({ plexToken: plexTokens.accessToken, device: expect.any(Object), idempotencyKey: expect.any(String) });
+    expect(exchangeCalls[0]!.headers.has('X-Plex-Token')).toBe(false);
+    expect(seen.filter(call => call.url.pathname === '/identity').every(call => !call.headers.has('X-Plex-Token'))).toBe(true);
+    expect(seen.filter(call => call.method !== 'GET')).toEqual(exchangeCalls);
+    exchange.resolve(Response.json(etherTokens));
+    await switched.promise;
+    const { selectedId, servers } = registry.read();
+    expect(servers).toEqual([{ id: selectedId, kind: 'ether', origin: old.origin, basePath: '/', name: 'Ether' }]);
+    expect(selectedId).not.toBe(old.id);
+    expect(vela.getState().auth.viewerId).toBe(etherTokens.viewer.id);
+    expect(phases).toEqual(new Set(['starting', 'signed-in']));
+    expect(viewers.session(viewer!)).toBeNull();
+    expect(vela.getState().libraryViews).toEqual({});
+    expect(vela.getState().downloads.allItems).toEqual([download]);
+    expect(vela.getState().downloads.items).toEqual([]);
+    expect(downloads.removeServer).not.toHaveBeenCalled();
+    expect(downloads.writeSnapshot).not.toHaveBeenCalled();
+    expect(seen.filter(call => call.method !== 'GET' && call.url.origin !== old.origin)).toEqual([]);
+    expect(seen.some(call => call.url.pathname.endsWith('/revoke'))).toBe(false);
+  } finally {
+    probe.resolve(new Response('', { status: 404 }));
+    exchange.resolve(new Response('', { status: 401 }));
+    unsubscribe();
+  }
+});
+
+test('a Plex record without a saved machine can upgrade when its origin identifies itself', async () => {
+  const { secrets, registry, old, credentials } = await savedPlex({ machine: '' });
+  plexRoutes();
+  await storeFor(secrets).servers.migrateCompatibility();
+  expect(registry.read().servers).toEqual([{ id: registry.read().selectedId, kind: 'ether', origin: old.origin, basePath: '/', name: 'Ether' }]);
+  expect(credentials.savedPlexSession()).toBeNull();
+  expect(await credentials.plexAccount()).toBeNull();
+});
+
+test.each([
+  ['a different machine', { 'GET /identity': { MediaContainer: { machineIdentifier: 'other-machine' } } }],
+  ['an unreadable identity', { 'GET /identity': {} }],
+  ['no Plex account sign-in', { 'GET /vela/v0/capabilities': { ...etherCapabilities, plexAccountSignIn: undefined } }],
+])('keeps Plex without sending a token when the origin shows %s', async (_reason, overrides) => {
+  const { secrets, registry, credentials, plexAccount } = await savedPlex();
+  const before = registry.read();
+  const seen = plexRoutes(overrides);
+  await storeFor(secrets).servers.migrateCompatibility();
+  expect(seen.every(call => call.method === 'GET' && !call.headers.has('X-Plex-Token'))).toBe(true);
+  expect(registry.read()).toEqual(before);
+  expect(credentials.savedPlexSession()).toEqual({ tokens: plexTokens, plexAccount });
+});
+
+test.each([
+  ['a server-token refusal', () => new Response(null, { status: 401 })],
+  ['a profile challenge', () => Response.json({ selectionToken: 'challenge', expiresAt: etherTokens.expiresAt, profiles: [
+    { id: 'ether-viewer', name: plexTokens.viewer.name, protected: false }, { id: 'another-viewer', name: 'Other', protected: false },
+  ] })],
+])('keeps Plex after %s with no follow-up request', async (_reason, reply) => {
+  const { secrets, registry, credentials, plexAccount } = await savedPlex();
+  const before = registry.read();
+  const seen = plexRoutes({ 'POST /vela/v0/auth/plex': reply });
+  await storeFor(secrets).servers.migrateCompatibility();
+  expect(seen.filter(call => call.method === 'POST').map(call => call.url.pathname)).toEqual(['/vela/v0/auth/plex']);
+  expect(registry.read()).toEqual(before);
+  expect(credentials.savedPlexSession()).toEqual({ tokens: plexTokens, plexAccount });
+});
+
+test('keeps Plex when the Ether exchange body stops responding', async () => {
+  const { secrets, registry, credentials } = await savedPlex();
+  const before = registry.read();
+  const reading = Promise.withResolvers<void>();
+  const cancel = jest.fn();
+  jest.useFakeTimers();
+  try {
+    plexRoutes({ 'POST /vela/v0/auth/plex': () => new Response(new ReadableStream({ pull: () => { reading.resolve(); }, cancel })) });
+    const migration = storeFor(secrets).servers.migrateCompatibility();
+    await reading.promise;
+    jest.advanceTimersByTime(15_000);
+    await migration;
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(registry.read()).toEqual(before);
+    expect(credentials.legacyTokens()).toEqual(plexTokens);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test.each(['remove', 'sign out', 'sign in again', 'change address', 'start and stop playback'] as const)(
+  'leaves the saved state alone if the viewer chooses to %s during the exchange', async action => {
+    const { old, registry, secrets, credentials } = await savedPlex();
+    const pending = Promise.withResolvers<Response>();
+    const requested = Promise.withResolvers<void>();
+    plexRoutes({ 'POST /vela/v0/auth/plex': () => { requested.resolve(); return pending.promise; } });
+    const vela = storeFor(secrets);
+    const migration = vela.servers.migrateCompatibility();
+    await requested.promise;
+    switch (action) {
+      case 'remove': expect(await vela.servers.remove(old.id)).toEqual({ id: old.id, error: '' }); break;
+      case 'sign out': expect(await vela.servers.signOut(old.id)).toEqual({ id: old.id, error: '' }); break;
+      case 'sign in again': credentials.setLegacyTokens({ ...plexTokens, accessToken: 'renewed-plex-access' }); break;
+      case 'change address': registry.relocate(old.id, old.name, 'https://moved.example'); break;
+      case 'start and stop playback': {
+        const play = vela.playback.start({ kind: 'title', id: 'movie' });
+        expect(vela.getState().playback.phase).toBe('starting');
+        await vela.playback.stop();
+        await play;
+        break;
+      }
+    }
+    const before = registry.read();
+    const session = credentials.savedPlexSession();
+    pending.resolve(Response.json(etherTokens));
+    await migration;
+    expect(registry.read()).toEqual(before);
+    expect(credentials.savedPlexSession()).toEqual(session);
+  },
+);
+
+test('defers the upgrade while sign-out is still waiting to clear the saved Plex session', async () => {
+  const { old, registry, secrets, credentials } = await savedPlex();
+  const before = registry.read();
+  const pending = Promise.withResolvers<Response>();
+  const requested = Promise.withResolvers<void>();
+  const ending = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  plexRoutes({ 'POST /vela/v0/auth/plex': () => { requested.resolve(); return pending.promise; } });
+  const vela = storeFor(secrets);
+  const { session } = vela.servers as unknown as { session: Session };
+  session.beforeEndSession = () => { ending.resolve(); return finish.promise; };
+  const migration = vela.servers.migrateCompatibility();
+  await requested.promise;
+  const signOut = vela.servers.signOut(old.id);
+  try {
+    await ending.promise;
+    pending.resolve(Response.json(etherTokens));
+    await migration;
+    expect(registry.read()).toEqual(before);
+    expect(credentials.legacyTokens()).toEqual(plexTokens);
+  } finally {
+    finish.resolve();
+    await signOut;
+  }
+  expect(credentials.legacyTokens()).toBeNull();
+});
+
+test('merges the selected Plex record into the signed-in Ether entry and keeps its session', async () => {
+  const { old, registry, secrets, credentials } = await savedPlex();
+  const ether = registry.add('ether', 'Saved Ether', 'https://saved-ether.example');
+  const existing = tokens('existing-ether-access', etherTokens.viewer.id);
+  const etherCredentials = new ServerCredentials(secrets, device, () => 'key', ether.id);
+  etherCredentials.setLegacyTokens(existing);
+  plexRoutes({ 'POST /vela/v0/auth/refresh': existing });
+  await storeFor(secrets).servers.migrateCompatibility();
+  expect(registry.read()).toMatchObject({ selectedId: ether.id, servers: [ether], etherIds: { [ether.id]: 'shared' } });
+  expect(etherCredentials.legacyTokens()).toEqual(existing);
+  expect(credentials.savedPlexSession()).toBeNull();
+  expect(registry.read().servers.some(record => record.id === old.id)).toBe(false);
+});
+
+test('keeps Plex when the existing Ether entry is signed in as someone else', async () => {
+  const { registry, secrets, credentials } = await savedPlex();
+  const ether = registry.add('ether', 'Saved Ether', 'https://saved-ether.example');
+  const existing = tokens('existing-ether-access', 'another-viewer');
+  const etherCredentials = new ServerCredentials(secrets, device, () => 'key', ether.id);
+  etherCredentials.setLegacyTokens(existing);
+  registry.rememberEtherIdentity(ether, etherCapabilities.server.id);
+  const before = registry.read();
+  plexRoutes();
+  await storeFor(secrets).servers.migrateCompatibility();
+  expect(registry.read()).toEqual(before);
+  expect(etherCredentials.legacyTokens()).toEqual(existing);
+  expect(credentials.legacyTokens()).toEqual(plexTokens);
+});
+
+test('keeps the Plex record and removes the staged grant if the registry fails to save', async () => {
+  const { registry, secrets, credentials } = await savedPlex();
+  const before = registry.read();
+  const save = secrets.set.bind(secrets);
+  secrets.set = (key, value) => {
+    if (key === 'vela.servers') throw new Error('Could not save the registry');
+    save(key, value);
+  };
+  plexRoutes();
+  await storeFor(secrets).servers.migrateCompatibility();
+  expect(registry.read()).toEqual(before);
+  expect(credentials.legacyTokens()).toEqual(plexTokens);
+  expect([...secrets.values.values()].some(value => value.includes(etherTokens.accessToken))).toBe(false);
+});
+
+test('does not probe or exchange a plain-HTTP Plex entry from a secure page', async () => {
+  const { secrets, registry, credentials } = await savedPlex({ origin: 'http://plex.example' });
+  const before = registry.read();
+  const seen = plexRoutes();
+  await storeFor(secrets, { page: { origin: 'https://vela.example' } }).servers.migrateCompatibility();
+  expect(seen).toEqual([]);
+  expect(registry.read()).toEqual(before);
+  expect(credentials.legacyTokens()).toEqual(plexTokens);
 });
