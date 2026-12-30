@@ -1063,6 +1063,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     return true
   }
 
+  private fun holdsControl(view: View): Boolean = view.visibility == VISIBLE && (view.isFocusable && view.isEnabled ||
+    view is ViewGroup && (0 until view.childCount).any { holdsControl(view.getChildAt(it)) })
+
   private fun returnToHeader(): Boolean {
     val view = header ?: return false
     if (headerHeight == 0) return false
@@ -1070,9 +1073,16 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val remembered = lastHeaderFocus?.get()
     val focusables = ArrayList<View>()
     if (remembered == null || !remembered.isAttachedToWindow) view.addFocusables(focusables, FOCUS_UP)
-    val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull()
+    val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull(::holdsControl)
     if (target == null) {
       positionHeader()
+      // A header without a control can still hold a focus guide, which offers itself to the platform's
+      // search for this press and then takes nothing. Leave the header out of that search.
+      if (view is ViewGroup && view.descendantFocusability != FOCUS_BLOCK_DESCENDANTS) {
+        val focusability = view.descendantFocusability
+        view.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        post { view.descendantFocusability = focusability }
+      }
       return false
     }
     (outer.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
