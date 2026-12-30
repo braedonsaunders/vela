@@ -78,6 +78,7 @@ private final class GuideRail: UIView {
         title.font = .systemFont(ofSize: 18, weight: .semibold); title.textColor = .white
         title.numberOfLines = 2; title.lineBreakMode = .byTruncatingTail
         subtitle.font = .systemFont(ofSize: 15.6); subtitle.lineBreakMode = .byTruncatingTail
+        subtitle.adjustsFontSizeToFitWidth = true; subtitle.minimumScaleFactor = 0.75
         subtitle.isHidden = true
         number.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular); number.textColor = .lightGray
         logoTile.layer.cornerRadius = 10; logoTile.clipsToBounds = true

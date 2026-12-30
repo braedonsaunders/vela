@@ -202,6 +202,7 @@ private final class GuideTouchChannel: GuideTouchButton {
         name.font = style.font(now && style.compactRows && style.identity != nil ? 11 : now ? 12 : 14, now ? 600 : 620); name.textColor = style.colour(now ? "secondary" : "ink")
         name.numberOfLines = style.landscapeRows || now && !style.compactRows ? 1 : 2; name.textAlignment = rtl ? .right : .left
         subtitle.text = (now ? nil : status?.label) ?? facts?[now ? "now" : "group"] as? String
+        subtitle.adjustsFontSizeToFitWidth = !now && status != nil; subtitle.minimumScaleFactor = 0.75
         let airing = facts?["airing"] as? Bool == true
         subtitle.font = style.font(now && style.compactRows && style.identity != nil ? 13 : now ? 16 : 12, now ? (airing ? 640 : 500) : 400)
         subtitle.textColor = style.colour(now && airing ? "ink" : "quiet"); subtitle.textAlignment = name.textAlignment

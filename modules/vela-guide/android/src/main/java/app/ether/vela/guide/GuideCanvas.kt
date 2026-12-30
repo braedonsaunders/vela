@@ -215,7 +215,7 @@ internal class GuideCanvas(private val context: Context) {
       val subtitle = frame.failure?.label ?: if (row?.loaded == true && !row.listed && selectedTimeAvailable) data.style.emptyLabel
         else row?.group ?: channel.group
       frame.subtitle = if (!supportingLine || progress != null) null
-        else text(subtitle, fonts.subtitle(channel.failing, selectedRow), nameWidth)
+        else text(subtitle, fonts.subtitle(channel.failing, selectedRow, subtitle, nameWidth), nameWidth)
       frame.unavailable = row?.unavailable == true
       frame.placeholder = previousWindow || row != null && !row.unavailable &&
         (!row.loaded || frame.selected && !selectedTimeAvailable || !touch && coverage == null)
@@ -790,9 +790,16 @@ internal class GuideCanvas(private val context: Context) {
     private val failureFaces = style.channelFailures.mapValues { (_, status) ->
       TextPaint(secondary).apply { color = status.railInk } to TextPaint(secondary).apply { color = status.railOnInk }
     }
-    fun subtitle(failing: String, selected: Boolean): TextPaint {
+    private val fitted = HashMap<Triple<TextPaint, String, Int>, TextPaint>()
+    /** A failure's words shrink a little to stay whole beside the logo. */
+    fun subtitle(failing: String, selected: Boolean, label: String, width: Float): TextPaint {
       val pair = failureFaces[failing] ?: return secondary
-      return if (selected) pair.second else pair.first
+      val paint = if (selected) pair.second else pair.first
+      return fitted.getOrPut(Triple(paint, label, width.toInt())) {
+        // One less step than the width, which text() rounds down to eight pixels.
+        val scale = (width - 8f) / paint.measureText(label)
+        if (scale >= 1f || width <= 8f) paint else TextPaint(paint).apply { textSize *= maxOf(scale, .75f) }
+      }
     }
     val empty = face(style.font, 400, 13f * 1.3f, c.secondary)
     val watch = face(style.mediumFont, 600, 13f * 1.3f, c.secondary)
