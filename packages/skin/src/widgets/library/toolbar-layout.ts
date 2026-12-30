@@ -1,13 +1,8 @@
-/** Use the same accessibility text threshold as the player menus. */
-export function shouldReflowLibraryToolbar(fontScale: number): boolean {
-  return fontScale >= 1.5;
-}
-
-/** The toolbar's frame around its rows. `unit` is the ten-foot scale on a native TV (jump-model.ts
+/** The toolbar's frame around its row. `unit` is the ten-foot scale on a native TV (jump-model.ts
  * tenFootUnit, 1 on tvOS) and 1 elsewhere, so a TV's toolbar, and the posters and letter strip under it, sit at
  * the same share of the screen on tvOS's 1080-point canvas and on Android TV's 540 dp. */
-export function toolbarFrame(unit: number): { paddingVertical: number; gap: number; minWidth: 0 } {
-  return { paddingVertical: 8 * unit, gap: 6 * unit, minWidth: 0 };
+export function toolbarFrame(unit: number): { paddingVertical: number; minWidth: 0 } {
+  return { paddingVertical: 8 * unit, minWidth: 0 };
 }
 
 /** Arrows describe real clipped content, not the number of tabs or reserved padding. */
@@ -18,8 +13,7 @@ export function tabOverflow(x: number, viewport: number, content: number): { bef
 /** Where a control sits along the toolbar: the tabs first (their index), then the controls, in a
  * group of their own far above any tab count. */
 const CONTROLS = 1_000_000_000;
-/** The filters in force (their chips, then Clear all) follow on the row under the controls. */
-export const CHAIN = { search: CONTROLS, filters: CONTROLS + 1, sort: CONTROLS + 2, jump: CONTROLS + 3, live: CONTROLS + 10, chips: CONTROLS + 1000 } as const;
+export const CHAIN = { search: CONTROLS, filters: CONTROLS + 1, sort: CONTROLS + 2, jump: CONTROLS + 3, close: CONTROLS + 4 } as const;
 
 export interface ChainLinks { nextFocusLeft?: number; nextFocusRight?: number }
 

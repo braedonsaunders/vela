@@ -10,13 +10,16 @@ test('a failed filtered library keeps its controls above the error and recovers 
   const filters = screen.getByTestId('library-filters').first();
   const retry = screen.getByRole('button', 'Try again', { exact: true }).first();
   const failure = screen.getByText("This library couldn't be opened.", { exact: true }).first();
-  const searchPrompt = () => browser.evaluate(() => {
-    const toolbar = document.querySelector('[data-testid="library-toolbar"]');
-    return toolbar?.querySelector('input')?.getAttribute('placeholder') ?? '';
-  });
-  await expect.poll(searchPrompt).toBe('Search 166 titles');
   const origin = await browser.evaluate(() => location.origin);
   const page = runningBrowserPage(origin);
+  const toolbar = page.getByTestId('library-toolbar').filter({ visible: true });
+  const searchPrompt = async () => {
+    await toolbar.getByTestId('library-search-open').click();
+    const placeholder = await toolbar.getByTestId('library-search-field').getAttribute('placeholder');
+    await toolbar.getByTestId('library-search-close').click();
+    return placeholder;
+  };
+  await expect.poll(searchPrompt).toBe('Search 166 titles');
   const arm = (reads: number) => page.request.post(new URL('/__admin/faults', origin).href, { data: { libraryBrowseFailures: reads } });
   const screenshot = async (label: string, message: string) => {
     await expect(screen.getByTestId('vela-launch')).toBeHidden();
@@ -32,6 +35,7 @@ test('a failed filtered library keeps its controls above the error and recovers 
     await filters.tap();
     expect((await arm(1)).status()).toBe(200);
     await screen.getByRole('checkbox', /Favou?rites/).tap();
+    await screen.getByRole('button', 'Done', { exact: true }).tap();
 
     await expect(failure).toBeVisible();
     await expect(screen.getByRole('button', 'Filters, 1 active', { exact: true }).first()).toBeVisible();

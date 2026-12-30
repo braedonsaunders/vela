@@ -16,6 +16,12 @@ import { BottomSheet, SheetModal } from './sheet-modal';
 /** Where a panel's button sits in the window, so a popover opens under it. */
 export interface Anchor { x: number; y: number; width: number; height: number }
 
+/** Measures a button in the window, so its panel can open under it. */
+export function anchorOf(view: { measureInWindow?(callback: (x: number, y: number, width: number, height: number) => void): void } | null, open: (anchor?: Anchor) => void) {
+  if (!view?.measureInWindow || Platform.OS !== 'web') return open();
+  view.measureInWindow((x, y, width, height) => open({ x, y, width, height }));
+}
+
 type Placement = 'popover' | 'sheet' | 'centre';
 /** Back requests closer together than this are one press. */
 const SAME_PRESS_MS = 400;
@@ -98,6 +104,26 @@ export function LibraryChoices({ items, onClose, selected, onBack, columns = 1 }
       font: look.text({ 'font-size': '$ui.controlFontSize' }).fontFamily, padding: look.px(12), gap: look.px(10),
       radius: look.px(8), ink: look.ui.ink, secondary: look.ui.inkSecondary, accent: look.ui.accent,
       focus: look.ui.controlHover, focusEdge: look.ui.accent, selected: look.ui.control }} />;
+}
+
+/** A single toolbar control opens a list of views or filter choices. */
+export function ToolbarChoices({ title, anchor, items, selected, onChoose, onClose, clear }: {
+  title: string; anchor?: Anchor; items: readonly { id: string; label: string; testID?: string }[];
+  selected?: string; onChoose(id: string): void; onClose(): void; clear?(): void;
+}) {
+  const NativeList = useNativeMixedList();
+  return <Panel label={title} anchor={anchor} onClose={onClose}>
+    <PanelHeader title={title} onDone={onClose} />
+    {NativeList
+      ? <LibraryChoices items={items.map(item => ({
+          id: item.id, title: item.label, kind: 'choice', checked: item.id === selected, choose: () => onChoose(item.id),
+        }))} onClose={onClose} selected={selected} />
+      : <PanelList contentStyle={{ gap: 8 }}>
+          {items.map(item => <Button key={item.id} testID={item.testID} label={item.label} selected={item.id === selected}
+            role="radio" wrapLabel onPress={() => onChoose(item.id)} />)}
+        </PanelList>}
+    {clear && <Button label={msg('library.clearFilters')} quiet onPress={clear} />}
+  </Panel>;
 }
 
 export function PanelHeader({ title, onDone, back }: { title: string; onDone(): void; back?: { label: string; onPress(): void } }) {

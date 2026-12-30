@@ -3,7 +3,7 @@ import { controlHeight } from '../control-height';
 // Exposes the recap charts, headline stats, period switcher, ranked top entries, and shareable
 // summary card modal over `@vela/core`'s `store.music.recap` engine.
 import { joinMeta } from '../meta-line';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import {
   formatFirstPlayLabel,
@@ -27,6 +27,8 @@ import { useVela, useVelaState } from '@vela/core/react';
 import { FocusPressable as Pressable } from '../focus';
 import { DismissScope } from '../escape';
 import { SheetModal } from '../widgets/common/sheet-modal';
+import { anchorOf, ToolbarChoices, type Anchor } from '../widgets/common/choice-panel';
+import { Button } from '../widgets/library/toolbar-controls';
 import { lastInput } from '../tv-focus';
 import { NO_RING, Glyph, useInteraction } from '../widgets/common/controls';
 import { alpha, Cover, useMediaLook } from '../widgets/media/parts';
@@ -81,7 +83,7 @@ export interface RecapBlockProps {
   onPlayCards?(cards: Card[], index: number, picked?: boolean): void;
 }
 
-/** Self-contained listening recap rich block: period pills, stats grid, daily minutes chart, top lists and share card modal. */
+/** Self-contained listening recap rich block: period picker, stats grid, daily minutes chart, top lists and share card modal. */
 export function RecapBlock({
   libraryId,
   listening = 'music',
@@ -98,6 +100,8 @@ export function RecapBlock({
     onPeriodChange?.(next);
   };
   const [shareOpen, setShareOpen] = useState(false);
+  const [periodOpen, setPeriodOpen] = useState<{ anchor?: Anchor }>();
+  const periodButton = useRef<ComponentRef<typeof Button>>(null);
   const { recap, load, periods, retry } = useHistoryRecap(period, libraryId);
   const viewer = useVelaState(s => s.auth.viewer) || 'Viewer';
   const topArtist = recap?.topArtists[0]?.card;
@@ -107,15 +111,22 @@ export function RecapBlock({
 
   return (
     <View testID="recap-block">
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 14 }}>
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }} accessibilityRole="radiogroup" testID="music-rewind-periods">
-          {periods.map(p => (
-            <RecapPeriodChip key={p} label={msg(`music.rewind.period.${p}`)} on={period === p} onPress={() => setPeriod(p)} />
-          ))}
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, paddingVertical: 14 }}
+        testID="music-rewind-periods">
+        <View style={{ flexShrink: 1, minWidth: 0 }}>
+          <Button ref={periodButton} testID="music-rewind-period" label={msg(`music.rewind.period.${period}`)}
+            trailing="down-chevron" singleLine expanded={!!periodOpen}
+            onPress={() => anchorOf(periodButton.current, anchor => setPeriodOpen({ anchor }))} />
         </View>
-        {recap && recap.plays > 0 ? (
-          <RecapActionPill symbol="sparkles" label={msg('music.rewind.shareCard')} onPress={() => setShareOpen(true)} testID="music-rewind-share-open" />
-        ) : null}
+        {recap && recap.plays > 0 && <Button icon="sparkles" iconOnly label={msg('music.rewind.shareCard')}
+          onPress={() => setShareOpen(true)} testID="music-rewind-share-open" />}
+        {periodOpen && <ToolbarChoices title={msg('music.rewind.period')} anchor={periodOpen.anchor}
+          items={periods.map(id => ({ id, label: msg(`music.rewind.period.${id}`) }))} selected={period}
+          onChoose={id => {
+            const next = periods.find(candidate => candidate === id);
+            if (next) setPeriod(next);
+            setPeriodOpen(undefined);
+          }} onClose={() => setPeriodOpen(undefined)} />}
       </View>
 
       {load === 'failed' && !recap ? (

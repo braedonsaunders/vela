@@ -86,20 +86,35 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
       if (source.closest('input, textarea, [contenteditable="true"]') || hasOpenEscapeScope()) return;
       if (step.back()) event.preventDefault();
     };
-    // Down from the selected tab returns to the card Back left or enters the grid at its
-    // first visible card, regardless of which column happens to align with the tab.
+    // Enter the first visible row and remember its toolbar opener independently of Back.
+    let entry: { opener: HTMLElement; card: HTMLElement } | undefined;
     const onArrow = (event: KeyboardEvent) => {
-      if (event.key !== 'ArrowDown' || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-      const activeTab = region.ownerDocument.activeElement;
-      if (!activeTab?.matches('[role="tab"][aria-selected="true"]') || !region.contains(activeTab) || hasOpenEscapeScope()) return;
-      const returning = activeTab === step.selected() as unknown ? step.returning() : undefined;
-      const card = returning
-        ? returning.node as unknown as HTMLElement | null
-        : Array.from(region.querySelectorAll<HTMLElement>('[data-vela-library-grid-card]'))
-          .find(element => element.tabIndex >= 0 && inSight(element));
+      if ((event.key !== 'ArrowDown' && event.key !== 'ArrowUp') || event.defaultPrevented || event.isComposing
+        || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || hasOpenEscapeScope()) return;
+      const active = region.ownerDocument.activeElement;
+      if (!(active instanceof HTMLElement) || !region.contains(active)) return;
+      const cards = () => Array.from(region.querySelectorAll<HTMLElement>('[data-vela-library-grid-card]'))
+        .filter(element => element.tabIndex >= 0 && inSight(element));
+      if (event.key === 'ArrowUp') {
+        if (!entry || !inSight(entry.opener) || !active.matches('[data-vela-library-grid-card]')) return;
+        const row = active.closest('[data-vela-grid-row]');
+        const fromEntry = row ? row === entry.card.closest('[data-vela-grid-row]')
+          : inSight(entry.card) && Math.abs(active.getBoundingClientRect().top - entry.card.getBoundingClientRect().top) <= 1;
+        if (!fromEntry && row?.getAttribute('data-vela-grid-row') !== '0') return;
+        entry.opener.focus({ preventScroll: true });
+        if (region.ownerDocument.activeElement === entry.opener) event.preventDefault();
+        return;
+      }
+      const toolbar = active.closest('[data-testid="library-toolbar"]');
+      if (!toolbar && !active.matches('[role="tab"][aria-selected="true"]')) return;
+      const returning = active === step.selected() as unknown ? step.returning() : undefined;
+      const card = returning ? returning.node as unknown as HTMLElement | null : cards()[0];
       if (!card?.isConnected || !region.contains(card) || !inSight(card)) return;
       card.focus({ preventScroll: true });
-      if (region.ownerDocument.activeElement === card) event.preventDefault();
+      if (region.ownerDocument.activeElement === card) {
+        entry = { opener: active, card };
+        event.preventDefault();
+      }
     };
     // Give control key handlers and document's Escape scopes first refusal.
     window.addEventListener('keydown', onKeyDown);

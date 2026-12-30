@@ -14,17 +14,19 @@ export { CHAIN } from './toolbar-layout';
 interface Chain {
   ref(key: string, rank: number): (node: unknown) => void;
   links(key: string): ChainLinks;
+  focused(key: string): void;
 }
 
 const ToolbarChain = createContext<Chain | null>(null);
 export const ToolbarChainProvider = ToolbarChain.Provider;
 
 /** The toolbar's chain on a native TV and on ten-foot web; null elsewhere. */
-export function useToolbarChain(): Chain | null {
+export function useToolbarChain(onNativeFocus?: (node: unknown) => void): Chain | null {
   const web = Platform.OS === 'web';
   const enabled = web ? isTvFormFactor() : isTvFocus();
   const [entries, setEntries] = useState<ChainEntries>({});
   const nodes = useRef(new Map<string, unknown>());
+  const lastFocused = useRef<unknown>(null);
   const refs = useRef(new Map<string, (node: unknown) => void>());
   const order = useRef<ChainEntries>({});
   order.current = entries;
@@ -73,7 +75,13 @@ export function useToolbarChain(): Chain | null {
           // A view tag on native; the web reads the element itself.
           const tag = node ? web ? 0 : findNodeHandle(node as never) : null;
           if (node) nodes.current.set(key, node);
-          else if (order.current[key]?.rank === rank) nodes.current.delete(key);
+          else {
+            if (lastFocused.current && lastFocused.current === nodes.current.get(key)) {
+              lastFocused.current = null;
+              onNativeFocus?.(undefined);
+            }
+            nodes.current.delete(key);
+          }
           setEntries(current => {
             const was = current[key];
             if (tag == null) {
@@ -89,12 +97,18 @@ export function useToolbarChain(): Chain | null {
       return ref;
     },
     links: key => web ? {} : chainLinks(entries, key),
-  } : null, [enabled, web, entries]);
+    focused(key) {
+      if (!web) {
+        lastFocused.current = nodes.current.get(key);
+        onNativeFocus?.(lastFocused.current);
+      }
+    },
+  } : null, [enabled, web, entries, onNativeFocus]);
 }
 
 /** A control's place in the toolbar's chain: a ref for its focusable view and its links. */
-export function useChainLink(key: string | undefined, rank: number | undefined): ChainLinks & { ref?(node: unknown): void } {
+export function useChainLink(key: string | undefined, rank: number | undefined): ChainLinks & { ref?(node: unknown): void; focused?(): void } {
   const chain = useContext(ToolbarChain);
   if (!chain || key === undefined || rank === undefined) return {};
-  return { ref: chain.ref(key, rank), ...chain.links(key) };
+  return { ref: chain.ref(key, rank), ...chain.links(key), focused: () => chain.focused(key) };
 }

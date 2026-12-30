@@ -69,6 +69,12 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
     const heading = (id: string, title: string) => items.push({ id, title, kind: 'heading' });
     const choice = (id: string, title: string, checked: boolean, arg = id) =>
       items.push({ id, title, kind: 'choice', checked, choose: () => filter(arg) });
+    if (active.length) {
+      heading('active', msg('library.activeFilters'));
+      for (const item of active) {
+        items.push({ id: `remove:${item.key}`, title: msg('library.removeFilter', { label: item.label }), choose: () => filter(item.arg) });
+      }
+    }
     if (model.kinds.length > 1) {
       heading('kind', msg('library.kind'));
       choice('kind|', msg('library.allKinds'), !model.kindFilter);
@@ -108,6 +114,10 @@ export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {
   return <Panel label={msg('library.filters')} anchor={anchor} onClose={onClose}>
     <PanelHeader title={msg('library.filters')} onDone={onClose} />
     <PanelList contentStyle={{ gap: 18, paddingVertical: 2 }}>
+      {!!active.length && <Section title={msg('library.activeFilters')}>
+        {active.map(item => <Button key={item.key} label={item.label} trailing="close" wrapLabel
+          accessibilityLabel={msg('library.removeFilter', { label: item.label })} onPress={() => filter(item.arg)} />)}
+      </Section>}
       {!!facets.length && <View style={{ gap: 8 }}>{facets.map(candidate => {
         const chosen = model.facetFilters?.[candidate.id] ?? [];
         const summary = chosen.length === 1 ? facetLabel(candidate, chosen[0]!, labels, msg('library.facetSelected', { count: 1 })) : chosen.length ? msg('library.facetSelected', { count: chosen.length }) : msg('library.facetAny');

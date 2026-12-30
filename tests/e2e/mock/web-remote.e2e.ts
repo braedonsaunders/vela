@@ -481,7 +481,7 @@ test('webOS Back from a grid whose letter strip shows every letter walks the too
     'Search this library', 'Filters', 'Sort: Title, Ascending']);
 });
 
-test('webOS Back from a grid with two filters reaches Clear all along the toolbar and back, keeping the grid', async ({ app, browser, screen }) => {
+test('webOS keeps active filters in the panel and returns Up to the toolbar control', async ({ app, browser, screen }) => {
   // 720p, so the filtered titles still scroll under the pinned toolbar.
   await browser.setViewport({ width: 1280, height: 720 });
   await app.open('/vela/');
@@ -489,14 +489,29 @@ test('webOS Back from a grid with two filters reaches Clear all along the toolba
   await signInRemote(page);
   await app.open('/vela/library/movies?view=library&played=false&year=2012');
   await waitForLaunchDismissal(screen);
-  await expect.poll(() => page.getByRole('button', { name: 'Clear all', exact: true }).filter({ visible: true }).count()).toBe(1);
+  const filters = page.getByTestId('library-filters').filter({ visible: true });
+  await expect.poll(() => filters.getAttribute('aria-label')).toBe('Filters, 2 active');
+  const clear = page.getByRole('button', { name: 'Clear all', exact: true });
+  expect(await clear.count()).toBe(0);
   const first = await page.locator('[data-vela-library-grid] [data-testid^="title-"]').filter({ visible: true }).first().getAttribute('data-testid');
   const start = await keptCard(page, first!, 1);
   expect(start.scrollTop).toBeGreaterThan(0);
   // Active filters and Jump never show together (library-query.ts jumpIndexEligible).
   await backAlongToolbar(page, start, [...LIBRARY_TABS, 'Search this library', 'Filters, 2 active',
-    'Sort: Recommended order, Ascending', 'Remove Unwatched', 'Remove 2012', 'Clear all']);
+    'Sort: Recommended order, Ascending']);
   expect(await page.getByTestId('library-jump').count()).toBe(0);
+
+  await filters.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.hasAttribute('data-vela-library-grid-card'))).toBe(true);
+  await page.keyboard.press('ArrowUp');
+  await expect.poll(() => filters.evaluate(node => node === document.activeElement)).toBe(true);
+  await page.keyboard.press('Enter');
+  await clear.waitFor();
+  await page.getByRole('button', { name: 'Remove Unwatched', exact: true }).click();
+  await expect.poll(() => filters.getAttribute('aria-label')).toBe('Filters, 1 active');
+  await clear.click();
+  await expect.poll(() => filters.getAttribute('aria-label')).toBe('Filters');
 });
 
 /** Picks a skin from the profile menu's Appearance list. */

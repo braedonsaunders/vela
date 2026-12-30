@@ -25,10 +25,10 @@ test('the last control links Right to itself; the first keeps the platform Left 
   expect(chainLinks(toolbar, 'sort')).toEqual({ nextFocusLeft: 40, nextFocusRight: 50 });
 });
 
-test('the filter chips follow the controls', () => {
-  const chips = { ...toolbar, 'chip:watched': { rank: CHAIN.chips, tag: 80 }, 'chips:clear': { rank: CHAIN.chips + 2, tag: 81 } };
-  expect(chainLinks(chips, 'sort').nextFocusRight).toBe(80);
-  expect(chainLinks(chips, 'chips:clear')).toEqual({ nextFocusLeft: 80, nextFocusRight: 81 });
+test('the search editor links straight to Close when it occupies the row', () => {
+  const editor = { search: toolbar.search, close: { rank: CHAIN.close, tag: 60 } };
+  expect(chainLinks(editor, 'search').nextFocusRight).toBe(60);
+  expect(chainLinks(editor, 'close')).toEqual({ nextFocusLeft: 30, nextFocusRight: 60 });
 });
 
 test('a control that is not drawn is skipped, and an unknown one gets no links', () => {
@@ -45,7 +45,7 @@ test('the neighbour keys follow the same order', () => {
 });
 
 test('a long tab list stays before the controls', () => {
-  const many = { 'tab:last': { rank: 499, tag: 60 }, search: { rank: CHAIN.search, tag: 30 }, live: { rank: CHAIN.live, tag: 70 } };
+  const many = { 'tab:last': { rank: 499, tag: 60 }, search: { rank: CHAIN.search, tag: 30 }, live: { rank: CHAIN.filters, tag: 70 } };
   expect(chainNeighbour(many, 'tab:last', 1)).toBe('search');
   expect(chainNeighbour(many, 'live', -1)).toBe('search');
 });

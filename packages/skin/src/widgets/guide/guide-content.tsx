@@ -20,7 +20,7 @@ import { useVelaState } from '@vela/core/react';
 import { HostContext, useHost, type WidgetProps } from '../../host';
 import { hasBackPressPhases, isTvFocus, isTvFormFactor, systemTvFocus } from '../../tv-focus';
 import { sameGuidePreview, type LiveController, type LiveView } from './controller';
-import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, GuideTabs, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
+import { DayChips, DayMenu, FilterMenu, GuideChoiceButton, IconButton, NowChip, PHONE_CONTROL, Segments, TouchGuideToolbar, channelFilterOptions, filterLabel } from './controls-bar';
 import { gutter, keeps, programmeAt, keptGuideRows, rowHeight, type ChannelFilter } from './geometry';
 import { guideHeaderLayout } from './preview-layout';
 import { GuideGrid, type GridHandle, type GridProps } from './grid';
@@ -612,12 +612,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     flowHeader, tvHeader, pageFrame?.y, fittedHeader || phoneLayout);
   const fallbackPageY = flowHeader ? barBottom : 0;
   const pageY = pageFrame?.y ?? fallbackPageY;
-  const [guideGroupHeight, setGuideGroupHeight] = useState(0);
   const [requiredCopy, setRequiredCopy] = useState(0);
   const { band, headerHeight, tileHeight, fitCopy } = guideHeaderLayout({
     width: viewport.width, height: viewport.height, side, topBefore: previous, reclaimed, pageY,
     pageHeight: pageFrame?.height ?? viewport.height - fallbackPageY, bottom: viewport.insets.bottom,
-    groupHeight: model.guides.length ? guideGroupHeight : 0, contentHeight, requiredCopy,
+    groupHeight: 0, contentHeight, requiredCopy,
     hasProgramme: !!picked?.programme, touchHeader, tvHeader, phone, sidebar, landscape, cinematic, previewWidth, sideways,
   });
   const foldStyle = useAnimatedStyle(() => ({
@@ -754,6 +753,11 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     </Animated.View>
   ) : null;
 
+  const guides = model.guides.length > 0 ? <GuideChoiceButton look={look} label={msg('live.guides')} glyph="layers"
+    testID="guide-views-menu" options={guideChoices.map(({ id, label }) => ({ value: `guide:${id}`, label }))}
+    selected={`guide:${shownFilterTab ?? shownTab}`} onPick={id => setTab(id.slice('guide:'.length))}
+    covered={groupPanel.open} remote={tvHeader} /> : null;
+
   return (
     <GuideFocusScope active={visible} enter={() => grid.current?.focusGrid()} leave={() => grid.current?.leaveGrid()}
       moveFromSelection={showGrid ? key => grid.current?.moveFromSelection?.(key) : undefined}
@@ -775,18 +779,16 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         <PhoneGuideToolbar look={look} side={side} mode={mode} onMode={setMode} touch={touchGuide}
           showGrid={showGrid} expanded={expanded} toggleExpanded={toggleExpanded} rewind={rewind}
           favourites={favourites} toggleFavourites={toggleFavourites} filter={shownFilter} openGroups={openGroups}
-          model={model} viewportDay={viewportDay} pickDay={pickDay} covered={groupPanel.open} jumpNow={jumpNow} />
+          model={model} viewportDay={viewportDay} pickDay={pickDay} covered={groupPanel.open} jumpNow={jumpNow} guides={guides} />
       ) : touchToolbar && showGrid ? (
         <TouchGuideToolbar look={look} model={model} viewportDay={viewportDay} onDay={pickDay}
           side={side} covered={groupPanel.open} sideways={sideways}
           leading={sideways && shellMenu?.available ? <IconButton look={look} label={msg('ui.mainNavigation')}
             glyph="menu" on={shellMenu.open} onPress={shellMenu.toggle} phone testID="guide-shell-menu" /> : undefined}>
           <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now} onPress={jumpNow} phone />
-          {sideways ? (model.guides.length > 0 ? <GuideChoiceButton look={look} label={msg('live.guides')} glyph="layers"
-            options={guideChoices.map(({ id, label }) => ({ value: `guide:${id}`, label }))}
-            selected={`guide:${shownTab}`} onPick={id => setTab(id.slice('guide:'.length))} /> : null)
-            : <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
-              glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />}
+          {guides}
+          {!sideways && <IconButton look={look} label={expanded ? msg('live.exitFullGuide') : msg('live.fullGuide')}
+            glyph={expanded ? 'close' : 'layers'} on={expanded} onPress={toggleExpanded} phone />}
           <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
             color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone />
           {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
@@ -797,7 +799,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
         <View style={{ zIndex: 10 }}>
           <View
             style={{
-              // The open channel filter covers the days under it.
               zIndex: 1,
               flexDirection: 'row',
               alignItems: 'center',
@@ -831,13 +832,10 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
             {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
               glyph="sliders" onPress={openGroups} compact /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups}
                 onPick={setFilter} compact maxWidth={Math.min(320, viewport.width - 2 * side - 82)} />}
+            {guides}
+            {showGrid && <DayMenu look={look} model={model} viewportDay={viewportDay} onPick={pickDay} covered={groupPanel.open} />}
             {showGrid ? <NowChip sectionEntry={visible} look={look} still={still} onPress={jumpNow} compact /> : null}
           </View>
-          {showGrid ? (
-            <View style={{ paddingBottom: 8 }}>
-              <DayChips look={look} model={model} viewportDay={viewportDay} onPick={pickDay} side={side} reveal={dayReveal} compact />
-            </View>
-          ) : null}
         </View>
       ) : (
         <View
@@ -877,18 +875,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
               color={favourites ? look.accent : look.inkSecondary}
               onPress={toggleFavourites}
             />
+            {guides}
             {nativeGroups ? <IconButton look={look} label={`${msg('live.filter')}: ${filterLabel(shownFilter)}`}
               glyph="sliders" onPress={openGroups} /> : <FilterMenu look={look} filter={shownFilter} groups={model.groups} onPick={setFilter} />}
           </View>
         </View>
       )}
-      {!sideways && model.guides.length > 0 ? (
-        <View onLayout={touchHeader ? event => setGuideGroupHeight(event.nativeEvent.layout.height) : undefined}>
-          {Surface?.GroupStrip ? <Surface.GroupStrip look={look} choices={guideChoices} label={msg('live.guides')}
-            selected={shownTab} onPick={setTab} side={side} small={small} />
-            : <GuideTabs key={small ? 'slim' : 'wide'} look={look} model={model} tab={shownFilterTab} onPick={setTab} side={side} small={small} />}
-        </View>
-      ) : null}
       </GuideToolbar>
       <View style={{ flex: 1, minHeight: 0, overflow: tvHeader ? 'hidden' : undefined }}
         onTouchEnd={shellMenu?.open ? shellMenu.dismiss : undefined}
@@ -1111,16 +1103,16 @@ function GuideBody(props: BodyProps) {
 }
 
 function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded, toggleExpanded, rewind,
-  favourites, toggleFavourites, filter, openGroups, model, viewportDay, pickDay, covered, jumpNow }: {
+  favourites, toggleFavourites, filter, openGroups, model, viewportDay, pickDay, covered, jumpNow, guides }: {
   look: GuideLook; side: number; mode: 'now' | 'guide'; onMode(value: 'now' | 'guide'): void;
   touch: boolean; showGrid: boolean; expanded: boolean; toggleExpanded(): void; rewind(): void;
   favourites: boolean; toggleFavourites(): void; filter: ChannelFilter; openGroups(): void;
-  model: GuideModel; viewportDay?: number; pickDay(day: number): void; covered: boolean; jumpNow(): void;
+  model: GuideModel; viewportDay?: number; pickDay(day: number): void; covered: boolean; jumpNow(): void; guides: ReactNode;
 }) {
   const [width, setWidth] = useState(0);
   const [switchWidth, setSwitchWidth] = useState(0);
   const gap = 4;
-  const count = phoneGuideActions(width, switchWidth, gap, PHONE_CONTROL.target);
+  const count = phoneGuideActions(width, switchWidth, gap, PHONE_CONTROL.target) - (guides ? 1 : 0);
   const switcher = <Segments<'now' | 'guide'> look={look} label={msg('live.view')} value={mode} onPick={onMode}
     phone whole options={[
       { value: 'now', label: msg('live.onNow'), name: msg('live.onNow') },
@@ -1140,14 +1132,15 @@ function PhoneGuideToolbar({ look, side, mode, onMode, touch, showGrid, expanded
       style={{ flexDirection: 'row', alignItems: 'center', minHeight: PHONE_CONTROL.target, gap }}>
       <View onLayout={event => setSwitchWidth(event.nativeEvent.layout.width)} style={{ flexShrink: 0 }}>{switcher}</View>
       <View style={{ flex: 1, marginLeft: -gap }} />
-      {showGrid && touch && count >= (expanded ? 1 : 3) ? full : null}
+      {showGrid && touch && count >= (expanded ? 3 : 4) ? full : null}
       {showGrid && touch && count >= 5 ? <IconButton look={look} label={msg('live.backToTop')}
         glyph="arrow-up" onPress={rewind} phone /> : null}
       {!showGrid && count >= 2 ? <IconButton look={look} label={msg('live.favourites')} glyph="star-fill" on={favourites}
         color={favourites ? look.accent : look.inkSecondary} onPress={toggleFavourites} phone /> : null}
-      {count >= (expanded ? 2 : 1) ? filterButton : null}
-      {showGrid && count >= (touch ? 4 : 3) ? day : null}
-      {showGrid && count >= (expanded ? 3 : 2) ? <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now}
+      {guides}
+      {count >= 1 ? filterButton : null}
+      {showGrid && count >= 2 ? day : null}
+      {showGrid && count >= (touch && expanded ? 4 : 3) ? <IconButton look={look} label={msg('live.jumpToNow')} glyph="clock" color={look.now}
         nativeID="guide-toolbar-now" onPress={jumpNow} phone /> : null}
     </View>
   </View>;

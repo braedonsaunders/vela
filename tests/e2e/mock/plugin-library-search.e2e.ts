@@ -9,6 +9,7 @@ test('a searchable plugin level tab keeps its query and filtered results on Back
   expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
   try {
     await signInMockViewer(app, screen);
+    await browser.setViewport({ width: 1440, height: 900 });
     await app.open('/vela/library/games-fixture');
     const input = screen.getByRole('textbox', 'Search this library').first();
     await expect(input).toBeVisible();
@@ -40,15 +41,23 @@ test('a searchable plugin level tab keeps its query and filtered results on Back
     await expect(screen.getByTestId('title-orbit-system').first()).toHaveCount(0);
     for (const [size, width, height] of [
       ['desktop-1440x900', 1440, 900], ['tv-1920x1080', 1920, 1080],
-      ['compact-960x540', 960, 540], ['phone-390x844', 390, 844],
+      ['compact-820x540', 820, 540], ['phone-390x844', 390, 844],
     ] as const) {
       await browser.setViewport({ width, height });
+      if (width <= 820) {
+        const toolbar = page.getByTestId('library-toolbar').filter({ visible: true });
+        const open = toolbar.getByTestId('library-search-open');
+        await expect.poll(() => open.getAttribute('aria-label')).toBe('Search this library: orbit');
+        await open.click();
+      }
       await expect(input).toBeVisible();
       await expect(input).toHaveValue('orbit');
       await expect(first).toBeVisible();
       await app.screenshot(size);
+      if (width <= 820) await page.getByTestId('library-search-close').filter({ visible: true }).click();
     }
 
+    await browser.setViewport({ width: 1440, height: 900 });
     await first.tap();
     await expect.poll(() => new URL(page.url()).pathname).toBe('/vela/title/title-1-4');
     await screen.getByTestId('detail-close').first().tap();
@@ -68,7 +77,7 @@ test('ten plugin tabs stay in one scrolling row and reveal the active pill', asy
   expect((await fetch(fixture, { method: 'POST' })).status).toBe(204);
   try {
     await signInMockViewer(app, screen);
-    await browser.setViewport({ width: 390, height: 844 });
+    await browser.setViewport({ width: 1440, height: 900 });
     await app.open('/vela/library/games-fixture');
     const page = runningBrowserPage(origin);
     const toolbar = page.getByTestId('library-toolbar');
@@ -78,7 +87,6 @@ test('ten plugin tabs stay in one scrolling row and reveal the active pill', asy
     const first = findTab('Games');
     const nearEnd = findTab('Role Playing Adventures');
     await expect.poll(() => tabs.count()).toBe(10);
-    expect(await toolbar.getByTestId('library-segmented-tabs').count()).toBe(0);
     expect(await toolbar.getByRole('button', { name: /^(Previous|Next) tabs$/ }).count()).toBe(0);
     expect(await tabs.evaluateAll(pills => {
       const y = pills[0]!.getBoundingClientRect().top;
@@ -96,7 +104,7 @@ test('ten plugin tabs stay in one scrolling row and reveal the active pill', asy
     await expect.poll(() => row.evaluate(el => el.scrollLeft)).toBe(0);
     const search = toolbar.getByRole('textbox', { name: 'Search this library' });
     const rowBounds = (await row.boundingBox())!;
-    expect(rowBounds.y + rowBounds.height).toBeLessThanOrEqual((await search.boundingBox())!.y);
+    expect(rowBounds.x + rowBounds.width).toBeLessThanOrEqual((await search.boundingBox())!.x);
     await expect.poll(() => toolbar.getByTestId('library-tabs-fade-right').count()).toBe(1);
     expect(await toolbar.getByTestId('library-tabs-fade-left').count()).toBe(0);
     await app.screenshot('plugin-tabs-start');

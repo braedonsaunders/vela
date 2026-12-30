@@ -3,7 +3,6 @@ import type { LibraryJumpBucket } from '@vela/core';
 import type { GridLane } from '../../render-shared';
 export { tenFootUnit } from '../../tv-pixel-scale';
 import type { LibraryPage } from './model';
-import { toolbarLayout } from './toolbar-model';
 
 /** Gap between letter tiles in the Jump panel (px). */
 export const JUMP_TILE_GAP = 8;
@@ -29,10 +28,10 @@ export function letterStripBuckets(buckets: readonly LibraryJumpBucket[] | undef
 
 /** How a host shows the letters. A touch-first host whose shorter side is under 600 (a phone, in
  * portrait or landscape) gets a handle that appears while the grid scrolls. Otherwise the strip
- * beside the grid where the toolbar is not in its phone layout, else none (Jump only). */
+ * beside the grid on TV and at widths of 600 or more, else none (Jump only). */
 export function letterMode(viewport: { width: number; height: number }, tv: boolean, touch: boolean): 'strip' | 'handle' | undefined {
   if (!tv && touch && Math.min(viewport.width, viewport.height) < 600) return 'handle';
-  return toolbarLayout(viewport.width, tv) === 'phone' ? undefined : 'strip';
+  return tv || viewport.width >= 600 ? 'strip' : undefined;
 }
 
 /** The title at the top of the grid in the full library: the first visible one once the jumped
