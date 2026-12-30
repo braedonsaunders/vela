@@ -8,7 +8,7 @@ import type { Card, Ctx, Env } from '../../src/vocabulary';
 const native = await import('react-native-web');
 mock.module('react-native', () => ({ ...native, Platform: { OS: 'android', isTV: true } }));
 mock.module('expo-asset', () => ({ Asset: {} }));
-mock.module('expo-font', () => ({}));
+mock.module('expo-font', () => ({ loadAsync: async () => {} }));
 mock.module('react-native-reanimated', () => ({ default: {}, cubicBezier: () => {}, Easing: { cubicBezier: () => {} } }));
 
 
@@ -67,6 +67,29 @@ test('binds progress and focus without recompiling the template', async () => {
   });
   expect(drawing.rest.some(command => command.style.width === '30%')).toBe(true);
   expect(drawing.focused).toBeDefined();
+});
+
+test('cards and shared text take a font that arrives after they were first drawn', async () => {
+  const { default: document } = await import('@vela/protocol/fixtures/skins/latenight/document');
+  const { loadFonts } = await import('../../src/fonts');
+  const { textTranslation } = await import('../../src/render-shared');
+  const viewport = { width: 1920, height: 1080, insets: { top: 0, bottom: 0, left: 0, right: 0 } };
+  const family = Object.values(document.fonts!)[0]!.family, stack = `'${family}', monospace`;
+  const items: Extract<RNode, { kind: 'box' }>[] = [];
+  visit(resolveDocument(document, 1920).routes.library, node => { if (node.over === 'library.items' && node.item.kind === 'box') items.push(node.item); });
+  const pressed = items[0]!;
+  const line: RNode = { ...pressed, kind: 'text', text: 'One', when: [], states: [], base: { style: { 'font-family': stack } } };
+  const card: RNode = { ...pressed, when: [], states: [], base: { style: {} }, children: [line] };
+  const compiler = compileCollectionCard(card);
+  if ('unsupported' in compiler) throw Error(compiler.unsupported);
+  const cardFont = () => compiler.bind('one', { index: 0 }, { route: 'library', tv: true } as Env, { viewport, image: uri => ({ uri }) })
+    .rest.flatMap(command => command.kind === 'text' ? [String(command.style.fontFamily)] : []);
+  const shared = () => textTranslation({ 'font-family': stack }, 16)(viewport).style.fontFamily;
+  const waiting = { card: cardFont(), shared: shared() };
+  await loadFonts(document.fonts, path => path);
+  expect(waiting).toEqual({ card: ['monospace'], shared: 'monospace' });
+  expect(shared()).toStartWith(`${family}-`);
+  expect(cardFont()).toEqual([String(shared())]);
 });
 
 test('range requests align to pages and stop at the real end', () => {
