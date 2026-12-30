@@ -765,7 +765,20 @@ ${homeScroll}
             if (next == null || next === scroll) return true
           }
         }
-        if (directional && keyDown && focused != null) velaArmFocusMove(focused, type)
+        if (directional && keyDown && focused != null) {
+          velaArmFocusMove(focused, type)
+          val direction = when (type) {
+            "up" -> android.view.View.FOCUS_UP
+            "down" -> android.view.View.FOCUS_DOWN
+            "left" -> android.view.View.FOCUS_LEFT
+            else -> android.view.View.FOCUS_RIGHT
+          }
+          val handled = super.dispatchKeyEvent(event)
+          // A scroll consumes a press without moving focus, and an editor moves its caret.
+          if (focused is android.widget.EditText || velaScrollAround(focused,
+              if (type == "up" || type == "down") android.view.View.FOCUS_DOWN else android.view.View.FOCUS_RIGHT) != null) return handled
+          return app.ether.vela.player.WindowFocus.enter(focused, direction) || handled
+        }
       }
     }
     return super.dispatchKeyEvent(event)
