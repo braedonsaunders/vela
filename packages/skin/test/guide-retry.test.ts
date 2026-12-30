@@ -587,6 +587,8 @@ test('native guide can reach a future day before its listings and reads only its
   const close = controller.open('guide');
   try {
     await time.advance(300);
+    // 20,000 rows are projected in slices of real time, so a slow machine needs more turns and later timers.
+    for (let turn = 0; turn < 500 && !controller.view().guide; turn++) await time.advance(20);
     const model = controller.view().guide!;
     const end = model.minutes;
     const lastDay = model.dayStarts![6]!;
