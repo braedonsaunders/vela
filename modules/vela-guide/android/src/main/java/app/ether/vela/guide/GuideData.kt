@@ -169,8 +169,10 @@ internal data class GuideData(
   val days: List<GuideCalendarDay> = emptyList(),
   val nameMotion: Boolean = false,
 ) {
+  /** The day at the left edge. A guide standing at now is on today, although shortly after
+   * midnight its left edge is still yesterday (`guideViewportMinute` in viewport-day.ts). */
   fun dayAt(left: Double): GuideCalendarDay? {
-    val at = startsAt + left * 60_000
+    val at = startsAt + (if (now >= left && now <= left + 95) now else left) * 60_000
     for (i in days.lastIndex downTo 0) if (at >= days[i].at) return days[i]
     return null
   }

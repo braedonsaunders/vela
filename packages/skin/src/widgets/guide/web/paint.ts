@@ -569,7 +569,7 @@ export class GuidePainter {
     rect(ctx, look.rail, 0, 0, rail, ruler);
     rect(ctx, look.edge, rail - 1, 0, 1, height);
     rect(ctx, look.edge, 0, ruler - 1, width, 1);
-    const visibleDay = viewportGuideDay(data.days, data.startsAt, x / engine.scale);
+    const visibleDay = viewportGuideDay(data.days, data.startsAt, x / engine.scale, data.now);
     const dayLabel = (data.web?.small ? visibleDay?.shortLabel : visibleDay?.label) ?? data.dayLabel;
     this.text(ctx, data.naturalCorner ? dayLabel : dayLabel.toLocaleUpperCase(), 20, ruler / 2, rail - 30, look.inkSecondary, 12, 650);
     ctx.font = this.font(650, 12);

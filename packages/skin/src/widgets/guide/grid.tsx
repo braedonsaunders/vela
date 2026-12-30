@@ -11,6 +11,7 @@ import { NativeGuideGrid, type NativeGuideGroups } from './native-grid';
 import { useLiveContext } from './live';
 import { useGuideLightweight, useGuideNavigation, useHeldGuideDirection } from './focus';
 import { bandOffset, deepInGuide, guideDayAtMinute, guideEscapeKey, ProgrammeSlots, programmeMinute, resolveTimeTarget, rowWindow, prefetchRows, type TimeTarget } from './navigation';
+import { guideViewportMinute } from './viewport-day';
 import { BackToTop, PHONE_TOP_CLEARANCE } from './back-to-top';
 import { memo, startTransition, useCallback, useContext, useDeferredValue, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef, type Ref } from 'react';
 import { FlatList, Platform, Text, TVFocusGuideView, useWindowDimensions, View, type LayoutChangeEvent, type PanResponderInstance, type ViewStyle } from 'react-native';
@@ -210,9 +211,10 @@ function SharedGuideGrid(props: GridProps) {
   }, [props.onViewportDay]);
   const dayStarts = model.dayStarts;
   const modelDay = model.day;
+  const dayNow = model.nowMinute;
   useAnimatedReaction(() => {
     if (!active || !positioned) return undefined;
-    const minute = scrollX.value / scale;
+    const minute = guideViewportMinute(scrollX.value / scale, dayNow);
     let day = modelDay, latest = -Infinity;
     if (dayStarts) for (const key in dayStarts) {
       const at = dayStarts[key]!;
@@ -221,7 +223,7 @@ function SharedGuideGrid(props: GridProps) {
     return day;
   }, (day, previous) => {
     if (day !== undefined && day !== previous) runOnJS(publishDay)(day);
-  }, [dayStarts, modelDay, positioned, active, scale, publishDay]);
+  }, [dayStarts, modelDay, dayNow, positioned, active, scale, publishDay]);
   const scrollY = useSharedValue(0);
   const position = useRef({ x: openingX, y: 0 });
   const targetX = useSharedValue(openingX);
