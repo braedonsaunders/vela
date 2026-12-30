@@ -46,6 +46,7 @@ export function withFramePicture(children: Node[]): Node[] {
 export function withPictureTitle(children: Node[]): Node[] {
   return children.flatMap(child => writesOnlyName(child) && !missingArt(child) ? [
     { ...child, when: [...child.when ?? [], { test: 'card.artTitled', not: true }] },
-    { ...child, when: [...child.when ?? [], { test: 'card.artTitled' }, { test: 'card.backdrop', not: true }] },
+    { ...child, when: [...child.when ?? [], { test: 'card.artTitled' }, { test: 'row.tallCards', not: true }, { test: 'card.backdrop', not: true }] },
+    { ...child, when: [...child.when ?? [], { test: 'card.artTitled' }, { test: 'row.tallCards' }, { test: 'card.poster', not: true }] },
   ] as Node[] : [child]);
 }

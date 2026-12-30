@@ -130,8 +130,8 @@ test('only TV recommendations default standard episode progress shelves to lands
 
 test('a name written over the picture stays away from a wide picture that has the title on it', () => {
   const document = resolveDocument(hubline, 1440);
-  function names(card: Partial<Card>) {
-    const ctx = { index: 0, card: { id: 'harbor', kind: 'movie', name: 'Harbor', poster: '', backdrop: '', ...card } as Card, row: { items: [], card: 'landscape' } as unknown as Row } satisfies Ctx;
+  function names(card: Partial<Card>, shape: Row['card'] = 'landscape') {
+    const ctx = { index: 0, card: { id: 'harbor', kind: 'movie', name: 'Harbor', poster: '', backdrop: '', ...card } as Card, row: { items: [], card: shape } as unknown as Row } satisfies Ctx;
     const env = { flags: [] } as unknown as Env, found: string[] = [];
     function visit(node: RNode) {
       if (!holds(node.when, ctx, env)) return;
@@ -145,6 +145,11 @@ test('a name written over the picture stays away from a wide picture that has th
   expect(names({ backdrop: 'wide.jpg', backdropTitled: true })).toEqual([]);
   expect(names({ backdrop: 'wide.jpg' })).toEqual(['Harbor']);
   expect(names({ backdropTitled: true })).toEqual(['Harbor']);
+  // A poster has the title on it; an album cover, a square crop and a card without a poster keep the name.
+  expect(names({ poster: 'tall.jpg', backdrop: 'wide.jpg' }, 'poster')).toEqual([]);
+  expect(names({ backdrop: 'wide.jpg' }, 'poster')).toEqual(['Harbor']);
+  expect(names({ poster: 'cover.jpg', shape: 'square' }, 'poster')).toEqual(['Harbor']);
+  expect(names({ poster: 'tall.jpg', backdrop: 'wide.jpg' }, 'square')).toEqual(['Harbor']);
 });
 
 test('skins with wide cards draw the poster first in a row set to tall or square cards', () => {
