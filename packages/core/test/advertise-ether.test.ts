@@ -6,7 +6,7 @@ import { EtherAdapter } from '../src/adapter/ether';
 import { FakeCredentials } from './helpers';
 
 /** Read by the adapter itself or by no screen at all; everything else is the app's to see. */
-const KEPT_IN_THE_ADAPTER = ['libraryJump', 'profileSwitching'];
+const KEPT_IN_THE_ADAPTER = ['libraryJump', 'profileSwitching', 'appSettings'];
 
 /** The feature names of the wire's own declaration, so a feature added there cannot be forgotten here. */
 function wireFeatures(): string[] {
