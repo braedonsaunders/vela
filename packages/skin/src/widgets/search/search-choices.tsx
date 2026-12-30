@@ -1,5 +1,5 @@
 import { useSheetLength } from '../../sheet-styles';
-import { createContext, useContext, type RefObject } from 'react';
+import { createContext, useContext, type Ref } from 'react';
 import { Keyboard, Text, View, type TextStyle } from 'react-native';
 import { msg } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
@@ -11,7 +11,7 @@ export const SearchHistory = createContext<{ recent: string[]; remember(query: s
 export const useSearchHistory = () => useContext(SearchHistory);
 
 export function VelaKeyboardButton({ control, onPress, labelStyle }: {
-  control: RefObject<Focusable | null>;
+  control: Ref<Focusable>;
   onPress(): void;
   labelStyle: TextStyle;
 }) {

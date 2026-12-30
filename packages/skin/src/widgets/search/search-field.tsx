@@ -112,6 +112,7 @@ export function SearchField() {
   const [fieldTag, setFieldTag] = useState<number>();
   const [clearTag, setClearTag] = useState<number>();
   const [filterTag, setFilterTag] = useState<number>();
+  const [keyboardTag, setKeyboardTag] = useState<number>();
   const bindField = useCallback((node: HostInstance | null) => {
     frame.current = node;
     if (setField) {
@@ -145,6 +146,10 @@ export function SearchField() {
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
   const keyboardButton = useRef<Focusable | null>(null);
   const doneFocus = useSearchDoneFocus(ownSearchKeyboard ? keyboardButton : frame, query.text, host.env.search);
+  const bindKeyboard = useCallback((node: Focusable | null) => {
+    keyboardButton.current = node;
+    setKeyboardTag(viewTag(node as HostInstance | null));
+  }, []);
   const history = useSearchHistory();
   const submit = (text = query.text) => {
     host.submitSearch?.(text);
@@ -285,7 +290,7 @@ export function SearchField() {
               />
             </PlainPressable>
           </Frame>
-          {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={keyboardButton} onPress={openKeyboard} />}
+          {ownSearchKeyboard && <VelaKeyboardButton labelStyle={quiet} control={bindKeyboard} onPress={openKeyboard} />}
           {/* Keep the native editor's bounds stable when the first character reveals Clear. */}
           {hasText || guidedTvFocus() ? (
             <Pressable
@@ -296,7 +301,7 @@ export function SearchField() {
               accessibilityElementsHidden={!hasText}
               importantForAccessibility={hasText ? 'auto' : 'no-hide-descendants'}
               nextFocusRight={filterTag}
-              nextFocusLeft={fieldTag}
+              nextFocusLeft={keyboardTag ?? fieldTag}
               nextFocusDown={nextFocusDown}
               // A browser click normally moves focus to the button before activating it.
               {...(Platform.OS === 'web' ? { onMouseDown: (event: { preventDefault(): void }) => {

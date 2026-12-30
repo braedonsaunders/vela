@@ -54,6 +54,11 @@ test('a section chosen in the navigation keeps focus as its page comes back', ()
   expect(returnFocusOpener(null, home)).toBeNull();
 });
 
+test('Try again takes focus on a page that opens with a failure', () => {
+  expect(takesOpeningFocus(openingFocusPriority('retry'), 0, false)).toBe(true);
+  expect(openingFocusPriority('retry')).toBeLessThan(openingFocusPriority('play'));
+});
+
 test('a delayed series action takes precedence over trailer and episode-row focus', () => {
   const trailer = openingFocusPriority('playExtra');
   const episode = openingFocusPriority('play');

@@ -8,7 +8,7 @@ export function readLibraryOpeningFocus(tv: boolean, view: string | undefined): 
   return !(tv && view === 'all-books');
 }
 
-const CONTENT_ACTIONS = new Set(['select', 'playExtra', 'openDiscMenu', 'navigate', 'plugin', 'setParam', 'stop']);
+const CONTENT_ACTIONS = new Set(['select', 'playExtra', 'openDiscMenu', 'navigate', 'plugin', 'setParam', 'stop', 'retry']);
 
 /** A primary title action can replace provisional focus while its details are arriving. */
 export function openingFocusPriority(action: string, titlePrimary = false): number {

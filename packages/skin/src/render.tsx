@@ -103,7 +103,9 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   }, []);
   const rendersHero = useMemo(() => hasHomeHero(host.doc.routes.home), [host.doc.routes.home]);
   const hero = rendersHero && host.env.route === 'home' && !!host.env.home?.hero.length
-    && host.env.query === '' && !host.env.flags.includes('search-focused');
+    && host.env.query === '' && !host.env.flags.includes('search-focused')
+    // A Home that failed to load draws its message where the hero would run under the bar.
+    && host.env.load !== 'failed';
   const [paint] = useState(createHeaderPaint);
   const [homeFocus] = useState(homeFocusOwner<object, object>);
   const [homeHeader, setHomeHeader] = useState<Focusable>();
