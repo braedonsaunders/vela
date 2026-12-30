@@ -92,7 +92,7 @@ On TVs, phones and every desktop, Vela plays through each platform's own engine 
 * **Android and Android TV:** **Media3 ExoPlayer** with hardware MediaCodec decode, HDR passthrough and Dolby audio passthrough on Android TV, and the LGPL FFmpeg extension for TrueHD, DTS and other audio the device lacks.
 * **Windows:** libmpv renders into the window *behind* a transparent WebView2, so the skin's player chrome lies over the native picture. F11 for fullscreen anywhere, the player's own fullscreen button, a dark title bar, and a window that remembers where you left it.
 * **macOS (Apple silicon):** **AetherEngine**, the same engine as Apple TV, drawn natively under the Vela player with real EDR HDR on HDR-capable displays.
-* **Linux:** **libmpv** (LGPL build) through mpv's render API, with VA-API, VDPAU and NVDEC hardware decode. Runs on glibc 2.35 or newer (Ubuntu 22.04 and later).
+* **Linux:** **libmpv** (LGPL build) through mpv's render API, with VA-API, VDPAU and NVDEC hardware decode. On Wayland, KDE and GNOME the browser player is used, because those desktops draw the native video over the controls. Runs on glibc 2.35 or newer (Ubuntu 22.04 and later).
 
 ---
 
@@ -278,7 +278,7 @@ Releases are signed inventories. Ether installs them atomically, can roll back, 
 | **Apple TV** (tvOS 18+) | [TestFlight public beta](https://testflight.apple.com/join/3stC2TNe), via the TestFlight app on the Apple TV | Native **AetherEngine** with HDR, Dolby Vision and Atmos |
 | **Windows 10/11** (x64, Arm64) | `Vela-Setup-<version>-x64.exe` or `-arm64.exe` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), a signed per-user installer | Native **libmpv** under the Vela player |
 | **macOS** (Apple silicon) | `Vela-<version>-mac-arm64.zip` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), signed and notarized | Native **AetherEngine** with EDR HDR |
-| **Linux** (x64) | `.AppImage` or `.deb` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) (glibc 2.35+, Ubuntu 22.04 and later) | Native **libmpv** with VA-API, VDPAU and NVDEC |
+| **Linux** (x64) | `.AppImage` or `.deb` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) (glibc 2.35+, Ubuntu 22.04 and later) | Browser playback; native **libmpv** with VA-API, VDPAU and NVDEC on X11 desktops such as Xfce and MATE |
 | **Android, Android TV** | [Google Play beta](https://groups.google.com/g/vela-play-test) (join the group, then [become a tester](https://play.google.com/apps/testing/app.ether.vela)), or `Vela-<version>-android.apk` / `-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) to sideload | **Media3 ExoPlayer** |
 | **Fire TV** (Fire OS) | The Android TV app: `Vela-<version>-androidtv.apk` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest) to sideload | **Media3 ExoPlayer** |
 | **Fire TV** (Vega OS) | `Vela-<version>-vega-armv7.vpkg` from [the latest release](https://github.com/braedonsaunders/vela/releases/latest), installed in Developer Mode ([guide](apps/vela-vega/README.md)) | **Shaka Player** on the system media pipeline, H.264/AAC up to 1080p |
@@ -299,7 +299,7 @@ Vela includes no media and no provider accounts. Your servers supply the catalog
 | :--- | :--- |
 | **Web / PWA** | Ships with Ether. Signed releases pass Ether's installer qualification (install, upgrade, rollback, reinstall). |
 | **Windows** | Standalone app with native mpv playback, an Authenticode-signed installer and self-updates. A new certificate builds SmartScreen reputation over its first downloads. |
-| **macOS, Linux** | Standalone apps with native playback (AetherEngine on Mac, libmpv on Linux) and self-updates. macOS builds are Developer ID signed and notarized. |
+| **macOS, Linux** | Standalone apps with native playback (AetherEngine on Mac, libmpv on some Linux desktops) and self-updates. macOS builds are Developer ID signed and notarized. |
 | **Apple TV, iPhone, iPad** | Feature-complete on AetherEngine and in daily use on a real Apple TV and iPhone. Public beta on [TestFlight](https://testflight.apple.com/join/3stC2TNe); the App Store is next. |
 | **Fire TV (Vega OS)** | The shared app on Vega's React Native runtime, verified on a Fire TV Stick 4K Select. Developer-mode sideload; not yet in the Amazon Appstore. |
 | **Roku** | A native SceneGraph channel for Ether: Home, libraries, title pages, Search and playback with subtitles and skip markers. Live TV and music are not in this build. Developer-mode sideload. |
