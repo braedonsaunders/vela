@@ -87,6 +87,9 @@ test('a press swallowed by a focus guide enters the guide, but a scroll or an ed
   const native = tail.indexOf('val handled = super.dispatchKeyEvent(event)');
   const kept = tail.indexOf('return handled');
   const entered = tail.indexOf('WindowFocus.enter(focused, direction, reached) || handled');
+  // A named destination Android passed over comes first.
+  expect(tail.indexOf('WindowFocus.follow(focused, direction)')).toBeGreaterThan(native);
+  expect(tail.indexOf('WindowFocus.follow(focused, direction)')).toBeLessThan(entered);
   expect(native).toBeGreaterThan(-1);
   expect(kept).toBeGreaterThan(native);
   expect(entered).toBeGreaterThan(kept);

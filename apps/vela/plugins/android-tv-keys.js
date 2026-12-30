@@ -813,7 +813,8 @@ ${homeScroll}
           // A scroll consumes a press without moving focus when what lies that way is far off. A guide in
           // reach that left focus where it was is entered here.
           if (scroll != null && reached == null) return handled
-          return app.ether.vela.player.WindowFocus.enter(focused, direction, reached) || handled
+          return app.ether.vela.player.WindowFocus.follow(focused, direction)
+            || app.ether.vela.player.WindowFocus.enter(focused, direction, reached) || handled
         }
       }
     }
