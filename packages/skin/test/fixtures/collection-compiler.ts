@@ -108,6 +108,38 @@ test('look further ahead during a fast forward scroll', () => {
 const { planCollection } = await import('../../src/collection/plan');
 const { ROOT_TEXT } = await import('../../src/text-inheritance');
 
+test('TV poster shelves share their heading gutter at every interface size', async () => {
+  const { velaBase } = await import('../../src/resolve/base');
+  const { boxTranslation, filled } = await import('../../src/render-shared');
+  const { tvPixelScale } = await import('../../src/tv-pixel-scale');
+  const doc = resolveDocument({ ...velaBase, routes: { ...velaBase.routes, library: { type: 'use', template: 'velaRow' } } },
+    1920, 'en', undefined, { tv: true });
+  const shelf = doc.routes.library;
+  if (shelf?.kind !== 'box') throw Error('expected a shelf');
+  const [heading, rail] = shelf.children;
+  if (heading?.kind !== 'widget' || heading.widget !== 'rowLink' || rail?.kind !== 'box') throw Error('expected a heading and poster rail');
+  const card = { id: 'one', kind: 'movie', name: 'One', poster: '/poster', contextParts: [], genres: [] } as Partial<Card> as Card;
+  const row = { id: 'row', name: 'Continue Watching', items: [card], presentation: '' } as NonNullable<Ctx['row']>;
+  const ctx = { index: 0, row };
+  const env = { route: 'library', load: 'ready', tv: true } as Env;
+  const translateHeading = boxTranslation(filled(heading.base.style, ctx, env, false), ROOT_TEXT.fontSize);
+  for (const width of [960, 1920]) {
+    const height = width * 9 / 16;
+    for (const [tvInterfaceSize, multiplier] of [['small', 1], ['normal', 1.2], ['large', 1.4]] as const) {
+      const viewport = { width, height, tvInterfaceSize, pxScale: tvPixelScale(width, height, tvInterfaceSize),
+        insets: { top: 0, bottom: 0, left: 0, right: 0 } };
+      const host = { doc, env, viewport, nativeCollections: { NativeRows: () => null, NativeGrid: () => null },
+        image: (uri: string) => ({ uri }), dispatch() {}, setQuery() {}, setFlag() {}, loadMore() {} } satisfies SkinHost;
+      const lane = planCollection(rail, ctx, host, ROOT_TEXT, width, 1, false, true, true)?.lanes[0]?.lane;
+      const headingStyle = translateHeading(viewport).style;
+      expect(headingStyle.paddingLeft).toBe(lane?.leading);
+      expect(headingStyle.paddingRight).toBe(lane?.trailing);
+      expect(lane?.cardWidth).toBeCloseTo(width * 0.124 * multiplier, 1);
+      expect(lane?.columnGap).toBeCloseTo(18 * viewport.pxScale);
+    }
+  }
+});
+
 test.each(skins)('%s preserves the Home shell and plans compatible shelves and a sparse grid', async id => {
   const module = await import(id === 'cinematic' ? '@vela/protocol/fixtures/skins/cinematic' : `@vela/protocol/fixtures/skins/${id}/document`);
   const doc = resolveDocument(module.cinematicDoc ?? module.default, 1920);
