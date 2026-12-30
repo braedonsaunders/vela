@@ -24,6 +24,23 @@ function writesOnlyName(node: Node): boolean {
   return node.type === 'box' && !!node.children?.length && node.children.every(writesOnlyName);
 }
 
+const drawsArt = (node: Node, art: 'poster' | 'backdrop') => node.type === 'image' && node.src === `{card.${art}}`;
+
+/** A skin whose cards are wide draws the wide picture first and the poster only without one. In a row
+ * set to tall or square cards the poster fits the frame, so there it comes first. */
+export function withFramePicture(children: Node[]): Node[] {
+  const poster = children.find(child => drawsArt(child, 'poster') && child.when?.some(test => test.not && test.test === 'card.backdrop'));
+  if (!poster || !children.some(child => drawsArt(child, 'backdrop'))) return children;
+  const tall = { test: 'row.tallCards' }, wide = { ...tall, not: true };
+  return children.flatMap(child => child === poster ? [
+    { ...child, when: [...child.when ?? [], wide] },
+    { ...child, when: [tall, { test: 'card.poster' }] },
+  ] as Node[] : drawsArt(child, 'backdrop') ? [
+    { ...child, when: [...child.when ?? [], wide] },
+    { ...child, when: [...child.when ?? [], tall, { test: 'card.poster', not: true }] },
+  ] as Node[] : [child]);
+}
+
 /** A name a skin writes over its card's picture stays away from a picture that has the title on it
  * already, and comes back when that picture cannot be shown. */
 export function withPictureTitle(children: Node[]): Node[] {

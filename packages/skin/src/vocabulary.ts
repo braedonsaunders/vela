@@ -412,6 +412,7 @@ export const VOCABULARY: Record<string, Accessor> = {
     return row.layout;
   },
   'row.card': c => c.row?.card ?? '',
+  'row.tallCards': c => yes(c.row?.card === 'poster' || c.row?.card === 'square'),
   'row.role': c => c.row?.role ?? '',
   'row.personal': c => (c.row ? yes(c.row.personal) : ''),
   'row.library': c => c.row?.library ?? '',
