@@ -1067,8 +1067,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     view is ViewGroup && (0 until view.childCount).any { holdsControl(view.getChildAt(it)) })
 
   private fun returnToHeader(): Boolean {
-    val view = header ?: return false
-    if (headerHeight == 0) return false
+    val view = header
+    if (view == null || headerHeight == 0) return leaveAbove(view)
     view.visibility = VISIBLE
     val remembered = lastHeaderFocus?.get()
     val focusables = ArrayList<View>()
@@ -1076,19 +1076,25 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     val target = remembered?.takeIf { it.isAttachedToWindow } ?: focusables.lastOrNull(::holdsControl)
     if (target == null) {
       positionHeader()
-      // A header without a control can still hold a focus guide, which offers itself to the platform's
-      // search for this press and then takes nothing. Leave the header out of that search.
-      if (view is ViewGroup && view.descendantFocusability != FOCUS_BLOCK_DESCENDANTS) {
-        val focusability = view.descendantFocusability
-        view.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
-        post { view.descendantFocusability = focusability }
-      }
-      return false
+      return leaveAbove(view)
     }
     (outer.layoutManager as? LinearLayoutManager)?.scrollToPositionWithOffset(0, 0)
     outerOffset = 0
     view.translationY = 0f
     return target.requestFocus(FOCUS_UP)
+  }
+
+  /** Up from the first row with no control in the list's header. The list would answer that press by scrolling to
+   * the header and keeping the focus, so the page is asked what lies above. The header is left out: a focus
+   * guide in it offers itself to the search and then takes nothing. */
+  private fun leaveAbove(view: View?): Boolean {
+    val card = outer.findFocus() ?: return false
+    val group = view as? ViewGroup
+    val focusability = group?.descendantFocusability
+    group?.descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+    val next = try { focusSearch(card, FOCUS_UP) } finally { if (focusability != null) group.descendantFocusability = focusability }
+    if (next == null || next === card || next === this) return false
+    return next.requestFocus(FOCUS_UP)
   }
 
   private fun move(position: Position, focus: Boolean, reveal: Boolean = false) {
