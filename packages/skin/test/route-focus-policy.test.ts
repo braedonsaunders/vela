@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { pageFocusTarget, interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget, routeOwnsFocus, openingFocusHeld } from '../src/route-focus-policy';
+import { pageFocusTarget, interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusOpener, returnFocusTarget, routeOwnsFocus, openingFocusHeld } from '../src/route-focus-policy';
 
 test('native touch navigation does not restore TV focus over the keyboard', () => {
   expect(restoreRouteFocus('android', false)).toBe(false);
@@ -38,6 +38,20 @@ test('a redraw while the player closes can replace the hero Resume control with 
   expect(returnFocusTarget(opener, buttons)).toBeUndefined();
   buttons.set('new-play', 'play:t1');
   expect(returnFocusTarget(opener, buttons)).toBe('new-play');
+});
+
+test('a section chosen in the navigation keeps focus as its page comes back', () => {
+  const movies = { target: 'nav-movies', does: 'library:movies' };
+  // Home left through Movies, then Home chosen: focus stays on Home.
+  const home = { target: 'nav-home', does: 'home:' };
+  expect(returnFocusOpener(movies, home)).toBe(home);
+  // Back leaves the last press alone, and a press on the page above is not a section choice.
+  expect(returnFocusOpener(movies, movies)).toBe(movies);
+  expect(returnFocusOpener(movies, { target: 'poster', does: 'select:t1|movie' })).toBe(movies);
+  // A page's own link to a library went with that page.
+  expect(returnFocusOpener<{ target: string; does: string; page?: object }>(movies, { target: 'see-all', does: 'library:tv', page: {} })).toBe(movies);
+  // The first opening has no opener to come back to.
+  expect(returnFocusOpener(null, home)).toBeNull();
 });
 
 test('a delayed series action takes precedence over trailer and episode-row focus', () => {

@@ -12,7 +12,7 @@ import { msg } from '@vela/core';
 import { useHost } from './host';
 import { selectEnv } from './host-source';
 import { holdBack } from './menu-key';
-import { pageFocusTarget, restoreRouteFocus, returnFocusTarget, type PageFocusPosition } from './route-focus-policy';
+import { pageFocusTarget, restoreRouteFocus, returnFocusOpener, returnFocusTarget, type PageFocusPosition } from './route-focus-policy';
 import { viewerDirectionVersion, viewerInterruptedReturnSince } from './route-focus';
 import { noteRestoredScroll, viewerScrolledSince } from './opening-scroll';
 import { navMenuFrame } from './nav-fit';
@@ -282,7 +282,7 @@ export function useReturnFocus(focused: boolean): void {
   }, [focused]);
   useEffect(() => {
     if (!focused) return;
-    const pressed = opener.current;
+    const pressed = returnFocusOpener(opener.current, lastPressed);
     opener.current = null;
     if (!pressed) return;
     // Asked on the next frame, and again while the route that closed is still leaving: on Android TV

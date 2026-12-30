@@ -73,6 +73,13 @@ export function returnFocusTarget<T>(pressed: { target: T; does: string }, mount
   return undefined;
 }
 
+/** What takes focus as a route comes back: the control that opened the route above it, unless the
+ * viewer has since chosen a section in the navigation. That choice brought the page back, and focus
+ * stays on it rather than on the section they left through. */
+export function returnFocusOpener<T extends { does: string; page?: unknown }>(opener: T | null, latest: T | null): T | null {
+  return opener && latest && !latest.page && /^(?:home|library|live):/.test(latest.does) ? latest : opener;
+}
+
 export interface PageFocusPosition {
   id?: string;
   action?: string;
