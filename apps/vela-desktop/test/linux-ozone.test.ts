@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-const { x11Relaunch, isWayland } = require('../linux/ozone.js');
+const { x11Relaunch, isWayland, coversControls } = require('../linux/ozone.js');
 
 const wayland = { WAYLAND_DISPLAY: 'wayland-1', DISPLAY: ':0' };
 
@@ -34,4 +34,21 @@ test('detects explicit and automatic Wayland for GPU feature selection', () => {
   expect(isWayland({ argv: ['vela'], env: { WAYLAND_DISPLAY: 'wayland-0' }, ozonePlatform: '' })).toBe(true);
   expect(isWayland({ argv: ['vela'], env: wayland, ozonePlatform: 'x11' })).toBe(false);
   expect(isWayland({ argv: ['vela', '--ozone-platform=wayland'], env: { DISPLAY: ':0' }, ozonePlatform: 'wayland' })).toBe(true);
+});
+
+test('the native player is left out where the desktop draws its video above the controls', () => {
+  // Wayland compositors do, whatever the desktop.
+  for (const name of ['KDE', 'GNOME', 'ubuntu:GNOME', 'sway', 'COSMIC', 'niri', '']) {
+    expect(coversControls({ ...wayland, XDG_CURRENT_DESKTOP: name })).toBe(true);
+  }
+  expect(coversControls({ XDG_SESSION_TYPE: 'wayland', DISPLAY: ':0' })).toBe(true);
+  // So do KWin, Mutter and Metacity in an X11 session.
+  const x11 = { DISPLAY: ':0', XDG_SESSION_TYPE: 'x11' };
+  for (const name of ['KDE', 'GNOME', 'ubuntu:GNOME', 'X-Cinnamon', 'GNOME-Flashback:GNOME', 'Budgie:GNOME']) {
+    expect(coversControls({ ...x11, XDG_CURRENT_DESKTOP: name })).toBe(true);
+  }
+  expect(coversControls({ ...x11, KDE_FULL_SESSION: 'true' })).toBe(true);
+  expect(coversControls({ ...x11, XDG_SESSION_DESKTOP: 'plasma' })).toBe(true);
+  // These follow the X stacking order.
+  for (const name of ['XFCE', 'MATE', 'LXQt', 'i3', '']) expect(coversControls({ ...x11, XDG_CURRENT_DESKTOP: name })).toBe(false);
 });

@@ -2,11 +2,13 @@
 
 `host.js` implements `NATIVE_PLAYER.md`. The helper uses libmpv's LGPL render
 API in a host-owned EGL/X11 window beneath Electron. It does **not** use mpv's
-built-in X11 VO: mpv 0.41 gates that backend on GPL. XWayland is supported via
-Electron's X11 platform. A compositing window manager is required for transparent
-Electron content. Hyprland and xwayland-satellite use the browser player by default
-because they can draw the native video surface above Vela's controls. The probe reads the
-compositor selection owner's name as either X11 STRING or UTF8_STRING. Set
+built-in X11 VO: mpv 0.41 gates that backend on GPL. A compositing window manager is required for transparent
+Electron content. The browser player is the default wherever the desktop
+draws the native video surface above Vela's controls, whatever the X stacking order says: in
+every Wayland session, and on X11 under KWin (KDE), Mutter and its forks (GNOME, Cinnamon,
+Budgie, Pantheon) and Metacity (`coversControls` in `ozone.js`). Xfce, MATE and Openbox keep the
+order. The probe also recognises Hyprland and xwayland-satellite by the compositor
+selection owner's name, as either X11 STRING or UTF8_STRING. Set
 `VELA_LINUX_NATIVE=force` to override the stacking verdict, or `VELA_LINUX_NATIVE=off`
 to always use the browser player.
 
