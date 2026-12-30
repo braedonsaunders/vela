@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, nativeTvPaintedRow, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
+import { guideHeroSelection } from '../src/widgets/guide/focus-selection';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
 
@@ -29,6 +30,24 @@ test('Android TV selection obeys a fresh empty answer and falls back only outsid
   expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 125)?.programmes).toEqual([]);
   expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 95)?.programmes[0]?.id).toBe('earlier');
   expect(nativeTvConfirmedRow([old, fresh], 0, 'one', 181)).toBeUndefined();
+});
+
+test('the header names a programme from the row the TV canvas paints, not from the ordinary listings', () => {
+  const row = (name: string, listingsLoaded = true) => ({ id: 'one', listed: true, listingsLoaded, programmes: [
+    { id: 'slot', name, at: 120, span: 60 },
+  ] }) as unknown as GuideChannel;
+  const model = (channel: GuideChannel, covered = true) => ({
+    startsAt: 0, channels: [channel], ticks: [],
+    runwayRowCoverage: new Map(covered ? [['one', [{ from: 60, to: 240 }]]] : []),
+  }) as unknown as GuideRunwayModel;
+  const base = row('Renamed');
+  const chosen = { channel: 'one', programme: 'slot', snapshot: undefined };
+  const header = (models: GuideRunwayModel[]) =>
+    guideHeroSelection([nativeTvPaintedRow(base, models, 0)], undefined, chosen)?.programme?.name;
+  expect(header([model(row('Before')), model(row('Painted'))])).toBe('Painted');
+  expect(header([])).toBe('Renamed');
+  expect(header([model(row('Painted'), false)])).toBe('Renamed');
+  expect(header([model(row('Painted', false))])).toBe('Renamed');
 });
 
 test('an Android delta formats and sends only replaced rows, even when the frame clock changes', () => {

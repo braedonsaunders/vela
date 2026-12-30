@@ -1,6 +1,7 @@
 import { SidewaysGuideMenu } from './shell-menu';
 import { useGuideClockEpoch } from './clock';
 import { NativeGuideGrid } from './native-grid';
+import { nativeTvPaintedRow } from './native-data';
 import { documentScale } from '../../css';
 import { guideSelection } from './diagnostics';
 import { GuideFocusScope, GuideToolbar, useGuideLightweight } from './focus';
@@ -372,6 +373,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
   useLayoutEffect(() => { if (nativeFold) fold.value = 0; }, [nativeFold, fold, gridInstance, showGrid, phone]);
   // The panel previews a lineup. The header and its running picture still belong to the committed guide.
   const heroRows = panelOpen ? committedRows : rows;
+  const fromTvRunway = !!Surface?.selfDrawn && !Surface.touch && !Surface.web;
   const latestGuide = Surface?.rowBudgetMs === undefined ? undefined : controller.view().guide;
   const currentRow = latestGuide && latestGuide.day === model.day && latestGuide.startsAt === model.startsAt && guideRowById(heroRows, selected.channel)
     ? guideRowById(guideClockRows(latestGuide), selected.channel) : undefined;
@@ -390,7 +392,12 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     previousRows.current = rows;
     if (displayed !== selected) setSelected(displayed);
   }, [displayed, rows, selected, setSelected]);
-  const selectedDetails = guideHeroSelection(currentRow ? [currentRow] : heroRows, epoch, displayed);
+  // The TV canvas paints its own day-ahead answer. The header names the programme from that same row.
+  const paintsRunway = fromTvRunway && Surface?.rowBudgetMs === undefined;
+  const listedRow = currentRow ?? (paintsRunway ? guideRowById(heroRows, displayed.channel) : undefined);
+  const headerRow = listedRow && paintsRunway && model.startsAt !== undefined
+    ? nativeTvPaintedRow(listedRow, controller.tvGuideRunways(), model.startsAt) : listedRow;
+  const selectedDetails = guideHeroSelection(headerRow ? [headerRow] : heroRows, epoch, displayed);
   const liveSelection = useRef<{ channel: string; programme: GuideProgramme } | undefined>(undefined);
   const armed = liveSelection.current?.channel === displayed.channel &&
     liveSelection.current.programme.id === displayed.programme ? liveSelection.current.programme : undefined;
@@ -519,7 +526,6 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
     const guide = controller.view().guide;
     const listed = guide && guideRowById(guideClockRows(guide), channel.id)?.programmes.find(p => p.id === programme.id);
     const epoch = guideClockEpoch(guide);
-    const fromTvRunway = Surface?.selfDrawn && !Surface.touch && !Surface.web;
     // With confirmed day-ahead listings the pressed programme is the server's latest answer.
     const current = fromTvRunway && controller.tvGuideRunways().length > 0
       ? guideClockProgramme(programme, epoch ?? Date.now())
@@ -532,7 +538,7 @@ const GuidePage = memo(function GuidePage({ look, model, view, tile, controller,
       if (Surface?.retainWhileCovered) select(channel, programme);
       if (sideways) showDetails(channel, current ?? programme);
     }
-  }, [controller, select, tapChannel, replay, Surface, sideways, showDetails]);
+  }, [controller, select, tapChannel, replay, Surface, fromTvRunway, sideways, showDetails]);
   const archive = controller.catchUpOffer.archive;
   const optionReminder = useReminderAction(tvGroups.options ? optionPick?.programme : undefined);
   const programmeOptions = tvGroups.options && optionPick ? tvProgrammeOptions(optionPick.channel, optionPick.programme, {

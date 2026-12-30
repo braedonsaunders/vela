@@ -75,6 +75,14 @@ export function mergeNativeTvGuideRow(base: GuideChannel | undefined, runway: Gu
   return row;
 }
 
+/** The row as the TV canvas paints it: the newest confirmed priority answer over the ordinary listings. */
+export function nativeTvPaintedRow(base: GuideChannel, models: readonly GuideRunwayModel[], origin: number): GuideChannel {
+  const model = models.at(-1);
+  const runway = model && nativeTvRunwayAt(model, origin);
+  const row = runway?.rows.get(base.id), coverage = runway?.rowCoverage.get(base.id);
+  return row?.listingsLoaded && coverage?.length ? mergeNativeTvGuideRow(base, row, coverage) : base;
+}
+
 export function androidGuideRowCache(look: GuideLook, small: boolean, touch: boolean, scale: number, height: number, startsAt: number,
   compact = false, reuseDrawings = false) {
   const draw = androidGuideDrawing(look, small, touch, scale, height, startsAt);
