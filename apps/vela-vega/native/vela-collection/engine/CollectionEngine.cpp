@@ -1261,6 +1261,12 @@ void CollectionEngine::focus(bool focused) noexcept {
     } catch (...) {}
 }
 
+bool CollectionEngine::hasEntry() const noexcept {
+    if (!state || !state->active) return false;
+    const auto entry = state->first();
+    return state->list ? entry.index >= 0 && entry.index < state->rowCount() : entry.lane < state->lanes.size();
+}
+
 void CollectionEngine::activate() noexcept {
     if (!state || !state->active || !state->measured()) return;
     try { state->press(false); } catch (...) {}

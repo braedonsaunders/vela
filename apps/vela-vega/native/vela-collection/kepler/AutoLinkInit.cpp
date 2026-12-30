@@ -29,6 +29,7 @@
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusChangeListener.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusDelegate.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusManager.h>
+#include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusNavigation.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFocusState.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFrameEvent.h>
 #include <apmf/iface/com/amazon/kepler/uitoolkit/view/IFrameEventListener.h>
@@ -371,8 +372,11 @@ struct CollectionView : ApmfBase<CollectionView, IViewDelegate, IViewLifecycleLi
     bool dispatchKeyEvent(View<IView> view, View<IUIKeyEvent> event, View<IEventDelegate> fallback) {
         const auto state = event->getKeyStateEvent();
         const auto key = remoteKey(state->keyCode().value);
-        if (!focused_ || !key) return fallback->dispatchKeyEvent(view, event, nullptr);
         const bool down = state->state() != KeyState::UP;
+        if (!focused_ || !key) {
+            if (fallback->dispatchKeyEvent(view, event, nullptr)) return true;
+            return down && key == Key::Down && enterFromHeader();
+        }
         const bool consumed = drawing_->engine.key(*key, down, monotonicNow());
         requestFrame();
         if (!consumed) return fallback->dispatchKeyEvent(view, event, nullptr);
@@ -402,6 +406,24 @@ private:
         wantsFocus_ = !focus_->getFocusDelegate()->requestFocus(view_, nullptr, nullptr, nullptr);
     }
 
+    // The drawing contains its header, so the platform never finds it below a control up there.
+    // Down from the header's last row of controls enters the drawing.
+    bool enterFromHeader() {
+        if (!header_ || !active_ || !drawing_->engine.hasEntry()) return false;
+        const auto current = focus_->getFocusState()->findFocus(header_);
+        if (!current) return false;
+        if (focus_->getFocusNavigation()->getNextFocus(current, FocusDirection::DOWN)) return false;
+        const auto delegate = focus_->getFocusDelegate();
+        if (inHeader(delegate->findNextFocusableView(current, FocusDirection::DOWN, nullptr))) return false;
+        const FocusDirection direction = FocusDirection::DOWN;
+        return delegate->requestFocus(view_, &direction, nullptr, nullptr);
+    }
+
+    bool inHeader(Ptr<IView> view) {
+        for (; header_ && view; view = view->getParent()) if (view == header_) return true;
+        return false;
+    }
+
     void moveHeader() {
         if (header_) header_->setOffset({0, drawing_->engine.headerOffset()});
     }
@@ -415,7 +437,8 @@ private:
         const auto direction = platformDirection(key);
         if (key == Key::Up && header_ && delegate->requestFocus(header_, &direction, nullptr, nullptr)) return;
         if (auto target = delegate->findNextFocusableView(view_, direction, nullptr)) {
-            if (target != view_) (void)delegate->requestFocus(target, &direction, nullptr, nullptr);
+            // Past the last row the platform offers the header inside this view; only Up goes there.
+            if (target != view_ && !inHeader(target)) (void)delegate->requestFocus(target, &direction, nullptr, nullptr);
         }
     }
 
