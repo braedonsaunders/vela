@@ -56,8 +56,8 @@ export interface ScreenBlockRuntime {
   /** Requests lazy sources (`needs`) for the current screen page (W2's `vela.screens.need(pageKey, sources)`). */
   requestNeeds?(sources: readonly string[]): void;
   /** Reads failed sources again, for a section that draws no retry of its own. */
-  retrySources?(sources: readonly string[]): void;
-  loadNextPage?(source: string): void;
+  retrySources?(sources: readonly string[]): Promise<void> | undefined;
+  loadNextPage?(source: string): Promise<void> | undefined;
   /** Looks up an `item:` record or converts it to a `Card` for `titleCard`. */
   resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
   /** Optional title for the hidden web `<h1>` of standalone `sections` pages. */
@@ -87,8 +87,8 @@ export function createScreenBlockRuntime(
   renderNode: (node: unknown, ctx: Ctx) => ReactElement | null,
   options: {
     requestNeeds?(sources: readonly string[]): void;
-    retrySources?(sources: readonly string[]): void;
-    loadNextPage?(source: string): void;
+    retrySources?(sources: readonly string[]): Promise<void> | undefined;
+    loadNextPage?(source: string): Promise<void> | undefined;
     resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
     pageTitle?: string;
     loadingNode?: RNode;

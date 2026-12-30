@@ -10,6 +10,7 @@ import { StyleSheet, View } from 'react-native';
 import { FocusBoundary } from '../focus-boundary';
 import { ScreenActive } from '../screen-active';
 import type { SkinHost } from '../host';
+import { canScrollSelectedPage, requestNavigationTop } from '../navigation-top';
 import { usePageTop } from '../page-header';
 import { builtinDocument, builtinHref, builtinScreenId } from '../resolve/builtin';
 import type { TvFocusGuideRef } from '../tv-focus';
@@ -70,12 +71,17 @@ export function ExperienceView({ experience, libraryId, place: asked, go, host, 
   // A navigate within the experience is a new address; setParams replaces the page's.
   const navigate = useCallback((to: ScreenDestination) => {
     if (to.kind === 'page' && (!to.screen || to.screen === screen)) {
+      const next = { page: to.page || 'home', params: Object.fromEntries(Object.entries(to.params).filter(([name, v]) => name !== 'library' && typeof v === 'string')) };
+      if (canScrollSelectedPage() && placeKey(next) === key) {
+        requestNavigationTop();
+        return;
+      }
       replacements.current = [];
-      go({ page: to.page || 'home', params: Object.fromEntries(Object.entries(to.params).filter(([name, v]) => name !== 'library' && typeof v === 'string')) });
+      go(next);
       return;
     }
     actions.navigate(to);
-  }, [actions, go, screen]);
+  }, [actions, go, key, screen]);
   const pageActions = useMemo<ScreenAppActions>(() => ({
     ...actions, navigate,
     setParams: params => replacePlace({ page: place.page, params: Object.fromEntries(Object.entries(params).filter(([name]) => name !== 'library')) }),

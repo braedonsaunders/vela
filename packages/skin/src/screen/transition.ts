@@ -53,8 +53,8 @@ export function heldChoiceControls(node: RNode, ctx: Ctx, env: Env): boolean {
 }
 
 /** Failed sources with no current value get a retry even when the document only declares empty content. */
-export function failedScreenSources(page: ScreenPageState): string[] {
-  return Object.keys(page.errors).filter(name => !page.pending[name] &&
+export function failedScreenSources(page: ScreenPageState, keepPending = false): string[] {
+  return Object.keys(page.errors).filter(name => (keepPending || !page.pending[name]) &&
     (page.changing?.includes(name) || !Object.hasOwn(page.sources, name)));
 }
 
@@ -67,11 +67,11 @@ export function hasVisibleRetry(node: RNode, ctx: Ctx | undefined, env: Env): bo
 /** The sections that offer to read their failed sources again: each source in the first section on
  * show that reads it, unless that section draws a retry itself. Where the failure hid every such
  * section (its rows were another choice's), the hidden one is named, so a choice never ends in nothing. */
-export function failedSections<N extends RNode>(sections: readonly N[], ctx: Ctx, env: Env): Map<N, string[]> {
+export function failedSections<N extends RNode>(sections: readonly N[], ctx: Ctx, env: Env, keepPending = false): Map<N, string[]> {
   const found = new Map<N, string[]>();
   const page = ctx.screen?.page;
   if (!page || page.load !== 'ready') return found;
-  const left = new Set(failedScreenSources(page));
+  const left = new Set(failedScreenSources(page, keepPending));
   if (!left.size) return found;
   const before: Ctx = { ...ctx, screen: { ...ctx.screen!, page: { ...page, changing: [] } } };
   const shown = sections.filter(section => holds(section.when, ctx, env));

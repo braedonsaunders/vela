@@ -1,3 +1,4 @@
+import { PageOwnsRetry } from './screen/retry';
 import { useArtworkAvailability } from './use-artwork-failure';
 import type { ArtworkAvailability } from './artwork-failure';
 import { PreferredRouteFocus } from './focus-boundary';
@@ -486,6 +487,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (env.route === 'home' && node.kind === 'widget' && node.widget === 'searchInput') return null;
   if (env.route === 'home' && env.tv && ctx.row && liteRender() && node.kind === 'box'
     && canSkipDisabledPager(node) && holds(node.disabled, ctx, env)) return null;
+  if (node.kind === 'box' && node.press?.action === 'retry' && use(PageOwnsRetry)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
   if (node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready' && !use(LoadingLibraryNav)) return null;
   if (node.kind === 'box' && node.base.style.position === 'sticky' && use(HiddenLibraryNav)

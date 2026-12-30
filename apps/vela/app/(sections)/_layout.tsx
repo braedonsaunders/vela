@@ -254,8 +254,10 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
               active={sectionGuideAcceptsFocus(scene.key, { focused, activeKey: sectionKey, outgoingKey: outgoing.current?.key })}>
               <SectionCurrentContext.Provider value={isCurrent}>
                 <SectionFocusContext.Provider value={focused && isCurrent}>
+                  <ScreenActive.Provider value={focused && isCurrent}>
                   {!fullWidth || scene.key === 'home:home' ? scene.content
                     : <View style={{ flex: 1, paddingLeft: left, paddingRight: right }}>{scene.content}</View>}
+                  </ScreenActive.Provider>
                 </SectionFocusContext.Provider>
               </SectionCurrentContext.Provider>
             </SectionFocusBoundary>

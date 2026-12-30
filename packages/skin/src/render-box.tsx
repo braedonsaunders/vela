@@ -55,6 +55,7 @@ import { focusStyle, seatExpandedCard, supportsGroupFocusPaint } from './focus-s
 import { InsetFocusRing } from './focus-ring';
 import { isFocusVisible } from './focus-visible';
 import { useRouteFocusContext, viewerMovedSince } from './route-focus';
+import { canScrollSelectedPage, NavigationTop } from './navigation-top';
 import { RevealContext, homeFocus, leaveHomeCard, noteTopBar, revealer, isRevealing, type Reveal } from './tv-reveal';
 import { focusAwareClipping, guidedTvFocus, isTvFocus, isTvFormFactor, nativeFocusOutline, supportsOutsetFocusShadow, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { useTVKeyOwner } from './tv-keys';
@@ -1760,6 +1761,12 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const currentTab = node.press && node.a11y?.current ? use(ScrollingNavigation) : null;
   if (currentTab) provided = <>{provided}{holds(node.a11y!.current!, ctx, env)
     ? <CurrentNavigationTab register={currentTab} button={buttonRef} /> : null}</>;
+  if (web && !inHeader && (routeScroll || (!!fx.scrollY && !fx.scrollX)) && canScrollSelectedPage()) {
+    provided = <>{provided}<NavigationTop top={() => {
+      if (scrollRef.current) resetTop();
+      else if (route) libraryLayout?.scrollToTop?.();
+    }} /></>;
+  }
   const drawnBox = (
     <Inherited.Provider value={text}>
       <PointerInheritance.Provider value={pointer.content}>{provided}</PointerInheritance.Provider>

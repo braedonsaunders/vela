@@ -12,15 +12,17 @@
 import { Component, memo, startTransition, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, TVFocusGuideView, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type TextStyle } from 'react-native';
 import { MiniPlayerInset } from '../widgets/media/mini-player-inset';
+import { RevealContext, revealer } from '../tv-reveal';
+import { canScrollSelectedPage, useNavigationTop } from '../navigation-top';
 import { ScreenRetry } from '../screen/retry';
 import { failedSections, hasChoiceControls, heldSourceConditions, sectionContent, sectionKeepsRows, sectionVisibility } from '../screen/transition';
 import { pageScrollMemory } from '../screen/scroll-memory';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { ScreenActive } from '../screen-active';
 import { InheritedContext, useHost } from '../host';
-import { guidedTvFocus, isTvFocus } from '../tv-focus';
+import { guidedTvFocus, isTvFocus, type TvFocusGuideRef } from '../tv-focus';
 import { useFocusedDirectionKeys } from '../tv-keys';
-import { fill, holds, type Template } from '../resolve';
+import { fill, holds, screenNodeReads, type Template } from '../resolve';
 import { inheritText } from '../text-inheritance';
 import type { Ctx, Env } from '../vocabulary';
 import { PageFocusGroup } from '../escape';
@@ -33,6 +35,11 @@ import { PageContentWidth, useBlockLook, type BlockLook } from './look';
 import { useScreenBlockRuntime, type BlockRNodeCommon, type SectionsBlockNode } from './types';
 
 type SectionNode = SectionsBlockNode['children'][number];
+interface RetrySlot {
+  sources: readonly string[];
+  guide: { current: TvFocusGuideRef | null };
+  landed?: SectionNode;
+}
 
 const HIDDEN_H1: TextStyle = {
   position: 'absolute',
@@ -132,11 +139,11 @@ function SectionsPlaceholder({ look }: { look: BlockLook }) {
   );
 }
 
-const SectionFrame = memo(function SectionFrame({ child, id, index, loading, retaining, minHeight, ctx, look, renderNode, directional, guided, measured, reflowed, captureChoice, retry }: {
+const SectionFrame = memo(function SectionFrame({ child, id, index, loading, retaining, minHeight, ctx, look, renderNode, directional, guided, measured, reflowed, captureChoice, retry, guide }: {
   child: SectionNode; id: string; index: number; loading: boolean; retaining: boolean; minHeight?: number; ctx: Ctx;
   look: BlockLook; renderNode: NonNullable<ReturnType<typeof useScreenBlockRuntime>>['renderNode'];
   directional: boolean; guided: boolean; measured(child: SectionNode, height: number): void; reflowed(): void;
-  captureChoice(child: SectionNode, bounds: SectionChoiceBounds): void; retry: ReactNode;
+  captureChoice(child: SectionNode, bounds: SectionChoiceBounds): void; retry: ReactNode; guide?: RetrySlot['guide'];
 }) {
   const [height, setHeight] = useState<number>();
   if (loading && height !== minHeight) setHeight(minHeight);
@@ -163,11 +170,13 @@ const SectionFrame = memo(function SectionFrame({ child, id, index, loading, ret
   );
   const rendered = <>{content}{placeholder}{retry}</>;
   // Guided focus is already remembered inside tabs and shelves. Empty outer guides steal it.
-  const band = directional && !guided && (keepControls || (!loading || retaining) && hasFocusableChild(child))
+  const band = guide || (directional && retry) ? <>
+    <TVFocusGuideView autoFocus ref={guide}>{content}{placeholder}</TVFocusGuideView>{retry}
+  </> : directional && !guided && (keepControls || (!loading || retaining) && hasFocusableChild(child))
     ? <FocusBand>{rendered}</FocusBand> : rendered;
   const body = directional ? <PageFocusGroup kind="section">{band}</PageFocusGroup> : band;
   return <SectionBoundary name={id}>
-    <SectionRise still={look.still} index={index} onLayout={reflowed} dimmed={retaining} height={loading ? minHeight : height}>
+    <SectionRise still={look.still || !!guide} index={index} onLayout={reflowed} dimmed={retaining} height={loading ? minHeight : height}>
       <View ref={contentView} collapsable={false} style={{ flexShrink: 0 }} onLayout={onContentLayout}>
         <SectionChoice.Provider value={choose}>{body}</SectionChoice.Provider>
       </View>
@@ -253,16 +262,31 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
 
   const held = useMemo(() => heldSourceConditions(ctx), [ctx]);
   const env = host.env;
-  const failed = useMemo(() => failedSections(node.children, ctx, env), [node.children, ctx, env]);
-  const visibleChildren = useMemo(() => loading ? [] : node.children.flatMap((child, index) => {
-    const visibility = sectionVisibility(child, ctx, env, held);
-    return visibility === 'hidden' && !failed.has(child) ? [] : [{ child, index, loading: visibility === 'held' }];
-  }), [loading, node.children, ctx, env, held, failed]);
+  const failed = useMemo(() => failedSections(node.children, ctx, env, directional), [node.children, ctx, env, directional]);
+  const page = ctx.screen?.page;
+  const previous = useRef<{ key?: string; slots: Map<SectionNode, RetrySlot> }>(undefined);
+  const [, refreshRetries] = useState(0);
+  const slots = new Map(previous.current?.key === page?.key ? previous.current?.slots : undefined);
+  for (const [child, sources] of failed) {
+    const slot = slots.get(child);
+    if (!slot || slot.landed) slots.set(child, { sources, guide: slot?.guide ?? { current: null } });
+    else if (sources.some(source => !slot.sources.includes(source))) slots.set(child, { ...slot, sources: [...new Set([...slot.sources, ...sources])] });
+  }
+  useLayoutEffect(() => { previous.current = { key: page?.key, slots }; }, [page?.key, slots]);
+  const wanted = (slot: RetrySlot) => slot.sources.some(source => page?.errors[source] || page?.pending[source]);
+  const sections = useMemo(() => node.children.map((child, index) => ({
+    child, index, visibility: sectionVisibility(child, ctx, env, held),
+  })), [node.children, ctx, env, held]);
+  const shownSections = slots.size ? sections.filter(section => section.visibility !== 'hidden').map(section => section.child) : [];
+  // A failed empty branch can give way to a sibling that reads the same source.
+  const landing = (child: SectionNode, slot: RetrySlot) => slot.landed ?? (wanted(slot) || shownSections.includes(child)
+    ? child : shownSections.find(sibling => slot.sources.some(source => screenNodeReads.get(sibling)?.has(source))) ?? child);
+  const landings = directional ? [...slots].map(([child, slot]) => [landing(child, slot), slot.guide] as const) : [];
+  const visibleChildren = loading ? [] : sections.flatMap(({ child, index, visibility }) => {
+    const slot = slots.get(child);
+    return visibility === 'hidden' && (!slot || slot.landed) ? [] : [{ child, index, loading: visibility === 'held' }];
+  });
   const retrySources = runtime?.retrySources;
-  const retries = useMemo(() => new Map(retrySources ? [...failed].map(([child, sources]) => [child,
-    <View key="retry" style={{ paddingHorizontal: rootPadding ? 0 : look.gutter, paddingTop: px(12), alignItems: 'flex-start' }}>
-      <ScreenRetry host={host} align="flex-start" retry={() => retrySources(sources)} />
-    </View>] as const) : []), [failed, retrySources, host, look.gutter, px, !!rootPadding]);
   const active = useContext(ScreenActive);
   const { shown: mountedCount, advance } = useStreamedCount(visibleChildren.length, active, runtime?.scrollKey ?? runtime?.restoreScrollKey ?? '');
   const preloads = useMemo(() => embedded ? [] : node.children.flatMap(child => collectNodeNeeds(child)), [embedded, node]);
@@ -284,11 +308,17 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
   const resume = useRef(0);
   useLayoutEffect(() => { resume.current = scrollKey ? pageScrollMemory.resume(scrollKey) : 0; }, [scrollKey]);
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  useNavigationTop(canScrollSelectedPage() && active, () => {
+    resume.current = 0;
+    if (scrollKey) pageScrollMemory.keep(scrollKey, 0);
+    scroller.current?.scrollTo({ y: 0, animated: false });
+  });
   const [holdOpeningExtent, setHoldOpeningExtent] = useState(false);
-  const page = ctx.screen?.page;
   const viewportHeight = useRef(look.height - viewportTop);
   const contentHeight = useRef(0);
   const scrollOffset = useRef(0);
+  const reveal = useMemo(() => guidedTV && !viewportTop ? revealer(scroller, scrollOffset, look.height) : null,
+    [guidedTV, look.height, viewportTop]);
   const anchor = useRef<{ bounds: SectionChoiceBounds; chipViewportY?: number }>(undefined);
   const anchorFrame = useRef(0);
   const [anchorSection, setAnchorSection] = useState<SectionNode>();
@@ -439,10 +469,18 @@ export function SectionsBlock({ node, ctx }: { node: SectionsBlockNode; ctx: Ctx
         // A bound label cannot identify a section that stays mounted while its data changes.
         const id = typeof rawId === 'string' && rawId.trim() || `section-${index}`;
         const retaining = loading && sectionKeepsRows(child, held);
-        return <SectionFrame key={id} id={id} child={child} index={Math.min(idx, 3)} loading={loading}
+        const slot = slots.get(child);
+        const guide = landings.find(([target]) => target === child)?.[1];
+        const retry = retrySources && slot && !slot.landed ? <ScreenRetry host={host} align="flex-start" inset={{ side: rootPadding ? 0 : look.gutter, top: px(12) }} visible={wanted(slot)} target={() => slot.guide.current}
+            working={slot.sources.some(source => !!page?.pending[source])} retry={() => retrySources(slot.sources.filter(source => !!page?.errors[source]))}
+            onGone={() => { slot.landed = landing(child, slot); refreshRetries(value => value + 1); }} /> : null;
+        const frame = <SectionFrame key={id} id={id} child={child} index={Math.min(idx, 3)} loading={loading}
           retaining={retaining} minHeight={loading ? heights.get(child) : undefined}
           ctx={retaining ? held ?? ctx : ctx} look={look} renderNode={runtime.renderNode}
-          directional={directional} guided={guidedTV} measured={measured} reflowed={reflowed} captureChoice={captureChoice} retry={retries.get(child) ?? null} />;
+          directional={directional} guided={guidedTV} measured={measured} reflowed={reflowed} captureChoice={captureChoice} retry={retry} guide={guide} />;
+        return (guide || slot) && reveal
+          ? <RevealContext.Provider key={id} value={reveal}>{frame}</RevealContext.Provider>
+          : frame;
       })}
       {staging ? <View onLayout={({ nativeEvent: { layout } }) => {
         tailTop.current = layout.y;

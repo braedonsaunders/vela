@@ -19,7 +19,7 @@ import { fill, holds, type RNode } from '../resolve';
 import { ScreenActive } from '../screen-active';
 import { createPageFocus, focusElement, PageFocusContext } from '../escape';
 import { formFactor, resolveScreenForView, resolveScreenLoadingShelf, type ResolvedScreen } from '../resolve/screen';
-import { ScreenRetry } from './retry';
+import { PageOwnsRetry, PageRetry } from './retry';
 import { failedScreenSources, hasVisibleRetry } from './transition';
 import { devicePlatform, foldOpen } from './platform';
 import { resolveUi } from '../resolve/ui';
@@ -375,7 +375,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
     if (scrollKey && resolved && resolved.tree.kind !== 'sections') console.warn(`${href}: an experience page's root is a sections block (this one is ${resolved.tree.kind}); its column will not scroll as one`);
   }, [scrollKey, resolved, href]);
   const title = resolved && ctx ? fill(resolved.title, ctx, screenHost.env) : '';
-  const firstFocus = resolved?.focusInitial && ctx && isTvFocus() ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
+  const firstFocus = !openingFocus.settled && resolved?.focusInitial && ctx && isTvFocus() ? fill(resolved.focusInitial, ctx, screenHost.env) : '';
   const loadingInSections = route && resolved?.tree.kind === 'sections' && (!page || page.load === 'loading');
   const loadingNode = loadingInSections ? resolved?.loading : undefined;
   const loadingRoot = loadingInSections ? resolved?.tree : undefined;
@@ -383,9 +383,9 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   const runtime = useMemo<ScreenBlockRuntime>(() => createScreenBlockRuntime(
     (node, at) => SkinNodeFor({ node: node as RNode, ctx: at }),
     {
-      retrySources: sources => { if (pageKey) void vela.screens.retry(pageKey, sources); },
+      retrySources: sources => { openingFocus.settled = true; return pageKey ? vela.screens.retry(pageKey, sources) : undefined; },
       requestNeeds: sources => { if (pageKey) void vela.screens.need(pageKey, sources); },
-      loadNextPage: source => { if (pageKey && handlers.current.active) void vela.screens.nextSourcePage(pageKey, source); },
+      loadNextPage: source => pageKey && handlers.current.active ? vela.screens.nextSourcePage(pageKey, source) : undefined,
       pageTitle: title,
       loadingNode, loadingRoot,
       presentation: doc?.presentation === 'page' ? 'page' : 'section',
@@ -393,7 +393,7 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
       // Blocks that hold the named element make it the preferred focus from their first frame.
       ...(firstFocus ? { focusInitial: firstFocus } : {}),
     },
-  ), [pageKey, vela, title, doc?.presentation, scrollKey, restoreScrollKey, firstFocus, loadingNode, loadingRoot]);
+  ), [pageKey, vela, title, doc?.presentation, scrollKey, restoreScrollKey, firstFocus, loadingNode, loadingRoot, openingFocus]);
 
   // The element the document names first (focus.initial) takes focus once the page draws; without
   // it (a final game has no Watch button) route focus gives the first control or reading stop.
@@ -413,37 +413,33 @@ export function ScreenView({ target, href, params = {}, context, host, active, a
   }, [initial, focusActive, opening, openingFocus, pageFocus]);
   // A Studio preview whose token is no longer live: one message for the whole tab (core's flag).
   if (previewExpired) return quiet ? null : <Refused host={host} reason="" expired />;
-  // A document that failed to read again keeps drawing the one it had (core keeps it ready).
-  const statusTop = route && document.value?.presentation === 'section' ? look.barTop : 0;
-  const retryDocument = () => {
-    if (pageKey && incoming.load === 'failed') void vela.screens.retry(pageKey);
-    else void vela.screens.loadDocument(href, true);
-  };
   const reason = problem || (document.load === 'failed' && !resolved ? document.error : '');
-  if (reason) return quiet ? null : refused
-    ? <>{refused(reason)}<ScreenRetry host={host} retry={retryDocument} /></>
-    : <Refused host={host} reason={reason} retry={retryDocument} />;
   if (quiet && (!resolved || !ctx || !page || page.load !== 'ready')) return null;
-  // A page already read only waits for its own drawing: no placeholder flashes on a quick device.
-  if (!resolved) return <ScreenLoadingShelf host={host} inset={section ? look.barTop : 0} waitMs={document.value ? DRAWING_GRACE_MS : 0} />;
-  // Keep the same sections scroller mounted from its opening placeholder through the first answer.
   const status = !loadingInSections && page?.load !== 'ready';
-  const statusInset = page?.load === 'failed' ? 0 : statusTop;
-  const node = page?.load === 'failed' ? resolved.failure
-    : status ? resolved.loading : resolved.tree;
-  const missingRetry = page?.load === 'failed' && !hasVisibleRetry(node, ctx, screenHost.env);
-  // A page of sections offers it in the section that failed (blocks/sections.tsx).
-  const failedSources = page?.load === 'ready' && node.kind !== 'sections' && !hasVisibleRetry(node, ctx, screenHost.env)
-    ? failedScreenSources(page) : [];
+  const failed = page?.load === 'failed';
+  const node = failed ? resolved?.failure : status ? resolved?.loading : resolved?.tree;
+  const authored = !!node && hasVisibleRetry(node, ctx, screenHost.env);
+  const ownFailure = isTvFocus() && failed;
+  const failedSources = page?.load === 'ready' && node && node.kind !== 'sections' && !authored
+    ? failedScreenSources(page, isTvFocus()) : [];
+  const retry = () => {
+    openingFocus.settled = true;
+    if (reason && !(pageKey && incoming.load === 'failed')) return vela.screens.loadDocument(href, true);
+    return vela.screens.retry(pageKey, failedSources.length ? failedSources : undefined);
+  };
+  const body = reason ? (refused ? refused(reason) : <Refused host={host} reason={reason} />)
+    : node ? <Draw host={deferPage && deferredHost.env.load === screenHost.env.load ? deferredHost : screenHost} node={node}
+        ctx={ctx ?? loadingCtx} runtime={runtime} route={route} openingFocus={!openingFocus.settled}
+        status={status ? failed ? 0 : route && doc?.presentation === 'section' ? look.barTop : 0 : undefined} />
+    : <ScreenLoadingShelf host={host} inset={section ? look.barTop : 0} waitMs={document.value ? DRAWING_GRACE_MS : 0} />;
   return (
     <PageFocusContext.Provider value={pageFocus ?? null}>
       {remotePage && <ScreenOpeningRemote opening={opening} />}
-      <Draw host={deferPage ? deferredHost : screenHost} node={node} ctx={ctx ?? loadingCtx}
-        runtime={runtime} route={route} {...(status ? { status: statusInset } : {})} />
-      {!quiet && missingRetry && <ScreenRetry host={host} retry={() => { void vela.screens.retry(pageKey); }} />}
-      {!quiet && failedSources.length > 0 &&
-        <ScreenRetry host={host} retry={() => { void vela.screens.retry(pageKey, failedSources); }} />}
-      {/* A confirmation must not replace the page and detach its focused control. */}
+      <PageRetry key={targetKey} host={host} retry={retry}
+        visible={!quiet && (!!reason || failed && (!authored || ownFailure) || failedSources.length > 0)}
+        working={isTvFocus() && (!node || page?.load === 'loading' || failedSources.some(source => page?.pending[source]))}>
+        <PageOwnsRetry.Provider value={ownFailure}>{body}</PageOwnsRetry.Provider>
+      </PageRetry>
       {toast ? <ScreenActionToast host={host} text={toast} /> : null}
     </PageFocusContext.Provider>
   );
@@ -486,18 +482,18 @@ const LOADING: ScreenPageState = { href: '', key: '', params: {}, sources: {}, p
 /** The page's tree (its sections scroll and keep clear of the shell themselves); or, with `status`
  * (the points to keep clear at the top), its loading or failure node filling the page below the
  * shell's bar, as the built-in Sports screen drew its skeleton and failure. */
-const Draw = memo(function Draw({ host, node, ctx, runtime, route, status }: { host: SkinHost; node: RNode; ctx: ReturnType<typeof screenRoot>; runtime: ScreenBlockRuntime; route: boolean; status?: number }) {
+const Draw = memo(function Draw({ host, node, ctx, runtime, route, status, openingFocus }: { host: SkinHost; node: RNode; ctx: ReturnType<typeof screenRoot>; runtime: ScreenBlockRuntime; route: boolean; status?: number; openingFocus: boolean }) {
   return (
     <ScreenBlockRuntimeProvider value={runtime}>
       {status !== undefined
         ? <View style={{ flex: 1, paddingTop: status }}><SkinRoot host={host} node={node} ctx={ctx} /></View>
-        : route ? <SkinRoute host={host} node={node} ctx={ctx} screenPage /> : <SkinRoot host={host} node={node} ctx={ctx} />}
+        : route ? <SkinRoute host={host} node={node} ctx={ctx} screenPage openingFocus={openingFocus} /> : <SkinRoot host={host} node={node} ctx={ctx} />}
     </ScreenBlockRuntimeProvider>
   );
 });
 
 /** A document this client cannot draw: a newer renderer, a block it lacks, a broken document. */
-function Refused({ host, reason, expired = false, retry }: { host: SkinHost; reason: string; expired?: boolean; retry?: () => void }) {
+function Refused({ host, reason, expired = false }: { host: SkinHost; reason: string; expired?: boolean }) {
   const ui = resolveUi(host.doc.document.ui);
   const scale = fixedInterfaceScale(host.viewport);
   const update = /renderer|update|needs /i.test(reason);
@@ -513,7 +509,6 @@ function Refused({ host, reason, expired = false, retry }: { host: SkinHost; rea
       </Text>
       {reason !== msg('screen.unavailable') &&
         <Text style={{ color: ui.inkQuiet, fontSize: 14 * scale, textAlign: 'center' }}>{reason}</Text>}
-      {retry && <ScreenRetry host={host} retry={retry} />}
     </View>
   );
 }
