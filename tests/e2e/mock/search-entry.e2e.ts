@@ -101,8 +101,9 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
 
   const searchFilters = screen.getByTestId('search-filters');
   const clear = screen.getByTestId('search-clear');
-  const first = screen.getByTestId('title-title-1-1');
   await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  await expect(clear).toBeFocused();
   await page.keyboard.press('ArrowRight');
   await expect(searchFilters).toBeFocused();
   await page.keyboard.press('ArrowLeft');
@@ -114,11 +115,11 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   await page.keyboard.press('Escape');
   await expect(searchFilters).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(first).toBeFocused();
+  await expect.poll(() => result.evaluate(node => node === document.activeElement)).toBe(true);
   await page.keyboard.press('ArrowUp');
   await expect(input).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await expect(first).toBeFocused();
+  await expect.poll(() => result.evaluate(node => node === document.activeElement)).toBe(true);
 
   await app.open('/vela/library/movies?view=library');
   const libraryTab = page.getByRole('tab', { name: 'Library', exact: true }).filter({ visible: true });

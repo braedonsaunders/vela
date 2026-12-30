@@ -123,6 +123,8 @@ export function useDispatcher({ confirmAction, store, view, live, openPicker, op
         actions.resetFlags();
         if (destination.route === 'live') requestGuideTop();
         else requestNavigationTop();
+        // Search also puts the cursor back in its field.
+        if (destination.route === 'search') focusElement('vela-search', true);
         return;
       }
     }

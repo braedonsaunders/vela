@@ -89,7 +89,7 @@ describe('Library view memory release gate', () => {
     const toolbarCount = () => browser.evaluate(() => {
       const toolbar = [...document.querySelectorAll('[data-testid="library-filters"]')].find(button =>
         button.getBoundingClientRect().width > 0 && !button.closest('[aria-hidden="true"]'));
-      return toolbar?.parentElement?.querySelector('[aria-live="polite"]')?.textContent ?? '';
+      return toolbar?.closest('[data-testid="library-toolbar"]')?.querySelector('[aria-live="polite"]')?.textContent ?? '';
     });
     const filtered = screen.getByRole('button', 'Filters, 1 active').first();
     const choice = [{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library', filters: { favorite: true } } }];
@@ -276,10 +276,11 @@ describe('Library view memory release gate', () => {
         document.querySelector<HTMLElement>('[data-testid="library-view-menu"]')?.click();
         return null;
       });
-      await browser.evaluate(() => {
-        document.querySelector<HTMLElement>('[role=radio][aria-label="Library"]')?.click();
-        return null;
-      });
+      await expect.poll(() => browser.evaluate(() => {
+        const choice = document.querySelector<HTMLElement>('[role=radio][aria-label="Library"]');
+        choice?.click();
+        return !!choice;
+      })).toBe(true);
       await expect.poll(() => saved(browser)).toEqual([{ viewer: 'viewer-demo', library: 'movies', choice: { view: 'library' } }]);
       await expect.poll(() => browser.evaluate(() => [...document.querySelectorAll('[data-movies-link]')].map(link => link.getAttribute('href'))))
         .toEqual(['/vela/library/movies?view=library']);

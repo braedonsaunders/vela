@@ -232,7 +232,6 @@ export function SearchField() {
         onBlur: () => setTvFocused(false),
         accessibilityRole: 'search' as const,
         accessibilityLabel: msg('ui.searchYourLibrary'),
-        nextFocusRight: filterTag,
         nextFocusDown,
       }
     : {};
@@ -269,7 +268,6 @@ export function SearchField() {
                 returnKeyType="search"
                 testID="search-0"
                 nativeID="vela-search"
-                nextFocusRight={filterTag}
                 nextFocusDown={nextFocusDown}
                 focusable={!ownSearchKeyboard}
                 showSoftInputOnFocus={!ownSearchKeyboard}

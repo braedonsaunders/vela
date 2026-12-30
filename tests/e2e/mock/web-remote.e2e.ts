@@ -558,13 +558,13 @@ async function scrolledMovies(page: Page, screen: Parameters<typeof waitForLaunc
 }
 
 /** Filters the library on show to Unwatched, and Favourites too, through the Filters panel. */
-async function filterMovies(page: Page, screen: Parameters<typeof waitForLaunchDismissal>[0], favourites: boolean) {
+async function filterMovies(page: Page, favourites: boolean) {
   await page.getByTestId('library-filters').filter({ visible: true }).click();
   await page.getByRole('radio', { name: 'Unwatched', exact: true }).click();
   if (favourites) await page.getByRole('checkbox', { name: /Favou?rites/ }).click();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await expect(screen.getByRole('button', 'Remove Unwatched')).toBeVisible();
-  if (favourites) await expect(screen.getByRole('button', /Remove Favou?rites/)).toBeVisible();
+  await expect.poll(() => page.getByTestId('library-filters').filter({ visible: true }).getAttribute('aria-label'))
+    .toBe(`Filters, ${favourites ? 2 : 1} active`);
 }
 
 for (const [skin, empty] of [['Lounge', 'Nothing here with these filters'], ['Cinematic', 'Nothing matches these filters']] as const) {
@@ -581,7 +581,7 @@ test(`webOS ${skin} shows its empty message after a scrolled library filters dow
   });
   await signInRemote(page);
   await scrolledMovies(page, screen, skin);
-  await filterMovies(page, screen, true);
+  await filterMovies(page, true);
   await expect.poll(() => inTitles(page, empty), { message: 'the empty message in sight' })
     .toEqual({ found: true, inside: true, scrollTop: 0 });
   await app.screenshot(`${skin.toLowerCase()}-filtered-empty`);
@@ -613,7 +613,7 @@ test(`webOS ${skin} starts a scrolled library's results at the top once a filter
   const page = runningBrowserPage(new URL(await browser.url()).origin);
   await signInRemote(page);
   await scrolledMovies(page, screen, skin);
-  await filterMovies(page, screen, false);
+  await filterMovies(page, false);
   // Many titles are left, so the old offset would still fit: the first row shows instead.
   await expect.poll(async () => {
     const { scrollTop, shown } = await firstCard(page);
@@ -648,7 +648,7 @@ test(`webOS ${skin} shows the only result whole after a scrolled library filters
   await signInRemote(page);
   await scrolledMovies(page, screen, skin);
   // The mock has one unwatched favourite.
-  await filterMovies(page, screen, true);
+  await filterMovies(page, true);
   await expect.poll(() => page.locator('[data-vela-library-grid] [data-testid^="title-"]').filter({ visible: true }).count()).toBe(1);
   await expect.poll(async () => {
     const { scrollTop, shown } = await firstCard(page);

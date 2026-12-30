@@ -18,10 +18,6 @@ function searchDirection(key: string, current: Element, scope: Document | Elemen
   const row = current.closest('[data-vela-search-row]');
   const result = current.closest('[data-vela-search-result]');
   if (!row && !result) return;
-  if (row && key === 'ArrowRight' && current.id !== 'search-filters') {
-    const filters = row.querySelector<HTMLElement>('#search-filters');
-    if (filters && directionTargetEligible(filters)) return filters;
-  }
   if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
   if (key === 'ArrowUp' && !result || key === 'ArrowDown' && !row) return;
   const page = current.closest('main') ?? scope;
@@ -35,6 +31,15 @@ function searchDirection(key: string, current: Element, scope: Document | Elemen
   const input = page.querySelector<HTMLElement>('[data-vela-search-row] #vela-search');
   if (input && directionTargetEligible(input)) return input;
   return page.querySelector<HTMLElement>('[data-vela-search-row] [data-testid="vela-search-keyboard-button"]') ?? undefined;
+}
+
+/** Stepping sideways from the page into its menu lands on the page's own entry, not on what happens to
+ * stand level with it (Index keeps the profile there). */
+function currentDestination(key: string, nearest: HTMLElement, current: Element | null, targets: readonly HTMLElement[]) {
+  if (!current?.closest('main') || nearest.closest('main')) return;
+  const sign = key === 'ArrowLeft' ? -1 : 1;
+  return targets.find(el => el instanceof HTMLAnchorElement && el.pathname === location.pathname
+    && el.closest('nav, [role="navigation"]') && sign * (center(el).x - center(current).x) > 0);
 }
 
 function move(event: KeyboardEvent, tv = false) {
@@ -56,10 +61,11 @@ function move(event: KeyboardEvent, tv = false) {
   const targets = Array.from(candidates.querySelectorAll<HTMLElement>(focusable)).filter(el => el !== current
     && (!tv || !el.matches('[data-vela-tab-only], [data-vela-pointer-only]')) && directionTargetEligible(el));
   const searchTarget = tv && current && scope.contains(current) ? searchDirection(event.key, current, scope) : undefined;
-  const target = searchTarget ?? (current instanceof HTMLElement && current !== document.body && scope.contains(current)
+  const nearest = searchTarget ?? (current instanceof HTMLElement && current !== document.body && scope.contains(current)
     && (!tv || directionTargetEligible(current))
     ? nextDirectionalTarget(center(current), event.key, targets, center)
     : targets[0]);
+  const target = tv && horizontal && nearest ? currentDestination(event.key, nearest, current, targets) ?? nearest : nearest;
   if (target || tv && candidates !== document) event.preventDefault();
   target?.focus();
 }

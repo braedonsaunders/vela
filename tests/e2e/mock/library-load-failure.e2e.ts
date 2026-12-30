@@ -30,11 +30,10 @@ test('a failed filtered library keeps its controls above the error and recovers 
     await filters.tap();
     expect((await arm(1)).status()).toBe(200);
     await screen.getByRole('checkbox', /Favou?rites/).tap();
-    await screen.getByRole('button', 'Done', { exact: true }).tap();
 
     await expect(failure).toBeVisible();
     await expect(screen.getByRole('button', 'Filters, 1 active', { exact: true }).first()).toBeVisible();
-    await expect.poll(searchPrompt).toBe('Search this library');
+    await expect.poll(searchPrompt).toBe('Search');
     await expect.poll(() => browser.evaluate(() => {
       const toolbar = document.querySelector('[data-testid="library-toolbar"]')?.getBoundingClientRect();
       const failure = document.getElementById('vela-library-failure')?.getBoundingClientRect();

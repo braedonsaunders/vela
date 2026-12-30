@@ -510,6 +510,8 @@ test('Plex letters fit a desktop window, spread on a short one and keep Jump for
     expect(await scrollBar()).toBe(bar);
 
     buckets = directory.slice(0, 2);
+    // Below 900 wide the row folds Jump into Sort.
+    await page.setViewportSize({ width: 1440, height: 500 });
     await page.goto(origin + library);
     // The loading toolbar can draw its own Jump until the library settles.
     await firstRow(page).waitFor();
