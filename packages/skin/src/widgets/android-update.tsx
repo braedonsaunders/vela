@@ -1,43 +1,29 @@
 import { msg, type AndroidUpdateState } from '@vela/core';
+import { useState } from 'react';
 import { View } from 'react-native';
+import { updateAction, updateStatus, type UpdateAction } from './android-update-copy';
 import { Pill, Words } from './common/controls';
 import { useLook } from './common/look';
 
 export type UpdateControls = { version: string; state: AndroidUpdateState; check(): void; act(): void };
 
-function updateCopy(state: AndroidUpdateState) {
-  switch (state.phase) {
-    case 'idle': return {};
-    case 'checking': return { status: msg('updates.checking') };
-    case 'current': return { status: msg('updates.current') };
-    case 'available': return { status: msg('updates.available', { version: state.update.version }), action: msg('updates.update') };
-    case 'downloading': return { status: msg('updates.downloading', { percent: state.percent }) };
-    case 'paused': return { status: msg('updates.paused'), action: msg('updates.resume') };
-    case 'verifying': return { status: msg('updates.verifying') };
-    case 'ready': return {
-      status: msg('updates.ready'),
-      reason: state.reason && msg(`updates.failure.${state.reason}`),
-      action: msg('updates.install'),
-    };
-    case 'permission': return { status: msg('updates.permission'), action: msg('updates.openSettings') };
-    case 'installing': return { status: msg('updates.installing') };
-    case 'failed': return { status: msg(`updates.failure.${state.reason}`), action: msg('ui.tryAgain') };
-  }
-}
-
-export function AndroidUpdateRow({ update }: { update: UpdateControls }) {
-  const { status, action, reason } = updateCopy(update.state);
+export function AndroidUpdateRow({ update: { version, state, check, act } }: { update: UpdateControls }) {
   const { px } = useLook();
-  const busy = update.state.phase === 'checking' || update.state.phase === 'downloading' || update.state.phase === 'verifying' || update.state.phase === 'installing';
+  const [shown, setShown] = useState<UpdateAction>();
+  const { action, working } = updateAction(state, shown);
+  if (action !== shown) setShown(action);
+  const status = updateStatus(state);
+  const reason = state.phase === 'ready' && state.reason ? msg(`updates.failure.${state.reason}`) : undefined;
+  const checking = state.phase === 'checking';
   return <View testID="android-update-row" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: px(10) }}>
-    <Words rows={{ color: '$ui.inkSecondary' }}>{msg('diagnostics.version', { version: update.version })}</Words>
-    {status && <View style={{ flexShrink: 1 }} accessibilityLiveRegion={update.state.phase === 'downloading' ? 'none' : 'polite'}>
+    <Words rows={{ color: '$ui.inkSecondary' }}>{msg('diagnostics.version', { version })}</Words>
+    {status && <View style={{ flexShrink: 1 }} accessibilityLiveRegion={state.phase === 'downloading' ? 'none' : 'polite'}>
       <Words rows={{ color: '$ui.inkSecondary' }}>{status}</Words>
       {reason && <Words rows={{ color: '$ui.inkSecondary' }}>{reason}</Words>}
     </View>}
-    <Pill documentUnits height={40} label={msg('updates.check')} disabled={busy}
-      testID="check-for-updates" focusId="check-for-updates" onPress={update.check} />
-    {action && <Pill documentUnits height={40} label={action} onPress={update.act}
+    <Pill documentUnits height={40} label={msg('updates.check')} busy={checking} disabled={working && !checking}
+      testID="check-for-updates" focusId="check-for-updates" onPress={check} />
+    {action && <Pill documentUnits height={40} label={msg(action)} busy={working && !checking} onPress={act}
       focusId="android-update-action" testID="android-update-action" />}
   </View>;
 }

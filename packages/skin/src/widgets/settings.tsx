@@ -80,6 +80,15 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
     sizeRow.current = { scale, bottom };
     if (before && before.scale !== scale) page.current?.scrollTo({ y: Math.max(0, offset.current + bottom - before.bottom), animated: false });
   };
+  const extent = useRef({ content: 0, view: 0 });
+  // The update row closes the page: while its words and buttons grow, the end of the page stays in view.
+  const holdEnd = (_width: number, content: number) => {
+    const before = extent.current.content;
+    extent.current.content = content;
+    if (update && before && content > before && offset.current + extent.current.view >= before - size(33)) {
+      page.current?.scrollToEnd({ animated: false });
+    }
+  };
   useEffect(() => {
     const panel = controls.current;
     // React Native also exposes HTMLElement, but its native views have no CSS selector API.
@@ -118,7 +127,8 @@ export function SettingsScreen({ active = true, onBack, keyboard, interfaceSize,
     return () => document.removeEventListener('keydown', keyDown);
   }, [active, onBack]);
   return (
-    <ScrollView ref={page} testID="settings-screen" style={{ flex: 1 }} scrollEventThrottle={16} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; }}>
+    <ScrollView ref={page} testID="settings-screen" style={{ flex: 1 }} scrollEventThrottle={16} onScroll={event => { offset.current = event.nativeEvent.contentOffset.y; }}
+      onLayout={event => { extent.current.view = event.nativeEvent.layout.height; }} onContentSizeChange={holdEnd}>
       <View ref={controls} style={{ width: '100%', maxWidth: size(720), alignSelf: 'center', paddingHorizontal: size(20), paddingTop: size(16), paddingBottom: size(32), gap: size(24) }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: size(14) }}>
           <RoundButton inPoints icon="back" size={size(44)} label={msg('ui.back')} onPress={onBack} testID="settings-back" />
