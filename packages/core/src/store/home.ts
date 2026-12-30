@@ -1,7 +1,7 @@
 // Home: the server's heroes and rows, more rows as the viewer scrolls, more items as a row pages,
 // and the libraries the shell lists as destinations.
 import type * as V from '../wire';
-import { libraryExperience } from '../library-presentation';
+import { libraryCardArtwork, libraryExperience } from '../library-presentation';
 import { canOpenCard, canOpenExperience, isInteractiveLibrary, visibleHome } from '../library-visibility';
 import { mediaClass } from '../media';
 import { hasClientDeclaration, hasLateLibraries, needsHomeChannelProbe, type LateLibraries } from '../adapter/capabilities';
@@ -1020,7 +1020,7 @@ export class Home {
         if (!data || data.id !== row.id || data.continuation === 'more' && !data.nextCursor) break;
         const items = data.items
           .filter(item => keepsHeroTitles(row.purpose) || item.kind !== 'title' || !featured.has(item.title.id))
-          .map(item => entry(item, images, this.artWidth()))
+          .map(item => libraryCardArtwork(entry(item, images, this.artWidth()), row.card))
           .filter(item => !seen.has(item.id) && !!seen.add(item.id));
         next = { ...next, items: [...next.items, ...items], nextCursor: data.nextCursor ?? '', continuation: data.continuation };
       }
@@ -1205,7 +1205,7 @@ export class Home {
           const seen = new Set(current.items.map(item => item.id));
           const items = data.items
             .filter(item => keepsHeroTitles(current.purpose) || item.kind !== 'title' || !featured.has(item.title.id))
-            .map(item => entry(item, images, this.artWidth()))
+            .map(item => libraryCardArtwork(entry(item, images, this.artWidth()), current.card))
             .filter(item => !seen.has(item.id) && !!seen.add(item.id));
           // Cards a library was named for while the page was read take it.
           const named = withNamedLibraries(items, this.namedLibraries());

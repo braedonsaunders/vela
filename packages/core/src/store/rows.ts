@@ -1,5 +1,6 @@
 import type { Row } from '../models';
 import { feedRow } from '../discovery/models';
+import { libraryCardArtwork } from '../library-presentation';
 import type { Connection } from '../adapter/connection';
 import type { VelaState } from './index';
 import type { Session } from './session';
@@ -20,7 +21,7 @@ export function mergeRow(previous: Row, page: Row): Row {
       const key = `${item.kind}:${item.id}`;
       if (seen.has(key)) return false;
       seen.add(key); return true;
-    })] };
+    }).map(item => libraryCardArtwork(item, previous.card))] };
 }
 
 /**
