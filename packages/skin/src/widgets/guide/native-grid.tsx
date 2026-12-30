@@ -475,8 +475,8 @@ function NativeGuideGridContent(props: NativeGridProps & { touchMetrics?: TouchM
   [cornerCount, slimCorner, model.day, model.dayLabel, model.startsAt, firstDay, lastDay, locale]);
   const nameMotion = !props.still && !props.lite;
   const deltaRows = Surface.rowDeltas === true && !nowList;
-  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway) : undefined,
-    [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings, wideTouchRunway]);
+  const prepared = useMemo(() => deltaRows ? androidGuideRowCache(look, small, touch, scale, row, startsAt, Surface.compactListings, wideTouchRunway || androidTV) : undefined,
+    [deltaRows, look, small, touch, scale, row, startsAt, locale, Surface.compactListings, wideTouchRunway, androidTV]);
   const androidClock = useMemo(() => deltaRows ? {
     locale: locale.formatLocale,
     minutesLeft: msg('live.minutesLeft', { minutes: '{minutes}' }),
