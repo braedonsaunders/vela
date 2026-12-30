@@ -1267,7 +1267,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       routeLayout?.scrollY.set(Math.max(0, e.nativeEvent.contentOffset.y));
       routeLayout?.scrolled();
     } : rowScroll ? (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (homeScroll) noteHomeShelfScroll(scrollRef);
+      if (homeScroll) noteHomeShelfScroll(scrollRef, rowScroll);
       onPagerScroll?.(e);
       rowScroll.scrolled();
       parentPosterOutline?.refresh(rowScroll);
@@ -1310,7 +1310,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         refreshControl={route && host.refresh && Platform.OS !== 'web' && !Platform.isTV ? <RefreshControl refreshing={!!host.refreshing} onRefresh={host.refresh} /> : undefined}
         StickyHeaderComponent={NativeStickyHeader}
         showsHorizontalScrollIndicator={false} showsVerticalScrollIndicator={!horizontal && !Platform.isTV && !letterHandle} onScroll={navigation?.onScroll ?? onScroll} scrollEventThrottle={navigationStrip || previewRow ? 16 : 64}
-        onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef) : undefined}
+        onMomentumScrollBegin={homeScroll ? () => noteHomeShelfScroll(scrollRef, rowScroll) : undefined}
         onMomentumScrollEnd={homeScroll ? () => endHomeShelfScroll(scrollRef) : undefined}
         {...(openingAtTop ? { onScrollBeginDrag: () => { openingMoved.current = true; } } : {})}
         onLayout={navigation?.onLayout ?? mediaViewport?.onLayout ?? onPagerLayout}
