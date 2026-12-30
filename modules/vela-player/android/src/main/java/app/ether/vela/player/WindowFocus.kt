@@ -84,6 +84,26 @@ object WindowFocus {
     return current != null && current !== from && current.isShown || enter(from, direction, next)
   }
 
+  /** A press in [direction] from a control that names where it goes (nextFocusDown and the like). Android
+   * passes over a named view that isn't focusable, and React Native TV leaves a focus guide so for good once
+   * a focused control inside it was removed: Down from the bar over a page then found nothing. The named
+   * guide still takes focus for its controls, so it is asked itself. */
+  fun follow(from: View, direction: Int): Boolean {
+    val id = when (direction) {
+      View.FOCUS_UP -> from.nextFocusUpId
+      View.FOCUS_DOWN -> from.nextFocusDownId
+      View.FOCUS_LEFT -> from.nextFocusLeftId
+      View.FOCUS_RIGHT -> from.nextFocusRightId
+      else -> View.NO_ID
+    }
+    if (id == View.NO_ID || !from.hasWindowFocus()) return false
+    val root = from.rootView
+    if (root.findFocus() !== from) return false
+    val named = root.findViewById<View>(id) ?: return false
+    if (named.isFocusable || contains(named, from) || !eligible(named, root)) return false
+    return move(from, named, direction)
+  }
+
   internal fun recover(scope: View, preferred: View?) {
     route = WeakReference(scope)
     val root = scope.rootView
