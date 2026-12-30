@@ -14,8 +14,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
 import { useConfirmAction } from './common/confirm';
 import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
-import { resolutionClass } from './player/bar-facts';
-import { rate } from './player/present';
+import { downloadChoices } from './download-choices';
 import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
@@ -561,11 +560,7 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
           {busy || preparation ? <Text testID="download-preparation-progress" accessibilityLiveRegion="polite"
             style={look.text({ color: '$ui.inkSecondary' })}>
             {progress == null ? 'Waiting for the server…' : `Preparing · ${progress}%`}
-          </Text> : choices?.options.map((option, index) => {
-            const label = option.mode === 'original' ? msg('data.original') : [
-              resolutionClass({ width: option.width ?? 0, height: option.height ?? 0 }) || 'Converted',
-              rate(option.videoBitrate),
-            ].filter(Boolean).join(' · ');
+          </Text> : choices && downloadChoices(choices.options).map(({ option, label }, index) => {
             return <VersionControl key={option.qualityId} label={label} disabled={busy}
               controlRef={index === 0 ? entry : undefined} testID={`download-quality-${option.qualityId}`}
               run={() => void download({ versionId: choices.versionId, qualityId: option.mode === 'convert' ? option.qualityId : undefined })}>
