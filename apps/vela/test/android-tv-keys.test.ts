@@ -80,3 +80,15 @@ test('the native guide and collections refresh preview activity without forwardi
   expect(guide).toContain('noteVelaNativeRemoteActivity(event)');
   expect(collection).toContain('noteVelaNativeRemoteActivity(event)');
 });
+
+test('a press swallowed by a focus guide enters the guide, but a scroll or an editor keeps its press', async () => {
+  const source = await mainActivity();
+  const tail = source.slice(source.lastIndexOf('velaArmFocusMove(focused, type)'));
+  const native = tail.indexOf('val handled = super.dispatchKeyEvent(event)');
+  const kept = tail.indexOf('return handled');
+  const entered = tail.indexOf('WindowFocus.enter(focused, direction) || handled');
+  expect(native).toBeGreaterThan(-1);
+  expect(kept).toBeGreaterThan(native);
+  expect(entered).toBeGreaterThan(kept);
+  expect(tail.slice(native, kept)).toContain('is android.widget.EditText || velaScrollAround(focused');
+});
