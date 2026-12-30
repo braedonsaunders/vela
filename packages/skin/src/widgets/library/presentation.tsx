@@ -17,7 +17,7 @@ import { Button, COMPACT_CHIP, control, controlText, useCompactControls } from '
 import { anchorOf, ToolbarChoices, type Anchor } from '../common/choice-panel';
 import { FiltersPanel, JumpPanel, SortPanel } from './filters';
 import { activeJumpBucket, useJumpFocus } from './jump';
-import { LibraryBackContext, PinnedLibraryStrip } from './back';
+import { LibraryBackContext, LibraryTabChoiceContext, PinnedLibraryStrip } from './back';
 import { CHAIN, ToolbarChainProvider, useChainLink, useToolbarChain } from './toolbar-chain';
 
 /** The tab strip is its own scroll owner so large sets cannot squeeze the page. */
@@ -57,6 +57,7 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
   const positions = useRef<Record<string, { x: number; width: number }>>({});
   const [overflow, setOverflow] = useState({ before: false, after: false });
   const selected = useSelectedTab(tabs.length > 1);
+  const choice = useContext(LibraryTabChoiceContext);
   const update = () => {
     const { x, width, content } = metrics.current;
     setOverflow(old => {
@@ -94,7 +95,9 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
           positions.current[tab.id] = event.nativeEvent.layout;
           if (activeId === tab.id) reveal(tab.id);
         }}
-        onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id} onPress={() => select(tab.id)} />)}
+        preferred={activeId === tab.id && choice?.takes(tab.id)} onBlur={() => choice?.left(tab.id)}
+        onFocus={() => reveal(tab.id, true)} selected={activeId === tab.id}
+        onPress={() => { choice?.choose(tab.id); select(tab.id); }} />)}
     </ScrollView>
     {(['left', 'right'] as const).map(edge => overflow[edge === 'left' ? 'before' : 'after'] && (
       <LinearGradient key={edge} testID={`library-tabs-fade-${edge}`} pointerEvents="none" colors={['transparent', look.ui.page]}

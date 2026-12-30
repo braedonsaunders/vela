@@ -3,7 +3,7 @@ import { Platform, View } from 'react-native';
 import { focusOn, hasOpenEscapeScope, type Focusable } from '../../escape';
 import { holdBack } from '../../menu-key';
 import { isTvFormFactor } from '../../tv-focus';
-import { LIBRARY_BACK_HOLD, libraryBackStep } from './back-step';
+import { LIBRARY_BACK_HOLD, libraryBackStep, libraryTabChoice } from './back-step';
 
 /** True inside a library toolbar drawn outside the scrolling titles (render-box pins a ten-foot
  * library's sticky toolbar; the gallery draws its header above its timeline). Only such a strip takes
@@ -35,6 +35,8 @@ export const LibraryBackContext = createContext<{
   subscribe(listener: () => void): () => void;
 } | null>(null);
 
+export const LibraryTabChoiceContext = createContext<ReturnType<typeof libraryTabChoice> | null>(null);
+
 /** A library card's own focus and blur, for its Back to the selected tab; undefined outside a ten-foot library. */
 export function useLibraryCard(card: boolean): { focus(node: Focusable | null, nativeNode?: Focusable | null): void; blur(): void } | undefined {
   const region = useContext(LibraryBackContext);
@@ -56,6 +58,7 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
   const tenFoot = isTvFormFactor();
   const enabled = active && tenFoot;
   const ref = useRef<ComponentRef<typeof View>>(null);
+  const [choice] = useState(() => libraryTabChoice());
   const [step] = useState(() => libraryBackStep<Focusable, LibraryCard>(onBack => holdBack(onBack, LIBRARY_BACK_HOLD), node => {
     if (!node.requestTVFocus && !node.focus) return false;
     focusOn(node);
@@ -125,9 +128,9 @@ export function LibraryBackRegion({ active, children }: { active: boolean; child
     };
   }, [enabled, step]);
 
-  return <LibraryBackContext.Provider value={tenFoot ? step : null}>
+  return <LibraryBackContext.Provider value={tenFoot ? step : null}><LibraryTabChoiceContext.Provider value={tenFoot ? choice : null}>
     <View ref={ref} collapsable={false} style={{ flex: 1 }}>{children}</View>
-  </LibraryBackContext.Provider>;
+  </LibraryTabChoiceContext.Provider></LibraryBackContext.Provider>;
 }
 
 /** Drawn, enabled and at least partly inside every box that clips it, the titles' scroll view among
