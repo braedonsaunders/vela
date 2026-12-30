@@ -9,7 +9,7 @@ import { TextField } from './common/text-field';
 import { SearchKeyboard } from './search/search-keyboard';
 import { guidedTvFocus, useOwnTvKeyboard } from '../tv-focus';
 import { withClientStrings } from '../resolve/client-strings';
-import { SearchChoices, VelaKeyboardButton, useSearchHistory } from './search/search-choices';
+import { RecentSearches, VelaKeyboardButton, useSearchHistory } from './search/search-choices';
 import { useQueryText } from './search/query-text';
 import { useSearchFocus } from './search/use-search-focus';
 import { useSearchDoneFocus } from './search/done-focus';
@@ -105,7 +105,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
         {field}
         <VelaKeyboardButton labelStyle={quiet} control={entry} onPress={openKeyboard} />
       </View>
-      <SearchChoices text={query.text} onPick={query.change} labelStyle={quiet} />
+      {!query.text.trim() && <RecentSearches onPick={query.change} labelStyle={quiet} />}
       {typing && (
         <SearchKeyboard label={label ?? msg('ui.searchYourLibrary')} value={query.text}
           placeholder={placeholder} doneLabel="Done"

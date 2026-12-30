@@ -5,7 +5,9 @@ import { PreferredRouteFocus } from './focus-boundary';
 // Select the renderer for each node and compose document routes and their host providers.
 import { homeFocusOwner, preferredFocusDestination } from './home-focus-owner';
 import type { Focusable } from './escape';
-import { SearchField } from './widgets/search/search-field';
+import { SearchField, SystemSearchFilters } from './widgets/search/search-field';
+import { SearchNavigation } from './widgets/search/navigation';
+import { systemSearch } from './widgets/search/system-search';
 import { ScreenActive } from './screen-active';
 import { HomeWarmup } from './home-warmup';
 import { HomeSecondaryContent } from './home-secondary-content';
@@ -285,6 +287,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const warmHomePages = liteRender() || !!host.nativeCollections?.HomeFocusScope;
   const letters = (!systemTvFocus() || PressScope) && host.env.route === 'library' && active && !loadingLibraryNav && !hideLibraryViews
     && host.env.library?.letterStrip && letterMode && host.doc.libraryLetters;
+  const searchRoute = host.env.route === 'search';
+  const pageLead = searchEntry ? <SearchField /> : searchRoute && systemSearch() ? <SystemSearchFilters /> : routeLead;
   const content = (
     <>
       {/* The failure has no loading cover. Let the toolbar take up its full height, including chips. */}
@@ -292,7 +296,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       <HomeSecondaryContent.Provider value={showHomeSecondary}><TrackedHost host={host}><NavFit.Provider value={null}>
         <EpisodeNavigation.Provider value={episodeNav}><RouteFocusContext.Provider value={focus}>
           <RouteLayout.Provider value={layout}><LetterFacts.Provider value={letterFacts}>
-          <RouteLead.Provider value={searchEntry ? <SearchField /> : routeLead}><HomeLeadLayout.Provider value={leadLayout}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
+          <RouteLead.Provider value={pageLead}><HomeLeadLayout.Provider value={leadLayout}><CompactHeroCopy.Provider value={compactHero}><ReflowTitleActions.Provider value={reflowTitleActions}>
             <InstantContent.Provider value={section && host.env.load === 'ready'}>
               <HiddenLibraryNav.Provider value={hideLibraryViews || floatingLibraryNav}>
                 {floatingLibraryNav && host.env.load === 'loading' ? (
@@ -319,13 +323,14 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
       {failedLibrary ? null : libraryNav}
     </>
   );
+  const pageContent = searchRoute ? <SearchNavigation search={host.env.search}>{content}</SearchNavigation> : content;
   if (PressScope) return <PressScope style={{ flex: 1 }} enabled={!!letters}
     onDirectionPress={({ nativeEvent }) => {
       if (letters && entersLetterStrip(nativeEvent)) layout.enterLetters?.();
-    }}>{content}</PressScope>;
+    }}>{pageContent}</PressScope>;
   return detailRoute(host, node)
-    ? <PaintBoundary>{content}</PaintBoundary>
-    : <View style={{ flex: 1 }}>{content}</View>;
+    ? <PaintBoundary>{pageContent}</PaintBoundary>
+    : <View style={{ flex: 1 }}>{pageContent}</View>;
 }
 
 function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0] & {

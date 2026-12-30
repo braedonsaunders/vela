@@ -14,6 +14,29 @@ function center(el: Element) {
   return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
 }
 
+function searchDirection(key: string, current: Element, scope: Document | Element): HTMLElement | undefined {
+  const row = current.closest('[data-vela-search-row]');
+  const result = current.closest('[data-vela-search-result]');
+  if (!row && !result) return;
+  if (row && key === 'ArrowRight' && current.id !== 'search-filters') {
+    const filters = row.querySelector<HTMLElement>('#search-filters');
+    if (filters && directionTargetEligible(filters)) return filters;
+  }
+  if (key !== 'ArrowUp' && key !== 'ArrowDown') return;
+  if (key === 'ArrowUp' && !result || key === 'ArrowDown' && !row) return;
+  const page = current.closest('main') ?? scope;
+  const firstResult = Array.from(page.querySelectorAll<HTMLElement>('[data-vela-search-result]'))
+    .find(control => scope.contains(control) && directionTargetEligible(control));
+  if (!firstResult) return;
+  if (row) return firstResult;
+  const first = firstResult.getBoundingClientRect();
+  const rect = result!.getBoundingClientRect();
+  if (rect.top >= first.bottom || rect.bottom <= first.top) return;
+  const input = page.querySelector<HTMLElement>('[data-vela-search-row] #vela-search');
+  if (input && directionTargetEligible(input)) return input;
+  return page.querySelector<HTMLElement>('[data-vela-search-row] [data-testid="vela-search-keyboard-button"]') ?? undefined;
+}
+
 function move(event: KeyboardEvent, tv = false) {
   if (!isDirection(event.key) || event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const current = document.activeElement;
@@ -32,10 +55,11 @@ function move(event: KeyboardEvent, tv = false) {
   const candidates = row && scope.contains(row) ? row : scope;
   const targets = Array.from(candidates.querySelectorAll<HTMLElement>(focusable)).filter(el => el !== current
     && (!tv || !el.matches('[data-vela-tab-only], [data-vela-pointer-only]')) && directionTargetEligible(el));
-  const target = current instanceof HTMLElement && current !== document.body && scope.contains(current)
+  const searchTarget = tv && current && scope.contains(current) ? searchDirection(event.key, current, scope) : undefined;
+  const target = searchTarget ?? (current instanceof HTMLElement && current !== document.body && scope.contains(current)
     && (!tv || directionTargetEligible(current))
     ? nextDirectionalTarget(center(current), event.key, targets, center)
-    : targets[0];
+    : targets[0]);
   if (target || tv && candidates !== document) event.preventDefault();
   target?.focus();
 }

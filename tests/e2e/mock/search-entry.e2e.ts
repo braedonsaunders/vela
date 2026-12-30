@@ -43,7 +43,9 @@ test('the header opens a separate Search page with its field focused', async ({ 
 
   await expect(input).toBeFocused();
   expect(new URL(await browser.url()).pathname).toBe('/vela/search');
-  await expect(screen.getByRole('heading', 'Search', { exact: true })).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'Search', exact: true });
+  await expect.poll(() => heading.count()).toBe(1);
+  expect(await heading.evaluate(node => getComputedStyle(node).color)).toBe('rgba(0, 0, 0, 0)');
   await expect(screen.getByTestId('hero-primary')).not.toBeVisible();
 
   await app.open('/vela/');
@@ -92,10 +94,31 @@ test('the TV layout opens Search with the D-pad and shows results while typing',
   await page.keyboard.press('Enter');
   await expect(input).toBeFocused();
   await page.keyboard.type('0');
-  await expect(screen.getByRole('heading', 'Results for “0”', { exact: true })).toBeVisible();
+  await expect.poll(() => page.getByRole('heading', { name: 'Results for “0”', exact: true }).count()).toBe(1);
   await input.fill('The Last Observatory');
   const result = page.getByTestId('title-title-1-1').filter({ visible: true });
   await expect.poll(() => result.count()).toBe(1);
+
+  const searchFilters = screen.getByTestId('search-filters');
+  const clear = screen.getByTestId('search-clear');
+  const first = screen.getByTestId('title-title-1-1');
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  await expect(searchFilters).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect(clear).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(searchFilters).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(screen.getByRole('button', 'Done', { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(searchFilters).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
+  await page.keyboard.press('ArrowUp');
+  await expect(input).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(first).toBeFocused();
 
   await app.open('/vela/library/movies?view=library');
   const libraryTab = page.getByRole('tab', { name: 'Library', exact: true }).filter({ visible: true });
@@ -146,14 +169,14 @@ test('the TV on-screen keyboard enters a search without typing into the field', 
   for (const letter of 'observ') {
     await screen.getByTestId(`search-0-keyboard-char-${letter.charCodeAt(0)}`).tap();
   }
-  const heading = page.getByText('Results for “observ”', { exact: true }).filter({ visible: true });
-  await expect.poll(() => heading.count()).toBe(1);
   const result = page.getByTestId('title-title-1-1').filter({ visible: true });
   await expect.poll(() => result.count()).toBe(1);
   await expect(screen.getByTestId('search-0-keyboard')).toBeVisible();
   await expect(screen.getByTestId('search-0-keyboard-line')).toHaveValue('observ');
   await screen.getByTestId('search-0-keyboard-done').tap();
   await expect(screen.getByTestId('search-0-keyboard')).toBeHidden();
-  await expect(screen.getByRole('heading', 'Results for “observ”', { exact: true })).toBeVisible();
+  const heading = page.getByRole('heading', { name: 'Results for “observ”', exact: true });
+  await expect.poll(() => heading.count()).toBe(1);
+  expect(await heading.evaluate(node => getComputedStyle(node).color)).toBe('rgba(0, 0, 0, 0)');
   await app.screenshot('tv-search-from-on-screen-keyboard');
 });

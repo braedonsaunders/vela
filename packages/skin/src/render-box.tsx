@@ -84,6 +84,7 @@ import { rowLinkTakesDirectionalFocus } from './focus-stop-policy';
 import { Backdrop, BackgroundImage, Mask } from './render-box-paint';
 import { blurSurfaceBackground, supportsBackdropBlur } from './backdrop-blur';
 import { HomeShelf, GridCell, GridTrack, WindowedGrid, endHomeShelfScroll, noteHomeShelfScroll } from './render-repeat';
+import { SearchResultFirstRow, SearchResultNavigation, searchResultLane, useSearchResultUp } from './widgets/search/navigation';
 import { AView, Band, Direction, FullWidthSection, Group, GroupReporter, HomeLeadLayout, HomeEntryControl, HomeEntryDestination, HomeFocusOwner, HomeHeaderControl, HomeHeaderDestination, HomeScrollFocus, IDLE, InHeader, Inherited, InstantContent, Leaving, LetterFacts, MENU_LEAVE, Measuring, NavFit, PointerInheritance, PressLabelContent, ROOT_CONTEXT, ReadingStop, ReflowTitleActions, RouteLayout, RouteLead, RowScroll, ShellBacking, ShellHeader, SurfaceSlots, Unfocusable, a11yProps, boxTranslation, detailRoute, frameFor, readsActivity, rowsFor, screenPress, scrollListeners, shrinkFor, split, stableRadiusFor, translatedBox, type Interaction, type RenderNode, type ScrollListeners, focusLook, uiOf, useChangeMotion, useGroupLook, viewportHeaderTop, viewportHeight, viewportWidth, web } from './render-shared';
 
 const ScrollingNavigation = createContext<((view: Focusable) => () => void) | null>(null);
@@ -686,6 +687,10 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
   const episodeNav = useContext(EpisodeNavigation);
   const parentReveal = useContext(RevealContext);
   const gridCell = useContext(GridCell);
+  const searchLane = env.route === 'search' ? searchResultLane(node.press?.action, ctx) : undefined;
+  const firstSearchRow = searchLane ? use(SearchResultFirstRow) : false;
+  const searchUp = useSearchResultUp(firstSearchRow ? searchLane : undefined);
+  const searchNavigation = firstSearchRow ? use(SearchResultNavigation) : null;
   const offsetY = useRef(0);
   const canFocusHome = !!node.press && env.route === 'home' && (inHeader || inHero || !!ctx.row);
   const header = route || hero || node.role === 'navigation' || canFocusHome ? use(ShellHeader) : null;
@@ -1396,6 +1401,8 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
       const unregister = registerButton(target);
       const unfocusPrimary = detailPlayFocusId ? focusTarget(detailPlayFocusId)(target) : undefined;
       const untrack = press ? trackButton(target, `${press.action}:${fill(press.arg, ctx, env)}`, pressScope) : undefined;
+      const unsearch = searchNavigation && searchLane && press && focusable && !disabled
+        ? searchNavigation.register(target, `${press.action}:${fill(press.arg, ctx, env)}`, searchLane) : undefined;
       const contextTarget = web && hasContextMenu ? target as unknown as HTMLElement : undefined;
       const contextHandler = contextTarget ? (event: Event) => openPointerMenu(event as unknown as Parameters<typeof openPointerMenu>[0]) : undefined;
       if (contextTarget && contextHandler) contextTarget.addEventListener('contextmenu', contextHandler);
@@ -1432,6 +1439,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         unregister?.();
         unfocusPrimary?.();
         untrack?.();
+        unsearch?.();
         unpage?.();
         leaveButton(target);
         if (contextTarget && contextHandler) contextTarget.removeEventListener('contextmenu', contextHandler);
@@ -1498,7 +1506,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
         {...(href ? { href } : {})}
         pointerEvents={pressPointerEvents(pointer.content, web, isTvFocus() && focusable)}
         focusable={focusable}
-        nextFocusDown={nextFocusDown} nextFocusUp={nextFocusUp}
+        nextFocusDown={nextFocusDown} nextFocusUp={searchUp ?? nextFocusUp}
         {...(web ? { dataSet: {
           velaFocus: 'frame',
           ...(node.brand ? { velaPointerOnly: '' } : {}),
@@ -1506,6 +1514,7 @@ export function Box({ node, ctx, route, hero, measure, cardExpansion, parentArtw
           ...(cardPrimary && rowId ? { velaRowItem: String(ctx.index) } : {}),
           ...(libraryCard && env.route === 'library' && (env.library?.layout ?? 'grid') === 'grid' ? { velaLibraryGridCard: '' } : {}),
           ...(heroSegment ? { velaHeroSegment: String(ctx.index) } : {}),
+          ...(searchLane ? { velaSearchResult: '' } : {}),
         }, onKeyDown: (event) => {
           const key = (event as unknown as { key: string }).key ?? (event.nativeEvent as unknown as { key: string }).key;
           const modifiers = event as unknown as KeyboardEvent;
@@ -1794,8 +1803,7 @@ const stackedActions: ViewStyle = { flexDirection: 'column', alignItems: 'stretc
 function tvGuide(node: Extract<RNode, { kind: 'box' }>, env: Env, band: boolean, ctx: Ctx) {
   if (!Platform.isTV) return undefined;
   const scope = !!node.escape?.length;
-  // Coming down from the centred scope should enter a search group at its first card on
-  // Android TV, even when the group's sparse grid ends well to the left of the scope.
+  // A grouped search can have sparse grids with very different widths. Each is a focus region.
   const searchGrid = guidedTvFocus() && !!ctx.searchSection && fill(node.id, ctx, env).startsWith('vela-search-server-grid-');
   // A wrapper around all shelves is taller than the viewport. Giving it a destination
   // lets its remembered child compete with the hero and the individual shelf guides.

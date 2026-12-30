@@ -18,7 +18,9 @@ test('keeps Live TV selected and shows only channels and programmes', async ({ a
     await screen.getByRole('link', 'Search', { exact: true }).tap();
 
     const page = runningBrowserPage(origin);
-    const library = page.getByTestId('search-library');
+    const library = (name: string) => page.getByRole('radio', { name, exact: true }).and(page.getByTestId('search-library'));
+    const filters = screen.getByTestId('search-filters');
+    const done = screen.getByRole('button', 'Done', { exact: true });
     const title = screen.getByText('A Room with Music', { exact: true });
     const field = screen.getByRole('textbox', 'Search your library', { exact: true });
     const channel = screen.getByTestId('hit-channel-channel-11');
@@ -27,8 +29,10 @@ test('keeps Live TV selected and shows only channels and programmes', async ({ a
     await field.fill('music');
     await expect(title).toBeVisible();
     await expect(channel).toBeVisible();
-    await library.selectOption({ label: 'Live TV' });
-    await expect(screen.getByTestId('search-library')).toHaveValue('vela:live-tv');
+    await filters.tap();
+    await library('Live TV').click();
+    await expect.poll(() => library('Live TV').getAttribute('aria-checked')).toBe('true');
+    await done.tap();
     await expect(channel).toBeVisible();
     await expect(title).not.toBeVisible();
     await expect.poll(hasProgrammes).toBe(true);
@@ -36,9 +40,11 @@ test('keeps Live TV selected and shows only channels and programmes', async ({ a
 
     await field.fill('A Room with Music');
     await expect(screen.getByText('0 results for A Room with Music', { exact: true })).toBeVisible();
-    await expect(screen.getByTestId('search-library')).toHaveValue('vela:live-tv');
     await expect(title).not.toBeVisible();
-    await library.selectOption('');
+    await filters.tap();
+    await expect.poll(() => library('Live TV').getAttribute('aria-checked')).toBe('true');
+    await library('All libraries').click();
+    await done.tap();
     await expect(title).toBeVisible();
   } finally {
     expect((await setGuideOnly(false)).status).toBe(200);

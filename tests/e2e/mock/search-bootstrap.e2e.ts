@@ -21,7 +21,7 @@ test('a direct search displays results while the Home feed is still loading', as
   try {
     // A cold open shares the session but must load the feed again.
     await page.goto(new URL('/vela/search?q=The+Last+Observatory', origin).href);
-    await expect(screen.getByRole('heading', 'Results for “The Last Observatory”', { exact: true })).toBeVisible();
+    await expect.poll(() => page.getByRole('heading', { name: 'Results for “The Last Observatory”', exact: true }).count()).toBe(1);
     const result = page.getByTestId('title-title-1-1').filter({ visible: true });
     await result.waitFor();
     await expect(screen.getByTestId('vela-launch')).toBeHidden();

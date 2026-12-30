@@ -1,38 +1,30 @@
-import { listItemForEvent } from '../../native-list-model';
 import { useNativeMixedList, type ListRow } from '../../native-list';
 // The browse toolbar's Filters, Sort and Jump panels. One compact button opens each: a popover under it
 // on a desktop web page, a sheet from the bottom of a phone, a centred panel on TV (a modal focus
 // scope the D-pad walks from its first control). Every facet, kind, watched, favourite, genre
 // and year control lives in Filters; a facet's values open in the same panel, with a way back.
-import { useEffect, useRef, useState, createContext, useContext, type ReactNode } from 'react';
-import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewStyle } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Platform, Text, View } from 'react-native';
 import { msg, number, type LibraryJumpBucket, type LibraryModel } from '@vela/core';
 import { useVela } from '@vela/core/react';
 import type { FacetValue, LibraryFacet } from '@vela/protocol/types';
-import { blurSurfaceBackground, supportsBackdropBlur } from '../../backdrop-blur';
 import { controlHeightRows } from '../../control-height';
 import { FocusPressable } from '../../focus';
 import { useHost, type WidgetProps } from '../../host';
-import { holdBack } from '../../menu-key';
-import { systemTvFocus, lastInput } from '../../tv-focus';
+import { LibraryChoices, Panel, PanelHeader, PanelList, Section, usePlacement, type Anchor } from '../common/choice-panel';
 import { Glyph } from '../common/controls';
 import { useFocusClaim } from '../common/focus-claim';
 import { ContentLoader } from '../common/loading';
 import { useLook } from '../common/look';
-import { sheetInsets } from '../common/sheet-layout';
-import { BottomSheet, SheetModal } from '../common/sheet-modal';
 import { TextField } from '../common/text-field';
 import { activeJumpBucket, JUMP_TILE_GAP, jumpGridColumns, jumpGridRows, jumpTo } from './jump';
 import { Button, CENTRED, ToolbarField } from './toolbar-controls';
 import { activeFilters, clearFiltersArg, facetLabel, lockedFacet } from './toolbar-model';
 import { YearInput } from './year-input';
 
-/** Where a panel's button sits in the window, so a popover opens under it. */
-export interface Anchor { x: number; y: number; width: number; height: number }
+export type { Anchor } from '../common/choice-panel';
 
-type Placement = 'popover' | 'sheet' | 'centre';
-/** Back requests closer together than this are one press. */
-const SAME_PRESS_MS = 400;
+type LibraryChoice = ListRow & { choose?(): void };
 
 const facetField = {
   padding: '0px 12px',
@@ -41,100 +33,6 @@ const facetField = {
   'border-radius': '$ui.radiusControl',
   'background-color': '$ui.control',
 };
-
-function usePlacement(anchor: Anchor | undefined): Placement {
-  const host = useHost();
-  if (host.env.isTV) return 'centre';
-  if (host.viewport.width < 600) return 'sheet';
-  return anchor && Platform.OS === 'web' ? 'popover' : 'centre';
-}
-
-/** A panel over the page. A press outside closes it; Escape and Back take `onBack` (a facet's
- * values back to the Filters list), which is closing at the top level. On tvOS a modal dismisses
- * itself on Menu before telling onRequestClose (react-native-tvos), so there Menu closes the
- * panel from anywhere and the state follows; its on-screen back arrow still steps back. */
-function Panel({ label, anchor, onClose, onBack = onClose, children, width = 380 }: { label: string; anchor?: Anchor; onClose(): void; onBack?(): void; children: ReactNode; width?: number }) {
-  const host = useHost();
-  const look = useLook();
-  const placement = usePlacement(anchor);
-  // The modal's onRequestClose and Back on tvOS can both see the same press.
-  const back = useRef(onBack); back.current = onBack;
-  const close = useRef(onClose); close.current = onClose;
-  const pressed = useRef(0);
-  const goBack = useRef(() => {
-    const now = Date.now();
-    if (now - pressed.current < SAME_PRESS_MS) return;
-    pressed.current = now;
-    back.current();
-  }).current;
-  useEffect(() => holdBack(() => { goBack(); return true; }), []);
-  const { width: vw, height: vh } = host.viewport;
-  const px = look.px;
-  const panelWidth = Math.min(width, vw - 32);
-  const frame = placement === 'popover' && anchor
-    ? { position: 'absolute' as const, top: anchor.y + anchor.height + 8, left: Math.max(16, Math.min(anchor.x + anchor.width - panelWidth, vw - panelWidth - 16)), width: panelWidth, maxHeight: Math.max(240, vh - anchor.y - anchor.height - 24) }
-    : { width: Platform.isTV ? Math.min(px(560), vw - px(64)) : panelWidth, maxHeight: vh * 0.8 };
-  const surface = look.box({ 'background-color': blurSurfaceBackground(look.ui.popover, supportsBackdropBlur()), border: '1px solid $ui.glassEdgeStrong', 'box-shadow': '0px 24px 80px $ui.shadow',
-    'border-radius': '$ui.radiusPanel' });
-  const chrome = [surface, Platform.OS === 'web' ? { backdropFilter: 'blur(28px) saturate(1.4)', WebkitBackdropFilter: 'blur(28px) saturate(1.4)' } as never : null];
-  const contentStyle = { padding: px(16), gap: px(14) };
-  const accessibility = { accessibilityViewIsModal: true, accessibilityRole: Platform.OS === 'web' ? 'dialog' as never : undefined, accessibilityLabel: label };
-  return <SheetModal openedBy={lastInput()} open scrim={placement === 'popover' ? 'rgba(0, 0, 0, 0.16)' : look.ui.scrim} still={look.still} onRequestClose={systemTvFocus() ? () => close.current() : goBack}>
-    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, placement === 'centre' ? { alignItems: 'center', justifyContent: 'center', padding: px(20) } : null]}>
-      <FocusPressable style={StyleSheet.absoluteFill} focusable={false} accessibilityLabel={msg('ui.close')} onPress={onClose} {...(Platform.OS === 'web' ? { tabIndex: -1 } as object : {})} />
-      {placement === 'sheet'
-        ? <BottomSheet {...accessibility} insets={sheetInsets(host.viewport)} style={chrome} contentContainerStyle={contentStyle}>
-            <InBottomSheet.Provider value>{children}</InBottomSheet.Provider>
-          </BottomSheet>
-        : <View {...accessibility} style={[chrome, frame, contentStyle]}>{children}</View>}
-    </View>
-  </SheetModal>;
-}
-
-const InBottomSheet = createContext(false);
-
-/** Bottom sheets scroll as one surface. Other placements keep the header and footer fixed. */
-function PanelList({ children, contentStyle }: { children: ReactNode; contentStyle: ViewStyle }) {
-  return useContext(InBottomSheet)
-    ? <View style={contentStyle}>{children}</View>
-    : <ScrollView keyboardShouldPersistTaps="handled" style={{ flexShrink: 1 }} contentContainerStyle={contentStyle}>{children}</ScrollView>;
-}
-
-type LibraryChoice = ListRow & { choose?(): void };
-
-function LibraryChoices({ items, onClose, selected, onBack, columns = 1 }: {
-  items: LibraryChoice[]; selected?: string; columns?: number; onClose(): void; onBack?(): void;
-}) {
-  const NativeList = useNativeMixedList();
-  const look = useLook();
-  const { height, fontScale } = useWindowDimensions();
-  if (!NativeList || !items.length) return null;
-  const rowHeight = look.px(44);
-  return <NativeList rows={items} selected={selected} autoFocus columns={columns} trap={false} still={look.still}
-    onClose={onBack ?? onClose} onPick={event => listItemForEvent(items, event)?.choose?.()}
-    style={{ flexShrink: 1, minHeight: 0, height: Math.min(height * 0.55, Math.ceil(items.length / columns) * rowHeight * Math.max(1, fontScale)) }}
-    look={{ height: rowHeight, centred: columns > 1, inset: look.px(1), titleSize: look.px(14), titleWeight: '550', detailSize: look.px(13),
-      font: look.text({ 'font-size': '$ui.controlFontSize' }).fontFamily, padding: look.px(12), gap: look.px(10),
-      radius: look.px(8), ink: look.ui.ink, secondary: look.ui.inkSecondary, accent: look.ui.accent,
-      focus: look.ui.controlHover, focusEdge: look.ui.accent, selected: look.ui.control }} />;
-}
-
-function PanelHeader({ title, onDone, back }: { title: string; onDone(): void; back?: { label: string; onPress(): void } }) {
-  const look = useLook();
-  return <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-    {back && <Button icon="back" iconOnly label={back.label} onPress={back.onPress} />}
-    <Text accessibilityRole="header" style={[look.text({ 'font-size': '18px', 'font-weight': '650' }), { flex: 1 }]}>{title}</Text>
-    <Button label={msg('library.done')} quiet onPress={onDone} />
-  </View>;
-}
-
-function Section({ title, children }: { title: string; children: ReactNode }) {
-  const look = useLook();
-  return <View accessibilityRole={Platform.OS === 'web' ? 'group' as never : undefined} accessibilityLabel={title} style={{ gap: 8 }}>
-    <Text style={look.text({ color: '$ui.inkSecondary', 'font-size': '13px', 'font-weight': '600' })}>{title}</Text>
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>{children}</View>
-  </View>;
-}
 
 /** Every filter a library offers, with a Clear all while any is in force. */
 export function FiltersPanel({ anchor, labels, onLabels, onClose, ctx }: {

@@ -12,6 +12,7 @@ import { type Effects } from './translate';
 import { liteRender } from './device-tier';
 import { RouteLayout, RowScroll } from './render-shared';
 import { viewerPressedSince } from './route-focus';
+import { SearchResultFirstRow } from './widgets/search/navigation';
 
 /** Android TV grids drawn a batch at a time (GridTrack), and the remote's presses they keep: one
  * listener for all of them, each taking the presses made on its own cards. */
@@ -663,6 +664,7 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
       {width > 0 ? indices.map(index => {
         const item = items[index]!;
         return <GridSlot key={item.key} width={cell} item={item}
+          searchRow={search ? index < count : undefined}
           value={focus ? cellValue(focus, index) : undefined}
           nativeID={intent ? `${GRID_POSITION}:${index}` : undefined}
           pressOrigin={reportPressOrigin ? `vela-library-position:${index}:${count}:${items.length}` : undefined}
@@ -677,12 +679,13 @@ export function GridTrack({ grid, rowGap, items, search, loadNext, intent, lette
 }
 
 /** Stable slots let a one-row advance mount a row without re-binding the retained controls. */
-const GridSlot = memo(function GridSlot({ item, value, width, nativeID, pressOrigin, top, start, onLayout }: {
+const GridSlot = memo(function GridSlot({ item, value, width, nativeID, pressOrigin, top, start, onLayout, searchRow }: {
   item: ReactElement; value?: GridCellValue; width: number; nativeID?: string; pressOrigin?: string;
-  top?: number; start?: number; onLayout?: (event: LayoutChangeEvent) => void;
+  top?: number; start?: number; onLayout?: (event: LayoutChangeEvent) => void; searchRow?: boolean;
 }) {
+  const content = searchRow === undefined ? item : <SearchResultFirstRow.Provider value={searchRow}>{item}</SearchResultFirstRow.Provider>;
   return <View style={{ position: top === undefined ? undefined : 'absolute', top, start, width }}
     nativeID={nativeID} testID={pressOrigin} collapsable={nativeID || pressOrigin ? false : undefined} onLayout={onLayout}>
-    {value ? <GridCell.Provider value={value}>{item}</GridCell.Provider> : item}
+    {value ? <GridCell.Provider value={value}>{content}</GridCell.Provider> : content}
   </View>;
 });

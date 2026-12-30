@@ -2,7 +2,7 @@
 // field frame its search and year inputs sit in. Skins own their dimensions, shape, font and colours.
 import { intrinsicLabelPaintInset } from '../../intrinsic-label';
 import { forwardRef, useCallback, useContext, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { FocusPressable } from '../../focus';
 import { InheritedContext, useHost } from '../../host';
 import { Glyph } from '../common/controls';
@@ -56,12 +56,16 @@ export interface ButtonProps {
   focusable?: boolean;
   /** TV: the view Down goes to (a native view tag). */
   nextFocusDown?: number;
+  nextFocusLeft?: number;
+  /** Match the exact frame of an adjacent field. */
+  frame?: { height: number; borderRadius: number };
+  progress?: { label: string; testID: string };
   /** Its place along the toolbar's Left/Right chain (toolbar-chain.ts). */
   chain?: { key: string; rank: number };
 }
 
 export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProps>(function Button({
-  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, segment = false, focusable, nextFocusDown, chain,
+  label, onPress, selected = false, disabled = false, role = 'button', id, testID, quiet = false, preferred = false, onLayout, onFocus, icon, trailing, iconOnly = false, badge, accessibilityLabel, expanded, wrapLabel = false, segment = false, focusable, nextFocusDown, nextFocusLeft, chain, frame, progress,
 }, ref) {
   const look = useLook();
   const link = useChainLink(chain?.key, chain?.rank);
@@ -72,7 +76,8 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     linkRef?.(node);
   }, [ref, linkRef]);
   const pinned = useContext(PinnedLibraryStrip);
-  const compact = useCompactControls();
+  const compactControls = useCompactControls();
+  const compact = compactControls && !frame;
   const [focused, focus] = useState(false);
   const claim = useFocusClaim(preferred);
   const tab = role === 'tab';
@@ -87,7 +92,8 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     ...(focused && tab ? { 'box-shadow': tabFocusRing(look.ui) } : {}) }),
   compact && iconOnly ? { height: COMPACT_CHIP } : null,
   disabled ? { opacity: 0.5 } : null,
-  iconOnly ? { paddingLeft: 0, paddingRight: 0, aspectRatio: 1, alignItems: 'center' as const } : null];
+  iconOnly ? { paddingLeft: 0, paddingRight: 0, aspectRatio: 1, alignItems: 'center' as const } : null,
+  frame ? { ...frame, minHeight: 0 } : null];
   const hidden = Platform.OS === 'web' ? { visibility: 'hidden' } as never : { opacity: 0 };
   const content = tab && !segment
     ? <View pointerEvents="none" style={{ position: 'relative' }}>
@@ -102,7 +108,11 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
     </View>
     : <View pointerEvents="none" style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }}>
       {checked && selected && <Glyph symbol="checkmark" size={glyphSize} color={ink} />}
-      {icon && <Glyph symbol={icon} size={glyphSize} color={ink} />}
+      {icon && (progress
+        ? <View testID={progress.testID} style={{ width: glyphSize, height: glyphSize, alignItems: 'center', justifyContent: 'center' }}>
+            <ActivityIndicator size="small" color={ink} style={{ transform: [{ scale: glyphSize / 20 }] }} />
+          </View>
+        : <Glyph symbol={icon} size={glyphSize} color={ink} />)}
       {!iconOnly && <Text accessible={false} numberOfLines={wrapLabel ? undefined : 1} style={[text, CENTRED, (wrapLabel || segment) && { flexShrink: 1, minWidth: 0 }]}>{label}</Text>}
       {!!badge && <View style={[look.box({ 'min-width': '20px', height: '20px', padding: '0px 6px', 'border-radius': '10px', 'background-color': '$ui.accent', 'align-items': 'center', 'justify-content': 'center' }),
         iconOnly ? { position: 'absolute', top: compact ? -10 : -14, right: compact ? -10 : -14 } : null]}>
@@ -110,10 +120,11 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
       </View>}
       {trailing && <Glyph symbol={trailing} size={Math.round(glyphSize * 0.8)} color={look.ui.inkSecondary} />}
     </View>;
-  return <FocusPressable ref={bind} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role} accessibilityLabel={accessibilityLabel ?? label}
-    disabled={disabled} focusable={focusable} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded }}
+  return <FocusPressable ref={bind} onLayout={onLayout} nativeID={id} testID={testID} accessibilityRole={role === 'radio' ? 'radio' : role}
+    accessibilityLabel={progress ? `${accessibilityLabel ?? label}, ${progress.label}` : accessibilityLabel ?? label}
+    disabled={disabled} focusable={focusable} accessibilityState={{ disabled, selected, checked: checked ? selected : undefined, expanded, busy: !!progress || undefined }}
     {...(Platform.OS === 'web' ? { 'aria-selected': tab ? selected : undefined, 'aria-checked': checked ? selected : undefined, 'aria-expanded': expanded, ...(tab ? { dataSet: { velaFocus: 'frame' } } : {}) } : {})}
-    hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => focus(false)} onPress={onPress}
+    hasTVPreferredFocus={claim} nextFocusDown={nextFocusDown} nextFocusLeft={nextFocusLeft ?? link.nextFocusLeft} nextFocusRight={link.nextFocusRight} onFocus={event => { focus(true); onFocus?.(); if (Platform.OS === 'web') revealOnWeb(event.target as unknown as HTMLElement, pinned && tab); }} onBlur={() => focus(false)} onPress={onPress}
     // A phone's pressable is the 44pt target, the pill drawn inside it (taller with larger text).
     style={[segment ? [pill, look.box({ 'border-width': '0px', 'border-radius': '12px', padding: `4px ${TAB_SEGMENT.padding}px`,
       'background-color': selected ? '$ui.accent' : focused ? '$ui.controlHover' : 'transparent' }),

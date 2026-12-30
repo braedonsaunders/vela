@@ -272,7 +272,9 @@ export class Search {
   setAll(all: boolean): void {
     if (this.all === all) return;
     this.all = all;
-    this.setQuery(this.box.get()[this.slice].query, true);
+    const state = this.box.get()[this.slice];
+    // A library belongs to the current server. Drop it when opening other servers to the query.
+    this.setQuery(state.query, true, all && state.library ? { ...state, library: undefined } : undefined);
   }
 
   /** Validate the press against the live query and both stored identities before changing server. */
@@ -588,6 +590,15 @@ export class Search {
     const state = this.box.get()[this.slice];
     const options = this.options({ ...state, ...change });
     if (state.sort === options.sort && state.direction === options.direction && state.kind === options.kind && state.library === options.library) return;
+    this.setQuery(state.query, true, options);
+  }
+
+  /** Clear the filters in one generation, keeping the open query. */
+  clearFilters(): void {
+    const state = this.box.get()[this.slice];
+    const options = this.options({});
+    if (!this.all && state.sort === options.sort && state.direction === options.direction && !state.kind && state.library === options.library) return;
+    this.all = false;
     this.setQuery(state.query, true, options);
   }
 

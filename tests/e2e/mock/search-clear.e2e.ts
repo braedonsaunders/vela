@@ -22,7 +22,7 @@ test('clears Search with a pointer or keyboard', async ({ app, browser, screen }
     await page.keyboard.type(query);
     await expect(field).toHaveValue(query);
     await expect(field).toBeFocused();
-    await expect(screen.getByRole('heading', `Results for “${query}”`, { exact: true })).toBeVisible();
+    await expect.poll(() => page.getByRole('heading', { name: `Results for “${query}”`, exact: true }).count()).toBe(1);
   }
 
   await clear.tap();

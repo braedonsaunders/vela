@@ -1,4 +1,4 @@
-import { chipGroup, libChip, glassSelect } from './library';
+import { glassSelect } from './library';
 // Search results (routes.search), below the shared field on the Search page. One list of titles
 // (or the empty or failed state): matched by name,
 // or by description as a fallback, with one quiet note saying so; then live hits on now and coming
@@ -293,7 +293,13 @@ const liveLane = (name: string, over: string, count: string): Node => ({
 
 // ---- The one list ----
 
-const hidden: Style = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', opacity: '0' };
+// Transparent text keeps the native view present for screen readers.
+const hidden: Style = { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', color: 'transparent' };
+const resultsLabel = '{t:ui.resultsForQuery|query=env.query}';
+const resultsHeading: Node = {
+  type: 'text', text: resultsLabel, label: resultsLabel, role: 'heading', level: 1,
+  style: hidden,
+};
 
 const titles: Node[] = [
   // Finding titles, or looking by description: the row's skeleton either way, announced.
@@ -380,35 +386,17 @@ export const search: Node = {
   style: { position: 'relative', ...column('26px'), 'padding-bottom': '72px' },
   small: { gap: '18px' },
   children: [
-    {
-      type: 'text', text: '{search.announcement}', role: 'status',
-      style: { position: 'absolute', width: '1px', height: '1px', opacity: '0', overflow: 'hidden' },
-    },
-    {
-      type: 'box',
-      style: { ...column('6px'), ...gutter },
-      small: { ...gutterSmall },
-      children: [
-        {
-          type: 'text',
-          text: '{t:ui.resultsForQuery|query=env.query}',
-          role: 'heading',
-          level: 1,
-          style: { ...display, 'font-size': '46px', 'line-clamp': '2' } as Style,
-          small: { 'font-size': '32px' },
-        },
-        // The one quiet note when the list matches a description; it arrives with the list.
-        {
-          type: 'text',
-          when: [is('env.search', 'ready'), { test: 'search.describing' }, some('search.titleCount')],
-          text: '{t:search.matchingDescription}',
-          style: secondary('15px'),
-          small: { 'font-size': '14px' },
-        },
-      ],
-    },
+    { type: 'text', text: '{search.announcement}', role: 'status', style: hidden },
+    resultsHeading,
     searchSources('search.leadSources'),
     ...titles,
+    {
+      type: 'text',
+      when: [is('env.search', 'ready'), { test: 'search.describing' }, some('search.titleCount')],
+      text: '{t:search.matchingDescription}',
+      style: { ...secondary('15px'), ...gutter },
+      small: { 'font-size': '14px', ...gutterSmall },
+    },
     searchSources('search.afterSources'),
     ...failedBelow,
     liveLane('{t:live.onNow}', 'search.onNow', 'search.onNowCount'),
@@ -430,7 +418,7 @@ export const searchMotion = {
 /** A focused search control, in the document's colours: it lifts, rings in the accent inside the
  * accent's halo and raises its fill, drawn over its neighbours. Clear across a room on a TV, where
  * focus is the only pointer, and the same under a keyboard elsewhere. */
-export const searchControlFocus: Style = {
+const searchControlFocus: Style = {
   scale: '1.06',
   'background-color': '$ui.controlHover',
   color: '$ui.ink',
@@ -441,43 +429,6 @@ const controlMotion: Style = {
   transition: 'background-color 180ms linear, color 180ms linear, scale 360ms cubic-bezier(0.16, 1, 0.3, 1)',
 };
 
-/** A kind chip: the chosen one keeps its ink fill when focused, and lifts and rings as the rest do. */
-const kindChip = (): BoxNode => {
-  const chip = libChip([{ test: 'search.kindOn' }], '{opt.id}', '{opt.label}');
-  const { 'background-color': _fill, color: _ink, ...lift } = searchControlFocus;
-  return {
-    ...chip,
-    press: { action: 'searchKind', arg: '{opt.id}' },
-    style: { ...chip.style, ...controlMotion },
-    children: [{ type: 'text', text: '{opt.label}', style: { 'white-space': 'nowrap' } }],
-    focus: searchControlFocus,
-    states: chip.states?.map(state => ({ ...state, style: { ...state.style, ...controlMotion }, focus: lift })),
-  };
-};
-
-/** A drop-down over the results (library, sort, direction): the select widget reports its focus to
- * this box, which shows it. */
-const searchSelect = (when: Condition[], params: Record<string, string>, style: Style): Node => ({
-  type: 'widget', widget: 'select', when, params,
-  style: { ...style, ...controlMotion },
-  focus: { ...searchControlFocus, 'border-color': '$ui.accent' },
-});
-
-/** Shared controls are also inserted before search routes supplied by a skin. */
-export const searchControls: Node = {
-  type: 'box', id: 'vela-search-controls',
-  style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '10px', ...gutter },
-  small: { ...gutterSmall },
-  children: [
-    { ...chipGroup('Filter search', [{ type: 'repeat', over: 'search.kinds', item: kindChip() }], [{ test: 'search.kindCount', is: 'gt', value: '0' }]), style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '4px', padding: '4px', 'border-radius': '$ui.radiusControl', 'background-color': '$ui.control', 'max-width': '100%', 'flex-shrink': '1' }, small: { 'flex-wrap': 'nowrap', 'overflow-x': 'scroll' } },
-    searchSelect([{ test: 'search.allServers', not: true }, { test: 'search.libraryCount', is: 'gt', value: '1' }],
-      { options: 'search.libraries', action: 'searchLibrary', label: 'Search library', testId: 'search-library' }, { ...glassSelect, 'min-width': '140px', 'max-width': '100%', 'flex-shrink': '1' }),
-    searchSelect([{ test: 'search.allServers', not: true }, { test: 'search.sortCount', is: 'gt', value: '0' }],
-      { options: 'search.sorts', action: 'searchSort', label: 'Sort search', testId: 'search-sort' }, { ...glassSelect, 'min-width': '140px', 'max-width': '100%' }),
-    searchSelect([{ test: 'search.allServers', not: true }, { test: 'search.directionCount', is: 'gt', value: '1' }],
-      { options: 'search.directions', action: 'searchDirection', label: 'Sort direction' }, glassSelect),
-  ],
-};
 /** The one list's next page, whichever lane it comes from. */
 export const searchPaging: Node = {
   type: 'box', style: { display: 'flex', 'flex-direction': 'row', 'flex-wrap': 'wrap', gap: '10px', 'padding-bottom': '24px', ...gutter },
@@ -487,32 +438,6 @@ export const searchPaging: Node = {
     style: { ...glassSelect, display: 'flex', 'align-items': 'center', 'justify-content': 'center', padding: '0px 18px', ...controlMotion },
     focus: { ...searchControlFocus, 'border-color': '$ui.accent' },
     children: [{ type: 'text', text: '{t:search.serverMore}' }] }],
-};
-
-/** Shared scope controls and grouped title results, including for installed skins. */
-const scopeButton = (all: boolean): BoxNode => ({
-  ...libChip([{ test: 'search.allServers', not: !all }], all ? 'all' : 'current', all ? '{t:search.allServers}' : '{t:search.currentServer}'),
-  press: { action: 'searchScope', arg: all ? 'all' : 'current' },
-  testId: all ? 'search-scope-all' : 'search-scope-current',
-  focus: searchControlFocus,
-});
-
-const scopes = chipGroup('{t:search.scopeLabel}', [scopeButton(false), scopeButton(true)]);
-export const searchScope: Node = {
-  type: 'box',
-  when: [{ test: 'search.canSearchAll' }],
-  style: gutter,
-  small: gutterSmall,
-  children: [{
-    ...scopes,
-    style: { ...scopes.style, 'align-self': 'center', 'flex-wrap': 'wrap', 'max-width': '100%' },
-  }],
-};
-
-export const searchFilterProgress: Node = {
-  type: 'text', when: [{ test: 'search.filtering' }],
-  text: '{t:search.serverSearching}', role: 'status', testId: 'search-filter-progress',
-  style: { ...secondary('15px'), ...gutter }, small: gutterSmall,
 };
 
 const serverNote = (when: Condition[], text: string): Node => ({
@@ -532,15 +457,8 @@ export const groupedSearch: Node = {
   when: [{ test: 'search.allServers' }],
   style: { position: 'relative', ...column('26px'), 'padding-bottom': '32px' },
   children: [
-    {
-      type: 'text', text: '{search.announcement}', role: 'status',
-      style: { position: 'absolute', width: '1px', height: '1px', opacity: '0', overflow: 'hidden' },
-    },
-    {
-      type: 'text', text: '{t:ui.resultsForQuery|query=env.query}', role: 'heading', level: 1,
-      style: { ...display, 'font-size': '46px', 'line-clamp': '2', ...gutter } as Style,
-      small: { 'font-size': '32px', ...gutterSmall },
-    },
+    { type: 'text', text: '{search.announcement}', role: 'status', style: hidden },
+    resultsHeading,
     {
       type: 'repeat', over: 'search.sections', limit: 100, item: {
         type: 'box',

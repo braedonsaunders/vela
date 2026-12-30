@@ -11,6 +11,11 @@ documents or the resolver. CI runs all three, plus a Windows host build, on
 every push and pull request to `main`. Respect explicit no-check assignments,
 and do not run Exact's maintainer checks.
 
+Page controls share one row total on every platform and in every skin. Search,
+filters, sort, server choice, and any tabs alongside them all count toward that
+row. Put controls that do not fit behind the single Filters button. Never add a
+second row.
+
 Tests use Bun's built-in runner and live beside the code in `test/` folders
 (`packages/*/test`, `modules/*/test`, `mock-server/test`). Add tests for pure
 logic you change: behaviour, not snapshots. Do not add new test frameworks,
