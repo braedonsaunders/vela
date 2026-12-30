@@ -240,7 +240,7 @@ test('the Linux host disables native playback for an incompatible compositor unl
   const file = new URL('../host.js', import.meta.url);
   const requireHost = createRequire(file);
   const module = { exports: {} };
-  const env = { DISPLAY: ':test', VELA_LINUX_NATIVE: '' };
+  const env: Record<string, string> = { DISPLAY: ':test', VELA_LINUX_NATIVE: '' };
   let status: number | null = 0, probeCount = 0, payload = true;
   const overrides = {
     'node:fs': { existsSync: () => payload },
@@ -272,4 +272,10 @@ test('the Linux host disables native playback for an incompatible compositor unl
   env.VELA_LINUX_NATIVE = 'off';
   expect(available()).toBe(false);
   expect(probeCount).toBe(5);
+  // KDE draws the video above Vela although the probe finds nothing wrong.
+  env.VELA_LINUX_NATIVE = '';
+  env.XDG_CURRENT_DESKTOP = 'KDE';
+  expect(available()).toBe(false);
+  env.VELA_LINUX_NATIVE = 'force';
+  expect(available()).toBe(true);
 });

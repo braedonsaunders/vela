@@ -6,6 +6,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
+const { coversControls } = require('./ozone');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
 const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
   isLive, isStartOver, isTimeshifted, requestedLiveStart, demuxerOptions, liveClockOrigin, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, seekLanded, subtitleDelay } = require('./logic');
@@ -16,8 +17,9 @@ const root = () => process.env.VELA_LINUX_NATIVE_DIR || path.join(process.resour
 function available() {
   const mode = process.env.VELA_LINUX_NATIVE;
   if (mode === 'off' || process.platform !== 'linux' || !process.env.DISPLAY || !fs.existsSync(path.join(root(), 'vela-mpv'))) return false;
+  if (mode !== 'force' && coversControls(process.env)) return false;
   const { status } = spawnSync(path.join(root(),'vela-mpv'),['--probe'],{env:{...process.env,LD_LIBRARY_PATH:path.join(root(),'lib')},timeout:2000,stdio:'ignore'});
-  return status === 0 || (status === 12 && mode === 'force'); // Override only the incompatible stacking verdict.
+  return status === 0 || (status === 12 && mode === 'force'); // Override only the stacking verdicts.
 }
 /** playback.json beside Electron's other app data; the same fields as on Windows. */
 function settings() {

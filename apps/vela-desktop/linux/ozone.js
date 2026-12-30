@@ -24,4 +24,19 @@ function isWayland({ argv, env, ozonePlatform }) {
   return !!env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' || (!!env.WAYLAND_SOCKET && !env.DISPLAY);
 }
 
-module.exports = { x11Relaunch, isWayland };
+// X11 desktops whose window managers (KWin, Mutter and its forks, Metacity) keep override-redirect
+// windows on top of everything. Xfwm, Marco and Openbox follow the X stacking order.
+const RAISES_VIDEO = ['kde', 'plasma', 'gnome', 'cinnamon', 'pantheon', 'budgie', 'deepin', 'ukui'];
+
+/**
+ * Whether this desktop draws the native player's video above Vela's own window, which hides the
+ * controls. The video is an override-redirect window kept below Vela in the X stacking order, and
+ * Wayland compositors draw such a window on top whatever that order says.
+ */
+function coversControls(env) {
+  if (env.WAYLAND_DISPLAY || env.XDG_SESSION_TYPE === 'wayland' || env.KDE_FULL_SESSION) return true;
+  const desktop = String(env.XDG_CURRENT_DESKTOP || env.XDG_SESSION_DESKTOP || '').toLowerCase();
+  return RAISES_VIDEO.some(name => desktop.includes(name));
+}
+
+module.exports = { x11Relaunch, isWayland, coversControls };

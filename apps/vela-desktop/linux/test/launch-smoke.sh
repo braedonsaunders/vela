@@ -64,8 +64,14 @@ run() {
 }
 
 run x11 yes no -- xcompmgr
-run xwayland yes yes WAYLAND_DISPLAY=wayland-smoke -- xcompmgr
-run satellite no yes WAYLAND_DISPLAY=wayland-smoke -- "$scratch/owner" xwayland-satellite
-run hyprland no yes WAYLAND_DISPLAY=wayland-smoke -- "$scratch/owner" 'Hyprland :D' utf8
+# These desktops draw the native video above the controls (ozone.js coversControls).
+run gnome no no XDG_CURRENT_DESKTOP=GNOME -- xcompmgr
+# By its session variable: KDE's name would also ask Chromium for KWallet, which is not here.
+run kde no no KDE_FULL_SESSION=true -- xcompmgr
+run wayland no yes WAYLAND_DISPLAY=wayland-smoke -- xcompmgr
+run wayland-force yes yes WAYLAND_DISPLAY=wayland-smoke VELA_LINUX_NATIVE=force -- xcompmgr
+# Without a Wayland variable the probe itself has to recognise these two.
+run satellite no no -- "$scratch/owner" xwayland-satellite
+run hyprland no no -- "$scratch/owner" 'Hyprland :D' utf8
 run hyprland-off no yes WAYLAND_DISPLAY=wayland-smoke VELA_LINUX_NATIVE=off -- "$scratch/owner" 'Hyprland :D' utf8
 run hyprland-force yes yes WAYLAND_DISPLAY=wayland-smoke VELA_LINUX_NATIVE=force -- "$scratch/owner" 'Hyprland :D' utf8
