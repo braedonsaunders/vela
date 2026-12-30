@@ -527,3 +527,78 @@ test('leaving a frozen watch during a replacement start stops its late session',
     disconnect();
   });
 });
+
+const unanswered = () => { throw new TypeError('Network request failed'); };
+const starting = () => { throw new VelaError({ class: 'source', code: 'live_tv_worker_unavailable', message: 'Live TV is starting', retry: { allowed: false } }, 503); };
+
+test('a channel plays again by itself when the server answers after an outage longer than the restarts', async () => {
+  await withPlayback(async h => {
+    const taken: string[] = [];
+    await h.watch(channel, { owned: plan => taken.push(plan.sessionId) });
+    h.answer(unanswered);
+    h.playback.recover('old', 'connection lost');
+    await h.advance(20_000);
+    expect(h.state()).toMatchObject({ phase: 'failed', errorCode: 'playback_stalled', retryAfterSeconds: 0 });
+    await h.advance(50_000);
+    expect(h.state().phase).toBe('failed');
+    // The server is back, but its Live TV needs a moment longer.
+    h.answer(starting);
+    await h.advance(12_000);
+    expect(h.state().phase).toBe('failed');
+    h.answer(() => plan('back'));
+    await h.advance(10_000);
+    expect(h.state()).toMatchObject({ phase: 'playing', sessionId: 'back', errorCode: '' });
+    expect(taken).toEqual(['back']);
+    const asked = h.asks.length;
+    for (let second = 1; second <= 60; second++) {
+      h.playback.snapshot({ sessionId: 'back', live: null, position: second, videoPresented: true, state: 'playing' });
+      await h.advance(1_000);
+    }
+    expect(h.asks).toHaveLength(asked);
+  });
+});
+
+test('Live TV still starting after a short outage does not end the channel', async () => {
+  await withPlayback(async h => {
+    await h.watch();
+    h.answer(unanswered);
+    h.playback.recover('old', 'connection lost');
+    await h.advance(3_500);
+    h.answer(starting);
+    await h.advance(4_000);
+    expect(h.state().phase).toBe('preparing');
+    h.answer(() => plan('back'));
+    await h.advance(2_000);
+    expect(h.state()).toMatchObject({ phase: 'playing', sessionId: 'back' });
+  });
+});
+
+test('after an outage the channel is no longer asked for once it is left, or refused for good', async () => {
+  for (const leave of [true, false]) await withPlayback(async h => {
+    const left = h.playback.watchChannel('news');
+    await h.watch();
+    h.answer(unanswered);
+    h.playback.recover('old', 'connection lost');
+    await h.advance(30_000);
+    if (leave) left();
+    else h.answer(() => { throw new VelaError({ class: 'source', code: 'channel_unavailable', message: 'Unavailable', retry: { allowed: false } }, 409); });
+    await h.advance(11_000);
+    const asked = h.asks.length;
+    await h.advance(120_000);
+    expect(h.asks).toHaveLength(asked);
+    expect(h.state().phase).toBe('failed');
+  });
+});
+
+test('a film keeps its error and Try again after a long outage', async () => {
+  await withPlayback(async h => {
+    await h.watch(title);
+    h.answer(unanswered);
+    h.playback.recover('old', 'connection lost');
+    await h.advance(120_000);
+    expect(h.state().phase).toBe('failed');
+    const asked = h.asks.length;
+    await h.advance(600_000);
+    expect(h.asks).toHaveLength(asked);
+  });
+});
