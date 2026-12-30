@@ -221,6 +221,7 @@ const liveTile: Node = {
   press: { action: 'openHit', arg: '{hit.ref}' },
   label: '{hit.name}, {hit.detail}',
   testId: 'hit-{hit.kind}-{hit.id}',
+  group: true,
   controlStates: false,
   disabled: [{ test: 'hit.navigable', not: true }],
   disabledStyle: { opacity: '0.6' },
@@ -231,15 +232,17 @@ const liveTile: Node = {
     width: 'clamp(240px, 19vw, 320px)',
     'flex-shrink': '0',
     'text-align': 'left',
+    outline: 'none',
     translate: '0px 0px',
     transition: 'translate 360ms cubic-bezier(0.16, 1, 0.3, 1)',
   },
   small: { width: '220px' },
   hover: { translate: '0px -4px' },
-  focus: { 'box-shadow': '0px 0px 0px 3px $ui.accent' },
   children: [
     {
       type: 'box',
+      // The ring follows the picture, like a title's; around the whole tile it met the caption's letters.
+      groupFocus: { outline: '3px solid $ui.ink' },
       style: {
         position: 'relative',
         width: '100%',
