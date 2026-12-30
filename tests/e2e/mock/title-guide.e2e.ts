@@ -9,10 +9,24 @@ import { signInMockViewer } from './sign-in';
 type Page = ReturnType<typeof runningBrowserPage>;
 const path = '/vela/title/title-1-1';
 const detailPath = '/vela/v0/titles/title-1-1';
+const watchPath = '/__admin/download-watch/title-1-1';
 const action = 'title-guide-action';
 
 async function fixture(page: Page, mode: number) {
   const response = await page.request.post(new URL('/__admin/faults', page.url()).href, { data: { titleGuideFixture: mode } });
+  expect(response.status()).toBe(200);
+}
+
+/** The film as the mock server starts it, part-way through. An earlier suite may have played it to
+ * its end, which changes its buttons and moves its card. Returns the state found, to put back. */
+async function partWatched(page: Page): Promise<unknown> {
+  const found = await (await page.request.get(new URL(watchPath, page.url()).href)).json();
+  await putWatch(page, { positionSeconds: 12, played: false, favorite: true, watchlisted: false });
+  return found;
+}
+
+async function putWatch(page: Page, watch: unknown) {
+  const response = await page.request.put(new URL(watchPath, page.url()).href, { data: watch });
   expect(response.status()).toBe(200);
 }
 
@@ -38,6 +52,7 @@ test('TV remote enters the named plugin sheet, discloses spoilers in order, and 
   await page.getByRole('textbox', { name: 'Password' }).fill('vela');
   await page.getByRole('button', { name: 'Sign in', exact: true }).press('Enter');
   await page.getByRole('navigation').waitFor();
+  const found = await partWatched(page);
   await fixture(page, 2);
   try {
     await app.open(path);
@@ -47,8 +62,7 @@ test('TV remote enters the named plugin sheet, discloses spoilers in order, and 
     await expect(screen.getByText('Mock plugin guide', { exact: true })).toHaveCount(0);
     // The title frame gives Play focus after the entrance transition.
     await expect(screen.getByTestId('detail-play')).toBeFocused();
-    // Every action the title can offer lies before it, Download included once its offer has loaded.
-    for (let step = 0; step < 12; step++) {
+    for (let step = 0; step < 8; step++) {
       if (await page.getByTestId(action).evaluate(node => node === document.activeElement)) break;
       await page.keyboard.press('ArrowRight');
     }
@@ -88,6 +102,7 @@ test('TV remote enters the named plugin sheet, discloses spoilers in order, and 
     await expect(screen.getByText('The pilot returns.')).toHaveCount(0);
   } finally {
     await fixture(page, 0);
+    await putWatch(page, found);
   }
 });
 
@@ -118,10 +133,9 @@ test('a cold plugin lookup settles on the visible title, and a refresh keeps new
 test('a cold lookup that settles empty leaves the action absent and stops refreshing', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
-  // Continue Watching lists the film only with a saved position; an earlier test may have left none.
-  const watch = new URL('/__admin/download-watch/title-1-1', page.url()).href;
-  const saved = await (await page.request.get(watch)).json();
-  expect((await page.request.put(watch, { data: { ...saved, positionSeconds: 12, played: false } })).status()).toBe(200);
+  await waitForLaunchDismissal(screen);
+  const found = await partWatched(page);
+  // Home as it is from the start with that state: no card moves while it is being pressed.
   await app.open('/vela/');
   await waitForLaunchDismissal(screen);
   await fixture(page, 1);
@@ -149,6 +163,6 @@ test('a cold lookup that settles empty leaves the action absent and stops refres
     await expect(screen.getByTestId(action)).toHaveCount(0);
   } finally {
     await fixture(page, 0);
-    await page.request.put(watch, { data: saved });
+    await putWatch(page, found);
   }
 });
