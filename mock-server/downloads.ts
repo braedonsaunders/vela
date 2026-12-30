@@ -96,7 +96,9 @@ export function downloadOptions(detail: TitleDetail, versionId?: string | null):
     versionId: versionId || `${detail.title.id}-0000-4000-8000-000000000000`,
     availability: 'available',
     options: [{ qualityId: 'original', mode: 'original' },
-      { ...preparedQuality, estimatedBytes: Bun.file(join(mediaRoot, 'download.mp4')).size }],
+      { ...preparedQuality, estimatedBytes: Bun.file(join(mediaRoot, 'download.mp4')).size },
+      // Ether offers every size again in HEVC; Vela lists the size once.
+      { ...preparedQuality, qualityId: 'mock-360p-hevc', videoCodec: 'hevc', estimatedBytes: Bun.file(join(mediaRoot, 'download.mp4')).size }],
   };
 }
 
