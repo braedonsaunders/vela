@@ -83,6 +83,7 @@ import { foregroundViewerStream, viewerEventsPlaybackBusy } from './viewer-event
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
 export const DOWNLOAD_SETTINGS = 'downloads.settings';
 import { usePlayerSettings } from './player-settings';
+import { useAppSettingsSync } from './app-settings-sync';
 import { useSeriesTracks } from './series-tracks';
 import { useLibraryOrders } from './library-orders';
 import { useLibraryViews } from './library-views';
@@ -300,6 +301,7 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
   const signedIn = auth.phase === 'signed-in';
   useMediaAccess(store, signedIn ? auth.revision : null);
   usePlayerSettings(store);
+  useAppSettingsSync(store);
   useSeriesTracks(store);
   useLibraryOrders(store);
   useLibraryViews(store);
