@@ -10,6 +10,8 @@ export class FaceTable {
   private readonly faces = new Map<string, Face[]>();
   /** Loads under way, by face name, shared by everyone who asks for that face. */
   private readonly arriving = new Map<string, Promise<void>>();
+  /** Moves as faces land: anything kept from what text could name belongs to one revision. */
+  revision = 0;
 
   of(family: string): readonly Face[] {
     return this.faces.get(family.toLowerCase()) ?? [];
@@ -22,7 +24,7 @@ export class FaceTable {
     if (under) return under;
     const key = family.toLowerCase();
     const arrival = load().then(
-      () => { this.faces.set(key, [...this.of(family), face]); },
+      () => { this.faces.set(key, [...this.of(family), face]); this.revision++; },
       () => undefined,
     ).finally(() => this.arriving.delete(face.name));
     this.arriving.set(face.name, arrival);

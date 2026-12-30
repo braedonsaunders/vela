@@ -4,7 +4,7 @@ import { expect, mock, test } from 'bun:test';
 
 mock.module('react-native', () => ({ Platform: { OS: 'web' } }));
 mock.module('react-native-reanimated', () => ({ cubicBezier: (...values: number[]) => values }));
-mock.module('../src/fonts', () => ({ fontFace: (name: string) => name }));
+mock.module('../src/fonts', () => ({ faceRevision: () => 0, fontFace: (name: string) => name }));
 const { resolveDocument } = await import('../src/resolve');
 const { cinematicDoc } = await import('@vela/protocol/fixtures/skins/cinematic');
 type RNode = import('../src/resolve').RNode;
