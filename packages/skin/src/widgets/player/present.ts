@@ -4,7 +4,7 @@
 // empty rather than estimated.
 import { hasResumePosition, type PlaybackState, type PlaybackTarget, languageLabel, localeContext, msg, number, playingRelease } from '@vela/core';
 import { QUALITY_HEADROOM, videoInfo, type VideoInfo } from '../../../../../modules/vela-player/web/engine/video-info';
-import type { Command, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
+import type { Command, Failure, PlaybackPlan, PlaybackSound, Snapshot } from '@vela/player-api';
 import { activeAutomaticVersion, isAutomaticVersion, selectedVersion, versionReplaced, sizeChip, sourceVersionLabel } from '../versions';
 import { barFacts, belongs, resolutionClass, type BarFacts } from './bar-facts';
 import { formatLines, type FormatLines } from './format';
@@ -141,6 +141,12 @@ export interface PlayerView {
   /** The engine's own failure, in words ("" while it plays). */
   reason: string;
   recoverable: boolean;
+}
+
+/** Whether an engine's failure is answered with a new session. A film whose reads failed to the end waits
+ * for the viewer. A live stream may be gone from its server for good, and only a new one shows the channel. */
+export function needsNewSession(failure: Pick<Failure, 'kind' | 'recoverable'>, plan: Pick<PlaybackPlan, 'live'> | null | undefined): boolean {
+  return failure.kind === 'source' || failure.kind === 'network' && (failure.recoverable || !!plan?.live);
 }
 
 /** Nudges the subtitle delay by a step ('+0.1', '-0.5'), or back to zero ('0'); positive shows cues later. */

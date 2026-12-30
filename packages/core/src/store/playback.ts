@@ -223,6 +223,8 @@ interface Intent {
   playActionId?: string;
   /** This channel's recovery has already met a server that did not answer. */
   serverAway?: boolean;
+  /** Asks for this channel again once its own retries have ended in an error that can pass. */
+  returnLater?: () => void;
   silentSource?: LiveReconnectAttempt;
   frozenLive?: boolean;
   /** Asked again under a new key after the server answered with a session that had already ended. */
@@ -1280,6 +1282,10 @@ export class Playback {
       }
       if (intent.resolutionFallback === 'drops') { this.resumeAfterDeclinedDropLimit(intent); return; }
     }
+    // A refusal that can pass (Live TV still starting, a provider that is slow to answer) shows at once,
+    // and a channel that played is asked for again behind it. No free line is the viewer's to solve.
+    if (finalRefusal(error) || error instanceof VelaError && error.detail.class === 'capacity') intent.returnLater = undefined;
+    else if (this.recovering && this.established) intent.returnLater = this.channelReturn(intent, this.abandoned);
     if (this.bufferedRecovery) this.bufferedRecovery = false;
     if (this.recovering) this.established = false;
     this.recovering = false;
@@ -1306,6 +1312,7 @@ export class Playback {
       this.timer = undefined;
       void this.request(intent, attempt + 1, preparation);
     }, seconds * 1000);
+    else intent.returnLater?.();
   }
 
   /** A start answered with a session that has already ended, or that this client stopped. */
@@ -1834,14 +1841,9 @@ export class Playback {
     const wait = RECOVERY_BACKOFF_SECONDS[this.recoveryAttempt++] ??
       (this.bufferedRecovery && this.bufferedVod(this.abandoned?.sessionId) ? RECOVERY_BACKOFF_SECONDS.at(-1) : undefined);
     if (wait === undefined) {
-      const { run, target } = intent;
-      const returns = target.kind === 'channel' && !!this.watch?.presented && this.channelOnScreen(target.id) &&
-        old?.purpose !== 'preview' && !old?.catchUp && old?.live?.mode !== 'startOver';
+      const returnLater = this.channelReturn(intent, old);
       this.giveUp();
-      // The error and its Try again stay up. The channel plays again once the server answers.
-      if (returns && target.kind === 'channel') this.silentSource.start(silentSource =>
-        this.request({ run, target, key: `server-away-${randomId()}`, silentSource }, 0, 0),
-      () => {}, { away: true });
+      returnLater?.();
       return;
     }
     const seconds = old?.live && !intent.frozenLive ? liveRecoveryRest(wait) : wait;
@@ -2917,6 +2919,15 @@ export class Playback {
     if (result === 'finished') {
       this.afterWatching(plan, this.box.get().playback.target);
     }
+  }
+
+  /** Asks for a channel that played until it plays again. The error and its Try again stay up meanwhile. */
+  private channelReturn({ run, target }: Intent, old: V.PlaybackPlan | null): (() => void) | undefined {
+    if (target.kind !== 'channel' || !this.watch?.presented || !this.channelOnScreen(target.id) ||
+        old?.purpose === 'preview' || old?.catchUp || old?.live?.mode === 'startOver') return;
+    return () => this.silentSource.start(silentSource =>
+      this.request({ run, target, key: `server-away-${randomId()}`, silentSource }, 0, 0),
+    () => {}, { away: true });
   }
 
   /** The viewer is still on this channel's page, as far as a page has said so. */

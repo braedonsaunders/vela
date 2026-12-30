@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { Snapshot } from '@vela/player-api';
 import type { PlaybackPlan } from '@vela/protocol/types';
-import { manualRetryPosition, presentedAfter, restartAt, seekPreviewOnSource, seekPreviewSource } from '../src/widgets/player/present';
+import { manualRetryPosition, needsNewSession, presentedAfter, restartAt, seekPreviewOnSource, seekPreviewSource } from '../src/widgets/player/present';
 
 test('a refused seek preview follows the original release through a reopen and drops on replacement', () => {
   const first = { sessionId: 's1', sourceGeneration: 1, selectedVersionId: 'auto', playingVersionId: 'original' } as PlaybackPlan;
@@ -78,4 +78,13 @@ test('manual retry of an interrupted extra uses its held position, including zer
   expect(manualRetryPosition(interrupted, target, 12, true, true)).toBe(75);
   expect(manualRetryPosition({ ...interrupted, target: { ...target, positionSeconds: 0 } }, target, 12, true, true)).toBe(0);
   expect(manualRetryPosition(interrupted, { ...target, id: 'another' }, 12, true, true)).toBe(12);
+});
+
+test('a live channel whose reads failed for good gets a new session; a film keeps its error', () => {
+  const live = { live: { mode: 'adaptive' } } as PlaybackPlan, film = {} as PlaybackPlan;
+  expect(needsNewSession({ kind: 'network', recoverable: false }, live)).toBe(true);
+  expect(needsNewSession({ kind: 'network', recoverable: false }, film)).toBe(false);
+  expect(needsNewSession({ kind: 'network', recoverable: true }, film)).toBe(true);
+  expect(needsNewSession({ kind: 'source', recoverable: false }, film)).toBe(true);
+  for (const kind of ['decoder', 'unsupported'] as const) expect(needsNewSession({ kind, recoverable: false }, live)).toBe(false);
 });

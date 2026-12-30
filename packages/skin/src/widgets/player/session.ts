@@ -12,7 +12,7 @@ import type { AudioShaping, ImageSubtitleFormat, PlaybackPlan } from '@vela/prot
 import type { BufferedSeek, Command, Failure, PlaybackSound, RecoveryRefusal, Snapshot, VelaPlayerProps, WarmAdmission } from '@vela/player-api';
 import { playbackTimeline } from './timeline';
 import type { ChromeTarget, CommandInput, PlayerChromeState, StartRetrying } from './context';
-import { belongs, reopenAutomatic, confirmedQuality, manualRetryPosition, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
+import { belongs, reopenAutomatic, confirmedQuality, manualRetryPosition, needsNewSession, planSource, presentedAfter, qualityReached, restartAt, settlePick, type ConfirmedQuality, type PendingPick } from './present';
 import { pictureProgress } from './picture-progress';
 import { clockMoved, clockRedrawMs, nativeClockMoved, paceSnapshot, withClock, type Paced } from './snapshot-pace';
 import { nativeDeliveryObservation } from './session-delivery';
@@ -1027,8 +1027,8 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       if (vela.playback.snapshot(next, next.format?.videoOut ?? undefined, viewerPaused.current || !focused)) {
         setQualityNotice(msg('player.quality.smootherPlayback'));
       }
-      if (next.failure?.kind === 'network' && !next.failure.recoverable) setFailure(next.failure);
-      else if (!versionRequest.current && (next.failure?.kind === 'network' || next.failure?.kind === 'source')) vela.playback.recover(next.sessionId ?? '');
+      if (next.failure?.kind === 'network' && !needsNewSession(next.failure, plan)) setFailure(next.failure);
+      else if (!versionRequest.current && next.failure && needsNewSession(next.failure, plan)) vela.playback.recover(next.sessionId ?? '');
     },
     onError: error => {
       if (vela.getState().playback.sessionId !== sessionId) return;
@@ -1038,7 +1038,7 @@ export function usePlaybackSession(target: PlaybackTarget, owner?: LiveSessionOw
       pendingAudio.current = null;
       pendingSubtitle.current = null;
       if (versionRequest.current) return;
-      if ((error.kind === 'network' && error.recoverable) || error.kind === 'source') vela.playback.recover(sessionId);
+      if (needsNewSession(error, plan)) vela.playback.recover(sessionId);
       else setFailure(error);
     },
     onCommand: event => {
