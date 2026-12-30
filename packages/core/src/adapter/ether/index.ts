@@ -1112,6 +1112,50 @@ export class EtherAdapter implements ServerAdapter, DiscMenus, PasswordSignIn, W
     return this.http.request<V.SessionSnapshot>('GET', `/sessions/${segment(sessionId)}`, undefined, { ...FRESH, signal });
   }
 
+  /** The viewer's app settings, the same on every device; null when this server keeps none (an older Ether). */
+  async appSettings(viewerId: string): Promise<unknown> {
+    if (!(await this.describe()).features?.appSettings?.available) return null;
+    try {
+      return await this.asViewer(viewerId, login => this.http.request<unknown>('GET', '/app-settings', undefined, { ...FRESH, ...login }));
+    } catch (error) {
+      if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** Saves a change to the viewer's app settings (only the fields it names); the server answers what it kept.
+   * It takes a first upload only while it keeps none. */
+  async saveAppSettings(viewerId: string, settings: object, firstUpload = false): Promise<unknown> {
+    if (!(await this.describe()).features?.appSettings?.available) return null;
+    const body = { settings, ...(firstUpload ? { firstUpload } : {}), idempotencyKey: randomId() };
+    try {
+      return await this.asViewer(viewerId, login => this.http.request<unknown>('PUT', '/app-settings', body, login));
+    } catch (error) {
+      if (error instanceof VelaError && (error.status === 404 || error.status === 405)) return null;
+      throw error;
+    }
+  }
+
+  /** A request sent with this viewer's login, or not at all. During a profile switch the next viewer's
+   * login is in place before the app shows them, so the login itself is checked: before the request,
+   * after a token refresh, and once more before the answer is used. */
+  private async asViewer<T>(viewerId: string, send: (login: { boundTokens: V.Tokens; retryAuth: false }) => Promise<T>): Promise<T> {
+    const own = (tokens: V.Tokens | null): V.Tokens => {
+      if (tokens?.viewer.id !== viewerId) throw new Error('Another viewer is signed in.');
+      return tokens;
+    };
+    const boundTokens = own(await this.credentials.get());
+    let answer: T;
+    try {
+      answer = await send({ boundTokens, retryAuth: false });
+    } catch (error) {
+      if (!(error instanceof VelaError) || error.status !== 401) throw error;
+      answer = await send({ boundTokens: own(await this.http.refresh(boundTokens)), retryAuth: false });
+    }
+    own(await this.credentials.get());
+    return answer;
+  }
+
   /** A session's trickplay sheet (bearer and device, revalidated by ETag); the route width is the offer's. */
   trickplaySheet(sessionId: string, offer: V.TrickplayMetadata, index: number, etag?: string, signal?: AbortSignal, made?: boolean, slot?: number) {
     if (!Number.isInteger(index) || index < 0 || !Number.isInteger(offer.width) || offer.width <= 0) return Promise.resolve(null);

@@ -1,9 +1,25 @@
 // The player's settings follow the active viewer. The network in use is reported by the host,
 // and the cap for that network is declared with every playback start.
 import { DEFAULT_STREAMING, streamingLimit, streamingSettings, type StreamingSettings } from '../streaming';
+import type { ServerAdapter } from '../adapter/index';
+import { serverAppSettings, type AppSettingsPatch, type ServerAppSettings } from '../app-settings';
 import type { Session } from './session';
 import type { StateBox } from './state';
 import type { VelaState } from './index';
+
+/** The viewer's app settings kept by the server (Ether's /app-settings); null when this server keeps none.
+ * Both throw when the device's login is not that viewer's. */
+export interface AppSettingsStore {
+  /** The server's raw reply; null when it keeps no app settings. */
+  appSettings(viewerId: string): Promise<unknown>;
+  /** Saves a change: only the fields it names. */
+  saveAppSettings(viewerId: string, change: AppSettingsPatch, firstUpload: boolean): Promise<unknown>;
+}
+/** Whose app settings a request is for. */
+export interface AppSettingsViewer { serverId: string; viewerId: string }
+export function hasAppSettings(adapter: ServerAdapter): adapter is ServerAdapter & AppSettingsStore {
+  return 'appSettings' in adapter && typeof (adapter as unknown as AppSettingsStore).appSettings === 'function';
+}
 
 /** Fit shows the whole picture (bars where the shapes differ); fill covers the screen, cropping. */
 export type PictureFit = 'fit' | 'fill';
@@ -136,6 +152,29 @@ export class PlayerSettings {
     this.box.update('playerSettings', settings => ({
       ...settings, episodeSpoilers: { ...settings.episodeSpoilers, [key]: value },
     }));
+  }
+
+  /** The viewer's app settings on the server; null when it keeps none (an older Ether, Plex, Jellyfin). */
+  async serverAppSettings(viewer: AppSettingsViewer): Promise<ServerAppSettings | null> {
+    const adapter = await this.adapterOf(viewer);
+    if (!hasAppSettings(adapter)) return null;
+    const reply = await adapter.appSettings(viewer.viewerId);
+    return reply === null ? null : serverAppSettings(reply);
+  }
+
+  /** Saves a change to the viewer's app settings on the server; null when it keeps none. */
+  async saveServerAppSettings(viewer: AppSettingsViewer, change: AppSettingsPatch, firstUpload: boolean): Promise<ServerAppSettings | null> {
+    const adapter = await this.adapterOf(viewer);
+    if (!hasAppSettings(adapter)) return null;
+    const reply = await adapter.saveAppSettings(viewer.viewerId, change, firstUpload);
+    return reply === null ? null : serverAppSettings(reply);
+  }
+
+  /** The adapter of the viewer's server, while it is the selected one. */
+  private async adapterOf(viewer: AppSettingsViewer): Promise<ServerAdapter> {
+    const connection = await this.session.ready();
+    if (connection.record.id !== viewer.serverId) throw new Error('Another server is selected.');
+    return connection.adapter;
   }
 
   private patch(change: Partial<PlayerSettingsState>): void {
