@@ -105,15 +105,41 @@ function compatibilityServer(record: ServerRecord): boolean {
   return record.kind === 'jellyfin' || record.kind === 'emby';
 }
 
+interface EtherProbe {
+  work: ReturnType<typeof probeEther>;
+  etherOrigin: string;
+}
+
 export class Servers {
-  private readonly etherProbes = new Map<string, Promise<string>>();
-  private etherOrigin(record: ServerRecord): Promise<string> {
-    // Plex's Ether discovery runs on launch and does not hold up the normal Plex status read.
-    if (record.kind !== 'silo' || !this.session.servers.standalone) return Promise.resolve('');
-    const key = record.origin;
-    let result = this.etherProbes.get(key);
-    if (!result) { result = probeEther(key).then(value => value?.origin ?? ''); this.etherProbes.set(key, result); }
-    return result;
+  private readonly etherProbes = new Map<string, EtherProbe>();
+
+  private canOfferPlexEther({ kind, origin }: Pick<ServerRecord, 'kind' | 'origin'>): boolean {
+    return kind === 'plex' && this.session.servers.standalone && !(pageSecure(this.platform) && origin.startsWith('http:'));
+  }
+
+  private etherProbe(origin: string) {
+    const known = this.etherProbes.get(origin);
+    if (known) return known;
+    const probe: EtherProbe = { etherOrigin: '', work: probeEther(origin).then(capabilities => {
+      if (capabilities) {
+        probe.etherOrigin = capabilities.origin;
+        this.box.update('servers', state => {
+          const offered = (row: ServerOption) => row.origin === origin && this.canOfferPlexEther(row);
+          if (!state.list.some(offered)) return state;
+          return { ...state, list: state.list.map(row => offered(row) ? { ...row, etherOrigin: probe.etherOrigin } : row) };
+        });
+      }
+      return capabilities;
+    }) };
+    this.etherProbes.set(origin, probe);
+    return probe;
+  }
+
+  private publishRows(rows: ServerOption[], selectedId: string): void {
+    // Read completed probes here, since one can settle while other rows are still being checked.
+    const list = rows.map(row => this.canOfferPlexEther(row)
+      ? { ...row, etherOrigin: this.etherProbe(row.origin).etherOrigin } : row);
+    this.patch({ list, selectedId });
   }
   private plexLink: PlexLink | undefined;
   private plexDiscoveryAttempt = 0;
@@ -258,10 +284,14 @@ export class Servers {
     const eligible = records.filter(record => (compatibilityServer(record) || record.kind === 'plex') && registry.canAddEther(record.origin)
       && !(secure && record.origin.startsWith('http:')));
     if (!eligible.length) return;
+    const plexOrigins = new Set(eligible.filter(record => record.kind === 'plex').map(record => record.origin));
     const probes = new Map<string, ReturnType<typeof probeEther>>();
     const detect = (origin: string) => {
       let probe = probes.get(origin);
-      if (!probe) { probe = probeEther(origin); probes.set(origin, probe); }
+      if (!probe) {
+        probe = plexOrigins.has(origin) ? this.etherProbe(origin).work : probeEther(origin);
+        probes.set(origin, probe);
+      }
       return probe;
     };
     let played = false;
@@ -357,7 +387,7 @@ export class Servers {
     const records = this.session.servers.read().servers;
     const rows = await Promise.all(records.map(record => this.row(record, selected, registry.selectedId)));
     if (run !== this.refreshRun) return;
-    this.patch({ list: rows, selectedId: registry.selectedId });
+    this.publishRows(rows, registry.selectedId);
   }
 
   private async row(record: ServerRecord, selected: Connection, selectedId: string): Promise<ServerOption> {
@@ -390,7 +420,8 @@ export class Servers {
       status,
       viewer: tokens?.viewer.name ?? '',
       message: note,
-      etherOrigin: await this.etherOrigin(record),
+      etherOrigin: record.kind === 'silo' && this.session.servers.standalone
+        ? (await this.etherProbe(record.origin).work)?.origin ?? '' : '',
     };
   }
 
@@ -483,7 +514,7 @@ export class Servers {
           // drops it as usual).
           const run = ++this.refreshRun, selected = this.session.selected(), registry = this.session.servers.read();
           const rows = await Promise.all(registry.servers.map(record => this.row(record, selected, registry.selectedId)));
-          if (run === this.refreshRun) this.patch({ list: rows, selectedId: registry.selectedId });
+          if (run === this.refreshRun) this.publishRows(rows, registry.selectedId);
           throw error;
         }
         failed = { error };

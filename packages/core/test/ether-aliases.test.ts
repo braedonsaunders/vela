@@ -366,6 +366,33 @@ test.each([
   expect(credentials.savedPlexSession()).toEqual({ tokens: plexTokens, plexAccount });
 });
 
+test('shows the Ether offer after a refused Plex upgrade without delaying server status', async () => {
+  const { old, secrets } = await savedPlex();
+  const probe = Promise.withResolvers<Response>();
+  const seen = plexRoutes({
+    'GET /vela/v0/capabilities': () => probe.promise,
+    'POST /vela/v0/auth/plex': () => new Response(null, { status: 401 }),
+  });
+  const vela = storeFor(secrets);
+  const migration = vela.servers.migrateCompatibility();
+  try {
+    await vela.auth.start();
+    await vela.servers.refresh();
+    expect(vela.getState().servers.list).toMatchObject([{ id: old.id, kind: 'plex', status: 'ready', etherOrigin: '' }]);
+    probe.resolve(Response.json(etherCapabilities));
+    await migration;
+    const offered = [{ id: old.id, kind: 'plex', status: 'ready', selected: true, etherOrigin: old.origin }];
+    expect(vela.getState().servers.list).toMatchObject(offered);
+    await vela.servers.refresh();
+    expect(vela.getState().servers.list).toMatchObject(offered);
+    expect(seen.filter(call => call.url.pathname === '/vela/v0/capabilities')).toHaveLength(1);
+    expect(seen.filter(call => call.url.pathname === '/vela/v0/auth/plex')).toHaveLength(1);
+  } finally {
+    probe.resolve(new Response(null, { status: 404 }));
+    await migration;
+  }
+});
+
 test('keeps Plex when the Ether exchange body stops responding', async () => {
   const { secrets, registry, credentials } = await savedPlex();
   const before = registry.read();
