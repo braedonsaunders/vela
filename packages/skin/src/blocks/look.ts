@@ -6,7 +6,7 @@ import { createContext, useContext, useMemo } from 'react';
 import { useWindowDimensions, type TextStyle } from 'react-native';
 import { documentScale } from '../css';
 import { isTvFormFactor } from '../tv-focus';
-import { fontFace } from '../fonts';
+import { faceRevision, fontFace } from '../fonts';
 import { AppViewportContext, useOptionalHost } from '../host';
 import { resolveUi } from '../resolve/ui';
 import type { UiTokens } from '../resolve/ui-defaults';
@@ -97,7 +97,7 @@ export function useBlockLook(): BlockLook {
   const tv = isTvFormFactor();
   const small = !tv && width < 640;
   const scale = documentScale(viewport ?? window);
-  const barTop = usePageTop(host ?? undefined);
+  const barTop = usePageTop(host ?? undefined), faces = faceRevision();
   return useMemo(() => {
     const ui = resolveUi(block);
     const light = isLight(ui.page);
@@ -126,5 +126,5 @@ export function useBlockLook(): BlockLook {
       px,
       face: (weight = 400, display = false) => fontFace(display ? ui.fontDisplay : ui.font, String(weight), false),
     };
-  }, [block, width, height, small, still, barTop, contentWidth, scale, tv]);
+  }, [block, width, height, small, still, barTop, contentWidth, scale, tv, faces]);
 }

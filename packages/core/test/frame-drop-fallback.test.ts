@@ -48,7 +48,13 @@ test('a clock discontinuity discards earlier evidence even without a seek genera
   expect(sample(26, { position: 126, total: 126 * 24 })).toEqual(capped);
 });
 
-test('skips explicit choices, missing counters or display, and sources at display resolution', () => {
+test('caps sustained drops at 1080p when the 4K picture already fits the display', () => {
+  const sample = watch();
+  for (let s = 0; s < 13; s++) expect(sample(s, { display: uhd })).toBeUndefined();
+  expect(sample(13, { display: uhd })).toEqual(capped);
+});
+
+test('skips explicit choices, missing counters or display, and 1080p sources that fit', () => {
   for (const facts of [{ automatic: false }, { total: null }, { dropped: null }, { display: null }, { video: hd }]) {
     const sample = watch();
     for (let s = 0; s <= 25; s++) expect(sample(s, facts)).toBeUndefined();

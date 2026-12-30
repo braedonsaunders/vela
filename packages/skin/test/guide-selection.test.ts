@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import type { GuideChannel } from '@vela/core';
-import { airingGuideRow, guideHeroSelection } from '../src/widgets/guide/focus-selection';
+import { airingGuideRow, guideHeroSelection, guidePageSelection } from '../src/widgets/guide/focus-selection';
 import { minuteWidth } from '../src/widgets/guide/geometry';
 import { programmeSelection } from '../src/widgets/guide/selection';
 
@@ -54,6 +54,24 @@ test('the guide header follows the visible lineup without carrying over an exclu
   expect(guideHeroSelection([], undefined, selected)).toBeUndefined();
   expect(guideHeroSelection([news, sports], undefined, { channel: news.id, programme: '' }))
     .toEqual({ channel: news, programme: undefined });
+});
+
+test('a retained guide uses the Search programme until the viewer chooses another and restores its selection on Back', () => {
+  const morning = { id: 'morning', at: 0, span: 60 };
+  const afternoon = { id: 'afternoon', at: 2340, span: 60 };
+  const news = { id: 'news', nowId: morning.id, programmes: [morning] };
+  const sports = { id: 'sports', nowId: morning.id, programmes: [morning] };
+  const rows = [news, sports] as unknown as GuideChannel[];
+  const ordinary = { channel: 'sports', programme: morning.id };
+  const handOff = { channelId: 'news', programmeId: afternoon.id };
+  const selected = guidePageSelection(ordinary, undefined, handOff);
+  expect(guideHeroSelection(rows, undefined, selected)).toMatchObject({ channel: { id: 'news' }, programme: undefined });
+
+  const filled = [{ ...news, programmes: [morning, afternoon] }, sports] as unknown as GuideChannel[];
+  expect(guideHeroSelection(filled, undefined, selected)).toMatchObject({ channel: { id: 'news' }, programme: afternoon });
+  const viewerChoice = { channel: 'news', programme: morning.id };
+  expect(guidePageSelection(ordinary, viewerChoice, handOff)).toBe(viewerChoice);
+  expect(guidePageSelection(ordinary, viewerChoice)).toBe(ordinary);
 });
 
 test('guide zoom fits the advertised duration after the timeline changes width', () => {

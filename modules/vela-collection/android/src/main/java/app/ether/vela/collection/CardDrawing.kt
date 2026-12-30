@@ -67,6 +67,7 @@ internal class CardDrawing(private val context: Context) {
     var opacity = 255
     var shaders: Array<Shader> = emptyArray()
     var shadows: Array<Shadow> = emptyArray()
+    var blurredShadows: List<CardShadow> = emptyList()
     var rotation = 0f
     var brightness = 1f
     var text: StaticLayout? = null
@@ -233,6 +234,10 @@ internal class CardDrawing(private val context: Context) {
         }
         shaders = splitCss(s.optString("backgroundImage")).mapNotNull { gradient(it, bounds) }.asReversed().toTypedArray()
         shadows = splitCss(s.optString("boxShadow")).mapNotNull(::shadow).asReversed().toTypedArray()
+        blurredShadows = shadows.mapNotNull { shadow ->
+          if (shadow.inset || shadow.blur <= 0f || Color.alpha(shadow.color) == 0) null
+          else CardShadow(bounds.right, bounds.bottom, radius, shadow.blur, shadow.spread, shadow.dx, shadow.dy, shadow.color)
+        }
         brightness = BRIGHTNESS.find(s.optString("filter"))?.groupValues?.get(1)?.toFloatOrNull() ?: 1f
         s.optJSONArray("transform")?.let { transforms ->
           for (i in 0 until transforms.length()) {
@@ -377,11 +382,37 @@ internal class CardDrawing(private val context: Context) {
       bounds.centerX() + reach * dx, bounds.centerY() + reach * dy, colors, points, Shader.TileMode.CLAMP)
   }
 
-  fun paint(canvas: Canvas, scene: Scene) {
-    for (layer in scene.layers) paint(canvas, layer, 255)
+  private fun paintShadow(canvas: Canvas, shadow: CardShadow) {
+    val picture = cardShadows.get(shadow) ?: shadow.raster()?.let { raster ->
+      val bitmap = Bitmap.createBitmap(raster.width, raster.height, Bitmap.Config.ARGB_8888)
+      bitmap.density = Bitmap.DENSITY_NONE
+      val surface = Canvas(bitmap)
+      surface.translate(-raster.left.toFloat(), -raster.top.toFloat())
+      drawShadow(surface, shadow, Paint(Paint.ANTI_ALIAS_FLAG))
+      bitmap.prepareToDraw()
+      ShadowPicture(bitmap, raster.left.toFloat(), raster.top.toFloat()).also { cardShadows.put(shadow, it) }
+    }
+    if (picture == null) {
+      drawShadow(canvas, shadow, paint)
+      return
+    }
+    paint.color = Color.WHITE
+    canvas.drawBitmap(picture.bitmap, picture.left, picture.top, paint)
   }
 
-  private fun paint(canvas: Canvas, layer: Layer, alpha: Int) {
+  private fun drawShadow(canvas: Canvas, shadow: CardShadow, brush: Paint) {
+    brush.color = Color.TRANSPARENT
+    brush.setShadowLayer(shadow.blur, shadow.dx, shadow.dy, shadow.color)
+    canvas.drawRoundRect(-shadow.spread, -shadow.spread, shadow.width + shadow.spread,
+      shadow.height + shadow.spread, shadow.radius, shadow.radius, brush)
+    brush.clearShadowLayer()
+  }
+
+  fun paint(canvas: Canvas, scene: Scene, missingPosterColor: Int? = null) {
+    for (layer in scene.layers) paint(canvas, layer, 255, missingPosterColor)
+  }
+
+  private fun paint(canvas: Canvas, layer: Layer, alpha: Int, missingPosterColor: Int?) {
     val opacity = alpha * layer.opacity / 255
     if (opacity == 0) return
     val bounds = layer.bounds
@@ -390,15 +421,8 @@ internal class CardDrawing(private val context: Context) {
     if (layer.rotation != 0f) canvas.rotate(layer.rotation, bounds.centerX(), bounds.centerY())
     if (layer.scaleX != 1f || layer.scaleY != 1f) canvas.scale(layer.scaleX, layer.scaleY, bounds.centerX(), bounds.centerY())
     paint.style = Paint.Style.FILL
-    for (shadow in layer.shadows) {
-      if (!shadow.inset && shadow.blur > 0f && android.os.Build.VERSION.SDK_INT >= 28) {
-        val spread = shadow.spread
-        paint.color = Color.TRANSPARENT
-        paint.setShadowLayer(shadow.blur, shadow.dx, shadow.dy, shadow.color)
-        canvas.drawRoundRect(-spread, -spread, bounds.right + spread, bounds.bottom + spread,
-          layer.radius, layer.radius, paint)
-        paint.clearShadowLayer()
-      }
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+      for (shadow in layer.blurredShadows) paintShadow(canvas, shadow)
     }
     if (layer.fill != Color.TRANSPARENT) {
       paint.color = layer.fill
@@ -424,7 +448,14 @@ internal class CardDrawing(private val context: Context) {
       }
     } else if (!layer.loaded) {
       val fallback = layer.fallback
-      if (fallback != null) for (child in fallback.layers) paint(canvas, child, opacity)
+      if (fallback != null) {
+        for (child in fallback.layers) paint(canvas, child, opacity, missingPosterColor)
+      } else if (missingPosterColor != null && layer.spec.kind == "image" &&
+        layer.fill == Color.TRANSPARENT && layer.shaders.isEmpty()) {
+        paint.color = missingPosterColor
+        paint.alpha = Color.alpha(missingPosterColor) * opacity / 255
+        fillShape(canvas, layer)
+      }
     }
     layer.text?.let { text ->
       val was = text.paint.alpha
@@ -448,7 +479,7 @@ internal class CardDrawing(private val context: Context) {
       for (path in layer.paths) canvas.drawPath(path, paint)
       canvas.restoreToCount(vectorSave)
     }
-    for (child in layer.children) paint(canvas, child, opacity)
+    for (child in layer.children) paint(canvas, child, opacity, missingPosterColor)
     canvas.restoreToCount(clipSave)
     paint.style = Paint.Style.STROKE
     if (layer.borderWidth > 0f) {
@@ -497,7 +528,14 @@ internal class CardDrawing(private val context: Context) {
     else canvas.drawRoundRect(layer.bounds, layer.radius, layer.radius, paint)
   }
 
+  private data class ShadowPicture(val bitmap: Bitmap, val left: Float, val top: Float)
+
   private companion object {
+    // All grids and rails share their silhouettes. Evicted bitmaps can still belong to a display list.
+    val cardShadows = object : LruCache<CardShadow, ShadowPicture>(CARD_SHADOW_CACHE_BYTES) {
+      override fun sizeOf(key: CardShadow, value: ShadowPicture) = value.bitmap.allocationByteCount
+    }
+
     const val PX = "([+-]?[0-9.]+)(?:px)?"
     val SHADOW = Regex("^(inset )?$PX +$PX(?: +$PX)?(?: +$PX)? +(.+)$")
     val ELLIPSE = Regex("^(?:ellipse|circle) +([0-9.]+)% +([0-9.]+)% +at +([0-9.]+)% +([0-9.]+)%$")

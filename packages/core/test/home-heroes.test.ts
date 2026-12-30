@@ -1,10 +1,11 @@
 import { afterEach, expect, test } from 'bun:test';
 import { featuredFixture } from './home-hero-fixtures';
 import { FakeCredentials, restoreFetch, routeFetch } from './helpers';
+import type * as V from '../src/wire';
 import { homeHeroes } from '../src/adapter/home-heroes';
 import { nativeConnection } from '../src/adapter/connection';
 afterEach(restoreFetch);
-for (const provider of ['plex','jellyfin'] as const) test(`${provider} features real resume, next-up and recent titles with series art, every candidate ranked and the first six off their shelves`, async () => {
+for (const provider of ['plex','jellyfin'] as const) test(`${provider} features real resume, next-up and recent titles with series art, every candidate ranked and the first six off the suggestion shelves`, async () => {
   const { home, ids } = await featuredFixture(provider);
   const heroes = home.heroes!;
   // Every candidate in rank order; Home shows the first six the viewer does not leave out.
@@ -21,9 +22,22 @@ for (const provider of ['plex','jellyfin'] as const) test(`${provider} features 
   expect(decodeURIComponent(backdrop.sizes[0]!.url)).toContain(provider === 'plex' ? '/series/art' : '/series/Images/Backdrop');
   expect(decodeURIComponent(logo.sizes[0]!.url)).toContain(provider === 'plex' ? '/series/logo' : '/series/Images/Logo');
   expect(episode.artwork.find(a => a.kind === 'poster')?.sizes[0]?.width).toBe(600);
-  expect(home.rows[0]!.items.map(i => i.id)).toEqual(['no-backdrop']);
-  expect(home.rows[1]!.items.map(i => i.id)).toEqual(['next']); // Never empty a shelf.
+  expect(home.rows[0]!.items.map(i => i.id)).toEqual(['resume', 'no-backdrop']); // The viewer's own rows stay whole.
+  expect(home.rows[1]!.items.map(i => i.id)).toEqual(['next']);
   expect(home.rows[2]!.items.some(i => i.id === 'recent')).toBe(false);
+});
+test("Continue Watching, Next Up and the watchlist keep all six titles the banner shows", async () => {
+  const { home } = await featuredFixture('plex');
+  const sample = { ...home.rows[0]!.items[0]! as Extract<V.RowEntry, { kind: 'title' }>, title: home.heroes![2]!.title };
+  const items = Array.from({ length: 6 }, (_, i): V.RowEntry =>
+    ({ ...sample, id: `t${i}`, title: { ...sample.title, id: `t${i}`, watch: { ...sample.title.watch!, positionSeconds: 60 } } }));
+  for (const purpose of ['continue', 'nextUp', 'watchlist'] as const) {
+    const result = homeHeroes([{ ...home.rows[0]!, purpose, items }], 'plex', url => url);
+    expect(result.heroes.length).toBe(6);
+    expect(result.rows[0]!.items.map(item => item.id)).toEqual(items.map(item => item.id));
+  }
+  const suggested = homeHeroes([{ ...home.rows[0]!, purpose: 'recommendation', items: [...items, { ...items[0]!, id: 'other', title: { ...sample.title, id: 'other' } } as V.RowEntry] }], 'plex', url => url);
+  expect(suggested.rows[0]!.items.map(item => item.id)).toEqual(['other']);
 });
 test('promoted items fill the remaining hero slots without mutating server rows', async () => {
   const { home } = await featuredFixture('plex');

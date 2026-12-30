@@ -4,24 +4,25 @@ import { router } from '../../src/router';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { findNodeHandle, Platform, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
-import { ScreenActive, SkinRoot, SkipToContent, type SkinHost } from '@vela/skin';
+import { ScreenActive, SkinRoot, SkipToContent, useLiveContext, type SkinHost } from '@vela/skin';
 import { useSideInsets, useVela } from '../../src/vela';
 import { retainedHost } from '../../src/retained-host';
 import Home from './index';
 import Calendar from './calendar';
+import { LiveSection, type LiveParams } from './live';
 import { CALENDAR_DESTINATION } from '../../src/navigation';
 import { LibrarySection } from './library/[id]';
 import type { LibraryParams } from '../../src/browse/library-query';
 import { FocusBoundary, RegisterSectionEntry, SectionBodyEntry, SectionBodyFocus } from '@vela/skin/src/focus-boundary';
-import type { Focusable } from '@vela/skin/src/escape';
+import { SectionPressScope, type Focusable } from '@vela/skin/src/escape';
 import { sectionBodyGuide, sectionGuideAcceptsFocus } from '@vela/skin/src/section-focus-guides';
 import { SectionFocusContext, SectionShellHostContext } from '../../src/section-focus';
 import { sectionNavigation, type SectionAxis } from '@vela/skin/src/section-navigation';
 import { liteRender } from '@vela/skin/src/device-tier';
 import { SectionScene } from '../../src/section-scene';
-import { SECTION_SLIDE_MS, sectionDirection, type SectionDirection } from '../../src/section-motion';
+import { SECTION_SLIDE_MS, sectionDirection, slideSection, type SectionDirection } from '../../src/section-motion';
 import { appDeviceFacts } from '../../src/render-tier';
-import { recentSectionLimit, trimSectionCache } from '../../src/section-cache';
+import { LIVE_GUIDE_SECTION, recentSectionLimit, trimSectionCache } from '../../src/section-cache';
 import { sectionBack, sectionReturnsHome, sectionRoute, sectionIsActive, switchSection, type SectionRoute as Section } from '../../src/section-route';
 import { holdBack } from '@vela/skin/src/menu-key';
 import { guidedTvFocus, isTvFocus, systemTvFocus, type TvFocusGuideRef } from '@vela/skin/src/tv-focus';
@@ -42,6 +43,7 @@ export default function SectionsLayout() {
 }
 
 function SectionsContent() {
+  const retainGuide = useLiveContext()?.GuideSurface?.retainWhileCovered === true;
   const { state, navigation } = Navigator.useContext();
   const activeRoute = state.routes[state.index];
   const pathname = usePathname();
@@ -80,7 +82,7 @@ function SectionsContent() {
   const axis = nav?.axis ?? 'x';
   const transition = useRef<SectionTransition>({ key, direction: 1, axis, animated: false });
   if (transition.current.key !== key) {
-    transition.current = { key, direction: sectionDirection(order, previousOrder.current), axis, animated: !reducedMotion };
+    transition.current = { key, direction: sectionDirection(order, previousOrder.current), axis, animated: slideSection(transition.current.key, key, reducedMotion) };
   }
 
   useLayoutEffect(() => {
@@ -119,13 +121,15 @@ function SectionsContent() {
   // Each retained scene registers its own guide; only the active scene's guide is the
   // SectionBodyFocus destination, so Down can never recall a target in a hidden scene.
   const guides = useRef(new Map<string, TvFocusGuideRef>());
-  const sceneFacts = useRef({ focused, key });
-  sceneFacts.current = { focused, key };
+  const retainFocusTarget = retainGuide && section.current.route === 'live';
+  const sceneFacts = useRef({ focused, key, retainFocusTarget });
+  sceneFacts.current = { focused, key, retainFocusTarget };
+  const sectionPressScope = useCallback(() => sceneFacts.current.focused, []);
   const [bodyFocus, setBodyFocus] = useState<number>();
   const [liveEntry, setLiveEntry] = useState<Focusable | null>(null);
   const publishBodyFocus = useCallback(() => {
     const guide = sectionBodyGuide(guides.current, {
-      focused: sceneFacts.current.focused,
+      focused: sceneFacts.current.focused || sceneFacts.current.retainFocusTarget,
       activeKey: sceneFacts.current.key,
     });
     setBodyFocus(guide ? findNodeHandle(guide) ?? undefined : undefined);
@@ -135,7 +139,7 @@ function SectionsContent() {
     else guides.current.delete(sceneKey);
     publishBodyFocus();
   }, [publishBodyFocus]);
-  useEffect(publishBodyFocus, [focused, key, session, publishBodyFocus]);
+  useEffect(publishBodyFocus, [focused, key, session, retainFocusTarget, publishBodyFocus]);
   // Keep alerts with page content so the shell's popovers and the navigator's dialogs draw above them.
   const content = useMemo(() => {
     const scenes = <SectionScenes key={session} focused={focused} sectionKey={key} fullWidth={!!shell} reducedMotion={reducedMotion} transition={transition.current} guideBinder={bindSceneGuide} />;
@@ -152,16 +156,18 @@ function SectionsContent() {
     ? <SectionShellHostContext.Provider value={publishShellHost}>
         <ScreenActive.Provider value={focused}>
           <SkipToContent />
-          <SectionBodyFocus.Provider value={bodyFocus}>
+          <SectionBodyFocus.Provider value={retainFocusTarget && !focused ? undefined : bodyFocus}>
             <SectionBodyEntry.Provider value={focused && section.current.route === 'live' ? liveEntry : null}>
-              <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+              <SectionPressScope.Provider value={retainGuide ? sectionPressScope : undefined}>
+                <SkinRoot host={framedHost} node={shell} backingColor={backingColor} fullWidthSection />
+              </SectionPressScope.Provider>
             </SectionBodyEntry.Provider>
           </SectionBodyFocus.Provider>
         </ScreenActive.Provider>
       </SectionShellHostContext.Provider>
     : content;
   // Keep the navigator registered while the covered scene's effects are disconnected.
-  return <PlaybackActivity route="(sections)">
+  return <PlaybackActivity route="(sections)" retain={retainGuide && section.current.route === 'live'}>
     {guidedTvFocus()
       ? <FocusBoundary active={focused} routeKey={key} routeTransitionMs={transition.current.animated ? SECTION_SLIDE_MS : 0}
           style={{ flex: 1 }}>{drawn}</FocusBoundary>
@@ -186,6 +192,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
   // and navigation activity boundaries, which otherwise remount a revisited library.
   const current = libraryId
     ? <LibrarySection id={libraryId} params={(route?.params as { id?: string })?.id === libraryId ? route.params as LibraryParams : {}} />
+    : sectionKey === LIVE_GUIDE_SECTION ? <LiveSection params={route?.params as LiveParams | undefined} />
     : sectionKey === 'home:home' ? <Home /> : sectionKey === 'calendar:calendar' ? <Calendar /> : route ? descriptors[route.key]?.render() : null;
   const retained = useRef(new Map<string, { key: string; content: ReactNode }>());
   const last = useRef<{ key: string; content: ReactNode } | null>(null);
@@ -231,6 +238,7 @@ function SectionScenes({ focused, sectionKey, fullWidth, reducedMotion, transiti
             testID={`section-${scene.key}`}
             current={isCurrent}
             visible={visible}
+            keepLayout={scene.key === LIVE_GUIDE_SECTION}
             animated={animated}
             direction={transition.direction}
             axis={transition.axis}

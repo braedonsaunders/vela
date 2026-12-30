@@ -262,7 +262,8 @@ internal class PlayerReport(
       "requiredBandwidthBps" to null,
       "bufferAheadSeconds" to state.cacheAhead,
       "loadProgress" to state.receivedBytes,
-      "receivedMediaBytes" to state.receivedBytes.takeIf { current },
+      "receivedMediaBytes" to (if (plan?.live == true) state.liveMediaBytes else state.receivedBytes).takeIf { current },
+      "presentedFrames" to state.totalFrames?.let { it - (state.droppedFrames ?: 0L) }?.takeIf { current && !previewing },
       "pendingSubtitleTrackId" to null,
       // The film plays on without a subtitle whose file can't be read; the menu says why none shows.
       "subtitleError" to if (current && subtitleFailed(state)) "Subtitle could not be loaded" else null,

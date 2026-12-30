@@ -371,6 +371,30 @@ test('a cancelled HTTP tune clears without showing a channel failure', async () 
   } finally { value.dispose(); }
 });
 
+test('the returning page can replace a pending focus tune from the Search guide', async () => {
+  const { value, tuned, stopped } = await tile('auto');
+  let ready: (() => void) | undefined;
+  const schedule = (run: () => void) => {
+    ready = run;
+    return () => { ready = undefined; };
+  };
+  try {
+    value.focusSelection('search', schedule);
+    const searchTune = ready;
+    expect(value.view().channelId).toBe('search');
+    value.followSelection('one', schedule, true);
+    expect(ready).toBeDefined();
+    expect(ready).not.toBe(searchTune);
+    expect(value.view().channelId).toBe('one');
+    await Promise.resolve();
+    ready?.();
+    await Promise.resolve();
+    expect(stopped).toEqual(['session-1']);
+    expect(tuned).toEqual(['one', 'one']);
+    expect(value.view().plan?.sessionId).toBe('session-2');
+  } finally { value.dispose(); }
+});
+
 test('the failure action distinguishes an exhausted stop from an unavailable channel', async () => {
   jest.useFakeTimers();
   let stopFails = true;
@@ -477,4 +501,39 @@ test.each(['resolve', 'reject'] as const)('a replaced automatic tune can %s with
   } finally {
     value.dispose();
   }
+});
+
+test('repeat preview updates reuse the remembered channel lookup until its inputs change', async () => {
+  const { value } = await tile('off');
+  let lookups = 0;
+  const order = ['one', 'two'];
+  order.includes = id => { lookups++; return Array.prototype.includes.call(order, id); };
+  const facts = { open: true, order, remembered: 'two', quiet: false, canPreview: true };
+  try {
+    for (let input = 0; input < 20; input++) {
+      value.update(facts);
+      expect(value.target).toBe('two');
+    }
+    expect(lookups).toBe(1);
+    value.update({ ...facts, remembered: 'missing' });
+    expect(value.target).toBe('one');
+    expect(lookups).toBe(2);
+    value.update({ ...facts, order: ['one', 'three'] });
+    expect(value.target).toBe('one');
+  } finally {
+    value.dispose();
+  }
+});
+
+test.each(['auto', 'on-click', 'off'] as const)('Live TV opens when the server sets previews to %s', mode => {
+  const controller = new LiveController({
+    scope: `preview-${mode}`, previewMode: mode, memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [], continuation: 'exhausted' }),
+      guide: async q => ({ from: q.from, until: q.until, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  expect(controller.view().tile.state).toBe('off');
+  controller.dispose();
 });

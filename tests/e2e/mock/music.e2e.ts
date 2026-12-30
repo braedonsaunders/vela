@@ -46,6 +46,17 @@ async function openVisualizer(browser: Browser, screen: Screen) {
     { timeout: 45_000 }).toBe(true);
 }
 
+test('the player bar stays inside the window under a long album page', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  await openGaplessAlbum(app, screen);
+  // Geometry, not visibility: a click would scroll a bar that was pushed below the window into view.
+  await expect.poll(() => browser.evaluate(() => {
+    const box = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect();
+    const bar = box('listen-bar'), pane = box('music-main');
+    return !!bar && !!pane && bar.height > 40 && bar.top >= 0 && Math.round(bar.bottom) <= innerHeight && Math.round(pane.bottom) <= Math.round(bar.top);
+  }), { timeout: 15_000 }).toBe(true);
+});
+
 test('A pointer open leaves focus outside the music playlist drawer until Tab', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   await openGaplessAlbum(app, screen);

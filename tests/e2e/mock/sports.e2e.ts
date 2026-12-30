@@ -103,6 +103,41 @@ describe('Sports deterministic release gate', () => {
     }
   });
 
+  test('choosing a day keeps the rest of Sports in place and a failed day offers its own retry', async ({ app, browser, screen }) => {
+    await signInMockViewer(app, screen);
+    const failSchedule = (times: number) => browser.evaluate(async times => (await fetch('/__admin/screens', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ timeout: { source: 'schedule', times } }),
+    })).status, times);
+    await app.open('/vela/screen/sports');
+    const page = runningBrowserPage(new URL(await browser.url()).origin);
+    const rows = [/^sports-live-sports:/, /^sports-team-/].map(id => page.getByTestId(id).first());
+    for (const row of rows) await row.waitFor({ state: 'attached', timeout: 45_000 });
+    const days = page.getByTestId(/^sports-day-\d{4}-\d{2}-\d{2}$/);
+    // A mark on the element itself is lost when the section is built again.
+    const mark = () => Promise.all(rows.map(row => row.evaluate(el => { (el as HTMLElement & { kept?: true }).kept = true; })));
+    const kept = () => Promise.all(rows.map(row => row.evaluate(el => (el as HTMLElement & { kept?: true }).kept === true)));
+    await mark();
+    await days.nth(0).click();
+    await expect.poll(async () => new URL(page.url()).searchParams.get('date')).toBeTruthy();
+    await page.waitForTimeout(1000);
+    expect(await kept()).toEqual([true, true]);
+    try {
+      expect(await failSchedule(10)).toBe(200);
+      await days.nth(2).click();
+      const retry = page.getByTestId('screen-retry');
+      await retry.waitFor({ state: 'visible', timeout: 45_000 });
+      expect(await retry.count()).toBe(1);
+      expect(await kept()).toEqual([true, true]);
+      await retry.scrollIntoViewIfNeeded();
+      await app.screenshot('sports-failed-day');
+      expect(await failSchedule(1)).toBe(200);
+      await retry.click();
+      await retry.waitFor({ state: 'detached', timeout: 45_000 });
+    } finally {
+      expect(await failSchedule(0)).toBe(200);
+    }
+  });
+
   test('mouse arrows page overflowing Sports rows', async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     await app.open('/vela/screen/sports');

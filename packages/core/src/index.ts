@@ -9,14 +9,15 @@ export { calendarDay, dateText } from './i18n/date';
 export type { LocaleContext } from './i18n';
 export { VelaError } from './adapter/errors';
 export type { FailureKind } from './store/state';
-export { advanceGuideClock, guideFocus, guideOpeningFrame, guideOpeningRows, guideTicks, liveIdentity, loadGuide, loadGuideRunway, refreshGuideLineup, sameGuideClockDay, warmGuideListings } from './live/guide';
+export { advanceGuideClock, guideCalendarDays, guideFocus, guideOpeningFrame, guideOpeningRows, guideTicks, liveIdentity, loadGuide, loadGuideRunway, refreshGuideLineup, sameGuideClockDay, warmGuideListings } from './live/guide';
+export { beginGuideUpdate, followsGuideUpdates, guideLineupReading, guideListingsStale, guideUpdateImmediate, guideUpdatePending, guideViewportLineup, hasGuideUpdateSupport, subscribeGuideUpdates } from './live/guide';
 export { guideModelTrace, setGuideTraceSink } from './live/diagnostics';
 export {
   guideClockChannel, guideClockChannelById, guideClockEpoch, guideClockProgramme,
   guideClockRows, guideClockSnapshot, guideClockSource, guideProgrammeAt, guideProgrammeFacts, placeGuideChannel, placeGuideProgramme,
   type GuideProgrammeFacts,
 } from './live/guide-clock';
-export { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, setGuideRowsBasis } from './live/guide-rows';
+export { copyGuideRows, guideListedRows, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows, restoredGuideRow, setGuideRowsBasis } from './live/guide-rows';
 export { guideRetry } from './live/retry';
 export { liveSearch } from './live/search';
 export { catchUpErrorMessage, catchUpOffer, catchUpPictureTime, catchUpRefusal, catchUpRefusalMessage, catchUpRequest, clampSeek, delayedScores, delayLabel, LIVE_SLACK_SECONDS, pictureTime, programmeCatchUp, SPOILER_DELAY_SECONDS, stepLandsLive, timeshiftWindow, watchFromStart, windowFraction, type ArchiveRange, type CatchUpKind, type CatchUpOffer, type CatchUpRefusal, type DelayedScores, type EngineWindow, type TimeshiftWindow } from './live/timeshift';
@@ -101,7 +102,7 @@ export { DEFAULT_GUIDE_VIEW, guideViewChoice, guideViewKey, guideViewOf, storedG
 export { autoplayNext, current as currentInQueue, queuedNext, sourceNext, upNext, type AudioQueue, type RepeatMode } from './audio/queue';
 export { albumOrder, audioCardsOf, listenFrom, playStart, resumePoint } from './audio/cards';
 export { audioKey, isLiked, likedTitleIds, nextRate, playingItem, runAudioKey, setTitleLiked, type AudioKeyCommand, type AudioKeyInput } from './audio/keys';
-export { formatFirstPlayLabel, formatRecapSummary, recapChartBuckets, recapKey, recapLabels, recapStatCards, type DuplicateGroupModel, type DuplicateGroupsList, type HistoryRecapModel, type LikedList, type Lyrics as MusicLyrics, type PlaylistImportMatchModel, type PlaylistImportModel, type PlaylistImportUnmatchedModel, type RecapChartBucket, type RecapEntryModel, type RecapLabels, type RecentContext, type RecordingReleasesModel } from './store/music';
+export { formatFirstPlayLabel, formatRecapSummary, recapChartBuckets, recapKey, recapLabels, recapStatCards, type DuplicateGroupModel, type DuplicateGroupsList, type HistoryRecapModel, type LikedList, type Lyrics as MusicLyrics, type PickedPlaylistImportFile, type PlaylistImportMatchModel, type PlaylistImportModel, type PlaylistImportUnmatchedModel, type RecapChartBucket, type RecapEntryModel, type RecapLabels, type RecentContext, type RecordingReleasesModel } from './store/music';
 export { biquad, biquadResponseDb, chainResponseDb, crossfadeGains, eqChain, EQ_Q, type Biquad, type EqChain, type EqFilter, type FilterType } from './audio/eq';
 export { albumInOrder, DEFAULT_SOUND, EQ_BANDS_HZ, EQ_PRESETS, EQ_RANGE_DB, LEVELLING_MODES, levellingGain, loudnessOf, PREAMP_RANGE_DB, presetOf, soundSettings, transitionBetween, TRANSITION_LENGTHS, withBand, withPreset, type LevellingMode, type Levelling, type SoundSettings, type Transition, type TransitionLength } from './audio/sound';
 export { childCountsLine, childCountsOf, childrenKey, childSectionLabel, childSections, childSectionsWait, recommendationTabWaits, settledPluginLevels, videoRoleLabel, pluginLevelsOf, recommendationTab, tabCard, type PluginLevels } from './plugin-levels';
@@ -131,3 +132,10 @@ export { AdaptiveWarmGate, adaptiveVod, adaptiveVodPolicy, adaptiveRungs, canCha
 export { AUDIO_SHAPING_ALL, AUDIO_SHAPING_OFF, AUDIO_SHAPING_KEYS, audioShapingDSP, shapingActive, shapingFor, type AudioShapingRoutes } from './audio/shaping';
 
 export { diagnosticOffer, type DiagnosticHostFacts } from './diagnostics';
+export * from './android-update';
+export * from './android-update-controller';
+
+export { FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, LIVE_PICTURE_TRIAL_MS, type LivePictureAction } from './live/frozen-picture';
+export { LiveReconnect, sourceSilent } from './store/silent-source';
+
+export { message as displayErrorMessage } from './store/state';

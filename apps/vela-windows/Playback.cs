@@ -16,10 +16,8 @@ internal sealed class Playback : IDisposable
         double Volume = 1, double Speed = 1, bool Paused = false);
     volatile Continuation controls = new();
     internal Continuation Controls => controls;
-    internal sealed record Opening(string Session, double SourceGeneration,
-        string Path, string? Attachment, FirstFrameWatchdog Watchdog);
-    internal Opening? FirstFrame => Volatile.Read(ref firstFrame);
-    Opening? firstFrame;
+    internal PlaybackRecovery.Opening? FirstFrame => Volatile.Read(ref firstFrame);
+    PlaybackRecovery.Opening? firstFrame;
     bool waitingForFrame, seekFailed, playbackRestarted, videoPresented;
     volatile bool abandoned;
     AudioEndpointInfo endpoint;
@@ -214,9 +212,10 @@ internal sealed class Playback : IDisposable
             audioShaping = nextShaping;
             if (shapingChanged) shapingUnavailable = false;
             var cmd = Get(props,"command");
-            bool retry = source == key && attachmentKey == nextAttachment && !LiveTimeline.IsLive(plan)
-                && Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand;
-            double start = retry ? vodSeekTarget ?? lastPosition : Num(plan, "positionSeconds");
+            bool liveRetry = LiveTimeline.IsLive(plan) && Get(cmd, "position").ValueKind == JsonValueKind.Number;
+            bool retry = source == key && attachmentKey == nextAttachment &&
+                Str(cmd, "type") == "retry" && Num(cmd, "id") > lastCommand && (!LiveTimeline.IsLive(plan) || liveRetry);
+            double start = retry ? (liveRetry ? Num(cmd, "position") : vodSeekTarget ?? lastPosition) : Num(plan, "positionSeconds");
             // The server moved a timeshifted channel: follow it inside mpv's buffer, or open the stream there.
             bool moved = source == key && attachmentKey == nextAttachment && seek != seekKey && LiveTimeline.IsTimeshifted(plan);
             double livePosition = moved ? Read("time-pos") + offset : 0;
@@ -243,17 +242,18 @@ internal sealed class Playback : IDisposable
                 var live = Get(plan, "live");
                 var sessionId = Str(plan, "sessionId");
                 liveStartup = Str(path, "transport") == "hls" && LiveTimeline.IsTimeshifted(plan)
-                    ? new(live, LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
+                    ? new(live, retry && liveRetry ? start : LiveTimeline.RequestedLiveStart(plan, loadedLiveSession != sessionId)) : null;
                 foreach (var (name, value) in LiveTimeline.DemuxerOptions(plan, liveStartup != null)) mpv.TrySet(name, value);
                 liveBehind = false; liveSeekTarget = null;
-                var watchdog = decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
+                var watchdog = !(retry && liveRetry) && decoderFallback == null && HostConfiguration.DevelopmentOverride("VELA_HWDEC") != "no"
                     && !pathUrl.StartsWith(DownloadPaths.Base, StringComparison.OrdinalIgnoreCase) ? new FirstFrameWatchdog() : null;
                 waitingForFrame = seekFailed = playbackRestarted = videoPresented = false;
                 while (mpv.NextEvent(out _, out _) != 0) { }
                 if (watchdog != null)
                 {
-                    Volatile.Write(ref firstFrame, new Opening(Str(plan, "sessionId") ?? "", Num(plan, "sourceGeneration"),
-                        Str(path, "id") ?? "", nextAttachment, watchdog));
+                    Volatile.Write(ref firstFrame, new PlaybackRecovery.Opening(
+                        new(Str(plan, "sessionId") ?? "", nextAttachment), Num(plan, "sourceGeneration"),
+                        Str(path, "id") ?? "", watchdog));
                 }
                 var url = Url(pathUrl, liveStartup, watchdog);
                 load.Begin(mpv.LoadFile(LiveTimeline.LoadCommand(url, plan, start, offset)), Str(path, "kind"));
@@ -758,8 +758,9 @@ internal sealed class Playback : IDisposable
     void Fail(string message = "Native playback failed", bool recoverable = false, double? position = null) {
         FirstFrame?.Watchdog.Finished();
         double at = position ?? (Maybe("time-pos") is double clock ? clock + offset : lastPosition);
+        controls = controls with { Sequence = ++sequence };
         emit("observation", new { sessionId = Str(plan, "sessionId"), observation = new {
-            idempotencyKey = Guid.NewGuid().ToString(), sequence = ++sequence,
+            idempotencyKey = Guid.NewGuid().ToString(), sequence,
             sourceGeneration = Num(plan, "sourceGeneration"), seekGeneration = Num(plan, "seekGeneration"),
             observedAt = DateTime.UtcNow.ToString("O"), positionSeconds = at,
             state = "buffering", selectedPathId = Str(plan, "selectedPathId"), playableRanges = Array.Empty<object>(),

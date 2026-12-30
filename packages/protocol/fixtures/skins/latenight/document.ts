@@ -8,7 +8,7 @@ import { episodePage } from '../../../episode-page';
 // Posters and text stay crisp. Under reduced motion every flicker, roll and burst is gone.
 import type { Node, ProfileMenuLook, SkinDocument, Style } from '../../../skin';
 
-const id = 'latenight', version = '1.0.40';
+const id = 'latenight', version = '1.0.41';
 const asset = (file: string) => `/vela/v0/appearance/skins/${id}/${version}/${file}`;
 
 // Fonts (licences in ./licences): VT323 for the on-screen display, Michroma for the
@@ -161,28 +161,38 @@ const menu: Node = { type: 'profileMenu', when: [{ test: 'env.viewer' }, { test:
   wide: { top: 'calc(18px + 74px)', right: 'calc(18px + max(30px, 3.6vw))', 'max-height': 'calc(100vh - 118px - env(safe-area-inset-bottom))' },
   small: { top: '62px', right: '10px', width: 'calc(100% - 20px)', 'max-width': '320px', 'max-height': 'calc(100vh - 70px - env(safe-area-inset-bottom))' } };
 
-// The glass: bezel and curved corners, vignette, faint scanlines, a sheen, and now and
-// then a tracking band rolling down. Nothing here takes pointer input.
+// The glass is above the route. Its still paint can be cached independently of the
+// flash and tracking band, which use the same screen aperture.
+const glassAperture: Style = {
+  position: 'absolute', ...inset(bezel.normal), 'border-radius': radius.normal, 'overflow-x': 'hidden', 'overflow-y': 'hidden',
+};
+const glassWide: Style = { ...inset(bezel.wide), 'border-radius': radius.wide };
+const glassSmall: Style = { ...inset(bezel.small), 'border-radius': radius.small };
+
 const glass: Node = { type: 'box', style: { position: 'absolute', ...inset('0px'), 'z-index': '40', 'pointer-events': 'none', 'overflow-x': 'hidden', 'overflow-y': 'hidden' }, children: [
-  { type: 'box', style: { position: 'absolute', ...inset(bezel.normal), 'border-radius': radius.normal, 'overflow-x': 'hidden', 'overflow-y': 'hidden',
-      'box-shadow': '0px 0px 0px 80px $bezel, inset 0px 0px 0px 1px $bezel-lip, inset 0px 0px 140px $vignette, inset 0px 0px 40px $vignette-edge' },
-    wide: { ...inset(bezel.wide), 'border-radius': radius.wide }, small: { ...inset(bezel.small), 'border-radius': radius.small, 'box-shadow': 'inset 0px 0px 90px $vignette' }, children: [
-      // Scanlines, at device pixels, light enough that posters stay sharp.
-      { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'repeating-linear-gradient(180deg, $scanline 0px, $scanline 1px, transparent 1px, transparent 3px)', opacity: '0.55' } },
-      // The tube's curvature: a soft hot spot and darker corners.
-      { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'radial-gradient(ellipse 85% 75% at 50% 45%, $scrim-clear 55%, $corner-shade 100%)' } },
-      { type: 'box', style: { position: 'absolute', top: '-30%', left: '-10%', width: '70%', height: '70%', 'background-image': 'radial-gradient(closest-side, $sheen 0%, $scrim-clear 100%)', opacity: '0.7' }, small: { display: 'none' } },
-      // Power on: a flash opens from the middle of the tube, then clears (once, when the set comes on).
-      { type: 'box', when: [{ test: 'env.still', not: true }, { test: 'env.route', is: 'ne', value: 'library' }], motion: 'warmUp', style: { position: 'absolute', ...inset('0px') }, children: [
-        { type: 'box', motion: 'tvOn', style: { position: 'absolute', ...inset('0px'), 'background-image': 'radial-gradient(ellipse 60% 50% at 50% 50%, $flash 0%, $flash-edge 60%, $scrim-clear 100%)' } },
+  { type: 'box', style: { position: 'absolute', ...inset('0px') }, children: [
+    { type: 'box', style: { ...glassAperture,
+        'box-shadow': '0px 0px 0px 80px $bezel, inset 0px 0px 0px 1px $bezel-lip, inset 0px 0px 140px $vignette, inset 0px 0px 40px $vignette-edge' },
+      wide: glassWide, small: { ...glassSmall, 'box-shadow': 'inset 0px 0px 90px $vignette' }, children: [
+        // Scanlines, at device pixels, light enough that posters stay sharp.
+        { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'repeating-linear-gradient(180deg, $scanline 0px, $scanline 1px, transparent 1px, transparent 3px)', opacity: '0.55' } },
+        // The tube's curvature: a soft hot spot and darker corners.
+        { type: 'box', style: { position: 'absolute', ...inset('0px'), 'background-image': 'radial-gradient(ellipse 85% 75% at 50% 45%, $scrim-clear 55%, $corner-shade 100%)' } },
+        { type: 'box', style: { position: 'absolute', top: '-30%', left: '-10%', width: '70%', height: '70%', 'background-image': 'radial-gradient(closest-side, $sheen 0%, $scrim-clear 100%)', opacity: '0.7' }, small: { display: 'none' } },
       ] },
-      // A tracking band, now and then (the easing holds it off screen most of the cycle).
-      { type: 'box', when: [{ test: 'env.still', not: true }], motion: 'tracking', style: { position: 'absolute', left: '0px', right: '0px', top: '0px', height: '100%' }, children: [
-        { type: 'box', style: { position: 'absolute', left: '0px', right: '0px', bottom: '0px', height: '64px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'mask-image': 'linear-gradient(180deg, transparent 0%, black 35%, black 65%, transparent 100%)', 'background-image': 'linear-gradient(180deg, $scrim-clear 0%, $band 50%, $scrim-clear 100%)' }, children: [
-          { type: 'image', src: asset('static.svg'), alt: '', style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', opacity: '0.18' } },
-        ] },
+  ] },
+  { type: 'box', style: glassAperture, wide: glassWide, small: glassSmall, children: [
+    // Power on: a flash opens from the middle of the tube, then clears (once, when the set comes on).
+    { type: 'box', when: [{ test: 'env.still', not: true }, { test: 'env.route', is: 'ne', value: 'library' }], motion: 'warmUp', style: { position: 'absolute', ...inset('0px') }, children: [
+      { type: 'box', motion: 'tvOn', style: { position: 'absolute', ...inset('0px'), 'background-image': 'radial-gradient(ellipse 60% 50% at 50% 50%, $flash 0%, $flash-edge 60%, $scrim-clear 100%)' } },
+    ] },
+    // A tracking band, now and then (the easing holds it off screen most of the cycle).
+    { type: 'box', when: [{ test: 'env.still', not: true }], motion: 'tracking', style: { position: 'absolute', left: '0px', right: '0px', top: '0px', height: '100%' }, children: [
+      { type: 'box', style: { position: 'absolute', left: '0px', right: '0px', bottom: '0px', height: '64px', 'overflow-x': 'hidden', 'overflow-y': 'hidden', 'mask-image': 'linear-gradient(180deg, transparent 0%, black 35%, black 65%, transparent 100%)', 'background-image': 'linear-gradient(180deg, $scrim-clear 0%, $band 50%, $scrim-clear 100%)' }, children: [
+        { type: 'image', src: asset('static.svg'), alt: '', style: { position: 'absolute', ...inset('0px'), width: '100%', height: '100%', 'object-fit': 'cover', opacity: '0.18' } },
       ] },
     ] },
+  ] },
 ] };
 
 // Changing channel: snow across the screen, then the bug says where you are. One per

@@ -14,7 +14,7 @@ import {
   type ReactNode,
 } from 'react';
 import { AccessibilityInfo, AppState, Platform } from 'react-native';
-import { sameGuideChrome, type LiveController, type LiveView, type Surface } from './controller';
+import { sameGuideChrome, sameGuidePreview, type LiveController, type LiveView, type Surface } from './controller';
 import type { NativeGuideSurface } from './native-grid';
 import type { GuideRowDrawingProps } from './drawing';
 
@@ -110,22 +110,29 @@ const IDLE: LiveView = {
 };
 const none = () => () => {};
 
+export function useGuideCovered(): boolean {
+  const live = useLiveContext();
+  const controller = live?.GuideSurface?.retainWhileCovered ? live.controller : undefined;
+  const read = useCallback(() => controller?.guideIsCovered === true, [controller]);
+  return useSyncExternalStore(controller?.subscribe ?? none, read, read);
+}
+
 /** The live view, re-rendering on every change; idle where there is no controller. */
-export function useLiveView(active = true, chromeOnly = false): LiveView {
+export function useLiveView(active = true, chromeOnly = false, retainChrome = false): LiveView {
   const live = useContext(LiveContext);
   const controller = live?.controller;
   const retained = useRef({ controller, view: controller?.view() ?? IDLE });
   // Never keep another connection's data, even while the screen is covered.
   if (retained.current.controller !== controller) retained.current = { controller, view: controller?.view() ?? IDLE };
   const read = useCallback(() => {
-    if (active) {
+    if (active && !(retainChrome && controller?.guideIsCovered)) {
       const next = controller?.view() ?? IDLE;
-      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next, true)) {
+      if (!chromeOnly || controller?.guideView.filter === 'listed' || !sameGuideChrome(retained.current.view, next, true, !retainChrome)) {
         retained.current.view = next;
       }
     }
     return retained.current.view;
-  }, [active, chromeOnly, controller]);
+  }, [active, chromeOnly, controller, retainChrome]);
   return useSyncExternalStore(active ? controller?.subscribe ?? none : none, read, read);
 }
 
@@ -138,7 +145,7 @@ export function useLiveBindings(active = true): LiveEnv['live'] {
     return () => {
       if (!controller) return undefined;
       const previous = retained.current.value;
-      if (!active) return previous;
+      if (!active || controller.guideIsCovered) return previous;
       const { load, guide, tunedId, zapping, clock, tile: { state, muted } } = controller.view();
       if (!previous || load !== previous.load || guide !== previous.guide || tunedId !== previous.tunedId
         || zapping !== previous.zapping || clock !== previous.clock || state !== previous.tile.state || muted !== previous.tile.muted) {
@@ -151,18 +158,21 @@ export function useLiveBindings(active = true): LiveEnv['live'] {
 }
 
 /** Guide cache/clock changes cannot cause native player prop commits. */
-export function useLiveTile(): LiveView['tile'] {
+export function useLiveTile(detailed = false, active = true): LiveView['tile'] {
   const live = useContext(LiveContext);
   const read = useMemo(() => {
     let previous = IDLE.tile;
     return () => {
+      if (!active) return previous;
       const next = live?.controller.view().tile ?? IDLE.tile;
-      if (next.state !== previous.state || next.channelId !== previous.channelId || next.muted !== previous.muted
-        || next.fullscreen !== previous.fullscreen || next.plan !== previous.plan || next.command !== previous.command) previous = next;
+      const changed = detailed ? !sameGuidePreview(previous, next)
+        : next.state !== previous.state || next.channelId !== previous.channelId || next.muted !== previous.muted
+          || next.fullscreen !== previous.fullscreen || next.plan !== previous.plan || next.command !== previous.command;
+      if (changed) previous = next;
       return previous;
     };
-  }, [live?.controller]);
-  return useSyncExternalStore(live?.controller.subscribe ?? none, read, read);
+  }, [active, detailed, live?.controller]);
+  return useSyncExternalStore(active ? live?.controller.subscribe ?? none : none, read, read);
 }
 
 /** Keeps a surface open while `active` (the screen holding it is focused). */

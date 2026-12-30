@@ -19,6 +19,7 @@ import { backToOrigin } from '../src/router';
 import { aboutApp, setTvKeyboardPreference } from '../src/data/platform';
 import { VIEWER_AWAY_HOURS, viewerAwayLabel, viewerOnOpenLabel } from '../src/viewer-prompt-settings';
 import { useVela } from '../src/vela';
+import { useAndroidUpdates } from '../src/android-updates';
 import { ProblemReportSheet } from '../src/problem-report-sheet';
 import { televisionTopClearance } from '../src/window-clearance';
 
@@ -64,10 +65,17 @@ function SettingsPage({ active }: { active: boolean }) {
   }, [active, offer, reportServer, serverId]);
   const [velaKeyboard, setVelaKeyboard] = useState(usesOwnTvKeyboard);
   const displayMatching = useDisplayMatchingPreferences(active);
+  const { updater, state: updateState } = useAndroidUpdates();
+  useEffect(() => {
+    if (!active || !updater) return;
+    updater.setAboutOpen(true);
+    return () => updater.setAboutOpen(false);
+  }, [active, updater]);
   const upscaling = useVideoUpscalingPreference(active);
   return (
     <SafeAreaView edges={tv ? ['left', 'right'] : undefined} style={[{ flex: 1, backgroundColor: ui.page }, tvPadding]}>
       <SettingsScreen active={active && !reportOpen} onBack={leaveSettings} launch={launchSettings} interfaceSize={interfaceSize} liveTv={liveAvailable ? liveTvEntry : undefined}
+        update={updater && updateState ? { version: updater.installed.version, state: updateState, check: () => void updater.check(), act: updater.act } : undefined}
         problemReport={offer ? { version: aboutApp().version, open: () => setReportServer(serverId) } : undefined} startupRows={[
         { id: 'viewer-ask-on-open', name: viewerOnOpenLabel, enabled: true, current: prompt.onOpen ? 'on' : 'off',
           choices: [{ value: 'off', label: 'Off' }, { value: 'on', label: 'On' }],

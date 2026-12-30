@@ -4,19 +4,20 @@
 //   for standings tables, measuring `tableNaturalWidth + pad * 2 + px(8)` with `pad = px(16)`).
 // - Supports `stableOrder`: preserves first-seen key order while mounted so toggling a property
 //   (such as `favorite` on a team pill) never reshuffles the shelf under a TV remote.
-// - Wraps each repeated item in `ScopedRecordNode` (`useRecordReader`) so a live record push only
-//   re-renders the card whose `$record` changed.
+// - Item nodes track their own record reads, so live updates redraw only their readers.
 // - Wraps the row in a TV `FocusBand` (`TVFocusGuideView autoFocus`) for focus memory.
-import { useMemo, useRef } from 'react';
-import { FlatList, Platform, View, type ViewStyle } from 'react-native';
+import { useCallback, useMemo, useRef } from 'react';
+import { FlatList, Platform, View, type ListRenderItem, type ViewStyle } from 'react-native';
 import { measure, useHost } from '../host';
 import { fill, type RNode } from '../resolve';
 import { boxStyle } from '../translate';
 import type { Ctx, Env } from '../vocabulary';
 import { PagedFocusBand } from './paged-focus-band';
-import { applyStableOrder, parseItemWidth, parsePoints, resolveShelfItemWidth } from './layout-math';
+import { applyStableOrder, hasFocusableChild, parseItemWidth, parsePoints, resolveShelfItemWidth, shelfFocusPadding } from './layout-math';
+import { ClippedFocusShelf } from './focus';
+import { AROUND_OFFSET } from '../focus-style';
+import { isTvFocus } from '../tv-focus';
 import { useBlockLook } from './look';
-import { ScopedRecordNode } from './record-scope';
 import { normalizeTableData, tableNaturalWidth } from './table-fit';
 import { useScreenBlockRuntime, type ShelfBlockNode, type TableBlockNode } from './types';
 
@@ -58,6 +59,8 @@ function translateOwnStyle(node: RNode, ctx: Ctx, env: Env, host: ReturnType<typ
   }
   return boxStyle(raw, measure(host.viewport, 16)).style as ViewStyle;
 }
+
+const shelfKey = (item: ShelfEntry) => item.key;
 
 interface ShelfEntry {
   key: string;
@@ -117,6 +120,28 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
     });
   }, [keyedItems, parsedWidth, node.item, host.env, px, availableInnerWidth]);
 
+  const ownStyle = translateOwnStyle(node, ctx, host.env, host);
+  const hasFocusableItem = isTvFocus() && hasFocusableChild(node.item);
+
+  // A shelf with auto-sized entries can still know its leading window if the item has a
+  // literal width. Leave the list's layout to the item, including any conditional styles.
+  const itemWidth = (node.item as RNode).base.style.width;
+  const estimatedWidth = parsedWidth.kind === 'auto' && typeof itemWidth === 'string'
+    ? parseItemWidth(itemWidth, px, availableInnerWidth, look.width)
+    : parsedWidth;
+  const initialCount = Math.min(entries.length, estimatedWidth.kind === 'fixed' && estimatedWidth.width > 0
+    ? Math.max(2, Math.ceil(look.width / (estimatedWidth.width + gap)))
+    : 6);
+  const separator = useCallback(() => <View style={{ width: gap }} />, [gap]);
+  const renderNode = runtime?.renderNode;
+  const renderItem = useCallback<ListRenderItem<ShelfEntry>>(({ item }) => renderNode ? (
+    <View style={item.width !== undefined ? { width: item.width } : undefined}>
+      <ClippedFocusShelf.Provider value={hasFocusableItem}>
+        {renderNode(node.item, item.ctx)}
+      </ClippedFocusShelf.Provider>
+    </View>
+  ) : null, [node.item, renderNode, hasFocusableItem]);
+
   if (!runtime) return null;
 
   if (!entries.length) {
@@ -124,7 +149,6 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
     return <View style={{ paddingHorizontal: look.gutter }}>{runtime.renderNode(node.empty, ctx)}</View>;
   }
 
-  const ownStyle = translateOwnStyle(node, ctx, host.env, host);
   // Strip any CSS `gap` / `columnGap` from `contentContainerStyle` because `FlatList` spaces
   // horizontal items via `ItemSeparatorComponent` (`width: gap`); leaving `gap` on the flex
   // container would double-apply the gap between items on `react-native-web`.
@@ -154,10 +178,9 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
   const androidContentStyle = Platform.OS === 'android' ? { flexShrink: 0 } : undefined;
 
   const fixedWidth = parsedWidth.kind === 'fixed' ? parsedWidth.width : undefined;
+  const focusPadding = hasFocusableItem
+    ? shelfFocusPadding(contentContainerStyle as Parameters<typeof shelfFocusPadding>[0], AROUND_OFFSET + 2) : undefined;
   const fixedStride = fixedWidth !== undefined ? fixedWidth + gap : undefined;
-  const initialCount = fixedStride
-    ? Math.min(entries.length, Math.max(3, Math.ceil(look.width / fixedStride) + 1))
-    : Math.min(entries.length, 6);
 
   return (
     <PagedFocusBand scroller={scroller}>
@@ -165,10 +188,10 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
         ref={scroller}
         horizontal
         data={entries}
-        keyExtractor={item => item.key}
+        keyExtractor={shelfKey}
         showsHorizontalScrollIndicator={false}
-        contentContainerStyle={[contentContainerStyle, androidContentStyle]}
-        ItemSeparatorComponent={() => <View style={{ width: gap }} />}
+        contentContainerStyle={[contentContainerStyle, androidContentStyle, focusPadding]}
+        ItemSeparatorComponent={separator}
         initialNumToRender={initialCount}
         maxToRenderPerBatch={4}
         windowSize={5}
@@ -181,11 +204,7 @@ export function ShelfBlock({ node, ctx }: { node: ShelfBlockNode; ctx: Ctx }) {
               })
             : undefined
         }
-        renderItem={({ item }) => (
-          <View style={item.width !== undefined ? { width: item.width } : undefined}>
-            <ScopedRecordNode node={node.item} ctx={item.ctx} renderNode={runtime.renderNode} />
-          </View>
-        )}
+        renderItem={renderItem}
       />
     </PagedFocusBand>
   );

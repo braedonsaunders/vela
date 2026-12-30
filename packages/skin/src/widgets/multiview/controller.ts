@@ -7,7 +7,7 @@
 // that tile; the others keep playing. Another channel on a playing tile is a handover (spec B): the
 // old channel plays on until the new one is ready, and stays when the new one is refused.
 import type { Command, Snapshot } from '@vela/player-api';
-import { msg, VelaError } from '@vela/core';
+import { displayErrorMessage, FrozenLivePicture, hasLivePictureRecovery, livePictureDiagnostic, LIVE_PICTURE_REPORT_GRACE_MS, LIVE_PICTURE_TRIAL_MS, LiveReconnect, sourceSilent, msg, VelaError, type LivePictureAction } from '@vela/core';
 import type { LiveEventRef, MultiviewTile as MultiviewTileRequest } from '@vela/protocol/live-events';
 import type { PlaybackPlan } from '@vela/protocol/types';
 import { ladderHeight, layoutsFor, MAX_TILES, settleLayout, type MultiviewLayout } from './layout';
@@ -62,8 +62,9 @@ export interface MultiviewTile {
   refusal: TileRefusal | null;
   /** Playing, but waiting for media: the picture stays (its last frame) and the tile says it is loading. */
   buffering: boolean;
+  reconnecting?: boolean;
   muted: boolean;
-  /** The latest mute command for the tile's player view. */
+  /** The latest command for the tile's player view. */
   command: Command | null;
   liveEvent: LiveEventRef | null;
   /** Why the last channel change on this tile was refused; the tile kept its channel. */
@@ -121,6 +122,10 @@ interface TileRecord {
   startRetryTimer: ReturnType<typeof setTimeout> | undefined;
   /** When the tile last began playing (Date.now()), or 0. */
   playingSince: number;
+  livePicture?: FrozenLivePicture;
+  reconnect?: LiveReconnect;
+  stoppingForPicture?: boolean;
+  livePictureTimer?: ReturnType<typeof setTimeout>;
 }
 
 /** Ether supersedes overlapping tunes from one device; that refusal says nothing about the channel. */
@@ -135,6 +140,7 @@ export interface MultiviewOptions {
   /** Start with every tile muted, the focused one too, until the viewer moves the focus (a lab or
    * development build opening multiview on launch). */
   startSilent?: boolean;
+  livePictureLog?(message: string): void;
   /** How long a player's `failed` report must stand before it ends the tile (FAILED_GRACE_MS). */
   failedGraceMs?: number;
   /** The wait before a tile's own first re-tune (START_RETRY_MS; the second waits twice as long). */
@@ -158,6 +164,7 @@ export class MultiviewController {
   private openGeneration = 0;
   private current: MultiviewView;
   private disposed = false;
+  private viewerVisible = true;
 
   constructor(private readonly options: MultiviewOptions) {
     this.silent = options.startSilent === true;
@@ -217,7 +224,7 @@ export class MultiviewController {
     if (!tile) return;
     // A failed tile's own channel picked again (on a TV the picker is what Select opens on a failed
     // tile) is the way to try it again.
-    if (tile.channelId === channelId) { if (tile.refusal) this.retry(slot); return; }
+    if (tile.channelId === channelId) { if (tile.refusal || tile.reconnect) this.retry(slot); return; }
     const other = this.tiles.find(candidate => candidate.channelId === channelId);
     if (other) {
       // The channel is already on another tile: the two trade places instead of playing twice.
@@ -229,7 +236,7 @@ export class MultiviewController {
     }
     this.clearNotice(tile);
     tile.startRetries = 0;
-    if (this.phase === 'open' && this.groupId && tile.plan && !tile.refusal) {
+    if (this.phase === 'open' && this.groupId && tile.plan && !tile.refusal && !tile.reconnect) {
       this.handOver(tile, channelId);
       return;
     }
@@ -336,7 +343,7 @@ export class MultiviewController {
         if (generation !== this.openGeneration) return;
         this.options.report?.('open', error);
         this.phase = 'failed';
-        this.failure = error instanceof Error && error.message ? error.message : 'Multiview is unavailable';
+        this.failure = displayErrorMessage(error, msg('multiview.retryDetail'));
         this.emit();
       },
     );
@@ -370,6 +377,20 @@ export class MultiviewController {
     this.listeners.clear();
   }
 
+  setViewerVisible(visible: boolean): void {
+    this.viewerVisible = visible;
+    for (const tile of this.tiles) {
+      tile.reconnect?.setVisible(visible);
+      if (!visible) {
+        clearTimeout(tile.livePictureTimer);
+        tile.livePictureTimer = undefined;
+        tile.livePicture?.suspend();
+      } else if (tile.plan && tile.livePicture?.replacing) {
+        this.watchLivePictureRepair(tile, tile.plan.sessionId, tile.livePicture);
+      }
+    }
+  }
+
   // Player reports
 
   snapshot(slot: number, snapshot: Snapshot): void {
@@ -385,6 +406,7 @@ export class MultiviewController {
       return;
     }
     if (!tile?.plan || snapshot.sessionId !== tile.plan.sessionId) return;
+    if (this.checkLivePicture(tile, tile.plan, snapshot)) return;
     if (snapshot.state === 'failed') {
       const plan = tile.plan, message = snapshot.failure?.message || '';
       this.failLater(tile, plan.sessionId, () => { if (tile.plan === plan) this.oldEnded(tile, new Error(message)); });
@@ -411,7 +433,7 @@ export class MultiviewController {
     const tile = this.tile(slot);
     if (tile?.next?.sessionId === sessionId) { this.dropNext(tile); this.emit(); return; }
     // During a channel change Ether ends the old session itself; oldEnded tells that from a failure.
-    if (tile?.plan?.sessionId === sessionId) this.oldEnded(tile, new Error(message));
+    if (tile?.plan?.sessionId === sessionId && tile.livePictureTimer === undefined) this.oldEnded(tile, new Error(message));
   }
 
   /** The tile's session has a newer plan (a recovery or a height change). */
@@ -419,7 +441,13 @@ export class MultiviewController {
     const tile = this.tile(slot);
     if (tile?.next?.sessionId === plan.sessionId) { tile.next = plan; this.emit(); return; }
     if (!tile?.plan || tile.plan.sessionId !== plan.sessionId || plan.revision < tile.plan.revision) return;
-    if (plan.state === 'ended') { this.oldEnded(tile, new Error(''), true); return; }
+    if (plan.state === 'ended') {
+      if (tile.reconnect && sourceSilent(plan.cause)) {
+        this.clearPlan(tile);
+        tile.reconnect.retry();
+      } else this.oldEnded(tile, new Error(''), true);
+      return;
+    }
     tile.plan = plan;
     this.emit();
   }
@@ -436,6 +464,11 @@ export class MultiviewController {
   retry(slot: number): void {
     const tile = this.tile(slot);
     if (!tile || this.phase !== 'open') return;
+    if (tile.reconnect) {
+      tile.livePicture?.suspend();
+      tile.reconnect.retry(true);
+      return;
+    }
     this.drop(tile);
     tile.refusal = null;
     tile.startRetries = 0;
@@ -444,6 +477,127 @@ export class MultiviewController {
   }
 
   // Internals
+
+  private checkLivePicture(tile: TileRecord, plan: PlaybackPlan, snapshot: Snapshot): boolean {
+    if (!hasLivePictureRecovery(plan) ||
+        plan.sourceGeneration !== snapshot.sourceGeneration || plan.seekGeneration !== snapshot.seekGeneration) return false;
+    const picture = tile.livePicture ??= new FrozenLivePicture();
+    const action = picture.report(plan, snapshot, Date.now(), {
+      blocked: !this.viewerVisible || tile.stoppingForPicture || tile.regrading || !!tile.next || tile.previousChannelId !== null,
+    });
+    if (tile.reconnect && !picture.replacing && !picture.retrying && action?.step !== 'lost') {
+      tile.reconnect.cancel();
+      tile.reconnect = undefined;
+      this.emit();
+    }
+    const handled = action ? this.applyLivePicture(tile, picture, action) : false;
+    if (!handled) this.watchLivePictureRepair(tile, plan.sessionId, picture);
+    return handled || (picture.repairing && picture.owned && snapshot.state === 'failed');
+  }
+
+  private watchLivePictureRepair(tile: TileRecord, sessionId: string, picture: FrozenLivePicture): void {
+    clearTimeout(tile.livePictureTimer);
+    tile.livePictureTimer = undefined;
+    const deadline = picture.repairDeadline();
+    if (deadline === undefined && !picture.replacing) return;
+    tile.livePictureTimer = setTimeout(() => {
+      tile.livePictureTimer = undefined;
+      if (tile.plan?.sessionId !== sessionId || tile.livePicture !== picture || !this.viewerVisible ||
+          tile.stoppingForPicture || tile.regrading || tile.next || tile.plan.live?.interruption || tile.plan.state === 'paused') return;
+      const action = picture.expireRepair(Date.now());
+      if (action && !this.applyLivePicture(tile, picture, action)) this.watchLivePictureRepair(tile, sessionId, picture);
+      else if (picture.replacing && tile.reconnect) this.continuePicture(tile, picture);
+    }, deadline === undefined ? LIVE_PICTURE_TRIAL_MS : Math.max(LIVE_PICTURE_REPORT_GRACE_MS, deadline - Date.now()));
+  }
+
+  private applyLivePicture(tile: TileRecord, picture: FrozenLivePicture, action: LivePictureAction): boolean {
+    this.options.livePictureLog?.(livePictureDiagnostic(action));
+    switch (action.step) {
+      case 'seek':
+        if (action.target === undefined) return false;
+        tile.command = { id: ++tile.commandId, type: 'seek', seconds: action.target, local: true, liveRecovery: true };
+        break;
+      case 'reopen':
+        tile.command = { id: ++tile.commandId, type: 'retry', position: action.position };
+        break;
+      case 'replace':
+        this.reconnectPicture(tile, picture);
+        return true;
+      case 'lost':
+        this.continuePicture(tile, picture);
+        return true;
+    }
+    this.emit();
+    return false;
+  }
+
+  private reconnectPicture(tile: TileRecord, picture: FrozenLivePicture): void {
+    const reconnect = tile.reconnect = new LiveReconnect();
+    reconnect.setVisible(this.viewerVisible);
+    reconnect.start(async attempt => {
+      const old = tile.plan;
+      if (!attempt.canSend()) return;
+      if (tile.next || tile.regrading || old?.state === 'paused' || old?.live?.interruption ||
+          picture.recoveringPresentation(Date.now())) {
+        attempt.defer(LIVE_PICTURE_REPORT_GRACE_MS);
+        return;
+      }
+      if (old) {
+        tile.stoppingForPicture = true;
+        this.unfollow(tile);
+        try { await this.options.source.stop(old); }
+        catch (error) {
+          this.options.report?.('stop', error);
+          if (attempt.active()) {
+            this.follow(tile, old);
+            this.watchLivePictureRepair(tile, old.sessionId, picture);
+          }
+          return;
+        } finally { tile.stoppingForPicture = false; }
+        if (!attempt.active()) return;
+        this.clearPlan(tile);
+      }
+      if (!attempt.canSend()) return;
+      const request: MultiviewTileRequest = { groupId: this.groupId, tile: tile.slot, maxHeight: tile.height };
+      const plan = await this.options.source.tune(tile.channelId, request);
+      if (!attempt.active()) {
+        if (plan.state !== 'ended') this.stopPlan(plan);
+        return;
+      }
+      if (plan.state === 'ended') {
+        if (!sourceSilent(plan.cause)) attempt.finish();
+        return;
+      }
+      tile.plan = plan;
+      tile.askedHeight = tile.height;
+      picture.tryReplacement();
+      attempt.waitForPicture();
+      this.follow(tile, plan);
+      if (this.viewerVisible) this.watchLivePictureRepair(tile, plan.sessionId, picture);
+      this.emit();
+    }, error => this.fail(tile, error ?? new Error('')), { bounded: true });
+    this.emit();
+  }
+
+  private continuePicture(tile: TileRecord, picture: FrozenLivePicture): void {
+    if (!this.viewerVisible || !tile.reconnect) return;
+    picture.waitForRecovery();
+    tile.reconnect.retry();
+    this.emit();
+  }
+
+  private clearPlan(tile: TileRecord): void {
+    this.unfollow(tile);
+    this.clearFailing(tile);
+    clearTimeout(tile.livePictureTimer);
+    tile.livePictureTimer = undefined;
+    tile.plan = null;
+    tile.playing = false;
+    tile.buffering = false;
+    tile.liveEvent = null;
+    tile.command = { id: ++tile.commandId, type: 'mute', muted: tile.muted };
+    this.emit();
+  }
 
   private failLater(tile: TileRecord, sessionId: string, fail: () => void): void {
     if (tile.failing.has(sessionId)) return;
@@ -514,8 +668,12 @@ export class MultiviewController {
       this.emit();
       return;
     }
+    if (tile.reconnect && !ended) {
+      if (tile.livePicture?.replacing) this.continuePicture(tile, tile.livePicture);
+      return;
+    }
     const started = tile.playing && Date.now() - tile.playingSince >= (this.options.startSettleMs ?? START_SETTLE_MS);
-    if (!started && tile.startRetries < START_RETRIES && this.phase === 'open' && !(error instanceof VelaError)) {
+    if (!started && !tile.livePicture?.replacing && tile.startRetries < START_RETRIES && this.phase === 'open' && !(error instanceof VelaError)) {
       // The player gave up before a picture: the stream may still be starting. The tile stays
       // tuning and asks again by itself before it says the channel can't play.
       tile.startRetries += 1;
@@ -543,6 +701,14 @@ export class MultiviewController {
     tile.generation += 1;
     tile.playing = false;
     tile.buffering = false;
+    clearTimeout(tile.livePictureTimer);
+    tile.livePictureTimer = undefined;
+    tile.livePicture = undefined;
+    tile.reconnect?.cancel();
+    tile.reconnect = undefined;
+    if (tile.command?.type === 'seek' || tile.command?.type === 'retry') {
+      tile.command = { id: ++tile.commandId, type: 'mute', muted: tile.muted };
+    }
     tile.liveEvent = null;
     tile.regrading = false;
     tile.handover = false;
@@ -571,7 +737,7 @@ export class MultiviewController {
 
   /** Asks for a session at the tile's new height; the current one plays until it shows a picture. */
   private regrade(tile: TileRecord): void {
-    if (!tile.plan || this.phase !== 'open' || tile.height === tile.askedHeight) return;
+    if (!tile.plan || tile.reconnect || this.phase !== 'open' || tile.height === tile.askedHeight) return;
     const generation = tile.generation;
     const height = tile.height;
     const request: MultiviewTileRequest = { groupId: this.groupId, tile: tile.slot, ...(height !== undefined ? { maxHeight: height } : {}) };
@@ -712,7 +878,14 @@ export class MultiviewController {
     tile.next = null;
     tile.handover = false;
     tile.previousChannelId = null;
-    if (channelChanged) tile.liveEvent = null;
+    clearTimeout(tile.livePictureTimer);
+    tile.livePictureTimer = undefined;
+    if (channelChanged) {
+      tile.liveEvent = null;
+      tile.livePicture = undefined;
+    } else if (old?.sessionId !== next.sessionId) {
+      tile.livePicture?.suspend();
+    }
     tile.plan = next;
     tile.playing = playing;
     tile.playingSince = playing ? Date.now() : 0;
@@ -758,6 +931,14 @@ export class MultiviewController {
     tile.plan = null;
     tile.playing = false;
     tile.buffering = false;
+    clearTimeout(tile.livePictureTimer);
+    tile.livePictureTimer = undefined;
+    tile.livePicture = undefined;
+    tile.reconnect?.cancel();
+    tile.reconnect = undefined;
+    if (tile.command?.type === 'seek' || tile.command?.type === 'retry') {
+      tile.command = { id: ++tile.commandId, type: 'mute', muted: tile.muted };
+    }
     tile.liveEvent = null;
     tile.refusal = null;
     tile.askedAgain = false;
@@ -793,6 +974,7 @@ export class MultiviewController {
         next: tile.next,
         refusal: tile.refusal,
         buffering: tile.playing && tile.buffering,
+        reconnecting: tile.reconnect?.active,
         muted: tile.muted,
         command: tile.command,
         liveEvent: tile.previousChannelId === null ? tile.liveEvent : null,

@@ -25,36 +25,9 @@ struct GuideLoadedSpans {
     func shifted(by distance: CGFloat) -> Self {
         Self(cells: cells.map { ($0.lowerBound + distance)..<($0.upperBound + distance) })
     }
-
-    /// Grow from the visible edge through contiguous intervals and reserve the
-    /// outermost loaded cell. A gap or a missing row ends the runway immediately.
-    func edge(at visible: CGFloat, forward: Bool) -> CGFloat? {
-        let tolerance: CGFloat = 4
-        if forward {
-            guard let first = cells.firstIndex(where: { $0.upperBound >= visible - tolerance }),
-                  cells[first].lowerBound <= visible + tolerance else { return nil }
-            var end = cells[first].upperBound
-            var safe = cells[first].lowerBound
-            for cell in cells[(first + 1)...] {
-                if cell.lowerBound > end + tolerance { break }
-                if cell.upperBound > end { safe = cell.lowerBound; end = cell.upperBound }
-            }
-            return safe
-        }
-        guard let first = cells.lastIndex(where: { $0.lowerBound <= visible + tolerance }),
-              cells[first].upperBound >= visible - tolerance else { return nil }
-        var start = cells[first].lowerBound
-        var safe = cells[first].upperBound
-        for cell in cells[..<first].reversed() {
-            if cell.upperBound < start - tolerance { break }
-            if cell.lowerBound < start { start = cell.lowerBound; safe = cell.upperBound }
-        }
-        return safe
-    }
 }
 
-/// A stalled server may leave frames pending, but a changing loaded edge keeps
-/// the guide waiting for actual titles rather than overrunning a slow response.
+/// Let vertical travel wait briefly for the next prepared rows.
 struct GuideRunwayWait {
     private var started: TimeInterval?
     private var previous: CGFloat?
@@ -73,4 +46,16 @@ struct GuideRunwayWait {
 func guideViewportOffset(_ point: CGPoint, content: CGSize, viewport: CGSize) -> CGPoint {
     CGPoint(x: min(max(0, point.x), max(0, content.width - viewport.width)),
             y: min(max(0, point.y), max(0, content.height - viewport.height)))
+}
+
+
+/// The viewport clamps the destination. Programme paint never changes a touch step.
+func guideTouchFlingStep(distance: CGFloat, speed: CGFloat, elapsed: TimeInterval, unit: CGFloat,
+                         horizontal: Bool) -> (delta: CGFloat, speed: CGFloat) {
+    let interval = min(0.04, max(0, elapsed))
+    let requested = horizontal ? min(unit * 180, max(unit * 55, abs(distance) * 1.8))
+        : max(unit * 4, abs(distance) * 3.5)
+    let next = speed + (requested - speed) * min(1, interval * 16)
+    let step = min(abs(distance), next * interval)
+    return (distance < 0 ? -step : step, next)
 }

@@ -90,7 +90,10 @@ export const createWebPlayerHost: CreateWebPlayerHost = (element, initialProps, 
           plan.sourceGeneration < engine.controller.source ||
           plan.seekGeneration < engine.controller.seek);
       if (!stale) {
-        const session = plan ? sessionFromPlan(plan, localPlan(next) ? location.href : options.access()?.origin ?? location.href) : next.session!;
+        const session = plan ? {
+          ...sessionFromPlan(plan, localPlan(next) ? location.href : options.access()?.origin ?? location.href),
+          livePictureRecovery: next.livePictureRecovery,
+        } : next.session!;
         if (!session.id || !Array.isArray(session.sources)) throw new Error('Invalid playback session');
         if (plan) {
           planSession = plan.sessionId;

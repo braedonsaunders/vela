@@ -22,7 +22,7 @@ import { serveLive, liveFaults } from './live';
 import { trickplaySheet } from './trickplay';
 import { audioShapingFixture, alternatePlayingVersion, applyCommand, createSession, events, failover, observationFloor, observe, originalLost, publish, publishRanges, requestedInit, sessions, sidecarFixture, snapshot, type Session } from './sessions';
 import { cloneJson } from '@vela/protocol/clone-json';
-import { appearance, packAsset, serverEvents, setAppearance } from './appearance';
+import { appearance, packAsset, publishLineup, serverEvents, setAppearance } from './appearance';
 import { audioSourceFor, enableGalleryFixtures, isMediaLibrary, isVideoChild, mediaArtwork, mediaChildren, mediaDetail, mediaGroups, mediaLibraries, mediaLibraryEntries, mediaLibraryPeople, mediaPerson, mediaPersonArtwork, mediaPersonTitles, mediaTitle } from '@vela/protocol/fixtures/media';
 import { bookGenerator, createAudioSession, issueReadGrant, musicGenerator, readingState, readingWriteTime, serveAudioSession, serveReadTicket, setReadingState, withReading } from './media-kinds';
 import { buildHistoryRecap, getPlaylistImport, isHiddenDuplicateTitle, isRecapPeriod, libraryDuplicateGroups, recordingReleasesForTitle, resolvePlaylistImportSave, setDuplicatePreference, startPlaylistImport } from './music-library';
@@ -57,7 +57,9 @@ const logoFallbackChannel: V.Channel = {
   }],
 };
 const includeLogoFallback = !scaleFixture && !process.env.VELA_MOCK_CHANNELS;
-const channels = scaleFixture?.channels ?? (includeLogoFallback ? [...defaultChannels, logoFallbackChannel] : defaultChannels);
+const initialChannels = scaleFixture?.channels ?? (includeLogoFallback ? [...defaultChannels, logoFallbackChannel] : defaultChannels);
+let channels = initialChannels;
+const listingNames = new Map<string, string>();
 const onNowRows: V.Row[] = includeLogoFallback ? [{
   id: 'on-now', name: 'On Now', purpose: 'live', card: 'landscape', receiptToken: '', continuation: 'exhausted',
   items: [{ id: 'on-now:channel-logo-fallback', kind: 'channel', channel: logoFallbackChannel, receiptToken: '' }],
@@ -109,8 +111,10 @@ const fixtureGuide = (from: number, until: number, ids: string[]) => {
   }
   if (faults.guideFirstChannelGap) programmes = programmes.filter(p => p.channelId !== 'channel-1');
   const recordingV2 = (liveRecordingFeature()?.version ?? 0) >= 2;
+  if (channels !== initialChannels) programmes = programmes.filter(p => channelById.has(p.channelId));
   return programmes.map(p => flagProgramme({
     ...p,
+    name: listingNames.get(p.id) ?? p.name,
     ...(faults.guideProgrammeArtwork ? { artwork: [artwork('guide-preview', 'still')] } : {}),
     ...(recordingV2 ? { seriesEligible: p.seriesEligible ?? !p.genres?.some(genre => /^(movie|movies|film)$/i.test(genre.trim())) } : {}),
   }, channelById.get(p.channelId)));
@@ -197,7 +201,7 @@ if (mediaEnabled) Object.assign(capabilities.features, {
   reading: { available: true, formats: ['epub', 'pdf', 'cbz'] },
   audioPlayback: yes,
   historyRecap: { available: true, periods: ['week', 'month', 'year', 'all'] },
-  playlistImport: { available: true, links: ['deezer', 'spotify'], files: ['m3u', 'csv'], maxTracks: 500 },
+  playlistImport: { available: true, links: ['deezer', 'spotify'], files: ['m3u', 'csv', 'json'], maxTracks: 500 },
   duplicates: yes,
 } satisfies Partial<V.ServerCapabilities['features']>);
 // Every library names how it opens (protocol README, Library experience): music, audiobooks and
@@ -1906,7 +1910,7 @@ async function api(req: Request, url: URL, body: any): Promise<Response> {
     const unavailable = new Set((process.env.VELA_MOCK_GUIDE_UNAVAILABLE ?? '').split(','));
     const now = Date.now();
     const answer: V.GuideWindowResponse = { from: new Date(from).toISOString(), until: new Date(until).toISOString(),
-      revision: mac(JSON.stringify([from, until, ids, programmes.map(p => p.id), [...unavailable]])),
+      revision: mac(JSON.stringify([from, until, ids, programmes.map(p => [p.id, listingNames.get(p.id)]), [...unavailable]])),
       validUntil: new Date(Math.min((Math.floor(now / 300000) + 1) * 300000, ids.some(id => unavailable.has(id)) ? now + 60000 : Infinity)).toISOString(),
       channels: ids.map(channelId => ({ channelId, state: unavailable.has(channelId) ? 'unavailable' : 'ready', programmes: unavailable.has(channelId) ? [] : programmes.filter(p => p.channelId === channelId),
         ...(channelById.get(channelId)?.archiveDays ? { archiveDays: channelById.get(channelId)!.archiveDays } : {}) })),
@@ -2266,6 +2270,34 @@ async function dispatch(req: Request): Promise<Response> {
   if (url.pathname.startsWith('/__admin/')) {
     if (req.method === 'GET' && url.pathname === '/__admin/trailer-embed') return json(trailerEmbed);
     if (req.method === 'POST' && url.pathname === '/__admin/trailer-embed') { const state = trailerEmbedAdmin(await req.json()); advertiseTrailerEmbed(); return json(state); }
+    if (req.method === 'POST' && url.pathname === '/__admin/lineup') {
+      const change = await req.json();
+      const { add, remove, listing } = change;
+      let next = change.reset === true ? initialChannels : channels;
+      if (typeof remove === 'string' && next.some(channel => channel.id === remove)) next = next.filter(channel => channel.id !== remove);
+      if (typeof add?.id === 'string' && add.id && typeof add.name === 'string' && !next.some(channel => channel.id === add.id)) {
+        const channel: V.Channel = { id: add.id, name: add.name, kind: 'tv', artwork: [], favorite: false,
+          number: typeof add.number === 'string' ? add.number : String(next.length + 1) };
+        const at = typeof add.before === 'string' ? next.findIndex(row => row.id === add.before) : -1;
+        next = at < 0 ? [...next, channel] : [...next.slice(0, at), channel, ...next.slice(at)];
+      }
+      const now = Date.now();
+      const programme = typeof listing?.name === 'string' && (typeof listing.id === 'string' ? guideProgramme(listing.id)
+        : typeof listing.channelId === 'string' ? guide(now, now + 1, [listing.channelId])[0] : undefined);
+      const resetListings = change.reset === true && listingNames.size > 0;
+      if (change.reset === true) listingNames.clear();
+      const changedListing = Boolean(programme && programme.name !== listing.name);
+      if (programme && changedListing) listingNames.set(programme.id, listing.name);
+      const changedChannels = channels !== next;
+      if (changedChannels) {
+        channels = next;
+        channelById.clear();
+        for (const channel of channels) channelById.set(channel.id, channel);
+      }
+      publishLineup(changedChannels, resetListings || changedListing,
+        !resetListings && programme ? { from: programme.start, until: programme.end } : undefined);
+      return json({ changedChannels, changedListing: resetListings || changedListing });
+    }
     if (req.method === 'GET' && url.pathname === '/__admin/live-faults') return json(liveFaults);
     if (req.method === 'POST' && url.pathname === '/__admin/live-faults') { const data = await req.json(); for (const key of Object.keys(liveFaults) as (keyof typeof liveFaults)[]) if (Number.isFinite(data[key]) && data[key] >= 0) liveFaults[key] = Math.min(60000, Math.floor(data[key])); return json(liveFaults); }
     if (url.pathname === '/__admin/audio-shaping') {

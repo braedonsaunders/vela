@@ -328,3 +328,52 @@ test('denied persistence offers Save file and saves an Ether grant through the b
   await app.open('/vela/downloads');
   await expect(screen.getByTestId(`download-${titleId}`)).toHaveCount(0);
 });
+
+test('Download and Save file take the version picked on the page', async ({ app, browser, screen }) => {
+  await signIn(app, screen);
+  const page = runningBrowserPage(new URL(await browser.url()).origin);
+  const versionId = (slot: number) => `${titleId}-0000-4000-8000-${String(slot).padStart(12, '0')}`;
+  // The requests are refused here: only what the page asks for matters, and a grant uses up the daily limit.
+  const asked: (string | undefined)[] = [];
+  const grants = `**/vela/v0/titles/${titleId}/download`;
+  await page.route(grants, async route => {
+    asked.push((route.request().postDataJSON() as { versionId?: string }).versionId);
+    await route.fulfill({ status: 403, contentType: 'application/json', body: JSON.stringify({
+      error: { class: 'policy', code: 'download_not_allowed', message: 'Refused by the test', retry: { allowed: false } } }) });
+  });
+  const pick = async (name: RegExp) => {
+    await screen.getByRole('button', 'Versions').tap();
+    await screen.getByRole('radio', name).tap();
+    await expect(screen.getByTestId('versions-sheet')).toBeHidden();
+  };
+  try {
+    await page.addInitScript(stubStorage, 'already-persistent' as const);
+    await app.open(titleRoute);
+    await browser.evaluate(stubStorage, 'already-persistent' as const);
+    const action = screen.getByTestId('detail-download');
+    await expect(action).toHaveAttribute('aria-label', 'Download', { timeout: 45_000 });
+    await waitForLaunchDismissal(screen);
+    // Without a pick the server's remembered version applies.
+    await action.tap();
+    await expect.poll(() => asked).toEqual([versionId(1)]);
+    await pick(/^1080p.*WEB-DL/);
+    await action.tap();
+    await expect.poll(() => asked).toEqual([versionId(1), versionId(2)]);
+    await pick(/^Auto\./);
+    await action.tap();
+    await expect.poll(() => asked).toEqual([versionId(1), versionId(2), versionId(0)]);
+
+    // A browser without lasting storage saves the file: the same pick applies.
+    await page.addInitScript(stubStorage, false);
+    await app.open(titleRoute);
+    await browser.evaluate(stubStorage, false);
+    await waitForLaunchDismissal(screen);
+    await pick(/^1080p.*WEB-DL/);
+    await action.tap();
+    await expect(action).toHaveAttribute('aria-label', 'Save file');
+    await action.tap();
+    await expect.poll(() => asked).toEqual([versionId(1), versionId(2), versionId(0), versionId(2)]);
+  } finally {
+    await page.unroute(grants);
+  }
+});

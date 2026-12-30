@@ -49,6 +49,7 @@ export class Zap {
     /** Watching only: a single step tunes at once (see the file comment). */
     private readonly tuneAtOnce = false,
     private readonly clock: ZapClock = systemClock,
+    private readonly removedNeighbour?: (id: string, direction: number, rows: GuideChannel[]) => string | undefined,
   ) {}
 
   step(step: number, from: string): void {
@@ -56,7 +57,8 @@ export class Zap {
     if (rows.length === 0) return;
     const beside = (id: string) => {
       const at = guideRowIndex(rows, id);
-      return rows[at < 0 ? 0 : (((at + step) % rows.length) + rows.length) % rows.length]!.id;
+      if (at < 0) return this.removedNeighbour?.(id, Math.sign(step) || 1, rows) ?? rows[0]!.id;
+      return rows[(((at + step) % rows.length) + rows.length) % rows.length]!.id;
     };
     const now = this.clock.now();
     const base = this.base(from, now);

@@ -20,6 +20,7 @@ import type { StatusLayout } from './status-layout';
 
 export interface Failed extends StartFailure {
   slowStart?: boolean;
+  reconnectingPicture?: boolean;
 }
 
 interface Props {
@@ -106,7 +107,7 @@ function FailureCard({
   onClose(): void;
   zap?: (step: -1 | 1) => void;
 }) {
-  const title = msg(failed.serverNeedsUpdating ? 'server.needsUpdating'
+  const title = msg(failed.reconnectingPicture ? 'live.reconnecting' : failed.serverNeedsUpdating ? 'server.needsUpdating'
     : failed.unreleased ? 'release.notOutYet' : failed.slowStart ? 'player.start.slow'
     : failed.starting ? 'ui.playbackCouldnTBeStarted' : 'ui.playbackInterrupted');
   const body = (

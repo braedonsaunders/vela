@@ -31,7 +31,9 @@ test('Late Night profile is interactive while its decorative glass stays transpa
 });
 
 test('plain and interactive box frames preserve CSS inheritance on web and carry native policy', () => {
-  expect(boxPointerPolicy('none', 'auto', true)).toEqual({ style: {}, content: 'auto' });
+  expect(boxPointerPolicy('none', 'auto', true)).toEqual({ style: {}, content: 'none' });
+  expect(boxPointerPolicy(undefined, 'none', true)).toEqual({ style: {}, content: 'none' });
+  expect(boxPointerPolicy('auto', 'none', true)).toEqual({ style: {}, content: 'auto' });
   expect(boxPointerPolicy('none', 'auto', false)).toEqual({ style: { pointerEvents: 'box-none' }, content: 'none' });
   expect(boxPointerPolicy('auto', 'none', false)).toEqual({ style: { pointerEvents: 'auto' }, content: 'auto' });
 });
@@ -53,7 +55,7 @@ test('a decorative box excludes its paint children from native hit testing', () 
     children: [text], group: false, controlStates: false, order: 0,
   };
   expect(boxPointerPolicy('none', 'auto', false, false, overlay)).toEqual({ style: { pointerEvents: 'none' }, content: 'none' });
-  expect(boxPointerPolicy('none', 'auto', true, false, overlay)).toEqual({ style: {}, content: 'auto' });
+  expect(boxPointerPolicy('none', 'auto', true, false, overlay)).toEqual({ style: {}, content: 'none' });
   expect(boxPointerPolicy('none', 'auto', false, true, overlay).style.pointerEvents).toBe('auto');
 });
 

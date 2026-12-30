@@ -23,6 +23,7 @@ import { deref as derefValue } from './screen/scope';
 import { type PointerMode } from './pointer-policy';
 import { flattenShelfPaint } from './lite-shelf';
 import { liteRender } from './device-tier';
+import { faceRevision } from './fonts';
 
 export type RenderNode = ComponentType<{ node: RNode; ctx: Ctx; artwork?: ArtworkAvailability }>;
 
@@ -364,7 +365,7 @@ export function translatedBox(rows: Css, viewport: Viewport, fontSize: number, s
 }
 
 export function textTranslation(rows: Css, fontSize: number) {
-  return cached(`text|${fontSize}|${JSON.stringify(rows)}`,
+  return cached(`text|${faceRevision()}|${fontSize}|${JSON.stringify(rows)}`,
     () => memoizeViewportStyle(viewport => textStyle(rows, measure(viewport, fontSize))));
 }
 

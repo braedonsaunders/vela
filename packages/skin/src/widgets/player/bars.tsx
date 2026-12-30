@@ -330,7 +330,6 @@ interface BottomProps {
   onToggleNode?(tag: number | undefined): void;
   blocked: boolean;
   opened: Opened;
-  presentPanel: boolean;
   dialogKey: number;
   onDialogEvent(event: 'show' | 'dismiss' | 'unmount'): void;
   menuFrom?: string;
@@ -895,7 +894,7 @@ function Controls(props: BottomProps & { phoneNext?: () => void }) {
   const cluster: ViewStyle = {
     maxWidth: '100%', flexShrink: 0, flexDirection: 'row', flexWrap: tenFoot ? 'nowrap' : 'wrap', alignItems: 'center', gap,
   };
-  const panel = menu && props.presentPanel ? (
+  const panel = menu ? (
     <NativeButtons.Provider value={undefined}><OutlineInside.Provider value={false}><RowFocus.Provider value={null}>
       <MenuPanel look={look} name={names[menu]} maxHeight={menuHeight} wide={menu === 'quality' && (state.plan?.versions?.length ?? 0) > 1} anchorRef={anchorRef}
         dialogKey={props.dialogKey} onDialogEvent={props.onDialogEvent} onClose={closeMenu} onBack={props.popMenu} child={!!props.menuFrom}

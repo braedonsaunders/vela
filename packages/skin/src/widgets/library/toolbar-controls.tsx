@@ -1,5 +1,6 @@
 // The library toolbar's controls: pill buttons (tabs, filter chips, Filters and Sort), and the
 // field frame its search and year inputs sit in. Skins own their dimensions, shape, font and colours.
+import { intrinsicLabelPaintInset } from '../../intrinsic-label';
 import { forwardRef, useCallback, useContext, useState, type ComponentRef, type ReactNode } from 'react';
 import { Platform, StyleSheet, Text, View, type LayoutChangeEvent } from 'react-native';
 import { FocusPressable } from '../../focus';
@@ -95,7 +96,7 @@ export const Button = forwardRef<ComponentRef<typeof FocusPressable>, ButtonProp
       <Text accessible={false} numberOfLines={1} style={[look.text({ ...controlText, 'font-weight': '700' }), CENTRED, hidden]}>{label}</Text>
       <Text accessible={false} numberOfLines={1} style={[look.text(controlText), CENTRED, hidden, { height: 0 }]}>{label}</Text>
       {/* The overlay is centred by layout, which keeps the native TV line centred at its scale. */}
-      <View style={[StyleSheet.absoluteFill, { justifyContent: 'center' }]}>
+      <View style={[StyleSheet.absoluteFill, { left: intrinsicLabelPaintInset(0), right: intrinsicLabelPaintInset(0), justifyContent: 'center' }]}>
         <Text accessible={false} numberOfLines={1} style={[text, CENTRED]}>{label}</Text>
       </View>
     </View>

@@ -22,6 +22,7 @@ struct Event {
     double to = 0;
     std::optional<double> requestedMinute;
     std::optional<Key> timeDirection;
+    std::optional<int> day;
     double minute = 0;
     double startsAt = 0;
     bool press = false;
@@ -32,6 +33,13 @@ struct Event {
 
 struct GuideEngine {
     struct DataPacket;
+    enum class NamePhase { Idle, Waiting, Start, Resting };
+    struct NameCaption {
+        float x, y, width, height, lineHeight;
+        RGBA background;
+        TextStyle style;
+        std::string_view name;
+    };
     struct Delivery { int serial; bool needsFull; };
     GuideEngine() noexcept;
     ~GuideEngine();
@@ -52,11 +60,17 @@ struct GuideEngine {
     void setSize(float w, float h, float density) noexcept;
     bool key(Key key, bool down, int64_t ns) noexcept;
     void focus(bool focused) noexcept;
+    void reportFocusedProgramme() noexcept;
     void setWallTime(int64_t epochMilliseconds) noexcept;
     bool advance(int64_t ns) noexcept;
     void draw(DrawSink& sink) noexcept;
+    NamePhase advanceName(int64_t ns) noexcept;
+    std::optional<NameCaption> nameCaption() const noexcept;
+    void resetNameMotion() noexcept;
     std::vector<Event> takeEvents() noexcept;
     // Borrowed until the next prop update or engine destruction.
+    std::string_view channelId() const noexcept;
+    double selectedMinute() const noexcept;
     std::string_view accessibilityLabel() const noexcept;
     std::string accessibilityDescription() const;
 

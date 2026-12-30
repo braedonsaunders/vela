@@ -336,6 +336,11 @@ export const rankedCard: Node = {
         'padding-bottom': '40px',
       },
       small: { 'font-size': '96px', 'margin-right': '-14px', 'padding-bottom': '34px' },
+      // A wide card is low: its number is as tall as the card.
+      states: [
+        { when: [{ test: 'row.card', is: 'eq', value: 'landscape' }, set('env.small')], style: { 'font-size': '80px', 'margin-right': '-10px' } },
+        { when: [{ test: 'row.card', is: 'eq', value: 'landscape' }], style: { 'font-size': '108px', 'margin-right': '-14px' } },
+      ],
     },
     { type: 'use', template: 'card' },
   ],

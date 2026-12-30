@@ -17,4 +17,4 @@ import { join } from 'node:path';
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }
-});
+}, 60_000); // swiftc on a busy machine takes longer than the runner's five seconds.

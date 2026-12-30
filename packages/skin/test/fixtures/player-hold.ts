@@ -1315,7 +1315,7 @@ function watch(start: number, paused: boolean, programme?: 'live' | 'catchUp') {
         starts.push(item.positionSeconds);
         trace.push(['start', item.id, item.positionSeconds]);
       },
-      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; },
+      stop() { trace.push('stop'); state.playback.plan = null; }, snapshot() {}, publishedSeekRefused() {}, hasFixedQuality: true, onSourceRetry(_: string, run: () => void) { retry = run; return () => {}; }, onLivePictureRecovery() { return () => {}; },
     },
   };
   const sessionSlots: unknown[] = [];

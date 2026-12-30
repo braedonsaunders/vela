@@ -3,8 +3,8 @@ import { searchCollection, SEARCH_VOCABULARY } from '../src/widgets/search/vocab
 import { searchView } from '../src/widgets/search/view';
 import { initialSearch } from '../../core/src/store/search';
 import type { Env, Ctx } from '../src/vocabulary';
-import { searchControls, searchPaging } from '../src/resolve/vela-base/search';
-import type { BoxNode, RepeatNode, WidgetNode } from '@vela/protocol/skin';
+import { search, searchControls, searchPaging } from '../src/resolve/vela-base/search';
+import type { BoxNode, Node, RepeatNode, WidgetNode } from '@vela/protocol/skin';
 
 test('server kinds and sorts preserve labels, order and unknown plugin IDs', () => {
   const env = { search: searchView({ ...initialSearch, query: 'portal', kind: 'game', searchKinds: [{ id: 'game', label: 'Video games' }, { id: 'custom_kind' }], searchSorts: [{ id: 'play_time', label: 'Play time', directions: ['desc'] }] }) } as Env;
@@ -61,4 +61,20 @@ test('every search control shows focus: lifted, ringed in the accent, the chosen
   expect(chosen.style['background-color']).toBe('$ui.ink');
   expect(chosen.focus?.['background-color']).toBeUndefined();
   expect(chosen.focus?.scale).toBe('1.06');
+});
+
+test('the picture and caption use one hit target for both live result shelves', () => {
+  function collect(node: Node): BoxNode[] {
+    if (node.type === 'repeat') return collect(node.item);
+    if (node.type !== 'box') return [];
+    if (node.press?.action === 'openHit') return [node];
+    return (node.children ?? []).flatMap(collect);
+  }
+  const cards = collect(search);
+  expect(cards).toHaveLength(2);
+  for (const card of cards) {
+    expect(card.label).toContain('{hit.name}');
+    expect(card.style?.['pointer-events']).toBeUndefined();
+    expect(card.children?.map(child => child.style?.['pointer-events'])).toEqual(['none', 'none']);
+  }
 });

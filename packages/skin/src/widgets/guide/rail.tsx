@@ -95,7 +95,7 @@ function RailText({ look, channel: original, lightweight }: { look: GuideLook; c
   return (
     <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
       <View style={{ flexDirection: 'row', gap: 5, alignItems: 'center' }}>
-        <Line look={look} size={14} weight={620} lines={2} style={{ flexShrink: 1 }}>
+        <Line nativeID={`guide-name-${channel.id}`} look={look} size={14} weight={620} lines={2} style={{ flexShrink: 1 }}>
           {channel.name}
         </Line>
         {!lightweight && channel.favorite ? (

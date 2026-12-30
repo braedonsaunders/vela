@@ -69,7 +69,7 @@ export type SearchKind = string;
 export type SearchKindCapability = string | { id: string; label?: string };
 export interface SearchOptions { sort?: SearchSort; direction?: SearchDirection; kind?: SearchKind; library?: ID }
 export type HistoryRecapPeriod = 'week' | 'month' | 'year' | 'all';
-export type PlaylistImportFormat = 'm3u' | 'csv';
+export type PlaylistImportFormat = 'm3u' | 'csv' | 'json';
 export interface ServerCapabilities {
   /** Complete, unpaginated live guide windows when advertised. */
   liveGuideWindow?: { maxChannels: number; maxWindowMinutes: number };
@@ -623,6 +623,7 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   publishedSeek?: true;
   state: 'ready' | 'playing' | 'paused' | 'recovering' | 'ended'; positionSeconds: number; durationSeconds?: number;
   /** Reason supplied by the server for a terminal session. */ endReason?: string;
+  /** Machine-readable cause of a terminal session (currently source_silent). */ cause?: string;
   /** Audio-only plans say so; omitted: 'video'. */ media?: 'video' | 'audio';
   /** features.loudness: measured on the exact source this plan plays; omitted when unmeasured. */ loudness?: Loudness;
   audioDefaults?: AudioShaping;
@@ -657,6 +658,8 @@ export interface PlaybackPlan extends Generations { sessionId: ID; revision: num
   /** A live channel, or a start-over plan (`mode: 'startOver'`, a growing programme from its start: window
    * start 0, a growing edge). Positions and the window share the plan's timeline. */
   live?: { mode: 'adaptive' | 'low-delay' | 'startOver'; anchor?: LiveAnchor; windowStartSeconds?: number; liveEdgeSeconds?: number; maxDriftSeconds?: number;
+    /** An announced interruption during which the player should wait for the existing stream. */
+    interruption?: 'ad' | 'server-restart';
     /** The server's view of how far the viewer is behind the live edge. */ behindLiveSeconds?: number;
     /** Wall-clock time of liveEdgeSeconds when the plan was issued; the edge grows in real time from it. */ edgeAt?: Timestamp;
     /** Present when the session has a rewind window: pause, seek inside the window and goLive. */ timeshift?: { maxMinutes: number } };
@@ -715,10 +718,12 @@ export interface SessionSnapshot extends PlayingRelease { cursor: Cursor; revisi
 export interface PlayingRelease { playingVersionId?: ID | null; playingLabel?: string }
 export type SessionEvent = { cursor: Cursor; revision: number; sessionId: ID } & PlayingRelease & (
   { type: 'snapshot'; snapshot: SessionSnapshot } | { type: 'plan'; plan: PlaybackPlan } |
-  { type: 'error'; error: ProtocolError } | { type: 'ended'; reason: string });
+  { type: 'error'; error: ProtocolError } | { type: 'ended'; reason: string; cause?: string });
 export interface ProtocolError { class: 'auth' | 'policy' | 'not-found' | 'source' | 'decoder' | 'playback' | 'capacity' | 'transient' | 'request' | 'conflict';
   code: string; message: string; retry: { allowed: boolean; afterSeconds?: number; maxAttempts?: number };
   /** Delivery eligibility reason when the server refuses an explicit version. */ reason?: string;
+  /** Machine-readable cause and suggested wait for a refused playback start. */
+  cause?: string; retryAfterSeconds?: number;
   requestId?: ID; currentGenerations?: Generations;
   /** Archive and rewind bounds included with section C6 playback refusals. */
   archiveDays?: number; earliestAt?: Timestamp; windowStartSeconds?: number; liveEdgeSeconds?: number;
@@ -860,12 +865,14 @@ export interface HistoryRecap {
 
 /** Source track metadata parsed from an imported playlist link or file (features.playlistImport). */
 export interface ImportSource { title: string; artist: string; album?: string; isrc?: string; durationSeconds?: number }
-export interface PlaylistImportMatch { index: number; source: ImportSource; title: Title; by: 'isrc' | 'title' }
+export interface PlaylistImportMatch { index: number; source: ImportSource; title: Title; by: 'isrc' | 'title' | 'another_album'; matchedAlbum?: string }
 export interface PlaylistImportUnmatched { index: number; source: ImportSource; reason: 'not_found' | 'ambiguous'; candidates?: Title[] }
 /** GET /playlists/import/:id (features.playlistImport). */
 export interface PlaylistImport {
   id: ID; state: 'reading' | 'matching' | 'done' | 'failed'; name: string; description?: string; artwork?: ArtworkRef[];
   total: number; done: number;
+  /** Entries already added by the server. Presence distinguishes automatic imports from review. */
+  applied?: number;
   matched: PlaylistImportMatch[];
   unmatched: PlaylistImportUnmatched[];
   error?: string;
@@ -990,7 +997,13 @@ export interface Appearance {
 /** Where a skin document is served (same-origin, under /vela/v0/appearance/), with its picker card. */
 export interface SkinDocumentRef { id: ID; name: string; version: string; url: string; tagline?: string; preview?: string; swatches: PackColor[] }
 /** Viewer-level server events (`GET /events`), distinct from playback SessionEvent. */
-export type ServerEvent = { cursor: Cursor } & ({ type: 'appearance'; appearance: Appearance });
+export type ServerEvent = { cursor: Cursor; type: 'appearance'; appearance: Appearance } | LineupEvent;
+export interface LineupEvent {
+  type: 'lineup';
+  channelsRevision: string;
+  /** The affected half-open interval, when known. Omitted from connect snapshots. */
+  listings?: 'all' | { from: Timestamp; until: Timestamp };
+}
 
 export interface WebCodeIssueRequest extends Mutation { targetOrigin: string; device: Device }
 export interface WebCodeIssueResponse { code: string; targetOrigin: string; expiresAt: Timestamp }

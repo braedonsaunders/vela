@@ -65,6 +65,7 @@ internal interface PlaybackEngine {
   /** Playback speed, pitch kept. The audio output reports the speed it achieved (PlayerState.speed). */
   fun speed(value: Double) {}
   val assTrackSelected: Boolean
+  fun resetBitstreamQuiet() {}
   /** Draws the selected ASS/SSA track at the playing position: -1 none selected, 0 unchanged, 1 drawn, 2 blank. */
   fun renderAss(bitmap: android.graphics.Bitmap, topEdge: Int, minimumTextPixels: Float, force: Boolean): Int
   fun release()
@@ -443,6 +444,7 @@ internal class Media3Engine(
         }
         if (mediaLoadData.dataType != C.DATA_TYPE_MEDIA) return
         val source = plan ?: return
+        if (source.live && loadEventInfo.bytesLoaded > 0) state.liveMediaBytes += loadEventInfo.bytesLoaded
         val format = mediaLoadData.trackFormat
         val adaptive = adaptiveVod.item
         if (adaptive != null && isVideoLoad(mediaLoadData) && mediaLoadData.mediaStartTimeMs != C.TIME_UNSET &&
@@ -1021,6 +1023,8 @@ internal class Media3Engine(
     stopPlayback()
     onFailure(PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED, false, false, null)
   }
+
+  override fun resetBitstreamQuiet() = bitstreamStall.resetQuiet()
 
   /** A passthrough track that never starts holds the picture still: decode instead, from where it stands. */
   private fun checkBitstreamStall() {

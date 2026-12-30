@@ -25,14 +25,6 @@ internal fun guideTouchFoldProgress(offset: Double, phone: Boolean, reduceMotion
 internal fun guideTouchFolded(offset: Double, phone: Boolean, wasFolded: Boolean): Boolean =
   phone && if (wasFolded) offset > 2 else offset >= 48
 
-/** Keep the viewport on the prepared drawing window while the next one arrives. A resize or
- * explicit day jump can already be outside that window, so allow movement back towards it. */
-internal fun guideTouchCoveredOffset(current: Double, target: Double, from: Double, to: Double, width: Float): Double {
-  val last = to - width
-  if (last < from) return target
-  return target.coerceIn(minOf(current, from), maxOf(current, last))
-}
-
 internal fun guideTouchListingRanges(ranges: List<GuideTimeRange>): List<GuideTimeRange> {
   val merged = mutableListOf<GuideTimeRange>()
   for (range in ranges.sortedBy { it.from }) {
@@ -66,18 +58,8 @@ internal fun guideTouchDrawingCoverage(drawing: GuideTimeRange, visible: GuideTi
   return best
 }
 
-/** Keep the visible part of a confirmed listings window on screen while the next part loads. */
-internal fun guideTouchListingOffset(current: Double, target: Double, width: Double,
-  ranges: List<GuideTimeRange>?): Double {
-  if (ranges == null || current == target) return target
-  val right = current + width
-  val range = ranges.maxByOrNull { minOf(it.to, right) - maxOf(it.from, current) } ?: return current
-  if (range.from >= right || range.to <= current) return current
-  val end = range.to - width
-  return target.coerceIn(minOf(current, range.from, end), maxOf(current, range.from, end))
-}
-
 internal data class GuideTouchFlight(val distance: Int, val duration: Int)
+internal data class GuideTouchLanding(val first: Int, val last: Int)
 
 /** Offset before the first uncovered row enters the leading edge. A partially
  * visible pending row may remain visible while moving away from it. */
@@ -95,7 +77,7 @@ internal fun guideTouchRowEdge(current: Double, target: Double, body: Double, ro
   return target
 }
 
-/** Give the next drawing window time to arrive before a fast fling reaches its edge. */
+/** Keep horizontal momentum bounded to just over one viewport. */
 internal fun guideTouchHorizontalFlight(distance: Int, viewport: Int): GuideTouchFlight {
   val extent = maxOf(1, viewport)
   val limit = extent + extent / 4
@@ -158,6 +140,8 @@ internal class GuideTouchGeometry {
   val maxX get() = if (list) 0.0 else maxOf(0.0, minutes * scale - timeline)
   val maxY get() = maxOf(0.0, rowTop(count) + footer - body)
 
+  fun timeOffset(offset: Double) = offset.coerceIn(0.0, maxX)
+
   fun rowAt(offset: Double) = floor(offset / row).toInt()
   fun rowTop(index: Int) = index * row.toDouble()
   fun logicalX(x: Float) = if (rtl) width - x else x
@@ -166,6 +150,17 @@ internal class GuideTouchGeometry {
     target > from -> minOf(ceil(minutes).toInt(), ceil((target + timeline) / scale / 30).toInt() * 30)
     target < from -> floor(target / scale / 30).toInt() * 30
     else -> null
+  }
+
+  fun landingRows(from: Double, target: Double, previewReserve: Float, layoutFold: Float): GuideTouchLanding? {
+    if (list || count == 0 || body == 0f || target == from) return null
+    val extra = if (target > from && previewReserve > 0f)
+      previewReserve * (guideTouchFoldProgress(target, phone = true, reduceMotion = false) - layoutFold).coerceAtLeast(0f)
+    else 0f
+    val height = body + extra
+    val top = target.coerceIn(0.0, maxOf(0.0, rowTop(count) + footer - height))
+    val first = rowAt(top).coerceIn(0, count - 1)
+    return GuideTouchLanding(first, (rowAt(top + height) + 1).coerceIn(first + 1, count))
   }
 
   fun window(x: Double, y: Double): GuideWindow {

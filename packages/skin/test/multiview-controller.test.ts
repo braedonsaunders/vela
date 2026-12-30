@@ -657,3 +657,187 @@ test('a cap refused before the lineup arrived names the channel once it is known
   expect(refusalTitle(refusal, '')).toBe('Acme IPTV allows 2 connections');
   expect(refusalTitle(refusal, 'ESPN')).toBe("ESPN's provider allows 2 connections");
 });
+
+test('a buffered multiview tile repairs in place, then queues a bounded retune of that tile', async () => {
+  const { source, calls } = fakeSource();
+  const tune = source.tune;
+  source.tune = async (channel, request) => ({
+    ...await tune(channel, request), live: { mode: 'adaptive' }, state: 'ready', revision: 1,
+    sourceGeneration: 1, seekGeneration: 1,
+  });
+  const originalNow = Date.now;
+  let now = 0;
+  Date.now = () => now;
+  const logs: string[] = [];
+  const mv = new MultiviewController({ source, livePictureLog: message => logs.push(message) });
+  try {
+    mv.add('a');
+    mv.add('b');
+    mv.open();
+    await settle();
+    const first = mv.view().tiles[0]!.plan!.sessionId;
+    const second = mv.view().tiles[1]!.plan!.sessionId;
+    const report = (id: string, state: Snapshot['state'] = 'playing') => mv.snapshot(0, {
+      ...playing(id), state, position: 40, bufferAheadSeconds: 10, sourceGeneration: 1, seekGeneration: 1,
+    });
+    report(first);
+    now = 6000;
+    report(first, 'buffering');
+    expect(mv.view().tiles[0]!.command).toMatchObject({ type: 'seek', liveRecovery: true });
+    mv.failed(0, first, 'Seek landed without media');
+    expect(mv.view().tiles[0]!.plan?.sessionId).toBe(first);
+    now = 12000;
+    report(first, 'failed');
+    expect(mv.view().tiles[0]!.command).toMatchObject({ type: 'retry', position: 40 });
+    now = 18000;
+    report(first, 'loading');
+    expect(mv.view().tiles[0]!.reconnecting).toBe(true);
+    await Bun.sleep(1005);
+    await settle();
+    const replacement = mv.view().tiles[0]!;
+    expect(replacement.plan?.sessionId).not.toBe(first);
+    expect(replacement.command?.type).toBe('mute');
+    expect(mv.view().tiles[1]!.plan?.sessionId).toBe(second);
+    expect(calls.stopped).toEqual([first]);
+    report(replacement.plan!.sessionId, 'loading');
+    now = 30000;
+    report(replacement.plan!.sessionId, 'loading');
+    expect(mv.view().tiles[0]!.reconnecting).toBe(true);
+    expect(calls.tunes.map(ask => ask.channelId)).toEqual(['a', 'b', 'a']);
+    expect(logs).toEqual([
+      'Live picture seek, position=40.000s, still=6.0s, bufferedAhead=10.0',
+      'Live picture reopen, position=40.000s, still=12.0s, bufferedAhead=10.0',
+      'Live picture replace, position=40.000s, still=18.0s, bufferedAhead=10.0',
+      'Live picture lost, position=40.000s, still=12.0s, bufferedAhead=10.0',
+    ]);
+  } finally {
+    mv.dispose();
+    Date.now = originalNow;
+  }
+});
+
+test('a failed multiview player retunes if its host stops reporting during a repair', async () => {
+  const { source, calls } = fakeSource();
+  const tune = source.tune;
+  source.tune = async (channel, request) => ({
+    ...await tune(channel, request), live: { mode: 'adaptive' }, state: 'ready', revision: 1,
+    sourceGeneration: 1, seekGeneration: 1,
+  });
+  const originalNow = Date.now;
+  const { setTimeout: originalSet, clearTimeout: originalClear } = globalThis;
+  let now = 0, sequence = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  Date.now = () => now;
+  globalThis.setTimeout = ((run: () => void, delay: number) => {
+    timers.set(++sequence, { at: now + delay, run });
+    return sequence;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: number) => { timers.delete(id); }) as typeof clearTimeout;
+  const advance = (to: number) => {
+    for (const [id, timer] of timers) {
+      if (timer.at > to) continue;
+      now = timer.at;
+      timers.delete(id);
+      timer.run();
+    }
+    now = to;
+  };
+
+  const mv = new MultiviewController({ source });
+  try {
+    mv.add('a');
+    mv.open();
+    await new Promise(setImmediate);
+    const first = mv.view().tiles[0]!.plan!.sessionId;
+    const report = (state: Snapshot['state']) => mv.snapshot(0, {
+      ...playing(first), state, position: 40, bufferAheadSeconds: 10, sourceGeneration: 1, seekGeneration: 1,
+    });
+    report('playing');
+    advance(6000);
+    report('buffering');
+    expect(mv.view().tiles[0]!.command?.type).toBe('seek');
+    advance(7000);
+    report('failed');
+    mv.failed(0, first, 'Read failed');
+    advance(12000);
+    expect(mv.view().tiles[0]!.command?.type).toBe('retry');
+    advance(19000);
+    await new Promise(setImmediate);
+    expect(mv.view().tiles[0]!.plan?.sessionId).not.toBe(first);
+    expect(calls.tunes).toHaveLength(2);
+    expect(calls.stopped).toEqual([first]);
+  } finally {
+    mv.dispose();
+    Date.now = originalNow;
+    globalThis.setTimeout = originalSet;
+    globalThis.clearTimeout = originalClear;
+  }
+});
+
+test('a tile keeps seeking after exactly five replacements and closes the group on exit', async () => {
+  const { source, calls } = fakeSource();
+  const tune = source.tune;
+  source.tune = async (channel, request) => ({
+    ...await tune(channel, request), live: { mode: 'adaptive' }, state: 'ready', revision: 1,
+    sourceGeneration: 1, seekGeneration: 1,
+  });
+  const originalNow = Date.now;
+  const { setTimeout: originalSet, clearTimeout: originalClear } = globalThis;
+  let now = 0, sequence = 0;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  Date.now = () => now;
+  globalThis.setTimeout = ((run: () => void, delay: number) => {
+    timers.set(++sequence, { at: now + delay, run });
+    return sequence;
+  }) as typeof setTimeout;
+  globalThis.clearTimeout = ((id: number) => { timers.delete(id); }) as typeof clearTimeout;
+  const advance = async (to: number) => {
+    for (;;) {
+      const next = [...timers].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!next || next[1].at > to) break;
+      now = next[1].at;
+      timers.delete(next[0]);
+      next[1].run();
+      await new Promise(setImmediate);
+    }
+    now = to;
+  };
+  const mv = new MultiviewController({ source });
+  try {
+    mv.add('a');
+    mv.add('b');
+    mv.open();
+    await new Promise(setImmediate);
+    const other = mv.view().tiles[1]!.plan;
+    let commandId = -1, reopens = 0, seeks = 0;
+    for (let sec = 0; sec <= 3600; sec++) {
+      await advance(sec * 1000);
+      const sessionId = mv.view().tiles[0]!.plan?.sessionId;
+      if (sessionId) mv.snapshot(0, {
+        ...playing(sessionId), position: sec, bufferAheadSeconds: 10, receivedMediaBytes: sec * 4096,
+        sourceGeneration: 1, seekGeneration: 1, presentedFrames: sec <= 5 ? sec * 60 : 0,
+      });
+      const command = mv.view().tiles[0]!.command;
+      if (command && command.id !== commandId) {
+        commandId = command.id;
+        if (command.type === 'retry') reopens++;
+        if (command.type === 'seek') seeks++;
+      }
+    }
+    expect(calls.tunes.filter(request => request.channelId === 'a')).toHaveLength(6);
+    expect(calls.stopped).toHaveLength(5);
+    expect(reopens).toBe(1);
+    expect(seeks).toBeGreaterThan(100);
+    expect(mv.view().tiles[0]!.reconnecting).toBe(true);
+    expect(mv.view().tiles[1]!.plan).toBe(other);
+    mv.dispose();
+    await advance(7200_000);
+    expect(calls.tunes).toHaveLength(7);
+    expect(calls.closed).toEqual(['g1']);
+  } finally {
+    mv.dispose();
+    Date.now = originalNow;
+    globalThis.setTimeout = originalSet;
+    globalThis.clearTimeout = originalClear;
+  }
+});

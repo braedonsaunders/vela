@@ -1,6 +1,5 @@
 import { test } from '@e2e-dev/web';
 import { expect } from 'e2e';
-import type { Channel, Page } from '@vela/protocol/types';
 import { runningBrowserPage } from '../muted-browser';
 import { signInMockViewer } from './sign-in';
 
@@ -20,33 +19,40 @@ for (const action of ['Enter', 'click'] as const) {
   test(`a removed rail button cannot watch its replacement on ${action}`, async ({ app, browser, screen }) => {
     await signInMockViewer(app, screen);
     const page = runningBrowserPage(new URL(await browser.url()).origin);
-    let replace = false;
-    await page.route(/\/v0\/live\/channels(?:\?|$)/, async route => {
-      if (!replace) return route.continue();
-      const upstream = await route.fetch({ headers: { ...route.request().headers(), 'if-none-match': '' } });
-      const lineup: Page<Channel> = await upstream.json();
-      lineup.items = lineup.items.filter(channel => channel.id !== 'channel-2').map(channel =>
-        channel.id === 'channel-3' ? { ...channel, name: 'Replacement channel' } : channel);
-      await route.fulfill({ response: upstream, json: lineup });
-    });
+    const lineup = async (change: object) => {
+      const response = await page.request.post(new URL('/__admin/lineup', page.url()).href, { data: change });
+      expect(response.status()).toBe(200);
+    };
 
-    await app.open('/vela/live');
-    const rail = page.getByTestId('guide-rail-channel-2');
-    await rail.waitFor();
-    await rail.focus();
-    const old = await rail.elementHandle();
-    expect(await old?.evaluate(node => node === document.activeElement)).toBe(true);
+    try {
+      await app.open('/vela/live');
+      const rail = page.getByTestId('guide-rail-channel-2');
+      await rail.waitFor();
+      // The guide still settles its opening focus and rows here: hold on to the button once it keeps focus.
+      const held: { button?: Awaited<ReturnType<typeof rail.elementHandle>> } = {};
+      await expect.poll(async () => {
+        await rail.focus();
+        await held.button?.dispose();
+        held.button = await rail.elementHandle();
+        return held.button?.evaluate(node => new Promise<boolean>(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(node === document.activeElement)))));
+      }).toBe(true);
+      const old = held.button!;
 
-    replace = true;
-    await page.evaluate(relaunchClock);
-    await page.getByRole('button', { name: /Watch Replacement channel/ }).waitFor();
-    await old!.evaluate((node, action) => {
-      if (action === 'click') (node as HTMLButtonElement).click();
-      else node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-    }, action);
-    await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-    expect(new URL(page.url()).pathname).toBe('/vela/live');
-    await old?.dispose();
+      // The server drops the channel while the guide is open, and the next one moves into its row.
+      await lineup({ remove: 'channel-2' });
+      await rail.waitFor({ state: 'detached' });
+      await page.getByTestId('guide-rail-channel-3').waitFor();
+      await old.evaluate((node, action) => {
+        if (action === 'click') (node as HTMLButtonElement).click();
+        else node.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+      }, action);
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      expect(new URL(page.url()).pathname).toBe('/vela/live');
+      await old.dispose();
+    } finally {
+      await lineup({ reset: true });
+    }
   });
 }
 

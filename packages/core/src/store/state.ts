@@ -1,6 +1,7 @@
 // The store's state: one immutable snapshot, replaced slice by slice. React reads it through
 // useSyncExternalStore (`@vela/core/react`); each slice keeps its identity until it changes, so a
 // selector that returns a slice re-renders only when that slice does.
+import { msg } from '../i18n';
 import { VelaError } from '../adapter/errors';
 
 export type Load = 'idle' | 'loading' | 'ready' | 'failed';
@@ -21,10 +22,10 @@ export interface Loadable<T> {
 export const idle = <T>(): Loadable<T> => ({ load: 'idle', error: '' });
 export const loading = <T>(previous?: Loadable<T>): Loadable<T> => ({ load: 'loading', value: previous?.value, error: '' });
 export const ready = <T>(value: T): Loadable<T> => ({ load: 'ready', value, error: '' });
-export const failed = <T>(error: unknown, previous?: Loadable<T>): Loadable<T> => ({
+export const failed = <T>(error: unknown, previous?: Loadable<T>, fallback?: string): Loadable<T> => ({
   load: 'failed',
   value: previous?.value,
-  error: message(error),
+  error: message(error, fallback),
   failure: previewExpired(error)
     ? 'preview-expired'
     : error instanceof VelaError && (error.status === 404 || error.detail.class === 'not-found')
@@ -40,8 +41,19 @@ export function previewExpired(error: unknown): boolean {
   return error instanceof VelaError && (error.status === 401 || error.status === 403) && error.detail.code === 'preview_expired';
 }
 
-export function message(error: unknown, fallback = 'Something went wrong'): string {
-  return error instanceof Error && error.message ? error.message : fallback;
+const ENGINE_ERROR = /^(Syntax|Type|Range|Reference|Eval|URI|Aggregate|Abort)Error$/;
+
+/** An error the JavaScript engine, the browser or a native module raised: its text is for the log. */
+function technical(error: Error): boolean {
+  return ENGINE_ERROR.test(error.name) || (typeof DOMException !== 'undefined' && error instanceof DOMException)
+    || typeof (error as { code?: unknown }).code === 'string';
+}
+
+/** What a viewer reads about a failure: a server's or Vela's own words, never an engine's. */
+export function message(error: unknown, fallback = msg('media.ui.loadFailed')): string {
+  if (error instanceof Error && error.message && (error instanceof VelaError || !technical(error))) return error.message;
+  console.warn('Vela request failed', error);
+  return fallback;
 }
 
 type Listener = () => void;

@@ -472,7 +472,12 @@ class Step {
     for (let p = Math.floor(offset / 262144); p <= Math.floor((offset + length - 1) / 262144); p++)
       this.pages.add(p);
     if (this.pages.size > 128) throw new Error('Matroska streaming source coverage exceeds bound');
-    const bytes = await this.scope.reader.read(offset, length, this.signal);
+    const bytes = await this.scope.reader.read(
+      offset,
+      length,
+      this.signal,
+      this.forward && !this.scope.metadata ? 'media' : undefined,
+    );
     this.signal.throwIfAborted();
     if (bytes.length !== length) throw new Error('Truncated Matroska streaming read');
     return bytes;

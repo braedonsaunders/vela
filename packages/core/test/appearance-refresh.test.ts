@@ -163,3 +163,27 @@ test("the owner's announcement reaches the model, trimmed, and a change to it al
   expect(appearanceModel({ ...base, announcement: '   ' }, 'https://server.test').announcement).toBeUndefined();
   expect(appearanceModel({ ...base, announcement: 42 as never }, 'https://server.test').announcement).toBeUndefined();
 });
+
+test('a damaged built-in skin catalog and document are re-read without their cached bodies', async () => {
+  const { Appearance } = await import('../src/store/appearance');
+  const { builtInDocuments } = await import('../src/appearance');
+  const { StateBox } = await import('../src/store/state');
+  const origin = 'https://damaged-skin.test';
+  const url = '/vela/skins/example/document.json';
+  const session = { onReset() {}, hasServer: () => false };
+  const appearance = new Appearance(new StateBox({} as never), session as never, 19, origin);
+  const reads: (RequestCache | undefined)[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (path: string, init?: RequestInit) => {
+    reads.push(init?.cache);
+    if (init?.cache !== 'reload') return new Response('{"schema":');
+    return Response.json(path.endsWith('catalog.json')
+      ? { documents: [{ id: 'example', renderer: 19, url }] }
+      : { schema: 1, id: 'example' });
+  }) as typeof fetch;
+  try {
+    expect(await builtInDocuments(origin, 19)).toMatchObject([{ id: 'example' }]);
+    expect(await appearance.document(url)).toEqual({ schema: 1, id: 'example' });
+    expect(reads).toEqual([undefined, 'reload', undefined, 'reload']);
+  } finally { globalThis.fetch = realFetch; }
+});

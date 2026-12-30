@@ -2,10 +2,12 @@
 // and focus goes to what was found, the first result, once the answer to the text typed has drawn;
 // to the field when nothing was found. Android hands focus back to the activity's window as the
 // sheet's dialog closes, and the page redrawn under the sheet left it on the shell's first tab.
-import { useEffect, useRef } from 'react';
+import { useContext, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 import { focusPressDoing, type Focusable } from '../../escape';
-import { RETURN_FOCUS_MS } from '../common/tv-keyboard';
+import { RouteLayout } from '../../render-shared';
+import { afterKeyboardReturn } from '../common/keyboard-return';
+import { jumpFocusLoop } from '../library/jump-model';
 import { searchDoneFocus } from './focus-policy';
 import type { SearchView } from './model';
 
@@ -17,24 +19,38 @@ const GIVE_UP_MS = 8000;
 export function useSearchDoneFocus(field: { current: Focusable | null }, query: string, search: SearchView | undefined): () => void {
   const latest = useRef({ query, search });
   latest.current = { query, search };
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const layout = useContext(RouteLayout);
+  const route = useRef(layout);
+  route.current = layout;
+  const pending = useRef<(() => void) | undefined>(undefined);
+  const cancel = () => {
+    pending.current?.();
+    pending.current = undefined;
+    route.current?.dropFocusFirst?.();
+  };
+  useEffect(() => cancel, []);
   return () => {
     if (!Platform.isTV) return;
-    clearTimeout(timer.current);
-    const started = Date.now();
-    const step = () => {
-      const next = searchDoneFocus(latest.current.query, latest.current.search);
-      if (next.to === 'result' && focusPressDoing(next.does)) return;
-      if (next.to === 'field' || Date.now() - started > GIVE_UP_MS) {
-        focus(field.current);
-        return;
-      }
-      // Still answering, or the results are not drawn yet.
-      timer.current = setTimeout(step, STEP_MS);
-    };
-    // After the sheet's own return to the field, so this one is the last word.
-    timer.current = setTimeout(step, RETURN_FOCUS_MS + 50);
+    cancel();
+    // A grid that draws only what is near focus has no button to find: it takes the request itself.
+    let asked = false;
+    const press = (does: string[]) => (asked = !!route.current?.focusFirst?.()) || focusPressDoing(does);
+    pending.current = afterKeyboardReturn(() => {
+      const loop = jumpFocusLoop(() => {
+        const next = searchDoneFocus(latest.current.query, latest.current.search);
+        return next.to === 'result' ? next.does : next.to === 'field' ? [] : undefined;
+      }, press, {
+        first: 0, step: STEP_MS, giveUp: GIVE_UP_MS,
+        confirm: () => !asked || (route.current?.focusFirstAnswered?.() ?? true),
+        settled: focused => {
+          pending.current = undefined;
+          if (focused) return;
+          route.current?.dropFocusFirst?.();
+          focus(field.current);
+        },
+      });
+      pending.current = loop.cancel;
+    });
   };
 }
 

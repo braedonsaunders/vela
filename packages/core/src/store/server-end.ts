@@ -39,6 +39,6 @@ export function serverEnd(target: PlaybackTarget | null, plan: PlaybackPlan, evi
 
 /** A terminal plan may contain a viewer-facing reason or only the server's terminal status. */
 export function serverEndMessage(plan?: PlaybackPlan): string {
-  const reason = plan?.endReason?.trim() ?? '';
+  const reason = typeof plan?.endReason === 'string' ? plan.endReason.trim() : '';
   return /^(stopped|ended|finished|completed|eof)$/i.test(reason) ? '' : reason;
 }

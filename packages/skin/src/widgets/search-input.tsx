@@ -17,6 +17,7 @@ import type { Focusable } from '../escape';
 import { openSystemSearch, systemSearch } from './search/system-search';
 import { placeholderRows } from './search/placeholder-text';
 import { searchLineBox } from './search/line-box';
+import { faceRevision } from '../fonts';
 import { fontSizeOf, textStyle } from '../translate';
 import { InheritedContext, measure, useHost, useInheritedText, useWidgetInteraction, type WidgetProps } from '../host';
 
@@ -41,17 +42,15 @@ export function SearchInput({ params, ctx }: WidgetProps) {
     history?.remember(text);
     doneFocus();
   };
-  const closeKeyboard = (text: string) => {
-    keyboard(false);
-    if (text !== query.text) query.change(text);
-  };
+  const closeKeyboard = () => keyboard(false);
   const drawn = useInheritedText();
   const inherited = useContext(InheritedContext);
+  const faces = faceRevision();
   const quiet = useMemo(() => {
     const m = measure(host.viewport, inherited.fontSize);
     const hint = placeholderRows(inherited.rows, inherited.fontSize, fontSizeOf('100px', inherited.fontSize, m) / 100);
     return textStyle(hint.rows, measure(host.viewport, hint.fontSize)).style;
-  }, [inherited, host.viewport]);
+  }, [inherited, host.viewport, faces]);
   const lineBox = searchLineBox(drawn.style.fontSize ?? inherited.fontSize, useWindowDimensions().fontScale, inherited.maxFontSizeMultiplier);
   const interaction = useWidgetInteraction();
   const [entryFocused, setEntryFocused] = useState(false);
@@ -112,7 +111,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       {typing && (
         <SearchKeyboard label={label ?? msg('ui.searchYourLibrary')} value={query.text}
           placeholder={placeholder} doneLabel="Done"
-          onDone={text => { closeKeyboard(text); submit(text); }} onClose={closeKeyboard}
+          onPublish={query.change} onDone={text => { closeKeyboard(); submit(text); }} onClose={closeKeyboard}
           returnFocus={entry} testID={`search-${ctx.index}-keyboard`} />
       )}
     </View>

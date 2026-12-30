@@ -372,6 +372,10 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
         for rail in visibleRails() {
             if let lane = rail.lane?.id, let indices = changed[lane] { rail.invalidateCards(indices) }
         }
+        #if os(iOS)
+        // A late page can supply cards in the warmup range after scrolling stops.
+        if model.mode == "grid", !changed.isEmpty { scheduleRange() }
+        #endif
         if accepted { onApplied(["generation": model.generation, "sequence": sequence, "instance": instance]) }
         applyPending()
     }
@@ -535,7 +539,12 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
             speed = rail.rangeLead
             #endif
             rail.prepareNearby(first: first, last: last, direction: speed)
+            #if os(iOS)
+            let posters = rail.gridPosterLookahead(lane, visible: first..<(last + 1), lead: speed)
+            requestCards(lane, first: first, last: last, speed: speed, lookahead: posters)
+            #else
             requestCards(lane, first: first, last: last, speed: speed)
+            #endif
         }
         #if os(tvOS)
         if glideView === outer, let direction = glideDirection {
@@ -579,12 +588,18 @@ final class VelaCollectionView: ExpoView, UICollectionViewDataSource, UICollecti
     }
     #endif
 
-    private func requestCards(_ lane: CollectionLane, first: Int, last: Int, speed: Int = 0, edge: Bool = false) {
+    private func requestCards(_ lane: CollectionLane, first: Int, last: Int, speed: Int = 0, edge: Bool = false,
+                              lookahead: Range<Int>? = nil) {
         guard let model else { return }
-        let end = min(lane.total, last + 1 + max(12, speed))
-        let next = min(end, max(0, first - max(12, -speed)))..<end
+        let end = min(lane.total, max(last + 1 + max(12, speed), lookahead?.upperBound ?? 0))
+        let start = max(0, min(first - max(12, -speed), lookahead?.lowerBound ?? first))
+        let next = min(end, start)..<end
+        let coversLookahead = { (old: Range<Int>) in
+            guard let lookahead, !lookahead.isEmpty else { return true }
+            return old.lowerBound <= lookahead.lowerBound && old.upperBound >= lookahead.upperBound
+        }
         if !edge, let old = ranges[lane.id], old == next ||
-            (first + min(0, speed) >= old.lowerBound + 3 && last + max(0, speed) < old.upperBound - 3) { return }
+            (first + min(0, speed) >= old.lowerBound + 3 && last + max(0, speed) < old.upperBound - 3 && coversLookahead(old)) { return }
         ranges[lane.id] = next
         onRange(["generation": model.generation, "lane": lane.id, "start": next.lowerBound, "end": next.upperBound,
                  "speed": max(0, speed), "instance": instance, "sequence": sequence, "edge": edge])

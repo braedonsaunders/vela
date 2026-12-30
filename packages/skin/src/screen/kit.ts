@@ -8,6 +8,7 @@ import { msg } from '@vela/core';
 import type { MotionPreset, Node, Style } from '@vela/protocol/skin';
 import type { UiTokens } from '../resolve/ui-defaults';
 import { controlHeightRows } from '../control-height';
+import { intrinsicLabelPaintInset } from '../intrinsic-label';
 import { luminance, parseColour, hexColour } from './colour';
 
 export const KIT_NAMES = ['vela:pill', 'vela:chip', 'vela:tab', 'vela:heading', 'vela:panel', 'vela:crest', 'vela:liveBadge',
@@ -83,8 +84,9 @@ export function kitTemplates(ui: UiTokens, scale = 1): Record<string, Node> {
   });
   const chipLabel = (lit: boolean, small: boolean): Style =>
     text(small ? 12.5 : 14, lit ? 700 : 500, lit ? '$ui.onAccent' : small ? '$ui.inkSecondary' : '$ui.ink', { 'line-clamp': '1' });
+  const tabPadding = 12;
   const tab = (lit: boolean): Style => ({
-    padding: '0px 12px', ...controlHeightRows('$ui.controlHeight'), 'border-radius': '$ui.radiusControl', 'background-color': lit ? '$ui.accent' : '$ui.control',
+    padding: `0px ${tabPadding}px`, ...controlHeightRows('$ui.controlHeight'), 'border-radius': '$ui.radiusControl', 'background-color': lit ? '$ui.accent' : '$ui.control',
     border: `${scaledHairline} solid $ui.glassEdge`, 'justify-content': 'center', 'flex-shrink': '0',
   });
   const switchBox = (lit: boolean): Style => ({
@@ -135,7 +137,7 @@ export function kitTemplates(ui: UiTokens, scale = 1): Record<string, Node> {
         // A bold copy sizes the pill, so the chosen tab's bold label never resizes the strip.
         { type: 'text', text: '{arg.label}', a11y: { hidden: true },
           style: { color: '$ui.ink', 'font-size': '$ui.controlFontSize', 'font-weight': '700', 'text-align': 'center', opacity: '0', 'white-space': 'nowrap' } },
-        { type: 'box', a11y: { hidden: true }, style: { position: 'absolute', inset: '0px', padding: '0px 12px', 'justify-content': 'center', 'pointer-events': 'none' }, children: [
+        { type: 'box', a11y: { hidden: true }, style: { position: 'absolute', inset: '0px', padding: `0px ${intrinsicLabelPaintInset(tabPadding, scale)}px`, 'justify-content': 'center', 'pointer-events': 'none' }, children: [
           { type: 'text', text: '{arg.label}', style: { color: '$ui.ink', 'font-size': '$ui.controlFontSize', 'font-weight': '500', 'text-align': 'center', 'white-space': 'nowrap' },
             states: [{ when: on('on'), style: { color: '$ui.onAccent', 'font-size': '$ui.controlFontSize', 'font-weight': '700', 'text-align': 'center', 'white-space': 'nowrap' } }] },
         ] },

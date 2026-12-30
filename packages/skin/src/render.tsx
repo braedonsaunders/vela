@@ -25,10 +25,11 @@ import { RouteFocusContext, useRouteFocus } from './route-focus';
 import { guidedTvFocus, libraryPressScope, systemTvFocus, usesStaticDocumentMotion } from './tv-focus';
 import { TitleVersionsScope } from './widgets/title-actions';
 import { Arrive, MOTION } from './presence';
-import { fill, holds, type RNode, type RPress } from './resolve';
+import { screenNodeReads, fill, holds, type RNode, type RPress } from './resolve';
 import { trailerCard } from './resolve/trailer-card';
 import { type Ctx, type Env } from './vocabulary';
-import { itemKey, items } from './screen/items';
+import { itemKey, items, sameScreenBindings } from './screen/items';
+import { heldChoiceControls } from './screen/transition';
 import { BlockView } from './screen/block-view';
 import { RichBlock } from './blocks/rich';
 import { useScopedReads } from './screen/scoped-reads';
@@ -139,12 +140,15 @@ export function SkinRoot({ host, node, ctx = ROOT_CONTEXT, fullWidthSection = fa
   );
 }
 
-function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibraryViews = false, openingFocus = true, ctx: rootCtx = ROOT_CONTEXT }: {
+function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibraryViews = false, openingFocus = true, screenPage = false, ctx: rootCtx = ROOT_CONTEXT }: {
   host: SkinHost; node: RNode; searchEntry?: boolean; lead?: ReactNode; hideLibraryViews?: boolean;
   /** The root binding context (a screen document's: screen/items screenRoot). */
   ctx?: Ctx;
   /** Off where focus belongs elsewhere as the route opens (Apple TV's search keyboard above results). */
   openingFocus?: boolean;
+  /** A screen document inside a library (music, books, photos): it draws its own loading state, so the
+   * library's skeleton cover and floating view switch stay away. */
+  screenPage?: boolean;
 }) {
   useFocusStyles();
   useSearchPaint(host.env.search, 'settled');
@@ -175,7 +179,8 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   const [, reveal] = useState(0);
   const active = useContext(ScreenActive);
   const section = host.env.route === 'home' || host.env.route === 'library';
-  const { holdCover, showSlowHome } = routeLoading(host.env);
+  const { holdCover: coversRoute, showSlowHome } = routeLoading(host.env);
+  const holdCover = coversRoute && !screenPage;
   const [homeSecondaryReady, setHomeSecondaryReady] = useState(false);
   const stageHome = active && liteRender() && guidedTvFocus() && usesStaticDocumentMotion()
     && host.env.route === 'home' && host.env.load === 'ready'
@@ -251,7 +256,7 @@ function SkinRouteView({ host, node, searchEntry = false, lead = null, hideLibra
   }, [cover, holdCover]);
   const ground = uiOf(host.doc).page;
   const clearLeaving = useCallback(() => setLeaving(null), []);
-  const loadingLibraryNav = host.env.route === 'library' && (host.env.load !== 'ready' || !!cover || !!leaving);
+  const loadingLibraryNav = !screenPage && host.env.route === 'library' && (host.env.load !== 'ready' || !!cover || !!leaving);
   // Once TV content is ready, keep its switch in the focus tree even while the cover fades.
   const floatingLibraryNav = loadingLibraryNav && !(Platform.isTV && host.env.load === 'ready');
   const navTop = hasFlowHeader(host.doc.document.slots?.shell) ? 0 : 56 + host.viewport.insets.top;
@@ -321,7 +326,7 @@ function SkinRouteWithTitleActions(props: Parameters<typeof SkinRouteView>[0] & 
 
 export const SkinRoute = memo(SkinRouteWithTitleActions, (a, b) => a.node === b.node && a.searchEntry === b.searchEntry && a.lead === b.lead && a.ctx === b.ctx
   && a.prepareTitle === b.prepareTitle && a.openingTitleReadPending === b.openingTitleReadPending
-  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus
+  && a.hideLibraryViews === b.hideLibraryViews && a.openingFocus === b.openingFocus && a.screenPage === b.screenPage
   && sameRouteHost(a.host, b.host, [b.node, b.host.doc.libraryViews, b.host.doc.libraryLetters]));
 
 /** The shared switch outside an animated library scene. */
@@ -458,12 +463,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   // Development: a probe (tools/perf/screen-record-push.ts) may count which nodes draw.
   if (__DEV__) (globalThis as { __velaRenderProbe?: (node: RNode, ctx: Ctx) => void }).__velaRenderProbe?.(node, ctx);
   // A row's arrows read its pager: they, and nothing else, redraw when the row reports its ends.
-  usePager(readsPager(node) ? ctx.row?.id : undefined);
+  usePager(ctx.row && readsPager(node) ? ctx.row.id : undefined);
   const { env, doc, nativeCollections, nativeGridIntent } = useHost();
-  const loadingLibraryNav = useContext(LoadingLibraryNav);
-  const hiddenLibraryNav = useContext(HiddenLibraryNav);
-  const surfaceSlots = useContext(SurfaceSlots);
-  const horizontal = useContext(RowScroll) !== null;
   // With shelves out of the opening frame, its pagination sentinel must also stay unmounted.
   if ((node.kind === 'repeat' && node.over === 'home.rows' || node.kind === 'widget' && node.widget === 'sentinel')
     && !use(HomeSecondaryContent)) return null;
@@ -471,14 +472,14 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
   if (env.route === 'home' && env.tv && ctx.row && liteRender() && node.kind === 'box'
     && canSkipDisabledPager(node) && holds(node.disabled, ctx, env)) return null;
   if (node.kind === 'box' && !ownerAllowsPress(node.press, ctx, env)) return null;
-  if (!loadingLibraryNav && node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready') return null;
-  if (hiddenLibraryNav && node.kind === 'box' && node.base.style.position === 'sticky'
+  if (node.id === 'vela-library-views' && env.route === 'library' && env.load !== 'ready' && !use(LoadingLibraryNav)) return null;
+  if (node.kind === 'box' && node.base.style.position === 'sticky' && use(HiddenLibraryNav)
     && node.children.some(child => child.id === 'vela-library-views')) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {withBoxArtwork(node, ctx, artwork, <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />)}
     </View>;
   }
-  if (hiddenLibraryNav && node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget')) {
+  if (node.id === 'vela-library-views' && (node.kind === 'box' || node.kind === 'widget') && use(HiddenLibraryNav)) {
     return <View style={{ opacity: 0, width: '100%' }} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       {node.kind === 'box' ? withBoxArtwork(node, ctx, artwork, <Box renderNode={SkinNode} node={node} ctx={ctx} parentArtwork={artwork} />) : <Widget node={node} ctx={ctx} />}
     </View>;
@@ -495,7 +496,8 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const steadyHero = node.over === 'home.hero' && Platform.isTV;
     // Cast and Extras are already mounted. Let their native focus engine move
     // directly between controls instead of routing each move through JS.
-    const rail = horizontal && nativeGridIntent && node.over === 'row.items';
+    const rail = node.over === 'row.items' && nativeGridIntent && use(RowScroll) !== null;
+    const surfaceSlots = node.over === 'home.rows' || node.over === 'library.rows' || node.over === 'detail.related' ? use(SurfaceSlots) : null;
     const SurfaceRow = node.over === 'home.rows' || node.over === 'library.rows' ? surfaceSlots?.row : undefined;
     const contexts = items(node, ctx, env, doc.document.traits?.progressFirst).filter(c => holds(node.when, c, env) && (!c.row?.surface || !!SurfaceRow));
     const draw = (c: Ctx) => {
@@ -545,7 +547,7 @@ function SkinNodeView({ node, ctx: given, route, hero, changed, artwork }: { nod
     const box = <Box renderNode={SkinNode} node={node} ctx={ctx} route={route} hero={hero} parentArtwork={artwork} />;
     return <MenuPresence shown={holds(node.when, ctx, env, artwork)} still={env.still}>{withBoxArtwork(node, ctx, artwork, box)}</MenuPresence>;
   }
-  if (!holds(node.when, ctx, env, artwork)) return null;
+  if (!holds(node.when, ctx, env, artwork) && !heldChoiceControls(node, ctx, env)) return null;
   // Screens: a node whose bound value changes plays its onChange motion (a score pops).
   if (node.onChange && !changed && !liteRender()) return <Changed node={node} ctx={ctx} route={route} hero={hero} artwork={artwork} />;
   switch (node.kind) {
@@ -588,15 +590,9 @@ function usePager(rowId: string | undefined): void {
 
 // Local focus changes redraw that control/group, not every sibling in its row.
 const SkinNode = memo(SkinNodeView, (a, b) => a.node === b.node && a.route === b.route
-  && a.hero === b.hero && a.artwork === b.artwork
+  && a.hero === b.hero && a.changed === b.changed && a.artwork === b.artwork
   && (a.ctx === b.ctx || Object.keys(a.ctx).length === Object.keys(b.ctx).length
-    && (Object.keys(a.ctx) as (keyof Ctx)[]).every(key => a.ctx[key] === b.ctx[key] || key === 'screen' && sameScreenScope(a.ctx.screen, b.ctx.screen))));
-
-/** A screen scope that differs only in its reader: every screen node reads through its own reader
- * (useScopedReads), so a parent's new reader (a record it read changed) does not redraw its children. */
-function sameScreenScope(a: Ctx['screen'], b: Ctx['screen']): boolean {
-  return !!a && !!b && a.page === b.page && a.state === b.state && a.items === b.items && a.source === b.source && !!a.source;
-}
+    && (Object.keys(a.ctx) as (keyof Ctx)[]).every(key => a.ctx[key] === b.ctx[key] || key === 'screen' && a.ctx.screen && b.ctx.screen && sameScreenBindings(a.ctx.screen, b.ctx.screen, screenNodeReads.get(a.node)))));
 
 /** Any resolved node drawn in a context (a screen's blocks draw their items through this). */
 export function SkinNodeFor({ node, ctx }: { node: RNode; ctx: Ctx }) {

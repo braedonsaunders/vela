@@ -1,13 +1,14 @@
 import { Platform, processColor, useWindowDimensions } from 'react-native';
 import Animated, { useEvent } from 'react-native-reanimated';
 import { requireNativeModule, requireNativeViewManager } from 'expo-modules-core';
-import { useImage, type ImageRef } from 'expo-image';
+import { Image, type ImageRef } from 'expo-image';
 import { guideModelTrace } from '@vela/core';
-import { createElement, memo, useCallback, useLayoutEffect, useMemo, useReducer, useRef, type ComponentType } from 'react';
+import { createElement, memo, useCallback, useInsertionEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, type ComponentType } from 'react';
 import type { GuideRowDrawingProps, RowDrawing } from '@vela/skin/src/widgets/guide/drawing';
 
 import type { PagePaintSurface as PagePaintComponent } from '@vela/skin/src/page-paint';
 import type { ViewProps } from 'react-native';
+import { retainedImage } from './retained-image';
 
 export const writeGuideTrace = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1'
   ? requireNativeModule<{ writeGuideTrace(line: string): void }>('VelaGuide').writeGuideTrace
@@ -15,14 +16,18 @@ export const writeGuideTrace = Platform.OS === 'ios' && process.env.EXPO_PUBLIC_
 
 const AndroidPagePaint = Platform.OS === 'android' && Platform.isTV
   ? requireNativeViewManager<ViewProps & { paint: string; image: ImageRef | null }>('VelaGuide', 'VelaPagePaintView') : undefined;
-const ignorePageArtworkError = () => {};
 
 export const PagePaintSurface: PagePaintComponent | undefined = AndroidPagePaint && memo(function PagePaintSurface(props) {
   return createElement(PagePaintImage, { ...props, key: props.composition.uri });
 });
 
 function PagePaintImage({ composition, ...view }: React.ComponentProps<PagePaintComponent>) {
-  const image = useImage(composition.uri, { maxWidth: 1600, maxHeight: 900, onError: ignorePageArtworkError });
+  const [owner] = useState(() => retainedImage(() => Image.loadAsync(composition.uri, { maxWidth: 1600, maxHeight: 900 })));
+  const [image, setImage] = useState<ImageRef | null>(null);
+  // Activity disconnects passive/layout effects, but keeps insertion effects
+  // and host props until the keyed view is removed.
+  useInsertionEffect(() => () => owner.dispose(), [owner]);
+  useLayoutEffect(() => owner.connect(setImage), [owner]);
   const paint = useMemo(() => JSON.stringify({
     fill: processColor(composition.fill),
     layers: composition.layers.map(layer => 'colors' in layer
@@ -86,12 +91,13 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
   const sender = useMemo(() => guideRowDelivery<NativeGuideProps['data']['rows'][number]>(), []);
   const scope = useRef<readonly unknown[]>([]);
   const [recovery, recover] = useReducer((n: number) => n + 1, 0);
-  const encode = useCallback((data: NativeGuideProps['data']) => {
+  const encode = useCallback((data: NativeGuideProps['data'], direct = false) => {
     const { rows, drawings: paint, chrome, android, touch, ...frame } = data;
     const started = Platform.OS === 'android' && frame.androidClock && process.env.EXPO_PUBLIC_VELA_GUIDE_DIAGNOSTICS === '1' ? performance.now() : undefined;
     const identity = [props.channels, props.active, frame.startsAt, frame.scale, frame.row, Boolean(frame.androidClock), recovery];
     const full = identity.some((value, i) => value !== scope.current[i]);
     scope.current = identity;
+    if (frame.androidClock && sender.repeats(rows, JSON.stringify({ ...frame, chrome, android, touch })) && !full && direct) return undefined;
     const packet = sender.send(rows, full || !frame.androidClock);
     const changed = new Set(packet.rows.map(row => row.id));
     const sample = paint[0];
@@ -109,12 +115,12 @@ function useNativeGuideEncoder(props: NativeGuideProps, lineup?: number) {
   const onDataApplied = useCallback(({ nativeEvent }: GuideDeliveryEvent) => {
     if (sender.acknowledge(nativeEvent.delivery, Boolean(nativeEvent.needsFull))) recover();
   }, [sender]);
-  return { encode, onDataApplied };
+  return { encode, onDataApplied, lost: sender.lost };
 }
 
 function useNativeGuideData(props: NativeGuideProps, lineup?: number) {
   const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup);
-  return { data: useMemo(() => encode(props.data), [encode, props.data]), onDataApplied };
+  return { data: useMemo(() => encode(props.data)!, [encode, props.data]), onDataApplied };
 }
 
 const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(props: NativeGuideProps) {
@@ -122,19 +128,20 @@ const AndroidGuide = AndroidSurface && Object.assign(memo(function AndroidGuide(
     const generation = ++nextLineup;
     return { generation, json: JSON.stringify({ generation, channels: props.channels }) };
   }, [props.channels]);
-  const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
+  const { encode, onDataApplied, lost } = useNativeGuideEncoder(props, lineup.generation);
   const view = useRef<GuideDeliveryView>(null);
   const { channels: _channels, data, subscribeData, foldProgress: _fold, groups: _groups, ...surface } = props;
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
       const target = view.current;
-      if (target) void target.deliverData(encode(value)).catch(() => {});
+      const json = target && encode(value, true);
+      if (json) void target!.deliverData(json).catch(lost);
     };
     if (subscribeData) return subscribeData(deliver);
     deliver(data);
   }, [data, encode, subscribeData]);
   return createElement(AndroidSurface, { ...surface, lineup: lineup.json, ref: view, onDataApplied });
-}), { selfDrawn: true, rowDeltas: true, directRowDelivery: true });
+}), { selfDrawn: true, rowDeltas: true, directRowDelivery: true, retainWhileCovered: true });
 
 let nextLineup = 0;
 const GroupStrip = AndroidGroupStrip && memo(function GroupStrip(props: NativeGuideGroupStripProps) {
@@ -157,12 +164,13 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
     const generation = ++nextLineup;
     return { generation, json: JSON.stringify({ generation, channels }) };
   }, [channels]);
-  const { encode, onDataApplied } = useNativeGuideEncoder(props, lineup.generation);
+  const { encode, onDataApplied, lost } = useNativeGuideEncoder(props, lineup.generation);
   const view = useRef<GuideDeliveryView>(null);
   useLayoutEffect(() => {
     const deliver = (value: NativeGuideProps['data']) => {
       const target = view.current;
-      if (target) void target.deliverData(encode(value)).catch(() => {});
+      const json = target && encode(value, true);
+      if (json) void target!.deliverData(json).catch(lost);
     };
     if (subscribeData) return subscribeData(deliver);
     deliver(data);
@@ -172,7 +180,7 @@ const AndroidTouchGuide = AndroidTouchSurface && Object.assign(memo(function And
     if (foldProgress) foldProgress.value = event.progress;
   }, ['onFoldProgress'], true);
   return createElement(AndroidTouchSurface, { ...surface, ref: view, lineup: lineup.json, onDataApplied, groups: groupsJson, onFoldProgress: fold as never });
-}), { selfDrawn: true, touch: true, rowDeltas: true, directRowDelivery: true, nativeFold: true, nativeGroups: true, GroupStrip });
+}), { selfDrawn: true, touch: true, settledTouchRowRunway: true, rowDeltas: true, directRowDelivery: true, nativeFold: true, nativeGroups: true, GroupStrip });
 
 const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props: NativeGuideProps) {
   const lineup = useMemo(() => {
@@ -183,6 +191,6 @@ const AppleGuide = AppleSurface && Object.assign(memo(function AppleGuide(props:
   const { channels: _channels, foldProgress: _fold, groups: _groups, subscribeData: _subscribe, ...surface } = props;
   return createElement(AppleSurface, { ...surface, lineup: lineup.json, data,
     ...(appleRowDeltas && { onDataApplied }) });
-}), { touch: !Platform.isTV, rowDeltas: appleRowDeltas });
+}), { touch: !Platform.isTV, settledTouchRowRunway: !Platform.isTV, rowDeltas: appleRowDeltas });
 
 export const GuideSurface: NativeGuideSurface | undefined = AndroidGuide ?? AndroidTouchGuide ?? AppleGuide;

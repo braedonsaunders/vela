@@ -12,7 +12,7 @@ import { useAndroidMouse } from '../../android-pointer';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType } from 'react';
 import { AccessibilityInfo, Animated, Easing, PixelRatio, Platform, ScrollView, StyleSheet, View, useTVEventHandler, useWindowDimensions, type LayoutChangeEvent } from 'react-native';
 import type { VelaPlayerViewProps } from '@vela/player-api';
-import { msg, type GuideChannel } from '@vela/core';
+import { hasLivePictureRecovery, msg, type GuideChannel } from '@vela/core';
 import { FocusPressable as Pressable } from '../../focus';
 import { holdBack } from '../../menu-key';
 import type { Focusable } from '../../escape';
@@ -238,7 +238,7 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
             {/* The session at a new height plays muted under the current one until its first picture,
                 then takes its place under the same key, so the view is never remounted. */}
             {[tile.next, tile.plan].map(plan => plan ? (
-              <Player key={plan.sessionId} tile={tile.slot} plan={plan} style={StyleSheet.absoluteFill}
+              <Player key={plan.sessionId} tile={tile.slot} plan={plan} livePictureRecovery={hasLivePictureRecovery(plan)} style={StyleSheet.absoluteFill}
                 command={plan === tile.next ? { id: tile.command?.id ?? 0, type: 'mute', muted: true } : tile.command ?? undefined}
                 onSnapshot={snapshot => controller.snapshot(tile.slot, snapshot)}
                 onError={failure => controller.failed(tile.slot, plan.sessionId, failure.message)} />
@@ -252,10 +252,11 @@ function TilePicture({ tile, rect, look, still, fullscreen, hidden, focused, cap
               feed={tile.liveEvent.feed} width={fullscreen ? overlayWidth : Math.min(overlayWidth, 600)} height={overlayHeight} />
           </View>
         ) : null}
-        {tile.buffering ? (
+        {tile.buffering || tile.reconnecting && playing ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center' }]}>
             <Animated.View style={{ padding: look.px(TV ? 14 : 9), borderRadius: look.px(999), backgroundColor: 'rgba(11, 15, 26, 0.6)' }}>
-              <TuningDots look={look} />
+              {tile.reconnecting ? <Line look={look} size={look.px(14)} color={look.ink}>{msg('live.reconnecting')}</Line>
+                : <TuningDots look={look} />}
             </Animated.View>
           </View>
         ) : null}
@@ -314,7 +315,7 @@ function Placeholder({ look, channel, tile }: { look: MultiviewLook; channel: Gu
           <LogoTile look={look} logo={channel?.logo ?? ''} name={name} channelId={channel?.id} width={look.px(TV ? 150 : 84)} height={look.px(TV ? 90 : 50)} radius={look.px(TV ? 14 : 8)} />
           {channel ? <Line look={look} size={look.px(TV ? 17 : 13)} weight={650} color={look.inkSecondary}>{`${channel.number} · ${name}`}</Line> : null}
           {tile.state === 'tuning' ? <>
-            <Line look={look} size={look.px(TV ? 14 : 12)} color={look.inkSecondary}>{msg('multiview.tuning')}</Line>
+            <Line look={look} size={look.px(TV ? 14 : 12)} color={look.inkSecondary}>{msg(tile.reconnecting ? 'live.reconnecting' : 'multiview.tuning')}</Line>
             <TuningDots look={look} />
           </> : null}
         </>}
@@ -417,7 +418,7 @@ function TileTarget({ tile, rect, look, focusable, preferred, channelName, targe
         hasTVPreferredFocus={preferred}
         accessibilityRole="button"
         accessibilityLabel={channelName}
-        accessibilityState={{ busy: tile.state === 'waiting' || tile.state === 'tuning' || tile.buffering }}
+        accessibilityState={{ busy: tile.state === 'waiting' || tile.state === 'tuning' || tile.buffering || tile.reconnecting }}
         accessibilityHint={msg(touch ? 'multiview.hintTouch' : 'multiview.hint')}
         onFocus={onFocus}
         onPress={onPress}
@@ -559,7 +560,7 @@ function TilePanel({ look, frameWidth, still, open, panel, view, channels, byId,
         {picking ? null : tile ? (
           <ScrollView style={{ flex: 1, minHeight: 0, marginHorizontal: -10 }}
             contentContainerStyle={{ gap: look.px(TV ? 14 : 8), paddingHorizontal: look.px(10), paddingTop: look.px(TV ? 12 : 6), paddingBottom: gutter }}>
-            {tile.refusal ? <PanelButton look={look} label={msg('multiview.tryAgain')} onPress={() => { controller.retry(tile.slot); onClose(); }} preferred /> : null}
+            {tile.refusal || tile.reconnecting ? <PanelButton look={look} label={msg('multiview.tryAgain')} onPress={() => { controller.retry(tile.slot); onClose(); }} preferred /> : null}
             <PanelButton look={look} label={msg('multiview.changeChannel')} onPress={() => onMode('channels')} preferred={!tile.refusal} />
             <PanelButton look={look} label={view.fullscreen === tile.slot ? msg('multiview.backToGrid') : msg('multiview.fullScreen')}
               onPress={() => { controller.toggleFullscreen(tile.slot); onClose(); }} />

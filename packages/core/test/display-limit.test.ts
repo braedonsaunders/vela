@@ -145,7 +145,9 @@ test.each(['automatic', 'adaptive MSE', 'explicit quality', 'remembered version'
     versions: [{ id: 'uhd', label: '4K', availability: 'instant' as const, recommended: true }],
     ...(choice === 'remembered version' ? { rememberedChoice } : {}),
   };
-  const replacement = { ...original, sessionId: 'capped' };
+  const replacement: PlaybackPlan = { ...original, sessionId: 'capped',
+    paths: original.paths.map(path => ({ ...path, kind: 'transcode',
+      quality: { width: viewport.maxWidth, height: viewport.maxHeight, bitrate: 10_000_000 } })) };
   const adapter = {
     startPlayback: async (request: PlaybackRequest) => {
       requests.push(request);

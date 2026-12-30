@@ -6,7 +6,7 @@ import { StateBox } from '../src/store/state';
 import type { VelaState } from '../src/store';
 import { MemoryStore } from './helpers';
 import { guideClockRows } from '../src/live/guide-clock';
-import { guideListedRows, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
+import { copyGuideRows, guideListedRows, guideRailAt, guideRowById, guideRowIndex, guideRowsBasis, guideRowsBetween, keepGuideRows } from '../src/live/guide-rows';
 import type { Channel, GuideWindowRequest } from '../src/wire';
 
 const NOW = Date.parse('2026-03-10T12:00:00Z');
@@ -117,6 +117,29 @@ test('a listings answer replaces only its own rows of a 20,000-channel lineup', 
   expect(guideRowsBasis(next)!.base).toBe(guideRowsBasis(first)!.base);
   expect(next[9000]!.programmes.map(programme => programme.id)).toEqual(['c9000-now']);
   expect(next[9030]).toMatchObject({ id: 'c9030', listingsLoaded: false, listed: false, programmes: [] });
+});
+
+test('a budgeted 20,000-channel guide streams its rail without creating blank rows', async () => {
+  let namesRead = 0;
+  const lineup = makeChannels(20_000).map(channel => ({
+    ...channel,
+    get name() { namesRead++; return channel.name; },
+  }));
+  const model = await loadGuide(api(lineup), 0, NOW, 'rows-budgeted-rail', undefined, undefined, ['c9000'],
+    { from: 600, to: 780 }, { rowBudgetMs: 8, visibleRows: ['c9000'] });
+  const rows = guideClockRows(model);
+  const basis = guideRowsBasis(rows)!;
+  expect(rows).toHaveLength(20_000);
+  expect(namesRead).toBeLessThan(96);
+  const afterProjection = namesRead;
+  for (let i = 0; i < 20_000; i++) expect(guideRailAt(basis.base, i)?.id).toBeTruthy();
+  expect(namesRead).toBe(afterProjection);
+  const copy = copyGuideRows(rows);
+  expect(namesRead).toBe(afterProjection);
+  expect(copy[9000]).toBe(guideRowById(rows, 'c9000')!);
+  const window = copy.slice(16_000, 16_004);
+  expect(window.map(row => row.name)).toEqual(['Channel 16000', 'Channel 16001', 'Channel 16002', 'Channel 16003']);
+  expect(namesRead).toBe(afterProjection + 4);
 });
 
 test('a channel is found by its place in the lineup and in a filtered list', async () => {
@@ -384,6 +407,31 @@ test('TV advances through each confirmed slice without waiting for a farther sli
   }
 });
 
+test('a device that paints slowly takes the slices that arrived meanwhile in one update', async () => {
+  const rows = makeChannels(2);
+  const source = api(rows);
+  const hour = 3_600_000;
+  const from = NOW - hour, until = NOW + 26 * hour;
+  const ends: number[] = [];
+  let busy = 0;
+  const model = await loadGuideRunway({
+    ...source, guideWindowCapacity: () => ({ maxChannels: 2, maxWindowMinutes: 180 }),
+    guideWindow: async query => {
+      await Bun.sleep((Date.parse(query.from) - from) / hour * 4);
+      return source.guideWindow(query);
+    },
+  }, 'tv-slow-paint-runway', NOW, 0, { channels: rows, from, until }, {
+    clock: () => NOW, onVisible: partial => {
+      ends.push(partial.startsAt! + partial.loadedRanges![0]!.to * 60000);
+      const started = performance.now();
+      while (performance.now() - started < 60) busy++;
+    },
+  });
+  expect(ends[0]).toBe(from + 3 * hour);
+  expect(ends.length).toBeLessThanOrEqual(2);
+  expect(model.loadedRanges!.map(range => model.startsAt! + range.to * 60000)).toEqual([until]);
+});
+
 test('TV retains per-channel ready ranges when another slice is unavailable', async () => {
   const rows = makeChannels(2);
   const source = api(rows);
@@ -403,4 +451,26 @@ test('TV retains per-channel ready ranges when another slice is unavailable', as
   ]);
   expect(intervals(rows[0]!.id)).toEqual([[from, from + 3 * hour]]);
   expect(intervals(rows[1]!.id)).toEqual([[from, from + 3 * hour], [from + 3 * hour, until]]);
+});
+
+test('a listing snapshot shares untouched rows without reading or copying the lineup', async () => {
+  const model = await load('sparse-guide-snapshot', ['c1']);
+  const base = guideRowsBasis(guideClockRows(model))!.base;
+  let reads = 0;
+  const counted = new Proxy(base, {
+    get(target, key, receiver) {
+      if (typeof key === 'string' && /^\d+$/.test(key)) reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  const first = copyGuideRows(counted, true);
+  const listed = guideRowById(guideClockRows(model), 'c1')!;
+  first[1] = listed;
+  const second = copyGuideRows(first);
+  first[1] = base[1]!;
+  expect(reads).toBe(0);
+  expect(second).toHaveLength(15_000);
+  expect(second[1]).toBe(listed);
+  expect(second.slice(-2)).toEqual(base.slice(-2));
+  expect(reads).toBe(2);
 });

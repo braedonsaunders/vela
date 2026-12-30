@@ -20,6 +20,7 @@ export function previewFailureMessage(state: TileState) {
 export interface TileView {
   state: TileState;
   presented?: boolean;
+  picturePresented?: boolean;
   channelId: string;
   muted: boolean;
   /** The viewer's mute choice, if they used the preview's mute control. */
@@ -80,6 +81,7 @@ interface Stopping {
 export class Tile {
   private inputs: TileInputs = { open: false, order: [], remembered: '', quiet: false, canPreview: false };
   private chosen = '';
+  private automatic?: { order: TileInputs['order']; remembered: string; target: string };
   private manual = false;
   private givenUp = false;
   private generation = 0;
@@ -90,6 +92,7 @@ export class Tile {
   private held: PlaybackPlan | null = null;
   private playing = false;
   private presentedSession: string | null = null;
+  private pictureSession: string | null = null;
   private audioClock?: AudioClock;
   private viewerMuted?: boolean;
   private commandId = 0;
@@ -113,7 +116,10 @@ export class Tile {
   get target(): string {
     if (this.chosen) return this.chosen;
     const { order, remembered } = this.inputs;
-    return remembered && order.includes(remembered) ? remembered : order[0] ?? '';
+    if (this.automatic?.order !== order || this.automatic.remembered !== remembered) {
+      this.automatic = { order, remembered, target: remembered && order.includes(remembered) ? remembered : order[0] ?? '' };
+    }
+    return this.automatic.target;
   }
 
   private get allowed(): boolean {
@@ -131,6 +137,7 @@ export class Tile {
     return {
       state: this.state(),
       presented: !!this.held && this.presentedSession === this.held.sessionId,
+      picturePresented: !!this.held && this.pictureSession === this.held.sessionId,
       channelId: this.target,
       muted: this.viewerMuted ?? true,
       viewerMuted: this.viewerMuted,
@@ -161,6 +168,8 @@ export class Tile {
   /** Re-decide after the controller's inputs changed: tune when wanted, release when not. */
   update(inputs: TileInputs): void {
     const previousTarget = this.target;
+    if (inputs.open && this.held && !this.chosen && previousTarget &&
+        inputs.order !== this.inputs.order && !inputs.order.includes(previousTarget)) this.chosen = previousTarget;
     this.inputs = { ...inputs, open: inputs.open || this.fullscreen };
     // The automatic channel can change as the lineup or remembered selection arrives.
     // Invalidate the whole attempt so a late reply or retry cannot strand the next tune.
@@ -272,11 +281,13 @@ export class Tile {
       this.presentedSession = snapshot.sessionId;
       if (surface === 'preview') previewTiming('presented', this.target);
     }
+    const picture = !audio && snapshot.videoPresented === true && snapshot.sessionId !== this.pictureSession;
+    if (picture) this.pictureSession = snapshot.sessionId;
     // A host can present video before (or without) updating its frame statistics.
     const videoReady = snapshot.videoPresented ?? (snapshot.totalFrames !== 0);
     const playing = running && (audio ? this.presentedSession === snapshot.sessionId : videoReady);
     if (playing === this.playing) {
-      if (presented) this.changed();
+      if (presented || picture) this.changed();
       return false;
     }
     this.playing = playing;
@@ -298,13 +309,12 @@ export class Tile {
     this.changed();
   }
 
-  /** Follow the settled guide selection without requiring the viewer to tune in. */
-  followSelection(channelId: string, schedule?: (ready: () => void) => () => void): void {
+  /** A page opening or returning replaces focus from the previous page. */
+  followSelection(channelId: string, schedule?: (ready: () => void) => () => void, replaceFocus = false): void {
     if (!this.inputs.open || this.fullscreen) return;
     if (this.awaitingGuideFocus) {
-      if (channelId !== this.target) return;
+      if (channelId !== this.target && !replaceFocus) return;
       this.awaitingGuideFocus = false;
-      return;
     }
     if (channelId === this.target) return;
     this.selectPreview(channelId);
@@ -449,6 +459,7 @@ export class Tile {
     this.held = null;
     this.audioClock = undefined;
     this.presentedSession = null;
+    this.pictureSession = null;
     this.playing = false;
     this.generation += 1;
     this.pendingTune?.abort();

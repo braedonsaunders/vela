@@ -1,21 +1,28 @@
 // Physical navigation events from the Android activity or the host TV event handler.
 import { useEffect, useRef } from 'react';
-import { capturesTvRemote, remoteEventSource } from '../../tv-focus';
-import { DeviceEventEmitter, useTVEventHandler } from 'react-native';
+import { capturesTvRemote, isTvFocus, remoteEventSource } from '../../tv-focus';
+import { DeviceEventEmitter, TVEventHandler, useTVEventHandler } from 'react-native';
 import type { RemoteEvent } from './remote-event';
 import type { BackSteps } from './back-steps';
 
 export { fromViewer, pressed, type RemoteEvent } from './remote-event';
 
+const CAPTURED_REMOTE_EVENT = 'velaAndroidTVKey';
 const none = (_handler: (event: RemoteEvent) => void) => undefined;
 
 function useAndroidRemote(handler: (event: RemoteEvent) => void) {
   const latest = useRef(handler);
   latest.current = handler;
   useEffect(() => {
-    const subscription = DeviceEventEmitter.addListener('velaAndroidTVKey', event => latest.current(event));
+    const subscription = DeviceEventEmitter.addListener(CAPTURED_REMOTE_EVENT, event => latest.current(event));
     return () => subscription.remove();
   }, []);
+}
+
+/** Route focus keeps one listener for the active host's directional input. */
+export function observeRemote(handler: (event: RemoteEvent) => void) {
+  if (capturesTvRemote()) return DeviceEventEmitter.addListener(CAPTURED_REMOTE_EVENT, handler);
+  if (isTvFocus()) return TVEventHandler?.addListener?.(handler);
 }
 
 /** Android activity capture survives native focus consumption; tvOS uses its navigation emitter. */

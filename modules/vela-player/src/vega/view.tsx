@@ -17,6 +17,7 @@ import { vegaSound } from './sound';
 import { VegaCaptions } from './captions';
 import { buildLiveSnapshotFromSeekRange, shakaStartTime } from './live';
 import { createVegaControlsClock } from './controls-clock';
+import { trackVegaDisposal, vegaDisposalOf } from './disposal';
 
 type Path = PlaybackPlan['paths'][number];
 const titleTrack = (track: PlaybackPlan['audioTracks'][number]) => ({
@@ -168,7 +169,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         wasBehindLive,
         state === 'recovering',
       );
-      if (live) wasBehindLive = (live.driftSeconds ?? 0) > 3;
+      wasBehindLive = live?.canCatchUp === true && plan.live?.mode !== 'startOver';
 
       const snapshot: Snapshot = {
         sessionId: plan.sessionId, sourceGeneration: plan.sourceGeneration, seekGeneration: plan.seekGeneration,
@@ -180,7 +181,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
           ...picture, codec: codecFamily(active.videoCodec), dynamicRange: null,
         } : null,
         currentBitrateBps: active?.bandwidth ?? null, requiredBandwidthBps: quality?.bitrate ?? null,
-        bufferAheadSeconds: bufferedEnd === undefined ? null : bufferedEnd - at,
+        bufferAheadSeconds: bufferedEnd === undefined ? (ready && plan.live ? 0 : null) : bufferedEnd - at,
         throughputHistory: [], speed: 1, speeds: [1], pendingSubtitleTrackId: null, chapters: plan.chapters,
         subtitleError: subtitleError.current, subtitleStyle: vegaCaptionDocument(plan) ? subtitleTiming.current : null, subtitleStyleAvailable: false, live,
         // Startup suppression is temporary and must not become the watch's saved sound.
@@ -224,8 +225,11 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       }
     }
 
-    function retry() {
-      savePosition();
+    let retryPosition: number | undefined;
+    function retry(at?: number) {
+      retryPosition = at;
+      if (at !== undefined) held.current = { session: initial.sessionId, generation: currentPlan().seekGeneration, position: at };
+      else savePosition();
       setReload(value => value + 1);
     }
 
@@ -249,7 +253,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         latest.current.onSessionRefresh({ sessionId: initial.sessionId });
         // A renewed URL replaces this effect. An unchanged plan gets one fresh
         // attach at the held position before handing recovery to the host.
-        renewing = setTimeout(retry, 2500);
+        renewing = setTimeout(() => retry(), 2500);
         return;
       }
       fail(error?.category === 1 ? 'network' : 'source',
@@ -399,7 +403,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       fail('unsupported', 'Vega could not switch this file to HLS');
     }
 
-    function seek(seconds: number, id: number, preferBuffer = false) {
+    function seek(seconds: number, id: number, preferBuffer = false, liveRecovery = false) {
       if (!Number.isFinite(seconds)) throw new Error('Invalid seek position');
       const plan = currentPlan();
       const range = ready ? player?.seekRange() : undefined;
@@ -408,6 +412,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         ? (range && range.end > range.start ? titleTime(range.end, origin) : (plan.live.liveEdgeSeconds ?? Infinity))
         : (plan.durationSeconds ?? Infinity);
       const target = Math.min(maxBound, Math.max(minBound, seconds));
+      if (liveRecovery && (!range || !(range.end > range.start))) return;
       if (!ready) {
         queuedSeek = { seconds: target, id };
         return;
@@ -416,7 +421,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       const buffered = preferBuffer && Array.from({ length: video.buffered.length }, (_, i) => i)
         .some(i => local >= video.buffered.start(i) && local < video.buffered.end(i));
       if (!buffered && (target < origin || (range && range.end > range.start && (local < range.start || local > range.end)))) {
-        send({ kind: 'seek', positionSeconds: target }, id);
+        if (!liveRecovery) send({ kind: 'seek', positionSeconds: target }, id);
         return;
       }
       if (Math.abs(video.currentTime - local) < 0.05) return;
@@ -440,7 +445,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 if (ready) video.pause();
                 emit('paused');
                 break;
-              case 'seek': seek(command.seconds, command.id, command.local); break;
+              case 'seek': seek(command.seconds, command.id, command.local, command.liveRecovery); break;
               case 'seekPublished':
                 if (plan.sourceGeneration !== command.sourceGeneration || plan.seekGeneration !== command.seekGeneration ||
                     plan.selectedPathId !== command.pathId || !Number.isFinite(command.seconds) || !ready)
@@ -500,7 +505,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
                 emit();
                 break;
               }
-              case 'retry': retry(); break;
+              case 'retry': retry(command.position); break;
               case 'mute':
                 updateSound({ muted: command.muted ?? !vegaSound(sound, false).muted });
                 emit();
@@ -523,6 +528,8 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
     const prior = disposal.current;
     void (async () => {
       await prior;
+      if (disposed) return;
+      await vegaDisposalOf(initial.sessionId);
       if (disposed) return;
       const reference = mediaReference(url);
       const source = path.transport === 'hls' ? reference.href : await mediaURL(url);
@@ -604,12 +611,16 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
       }
     })().catch(error => recover(error));
     const tick = setInterval(() => {
-      if (!initialized || failure || renewing || originalRefreshPending()) return;
+      if (!initialized || originalRefreshPending()) return;
+      if (failure || renewing) {
+        if (latest.current.livePictureRecovery) emit();
+        return;
+      }
       if (ready) samplePlayback();
       else emit();
     }, 1000);
     return () => {
-      savePosition();
+      if (retryPosition === undefined) savePosition();
       disposed = true;
       controlsClock?.close();
       clearTimeout(renewing);
@@ -628,6 +639,7 @@ export function VelaPlayerView(props: VelaPlayerViewProps) {
         releaseProbeVideo(video);
         if (initialized) await video.deinitialize().catch(() => undefined);
       })().catch(() => undefined);
+      trackVegaDisposal(initial.sessionId, disposal.current);
     };
   }, [url, props.plan?.sessionId, props.plan?.sourceGeneration, props.plan?.seekGeneration, path?.id,
     path?.timelineOriginSeconds, props.plan?.selectedAudioTrackId, reload]);

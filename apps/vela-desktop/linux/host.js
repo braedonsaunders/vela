@@ -6,6 +6,7 @@ const { spawn, spawnSync } = require('node:child_process');
 const { once } = require('node:events');
 const { connect } = require('./mpv-ipc');
 const { createProxy } = require('./media-proxy');
+const { coversControls } = require('./ozone');
 const { downloadsRoot, localizePlayback, localFileOf } = require('../downloads-paths');
 const { acceptPlan, physicalBounds, playbackRate, parseEld, playbackSettings, passthroughCodecs, audioOptions, subtitleProperties, applySubtitle,
   isLive, isStartOver, isTimeshifted, requestedLiveStart, demuxerOptions, liveClockOrigin, liveWindow, liveSnapshot, catchUpTarget, clampLiveSeek, resumeTarget, serverSeekTarget, seekLanded, subtitleDelay } = require('./logic');
@@ -16,8 +17,9 @@ const root = () => process.env.VELA_LINUX_NATIVE_DIR || path.join(process.resour
 function available() {
   const mode = process.env.VELA_LINUX_NATIVE;
   if (mode === 'off' || process.platform !== 'linux' || !process.env.DISPLAY || !fs.existsSync(path.join(root(), 'vela-mpv'))) return false;
+  if (mode !== 'force' && coversControls(process.env)) return false;
   const { status } = spawnSync(path.join(root(),'vela-mpv'),['--probe'],{env:{...process.env,LD_LIBRARY_PATH:path.join(root(),'lib')},timeout:2000,stdio:'ignore'});
-  return status === 0 || (status === 12 && mode === 'force'); // Override only the incompatible stacking verdict.
+  return status === 0 || (status === 12 && mode === 'force'); // Override only the stacking verdicts.
 }
 /** playback.json beside Electron's other app data; the same fields as on Windows. */
 function settings() {
@@ -386,11 +388,13 @@ async function create({ window, emit }) {
         const now = await liveNow(origin);
         moved = { from: now.position, target: serverSeekTarget(now.window, now.position, plan) };
       }
-      const loading = source !== key || moved?.target === null;
+      const c = props.command;
+      const retry = source === key && isLive(plan) && c?.type === 'retry' && c.id > lastCommand && Number.isFinite(c.position);
+      const loading = retry || source !== key || moved?.target === null;
       if (loading) {
         // The demuxer reads these when it opens: live's bounded timeshift buffer, Start over from its first segment.
         liveStartup = selected.transport === 'hls' && isTimeshifted(plan)
-          ? { key: ++liveStartupId, live: plan.live, requested: requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
+          ? { key: ++liveStartupId, live: plan.live, requested: retry ? c.position : requestedLiveStart(plan, loadedLiveSession !== plan.sessionId) } : undefined;
         for (const [name, value] of demuxerOptions(plan, !!liveStartup)) await cmd('set_property', name, value).catch(() => {});
         clearLoad();
         const result = await cmd('loadfile', mediaSource(selected.url, liveStartup), 'replace');
@@ -401,8 +405,8 @@ async function create({ window, emit }) {
         liveBehind=false; liveSeek=null; subtitleWindow=undefined; appliedDelay=undefined;
         await cmd('set_property','speed',1);
       }
-      if (seek !== seekKey) {
-        const target = Math.max(0,plan.positionSeconds-(selected.timelineOriginSeconds || 0));
+      if (retry || seek !== seekKey) {
+        const target = Math.max(0,(retry ? c.position : plan.positionSeconds)-(selected.timelineOriginSeconds || 0));
         // A channel joins at its edge: its plan position is not on mpv's timeline. Start over starts at its position.
         pendingSeek = (target > 0 || !loading) && (!isLive(plan) || isStartOver(plan)) ? { target, issued: false } : null;
         if (pendingSeek) {
@@ -414,8 +418,10 @@ async function create({ window, emit }) {
       }
       // Live pause and play are the viewer's, held here: a refreshed live plan does not undo them.
       if (!isLive(plan) || loading) await cmd('set_property','pause',plan.state === 'paused');
-      const c = props.command;
-      if (c && c.id > lastCommand && isLive(plan) && ['play','pause','seek','seekBy','catchUp'].includes(c.type)) {
+      if (retry) {
+        lastCommand = c.id;
+        send('command', { id: c.id, ok: true });
+      } else if (c && c.id > lastCommand && isLive(plan) && ['play','pause','seek','seekBy','catchUp'].includes(c.type)) {
         lastCommand = c.id;
         const refusal = await liveCommand(c, liveStartup?.clockOrigin ?? (selected.timelineOriginSeconds || 0));
         send('command', refusal ? {id:c.id,ok:false,failure:{kind:'action',message:refusal,recoverable:true}} : {id:c.id,ok:true});

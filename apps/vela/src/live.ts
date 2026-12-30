@@ -12,12 +12,14 @@ import { preferences } from './data/preferences';
 import { notePreviewActivity } from './preview-activity';
 
 const androidTv = Platform.OS === 'android' && Platform.isTV;
-const openingLineup = Platform.OS === 'ios' || androidTv ? requireOptionalNativeModule<{
+const nativeGuide = Platform.OS === 'ios' || Platform.OS === 'android' ? requireOptionalNativeModule<{
   readOpeningLineup?(): string | null;
   writeOpeningLineup?(value: string): void;
   readScopedOpeningLineup?(scope: string): string | null;
   writeScopedOpeningLineup?(scope: string, value: string): void;
+  clearScopedOpeningLineup?(scope: string): void;
 }>('VelaGuide') : null;
+const openingLineup = Platform.OS === 'ios' || androidTv ? nativeGuide : null;
 
 // A player action updates the current route. Each request can start a fresh session even when it
 // names the same programme again after Go live.
@@ -68,12 +70,19 @@ export function useLiveController(store: Store, session: number | null, offered?
           source: liveSource(access.api, access.client),
           rowBudgetMs,
           nativeTvGuide: androidTv && rowBudgetMs === undefined,
+          nativeGuideTime: nativeGuide !== null,
           scope: access.scope,
+          ...(store.getState().auth.serverKind === 'ether' ? { watchLineup: () => store.appearance.watchLineup() } : {}),
           images: access.images,
           previewMode: access.previewMode,
           memory: preferences,
           ...(openingLineup ? { openingMemory: {
             read: () => openingLineup.readScopedOpeningLineup?.(access.scope) ?? openingLineup.readOpeningLineup?.() ?? null,
+            clear: () => {
+              if (openingLineup.clearScopedOpeningLineup) openingLineup.clearScopedOpeningLineup(access.scope);
+              else if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, 'null');
+              else openingLineup.writeOpeningLineup?.('null');
+            },
             write: (value: string) => {
               if (openingLineup.writeScopedOpeningLineup) openingLineup.writeScopedOpeningLineup(access.scope, value);
               else openingLineup.writeOpeningLineup?.(value);

@@ -225,3 +225,20 @@ test('text zoom resizes the rows and ruler around the same containing row', () =
   expect(guide.rowHeight).toBe(row * 2);
   expect(guide.ruler).toBe(ruler * 2);
 });
+
+test('lineup stream web selection keeps its screen height and time across insertion and removal', () => {
+  const guide = engine();
+  guide.setCommand({ serial: 1, channel: 'c10', minute: 110, left: 60, focus: true });
+  guide.scroll(240, 8 * guide.rowHeight + 17);
+  const screenY = guide.index * guide.rowHeight - guide.y;
+  const x = guide.x;
+  const inserted = [...channels.slice(0, 9), { ...channels[0]!, id: 'new' }, ...channels.slice(9)];
+  guide.setChannels(inserted);
+  expect(guide.channel?.id).toBe('c10');
+  expect(guide.index * guide.rowHeight - guide.y).toBe(screenY);
+  expect([guide.x, guide.minute]).toEqual([x, 110]);
+  guide.setChannels(inserted.filter(channel => channel.id !== 'c10' && channel.id !== 'c11'));
+  expect(guide.channel?.id).toBe('c9');
+  expect(guide.index * guide.rowHeight - guide.y).toBe(screenY);
+  expect([guide.x, guide.minute]).toEqual([x, 110]);
+});

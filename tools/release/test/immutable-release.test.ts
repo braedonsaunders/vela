@@ -24,6 +24,8 @@ async function inCheckout(check: (root: string) => Promise<void>) {
     for (const file of [
       'tools/release/sign.ts', 'tools/release/signing.ts', 'tools/release/publish.ts',
       'tools/release/inventory.ts', 'tools/release/windows-assets.ts',
+      'tools/release/android-artifacts.ts', 'tools/release/android-channel.ts', 'packages/core/src/android-update.ts',
+      'packages/core/src/android-update-base.js',
       'packages/skin/release/immutable-assets.ts', 'packages/skin/release/record-immutable-assets.ts',
     ]) {
       const target = join(root, file);

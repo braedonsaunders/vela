@@ -45,7 +45,7 @@ export function importSubtitle(sources: PlaylistImportSources | null): string {
     : sources.links.length
       ? msg('music.import.subtitle.links', { sources: sourceList(sources) })
       : msg('music.import.subtitle.files', { formats: formatList(sources) });
-  return sources.maxTracks > 0 ? `${lead} ${msg('music.import.maxTracks', { count: number(sources.maxTracks) })}` : lead;
+  return sources.maxTracks > 0 ? `${lead} ${msg(sources.files.includes('json') ? 'music.import.reviewLimit' : 'music.import.maxTracks', { count: number(sources.maxTracks) })}` : lead;
 }
 
 /** The link field's placeholder: example links for the listed sources Vela knows, else their names. */
@@ -69,6 +69,11 @@ export function importFileModeLabel(sources: PlaylistImportSources): string {
 
 export function importFileTextLabel(sources: PlaylistImportSources): string {
   return msg('music.import.fileTextLabel', { formats: formatList(sources) });
+}
+
+export function importExportInstructions(sources: PlaylistImportSources): string {
+  const formats = (['json', 'csv'] as const).filter(format => sources.files.includes(format));
+  return msg('music.import.exportInstructions', { formats: importOrList(formats.map(importFormatName)) });
 }
 
 /** What a refusal means, naming what the server does read; '' for a code with no wording of its own. */

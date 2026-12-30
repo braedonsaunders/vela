@@ -308,7 +308,7 @@ export function hasHistoryRecap(adapter: ServerAdapter): adapter is ServerAdapte
   return 'historyRecap' in adapter && typeof (adapter as unknown as HistoryRecap).historyRecap === 'function';
 }
 
-/** Playlist import from external URLs or M3U/CSV files (features.playlistImport). */
+/** Playlist import from external URLs or M3U, CSV and JSON files (features.playlistImport). */
 export interface PlaylistImports {
   startPlaylistImport(request: V.PlaylistImportRequest): Promise<V.PlaylistImportJobRef>;
   playlistImport(id: string): Promise<V.PlaylistImport>;
@@ -322,7 +322,7 @@ export function hasPlaylistImports(adapter: ServerAdapter): adapter is ServerAda
 /** What a server's playlist import reads: link sources ("deezer"), file formats, and the most tracks
  * it keeps from one playlist (0 when it states no limit). */
 export interface PlaylistImportSources { links: string[]; files: V.PlaylistImportFormat[]; maxTracks: number }
-const IMPORT_FORMATS: readonly V.PlaylistImportFormat[] = ['m3u', 'csv'];
+const IMPORT_FORMATS: readonly V.PlaylistImportFormat[] = ['m3u', 'csv', 'json'];
 
 /** The sources an advertised features.playlistImport offers, or null when the server offers none.
  * Only what the server lists counts: a missing list offers nothing, unknown formats are dropped. */
@@ -495,7 +495,7 @@ export interface LiveTv {
  * A session's `onActivity` hears the stream open and every chunk on it, heartbeats included. */
 export interface EventStream {
   streamSession(sessionId: string, cursor: string, onEvent: EventHandler, signal?: AbortSignal, onActivity?: () => void): Promise<void>;
-  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal): Promise<void>;
+  streamViewerEvents(onEvent: EventHandler, signal?: AbortSignal, lineup?: boolean): Promise<void>;
 }
 
 /** The server's chosen look and the skin documents it distributes. */

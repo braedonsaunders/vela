@@ -4,7 +4,7 @@
 // fallen behind) with the same buttons as every other control. The mini guide shows while a
 // channel is being dialled, and the remote's channel keys flick channels. The delivery rule and
 // the flicking come from the live TV widgets (widgets/guide); this only places them.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform, Text, View } from 'react-native';
 import { MOTION, Presence, useLast } from '../../presence';
 import { catchUpPictureTime, clock, guideClockChannelById, guideProgrammeAt, LIVE_SLACK_SECONDS, msg, pictureTime, timeshiftWindow, type TimeshiftWindow } from '@vela/core';
@@ -13,7 +13,7 @@ import { liveBehind, liveNotices, liveWaiting, liveWatchKey, LONG_WAIT_MS, MiniG
 import { ChromeButton } from './button';
 import { useMultiview } from '../multiview/context';
 import type { ChromeTarget, CommandInput } from './context';
-import { catchUpWatchOf, liveWatchOf } from './target';
+import { catchUpWatchOf, liveWatchOf, watchGuideSnapshot } from './target';
 import { backToLiveLeft } from './live-focus';
 import type { PlayerLook } from './look';
 import { insetMargin } from './phone-layout';
@@ -100,15 +100,22 @@ function useHeldFor(on: boolean, ms: number): boolean {
   return on && held;
 }
 
+const noWatchGuide = () => () => {};
+
 export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot | null, target?: ChromeTarget, send?: (command: CommandInput) => void, seekingTo?: number, seeking = false): LiveWatch {
   const context = useLiveContext();
-  const view = useLiveView();
   const watched = liveWatchOf(plan, target);
   const archived = catchUpWatchOf(plan, target);
   // A programme from the archive belongs to its channel: up and down flick from there, back to live.
   const channelId = watched.channelId || archived?.channelId || '';
   const isLive = watched.live;
   const controller = context?.controller;
+  const retainGuide = context?.GuideSurface?.retainWhileCovered === true;
+  const view = useLiveView(!retainGuide);
+  const readGuide = useMemo(() => watchGuideSnapshot(channelId, () => channelId ? controller?.view() : undefined), [channelId, controller]);
+  const retained = useSyncExternalStore(retainGuide && channelId ? controller?.subscribe ?? noWatchGuide : noWatchGuide, readGuide, readGuide);
+  const guide = retainGuide ? retained.guide : view.guide;
+  const dialled = retainGuide ? retained.dialled : view.watchZap !== '';
   const live = snapshot?.live ?? null;
   const receivedAt = usePlanArrival(plan);
   const paused = snapshot?.state === 'paused' || plan?.state === 'paused';
@@ -151,12 +158,12 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     send?.({ type: 'seek', seconds: placeAt });
   }, [placeAt, plan?.sessionId]);
   const windowStartAt = Number.isFinite(archiveStart) ? archiveStart : windowEdgeAt - ((window?.edge ?? 0) - (window?.start ?? 0)) * 1000;
-  const guideChannel = channelId ? guideClockChannelById(view.guide, channelId) : undefined;
+  const guideChannel = channelId ? guideClockChannelById(guide, channelId) : undefined;
   const offer = controller?.catchUpOffer;
   const canStartOver = !archived && isLive && !window?.delayed && !seeking && !!offer?.archive && !!guideChannel?.nowStartOver && !!guideChannel.nowId;
   // Listings start on the minute, and a second's step must not look the guide up again.
   const pictureMinute = Math.floor(pictureAt / 60_000) * 60_000;
-  const onPicture = useMemo(() => guideProgrammeAt(view.guide, channelId, pictureMinute), [view.guide, channelId, pictureMinute]);
+  const onPicture = useMemo(() => guideProgrammeAt(guide, channelId, pictureMinute), [guide, channelId, pictureMinute]);
   const heading = guideChannel && onPicture ? {
     channel: [guideChannel.number, guideChannel.name].filter(Boolean).join(' · '),
     programme: onPicture.name,
@@ -170,11 +177,11 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
     canZap: !!controller && !!channelId,
     notices,
     behind: rewindable ? 0 : liveBehind(live),
-    key: key => (controller && channelId ? liveWatchKey(controller, key, channelId, view.watchZap !== '') : false),
+    key: key => (controller && channelId ? liveWatchKey(controller, key, channelId, dialled) : false),
     zap: step => {
       if (controller && channelId) controller.zapWatch(step, channelId);
     },
-    dialled: view.watchZap !== '',
+    dialled,
     commitDial: () => controller?.commitWatchZap(),
     cancelDial: () => controller?.cancelWatchZap(),
     archive: archived?.kind ?? null,

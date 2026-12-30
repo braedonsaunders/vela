@@ -117,6 +117,12 @@ struct ArtworkPayload : apmf::ApmfBase<ArtworkPayload, IPayloadDelegate> {
 ArtworkCache::ArtworkCache(apmf::View<gfx::IGraphicsModule> graphics, float maxImageDimension)
     : graphics_(graphics), maxImageDimension_(maxImageDimension) {}
 
+void ArtworkCache::clear() {
+    entries_.clear();
+    evicted_.clear();
+    wanted_ = loading_ = totalBytes_ = 0;
+}
+
 void ArtworkCache::beginRequests() {
     ++frame_;
     wanted_ = 0;

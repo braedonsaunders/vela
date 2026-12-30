@@ -69,6 +69,7 @@ struct Probe : DrawSink {
     std::string_view airingTitle;
     std::string_view lastImage;
     std::string_view minutesLeft;
+    std::string_view dayLabel;
 
     void rect(float x, float, float w, float h, RGBA colour) override {
         ++calls;
@@ -99,6 +100,7 @@ struct Probe : DrawSink {
         }
         if (value == "★") ++favs;
         if (value == "10:20 AM") ++nowLabels;
+        if (value == "TODAY" || value == "TUESDAY, JUNE 16" || value == "TOMORROW") dayLabel = value;
         if (value == "No listings") emptyLabel = true;
         if (value == "Scale 00001 · 10:00") airingTitle = value;
         if (value.find(" min left") != std::string_view::npos) minutesLeft = value;
@@ -347,6 +349,47 @@ void compactRemainingMinutesUseTheViewerDigits() {
     CHECK(draw(engine).minutesLeft == "20 min left");
 }
 
+void refocusingRetainsTheLiveCursorAndWindow() {
+    GuideEngine engine;
+    engine.setChannels(lineup(40));
+    engine.setSize(690, 304, 1);
+    engine.setData(payload(23, 9, 0, 180));
+    engine.setCommand(R"({"serial":1,"channel":"25","minute":82,"left":50})");
+    engine.focus(true);
+    engine.advance(second);
+    engine.takeEvents();
+    engine.focus(false);
+    engine.takeEvents();
+    engine.setCommand(R"({"serial":2,"retainPosition":true,"channel":"0","minute":1})");
+    CHECK(engine.channelId() == "25" && engine.selectedMinute() == 82);
+    CHECK(engine.takeEvents().empty());
+    engine.focus(true);
+    engine.advance(second + frameNs);
+    auto events = engine.takeEvents();
+    const auto selected = eventOf(events, Event::Type::Programme);
+    CHECK(selected && selected->channel == "25" && selected->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+    CHECK(draw(engine).selectedOutlines == 1);
+
+    // Vega can return physical focus before React asks to restore the grid.
+    // The fresh request must still re-establish the screen's logical focus.
+    engine.setCommand(R"({"serial":3,"retainPosition":true,"focus":true,"channel":"0","minute":1})");
+    events = engine.takeEvents();
+    const auto retained = eventOf(events, Event::Type::Programme);
+    CHECK(retained && retained->focused && retained->channel == "25" && retained->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+
+    engine.reportFocusedProgramme();
+    events = engine.takeEvents();
+    const auto direct = eventOf(events, Event::Type::Programme);
+    CHECK(direct && direct->focused && direct->channel == "25" && direct->minute == 82);
+    CHECK(!eventOf(events, Event::Type::Window));
+    engine.focus(false);
+    engine.takeEvents();
+    engine.reportFocusedProgramme();
+    CHECK(engine.takeEvents().empty());
+}
+
 void stagedLineupPublishesOnlyWhenItsLastChunkArrives() {
     GuideEngine engine;
     engine.setChannels(R"([{"id":"0","name":"Old lineup"}])");
@@ -587,15 +630,74 @@ void bounds() {
     std::puts("PASS terminal boundaries and no release jump");
 }
 
+void viewportDayAndRestingCaption() {
+    using Phase = GuideEngine::NamePhase;
+    GuideEngine engine;
+    engine.setChannels(lineup(6));
+    engine.setSize(690, 304, 1);
+    const auto data = payload(0, 6, 0, 360, 0, true, 360);
+    constexpr std::string_view days = R"("days":[{"offset":0,"at":0,"label":"Today","shortLabel":"Today"},{"offset":1,"at":7200000,"label":"Tuesday, June 16","shortLabel":"Tomorrow"}],)";
+    engine.setData("{" + std::string(days) + "\"nameMotion\":true," + data.substr(1));
+    engine.setCommand(R"({"serial":0,"channel":"0","minute":150,"left":100})");
+    engine.focus(true);
+    engine.advance(second);
+    CHECK(draw(engine).dayLabel == "TODAY");
+    auto window = eventOf(engine.takeEvents(), Event::Type::Window);
+    CHECK(window && window->day == 0);
+    CHECK(engine.advanceName(second) == Phase::Waiting);
+    CHECK(engine.advanceName(2 * second - 1) == Phase::Waiting);
+    CHECK(!engine.advance(2 * second));
+    CHECK(engine.advanceName(2 * second) == Phase::Start);
+    CHECK(engine.nameCaption() && engine.nameCaption()->name == "Channel");
+    CHECK(engine.advanceName(2 * second + 1) == Phase::Resting);
+    engine.setData("{" + std::string(days) + "\"nameMotion\":true," + data.substr(1));
+    CHECK(engine.advanceName(2 * second + 2) == Phase::Resting);
+
+    CHECK(engine.key(Key::Right, true, 2 * second));
+    for (int i = 1; i <= 85; ++i) {
+        const auto now = 2 * second + i * frameNs;
+        engine.advance(now);
+        CHECK(engine.advanceName(now) == Phase::Idle);
+    }
+    CHECK(draw(engine).dayLabel == "TUESDAY, JUNE 16");
+    window = eventOf(engine.takeEvents(), Event::Type::Window);
+    CHECK(window && window->day == 1 && window->timeDirection == Key::Right);
+    CHECK(engine.key(Key::Right, false, 4 * second));
+    engine.setCommand(R"({"serial":1,"channel":"1","minute":150,"left":100})");
+    engine.advance(4 * second);
+    CHECK(draw(engine).dayLabel == "TODAY");
+    CHECK(engine.advanceName(4 * second) == Phase::Waiting);
+    engine.setData("{" + std::string(days) + "\"nameMotion\":false," + data.substr(1));
+    engine.advance(5 * second);
+    CHECK(engine.advanceName(6 * second) == Phase::Idle);
+    CHECK(!engine.nameCaption());
+
+    auto compact = data;
+    const auto android = compact.find("\"android\":{");
+    CHECK(android != std::string::npos);
+    compact.insert(android + std::string_view("\"android\":{").size(), "\"small\":true,");
+    engine.setData("{" + std::string(days) + compact.substr(1));
+    engine.setCommand(R"({"serial":2,"channel":"1","minute":165,"left":130})");
+    engine.advance(7 * second);
+    CHECK(draw(engine).dayLabel == "TOMORROW");
+    std::puts("PASS viewport ruler and day report during a hold, and the resting caption gate");
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
+    if (argc == 3 && std::string_view(argv[2]) == "viewport-day-and-caption") {
+        viewportDayAndRestingCaption();
+        return 0;
+    }
     CHECK(argc == 2);
+    viewportDayAndRestingCaption();
     capturedPayload(argv[1]);
     logosFollowThePaintRows();
     rowDeltasKeepConfirmedRowsAndTickNatively();
     compactListingsUseViewerTimeAndNativeEpisodeText();
     compactRemainingMinutesUseTheViewerDigits();
+    refocusingRetainsTheLiveCursorAndWindow();
     stagedLineupPublishesOnlyWhenItsLastChunkArrives();
     cacheAndNavigation();
     sustainedGlides();

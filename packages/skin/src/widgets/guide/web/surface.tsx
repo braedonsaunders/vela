@@ -1,3 +1,6 @@
+import { viewportGuideDay } from '../viewport-day';
+import { restingGuideName } from '../name-motion';
+import { WebGuideNameMotion } from './name-motion';
 import { msg, type RecordingMark } from '@vela/core';
 import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import type { NativeGuideProps, NativeGuideSurface } from '../native-grid';
@@ -25,6 +28,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   let frame = 0, frameAt = 0, ratio = 1, scrollAt = -Infinity, windowAt = -Infinity;
   let windowKey = '', selectionKey = '', left = 0, scrollTop = 0;
   let selectionPending = false, firstKeyFrame = false;
+  let openingSelection = true;
   let held: string | undefined;
   let focusRail = false;
   let tabStop: HTMLButtonElement | undefined;
@@ -40,6 +44,12 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   const schedule = () => { if (!disposed && !frame) frame = view.requestAnimationFrame(draw); };
   const invalidate = () => { dirty = true; schedule(); };
   const painter = new GuidePainter(canvas, context, invalidate);
+  const names = new WebGuideNameMotion(root);
+  const reduceMotion = view.matchMedia('(prefers-reduced-motion: reduce)');
+  let mouseX = -1, mouseY = -1, hoveredChannel: string | undefined;
+  let chosenName = -1;
+  const readName = () => painter.nameSlot(engine, chosenName);
+  const motionPreferenceChanged = () => { if (reduceMotion.matches) names.stop(); else schedule(); };
   const metrics = { frames: 0, changedOffsets: 0, lastInput: 0, inputToDraw: 0, lastKey: '',
     samples: [] as { at: number; changed: boolean; pendingRows: number; blankRows: number; paintMs: number }[] };
   let paintedX = NaN, paintedY = NaN;
@@ -50,6 +60,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   function layout() {
     const width = root.clientWidth, height = root.clientHeight;
     if (width <= 0 || height <= 0) return;
+    names.stop();
     ratio = Math.max(1, (view.devicePixelRatio || 1) * root.getBoundingClientRect().width / width);
     rtl = view.getComputedStyle(root).direction === 'rtl';
     scroll.dir = rtl ? 'rtl' : 'ltr';
@@ -88,6 +99,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       return;
     }
     left = nextLeft;
+    names.stop();
     scrollTop = nextTop;
     engine.scroll(left, scrollTop);
     scrollAt = view.performance.now();
@@ -144,11 +156,21 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     }
     if (engine.pending(index, minute) && !engine.unavailable(index, minute)) return;
     const watch = msg('ui.watchChannel', { channel: channel.name });
-    if (!row?.listed || engine.unavailable(index, minute)) return { id: `guide-empty-${channel.id}`, label: watch,
-      channel: channel.id, index, minute, left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12), height };
+    if (!row?.listed || engine.unavailable(index, minute)) return channelTarget(index, minute);
     const gap = engine.gap(index, minute);
     if (gap) return { id: gapId(channel.id, gap.from), label: `${engine.data?.emptyLabel}. ${watch}`, channel: channel.id, index, minute,
       ...bounds(gap.from, gap.to), top, height };
+  }
+
+  /** The whole visible row, for a channel with no programme to name. */
+  function channelTarget(index: number, minute: number): Target | undefined {
+    const channel = engine.channels[index];
+    if (!channel) return;
+    const rowTop = index * engine.rowHeight + 5;
+    const top = Math.max(rowTop, engine.y);
+    return { id: `guide-empty-${channel.id}`, label: msg('ui.watchChannel', { channel: channel.name }), channel: channel.id, index, minute,
+      left: engine.x + engine.rail + 6, top, width: Math.max(1, engine.timeline - 12),
+      height: Math.max(1, Math.min(rowTop + engine.rowHeight - 11, engine.y + engine.body) - top) };
   }
 
   function marker(node: HTMLButtonElement, mark: 'replay' | 'recording', testId: string | undefined, left: number) {
@@ -235,7 +257,10 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     movingButton = undefined;
     const window = engine.window();
     const ordered: Target[] = [];
-    const selected = programme(engine.index, engine.minute, true);
+    const active = activeButton();
+    // Focus rests on the row itself while its listings load. The channel name is another choice.
+    const selected = programme(engine.index, engine.minute, true)
+      ?? (active && !focusRail && !nativeScroll ? channelTarget(engine.index, engine.minute) : undefined);
     for (let i = window.first; i < window.last; i++) {
       const channel = engine.channels[i]!;
       const targets: Target[] = [];
@@ -261,7 +286,6 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     }
 
     const keep = new Set(ordered.map(target => target.id));
-    const active = activeButton();
     const selectedId = focusRail ? engine.channel && railId(engine.channel.id) : selected?.id;
     const entry = ordered.find(target => target.id === selectedId)
       ?? ordered.find(target => !!target.rail === focusRail) ?? ordered[0];
@@ -304,14 +328,14 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const channel = focus?.channel ?? engine.channel?.id;
     if (!channel) return;
     const minute = focus?.minute ?? engine.minute;
-    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}`;
+    const key = `${channel}:${focus?.programme ?? ''}:${Math.floor(minute)}:${openingSelection}`;
     if (!press && key === selectionKey) return;
     selectionKey = key;
     // The hit target and its airing time belong to the same painted listings.
     // A newer controller read can arrive between drawing the button and Select.
     const watch = press && focus && !focus.programme;
     props.onProgramme({ nativeEvent: { channel, minute, id: focus?.programme,
-      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt,
+      press, focused: Boolean(activeButton()), startsAt: engine.data?.startsAt, opening: openingSelection && !press,
       action: watch ? 'watch' : !press ? 'details' : undefined } });
   }
 
@@ -325,11 +349,13 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     const from = Math.floor(next.from / 30) * 30;
     const to = Math.ceil(next.to / 30) * 30;
     const requested = next.requestedMinute == null ? undefined : Math.round(next.requestedMinute / 30) * 30;
-    const key = `${first}:${last}:${from}:${to}:${requested ?? ''}`;
+    const day = viewportGuideDay(engine.data.days, engine.data.startsAt, engine.x / engine.scale, engine.data.now)?.offset;
+    const moving = Boolean(held) || !resting;
+    const key = `${first}:${last}:${from}:${to}:${requested ?? ''}:${day ?? ''}:${moving}`;
     if (key === windowKey || !resting && now - windowAt < WINDOW_INTERVAL) return;
     windowAt = now;
     windowKey = key;
-    read().onWindow({ nativeEvent: { first, last, from, to, channel: engine.channels[first]?.id, requestedMinute: requested } });
+    read().onWindow({ nativeEvent: { first, last, from, to, channel: engine.channels[first]?.id, requestedMinute: requested, day, moving } });
   }
 
   function draw(now: number) {
@@ -340,6 +366,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     frameAt = now;
     const moving = engine.moving || now - scrollAt < REST_WINDOW;
     const wasMoving = motion;
+    if (moving) names.stop();
     const firstPicture = firstKeyFrame && !focusRequest;
     firstKeyFrame = false;
     // Park the native scroll layer during canvas-driven motion. Moving it
@@ -380,8 +407,20 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     setMotion(moving);
     if (((repaint || wasMoving) && !moving) || focusRequest) syncButtons();
     else if (moving && repaint) syncMovingFocus();
+    if (!moving) {
+      if (wasMoving) {
+        const hit = mouseX >= 0 ? root.ownerDocument.elementFromPoint(mouseX, mouseY) : null;
+        hoveredChannel = hit ? metadata.get(hit as HTMLButtonElement)?.channel : undefined;
+      }
+      const candidate = restingGuideName(hoveredChannel, activeButton() ? engine.channel?.id : undefined,
+        Boolean(data?.nameMotion) && !reduceMotion.matches, !!held, !!drag?.active);
+      chosenName = candidate === undefined ? -1 : engine.indexOf(candidate) ?? -1;
+      names.rest(chosenName < 0 ? undefined : candidate, readName);
+    }
     if (!moving && selectionPending && !engine.waitingForStep && !engine.waitingForOpening) {
-      selectionPending = false;
+      // Until its listings arrive there is only a channel to name. The next resting
+      // draw with a programme under the focus has to correct those details.
+      selectionPending = !selectedTarget();
       sendSelection();
     }
     publishWindow(now, !moving);
@@ -395,6 +434,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (!target) return;
     const index = engine.indexOf(target.channel);
     if (index === undefined) return;
+    openingSelection = false;
     focusRail = !!target.rail;
     setTabStop(event.target as HTMLButtonElement);
     engine.select(index, focusRail ? engine.minute : target.minute);
@@ -404,6 +444,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function focusOut(event: FocusEvent) {
     if (event.relatedTarget instanceof Node && root.contains(event.relatedTarget)) return;
+    names.stop();
     engine.stop();
     held = undefined;
     invalidate();
@@ -448,6 +489,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
       nativeScroll = false;
       engine.select(index, engine.minute);
       focusRail = toRail;
+      openingSelection = false;
       focusRequest = true;
       selectionPending = true;
       invalidate();
@@ -459,11 +501,13 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     event.preventDefault();
     event.stopPropagation();
     if (held === key) return;
+    names.stop();
     held = key;
     nativeScroll = false;
     const now = view.performance.now();
     if (read().diagnostics) { metrics.lastInput = now; metrics.lastKey = key; }
     firstKeyFrame = !motion;
+    openingSelection = false;
     const direction = key === startKey ? 'ArrowLeft' : key === endKey ? 'ArrowRight' : key;
     engine.keyDown(direction as Direction, now);
     selectionPending = true;
@@ -488,14 +532,24 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   }
 
   function pointerHover(event: PointerEvent) {
-    if (motion || event.pointerType !== 'mouse') return;
+    if (event.pointerType !== 'mouse') return;
+    const inside = event.type === 'pointerover' || event.relatedTarget instanceof Node && root.contains(event.relatedTarget);
+    mouseX = inside ? event.clientX : -1;
+    mouseY = inside ? event.clientY : -1;
+    if (motion) return;
     const element = event.type === 'pointerover' ? event.target : event.relatedTarget;
     const target = element instanceof HTMLElement ? metadata.get(element as HTMLButtonElement) : undefined;
+    if (hoveredChannel !== target?.channel) {
+      hoveredChannel = target?.channel;
+      names.stop();
+      schedule();
+    }
     painter.hover(target);
   }
 
   function wheel(event: WheelEvent) {
     if (event.ctrlKey || event.metaKey) return;
+    names.stop();
     const now = view.performance.now();
     if (now - wheelAt > REST_WINDOW || held) {
       engine.stop();
@@ -533,6 +587,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   }
 
   function pointerMove(event: PointerEvent) {
+    if (event.pointerType === 'mouse') { mouseX = event.clientX; mouseY = event.clientY; }
     if (!drag || drag.id !== event.pointerId) return;
     const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
     if (!drag.active && Math.hypot(dx, dy) <= 5) return;
@@ -552,6 +607,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
 
   function pointerUp() {
     drag = undefined;
+    schedule();
     // A click generated by pointerup is dispatched before the timer.
     if (suppressClick) view.setTimeout(() => { suppressClick = false; }, 0);
   }
@@ -560,6 +616,7 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
     if (engine.channel) read().onProgramme({ nativeEvent: { channel: engine.channel.id, minute: engine.minute, press: false, action: 'top' } });
   }
 
+  reduceMotion.addEventListener?.('change', motionPreferenceChanged);
   scroll.addEventListener('scroll', scrollChanged, { passive: true });
   root.addEventListener('keydown', keyDown);
   view.addEventListener('keyup', keyUp);
@@ -585,17 +642,23 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
   return {
     update(props: NativeGuideProps) {
       const resizedLineup = props.channels.length !== engine.channels.length;
+      if (engine.channels !== props.channels) names.stop();
+      const oldChannel = engine.channel?.id;
+      const oldY = engine.y;
       engine.setChannels(props.channels);
+      if (oldY !== engine.y) nativeScroll = false;
+      if (oldChannel && oldChannel !== engine.channel?.id) selectionPending = true;
       if (data !== props.data) {
         const old = data;
         data = props.data;
         engine.setData(data);
+        if (!data.nameMotion || old?.web?.look !== data.web?.look) names.stop();
         if (data.web) painter.prepare(data.web.look);
         if (resizedLineup || !old || old.scale !== data.scale || old.row !== data.row || old.rail !== data.rail || old.minutes !== data.minutes) layout();
       }
       else if (resizedLineup) layout();
       if (engine.setCommand(props.command)) {
-        if (!props.command.retainPosition) nativeScroll = false;
+        if (!props.command.retainPosition) { nativeScroll = false; names.stop(); }
         focusRequest = props.command.focus;
         // A retained opening command may arrive after the viewer has already
         // entered the rail. Keep the lane while a grid button holds focus.
@@ -606,11 +669,13 @@ function createSurface(nodes: Nodes, engine: GuideEngine, read: () => NativeGuid
         root.dataset.guideSurface = 'canvas';
         (view as Window & { __velaWebGuideFrames?: typeof metrics }).__velaWebGuideFrames = metrics;
       }
-      if (!props.active) { engine.stop(); held = undefined; }
+      if (!props.active) { names.stop(); engine.stop(); held = undefined; }
       invalidate();
     },
     dispose() {
       disposed = true;
+      names.dispose();
+      reduceMotion.removeEventListener?.('change', motionPreferenceChanged);
       engine.stop();
       if (frame) view.cancelAnimationFrame(frame);
       observer.disconnect();

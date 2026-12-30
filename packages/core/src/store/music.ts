@@ -1,6 +1,6 @@
 // The music app's server reads (docs/media-kinds.md): a viewer's likes of one role, a page at a
 // time (Liked Songs, saved albums, followed artists), a title's lyrics, listening recaps ("Rewind"),
-// playlist imports (links and M3U/CSV files), and duplicate recording review. Each exists only where
+// playlist imports (links and M3U, CSV and JSON files), and duplicate recording review. Each exists only where
 // the server advertises it (features.favoritesList, features.lyrics, features.historyRecap,
 // features.playlistImport, features.duplicates).
 import type * as V from '../wire';
@@ -166,7 +166,8 @@ export interface PlaylistImportMatchModel {
   index: number;
   source: V.ImportSource;
   card: Card;
-  by: 'isrc' | 'title';
+  by: V.PlaylistImportMatch['by'];
+  matchedAlbum?: string;
 }
 
 export interface PlaylistImportUnmatchedModel {
@@ -184,6 +185,7 @@ export interface PlaylistImportModel {
   poster: string;
   total: number;
   done: number;
+  applied?: number;
   matched: PlaylistImportMatchModel[];
   unmatched: PlaylistImportUnmatchedModel[];
   error?: string;
@@ -211,6 +213,26 @@ export interface RecordingReleasesModel {
   preferredTitleId?: string;
 }
 
+/** A file selected by the host, read only when the queue reaches it. */
+export interface PickedPlaylistImportFile {
+  name: string;
+  size: number;
+  readText(): Promise<string>;
+}
+
+interface ImportFileResult {
+  name: string;
+  result: Loadable<PlaylistImportModel | null>;
+}
+
+interface ImportBatch {
+  names: string[];
+  results: ImportFileResult[];
+  running: boolean;
+}
+
+type ImportSource = { url: string } | { file: NonNullable<V.PlaylistImportRequest['file']> };
+
 export interface MusicState {
   recent: Loadable<RecentContext[]>;
   liked: Record<string, Loadable<LikedList>>;
@@ -219,6 +241,7 @@ export interface MusicState {
   /** Keyed by `${library ?? 'all'}:${period}:${at ?? ''}`. */
   recaps: Record<string, Loadable<HistoryRecapModel>>;
   playlistImport: Loadable<PlaylistImportModel | null>;
+  importBatch?: ImportBatch;
   /** Keyed by libraryId. */
   duplicates: Record<string, Loadable<DuplicateGroupsList>>;
   /** Keyed by titleId. */
@@ -249,6 +272,8 @@ function browserTimeZone(): string | undefined {
 }
 
 export class Music {
+  private importRevision = 0;
+
   constructor(private readonly box: StateBox<VelaState>, private readonly session: Session, private readonly artWidth: () => number) {
     session.onReset(() => this.box.update('music', () => initialMusic));
   }
@@ -400,53 +425,121 @@ export class Music {
     }
   }
 
-  /** Start a playlist import from a link to one of the advertised sources or M3U/CSV text, then read
-   * its initial state. A link that cannot come from an advertised source, or a format the server does
-   * not list, is refused here exactly as the server would refuse it, without asking. */
-  async startPlaylistImport(
-    library: string,
-    source: { url: string } | { file: { name: string; format: V.PlaylistImportFormat; text: string } },
-  ): Promise<PlaylistImportModel | null> {
+  async startPlaylistImport(library: string, source: ImportSource): Promise<PlaylistImportModel | null> {
+    const { importBatch, playlistImport } = this.box.get().music;
+    if (importBatch?.running || playlistImport.load === 'loading') return null;
+    const revision = ++this.importRevision;
+    const epoch = this.session.epoch;
+    const id = await this.submitPlaylistImport(library, source);
+    return id && epoch === this.session.epoch && revision === this.importRevision ? this.pollPlaylistImport(id) : null;
+  }
+
+  private async submitPlaylistImport(library: string, source: ImportSource): Promise<string | null> {
     if (!this.playlistImportAvailable) return null;
-    const current = this.box.get().music.playlistImport;
-    const sources = this.playlistImportSources;
-    const refusal = 'url' in source
-      ? (sources && !importLinkFromSources(source.url, sources.links) ? 'unsupported_link' : '')
-      : (sources && !sources.files.includes(source.file.format) ? 'unsupported_file' : '');
-    if (refusal) {
-      this.box.update('music', music => ({ ...music, playlistImport: { ...failed<PlaylistImportModel | null>(importRefusal(refusal)), value: null } }));
-      return null;
-    }
-    this.box.update('music', music => ({ ...music, playlistImport: loading(current) }));
+    const epoch = this.session.epoch;
+    const revision = this.importRevision;
+    const active = () => epoch === this.session.epoch && revision === this.importRevision;
+    this.setImport(loading());
     try {
+      const sources = this.playlistImportSources;
+      if ('url' in source) {
+        if (!sources || !importLinkFromSources(source.url, sources.links)) throw importRefusal('unsupported_link');
+      } else {
+        if (!sources?.files.includes(source.file.format)) throw importRefusal('unsupported_file');
+        let bytes = 0;
+        for (const char of source.file.text) {
+          const point = char.codePointAt(0)!;
+          bytes += point <= 0x7f ? 1 : point <= 0x7ff ? 2 : point <= 0xffff ? 3 : 4;
+          if (bytes > MAX_IMPORT_FILE_BYTES) throw importRefusal('file_too_large');
+        }
+      }
       const connection = await this.session.ready();
+      if (!active()) return null;
       if (!hasPlaylistImports(connection.adapter)) throw new Error('Playlist import is unavailable');
-      const job = await connection.adapter.startPlaylistImport({
-        idempotencyKey: this.session.key(),
-        library,
-        ...source,
-      });
-      return await this.pollPlaylistImport(job.id);
+      const job = await connection.adapter.startPlaylistImport({ idempotencyKey: this.session.key(), library, ...source });
+      return active() ? job.id : null;
     } catch (error) {
-      this.box.update('music', music => ({ ...music, playlistImport: { ...failed<PlaylistImportModel | null>(error), value: null } }));
+      if (active()) this.setImport({ ...failed(error), value: null });
       return null;
     }
+  }
+
+  /** Submit one file at a time, keeping each result and polling until the server finishes. */
+  async importPlaylistFiles(library: string, files: readonly PickedPlaylistImportFile[]): Promise<void> {
+    const { importBatch, playlistImport } = this.box.get().music;
+    if (!files.length || !this.playlistImportAvailable || importBatch?.running || playlistImport.load === 'loading') return;
+    this.importRevision++;
+    const epoch = this.session.epoch;
+    const names = files.map(file => file.name);
+    const results: ImportFileResult[] = [];
+    const setBatch = (running: boolean) => this.box.update('music', music => ({
+      ...music, playlistImport: running ? loading<PlaylistImportModel | null>() : idle<PlaylistImportModel | null>(),
+      importBatch: { names, results: [...results], running },
+    }));
+    setBatch(true);
+    for (const file of files) {
+      let text: string;
+      const format = importFileFormat(file.name);
+      try {
+        if (!format || !this.playlistImportSources?.files.includes(format)) throw importRefusal('unsupported_file');
+        if (file.size > MAX_IMPORT_FILE_BYTES) throw importRefusal('file_too_large');
+        text = await file.readText();
+      } catch (error) {
+        if (epoch !== this.session.epoch) return;
+        const result = failed<PlaylistImportModel | null>(error, undefined, msg('music.import.readFailed'));
+        results.push({ name: file.name, result });
+        setBatch(true);
+        continue;
+      }
+      if (epoch !== this.session.epoch) return;
+      const id = await this.submitPlaylistImport(library, { file: { name: file.name, format, text } });
+      let terminal = false;
+      if (id) {
+        while (epoch === this.session.epoch && this.playlistImportAvailable) {
+          const job = await this.pollPlaylistImport(id);
+          if (epoch !== this.session.epoch) return;
+          const poll = this.box.get().music.playlistImport;
+          terminal = job?.state === 'done' || job?.state === 'failed' || poll.status === 404;
+          if (terminal || (!job && poll.status !== undefined && poll.failure !== 'temporary')) break;
+          await new Promise(resolve => setTimeout(resolve, 900));
+        }
+      }
+      if (epoch !== this.session.epoch) return;
+      const current = this.box.get().music.playlistImport;
+      const result = terminal || current.load === 'failed' ? current : failed(new Error(msg('music.import.failed')), current);
+      results.push({
+        name: file.name,
+        result: result.load === 'failed' && result.value
+          ? { ...result, value: { ...result.value, state: 'failed' } }
+          : result,
+      });
+      // A rejected submission or a missing job has ended. If its status is unknown, leave the
+      // remaining files for the viewer to retry instead of starting a potentially overlapping job.
+      const rejected = !id && result.status !== undefined && result.status >= 400 && result.status < 500;
+      if (!terminal && !rejected) break;
+      setBatch(true);
+    }
+    setBatch(false);
+  }
+
+  private setImport(playlistImport: MusicState['playlistImport']): void {
+    this.box.update('music', music => ({ ...music, playlistImport }));
   }
 
   /** Read the current state of an import job (`reading` | `matching` | `done` | `failed`). */
   async pollPlaylistImport(id: string): Promise<PlaylistImportModel | null> {
     if (!this.playlistImportAvailable) return null;
     const current = this.box.get().music.playlistImport;
+    const epoch = this.session.epoch;
+    const revision = this.importRevision;
+    const active = () => epoch === this.session.epoch && revision === this.importRevision;
     try {
       const connection = await this.session.ready();
+      if (!active()) return null;
       if (!hasPlaylistImports(connection.adapter)) throw new Error('Playlist import is unavailable');
       const answer = await connection.adapter.playlistImport(id);
-      if (answer.state === 'failed') {
-        // A job the server gave up on ("unsupported_link" from a source that could not read the
-        // link) reads like the same refusal answered at once, and leaves the form to try again.
-        this.box.update('music', music => ({ ...music, playlistImport: { ...failed<PlaylistImportModel | null>(importRefusal(answer.error || 'import_failed')), value: null } }));
-        return null;
-      }
+      const previous = current.value?.id === id ? current.value : undefined;
+      const applied = answer.applied ?? previous?.applied;
       const images = await connection.images();
       const width = this.artWidth();
       const art = answer.artwork?.length
@@ -460,11 +553,13 @@ export class Music {
         poster: art?.poster ?? '',
         total: answer.total,
         done: answer.done,
+        ...(applied !== undefined ? { applied } : {}),
         matched: answer.matched.map(m => ({
           index: m.index,
           source: m.source,
           card: card(m.title, '', images, width),
           by: m.by,
+          ...(m.matchedAlbum !== undefined ? { matchedAlbum: m.matchedAlbum } : {}),
         })),
         unmatched: answer.unmatched.map(u => ({
           index: u.index,
@@ -475,10 +570,18 @@ export class Music {
         ...(answer.error ? { error: answer.error } : {}),
         ...(answer.truncated ? { truncated: true, ...(typeof answer.sourceTotal === 'number' ? { sourceTotal: answer.sourceTotal } : {}) } : {}),
       };
-      this.box.update('music', music => ({ ...music, playlistImport: ready<PlaylistImportModel | null>(model) }));
+      if (!active()) return null;
+      if (model.state === 'failed') {
+        const error = importRefusal(model.error || 'import_failed');
+        const keepResult = this.box.get().music.importBatch?.running || applied !== undefined;
+        this.setImport(failed(error, ready(keepResult ? model : null)));
+        if (!keepResult) return null;
+      } else {
+        this.setImport(ready(model));
+      }
       return model;
     } catch (error) {
-      this.box.update('music', music => ({ ...music, playlistImport: failed<PlaylistImportModel | null>(error, current) }));
+      if (active()) this.setImport(failed(error, current));
       return null;
     }
   }
@@ -502,7 +605,9 @@ export class Music {
   }
 
   resetPlaylistImport(): void {
-    this.box.update('music', music => ({ ...music, playlistImport: idle<PlaylistImportModel | null>() }));
+    if (this.box.get().music.importBatch?.running) return;
+    this.importRevision++;
+    this.box.update('music', music => ({ ...music, playlistImport: idle<PlaylistImportModel | null>(), importBatch: undefined }));
   }
 
   /** Duplicate recording groups in `libraryId`, most copies first. */
@@ -619,4 +724,14 @@ export class Music {
  * 400 and a job that failed while reading all reach the screen the same way. */
 function importRefusal(code: string): VelaError {
   return new VelaError({ class: 'request', code, message: code.replace(/_/g, ' '), retry: { allowed: false } }, 400);
+}
+
+const MAX_IMPORT_FILE_BYTES = 4 * 1024 * 1024;
+
+function importFileFormat(name: string): V.PlaylistImportFormat | undefined {
+  const extension = name.split('.').at(-1)?.toLowerCase();
+  if (!name.includes('.')) return undefined;
+  if (extension === 'json' || extension === 'csv') return extension;
+  if (extension === 'm3u' || extension === 'm3u8' || extension === 'txt') return 'm3u';
+  return undefined;
 }

@@ -7,6 +7,9 @@ export interface LiveObservation {
   live: {
     reconnecting: boolean;
     delivery: string;
+    edgeSeconds?: number | null;
+    windowStartSeconds?: number | null;
+    edgeSource?: string | null;
     driftSeconds: number | null;
     canCatchUp: boolean;
   } | null;

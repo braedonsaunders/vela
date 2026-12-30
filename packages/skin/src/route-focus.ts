@@ -8,12 +8,14 @@
 // later (search results, more rows) never takes focus by itself. A control that starts below the
 // first screen is never chosen, so a route always opens at its top.
 import { createContext, useContext, useMemo } from 'react';
-import { Dimensions, Platform, TVEventHandler } from 'react-native';
+import { Dimensions, Platform } from 'react-native';
 import type { Focusable } from './escape';
 import { interruptsReturnFocus, isOpeningDirection, openingPressSince } from './route-focus-policy';
 import { firstFocus, type RouteFocus } from './first-focus';
 import { viewerScrolledSince } from './opening-scroll';
 import { LaunchInteractive } from './launch-signal';
+import { hasAutonomousFocus, isTvFocus } from './tv-focus';
+import { observeRemote } from './widgets/player/remote';
 
 export type { RouteFocus } from './first-focus';
 
@@ -22,30 +24,35 @@ export const RouteFocusContext = createContext<RouteFocus | null>(null);
 /** When the viewer last pressed or swiped on the remote (focus changes are not theirs). */
 let lastViewerPress = 0;
 let lastViewerDirection = 0;
+let directionVersion = 0;
 let lastOpeningPress = 0;
 let lastReturnInterrupt = 0;
 let listening = false;
 function listen(): void {
-  if (listening || typeof TVEventHandler?.addListener !== 'function') return;
-  listening = true;
-  TVEventHandler.addListener(event => {
+  if (listening) return;
+  const listener = observeRemote(event => {
     if (event.eventType === 'focus' || event.eventType === 'blur') return;
     lastViewerPress = Date.now();
     if (interruptsReturnFocus(event.eventType)) {
       lastReturnInterrupt = lastViewerPress;
       lastOpeningPress = lastViewerPress;
     }
-    if (isOpeningDirection(event.eventType)) lastViewerDirection = lastViewerPress;
+    if (isOpeningDirection(event.eventType)) {
+      lastViewerDirection = lastViewerPress;
+      directionVersion++;
+    }
   });
+  listening = !!listener;
 }
 
 /** The route's first focus for directional clients; native touch leaves focus to the viewer. */
 export function useRouteFocus(enabled = Platform.isTV): RouteFocus | null {
   const interactive = useContext(LaunchInteractive);
   enabled = enabled && interactive;
-  if (Platform.isTV && enabled) listen();
+  if (isTvFocus() && enabled) listen();
   return useMemo(() => enabled ? firstFocus({
     move, viewerMovedSince, pressedSince,
+    autonomousFocus: hasAutonomousFocus(),
     activeElement: () => Platform.OS === 'web' ? document.activeElement : undefined,
     whenLaidOut: (target, titlePrimary, ready) => {
       requestAnimationFrame(() => {
@@ -79,13 +86,19 @@ function onFirstScreen(target: Focusable, answer: (visible: boolean) => void): v
 
 /** Whether the viewer has pressed or swiped on the remote since `time` (TV; never elsewhere). */
 export function viewerPressedSince(time: number): boolean {
-  if (Platform.isTV) listen();
+  if (isTvFocus()) listen();
   return lastViewerPress > time;
 }
 
 export function viewerInterruptedReturnSince(time: number): boolean {
-  if (Platform.isTV) listen();
+  if (isTvFocus()) listen();
   return lastReturnInterrupt > time;
+}
+
+/** A direction cancels a pending focus handoff, including events in the same millisecond. */
+export function viewerDirectionVersion(): number {
+  listen();
+  return directionVersion;
 }
 
 /** A fresh direction counts immediately. The select that opened the route may still send its key-up. */
@@ -106,8 +119,9 @@ function move(target: Focusable, opened: number): void {
     // page the viewer has already moved (wheel, trackpad, touch, scrolling keys) is left where
     // they put it.
     (target as Focusable & { focus?(options?: FocusOptions): void }).focus?.({ preventScroll: true });
+    const requested = document.activeElement;
     requestAnimationFrame(() => {
-      if (viewerScrolledSince(opened)) return;
+      if (viewerScrolledSince(opened) || document.activeElement !== requested) return;
       const active = document.activeElement;
       const route = active?.closest('[role="dialog"], main');
       if (!route) return;

@@ -1,13 +1,41 @@
 import { expect, test } from 'bun:test';
+import { guideClockSnapshot, type GuideChannel, type GuideModel } from '@vela/core';
 import type { Snapshot } from '@vela/player-api';
 import { liveBehind, liveNeedsAttention, liveNotices, liveWaiting } from '../src/widgets/guide/live-notices';
 import { holdsChrome } from '../src/widgets/player/hold';
+import { watchGuideSnapshot } from '../src/widgets/player/target';
 
 type Live = NonNullable<Snapshot['live']>;
 const healthy: Live = {
   edgeSeconds: 120, windowStartSeconds: 60, driftSeconds: 0, edgeSource: 'playlist',
   reconnecting: false, delivery: 'available', canCatchUp: false,
 };
+
+test('Watch receives lineup changes and its own channel listings or clock changes', () => {
+  const channel = { id: 'shown', name: 'Shown', programmes: [] } as unknown as GuideChannel;
+  const other = { id: 'other', name: 'Other', programmes: [] } as unknown as GuideChannel;
+  let guide: GuideModel | null = { channels: [channel, other], tuneOrder: ['shown', 'other'], startsAt: 0 } as GuideModel;
+  let watchZap = '';
+  const read = watchGuideSnapshot(channel.id, () => ({ guide, watchZap }));
+  const first = read();
+  expect(first.guide).toBe(guide);
+  guide = { ...guide, channels: [channel, { ...other, name: 'Updated' }] };
+  expect(read()).toBe(first);
+  guide = { ...guide, channels: [channel], tuneOrder: ['shown'] };
+  expect(read().guide).toBe(guide);
+  watchZap = 'shown';
+  expect(read()).toEqual({ guide, dialled: true });
+  const dialling = read();
+  watchZap = 'other';
+  expect(read()).toBe(dialling);
+  watchZap = '';
+  guide = { ...guide, channels: [{ ...channel, name: 'Updated' }, other] };
+  expect(read()).toEqual({ guide, dialled: false });
+  guide = guideClockSnapshot(guide, 60_000, { landing: 1, nowLabel: '00:01', nowMinute: 1 });
+  expect(read().guide).toBe(guide);
+  guide = null;
+  expect(read()).toEqual({ guide: null, dialled: false });
+});
 
 test('a healthy channel at its usual distance from the edge asks for nothing', () => {
   expect(liveNotices(null)).toEqual([]);

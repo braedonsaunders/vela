@@ -29,6 +29,10 @@ struct DrawSink {
                            RGBA rgba, float strokeWidth) = 0;
     virtual void line(float x1, float y1, float x2, float y2, RGBA rgba, float width) = 0;
     virtual void text(float x, float y, float maxWidth, TextStyle style, std::string_view value) = 0;
+    virtual void textBlock(float x, float y, float width, float, TextStyle style,
+                           std::string_view value, int, float) {
+        text(x, y, width, style, value);
+    }
     virtual void image(float x, float y, float w, float h, float radius, std::string_view key) = 0;
     virtual void pushClip(float x, float y, float w, float h) = 0;
     virtual void popClip() = 0;

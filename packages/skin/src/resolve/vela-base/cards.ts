@@ -294,6 +294,21 @@ export const numeral = (ten: boolean, art: number): Node => ({
   small: compactNumeral(art),
 });
 
+/** A numeral of the art's own height. On a wide screen the art's height follows the card's width:
+ * `[least px, share of the screen's width, most px]`. */
+function fittedNumeral([least, share, most]: readonly [number, number, number], ratio: number): Style {
+  const size = (k: number) => `clamp(${Math.round(least * ratio * k)}px, ${(share * ratio * k).toFixed(2)}vw, ${Math.round(most * ratio * k)}px)`;
+  const lap = (k: number) => `clamp(${Math.round(most * ratio * -k)}px, ${(share * ratio * -k).toFixed(2)}vw, ${Math.round(least * ratio * -k)}px)`;
+  return {
+    'font-size': size(1.12),
+    'text-shadow': '0px 0px 4px color-mix(in srgb, $ui.ink 88%, $ui.page)',
+    'margin-right': lap(0.15),
+    'align-self': 'flex-start',
+    'padding-top': size(0.08),
+    'padding-bottom': size(0.08),
+  };
+}
+
 function compactNumeral(art: number): Style {
   return {
     'font-size': `${Math.round(art * 1.12)}px`,
@@ -304,6 +319,9 @@ function compactNumeral(art: number): Style {
     'padding-bottom': `${Math.round(art * 0.08)}px`,
   };
 }
+const wideScreenCards: Record<string, readonly [number, number, number]> = {
+  velaCard: [150, 12.4, 232], velaCardWide: [240, 20, 380], velaCardTile: [150, 12.4, 232],
+};
 const rowItemStyle: Style = {
   position: 'relative',
   display: 'flex',
@@ -314,6 +332,7 @@ const rowItemStyle: Style = {
 /** The compact rank follows the rendered artwork height, including an explicit row shape. */
 function rowNumerals(template: string): Node[] {
   const { width, aspect } = phoneShapes[template as keyof typeof phoneShapes] ?? phoneShapes.velaCard;
+  const tall = aspect[1] > aspect[0];
   const shapes = Object.entries({
     poster: phoneShapes.velaCard.aspect,
     landscape: phoneShapes.velaCardWide.aspect,
@@ -325,10 +344,19 @@ function rowNumerals(template: string): Node[] {
   const states = shapes.flatMap(([shape, [across, down]]) => {
     const when = [small, { test: 'row.card', is: 'eq' as const, value: shape }];
     const style = compactNumeral(width * down / across);
-    return [{ when: [...when, lite], style: { ...style, ...ink } }, { when, style }];
+    const compact = [{ when: [...when, lite], style: { ...style, ...ink } }, { when, style }];
+    // The tall numeral stands beside a poster. Any lower art gets one of its own height.
+    if (shape === 'poster' && tall) return compact;
+    const large = [{ ...small, not: true }, when[1]!];
+    const fitted = fittedNumeral(wideScreenCards[template] ?? wideScreenCards.velaCard!, down / across);
+    return [...compact, { when: [...large, lite], style: { ...fitted, ...ink } }, { when: large, style: fitted }];
   });
   states.push({ when: [lite], style: ink });
-  return [false, true].map(ten => ({ ...numeral(ten, width * aspect[1] / aspect[0]), states }));
+  return [false, true].map(ten => {
+    const base = numeral(ten, width * aspect[1] / aspect[0]) as Extract<Node, { type: 'text' }>;
+    return { ...base, ...(tall ? {} : { style: { ...base.style,
+      ...fittedNumeral(wideScreenCards[template] ?? wideScreenCards.velaCard!, aspect[1] / aspect[0]) } }), states };
+  });
 }
 
 const rowItemOf = (template: string): Node => ({

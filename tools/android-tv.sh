@@ -56,7 +56,8 @@ tv=1
 [ "$phone" = 1 ] && tv=0
 # Expo Constants reads the config again during bundleRelease.
 if [ "$task" = bundle ]; then
-  export EXPO_TV=$tv
+  export EXPO_TV=$tv VELA_PLAY_BUNDLE=1 VELA_ANDROID_DISTRIBUTION=aab
+  prebuild=1
 fi
 if [ "$prebuild" = 1 ] || [ ! -d apps/vela/android ]; then
   (cd apps/vela && EXPO_TV=$tv bun x expo prebuild -p android --clean --no-install)

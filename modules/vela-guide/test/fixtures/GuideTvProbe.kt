@@ -3,6 +3,14 @@ package app.ether.vela.guide
 private data class Sample(override val start: Double, override val end: Double, val title: String) : GuideInterval
 
 fun main() {
+  // Crossing a channel boundary moves the surviving prepared rows with their channels.
+  val visible = mutableListOf("channel 8", "channel 9", "channel 10", "channel 11")
+  guideRecycleVisibleRows(visible, previousFirst = 8, first = 9)
+  check(visible.take(3) == listOf("channel 9", "channel 10", "channel 11"))
+  visible[3] = "channel 12"
+  guideRecycleVisibleRows(visible, previousFirst = 9, first = 8)
+  check(visible.drop(1) == listOf("channel 9", "channel 10", "channel 11"))
+
   val join = GuideLineupDelivery<String, String>()
   join.frame(2, "new group rows")
   check(join.take() == null)
@@ -45,15 +53,6 @@ fun main() {
     "23:40", "00:10", "23:40", "00:10") == GuideTimeRange(1420.0, 1450.0))
 
   val coverage = listOf(GuideTimeRange(0.0, 180.0), GuideTimeRange(180.0, 360.0), GuideTimeRange(540.0, 720.0))
-  check(guideTimeRunway(130.0, 1.0, coverage) == 230.0)
-  check(guideTimeRunway(240.0, -1.0, coverage) == 240.0)
-  check(guideTimeRunway(400.0, 1.0, coverage) == 0.0)
-  val contiguous = GuideIntervals(listOf(Sample(0.0, 30.0, "A"), Sample(30.0, 90.0, "B"),
-    Sample(90.0, 150.0, "C"), Sample(180.0, 240.0, "D")))
-  check(contiguous.runway(45.0, 1, 180.0) == 45.0)
-  check(contiguous.runway(45.0, -1, 180.0) == 15.0)
-  check(contiguous.runway(110.0, 1, 180.0) == 0.0)
-  check(contiguous.runway(155.0, 1, 180.0) == 0.0)
   val gate = GuideRunwayGate()
   gate.reset(100)
   check(gate.waiting(110, 150.0, true))
@@ -80,13 +79,6 @@ fun main() {
   val union = mergeGuideCoverage(wide, narrow, 0.0)
   check(union == listOf(GuideTimeRange(120.0, 1560.0), GuideTimeRange(1800.0, 1920.0)))
   check(mergeGuideCoverage(wide, narrow, 1440.0).first() == GuideTimeRange(180.0, 360.0))
-  val motion = GuideHorizontalTravel()
-  check(motion.step(120.0, 180.0, 1.0 / 60) == 2.0)
-  check(motion.step(120.0, 0.0, 1.0 / 60) in 1.0..<2.0)
-  repeat(60) { check(motion.step(120.0, 0.0, 1.0 / 60) > 0.0) }
-  check(motion.step(120.0, 180.0, 1.0 / 60) in 0.0..<1.0)
-  repeat(60) { motion.step(120.0, 180.0, 1.0 / 60) }
-  check(motion.step(120.0, 180.0, 1.0 / 60) > 1.99)
   check(guidePaintCoverage(360.0, 540.0, coverage) == null)
   check(guidePaintCoverage(350.0, 450.0, coverage) == GuideTimeRange(350.0, 360.0))
   check(guidePaintCoverage(460.0, 550.0, coverage) == GuideTimeRange(540.0, 550.0))
@@ -97,6 +89,11 @@ fun main() {
   var minute = 60.0
   repeat(60) { minute = guideTravelMinute(minute, speed, 1.0 / 60, 1440.0) }
   check(kotlin.math.abs(minute - 180.0) < 0.0001)
+  // A known window ends at 360 and the next starts at 540. Input may cross
+  // the whole hole at normal speed and the eventual paint does not own time.
+  var acrossGap = 350.0
+  repeat(120) { acrossGap = guideTravelMinute(acrossGap, speed, 1.0 / 60, 1440.0) }
+  check(kotlin.math.abs(acrossGap - 590.0) < 0.0001)
   check(guideTravelMinute(3.0, -speed, 1.0, 1440.0) == 0.0)
   check(guideTravelMinute(1430.0, speed, 1.0, 1440.0) in 1439.0..<1440.0)
 }

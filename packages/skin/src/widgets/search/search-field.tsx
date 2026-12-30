@@ -22,6 +22,7 @@ import { RevealContext } from '../../tv-reveal';
 import { useSheetLength, useSheetStyles } from '../../sheet-styles';
 import { measure, useHost } from '../../host';
 import { SYMBOLS } from '../../icons';
+import { faceRevision } from '../../fonts';
 import { fontSizeOf, textStyle } from '../../translate';
 import { placeholderRows } from './placeholder-text';
 import { searchLineBox } from './line-box';
@@ -62,6 +63,7 @@ export function SearchField() {
   const compact = !!host.env.small && !Platform.isTV;
   const fontScale = useWindowDimensions().fontScale;
   const baseSize = compact ? COMPACT : REGULAR;
+  const faces = faceRevision();
   const { text, quiet } = useMemo(() => {
     const rows = { 'font-family': ui.font, 'font-size': `${baseSize.font}px`, color: ui.ink };
     const m = measure(host.viewport, baseSize.font);
@@ -70,7 +72,7 @@ export function SearchField() {
       text: textStyle(rows, measure(host.viewport, baseSize.font)).style,
       quiet: textStyle(hint.rows, measure(host.viewport, hint.fontSize)).style,
     };
-  }, [ui, host.viewport, baseSize.font]);
+  }, [ui, host.viewport, baseSize.font, faces]);
 
   const lineBox = searchLineBox(text.fontSize ?? baseSize.font, fontScale);
   const size = { ...baseSize, height: Math.max(px(baseSize.height), lineBox.height + px(16)), clear: px(baseSize.clear), glyph: px(baseSize.glyph) };
@@ -111,10 +113,9 @@ export function SearchField() {
     setTyping(true);
     focus(true, true);
   };
-  const closeKeyboard = (text: string) => {
+  const closeKeyboard = () => {
     setTyping(false);
     focus(false);
-    if (text !== query.text) query.change(text);
   };
   // Done: the first result once the answer has drawn (Back keeps focus on the field).
   const keyboardButton = useRef<Focusable | null>(null);
@@ -126,7 +127,7 @@ export function SearchField() {
     doneFocus();
   };
   const doneKeyboard = (text: string) => {
-    closeKeyboard(text);
+    closeKeyboard();
     submit(text);
   };
   const { input, editorOwnsFocus } = useSearchFocus(ownSearchKeyboard ? openKeyboard : undefined);
@@ -301,6 +302,7 @@ export function SearchField() {
             value={query.text}
             placeholder={placeholder}
             doneLabel="Done"
+            onPublish={query.change}
             onDone={doneKeyboard}
             onClose={closeKeyboard}
             returnFocus={keyboardButton}

@@ -9,9 +9,11 @@ import { appearanceModel, builtInDocuments, followAppearance, type AppearanceMod
 import type { Session } from './session';
 import { failed, loading, ready, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
+import { closeGuideUpdateStream, receiveGuideUpdate } from '../live/guide';
+import { LineupInterest } from './lineup-interest';
 
 const LOCAL: V.Appearance = { revision: 0, defaultSkinId: 'cinematic', defaultEngineId: 'cinematic', force: false, packs: [] };
-const MAX_FOLLOW_FAILURES = 5;
+const FOLLOW_RETRY_CAP_MS = 60_000;
 /** How long a finished read still answers callers that ask again while the app starts. */
 const APPEARANCE_REUSE_MS = 3000;
 
@@ -51,8 +53,13 @@ export class Appearance {
     /** The app's own page, which serves the release's built-in skins (/vela/skins/). Natively
      * there is none, and the built-ins come from the selected Ether server. */
     private readonly appOrigin?: string,
+    private readonly waitForFollow = waitForEvents,
+    private readonly onConnected?: () => void,
   ) {
-    session.onReset(kind => {
+    session.onReset(() => {
+      this.follower?.abort();
+      this.lineupInterest.reset();
+      this.lineupRevision = undefined;
       void this.load();
     });
   }
@@ -67,6 +74,7 @@ export class Appearance {
   }
 
   private catalog?: { documents: V.SkinDocumentRef[]; origin: string };
+  private shownEpoch?: number;
   private reading?: { key: string; at: number; done: boolean; controller: AbortController; promise: Promise<void> };
 
   cancelLoad(): void {
@@ -114,37 +122,129 @@ export class Appearance {
       if (signal.aborted || epoch !== this.session.epoch) return;
       this.catalog = { documents: builtIns, origin: this.builtInOrigin };
       const model = appearanceModel(appearance, this.origin, builtIns, this.builtInOrigin);
-      this.box.update('appearance', current => refreshed(current, model));
+      this.show(model, epoch);
     } catch (error) {
       if (!signal.aborted && epoch === this.session.epoch) this.box.update('appearance', appearance => failed(error, appearance));
     }
   }
 
-  /** Follow appearance changes while the app is in front; call the returned function to stop. */
-  follow(): () => void {
-    const controller = new AbortController();
-    const show = (model: AppearanceModel) => {
-      if (!controller.signal.aborted) this.box.update('appearance', current => refreshed(current, model));
+  /** The stream opens by repeating the revision a finished read already shows: only a newer one is
+   * news. A read replaces an equal one, having the built-in skins the stream may not know yet. */
+  private show(model: AppearanceModel, epoch: number, streamed = false): void {
+    const sameScope = this.shownEpoch === epoch;
+    this.shownEpoch = epoch;
+    this.box.update('appearance', current => {
+      const shown = sameScope ? current.value?.revision : undefined;
+      if (shown !== undefined && (model.revision < shown || streamed && model.revision === shown && current.load === 'ready')) return current;
+      return refreshed(current, model);
+    });
+  }
+
+  private follower?: AbortController;
+  private following?: Promise<void>;
+  private connection?: AbortController;
+  private readonly lineupInterest = new LineupInterest(() => this.connection?.abort());
+
+  private lineupRevision?: { scope: string; revision: string };
+  private readonly lineupListeners = new Set<() => void>();
+
+  /** A visible channel consumer can opt the shared stream into lineup events. */
+  watchLineup(changed?: () => void): () => void {
+    const release = this.lineupInterest.acquire();
+    if (changed) {
+      this.lineupListeners.add(changed);
+      if (this.lineupRevision) changed();
+    }
+    return () => {
+      if (changed) this.lineupListeners.delete(changed);
+      release();
     };
+  }
+
+  /** One foreground owner, with appearance and lineup handlers on the same connection. */
+  follow(): () => void {
+    this.follower?.abort();
+    const owner = this.follower = new AbortController();
+    const epoch = this.session.epoch;
+    const current = () => !owner.signal.aborted && epoch === this.session.epoch;
     const loop = async () => {
       let failures = 0;
-      while (!controller.signal.aborted && failures < MAX_FOLLOW_FAILURES) {
+      let afterLoss = false;
+      while (current()) {
+        const connection = this.connection = new AbortController();
+        let lineupScope: string | undefined;
+        const disconnect = () => {
+          if (lineupScope !== undefined) closeGuideUpdateStream(lineupScope);
+          lineupScope = undefined;
+        };
+        const stop = () => connection.abort();
+        connection.signal.addEventListener('abort', disconnect, { once: true });
+        owner.signal.addEventListener('abort', stop, { once: true });
+        let receivedOptInFrame = false;
         try {
-          const api = (await this.session.ready()).adapter;
-          if (!hasAppearance(api) || !hasEventStream(api)) return;
-          const floor = this.box.get().appearance.value?.revision ?? 0;
-          await followAppearance(this.origin, onEvent => api.streamViewerEvents(onEvent, controller.signal), floor, show,
-            () => this.catalog?.origin === this.builtInOrigin ? this.catalog : { documents: [], origin: this.builtInOrigin });
-          failures = 0;
-        } catch (error) {
-          if (controller.signal.aborted || missing(error)) return;
-          failures++;
-          await new Promise(resolve => setTimeout(resolve, Math.min(30, 2 ** failures) * 1000));
+          try {
+            const selected = await this.session.ready();
+            if (!current() || connection.signal.aborted) continue;
+            const { adapter, record } = selected;
+            if (!hasEventStream(adapter)) return;
+            const lineup = record.kind === 'ether' && this.lineupInterest.enabled;
+            if (!lineup && !hasAppearance(adapter)) return;
+            const tokens = lineup ? await this.session.tokens(selected) : undefined;
+            if (!current() || connection.signal.aborted) continue;
+            const scope = `${record.id}|${tokens?.viewer.id ?? ''}`;
+            const floor = this.shownEpoch === epoch ? this.box.get().appearance.value?.revision ?? 0 : 0;
+            let connected = false;
+            const open = (onEvent: Parameters<typeof adapter.streamViewerEvents>[0]) =>
+              adapter.streamViewerEvents(event => {
+                if (current() && !connection.signal.aborted && !connected) {
+                  connected = true;
+                  this.onConnected?.();
+                }
+                onEvent(event);
+              }, connection.signal, lineup);
+            await followAppearance(record.origin, open, floor,
+              model => {
+                if (!current() || connection.signal.aborted) return;
+                failures = 0;
+                receivedOptInFrame ||= lineup;
+                if (hasAppearance(adapter)) this.show(model, epoch, true);
+              },
+              () => this.catalog?.origin === this.builtInOrigin ? this.catalog : { documents: [], origin: this.builtInOrigin },
+              lineup ? (event, snapshot) => {
+                if (!current() || connection.signal.aborted) return;
+                lineupScope = scope;
+                receivedOptInFrame = true;
+                failures = 0;
+                receiveGuideUpdate(scope, event, snapshot, snapshot && !afterLoss);
+                const previous = this.lineupRevision;
+                this.lineupRevision = { scope, revision: event.channelsRevision };
+                if (previous?.scope !== scope || previous.revision !== event.channelsRevision) {
+                  for (const listener of this.lineupListeners) listener();
+                }
+              } : undefined);
+          } catch (error) {
+            if (connection.signal.aborted) continue;
+            if (!current() || error instanceof VelaError && [401, 403, 404].includes(error.status)) return;
+          } finally {
+            disconnect();
+            connection.signal.removeEventListener('abort', disconnect);
+          }
+          if (current() && !connection.signal.aborted) {
+            afterLoss ||= receivedOptInFrame;
+            const cap = Math.min(FOLLOW_RETRY_CAP_MS, 2000 * 2 ** failures++);
+            await this.waitForFollow(cap * (0.5 + Math.random() * 0.5), connection.signal);
+          }
+        } finally {
+          owner.signal.removeEventListener('abort', stop);
+          if (this.connection === connection) this.connection = undefined;
+          if (connection.signal.aborted) { failures = 0; afterLoss = false; }
         }
       }
     };
-    void loop();
-    return () => controller.abort();
+    // Cleanup and re-entry can happen in the same app state transition.
+    // Start only once the previous transport has released its response body.
+    this.following = (this.following ?? Promise.resolve()).then(loop);
+    return () => owner.abort();
   }
 
   /** Credentials are returned only for this server's appearance assets. */
@@ -164,13 +264,35 @@ export class Appearance {
     if (parsed.origin !== this.origin && parsed.origin !== this.builtInOrigin) throw new Error('Foreign skin origin');
     const path = parsed.pathname;
     if (path.startsWith('/vela/skins/') && path.endsWith('/document.json')) {
-      const response = await fetch(`${this.builtInOrigin}${path}`);
-      if (!response.ok) throw new Error(`Built-in skin document ${path}: ${response.status}`);
-      return response.json();
+      const url = `${this.builtInOrigin}${path}`;
+      const decode = async (response: Response) => {
+        if (!response.ok) throw new Error(`Built-in skin document ${path}: ${response.status}`);
+        const value = await response.json();
+        if (value?.schema !== 1) throw new SyntaxError('Unreadable skin document');
+        return value;
+      };
+      const response = await fetch(url);
+      if (!response.ok) return decode(response);
+      try { return await decode(response); } catch {
+        return decode(await fetch(url, { cache: 'reload' }));
+      }
     }
     if (!path.startsWith('/vela/v0/appearance/skins/')) throw new Error('Skin document outside the appearance tree');
     const adapter = this.session.selected().adapter;
     if (!hasAppearance(adapter)) throw new Error('This server publishes no skin documents');
     return adapter.skinDocument(path.slice('/vela/v0'.length));
   }
+}
+
+function waitForEvents(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise(resolve => {
+    if (signal.aborted) { resolve(); return; }
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, ms);
+    signal.addEventListener('abort', finish, { once: true });
+  });
 }

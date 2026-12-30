@@ -65,7 +65,7 @@ export async function executeCommand(context: HostContext, command: Command) {
         if (context.session.current)
           await loadSession(context, {
             ...context.session.current,
-            position: context.session.pendingSeek?.position ?? context.playback.terminalMedia?.position ?? readPosition(context),
+            position: command.position ?? context.session.pendingSeek?.position ?? context.playback.terminalMedia?.position ?? readPosition(context),
           });
         break;
       case 'switchPath':
@@ -168,10 +168,9 @@ export async function executeCommand(context: HostContext, command: Command) {
       return { kind: 'action', message: 'Command superseded', recoverable: true } satisfies Failure;
     }
     failure = { kind: 'action', message: e instanceof Error ? e.message : String(e), recoverable: true };
-    emitHostEvent(context, {
-      type: 'error',
-      failure,
-    });
+    if (!(command.type === 'seek' && command.liveRecovery)) {
+      emitHostEvent(context, { type: 'error', failure });
+    }
   }
   publishHostState(context);
   return failure;

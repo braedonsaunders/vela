@@ -34,6 +34,8 @@ internal class PlayerState {
   var cacheSpeed: Long? = null
   /** Media bytes received so far; grows while a slow start is still getting somewhere. */
   var receivedBytes: Long? = null
+  /** Completed live media bodies, excluding playlist and other metadata refreshes. */
+  var liveMediaBytes = 0L
   var droppedFrames: Long? = null
   var totalFrames: Long? = null
   var tracks: List<Map<String, Any?>> = emptyList()

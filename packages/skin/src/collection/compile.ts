@@ -2,6 +2,7 @@ import { artworkPresentation } from '../artwork-fit';
 import type { Viewport } from '../css';
 import { focusStyle } from '../focus-style';
 import { SYMBOLS } from '../icons';
+import { faceRevision } from '../fonts';
 import { flattenShelfPaint } from '../lite-shelf';
 import { fill, fillRow, holds, type CssT, type RNode, type RPress } from '../resolve';
 import { inheritText, ROOT_TEXT, type InheritedText } from '../text-inheritance';
@@ -117,7 +118,7 @@ export function compileCollectionCard(root: RNode): CardCompilation {
     const states = node.states.map(state => ({ when: state.when, source: state.layer, layer: layerBinder(state.layer) }));
     const children = node.kind === 'box' ? node.children.slice().sort((a, b) => a.order - b.order).map(child => compile(child, when)) : [];
     const fallback = node.kind === 'image' && node.fallback ? compile(node.fallback) : undefined;
-    let viewport: Viewport | undefined;
+    let viewport: Viewport | undefined, faces = -1;
     const styles = new Map<string, { style: DrawingStyle; text: InheritedText; hidden?: boolean; fit?: string; lines?: number; effect?: string; blur?: number }>();
     return (out, parent, inherited, focused, group, c, env, options, reject) => {
       if (!holds(node.when, c, env)) return;
@@ -138,8 +139,9 @@ export function compileCollectionCard(root: RNode): CardCompilation {
       const autoOutline = rows.outline === 'auto';
       if (autoOutline) delete rows.outline;
       if (c.row && env.route === 'home' && env.lite) flattenShelfPaint(rows, node.kind === 'box' && !!node.cardFrame);
-      if (viewport !== options.viewport) {
+      if (viewport !== options.viewport || faces !== faceRevision()) {
         viewport = options.viewport;
+        faces = faceRevision();
         styles.clear();
       }
       const parentDirection = out[parent]?.style.flexDirection;

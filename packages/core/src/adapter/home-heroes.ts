@@ -1,5 +1,5 @@
 import type * as V from '../wire';
-import { HERO_SLOTS } from '../library-order';
+import { HERO_SLOTS, keepsHeroTitles } from '../library-order';
 
 const identity = (title: V.Title) => title.showId || title.id;
 /** Feature the server's own ordered resume, next-up, recent and promoted candidates, every one in
@@ -28,7 +28,7 @@ export function homeHeroes(rows: V.Row[], provider: string, resize: (url: string
   for (const row of rows.filter(r => r.purpose !== 'continue' && r.purpose !== 'nextUp' && r.purpose !== 'recentlyAdded')) for (const item of row.items) add(item, 'featured');
   const shelves = rows.map(row => ({ ...row, items: [...row.items] }));
   for (const hero of heroes.slice(0, HERO_SLOTS)) {
-    const row = shelves.find(r => r.items.some(item => item.kind === 'title' && identity(item.title) === identity(hero.title)));
+    const row = shelves.find(r => !keepsHeroTitles(r.purpose) && r.items.some(item => item.kind === 'title' && identity(item.title) === identity(hero.title)));
     if (!row) continue;
     const remaining = row.items.filter(item => item.kind !== 'title' || identity(item.title) !== identity(hero.title));
     if (remaining.length) row.items = remaining;

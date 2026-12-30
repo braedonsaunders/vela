@@ -1,7 +1,7 @@
 {
   "schema": 1, "kind": "screen", "renderer": 19,
   "requires": ["sections", "shelf", "tabs", "table"],
-  "screen": "sports", "page": "index", "version": "2.0.1",
+  "screen": "sports", "page": "index", "version": "2.0.3",
   "title": "{s:title}", "presentation": "section", "refresh": 300,
   "focus": { "initial": "sports-hero-details" },
   "params": {
@@ -153,7 +153,7 @@
         { "type": "use", "template": "vela:crest", "when": [{ "test": "env.small", "not": true }], "with": { "logo": "{side.logo}", "abbr": "{side.abbr}", "color": "{side|crest}", "size": "54px", "ring": "true" } },
         { "type": "use", "template": "vela:crest", "when": [{ "test": "env.small" }], "with": { "logo": "{side.logo}", "abbr": "{side.abbr}", "color": "{side|crest}", "size": "40px", "ring": "true" } },
         { "type": "text", "text": "{side.short}", "style": { "flex-shrink": "1", "font-size": "19px", "line-height": "1.25", "font-weight": "700", "color": "#ffffff", "line-clamp": "1", "text-overflow": "ellipsis" },
-          "small": { "font-size": "15px", "line-clamp": "1", "text-overflow": "ellipsis", "text-align": "center", "max-width": "100%" } }
+          "small": { "font-size": "13px", "text-align": "center", "width": "100%" } }
       ]
     },
 
@@ -181,21 +181,21 @@
 
         { "type": "box", "when": [{ "test": "e.sides" }], "style": { "flex-direction": "row", "align-items": "center", "justify-content": "space-between", "gap": "10px" }, "children": [
           { "type": "repeat", "over": "e.sides", "as": "side", "limit": 1, "item": { "type": "use", "template": "heroSide" } },
-          { "type": "box", "testId": "sports-hero-centre", "style": { "align-items": "center", "min-width": "170px", "max-width": "50%", "flex-shrink": "1" }, "small": { "min-width": "110px", "max-width": "60%" }, "children": [
-            { "type": "box", "when": [{ "test": "e.scored" }], "style": { "flex-direction": "row", "align-items": "center", "gap": "12px" }, "children": [
+          { "type": "box", "testId": "sports-hero-centre", "style": { "align-items": "center", "min-width": "170px", "max-width": "50%", "flex-shrink": "1" }, "small": { "min-width": "0px", "max-width": "60%" }, "children": [
+            { "type": "box", "when": [{ "test": "e.scored" }], "style": { "flex-direction": "row", "align-items": "center", "gap": "12px" }, "small": { "gap": "6px" }, "children": [
               { "type": "text", "testId": "sports-hero-away-score", "text": "{e.sides.0.score}", "onChange": { "value": "{e.sides.0.score}", "motion": "scoreFlash" },
-                "style": { "font-size": "52px", "line-height": "1.12", "font-weight": "800", "color": "#ffffff", "font-variant-numeric": "tabular-nums" }, "small": { "font-size": "38px" } },
-              { "type": "text", "text": "–", "style": { "font-size": "34px", "line-height": "1.25", "font-weight": "300", "color": "#ffffff99" }, "small": { "font-size": "26px" } },
+                "style": { "font-size": "52px", "line-height": "1.12", "font-weight": "800", "color": "#ffffff", "font-variant-numeric": "tabular-nums" }, "small": { "font-size": "30px" } },
+              { "type": "text", "text": "–", "style": { "font-size": "34px", "line-height": "1.25", "font-weight": "300", "color": "#ffffff99" }, "small": { "font-size": "22px" } },
               { "type": "text", "testId": "sports-hero-home-score", "text": "{e.sides.1.score}", "onChange": { "value": "{e.sides.1.score}", "motion": "scoreFlash" },
-                "style": { "font-size": "52px", "line-height": "1.12", "font-weight": "800", "color": "#ffffff", "font-variant-numeric": "tabular-nums" }, "small": { "font-size": "38px" } } ] },
+                "style": { "font-size": "52px", "line-height": "1.12", "font-weight": "800", "color": "#ffffff", "font-variant-numeric": "tabular-nums" }, "small": { "font-size": "30px" } } ] },
             { "type": "box", "when": [{ "test": "e.scored", "not": true }, { "test": "e.spoiler" }], "style": { "flex-direction": "row", "align-items": "center", "gap": "8px" }, "children": [
               { "type": "icon", "symbol": "eye-off", "style": { "width": "18px", "height": "18px", "color": "#ffffffcc" } },
               { "type": "text", "text": "{s:spoilersHidden}", "style": { "font-size": "15px", "line-height": "1.25", "font-weight": "650", "color": "#ffffffd9" } } ] },
             { "type": "text", "text": "{e.start|start}", "when": [{ "test": "e.scored", "not": true }, { "test": "e.spoiler", "not": true }, { "test": "e.phase", "is": "eq", "value": "upcoming" }],
               "style": { "font-size": "32px", "line-height": "1.25", "font-weight": "800", "color": "#ffffff", "font-variant-numeric": "tabular-nums", "line-clamp": "1", "text-overflow": "ellipsis" }, "small": { "font-size": "24px" } },
-            { "type": "text", "text": "{e.detail}{e.situation.0.value| · }{e.situation.1.value| · }", "when": [{ "test": "e.phase", "is": "ne", "value": "upcoming" }],
+            { "type": "text", "text": "{e.detail}{e.situation.0.value| · }{e.situation.1.value| · }", "when": [{ "test": "e.phase", "is": "ne", "value": "upcoming" }, { "test": "env.small", "not": true }],
               "style": { "margin-top": "4px", "font-size": "12.5px", "line-height": "1.25", "font-weight": "650", "color": "$palette.onTeam", "text-align": "center", "line-clamp": "2", "text-overflow": "ellipsis" } },
-            { "type": "text", "text": "{e.situation.0.value}{e.situation.1.value| · }", "when": [{ "test": "e.phase", "is": "eq", "value": "upcoming" }, { "test": "e.situation.0.value" }],
+            { "type": "text", "text": "{e.situation.0.value}{e.situation.1.value| · }", "when": [{ "test": "e.phase", "is": "eq", "value": "upcoming" }, { "test": "e.situation.0.value" }, { "test": "env.small", "not": true }],
               "style": { "margin-top": "4px", "font-size": "12.5px", "line-height": "1.25", "font-weight": "650", "color": "$palette.onTeam", "text-align": "center", "line-clamp": "2", "text-overflow": "ellipsis" } } ] },
           { "type": "repeat", "over": "e.sides", "as": "side", "skip": 1, "limit": 1, "item": {
             "type": "box", "style": { "flex": "1", "flex-direction": "row-reverse", "align-items": "center", "gap": "12px" }, "small": { "flex-direction": "column" },
@@ -203,8 +203,12 @@
               { "type": "use", "template": "vela:crest", "when": [{ "test": "env.small", "not": true }], "with": { "logo": "{side.logo}", "abbr": "{side.abbr}", "color": "{side|crest}", "size": "54px", "ring": "true" } },
         { "type": "use", "template": "vela:crest", "when": [{ "test": "env.small" }], "with": { "logo": "{side.logo}", "abbr": "{side.abbr}", "color": "{side|crest}", "size": "40px", "ring": "true" } },
               { "type": "text", "text": "{side.short}", "style": { "flex-shrink": "1", "text-align": "right", "font-size": "19px", "line-height": "1.25", "font-weight": "700", "color": "#ffffff", "line-clamp": "1", "text-overflow": "ellipsis" },
-                "small": { "font-size": "15px", "line-clamp": "1", "text-overflow": "ellipsis", "text-align": "center", "max-width": "100%" } } ] } }
+                "small": { "font-size": "13px", "text-align": "center", "width": "100%" } } ] } }
         ] },
+        { "type": "text", "testId": "sports-hero-status", "text": "{e.detail}{e.situation.0.value| · }{e.situation.1.value| · }", "when": [{ "test": "e.phase", "is": "ne", "value": "upcoming" }, { "test": "env.small" }, { "test": "e.sides" }],
+          "style": { "font-size": "12.5px", "line-height": "1.25", "font-weight": "650", "color": "$palette.onTeam", "text-align": "center", "line-clamp": "2", "text-overflow": "ellipsis" } },
+        { "type": "text", "testId": "sports-hero-status", "text": "{e.situation.0.value}{e.situation.1.value| · }", "when": [{ "test": "e.phase", "is": "eq", "value": "upcoming" }, { "test": "e.situation.0.value" }, { "test": "env.small" }, { "test": "e.sides" }],
+          "style": { "font-size": "12.5px", "line-height": "1.25", "font-weight": "650", "color": "$palette.onTeam", "text-align": "center", "line-clamp": "2", "text-overflow": "ellipsis" } },
 
         { "type": "box", "when": [{ "test": "e.sides", "not": true }], "style": { "gap": "8px" }, "children": [
           { "type": "text", "text": "{e.title}", "style": { "font-size": "24px", "line-height": "1.25", "font-weight": "800", "color": "#ffffff", "line-clamp": "1", "text-overflow": "ellipsis" } },

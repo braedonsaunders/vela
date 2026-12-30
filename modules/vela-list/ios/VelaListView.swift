@@ -106,6 +106,9 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     var active = true
     var autoFocus = false
     private var revealPending = false
+    #if os(iOS)
+    private var revealedMenuChoice: String?
+    #endif
     var trap = false
     var columns = 1
     var still = false
@@ -149,9 +152,12 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
     override func layoutSubviews() {
         super.layoutSubviews()
         collection.frame = bounds
-        if revealPending, bounds.height > 0 {
+        #if os(iOS)
+        revealMenuChoice()
+        #endif
+        if revealPending, let preferred, collection.bounds.height > 0 {
+            reveal(preferred)
             revealPending = false
-            if let preferred { reveal(preferred) }
         }
         acquireFocus()
         requestWindow()
@@ -244,12 +250,26 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
             pendingPatch = nil
             applyPatch(patch)
         }
-        // Rows can arrive before the list has a height: centring one then would leave the first row half hidden.
-        if initial, let preferred, !initialFocus.isEmpty {
-            if bounds.height > 0 { reveal(preferred) } else { revealPending = true; setNeedsLayout() }
+        // Menus on touch can stay mounted between opens. Reveal the current
+        // selection after laying out the inner collection on each activation.
+        #if os(iOS)
+        if isMenu {
+            setNeedsLayout()
+        } else {
+            revealInitial(initial)
         }
+        #else
+        revealInitial(initial)
+        #endif
         requestWindow()
         if !tookFocus { acquireFocus() }
+    }
+
+    private func revealInitial(_ initial: Bool) {
+        // The Expo view can have a height before it has laid out the collection.
+        if initial, let preferred, !initialFocus.isEmpty {
+            if collection.bounds.height > 0 { reveal(preferred) } else { revealPending = true; setNeedsLayout() }
+        }
     }
 
     func setPalette(_ json: String) {
@@ -273,6 +293,8 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         longPress.isEnabled = active && hasRowMenu
         #if os(iOS)
         collection.scrollsToTop = active && statusBarTop
+        if !active { revealedMenuChoice = nil }
+        if active, isMenu, revealedMenuChoice != initialFocus { setNeedsLayout() }
         #endif
         for case let cell as DrawnCell in collection.visibleCells {
             guard let path = collection.indexPath(for: cell), rows.indices.contains(path.item) else { continue }
@@ -299,9 +321,27 @@ final class VelaListView: ExpoView, UICollectionViewDataSource, UICollectionView
         guard rows.indices.contains(path.item) else { return }
         collection.layoutIfNeeded()
         guard collection.numberOfItems(inSection: 0) > path.item else { return }
+        #if os(iOS)
+        guard let frame = listLayout.layoutAttributesForItem(at: path)?.frame,
+              let y = listRevealOffset(row: frame, viewportHeight: collection.bounds.height,
+                                       contentHeight: collection.contentSize.height) else { return }
+        collection.setContentOffset(CGPoint(x: collection.contentOffset.x, y: y), animated: false)
+        #else
         collection.scrollToItem(at: path, at: .centeredVertically, animated: false)
+        #endif
         collection.layoutIfNeeded()
     }
+
+    #if os(iOS)
+    private func revealMenuChoice() {
+        guard isMenu, active, collection.bounds.height > 0, revealedMenuChoice != initialFocus,
+              !rows.isEmpty else { return }
+        let target = indices[initialFocus].map { IndexPath(item: $0, section: 0) } ?? preferred
+        guard let target else { return }
+        revealedMenuChoice = initialFocus
+        reveal(target)
+    }
+    #endif
 
     #if os(tvOS)
     override var preferredFocusEnvironments: [UIFocusEnvironment] { [collection] }

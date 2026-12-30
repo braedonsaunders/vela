@@ -280,3 +280,25 @@ test('a buffered original-file scrub releases its temporary seek after assigning
     if (!hasDocument) delete page.document;
   }
 });
+
+test('native live repair waits for Safari to expose a seekable range before moving the clock', async () => {
+  const video = Object.assign(new EventTarget(), {
+    currentTime: 10, paused: false, readyState: 4, duration: Infinity, muted: true, volume: 0,
+    seekable: { length: 1, start: (): number => 0, end: (): number => 0 },
+  });
+  const host = createHostContext(video as unknown as HTMLVideoElement, () => {}, undefined, false, undefined, {} as never);
+  clearInterval(host.lifecycle.timer);
+  try {
+    host.media.backend = 'native-hls';
+    host.media.nativeOrigin = 90;
+    host.playback.wantsPlay = false;
+    const command = { id: 1, type: 'seek', seconds: 115, liveRecovery: true } as const;
+    await seekFromCommand(host, command);
+    expect(video.currentTime).toBe(10);
+    video.seekable = { length: 1, start: () => 5, end: () => 20 };
+    await seekFromCommand(host, command);
+    expect(video.currentTime).toBe(20);
+  } finally {
+    detachMedia(host);
+  }
+});

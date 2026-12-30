@@ -40,6 +40,8 @@ export type TvFocusMode = 'guided' | 'system' | 'none';
 export interface TvHostFacts {
   /** How D-pad focus is driven on this host. */
   tvFocus: TvFocusMode;
+  /** Focus can move without any viewer input or Vela focus request. */
+  autonomousFocus?: boolean;
   libraryPressScope?: ComponentType<LibraryPressScopeProps>;
   /** Whether a presented sheet shares the page's focus or owns a separate window. */
   modalFocus?: 'document' | 'window';
@@ -102,6 +104,11 @@ export function setTvHostFacts(next: TvHostFacts): void {
 /** The active host's TV focus mode. */
 export function tvFocus(): TvFocusMode {
   return facts.tvFocus;
+}
+
+export function hasAutonomousFocus(): boolean {
+  // A web page on a TV lands on its first control as it opens, as a native TV focus engine does.
+  return facts.autonomousFocus ?? isTvFormFactor();
 }
 
 export function libraryPressScope() {

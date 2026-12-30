@@ -6,6 +6,7 @@ import { activateSource } from './media';
 import { publishHostState } from './events';
 import { resetProgress } from './watchdog';
 import { playMedia } from './transport';
+import { nativeLiveStart } from './live-join';
 
 export async function seekPublished(context: HostContext, command: Extract<Command, { type: 'seekPublished' }>) {
   const token = context.session.controller.token();
@@ -58,6 +59,22 @@ export async function seekFromCommand(
     (readDuration(context) !== null && command.seconds > readDuration(context)!)
   )
     throw new Error('Seek outside media timeline');
+  if (command.liveRecovery && context.media.backend === 'native-hls') {
+    const video = context.surface.video;
+    const at = nativeLiveStart(nativeSeekTime(command.seconds, context.media.nativeOrigin), video.seekable);
+    if (at !== null) {
+      resetProgress(context, at + context.media.nativeOrigin);
+      video.currentTime = at;
+      if (context.playback.wantsPlay) void playMedia(context);
+    }
+    return true;
+  }
+  if (command.liveRecovery && context.media.pipeline && context.media.source) {
+    const token = context.session.controller.token();
+    await seekPublished(context, { type: 'seekPublished', id: command.id, seconds: command.seconds,
+      sourceGeneration: token.source, seekGeneration: token.seek, pathId: context.media.source.id });
+    return true;
+  }
   if (context.session.current?.live && context.media.runtime?.live) {
     const original = context.media.runtime;
     const bounds = original.live;

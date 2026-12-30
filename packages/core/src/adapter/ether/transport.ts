@@ -23,6 +23,8 @@ export interface RequestOptions {
    * into the old body). The answer still replaces a cacheable entry.
    */
   fresh?: boolean;
+  /** Reject unreadable JSON envelopes before keeping their validators. */
+  accepts?: (body: unknown) => boolean;
   /** Refresh and resend once on 401 (default true). */
   retryAuth?: boolean;
   /** A request completing a challenge may require the same bearer that opened it. */
@@ -120,19 +122,26 @@ export class EtherTransport {
     const key = cacheable ? this.cacheKey(tokens, identity) : '';
     const guideListings = path === '/live/guide' || path.startsWith('/live/guide?') || path === '/live/guide/window';
     const cache = guideListings ? this.guideCache : this.cache;
-    const cached = cacheable && !fresh ? cache.get(key) ?? (persistent ? persistentRead(key) : undefined) : undefined;
+    let cached = cacheable && !fresh ? cache.get(key) ?? (persistent ? persistentRead(key) : undefined) : undefined;
+    let repair = cached === null;
+    if (cached && options.accepts && !options.accepts(cached.body)) {
+      cache.delete(key);
+      if (persistent) persistentDelete(key);
+      cached = undefined;
+      repair = true;
+    }
     if (cached) {
       if (guideListings) cache.delete(key);
       cache.set(key, cached);
     }
-    const send = async (token: Token, useCache = true) => {
+    const send = async (token: Token, useCache = true, repair = false) => {
       signal?.throwIfAborted();
-      const headers: Record<string, string> = fresh ? uncached(options.headers) : { ...options.headers };
+      const headers: Record<string, string> = fresh || repair ? uncached(options.headers, repair) : { ...options.headers };
       if (body !== undefined) headers['Content-Type'] = 'application/json';
       if (cached && useCache) headers['If-None-Match'] = cached.etag;
       const init: RequestInit = { method, signal, headers };
       if (options.keepalive) init.keepalive = true;
-      if (fresh) init.cache = 'no-store';
+      if (fresh || repair) init.cache = repair ? 'reload' : 'no-store';
       if (body !== undefined) init.body = JSON.stringify(body);
       if (!options.finishResponse || !signal) return this.fetchBound(`/vela/v0${path}`, init, token, options.mark);
       const request = new AbortController();
@@ -144,7 +153,7 @@ export class EtherTransport {
         signal.removeEventListener('abort', abort);
       }
     };
-    let response = await send(tokens);
+    let response = await send(tokens, true, repair);
     // A native response reads its status and headers from the platform on every access: once each.
     let status = response.status;
     // An expired Studio preview token is not the session's: no token rotation for it.
@@ -152,15 +161,40 @@ export class EtherTransport {
       options.mark?.('http_auth_refresh');
       tokens = await abortable(this.refresh(tokens), signal);
       signal?.throwIfAborted();
-      response = await send(tokens, false);
+      response = await send(tokens, false, repair);
       status = response.status;
     }
-    if (status === 304 && cached) return cached.body as T;
+    if (status === 304 && cached && (!tokens || key === this.cacheKey(tokens, identity))) return cached.body as T;
+    if (status === 304 && method === 'GET' && !repair) {
+      repair = true;
+      response = await send(tokens, false, true);
+      status = response.status;
+    }
     if (status < 200 || status >= 300) throw await this.failure(response, signal);
     // A mutation may answer with no body (favourites, multiview ends).
-    if (status === 204) return undefined as T;
+    if (status === 204 && !options.accepts) return undefined as T;
     const reading = performance.now();
-    const value = await response.json() as T;
+    const decode = async (reply: Response): Promise<T> => {
+      const value = await reply.json() as T;
+      if (options.accepts && !options.accepts(value)) throw new SyntaxError('Unreadable JSON response');
+      return value;
+    };
+    let value: T;
+    try {
+      value = await decode(response);
+    } catch (error) {
+      signal?.throwIfAborted();
+      // A native or browser cache can return a damaged body as a successful HTTP response.
+      // Replace it with a network read, without our validator or the HTTP stack's.
+      if (method !== 'GET' || repair) throw error;
+      if (cached && cache.get(key) === cached) {
+        cache.delete(key);
+        if (persistent) persistentDelete(key);
+      }
+      response = await send(tokens, false, true);
+      if (!response.ok) throw await this.failure(response, signal);
+      value = await decode(response);
+    }
     if (path.startsWith('/live/')) guideModelTrace('body', Math.round(performance.now() - reading));
     if (!options.finishResponse) signal?.throwIfAborted();
     if (!cacheable) return value;
@@ -393,10 +427,10 @@ export class EtherTransport {
  * Expo's native fetch drops that option, so its HTTP cache needs explicit request directives.
  * Strip caller-supplied validators in either case.
  */
-function uncached(headers: Record<string, string> = {}): Record<string, string> {
+function uncached(headers: Record<string, string> = {}, repair = false): Record<string, string> {
   const kept = Object.fromEntries(Object.entries(headers).filter(([name]) => !/^(if-none-match|if-modified-since|if-match|if-unmodified-since|if-range|cache-control|pragma)$/i.test(name)));
   return typeof document === 'undefined'
-    ? { ...kept, 'Cache-Control': 'no-cache, no-store', Pragma: 'no-cache' }
+    ? { ...kept, 'Cache-Control': repair ? 'no-cache' : 'no-cache, no-store', Pragma: 'no-cache' }
     : kept;
 }
 
@@ -411,15 +445,15 @@ const storage = (): SessionCache | undefined => {
   try { return (globalThis as typeof globalThis & { sessionStorage?: SessionCache }).sessionStorage; } catch { return undefined; }
 };
 const persistentKey = (key: string) => `vela.bootstrap.${refreshIdempotencyKey(key)}`;
-function persistentRead(key: string): CacheEntry | undefined {
+function persistentRead(key: string): CacheEntry | null | undefined {
   try {
     const saved = storage()?.getItem(persistentKey(key));
-    if (!saved) return undefined;
+    if (saved == null) return undefined;
     const parsed = JSON.parse(saved) as { key?: unknown; entry?: CacheEntry };
-    if (parsed.key === key && typeof parsed.entry?.etag === 'string') return parsed.entry;
+    if (parsed.key === key && typeof parsed.entry?.etag === 'string' && Object.hasOwn(parsed.entry, 'body')) return parsed.entry;
   } catch { /* Storage is an optional reload optimization. */ }
   persistentDelete(key);
-  return undefined;
+  return null;
 }
 function persistentWrite(key: string, entry: CacheEntry): void {
   try { storage()?.setItem(persistentKey(key), JSON.stringify({ key, entry })); } catch { /* Private/quota-limited browsers keep the memory cache. */ }

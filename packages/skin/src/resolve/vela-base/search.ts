@@ -248,13 +248,15 @@ const liveTile: Node = {
         'overflow-x': 'hidden',
         'overflow-y': 'hidden',
         'background-image': placeholder(160),
+        'pointer-events': 'none',
         'box-shadow': '0px 10px 24px -12px $ui.shadow, 0px 0px 0px 1px $ui.glassEdge',
       },
       children: [...picture, ...airing],
     },
     {
       type: 'box',
-      style: { ...column('3px'), 'padding-left': '2px', 'padding-right': '2px' },
+      // The caption and picture share the full tile's press target.
+      style: { ...column('3px'), 'padding-left': '2px', 'padding-right': '2px', 'pointer-events': 'none' },
       children: [
         {
           type: 'text',

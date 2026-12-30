@@ -285,7 +285,7 @@ describe('EtherAdapter', () => {
     const seen = routeFetch({ 'GET /vela/v0/bootstrap': () => {
       calls++;
       return calls === 3 ? new Response(null, { status: 304 })
-        : Response.json({ heroes: [{ artwork: calls === 1 ? 'expired' : 'fresh' }] }, { headers: { ETag: `"${calls}"` } });
+        : Response.json({ rows: [], heroes: [{ artwork: calls === 1 ? 'expired' : 'fresh' }] }, { headers: { ETag: `"${calls}"` } });
     } });
     const adapter = ether();
     await adapter.home();
@@ -336,6 +336,19 @@ describe('EtherAdapter', () => {
       expect(await ether().home()).toEqual(answer as never);
       expect(seen[1]!.headers.get('if-none-match')).toBe('"bootstrap-1"');
       expect(values.size).toBe(1);
+
+      const key = [...values.keys()][0]!;
+      for (const corrupt of ['', '{"entry":', '{"entry":{"etag":"old"}}']) {
+        values.set(key, corrupt);
+        const recovery = routeFetch({ 'GET /vela/v0/bootstrap': () => {
+          expect(values.has(key)).toBe(false);
+          return Response.json(answer, { headers: { ETag: '"repaired"' } });
+        } });
+        expect(await ether().home()).toEqual(answer as never);
+        expect(recovery).toHaveLength(1);
+        expect(recovery[0]!.headers.has('if-none-match')).toBe(false);
+        expect(JSON.parse(values.get(key)!).entry.etag).toBe('"repaired"');
+      }
     } finally {
       if (previous) Object.defineProperty(globalThis, 'sessionStorage', previous);
       else Reflect.deleteProperty(globalThis, 'sessionStorage');

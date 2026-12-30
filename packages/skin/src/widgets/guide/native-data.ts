@@ -5,6 +5,19 @@ import type { GuideLook } from './look';
 import { logoIdentity } from './logo';
 import { prefetchRows } from './navigation';
 
+/** Native event maps may carry a null drive when the viewport is at rest. */
+export function nativeGuideMoving({ moving, drive }: { moving?: boolean | null; drive?: string | null }): boolean {
+  return moving ?? (drive != null && drive !== 'rest');
+}
+
+/** Reserve the wide row band only on a host that reports when touch travel settles. */
+export function settledTouchRowRunway({ capable, small, compact, nowList, moving, drive }: {
+  capable?: boolean; small?: boolean; compact?: boolean; nowList?: boolean;
+  moving?: boolean | null; drive?: string | null;
+}): boolean {
+  return capable === true && !small && !compact && !nowList && moving !== true && (drive == null || drive === 'rest');
+}
+
 /** Programme geometry crosses the bridge only for the retained time window. */
 export function nativeGuideChannels(rows: GuideChannel[], from: number, to: number, android?: { epoch?: number }) {
   return rows.map(c => {
@@ -122,7 +135,18 @@ export function guideRowDelivery<T extends { id: string }>() {
   let acknowledged = 0;
   let delivery = 0;
   const pending = new Map<number, { rows: Map<string, Version>; writes: Map<string, Version> }>();
+  let sent: { rows: readonly T[]; frame: string } | undefined;
   return {
+    /** The page can render again right after a direct delivery. The view decodes its newest delivery
+     * last, so sending the same rows and frame once more would only cost time. */
+    repeats(rows: readonly T[], frame: string) {
+      const same = sent !== undefined && sent.frame === frame && sent.rows.length === rows.length &&
+        rows.every((row, i) => row === sent!.rows[i]);
+      sent = { rows, frame };
+      return same;
+    },
+    /** A delivery that never reached the view must not count as the one it shows. */
+    lost() { sent = undefined; },
     send(current: readonly T[], full = false) {
       if (full || pending.size >= 8) {
         confirmed.clear();
@@ -156,6 +180,7 @@ export function guideRowDelivery<T extends { id: string }>() {
       const packet = pending.get(serial);
       if (!packet) return false;
       if (needsFull) {
+        sent = undefined;
         confirmed.clear();
         pending.clear();
         acknowledged = 0;
@@ -258,6 +283,25 @@ export function nativeTouchDrawingWindow(viewport: { from: number; to: number; r
   return { from: Math.max(0, first - gutter), to: Math.min(minutes, last + gutter) };
 }
 
+/** Stage one additional guide bucket for the next rightward iPad gesture. */
+export function appleTabletGuideRead(viewport: { from: number; to: number }, minutes: number) {
+  const blockMinutes = 180;
+  const from = Math.floor((viewport.from - 120) / blockMinutes) * blockMinutes;
+  const nearTo = Math.ceil((viewport.to + 120) / blockMinutes) * blockMinutes;
+  return {
+    from,
+    to: nearTo + Math.max(0, Math.min(blockMinutes, minutes - nearTo)),
+    near: { from, to: nearTo, blockMinutes },
+  };
+}
+
+/** Send the prefetched cells to UIKit before the finger reaches them. */
+export function appleTabletGuideDrawingWindow(viewport: { from: number; to: number; requestedMinute?: number | null },
+  minutes: number) {
+  const window = nativeTouchDrawingWindow(viewport, minutes);
+  return { ...window, to: Math.min(minutes, window.to + 180) };
+}
+
 /**
  * Query the same three-hour buckets while the finger and fling stay nearby.
  * Extend beyond the predicted edge and keep a bucket behind for a reversal.
@@ -347,6 +391,11 @@ export function nativeGuideCommandChannel(channel: string | undefined, touch: bo
   current: string, selected: string, index: ReadonlyMap<string, number>): string {
   if (selfDrawn && !touch) return channel || (index.has(current) ? current : selected);
   return channel ?? (touch && !focus ? '' : selected);
+}
+
+export function nativeGuidePlaybackTarget(retain: boolean, watchedChannel: string, cursor: { channel: string; minute: number }) {
+  if (retain) return { ...cursor, retainPosition: true };
+  return { channel: watchedChannel, minute: cursor.minute, retainPosition: false };
 }
 
 export function nativeTouchChannelCount(count: number): string {

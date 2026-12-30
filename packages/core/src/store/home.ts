@@ -1,7 +1,7 @@
 // Home: the server's heroes and rows, more rows as the viewer scrolls, more items as a row pages,
 // and the libraries the shell lists as destinations.
 import type * as V from '../wire';
-import { libraryExperience } from '../library-presentation';
+import { libraryCardArtwork, libraryExperience } from '../library-presentation';
 import { canOpenCard, canOpenExperience, isInteractiveLibrary, visibleHome } from '../library-visibility';
 import { mediaClass } from '../media';
 import { hasClientDeclaration, hasLateLibraries, needsHomeChannelProbe, type LateLibraries } from '../adapter/capabilities';
@@ -20,7 +20,7 @@ import type { Session } from './session';
 import { failed, idle, loading, ready, type Load, type Loadable, type StateBox } from './state';
 import type { VelaState } from './index';
 import { withReadRetry, type ReadRetryOptions } from './read-retry';
-import { shownHeroCards, withNamedLibraries, withoutHiddenLibraries } from '../library-order';
+import { keepsHeroTitles, shownHeroCards, withNamedLibraries, withoutHiddenLibraries } from '../library-order';
 import { homeHiddenLibraries } from './library-orders';
 import { watchlistBootstrap } from './watchlist';
 
@@ -975,7 +975,7 @@ export class Home {
       maxWaitSeconds: 60,
       retryTransient: error => error instanceof VelaError
         ? (error.status >= 500 && error.status < 600) || (error.status === 409 && error.detail.code === 'bootstrap_changed')
-        : error instanceof TypeError,
+        : error instanceof TypeError || error instanceof SyntaxError,
     });
   }
 
@@ -1019,8 +1019,8 @@ export class Home {
         const data = await connection.adapter.row(row.id, next.nextCursor, PAGE_ITEMS).catch(() => undefined);
         if (!data || data.id !== row.id || data.continuation === 'more' && !data.nextCursor) break;
         const items = data.items
-          .filter(item => row.purpose === 'watchlist' || item.kind !== 'title' || !featured.has(item.title.id))
-          .map(item => entry(item, images, this.artWidth()))
+          .filter(item => keepsHeroTitles(row.purpose) || item.kind !== 'title' || !featured.has(item.title.id))
+          .map(item => libraryCardArtwork(entry(item, images, this.artWidth()), row.card))
           .filter(item => !seen.has(item.id) && !!seen.add(item.id));
         next = { ...next, items: [...next.items, ...items], nextCursor: data.nextCursor ?? '', continuation: data.continuation };
       }
@@ -1029,20 +1029,20 @@ export class Home {
     return { home: { ...fresh, rows }, capabilities, watchlist: bootstrap.watchlist };
   }
 
-  /** The titles of the heroes Home shows (the first six the viewer sees), which its rows' later
-   * pages leave out; a candidate ranked after them keeps its card. */
+  /** The titles of the heroes Home shows (the first six the viewer sees), which the later pages
+   * of suggestion rows leave out; a candidate ranked after them keeps its card. */
   private shownHeroIds(model: HomeModel): Set<string> {
     return new Set(shownHeroCards(model.hero.filter(card => canOpenCard(this.session.librarySupport, card, this.blocked)), homeHiddenLibraries(this.box.get())).map(card => card.id));
   }
 
-  /** A further page of Home's rows: without the heroes' titles and without rows already listed. */
+  /** A further page of Home's rows: suggestions without the heroes' titles, and without rows already listed. */
   private pageRows(model: HomeModel, rows: (V.Row | V.SurfaceRow)[], images: Awaited<ReturnType<Connection['images']>>): Row[] {
     const featured = this.shownHeroIds(model);
     const known = new Set(model.rows.map(row => row.id));
     return rows
       .filter(row => !known.has(row.id) && !!known.add(row.id))
       .map(row => {
-        if (isSurfaceRow(row) || row.purpose === 'watchlist') return feedRow(row, images, this.artWidth());
+        if (isSurfaceRow(row) || keepsHeroTitles(row.purpose)) return feedRow(row, images, this.artWidth());
         const items = row.items.filter(item => item.kind !== 'title' || !featured.has(item.title.id));
         return feedRow({ ...row, items }, images, this.artWidth());
       })
@@ -1204,8 +1204,8 @@ export class Home {
           if (!home.value || !current || current.nextCursor !== read || trusted !== this.trusted) return home;
           const seen = new Set(current.items.map(item => item.id));
           const items = data.items
-            .filter(item => current.purpose === 'watchlist' || item.kind !== 'title' || !featured.has(item.title.id))
-            .map(item => entry(item, images, this.artWidth()))
+            .filter(item => keepsHeroTitles(current.purpose) || item.kind !== 'title' || !featured.has(item.title.id))
+            .map(item => libraryCardArtwork(entry(item, images, this.artWidth()), current.card))
             .filter(item => !seen.has(item.id) && !!seen.add(item.id));
           // Cards a library was named for while the page was read take it.
           const named = withNamedLibraries(items, this.namedLibraries());

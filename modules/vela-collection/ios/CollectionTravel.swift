@@ -1,3 +1,4 @@
+import Foundation
 import CoreGraphics
 
 func collectionRangeLead(distance: CGFloat, pitch: CGFloat, cardsPerStep: Int, elapsed: Double) -> Int {
@@ -69,4 +70,68 @@ public struct BrowseFocusChoice<T> {
         if let outlined, let frame, HomeGlideVisibility(frame: frame, in: viewport) != .hidden { return outlined }
         return target
     }
+}
+/// Speculative posters occupy full rows ahead of the viewport. Treat the
+/// reported travel lead as cards, so narrow and wide grids warm similar rows.
+func collectionPosterRange(first: Int, end: Int, columns: Int, total: Int, lead: Int) -> Range<Int> {
+    let rows = min(8, max(3, (abs(lead) + columns - 1) / columns))
+    if lead < 0 {
+        let edge = min(total, max(0, first) / columns * columns)
+        return max(0, edge - columns * rows)..<edge
+    }
+    let edge = min(total, (max(0, end) + columns - 1) / columns * columns)
+    return edge..<min(total, edge + columns * rows)
+}
+
+/// Keep a cheap, separately cached thumbnail without upscaling small sources.
+func collectionPreviewSize(width: Int, height: Int) -> (width: Int, height: Int)? {
+    let edge = max(width, height)
+    guard min(width, height) > 0, edge > 96 else { return nil }
+    let scale = 96.0 / Double(edge)
+    return (max(1, Int((Double(width) * scale).rounded())),
+            max(1, Int((Double(height) * scale).rounded())))
+}
+
+
+struct CollectionArtworkProgress<Key: Hashable, Image> {
+    private(set) var images: [Key: Image]
+    private var pending: Set<Key>
+
+    init(pending: Set<Key>, cached: [Key: Image]) {
+        self.pending = pending
+        images = cached
+    }
+
+    var settled: Bool { pending.isEmpty }
+
+    @discardableResult
+    mutating func preview(_ image: Image, for key: Key) -> Bool {
+        guard pending.contains(key), images[key] == nil else { return false }
+        images[key] = image
+        return true
+    }
+
+    mutating func finish(_ image: Image?, for key: Key) {
+        guard pending.remove(key) != nil else { return }
+        if let image { images[key] = image }
+    }
+}
+
+
+/// Only rewrite image proxy sizes that the server advertises in its artwork URL.
+func collectionPreviewURI(_ uri: String, width: Int) -> String {
+    guard width > 0, var url = URLComponents(string: uri), ["http", "https"].contains(url.scheme ?? "") else { return uri }
+    let parameter: String
+    if url.path.hasPrefix("/vela/v0/images/") { parameter = "w" }
+    else if url.path.hasPrefix("/vela/v0/artwork/") { parameter = "width" }
+    else { return uri }
+    // Preserve the escaping of the other parameters, including artwork keys.
+    guard var query = url.percentEncodedQuery?.components(separatedBy: "&") else { return uri }
+    let prefix = parameter + "="
+    let matches = query.indices.filter { query[$0].hasPrefix(prefix) }
+    guard matches.count == 1, let index = matches.first,
+          let original = Int(query[index].dropFirst(prefix.count)), width < original else { return uri }
+    query[index] = prefix + String(width)
+    url.percentEncodedQuery = query.joined(separator: "&")
+    return url.string ?? uri
 }

@@ -86,6 +86,7 @@ export function freshCard(shown: Card | undefined, fresh: Card): Card {
   const next: Card = { ...fresh,
     poster: shown.poster || fresh.poster, posterFit: shown.poster ? shown.posterFit : fresh.posterFit,
     backdrop: shown.backdrop || fresh.backdrop, backdropFit: shown.backdrop ? shown.backdropFit : fresh.backdropFit,
+    backdropTitled: shown.backdrop ? shown.backdropTitled : fresh.backdropTitled,
     ...(shown.thumbnail || fresh.thumbnail ? { thumbnail: shown.thumbnail || fresh.thumbnail,
       thumbnailFit: shown.thumbnail ? shown.thumbnailFit : fresh.thumbnailFit } : {}),
     logo: shown.logo || fresh.logo };
@@ -96,7 +97,8 @@ export function freshCard(shown: Card | undefined, fresh: Card): Card {
  * card it still holds through freshCard. */
 export function freshRow(shown: Row | undefined, fresh: Row): Row {
   if (!shown) return fresh;
-  const known = new Map(shown.items.map(value => [value.id, value]));
+  // A row given another shape shows other pictures: those on show are the old shape's.
+  const known = new Map(shown.card === fresh.card ? shown.items.map(value => [value.id, value]) : []);
   const items = fresh.items.map(value => freshCard(known.get(value.id), value));
   const next = { ...fresh, items };
   const sameItems = items.length === shown.items.length && items.every((value, index) => value === shown.items[index]);
@@ -158,7 +160,7 @@ export function matchRows(shown: readonly Row[], fresh: readonly Row[]): Map<Row
 function adoptRow(shown: Row | undefined, fresh: Row): Row {
   if (!shown) return fresh;
   const drawn = drawnAs(shown);
-  const further = fresh.continuation === 'more' && shown.items.length > fresh.items.length
+  const further = shown.card === fresh.card && fresh.continuation === 'more' && shown.items.length > fresh.items.length
     && fresh.items.every((value, index) => shown.items[index]?.id === value.id);
   const { drawnAs: _, ...own } = fresh;
   const next: Row = { ...own, ...(drawn !== (fresh.key ?? fresh.id) ? { drawnAs: drawn } : {}),
@@ -209,6 +211,23 @@ export function refreshRows(current: Row[], fresh: Row[]): Row[] {
 }
 
 /**
+ * What the server announces beside Home (plugin screens and surfaces) is not layout: a plugin
+ * updated while the app is open names a new document address, and the next opening reads that one.
+ * One missing from this read keeps its place (a plugin restarting answers nothing for a moment);
+ * a full Home read settles who is there.
+ */
+function announced<T extends { id: string }>(current: T[], fresh: T[]): T[] {
+  if (sameValue(current, fresh)) return current;
+  const incoming = new Map(fresh.map(value => [value.id, value]));
+  const shown = new Set(current.map(value => value.id));
+  const next = current.every(value => incoming.has(value.id)) ? fresh
+    : [...current.map(value => incoming.get(value.id) ?? value), ...fresh.filter(value => !shown.has(value.id))];
+  const held = new Map(current.map(value => [value.id, value]));
+  const kept = next.map(value => { const old = held.get(value.id); return old && sameValue(old, value) ? old : value; });
+  return kept.length === current.length && kept.every((value, index) => value === current[index]) ? current : kept;
+}
+
+/**
  * A fresh Home read (its first page and any further pages read to cover what is shown) over Home on
  * show, with the new cursor for the next page. Ambient reads refresh the displayed rows in
  * place. The hero carousel keeps its titles and order, taking progress, library and resume data from the read.
@@ -229,9 +248,12 @@ export function adoptHome(current: HomeModel, fresh: HomeModel, keepLayout = fal
     const next = freshActions.get(action.heroId);
     return next && (action.action === 'resume' || next.action === 'resume') && !sameValue(action, next) ? next : action;
   });
-  const same = rows === current.rows && current.nextCursor === fresh.nextCursor && hero.every((value, index) => value === current.hero[index])
+  const screens = announced(current.screens, fresh.screens);
+  const surfaces = announced(current.surfaces, fresh.surfaces);
+  const same = rows === current.rows && screens === current.screens && surfaces === current.surfaces
+    && current.nextCursor === fresh.nextCursor && hero.every((value, index) => value === current.hero[index])
     && heroActions.every((value, index) => value === current.heroActions[index]);
-  return same ? current : { ...current, hero, heroActions, rows, nextCursor: fresh.nextCursor };
+  return same ? current : { ...current, hero, heroActions, rows, screens, surfaces, nextCursor: fresh.nextCursor };
 }
 
 /**

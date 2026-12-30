@@ -29,7 +29,13 @@ import { isTvFocus } from '@vela/skin/src/tv-focus';
 /** Titles the audio app opens in place: its roles (and the card kinds media titles carry). */
 const OPENS_IN_PLACE = ['artist', 'album', 'track', 'season', 'show', 'audiobook', 'part', 'series', 'episode', 'podcast', 'podcastEpisode'];
 
-export function ListenSection({ libraryId, at }: { libraryId: string; at: string | undefined }) {
+export function ListenSection({ libraryId, address }: { libraryId: string; address: { m?: string; id?: string } }) {
+  const { at, routeParams, routePlace } = useMemo(() => {
+    const { m, id: _library, ...rest } = address;
+    return { at: m, routeParams: rest, routePlace: placeOfAddress(m, rest) };
+    // Address values are stable even when the router returns a fresh params object.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [JSON.stringify(address)]);
   const vela = useVela();
   const store = vela.store;
   const base = vela.host('library', libraryId);
@@ -122,9 +128,11 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
   } : null, [base, go]);
   const goPlace = useCallback((next: ExperiencePlace, options?: { replace?: boolean }) => {
     const { m, rest } = addressOfPlace(next);
-    const to = { pathname: '/library/[id]' as const, params: { id: libraryId, m, ...rest } };
-    if (options?.replace) router.replace(to); else router.push(to);
-  }, [libraryId]);
+    if (options?.replace) {
+      const cleared = Object.fromEntries(Object.keys(routeParams).map(name => [name, undefined]));
+      router.setParams({ ...cleared, ...rest, m });
+    } else router.push({ pathname: '/library/[id]', params: { ...rest, id: libraryId, m } });
+  }, [libraryId, routeParams]);
   const back = useCallback(() => (router.canGoBack() ? router.back() : router.replace('/')), []);
   const setParams = useCallback((next: Record<string, string>) => router.setParams(next), []);
   const screenActions = useAppScreenActions({ host, back, setParams });
@@ -144,7 +152,7 @@ export function ListenSection({ libraryId, at }: { libraryId: string; at: string
     <TrackedHost host={host}>
       <MusicContext.Provider value={app}>
         <View pointerEvents="box-none" style={{ flex: 1 }}>
-          <ExperienceView experience="listen" libraryId={libraryId} place={placeOfAddress(allowedPlace ? at : undefined)} go={goPlace} host={host} active={focused} actions={screenActions} shell={shell} retainPage={isTvFocus() ? retainPage : undefined} />
+          <ExperienceView experience="listen" libraryId={libraryId} place={allowedPlace ? routePlace : placeOfAddress(undefined)} go={goPlace} host={host} active={focused} actions={screenActions} shell={shell} retainPage={isTvFocus() ? retainPage : undefined} />
           {playlistsAvailable !== false ? <PlaylistDrawer request={drawer} close={closeDrawer} /> : null}
           <ListenKeys store={store} app={keysApp} />
           {menu ? (

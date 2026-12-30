@@ -345,6 +345,7 @@ interface StoredImportJob {
   createdAt: number;
   polls: number;
   holdMatching: boolean;
+  automatic: boolean;
   name: string;
   description: string;
   artwork: V.ArtworkRef[];
@@ -431,6 +432,36 @@ function defaultImportCatalogue(presentTitle: (title: V.Title) => V.Title): {
   return { matched, unmatched };
 }
 
+/** The mock only needs the track forms used by the invented export fixtures. */
+function exportTracks(text: string): V.ImportSource[] {
+  const data = JSON.parse(text) as {
+    tracks?: { track?: string; artist?: string; album?: string }[];
+    playlists?: { items?: { track?: { trackName?: string; artistName?: string; albumName?: string } }[] }[];
+  };
+  const tracks = (data.tracks ?? []).map(row => ({ title: row.track, artist: row.artist, album: row.album }));
+  for (const playlist of data.playlists ?? []) {
+    for (const { track } of playlist.items ?? []) {
+      if (track) tracks.push({ title: track.trackName, artist: track.artistName, album: track.albumName });
+    }
+  }
+  return tracks.map(({ title, artist, album }) => {
+    if (typeof title !== 'string' || typeof artist !== 'string') throw new Error('Invalid track');
+    return { title, artist, ...(typeof album === 'string' ? { album } : {}) };
+  });
+}
+
+const lanterns: V.Title = {
+  ...mediaTitle('track-paper-boats-1-01')!,
+  id: 'track-mock-meadow-lanterns',
+  name: 'Lanterns',
+  showName: 'Mock Meadow',
+  media: {
+    class: 'music',
+    role: 'track',
+    parents: [{ id: 'album-mock-meadow-windows', name: 'Windows', role: 'album' }],
+  },
+};
+
 function parseImportFileText(
   file: { name: string; format: V.PlaylistImportFormat; text: string },
   presentTitle: (title: V.Title) => V.Title,
@@ -438,7 +469,9 @@ function parseImportFileText(
   const rawLines = file.text.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   const entries: { title: string; artist: string; album?: string; isrc?: string; durationSeconds?: number }[] = [];
 
-  if (file.format === 'm3u') {
+  if (file.format === 'json') {
+    entries.push(...exportTracks(file.text));
+  } else if (file.format === 'm3u') {
     let pendingInf: { title: string; artist: string; durationSeconds?: number } | undefined;
     for (const line of rawLines) {
       if (line.toUpperCase().startsWith('#EXTM3U')) continue;
@@ -484,7 +517,7 @@ function parseImportFileText(
     }
   }
 
-  if (!entries.length) return defaultImportCatalogue(presentTitle);
+  if (!entries.length && file.format !== 'json') return defaultImportCatalogue(presentTitle);
 
   const matched: V.PlaylistImportMatch[] = [];
   const unmatched: V.PlaylistImportUnmatched[] = [];
@@ -492,6 +525,7 @@ function parseImportFileText(
     const cleanTitle = entry.title.replace(/\.(flac|mp3|m4a|wav|ogg|aac)$/i, '').trim();
     const byIsrc = entry.isrc ? mediaGroups.tracks.find(t => t.media?.recordingId?.toLowerCase() === entry.isrc!.toLowerCase()) : undefined;
     const byName = !byIsrc ? mediaGroups.tracks.filter(t => t.name.toLowerCase() === cleanTitle.toLowerCase()) : [];
+    if (file.format === 'json' && cleanTitle === 'Lanterns' && entry.artist === 'Mock Meadow') byName.push(lanterns);
     const exact = byIsrc
       ?? (byName.length === 1
         ? byName[0]
@@ -505,11 +539,14 @@ function parseImportFileText(
       ...(entry.durationSeconds ? { durationSeconds: entry.durationSeconds } : {}),
     };
     if (exact && !isAmbiguous) {
+      const album = exact.media?.parents?.find(parent => parent.role === 'album')?.name;
+      const anotherAlbum = file.format === 'json' && album && entry.album && album !== entry.album;
       matched.push({
         index,
         source: { ...source, durationSeconds: source.durationSeconds ?? exact.durationSeconds },
         title: presentTitle(exact),
-        by: byIsrc ? 'isrc' : 'title',
+        by: anotherAlbum ? 'another_album' : byIsrc ? 'isrc' : 'title',
+        ...(anotherAlbum ? { matchedAlbum: album } : {}),
       });
     } else if (isAmbiguous || byName.length > 1) {
       unmatched.push({
@@ -540,6 +577,7 @@ export function startPlaylistImport(
   let name = 'Late Night Harbour Mix';
   let description = 'Imported from external music service · 11 tracks inspected across your library';
   let holdMatching = false;
+  let automatic = false;
   let catalogue: { matched: V.PlaylistImportMatch[]; unmatched: V.PlaylistImportUnmatched[] };
 
   if (hasUrl) {
@@ -554,13 +592,21 @@ export function startPlaylistImport(
     catalogue = defaultImportCatalogue(presentTitle);
   } else {
     const file = body.file!;
-    if (typeof file.name !== 'string' || !['m3u', 'csv'].includes(file.format) || typeof file.text !== 'string') {
-      return { status: 400, code: 'invalid_file', message: 'File name, format (m3u or csv) and text are required' };
+    if (typeof file.name !== 'string' || !['m3u', 'csv', 'json'].includes(file.format) || typeof file.text !== 'string') {
+      return { status: 400, code: 'invalid_file', message: 'File name, format (m3u, csv or json) and text are required' };
     }
-    name = file.name.replace(/\.(m3u8?|csv)$/i, '').replace(/[-_]+/g, ' ').trim() || 'Imported Playlist';
+    if (Buffer.byteLength(file.text, 'utf8') > 4 * 1024 * 1024) {
+      return { status: 400, code: 'file_too_large', message: 'The file exceeds 4 MiB' };
+    }
+    automatic = file.format === 'json';
+    name = file.name.replace(/\.(m3u8?|csv|json)$/i, '').replace(/[-_]+/g, ' ').trim() || 'Imported Playlist';
     description = `Imported from ${file.format.toUpperCase()} file (${file.name})`;
     holdMatching = /progress|matching/i.test(file.name);
-    catalogue = parseImportFileText(file, presentTitle);
+    try {
+      catalogue = parseImportFileText(file, presentTitle);
+    } catch {
+      return { status: 400, code: 'invalid_file', message: 'The file could not be read' };
+    }
   }
 
   const id = `import-${crypto.randomUUID().slice(0, 8)}`;
@@ -570,6 +616,7 @@ export function startPlaylistImport(
     createdAt: Date.now(),
     polls: 0,
     holdMatching,
+    automatic,
     name,
     description,
     artwork: [mediaArtwork('album-paper-boats', 'square')],
@@ -585,8 +632,9 @@ export function getPlaylistImport(id: string, forceState?: string | null): V.Pla
   job.polls++;
   const total = job.matched.length + job.unmatched.length;
   const effectiveState: V.PlaylistImport['state'] =
-    forceState === 'reading' || forceState === 'matching' || forceState === 'done'
+    forceState === 'reading' || forceState === 'matching' || forceState === 'done' || forceState === 'failed'
       ? forceState
+      : job.automatic && total >= 100 ? (Date.now() - job.createdAt < 8_000 ? 'matching' : 'done')
       : job.holdMatching && job.polls <= 3
         ? 'matching'
         : 'done';
@@ -599,21 +647,25 @@ export function getPlaylistImport(id: string, forceState?: string | null): V.Pla
       artwork: job.artwork,
       total,
       done: 0,
+      ...(job.automatic ? { applied: 0 } : {}),
       matched: [],
       unmatched: [],
     };
   }
-  if (effectiveState === 'matching') {
-    const done = Math.max(1, Math.min(total - 1, Math.ceil(total * 0.55)));
+  if (effectiveState === 'matching' || effectiveState === 'failed') {
+    const done = job.automatic ? Math.floor(total / 2) : Math.max(1, Math.min(total - 1, Math.ceil(total * 0.55)));
+    const matched = job.matched.filter(m => m.index < done);
     return {
       id: job.id,
-      state: 'matching',
+      state: effectiveState,
       name: job.name,
       description: job.description,
       artwork: job.artwork,
       total,
       done,
-      matched: job.matched.filter(m => m.index < done),
+      ...(job.automatic ? { applied: matched.length } : {}),
+      ...(effectiveState === 'failed' ? { error: 'import_failed' } : {}),
+      matched,
       unmatched: job.unmatched.filter(u => u.index < done),
     };
   }
@@ -625,6 +677,7 @@ export function getPlaylistImport(id: string, forceState?: string | null): V.Pla
     artwork: job.artwork,
     total,
     done: total,
+    ...(job.automatic ? { applied: job.matched.length } : {}),
     matched: job.matched,
     unmatched: job.unmatched,
   };

@@ -6,15 +6,18 @@ import { pagerEnds, pagerStep, type PagerState } from '../pager-book';
 import { mixColours } from '../resolve/colour-mix';
 import { Glyph } from '../widgets/common/controls';
 import { useLook } from '../widgets/common/look';
+import { isTvFocus } from '../tv-focus';
+import { PageFocusGroup } from '../escape';
 import { FocusBand } from './focus';
 
 const atBothEnds = { atStart: true, atEnd: true };
 
-export function PagedFocusBand({ children, scroller, style, compact = false }: {
+export function PagedFocusBand({ children, scroller, style, compact = false, trapFocusDown = false }: {
   children: ReactNode;
   scroller: RefObject<{ getScrollableNode(): unknown } | null>;
   style?: ViewStyle;
   compact?: boolean;
+  trapFocusDown?: boolean;
 }) {
   const [hover, setHover] = useState(false);
   const [ends, setEnds] = useState<PagerState>(atBothEnds);
@@ -39,7 +42,7 @@ export function PagedFocusBand({ children, scroller, style, compact = false }: {
     };
   }, [hover, scroller]);
 
-  if (Platform.OS !== 'web' || Platform.isTV) return <FocusBand style={style}>{children}</FocusBand>;
+  if (Platform.OS !== 'web' || Platform.isTV) return <FocusBand style={style} trapFocusDown={trapFocusDown}>{isTvFocus() ? <PageFocusGroup kind="row">{children}</PageFocusGroup> : children}</FocusBand>;
 
   const revealFocus: ViewProps['onFocus'] = event => {
     const element = scroller.current?.getScrollableNode();

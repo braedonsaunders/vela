@@ -7,10 +7,11 @@ import * as Font from 'expo-font';
 import { Platform, type TextStyle } from 'react-native';
 import { splitTop, withTokens } from './css';
 import { faceStyle, faceWeight, fontFaceRule } from './font-face';
+import { FaceTable, type Face } from './face-table';
 
-interface Face { name: string; weight: number | [number, number]; italic: boolean }
-
-const faces = new Map<string, Face[]>();
+const faces = new FaceTable();
+/** Which faces text can name now, for whoever keeps a translated text style. */
+export const faceRevision = () => faces.revision;
 const web = Platform.OS === 'web';
 
 /** System families the Apple platforms ship, usable by name in a stack. */
@@ -34,8 +35,6 @@ export async function loadFonts(fonts: Record<string, DocumentFont> | undefined,
   const css: string[] = [];
   const pending: Promise<void>[] = [];
   for (const font of Object.values(fonts ?? {})) {
-    const key = font.family.toLowerCase();
-    const list = faces.get(key) ?? [];
     for (const file of font.files) {
       // A face whose weight or style is not CSS's own value is not loaded (font-face.ts).
       if (faceWeight(file.weight) === undefined || faceStyle(file.style) === undefined) continue;
@@ -52,13 +51,8 @@ export async function loadFonts(fonts: Record<string, DocumentFont> | undefined,
       }
       if (/\.woff2?(\?|$)/i.test(file.url)) continue;
       const name = `${font.family}-${String(file.weight).replace(/\s+/g, '_')}${italic ? '-italic' : ''}`;
-      if (list.some(face => face.name === name)) continue;
-      list.push({ name, weight, italic });
-      pending.push(Font.loadAsync({ [name]: typeof found === 'number' ? found : { uri: href } }).catch(() => {
-        list.splice(list.findIndex(face => face.name === name), 1);
-      }));
+      pending.push(faces.add(font.family, { name, weight, italic }, () => Font.loadAsync({ [name]: typeof found === 'number' ? found : { uri: href } })));
     }
-    faces.set(key, list);
   }
   if (web && css.length && typeof document !== 'undefined') {
     const style = document.createElement('style');
@@ -68,7 +62,7 @@ export async function loadFonts(fonts: Record<string, DocumentFont> | undefined,
   await Promise.all(pending);
 }
 
-function nearest(list: Face[], weight: number, italic: boolean): Face | undefined {
+function nearest(list: readonly Face[], weight: number, italic: boolean): Face | undefined {
   const fits = (face: Face) => (Array.isArray(face.weight) ? weight >= face.weight[0] && weight <= face.weight[1] : face.weight === weight);
   const distance = (face: Face) => (Array.isArray(face.weight) ? 0 : Math.abs(face.weight - weight));
   const styled = list.filter(face => face.italic === italic);
@@ -85,8 +79,8 @@ export function fontFace(stack: string, weightRaw: string, italic: boolean): Tex
   if (web) return families.length ? { fontFamily: families.map(f => (/\s/.test(f) ? JSON.stringify(f) : f)).join(', '), fontWeight } : { fontWeight };
   for (const family of families) {
     const lower = family.toLowerCase();
-    const loaded = faces.get(lower);
-    if (loaded?.length) {
+    const loaded = faces.of(lower);
+    if (loaded.length) {
       const face = nearest(loaded, weight, italic);
       if (face) return { fontFamily: face.name };
     }

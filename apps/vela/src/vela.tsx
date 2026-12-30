@@ -75,7 +75,10 @@ import { readInterfaceSize, saveInterfaceSize } from './interface-size';
 import { APP_FONTS, assetSource, DOCUMENTS, initialDocument } from './documents';
 import { resolveSearchArtwork } from './asset-source';
 import { ExitConfirmation, useExitPreference } from './exit-confirmation';
+import { pickMusicImportFiles } from './data/music-import-picker';
 import { preferences } from './data/preferences';
+import { watchViewerVisibility } from './data/viewer-visibility';
+import { foregroundViewerStream, viewerEventsPlaybackBusy } from './viewer-event-playback';
 
 /** Device-wide download preferences (Wi-Fi only, storage cap). */
 export const DOWNLOAD_SETTINGS = 'downloads.settings';
@@ -287,6 +290,7 @@ async function start(store: Store): Promise<void> {
 }
 
 function AppProvider({ store, children, consoleUrl }: { store: Store; children: ReactNode; consoleUrl?: string }) {
+  useLayoutEffect(() => watchViewerVisibility(away => store.playback.setViewerVisible(!away)), [store]);
   const GuideSurface = useGuideSurface();
   // Pages and the player subscribe to their own values; player ticks must not
   // redraw the shell and every retained catalogue section behind the video.
@@ -304,6 +308,29 @@ function AppProvider({ store, children, consoleUrl }: { store: Store; children: 
     state.home.value?.liveAvailable, GuideSurface?.rowBudgetMs);
   const livePending = liveSettling || auth.phase === 'starting' || auth.phase === 'redeeming';
   const multiview = useMultiviewController(store, signedIn ? auth.revision : null, live);
+  const playbackBusy = useRef(false);
+  const viewerStream = useRef<ReturnType<typeof foregroundViewerStream> | undefined>(undefined);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const changed = () => {
+      const next = viewerEventsPlaybackBusy(store.getState().playback, live?.view().tile.plan, multiview?.controller.view().tiles);
+      if (next === playbackBusy.current) return;
+      playbackBusy.current = next;
+      viewerStream.current?.setPlaybackBusy(next);
+    };
+    const unsubscribe = store.subscribe(changed);
+    const unwatchLive = live?.subscribe(changed);
+    const unwatchMultiview = multiview?.controller.subscribe(changed);
+    changed();
+    return () => { unsubscribe(); unwatchLive?.(); unwatchMultiview?.(); };
+  }, [store, live, multiview]);
+  useEffect(() => {
+    if (!signedIn) return;
+    const stream = viewerStream.current = foregroundViewerStream(() => store.appearance.follow());
+    stream.setPlaybackBusy(playbackBusy.current);
+    const unwatch = watchViewerVisibility(away => stream.setVisible(!away));
+    return () => { unwatch(); stream.setVisible(false); viewerStream.current = undefined; };
+  }, [store, signedIn, auth.revision]);
   useRouteSession(state);
   // Home reads on a shelf whose titles are all hidden by itself; a change of hidden libraries asks it too.
   const hidden = homeHiddenLibraries(state);
@@ -503,8 +530,18 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   useEffect(() => {
     void store.appearance.load();
     try { store.downloads.loadSettings(JSON.parse(preferences.get(DOWNLOAD_SETTINGS) || 'null')); } catch { /* defaults */ }
+    const revalidateScreens = () => {
+      if (store.getState().auth.phase === 'signed-in') void store.screens.revalidateOpenDocuments();
+    };
+    const foreground = () => Platform.OS === 'web'
+      ? document.visibilityState === 'visible' : AppState.currentState === 'active';
+    store.screens.setOpeningActive(foreground());
     const active = () => {
+      if (!foreground()) return;
+      store.screens.setOpeningActive(true);
+      store.screens.wakeOpeningRetries();
       void store.appearance.load();
+      revalidateScreens();
       if (store.getState().auth.phase === 'offline') void store.auth.retry();
       else {
         void store.downloads.replayProgress();
@@ -514,28 +551,40 @@ function AppHost({ store, state, live, children }: AppHostProps) {
     };
     const subscription = AppState.addEventListener('change', next => {
       if (next === 'active') active();
+      else store.screens.setOpeningActive(false);
       if (next === 'background') void store.playback.checkpointDownload()?.catch(() => {});
     });
+    const focus = Platform.OS === 'android' ? AppState.addEventListener('focus', () => {
+      if (AppState.currentState === 'active') revalidateScreens();
+    }) : undefined;
     const progressRetry = setInterval(() => {
       if (AppState.currentState === 'active') void store.downloads.replayProgress();
     }, 30_000);
-    const visible = () => { if (document.visibilityState === 'visible') active(); };
+    const visible = () => {
+      if (foreground()) active();
+      else store.screens.setOpeningActive(false);
+    };
     const pageHidden = () => {
+      store.screens.setOpeningActive(false);
       store.appearance.cancelLoad();
       store.home.cancelLiveChannelProbe();
     };
-    const pageRestored = (event: PageTransitionEvent) => { if (event.persisted) void store.appearance.load(); };
+    const pageRestored = (event: PageTransitionEvent) => { if (event.persisted) active(); };
     if (Platform.OS === 'web') {
       window.addEventListener('online', active);
+      window.addEventListener('focus', revalidateScreens);
       window.addEventListener('pagehide', pageHidden);
       window.addEventListener('pageshow', pageRestored);
       document.addEventListener('visibilitychange', visible);
     }
     return () => {
+      store.screens.setOpeningActive(false);
       subscription.remove();
+      focus?.remove();
       clearInterval(progressRetry);
       if (Platform.OS === 'web') {
         window.removeEventListener('online', active);
+        window.removeEventListener('focus', revalidateScreens);
         window.removeEventListener('pagehide', pageHidden);
         window.removeEventListener('pageshow', pageRestored);
         document.removeEventListener('visibilitychange', visible);
@@ -732,6 +781,10 @@ function AppHost({ store, state, live, children }: AppHostProps) {
   const setQuery = useCallback((query: string) => store.search.setQuery(query), [store]);
   const submitSearch = useCallback((query: string) => store.search.submit(query), [store]);
   useSearchAddress(store, state.search.query, pathname, state.auth.phase === 'signed-in');
+  const searchLineup = pathname === '/search' && surfaceVisible && state.auth.phase === 'signed-in' && state.auth.serverKind === 'ether';
+  useEffect(() => {
+    if (searchLineup) return store.search.watchLineup(changed => store.appearance.watchLineup(changed));
+  }, [store, searchLineup, state.auth.revision]);
   const [confirmExit, toggleExitConfirmation] = useExitPreference();
   const [viewerPickerOpen, setViewerPickerOpen] = useState(false);
   const [viewerPrompted, setViewerPrompted] = useState(false);
@@ -883,6 +936,7 @@ function AppHost({ store, state, live, children }: AppHostProps) {
       env,
       viewport: documentViewport,
       playerPointer,
+      pickMusicImportFiles,
       primaryInput: input,
       nativeFocusPaint: Platform.isTV,
       nativeGridIntent: Platform.isTV && Platform.OS === 'android',

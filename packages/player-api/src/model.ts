@@ -85,6 +85,7 @@ export interface PlaybackSession {
   audioTrackId?: string;
   subtitleTrackId?: string;
   live?: boolean;
+  livePictureRecovery?: boolean;
   startOver?: boolean;
   timeshift?: boolean;
   timeshiftRecoveryAtMs?: number;
@@ -98,10 +99,11 @@ export interface PlaybackSession {
   livePolicy?: { latencyProfile: 'auto' | 'low' | 'stable'; targetLatencySeconds: number };
 }
 export type Command = { id: number } & (
-  | { type: 'play' | 'pause' | 'pip' | 'fullscreen' | 'catchUp' | 'retry' }
+  | { type: 'play' | 'pause' | 'pip' | 'fullscreen' | 'catchUp' }
+  | { type: 'retry'; position?: number }
   | { type: 'seekBy'; seconds: number }
   | { type: 'switchPath'; pathId: string }
-  | { type: 'seek'; seconds: number; local?: boolean; preferSync?: boolean }
+  | { type: 'seek'; seconds: number; local?: boolean; preferSync?: boolean; liveRecovery?: boolean }
   | { type: 'seekPublished'; seconds: number; sourceGeneration: number; seekGeneration: number; pathId: string }
   | { type: 'volume'; value: number }
   | { type: 'mute'; muted?: boolean }
@@ -224,6 +226,10 @@ export interface Snapshot {
   waiting: boolean;
   /** Whether the host has presented video for this source, when it can report a first frame. */
   videoPresented?: boolean;
+  /** Frames known to have reached video output on the active load. */
+  presentedFrames?: number;
+  /** An authoritative local seek range, including an empty range during media setup. */
+  liveRecoverySeekable?: readonly { start: number; end: number }[];
   /** The host has selected audio and has no active video output. */
   audioOnlyOutput?: boolean;
   volume: number;

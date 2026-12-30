@@ -15,5 +15,6 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
       versionCode: playVersionCode(config.android?.versionCode, process.env.EXPO_TV === '1'),
     },
   }),
+  plugins: [...(config.plugins ?? []), './plugins/android-updates'],
   experiments: { ...config.experiments, ...(process.env.VELA_WEB_BASE ? { baseUrl: process.env.VELA_WEB_BASE } : {}) },
 });

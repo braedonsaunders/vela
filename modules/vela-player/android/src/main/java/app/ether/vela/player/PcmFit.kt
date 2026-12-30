@@ -111,6 +111,11 @@ internal class BitstreamStall(private val limitMs: Long = 8000) {
   private var at = Long.MIN_VALUE
   private var fired = false
 
+  fun resetQuiet() {
+    since = -1L
+    at = Long.MIN_VALUE
+  }
+
   fun check(bitstream: Boolean, playing: Boolean, positionMs: Long, nowMs: Long): Boolean {
     if (fired || !bitstream || !playing || positionMs != at) {
       at = positionMs

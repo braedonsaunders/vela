@@ -190,6 +190,8 @@ using (var closed = new ManualResetEventSlim())
     Expect(worker.Unresponsive(TimeSpan.FromSeconds(10)), "The window can see a failed worker");
 }
 
+PlaybackRecoveryChecks.Run();
+
 using (var vod = JsonDocument.Parse("{}"))
 using (var channel = JsonDocument.Parse("""{"live":{}}"""))
 using (var startOver = JsonDocument.Parse("""{"live":{"mode":"startOver"}}"""))

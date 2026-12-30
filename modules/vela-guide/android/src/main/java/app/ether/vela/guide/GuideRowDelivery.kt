@@ -42,12 +42,13 @@ internal class GuideLineupDelivery<L, F> {
     if (generation >= applied && generation >= (frame?.generation ?: 0L)) frame = Versioned(generation, value)
   }
 
-  fun take(): Pair<L?, F>? {
+  fun take(allowReplacement: Boolean = true): Pair<L?, F>? {
     val next = frame ?: return null
     if (next.generation == applied) {
       frame = null
       return null to next.value
     }
+    if (!allowReplacement) return null
     val replacement = lineup?.takeIf { it.generation == next.generation } ?: return null
     applied = replacement.generation
     lineup = null

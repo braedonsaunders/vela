@@ -2,11 +2,12 @@
 // useSyncExternalStore. Only `react` is imported here (no DOM, no React Native), so every host
 // shares it. A selector must return state the store holds (a slice, a keyed value), not a new
 // object, or it re-renders on every change.
-import { createContext, createElement, useContext, useEffect, useMemo, useReducer, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useSyncExternalStore, type ReactNode } from 'react';
 import type { Vela, VelaState } from './store';
 import type { AlertFrame, RecordEntry, ScreenDocument } from './wire';
 import type { Loadable } from './store/state';
 import { busyKey } from './store/screens';
+import { screenPageFeed } from './screens/page-feed';
 import { cleanParams, pageKey, type PageRequest } from './screens/keys';
 import type { ScreenPageState } from './screens/types';
 
@@ -34,9 +35,9 @@ export function useVelaState<T>(select: (state: VelaState) => T): T {
 const IDLE: Loadable<ScreenDocument> = { load: 'idle', error: '' };
 
 /** A screen or surface document by href, read once. */
-export function useScreenDocument(href: string | undefined): Loadable<ScreenDocument> {
+export function useScreenDocument(href: string | undefined, read = true): Loadable<ScreenDocument> {
   const vela = useVela();
-  useEffect(() => { if (href) void vela.screens.loadDocument(href); }, [vela, href]);
+  useEffect(() => { if (href && read) void vela.screens.loadDocument(href); }, [vela, href, read]);
   return useVelaState(state => (href ? state.screens.documents[href] : undefined) ?? IDLE);
 }
 
@@ -45,7 +46,7 @@ export function useScreenDocument(href: string | undefined): Loadable<ScreenDocu
  * the surface's context) change, the next page is opened from this one, so only the sources whose
  * deps name a changed param are read again and the rest keep drawing.
  */
-export function useScreenPage(request: PageRequest | undefined): { key: string; page: ScreenPageState | undefined } {
+export function useScreenPage(request: PageRequest | undefined, batchAnswers = false): { key: string; page: ScreenPageState | undefined } {
   const vela = useVela();
   const key = request ? pageKey(request.target, cleanParams(request.params), request.context) : '';
   const previous = useRef<string | undefined>(undefined);
@@ -58,7 +59,10 @@ export function useScreenPage(request: PageRequest | undefined): { key: string; 
     previous.current = handle.key;
     return handle.release;
   }, [vela, key, request?.href]);
-  const page = useVelaState(state => key ? state.screens.pages[key] : undefined);
+  const read = useCallback(() => key ? vela.getState().screens.pages[key] : undefined, [vela, key]);
+  const feed = useMemo(() => batchAnswers ? screenPageFeed(read, vela.subscribe) : undefined, [batchAnswers, read, vela]);
+  const snapshot = feed?.snapshot ?? read;
+  const page = useSyncExternalStore(feed?.subscribe ?? vela.subscribe, snapshot, snapshot);
   return { key, page };
 }
 

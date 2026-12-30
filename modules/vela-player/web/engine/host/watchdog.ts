@@ -54,6 +54,9 @@ export function checkWaiting(context: HostContext) {
     return;
   const now = performance.now();
   if (recordPlaybackProgress(context, now)) return;
+  // The watch's shared policy owns steady-state live stalls. Keep the engine's
+  // initial startup and explicit transport/read failure paths.
+  if (context.session.current.livePictureRecovery && context.session.presentedLiveSession === context.session.current.id) return;
   if (context.media.runtime?.implementation === 'vela-core' && context.media.runtime.startupPending) return;
   const expired = !context.watchdog.everPlayed
     ? now - context.watchdog.waitSince > context.watchdog.startupDeadlineMs

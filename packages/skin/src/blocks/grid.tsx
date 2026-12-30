@@ -10,9 +10,11 @@ import { boxStyle } from '../translate';
 import type { Ctx, Env } from '../vocabulary';
 import { chunkGridRows, parsePoints } from './layout-math';
 import { useBlockLook } from './look';
-import { ScopedRecordNode } from './record-scope';
 import { useScreenBlockRuntime, type GridBlockNode } from './types';
 import { PillButton } from './media/parts';
+import { isTvFocus } from '../tv-focus';
+import { PageFocusGroup } from '../escape';
+import { screenSourceName } from '../screen/scope';
 import { ContentLoader } from '../widgets/common/loading';
 import { ScrollSentinel } from '../widgets/common/sentinel';
 import { LARGE_CARD_TEXT_SCALE, titleGridColumns } from '../title-text';
@@ -54,7 +56,10 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
     ? sourcePageCursor(page?.sources[paging.source], paging.spec) : undefined;
   const continuation = paging ? page?.continuations?.[paging.source] : undefined;
   const loadMore = () => { if (paging) runtime.loadNextPage?.(paging.source); };
-  if (!rows.length && !cursor) return null;
+  const source = screenSourceName(node.items.path);
+  if (!rows.length && !cursor) {
+    return source && page?.pending[source] && page.changing?.includes(source) ? <ContentLoader inline /> : null;
+  }
 
   const ownStyle = translateOwnStyle(node, ctx, host.env, host);
   const hasOwnPadding =
@@ -70,7 +75,7 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
     ? { gap, ...ownStyle }
     : { paddingHorizontal: look.gutter, gap, ...ownStyle };
 
-  return (
+  const content = (
     <View style={containerStyle}>
       {rows.map((row, rIdx) => (
         // A row-level focus guide sends vertical moves to its remembered or first child.
@@ -79,7 +84,7 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
           onLayout={rIdx === 0 && fontScale >= LARGE_CARD_TEXT_SCALE ? measureRow : undefined}>
           {row.map(cell => (
             <View key={cell.key} style={{ flex: 1 }}>
-              <ScopedRecordNode node={node.item} ctx={cell.ctx} renderNode={runtime.renderNode} />
+              {runtime.renderNode(node.item, cell.ctx)}
             </View>
           ))}
           {row.length < columns
@@ -96,4 +101,5 @@ export function GridBlock({ node, ctx }: { node: GridBlockNode; ctx: Ctx }) {
           : <ScrollSentinel onReach={loadMore} revision={cursor} />)}
     </View>
   );
+  return isTvFocus() ? <PageFocusGroup kind="row">{content}</PageFocusGroup> : content;
 }

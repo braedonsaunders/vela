@@ -11,6 +11,8 @@ export interface PageRequest {
   href: string;
   params?: Record<string, string>;
   context?: SurfaceContext;
+  /** Params the page wrote to make an already displayed default explicit. */
+  pinnedParams?: readonly string[];
 }
 
 /** The context names a surface read sends to Ether (as `p.<name>`); chrome, pictureTime and delayed stay here. */
@@ -48,6 +50,20 @@ export function pageKey(target: ScreenTarget, params?: Record<string, unknown>, 
 
 export const sameTarget = (a: ScreenTarget, b: ScreenTarget) =>
   a.kind === b.kind && a.id === b.id && (a.kind === 'surface' || a.page === (b as typeof a).page);
+
+/** Surfaces publish a plugin namespace; qualified screen IDs carry it before the colon. */
+export function sameScreenPlugin(a: ScreenTarget, b: ScreenTarget): boolean {
+  const owner = ({ kind, id }: ScreenTarget) => {
+    if (kind === 'screen') return id.split(':', 1)[0]!;
+    const separator = id.lastIndexOf('.');
+    return separator > 0 ? id.slice(0, separator) : id;
+  };
+  const first = owner(a);
+  const second = owner(b);
+  return first === second ||
+    (!first.includes('.') && second.endsWith(`.${first}`)) ||
+    (!second.includes('.') && first.endsWith(`.${second}`));
+}
 
 /** The params whose value differs between two sets (added, removed or changed). */
 export function changedParams(before: Record<string, string>, after: Record<string, string>): string[] {

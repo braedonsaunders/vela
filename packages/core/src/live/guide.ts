@@ -4,19 +4,21 @@ import { readGuideWindow } from './bulk';
 import { guideRetry, guideRetryable } from './retry';
 import { guideWindows } from './window';
 import { guideModelTrace } from './diagnostics';
-import { guideLineup, guideRowsBasis, setGuideRowsBasis } from './guide-rows';
+import { copyGuideRows, guideLineup, guideRowsBasis, lazyGuideRows, restoredGuideRow, setGuideRowsBasis } from './guide-rows';
 import { guideProgrammeKey, programmeCatchUp, type ArchiveRange, type CatchUpKind } from './timeshift';
-import { guidePagesExpired, readGuidePages } from './pages';
+import { GuideUpdates, type GuideUpdate, type ListingChange } from './guide-updates';
+import { guidePagesExpired, readGuidePages, readLineupPages, type ChannelPage, type LineupRevision } from './pages';
 import { artworkURL, type Images } from '../discovery/artwork';
 import { VelaError } from '../adapter/errors';
 import { localeContext, minute, msg, number, time, withLocale, type LocaleContext } from '../i18n';
-import type { ArtworkRef, Channel, GuideQuery, GuideResponse, GuideWindowRequest, GuideWindowResponse, Page, Programme, ServerCapabilities } from '../wire';
+import type { ArtworkRef, Channel, GuideQuery, LineupEvent, GuideResponse, GuideWindowRequest, GuideWindowResponse, Programme, ServerCapabilities } from '../wire';
 
 /** A single bounded guide window. Times remain the server's original timestamps. */
 export interface GuideApi {
-  channels(cursor?: string, limit?: number): Promise<Page<Channel>>;
+  channels(cursor?: string, limit?: number): Promise<ChannelPage>;
   /** The whole lineup in large pages; `first` gets the first of them while the rest are read. */
-  guideLineup?(first?: (channels: Channel[]) => void, prefix?: (channels: readonly Channel[]) => void, beforePage?: GuideReadOptions['beforeLineupPage']): Promise<Channel[] | null>;
+  guideLineup?(first?: (channels: Channel[]) => void, prefix?: (channels: readonly Channel[]) => void,
+    beforePage?: GuideReadOptions['beforeLineupPage'], revision?: LineupRevision): Promise<Channel[] | null>;
   guide(query: GuideQuery): Promise<GuideResponse>;
   guideWindow?(query: GuideWindowRequest): Promise<GuideWindowResponse | null>;
   guideWindowCapacity?(): ServerCapabilities['liveGuideWindow'];
@@ -83,9 +85,9 @@ const DAYS = 7;
 const FRESH = 5 * MINUTE;
 
 export async function readLineup(api: Pick<GuideApi, 'channels' | 'guideLineup'>, first?: (channels: Channel[]) => void,
-  prefix?: (channels: readonly Channel[]) => void, beforePage?: GuideReadOptions['beforeLineupPage']): Promise<Channel[]> {
-  const batch = api.guideLineup ? await api.guideLineup(first, prefix, beforePage) : null;
-  return batch ?? readGuidePages(cursor => api.channels(cursor, 100), first, prefix, beforePage);
+  prefix?: (channels: readonly Channel[]) => void, beforePage?: GuideReadOptions['beforeLineupPage'], revision?: LineupRevision): Promise<Channel[]> {
+  const batch = api.guideLineup ? await api.guideLineup(first, prefix, beforePage, revision) : null;
+  return batch ?? readLineupPages(cursor => api.channels(cursor, 100), first, prefix, beforePage, revision);
 }
 
 interface ChannelListings { archiveDays?: number; programmes: Programme[]; ready: boolean; expires: number }
@@ -93,7 +95,7 @@ interface Listings { channels: Channel[]; archiveDays: Map<string, number>; prog
 // Viewport channel sets overlap. Reuse each channel's completed pages within
 // the same window, so expanding the initial 30 channels to 48 does not reissue
 // the first 30 channels' listings (and their image grants).
-interface ListingEntry { at: number; expires: number; lastReady?: Programme[]; archiveDays?: number; ready?: boolean; read?: object; value: Promise<ChannelListings> }
+interface ListingEntry { at: number; expires: number; lastReady?: Programme[]; archiveDays?: number; ready?: boolean; read?: object; revision?: object; value: Promise<ChannelListings> }
 
 // Some adapters return fresh objects for identical JSON, even when a listing
 // envelope only changed its validity time. Keep the facts and projections.
@@ -107,6 +109,13 @@ function sameGuideWireValue(a: unknown, b: unknown): boolean {
 }
 
 class GuideScope {
+  constructor(readonly id: string) {}
+
+  readonly updates = new GuideUpdates();
+  updateStreamOpen = false;
+  updateImmediately = false;
+  readonly listingRevisions = new WeakMap<Map<string, ListingEntry>, object>();
+  listingChanges?: ListingChange[] | null;
   lineup?: LineupEntry;
   readonly cache = new Map<string, { at: number; read?: object; value: Promise<Listings> }>();
   readonly listings = new Map<string, Map<string, ListingEntry>>();
@@ -115,7 +124,7 @@ class GuideScope {
 
 const guideScopes = new Map<string, GuideScope>();
 function guideScope(id: string): GuideScope {
-  const scope = guideScopes.get(id) ?? new GuideScope();
+  const scope = guideScopes.get(id) ?? new GuideScope(id);
   guideScopes.delete(id);
   guideScopes.set(id, scope);
   if (guideScopes.size > 2) guideScopes.delete(guideScopes.keys().next().value!);
@@ -128,12 +137,113 @@ export function dropGuideScopes(serverId?: string): void {
   else for (const id of guideScopes.keys()) if (id.startsWith(`${serverId}|`)) guideScopes.delete(id);
 }
 
+const updateListeners = new Map<string, Set<() => void>>();
+
+export function subscribeGuideUpdates(id: string, listener: () => void): () => void {
+  const listeners = updateListeners.get(id) ?? new Set();
+  updateListeners.set(id, listeners);
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (!listeners.size) updateListeners.delete(id);
+  };
+}
+
+export function receiveGuideUpdate(id: string, event: LineupEvent, snapshot: boolean, immediate = false): void {
+  const scope = guideScope(id);
+  scope.updateStreamOpen = true;
+  // A cold opening already reading its first listings can use that answer.
+  const cachedListings = snapshot && [...scope.listings.values()].some(rows => {
+    for (const entry of rows.values()) if (entry.ready !== undefined || entry.lastReady) return true;
+    return false;
+  });
+  const opening = snapshot && !scope.updates.supported && scope.lineup?.opening ? scope.lineup : undefined;
+  if (opening) opening.initialSnapshot = { revision: event.channelsRevision, immediate };
+  // The first stream snapshot establishes a baseline while the first cursor chain is
+  // in flight. A later event still queues normally; an explicit page revision is
+  // reconciled when the chain completes. A page ETag is not a lineup revision.
+  const queued = scope.updates.receive(event, snapshot, { channels: !!scope.lineup && !opening, listings: cachedListings });
+  if (immediate && scope.updates.pending) scope.updateImmediately = true;
+  if (queued || scope.updateImmediately) updateListeners.get(id)?.forEach(listener => listener());
+}
+
+export function closeGuideUpdateStream(id: string): void {
+  const scope = guideScopes.get(id);
+  if (scope) scope.updateStreamOpen = false;
+}
+
+export function followsGuideUpdates(id: string): boolean {
+  return guideScopes.get(id)?.updateStreamOpen ?? false;
+}
+
+export function hasGuideUpdateSupport(id: string): boolean {
+  return guideScopes.get(id)?.updates.supported ?? false;
+}
+
+export function guideUpdateImmediate(id: string): boolean {
+  return guideScopes.get(id)?.updateImmediately ?? false;
+}
+
+export function guideUpdatePending(id: string): boolean {
+  return guideScopes.get(id)?.updates.pending ?? false;
+}
+
+/** Invalidate at the start of the coalesced read. Keep the last listing facts for painting
+ * and conditional requests, and mark windows rather than walking the channel lineup. */
+export function beginGuideUpdate(id: string): { update: GuideUpdate; finish(success: boolean): void } | undefined {
+  const scope = guideScopes.get(id);
+  const update = scope?.updates.take();
+  if (!scope || !update) return;
+  scope.updateImmediately = false;
+  if (update.channels !== undefined && scope.lineup) scope.lineup.dirty = true;
+  if (update.listings !== undefined) {
+    const ranges = update.listings;
+    const remembered = ranges && scope.listingChanges !== null ? [...scope.listingChanges ?? [], ...ranges] : null;
+    scope.listingChanges = remembered && remembered.length <= 8 ? remembered : null;
+    for (const [key, entries] of scope.listings) {
+      const [from, until] = key.split('|').map(Number) as [number, number];
+      if (!ranges || ranges.some(range => range.from < until && range.until > from)) scope.listingRevisions.set(entries, {});
+    }
+  }
+  scope.cache.clear();
+  return { update, finish: success => scope.updates.finish(update, success,
+    success || !!scope.lineup?.last && !scope.lineup.dirty && !scope.lineup.refreshing) };
+}
+
+/** The controller can reuse its painted coverage only if the requested rows are still current. */
+export function guideListingsStale(id: string, from: number, until: number, channels: readonly string[]): boolean {
+  const scope = guideScopes.get(id);
+  if (!scope || scope.listingChanges === undefined) return false;
+  const affected = scope.listingChanges ?? [{ from, until }];
+  const spans = affected.filter(range => range.from < until && range.until > from);
+  if (!spans.length) return false;
+  const windows = [...scope.listings].map(([key, rows]) => {
+    const [a, b] = key.split('|').map(Number) as [number, number];
+    return { from: a, until: b, rows, revision: scope.listingRevisions.get(rows) };
+  }).filter(window => window.from < until && window.until > from).sort((a, b) => a.from - b.from);
+  // Painted day blocks can outlive evicted raw windows. Require fresh backing coverage
+  // just for the affected span when reusing a former viewport's projected rows.
+  return channels.some(channel => spans.some(span => {
+    let edge = Math.max(from, span.from);
+    const end = Math.min(until, span.until);
+    for (const window of windows) {
+      if (window.from > edge) break;
+      if (window.until <= edge) continue;
+      const entry = window.rows.get(channel);
+      if (!entry?.ready || entry.revision !== window.revision) continue;
+      edge = window.until;
+      if (edge >= end) return false;
+    }
+    return true;
+  }));
+}
+
 function retainedListings(scope: GuideScope, id: string, from: number, until: number, read?: object): ChannelListings | undefined {
   const pieces: { from: number; until: number; row: ListingEntry }[] = [];
   for (const [key, rows] of scope.listings) {
     const [a, b] = key.split('|').map(Number);
     const row = rows.get(id);
-    if (a === undefined || b === undefined || !row?.ready || read && row.read !== read || b <= from || a >= until) continue;
+    if (a === undefined || b === undefined || !row?.ready || row.revision !== scope.listingRevisions.get(rows) || read && row.read !== read || b <= from || a >= until) continue;
     pieces.push({ from: a, until: b, row });
   }
   pieces.sort((a, b) => a.from - b.from || b.until - a.until);
@@ -161,7 +271,7 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
     const lineup = guideLineup(channels);
     const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
     const start = Math.max(0, Math.min(anchor - 2, lineup.ordered.length - 30));
-    const firstRows = opening || initialLineup || ids?.length === 0
+    const firstRows = opening && !work?.viewportLineup || initialLineup || ids?.length === 0
       ? lineup.ordered.slice(start, start + 30).map(c => c.id)
       : [];
     const requested = opening
@@ -177,14 +287,15 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
         if (old !== windowKey && [...rows.values()].every(entry => entry.ready !== undefined)) channelListings.delete(old);
       }
     }
+    const revision = scope.listingRevisions.get(entries);
     const wanted = requested ?? channels.map(channel => channel.id);
     for (const id of wanted) if (!runwayRows && !entries.has(id)) {
       const retained = retainedListings(scope, id, from, until, read);
-      if (retained) entries.set(id, { at: now, expires: retained.expires, lastReady: retained.programmes, ready: true, read, value: Promise.resolve(retained) });
+      if (retained) entries.set(id, { at: now, expires: retained.expires, lastReady: retained.programmes, ready: true, read, revision, value: Promise.resolve(retained) });
     }
     const missing = wanted.filter(id => {
       const hit = entries.get(id);
-      return !hit || Boolean(read && hit.read !== read) ||
+      return !hit || hit.revision !== revision || Boolean(read && hit.read !== read) ||
         now >= hit.expires && (hit.ready === false || !!runwayRows && hit.ready === true);
     });
     const batches = Array.from({ length: Math.ceil(missing.length / 100) }, (_, i) => missing.slice(i * 100, (i + 1) * 100));
@@ -227,7 +338,7 @@ function listings(api: GuideApi, scope: GuideScope, from: number, until: number,
           const programmes = new Map([...previous.lastReady, ...answer.programmes].map(p => [guideProgrammeKey(p), p]));
           return { ...answer, programmes: [...programmes.values()].sort(byStart) };
         });
-        const entry: ListingEntry = { at: now, expires: now + FRESH, lastReady: previous?.lastReady, read, value };
+        const entry: ListingEntry = { at: now, expires: now + FRESH, lastReady: previous?.lastReady, read, revision, value };
         entries.set(id, entry);
         value.then(answer => {
           if (entries.get(id) !== entry) return;
@@ -290,6 +401,14 @@ class OpeningLineup {
   private readers = new Set<(prefix: readonly Channel[]) => void>();
   private priorityReaders = new Set<(channels: Channel[]) => Promise<void> | undefined>();
 
+  known(ids: readonly string[]): Channel[] | undefined {
+    const wanted = new Set(ids);
+    for (const row of this.prefix) {
+      wanted.delete(row.id);
+      if (!wanted.size) return [...this.prefix];
+    }
+  }
+
   priority(ready: (channels: Channel[]) => Promise<void> | undefined): void {
     if (!this.prefix.length || !ready([...this.prefix])) this.priorityReaders.add(ready);
   }
@@ -328,7 +447,19 @@ class OpeningLineup {
 }
 
 type LineupEntry = { at: number; value: Promise<Channel[]>; last?: Channel[]; opening?: OpeningLineup; read?: object;
-  dirty?: boolean; refreshing?: boolean };
+  dirty?: boolean; reading?: boolean; refreshing?: boolean; initialSnapshot?: { revision: string; immediate: boolean } };
+
+export function guideLineupReading(id: string): boolean {
+  return guideScopes.get(id)?.lineup?.reading === true;
+}
+
+/** The painted rows have already been verified, either by a complete lineup or its opening pages. */
+export function guideViewportLineup(id: string, requested: readonly string[]): Channel[] | undefined {
+  if (!requested.length) return;
+  const entry = guideScopes.get(id)?.lineup;
+  if (entry?.last && requested.every(channel => guideLineup(entry.last!).index.has(channel))) return entry.last;
+  return entry?.opening?.known(requested);
+}
 
 /** Keep only a small screenful of channel metadata around a previously focused row. */
 export function guideOpeningRows(scope: string, anchor: string, group?: string): Channel[] | undefined {
@@ -356,11 +487,12 @@ function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: o
   // identity, and a transient revalidation failure cannot erase a usable lineup.
   const opening = hit?.last ? undefined : new OpeningLineup();
   if (first && !hit?.last && !hit?.opening) opening?.priority(first);
-  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening, refreshing };
+  const entry: LineupEntry = { at: now, last: hit?.last, read, value: Promise.resolve([]), opening, refreshing, reading: true };
+  let revision: string | undefined;
   entry.value = readLineup(api, channels => {
     guideModelTrace('first lineup page', channels.length);
     opening?.update(channels);
-  }, opening ? channels => opening.update(channels) : undefined, beforePage).then(async channels => {
+  }, opening ? channels => opening.update(channels) : undefined, beforePage, value => { revision = value; }).then(async channels => {
     guideModelTrace('whole lineup', channels.length);
     opening?.finishPriority(channels);
     entry.opening = undefined;
@@ -380,7 +512,13 @@ function channelMetadata(api: GuideApi, scope: GuideScope, now: number, read?: o
       }
     }
     entry.refreshing = undefined;
+    entry.reading = false;
     entry.last = unchanged && previous ? previous : reused ?? channels;
+    const snapshot = entry.initialSnapshot;
+    if (guideScopes.get(scope.id) === scope && scope.lineup === entry && snapshot && scope.updates.reconcileOpening(snapshot.revision, revision)) {
+      if (snapshot.immediate) scope.updateImmediately = true;
+      updateListeners.get(scope.id)?.forEach(listener => listener());
+    }
     return entry.last;
   }, error => {
     if (scope.lineup === entry) {
@@ -425,8 +563,7 @@ function cachedOpeningLineup(api: GuideApi, scope: GuideScope, now: number, rows
 const midnightCache = new Map<string, number>();
 const zonedDates = new Map<string, Intl.DateTimeFormat>();
 /** Local midnight in the viewer's zone, `days` after the day containing `ms`. */
-function midnight(ms: number, days: number): number {
-  const zone = localeContext().timeZone;
+function midnight(ms: number, days: number, zone = localeContext().timeZone): number {
   const wall = calendarDay(ms, zone) + days * DAY;
   const key = `${zone}|${wall}`;
   const cached = midnightCache.get(key);
@@ -459,6 +596,30 @@ function midnight(ms: number, days: number): number {
   midnightCache.set(key, result);
   if (midnightCache.size > 64) midnightCache.delete(midnightCache.keys().next().value!);
   return result;
+}
+
+/** Civil day boundaries for a renderer that can travel beyond the current listings. */
+export function guideCalendarDays(now: number, first: number, last: number, locale = localeContext()) {
+  const options = { timeZone: locale.timeZone };
+  const weekday = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'short' });
+  const long = guideDayFormat(locale);
+  return Array.from({ length: last - first + 1 }, (_, index) => {
+    const offset = first + index;
+    const at = midnight(now, offset, locale.timeZone);
+    const noon = at + 12 * HOUR;
+    return { offset, at, label: offset === 0 ? msg('live.today') : long.format(noon),
+      shortLabel: guideShortDayLabel(offset, noon, weekday) };
+  });
+}
+
+function guideDayFormat(locale: LocaleContext) {
+  return new Intl.DateTimeFormat(locale.formatLocale, {
+    timeZone: locale.timeZone, weekday: 'long', month: 'long', day: 'numeric',
+  });
+}
+
+function guideShortDayLabel(offset: number, at: number, weekday: Intl.DateTimeFormat) {
+  return offset === 0 ? msg('live.today') : offset === 1 ? msg('live.tomorrow') : weekday.format(at);
 }
 
 /** The loaded and reserved rulers mark hours by the viewer's local clock. */
@@ -516,14 +677,18 @@ const KEPT_ROWS = 512;
 
 // Every channel as a row without listings, shared by all days and answers of one lineup.
 const blankRows = new WeakMap<Channel[], WeakMap<object, Promise<GuideChannel[]>>>();
+const lazyBlankRows = new WeakMap<Channel[], WeakMap<object, Promise<GuideChannel[]>>>();
 function blankGuideRows(channels: Channel[], images: Images | undefined, visible: ReadonlySet<string>,
-  yieldRows = () => new Promise<void>(resolve => setTimeout(resolve, 0))): Promise<GuideChannel[]> {
-  let variants = blankRows.get(channels);
-  if (!variants) { variants = new WeakMap(); blankRows.set(channels, variants); }
+  yieldRows = () => new Promise<void>(resolve => setTimeout(resolve, 0)), lazy = false): Promise<GuideChannel[]> {
+  const cache = lazy ? lazyBlankRows : blankRows;
+  let variants = cache.get(channels);
+  if (!variants) { variants = new WeakMap(); cache.set(channels, variants); }
   const key = images ?? noGuideImages;
   let rows = variants.get(key);
   if (!rows) {
-    const prepared = prepareBlankGuideRows(channels, images, visible, yieldRows);
+    const prepared = lazy
+      ? Promise.resolve(lazyGuideRows(guideLineup(channels).ordered, channel => guideRow(channel, images, channel.archiveDays)))
+      : prepareBlankGuideRows(channels, images, visible, yieldRows);
     variants.set(key, prepared);
     void prepared.catch(() => variants.delete(key));
     rows = prepared;
@@ -619,6 +784,8 @@ export interface GuideReadOptions {
   previousHalfHour?: boolean;
   /** Read the next calendar day independently of today's openings and now/next. */
   separateDays?: boolean;
+  /** Include new channels that enter the old viewport when an event replaces its lineup. */
+  lineupViewport?(): { rows: readonly GuideChannel[]; first: number; count: number; keep?: (channel: Channel) => boolean };
   /** Keep previously published rows with the same day and time coverage. */
   retain?: GuideModel;
   scheduleRequest?: <T>(request: () => Promise<T>) => Promise<T>;
@@ -631,6 +798,8 @@ export interface GuideReadOptions {
   /** The server offers catch-up from channel archives (features.liveCatchUp): programmes carry `replay`. */
   archive?: boolean;
   archiveDays?: number;
+  /** Use the verified visible lineup while its initial read or refresh is still paging. */
+  viewportLineup?: Channel[];
   /** The first visible rows must arrive together, including when a hand-off pins one channel. */
   initialLineup?: boolean;
   /** Open on the lineup's first page when it holds these channels; the model then says `partialLineup`. */
@@ -707,8 +876,11 @@ interface GuideRunwayFacts {
 }
 export type GuideRunwayModel = GuideModel & GuideRunwayFacts & { travelStartAt: number; travelEndAt: number };
 
+/** A publication cheaper than this needs no rest before the next. */
+const PREFIX_REST_FROM = 50;
+
 /** Project a small group of known rows across midnight without waiting for the lineup or day reads. */
-export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean },
+export async function loadGuideRunway(api: GuideApi, scope: string, now: number, day: number, read: GuideRunwayRead & { backward?: boolean; opening?: boolean },
   options: Pick<GuideReadOptions, 'archive' | 'archiveDays' | 'clock' | 'cancelled'> & { onVisible?(model: GuideRunwayModel): void },
   images?: Images): Promise<GuideRunwayModel> {
   const travelStartAt = midnight(now, -Math.max(1, Math.min(30, Math.floor(options.archiveDays ?? 0))));
@@ -717,9 +889,13 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
   const capacity = api.guideWindowCapacity?.();
   const limit = capacity && read.channels.length <= capacity.maxChannels && capacity.maxWindowMinutes > 0
     ? capacity.maxWindowMinutes * MINUTE : 6 * HOUR;
-  const parts = Array.from({ length: Math.ceil((until - from) / limit) }, (_, i) => read.backward
+  // The opening viewport is at most 4½ hours wide. Its left edge is up to
+  // 90 minutes before now, so six hours from the existing start covers it.
+  const openingEnd = read.opening && !read.backward ? Math.min(until, from + Math.min(limit, 6 * HOUR)) : from;
+  const parts = Array.from({ length: Math.ceil((until - openingEnd) / limit) }, (_, i) => read.backward
     ? { from: Math.max(from, until - (i + 1) * limit), until: until - i * limit }
-    : { from: from + i * limit, until: Math.min(until, from + (i + 1) * limit) });
+    : { from: openingEnd + i * limit, until: Math.min(until, openingEnd + (i + 1) * limit) });
+  if (openingEnd > from) parts.unshift({ from, until: openingEnd });
   const atBounds = (model: GuideModel & Partial<GuideRunwayFacts>): GuideRunwayModel => ({
     ...guideClockSource(model), travelStartAt, travelEndAt, runwayValidUntil: model.runwayValidUntil ?? from,
     runwayRowCoverage: model.runwayRowCoverage ?? new Map(),
@@ -742,22 +918,41 @@ export async function loadGuideRunway(api: GuideApi, scope: string, now: number,
       projectGuide(guarded, day, now, retained, images, undefined, ids, undefined, options, window);
     let complete = false;
     const ready = new Set<number>();
-    let frontier = 0, delivered = 0;
-    // Publish the confirmed prefix in travel order while distant requests are still pending.
+    let frontier = 0, delivered = 0, publishing = false;
+    // Publish the confirmed prefix in travel order while distant requests are still pending. Each
+    // prefix projects and paints its earlier parts again, so a slow device that answered every part
+    // would spend seconds on listings nobody sees yet. Rest for twice what a publication cost; the
+    // next one takes whatever arrived meanwhile.
+    const publishPrefixes = async () => {
+      if (publishing) return;
+      publishing = true;
+      try {
+        while (!complete && frontier > delivered && frontier < parts.length && !options.cancelled?.()) {
+          const started = performance.now();
+          const count = frontier;
+          const first = parts[0]!, last = parts[count - 1]!;
+          const model = await projectWindow({ channels: read.channels, from: Math.min(first.from, last.from),
+            until: Math.max(first.until, last.until), parts: parts.slice(0, count) });
+          if (complete || count <= delivered || options.cancelled?.()) return;
+          delivered = count;
+          options.onVisible?.(atBounds(model));
+          await yieldGuideRows();
+          const cost = performance.now() - started;
+          if (cost > PREFIX_REST_FROM) await new Promise<void>(resolve => setTimeout(resolve, cost * 2));
+        }
+      } catch { /* The whole read reports the failure. */ } finally { publishing = false; }
+    };
     const partReady = options.onVisible && parts.length > 1 ? (index: number) => {
       ready.add(index);
-      const previous = frontier;
       while (ready.has(frontier)) frontier++;
-      if (frontier === previous || frontier === parts.length) return;
-      const count = frontier;
-      const first = parts[0]!, last = parts[count - 1]!;
-      void projectWindow({ channels: read.channels, from: Math.min(first.from, last.from),
-        until: Math.max(first.until, last.until), parts: parts.slice(0, count) }).then(model => {
-        if (complete || count <= delivered || options.cancelled?.()) return;
-        delivered = count;
-        options.onVisible?.(atBounds(model));
-      }, () => {});
+      void publishPrefixes();
     } : undefined;
+    if (openingEnd > from && openingEnd < until && options.onVisible) {
+      const first = projectWindow({ channels: read.channels, from, until: openingEnd, parts: parts.slice(0, 1) });
+      const model = await first;
+      delivered = 1;
+      options.onVisible(atBounds(model));
+    }
     const whole = projectWindow({ channels: read.channels, from, until, parts, partReady });
     try { return atBounds(await whole); }
     finally { complete = true; }
@@ -848,7 +1043,7 @@ function visibleGuideDays(at: number, firstDay: number, weekday: Intl.DateTimeFo
   return Array.from({ length: DAYS - firstDay }, (_, index) => {
     const offset = firstDay + index;
     const noon = midnight(at, offset) + 12 * HOUR;
-    const label = offset === 0 ? msg('live.today') : offset === 1 ? msg('live.tomorrow') : weekday.format(noon);
+    const label = guideShortDayLabel(offset, noon, weekday);
     return { offset, label, date: date.format(noon) };
   });
 }
@@ -913,6 +1108,7 @@ function projectGuideProgramme(p: Programme, { from: a, until: b, labels }: Guid
     get art() { return labels.art; },
     get artFit() { return labels.artFit; },
     airing: false, ended: false, progress: 0, startsInLabel: '', remainingLabel: '', startsLabel: '', replay: '',
+    seriesEligible: labels.seriesEligible,
     at: (Math.max(a, start) - start) / MINUTE, span: (Math.min(b, end) - Math.max(a, start)) / MINUTE,
   }, clockProgramme, raw);
 }
@@ -935,7 +1131,7 @@ function attachBudgetedGuideClock(model: GuideModel, range: {
       const options = { timeZone: locale.timeZone };
       const weekday = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'short' });
       const date = new Intl.DateTimeFormat(locale.formatLocale, { ...options, month: 'short', day: 'numeric' });
-      const long = new Intl.DateTimeFormat(locale.formatLocale, { ...options, weekday: 'long', month: 'long', day: 'numeric' });
+      const long = guideDayFormat(locale);
       dayLabel = day === 0 ? msg('live.today') : long.format(start);
       days = visibleGuideDays(now, firstDay, weekday, date);
     }
@@ -977,7 +1173,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const until = runway?.until ?? (range ? Math.min(end, start + Math.ceil(range.to / 30) * 30 * MINUTE) : end);
   // All windows in this projection use the same lineup, even if pagination finishes while listings load.
   const cachedPriority = options?.openingRows && options.onFirstPage?.(options.openingRows);
-  const opening = options?.openingRows ? {
+  const opening = options?.viewportLineup ? { channels: options.viewportLineup, anchor: undefined } : options?.openingRows ? {
     channels: await cachedOpeningLineup(api, scope, now, options.openingRows, options.revalidate, options.onLineupReady, options.beforeLineupPage),
     anchor: options.opening?.[0],
   } : options?.opening && {
@@ -992,18 +1188,66 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     checkCancelled();
     options?.onOpeningLineup?.(guideLineup(opening.channels).tuneOrder);
   }
+  if (options?.lineupViewport && channelIds) {
+    const lineup = guideLineup(await channelMetadata(api, scope, now, options.revalidate, false, undefined, options.beforeLineupPage));
+    const viewport = options.lineupViewport();
+    const anchor = restoredGuideRow(viewport.rows, viewport.first, lineup.ordered.length, id => lineup.index.get(id));
+    const nearby: string[] = [];
+    if (viewport.keep) {
+      let deadline = performance.now() + 6;
+      let start = Math.max(0, anchor);
+      let before = 0;
+      for (let at = start - 1; at >= 0 && before < 8; at--) {
+        if (viewport.keep(lineup.ordered[at]!)) { start = at; before++; }
+        if (at % 64 === 0 && performance.now() >= deadline) {
+          await yieldGuideRows(options);
+          checkCancelled();
+          deadline = performance.now() + 6;
+        }
+      }
+      for (let at = start; at < lineup.ordered.length && nearby.length < viewport.count + 16; at++) {
+        const channel = lineup.ordered[at]!;
+        if (viewport.keep(channel)) nearby.push(channel.id);
+        if (at % 64 === 0 && performance.now() >= deadline) {
+          await yieldGuideRows(options);
+          checkCancelled();
+          deadline = performance.now() + 6;
+        }
+      }
+    } else {
+      const start = Math.max(0, anchor - 8);
+      for (const channel of lineup.ordered.slice(start, start + viewport.count + 16)) nearby.push(channel.id);
+    }
+    channelIds = [...new Set([...channelIds, ...nearby])];
+    checkCancelled();
+  }
   const requested = !opening && options?.projectRequestedChannels && !options.initialLineup && channelIds?.length
     ? new Set(channelIds) : undefined;
   const readAt = options?.clock?.() ?? now;
   const windowOrigin = prelude ? from : start;
   const readWindow = (from: number, until: number) =>
     listings(api, scope, from, until, readAt, channelIds, options?.revalidate, options?.initialLineup, opening, false, options, runway?.channels);
-  const windows = runway ? await Promise.all(runway.parts.map((part, index) => readWindow(part.from, part.until).then(window => {
+  const windowRead = runway ? Promise.all(runway.parts.map((part, index) => readWindow(part.from, part.until).then(window => {
     runway.partReady?.(index);
     return window;
   })))
-    : range || splitDay ? await Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
-      readWindow(window.from, window.until))) : [await readWindow(from, Math.max(from + MINUTE, until))];
+    : range || splitDay ? Promise.all(guideWindows(from, until, windowOrigin, end).map(window =>
+      readWindow(window.from, window.until))) : Promise.all([readWindow(from, Math.max(from + MINUTE, until))]);
+  // Mobile now/next and the channel column stay current even while the grid browses another day.
+  const currentStart = options?.currentUntil
+    ? options.currentUntil - Math.ceil((options.currentUntil - now) / (3 * HOUR)) * 3 * HOUR
+    : withLocale(localeJSON, () => midnight(now, 0));
+  const desiredEnd = options?.currentUntil && options.currentUntil > now ? options.currentUntil : now + 2 * HOUR;
+  const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
+  const currentLimit = options?.separateDays ? withLocale(localeJSON, () => midnight(now, 1)) : Infinity;
+  const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd)
+    .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
+    .filter(window => window.from < window.until);
+  // The visible window and the current names usually share cached pages. If
+  // they do not, let both use the existing transport slots without waiting
+  // for a whole window's cursor chain to finish before starting the other.
+  const currentRead = runway || !range && day === 0 ? undefined : Promise.all(currentWindows.map(w => readWindow(w.from, w.until)));
+  const [windows, currentAnswers] = await Promise.all([windowRead, currentRead]);
   checkCancelled();
   const budget = options?.rowBudgetMs;
   let nextYield = budget === undefined ? Infinity : performance.now() + budget;
@@ -1066,17 +1310,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     retryAt: Math.min(...windows.map(w => w.retryAt ?? Infinity)),
     validUntil: Math.min(...windows.map(w => w.validUntil)) };
   if (opening) guideModelTrace('opening listings', window.loaded.size, window.programmes.length);
-  // Mobile now/next and the channel column stay current even while the grid browses another day.
-  const currentStart = options?.currentUntil
-    ? options.currentUntil - Math.ceil((options.currentUntil - now) / (3 * HOUR)) * 3 * HOUR
-    : withLocale(localeJSON, () => midnight(now, 0));
-  const desiredEnd = options?.currentUntil && options.currentUntil > now ? options.currentUntil : now + 2 * HOUR;
-  const currentEnd = currentStart + Math.ceil((desiredEnd - currentStart) / (3 * HOUR)) * 3 * HOUR;
-  const currentLimit = options?.separateDays ? withLocale(localeJSON, () => midnight(now, 1)) : Infinity;
-  const currentWindows = guideWindows(now, desiredEnd, currentStart, currentEnd)
-    .map(window => ({ ...window, until: Math.min(window.until, currentLimit) }))
-    .filter(window => window.from < window.until);
-  const currentParts = runway || !range && day === 0 ? [window] : await Promise.all(currentWindows.map(w => readWindow(w.from, w.until)));
+  const currentParts = currentAnswers ?? [window];
   checkCancelled();
   if (budget !== undefined) nextYield = performance.now() + budget;
   const partialLineup = !!opening && window.channels !== scope.lineup?.last;
@@ -1088,7 +1322,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
   const currentByChannel = budget === undefined ? group(collect([window, ...currentParts]))
     : await byChannel(await unique([window, ...currentParts]), false);
   checkCancelled();
-  const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows);
+  const base = await blankGuideRows(window.channels, images, window.loaded, options?.yieldRows, budget !== undefined);
   checkCancelled();
   let factsLocale: string | undefined;
   let programmeFacts = new WeakMap<Programme, GuideProgrammeDescription>();
@@ -1104,7 +1338,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     const minutes = Math.round((end - start) / MINUTE);
     const weekday = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'short' });
     const date = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, month: 'short', day: 'numeric' });
-    const long = new Intl.DateTimeFormat(localeContext().formatLocale, { timeZone: localeContext().timeZone, weekday: 'long', month: 'long', day: 'numeric' });
+    const long = guideDayFormat(localeContext());
     const calendarAt = guideCalendar(today, now, localeContext());
     const visibleDays = (at: number) => visibleGuideDays(at, firstDay, weekday, date);
     const nowMinute = now >= start && now < end ? (now - start) / MINUTE : -1;
@@ -1224,7 +1458,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
     }
     // Keep the same base and cached row objects across both deliveries. Only the
     // working array changes while the runway is projected.
-    const channels = base.slice();
+    const channels = copyGuideRows(base, true);
     const changed = new Set<number>();
     const anchor = opening?.anchor ? lineup.index.get(opening.anchor) ?? 0 : 0;
     const visible = budget === undefined ? []
@@ -1240,7 +1474,7 @@ async function projectGuide(api: GuideApi, day: number, now: number, scope: Guid
         changed.add(at);
       }
       if (--remaining === 0 && priority.size < covered.size && options?.onVisible) {
-        yield snapshot(channels.slice(), new Set(changed));
+        yield snapshot(copyGuideRows(channels), new Set(changed));
       } else if (budget !== undefined && performance.now() >= deadline) {
         yield;
       } else {

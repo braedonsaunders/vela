@@ -147,6 +147,7 @@ export function IconButton({
 export function DayChips({
   look,
   model,
+  viewportDay,
   onPick,
   side,
   reveal,
@@ -155,19 +156,21 @@ export function DayChips({
 }: {
   look: GuideLook;
   model: GuideModel;
+  viewportDay?: number;
   onPick(day: number): void;
   side: number;
   reveal: number;
   compact?: boolean;
   fadeEdges?: boolean;
 }) {
+  const shownDay = viewportDay ?? model.day;
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const metrics = useRef({ offset: 0, width: 0, content: 0 });
   const layouts = useRef(new Map<number, { x: number; width: number }>());
   const pendingReveal = useRef(true);
   const [edges, setEdges] = useState({ left: false, right: false });
   const revealSelected = () => {
-    const chip = layouts.current.get(model.day);
+    const chip = layouts.current.get(shownDay);
     const view = strip.current;
     const metricsNow = metrics.current;
     if (!pendingReveal.current || !chip || !view || !metricsNow.width || !metricsNow.content) return;
@@ -192,7 +195,7 @@ export function DayChips({
   useLayoutEffect(() => {
     pendingReveal.current = true;
     revealSelected();
-  }, [model.day, reveal]);
+  }, [shownDay, reveal]);
   const chips = (
     <ScrollView
       ref={strip}
@@ -209,7 +212,7 @@ export function DayChips({
       accessibilityLabel={msg('live.day')}
     >
       {model.days.map(d => {
-        const on = d.offset === model.day;
+        const on = d.offset === shownDay;
         return (
           <Chip key={d.offset} look={look} label={`${d.label} ${d.date}`} on={on} onPress={() => onPick(d.offset)} compact={compact}
             onLayout={event => {
@@ -564,12 +567,13 @@ export function FilterMenu({
   );
 }
 
-export function DayMenu({ look, model, onPick, covered }: {
-  look: GuideLook; model: GuideModel; onPick(day: number): void; covered: boolean;
+export function DayMenu({ look, model, viewportDay, onPick, covered }: {
+  look: GuideLook; model: GuideModel; viewportDay?: number; onPick(day: number): void; covered: boolean;
 }) {
   const gap = PHONE_CONTROL.slop.bottom;
   const { open, close, box, room, anchor, toggle } = useGuideMenu(0, covered);
-  const day = model.days.find(day => day.offset === model.day);
+  const shownDay = viewportDay ?? model.day;
+  const day = model.days.find(day => day.offset === shownDay);
   return (
     <GuideRegion.Provider value={open ? 'header' : 'toolbar'}>
       {/* A long day name gives way before the view switch does. */}
@@ -585,7 +589,7 @@ export function DayMenu({ look, model, onPick, covered }: {
         </Press>
         {open ? <GuideMenuPopover look={look} top="100%" room={room} maxWidth={200} anchor={anchor} onClose={close}>
           <GuideMenuItems look={look} options={model.days.map(day => ({ value: day.offset, label: `${day.label} ${day.date}` }))}
-            selected={model.day} room={room - 14} maxWidth={200} onClose={close} onPick={value => {
+            selected={shownDay} room={room - 14} maxWidth={200} onClose={close} onPick={value => {
               onPick(value);
               close();
               restoreFocus(box.current as unknown as HTMLElement | null);

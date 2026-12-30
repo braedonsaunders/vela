@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { guideRowIndex, keepGuideRows, setGuideRowsBasis, type GuideChannel, type GuideRunwayModel } from '@vela/core';
-import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
+import { androidGuideRowCache, androidTouchDrawingWindow, androidTVGuideDrawingWindow, appleGuidePaintRows, appleTabletGuideDrawingWindow, appleTabletGuideRead, compatibleNativeGuideListings, guideRowDelivery, mergeNativeTvGuideRow, nativeCursorMoved, nativeGuideChannels, nativeGuideCommandChannel, nativeGuideIndex, nativeGuideLineup, nativeGuidePayloadRows, nativeGuidePlaybackTarget, nativeGuideRowUpdates, nativeGuideWindowStart, nativeTouchChannelCount, nativeTouchDrawingWindow, nativeTouchTimeRead, nativeTvConfirmedRow, settledTouchRowRunway, tvGuideDrawingWindow } from '../src/widgets/guide/native-data';
 import type { GuideLook } from '../src/widgets/guide/look';
 import { logoIdentity } from '../src/widgets/guide/logo';
 import { guideReadRows } from '../src/widgets/guide/geometry';
@@ -78,6 +78,33 @@ test('an Android delta resends a row reverting while a newer write may still app
   expect(newest.rows).toEqual([previous]);
   expect(sender.acknowledge(newest.delivery, false)).toBe(false);
   expect(sender.acknowledge(intermediate.delivery, true)).toBe(false);
+});
+
+test('Android skips the second copy of a delivery until its rows, its frame or the view itself changes', () => {
+  const sender = guideRowDelivery<{ id: string }>();
+  const rows = [{ id: 'one' }, { id: 'two' }];
+  expect(sender.repeats(rows, 'frame')).toBe(false);
+  expect(sender.repeats([...rows], 'frame')).toBe(true);
+  expect(sender.repeats(rows, 'later')).toBe(false);
+  expect(sender.repeats([rows[0]!, { id: 'two' }], 'later')).toBe(false);
+  expect(sender.repeats(rows.slice(0, 1), 'later')).toBe(false);
+  expect(sender.repeats(rows, 'later')).toBe(false);
+  const packet = sender.send(rows);
+  sender.acknowledge(packet.delivery, true);
+  expect(sender.repeats(rows, 'later')).toBe(false);
+  sender.lost();
+  expect(sender.repeats(rows, 'later')).toBe(false);
+});
+
+test('Android TV keeps a prepared row when listings arrive outside its window', () => {
+  const look = { ui: {}, font: () => ({}), tone: () => '#abc' } as unknown as GuideLook;
+  const prepare = androidGuideRowCache(look, false, false, 6, 64, 0, false, true);
+  const channel = { id: 'row', name: 'Channel', logo: '', listed: true, listingsLoaded: true,
+    programmes: [{ id: 'current', at: 0, span: 30, name: 'Programme', tone: -1 }] } as unknown as GuideChannel;
+  const original = prepare(channel, 0, 60, false, undefined);
+  const later = { ...channel, programmes: [...channel.programmes, { ...channel.programmes[0]!, id: 'later', at: 75 }] };
+  expect(prepare(later, 0, 60, false, undefined)).toBe(original);
+  expect(prepare(later, 0, 120, false, undefined)).not.toBe(original);
 });
 
 test('the wide Android touch runway keeps the paint row when a listing page changes outside its window', () => {
@@ -291,6 +318,14 @@ test('native touch time commands keep the viewport row while channel commands st
   expect(nativeGuideCommandChannel(undefined, false, true, true, 'filtered-out', 'selected', index)).toBe('selected');
 });
 
+test('a retained guide returns focus without moving its cursor when the watch route reports another channel', () => {
+  const cursor = { channel: 'channel-948', minute: 822.5 };
+  expect(nativeGuidePlaybackTarget(true, 'channel-2', cursor)).toEqual({ ...cursor, retainPosition: true });
+  expect(nativeGuidePlaybackTarget(false, 'channel-2', cursor)).toEqual({
+    channel: 'channel-2', minute: 822.5, retainPosition: false,
+  });
+});
+
 test('the touch guide count uses the singular label and formats large lineups', () => {
   expect(nativeTouchChannelCount(1)).toBe('1 channel');
   expect(nativeTouchChannelCount(20000)).toBe('20,000 channels');
@@ -380,4 +415,28 @@ test('Android touch paints both directions from a standing or moved viewport', (
   expect(androidTouchDrawingWindow({ from: 720, to: 900 }, 1440)).toEqual({ from: 450, to: 1170 });
   expect(androidTouchDrawingWindow({ from: 735, to: 915 }, 1440)).toEqual({ from: 450, to: 1170 });
   expect(androidTouchDrawingWindow({ from: 20, to: 80 }, 120)).toEqual({ from: 0, to: 120 });
+});
+
+test('iPad prepares one extra rightward guide bucket before the first fling', () => {
+  const viewport = { from: 540, to: 660 };
+  const read = appleTabletGuideRead(viewport, 1440);
+  expect(read).toEqual({ from: 360, to: 1080, near: { from: 360, to: 900, blockMinutes: 180 } });
+  expect(appleTabletGuideRead({ from: 570, to: 690 }, 1440)).toEqual(read);
+  expect(appleTabletGuideDrawingWindow(viewport, 1440)).toEqual({ from: 480, to: 900 });
+  expect(appleTabletGuideDrawingWindow({ ...viewport, requestedMinute: 780 }, 1440)).toEqual({ from: 480, to: 1020 });
+  expect(appleTabletGuideRead(viewport, 960).to).toBe(960);
+  expect(appleTabletGuideDrawingWindow(viewport, 840).to).toBe(840);
+});
+
+test('wide touch runway requires the host capability and a settled, full guide', () => {
+  const wide = { capable: true };
+  expect(settledTouchRowRunway({ ...wide, moving: false, drive: null })).toBe(true);
+  expect(settledTouchRowRunway({ ...wide, drive: 'rest' })).toBe(true);
+  expect(settledTouchRowRunway({ ...wide, moving: true, drive: null })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, drive: 'right' })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, drive: 'down', moving: false })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, small: true })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, compact: true })).toBe(false);
+  expect(settledTouchRowRunway({ ...wide, nowList: true })).toBe(false);
+  expect(settledTouchRowRunway({ moving: false })).toBe(false);
 });

@@ -1,15 +1,16 @@
 // Plugin screens and surfaces (docs/plugin-screens.md: Data, records and live updates): documents
-// by href (read once), pages by canonical key (one data read per param set, re-read by
+// by href (revalidated when shown), pages by canonical key (one data read per param set, re-read by
 // `deps`), the shared record pool, plugin actions with optimistic patches, and ONE /live/stream
 // connection following the topics of the pages on show. Hosts open a page while they show it; a
 // page released stays a little while (a param change seeds the next one from it, a quick re-show
 // draws at once) and is then forgotten with the records nobody else reads.
 import type * as V from '../wire';
 import { hasPluginScreens, type PluginScreens } from '../adapter/capabilities';
-import { localeContext } from '../i18n';
+import { VelaError } from '../adapter/errors';
+import { localeContext, msg } from '../i18n';
 import { backoffMs } from '../live/events';
 import { eagerSources, isLazy, sourcesToReread } from '../screens/deps';
-import { changedParams, cleanParams, pageKey, sameTarget, serverContext, type PageRequest, type ScreenTarget } from '../screens/keys';
+import { changedParams, cleanParams, pageKey, sameScreenPlugin, sameTarget, serverContext, type PageRequest, type ScreenTarget } from '../screens/keys';
 import { linkHrefs, recordRefs, RecordStore, sameJSON, setPath } from '../screens/records';
 import { LocalSources, type LocalServer, type LocalStores } from '../screens/local';
 import { appendScreenSourcePage, screenPagingProblem, sourcePageCursor } from '../screens/paging';
@@ -23,7 +24,7 @@ import type { VelaState } from './index';
 export type LiveStreamPhase = 'idle' | 'connecting' | 'open' | 'retrying';
 
 export interface ScreensState {
-  /** Documents by href, read once (immutable for their `v`). */
+  /** Documents by href, with the last known published version. */
   documents: Record<string, Loadable<V.ScreenDocument>>;
   /** Pages and surfaces by `pageKey`. */
   pages: Record<string, ScreenPageState>;
@@ -74,6 +75,10 @@ interface Entry {
   /** Per-source sequence of the latest read asking for it; `whole` for reads that named none. */
   seq: Map<string, number>;
   whole: number;
+  /** Reject reads that started before a successful plugin mutation or a document replacement. */
+  invalidatedAt?: number;
+  stale?: 'answer' | 'refresh';
+  refreshingAt?: number;
   /** Lazy sources asked for (they join refreshes). */
   lazy: Set<string>;
   /** Source revs as read or pushed: a frame for an older rev is dropped. */
@@ -83,6 +88,9 @@ interface Entry {
   timer?: ReturnType<typeof setInterval>;
   /** Timed-out sources being read again: attempts so far, and the pending timers. */
   timeouts: Map<string, number>;
+  openingAttempts?: number;
+  openingRetry?: ReturnType<typeof setTimeout>;
+  openingRead?: AbortController;
   retryTimers: Set<ReturnType<typeof setTimeout>>;
   /** Live `vela.*` sources this page follows while shown (source name -> stop following). */
   live: Map<string, () => void>;
@@ -91,6 +99,7 @@ interface Entry {
   waiting: Set<string>;
   argsRead: Map<string, string>;
   continuations?: Map<string, { first: unknown; seen: Set<string> }>;
+  pinReads?: Set<string>;
 }
 
 /** A built-in page document's href: `vela:<experience>/<page>` (bundled, never fetched). */
@@ -99,7 +108,8 @@ export const isBuiltInHref = (href: string) => href.startsWith('vela:');
 export class Screens {
   readonly records = new RecordStore();
   private readonly entries = new Map<string, Entry>();
-  private readonly documentReads = new Map<string, Promise<void>>();
+  private readonly documentReads = new Map<string, { read: Promise<void>; signal?: AbortSignal }>();
+  private openingActive = true;
   private seq = 0;
   private order = 0;
   private alertFollowers = 0;
@@ -204,39 +214,69 @@ export class Screens {
 
   // Documents
 
-  /** Read a document once. A document needing a newer renderer than this client's is refused whole. */
-  loadDocument(href: string): Promise<void> {
-    const known = this.box.get().screens.documents[href];
-    if (known?.load === 'ready') return Promise.resolve();
+  /** Revalidate on entry and foregrounding. Keep the resolved tree while the server answers. */
+  loadDocument(href: string, revalidate = false, signal?: AbortSignal): Promise<void> {
     if (isBuiltInHref(href)) { this.builtIn(href); return Promise.resolve(); }
+    revalidate = revalidate && !this.session.screenPreview;
+    if (this.box.get().screens.documents[href]?.load === 'ready' && !revalidate) return Promise.resolve();
     const pending = this.documentReads.get(href);
-    if (pending) return pending;
-    const read = this.readDocument(href).finally(() => this.documentReads.delete(href));
-    this.documentReads.set(href, read);
+    if (pending && !pending.signal?.aborted) return pending.read;
+    const read = this.readDocument(href, revalidate, signal).finally(() => {
+      if (this.documentReads.get(href)?.read === read) this.documentReads.delete(href);
+    });
+    this.documentReads.set(href, { read, signal });
     return read;
   }
 
-  private async readDocument(href: string): Promise<void> {
+  revalidateOpenDocuments(): Promise<void[]> {
+    const hrefs = new Set([...this.entries.values()].filter(entry => entry.opened).map(entry => entry.request.href));
+    // Failed documents get their quiet read through the foreground opening probe.
+    return Promise.all([...hrefs].filter(href => this.box.get().screens.documents[href]?.load !== 'failed')
+      .map(href => this.loadDocument(href, true)));
+  }
+
+  private async readDocument(href: string, revalidate: boolean, signal?: AbortSignal): Promise<void> {
     const epoch = this.session.epoch;
+    const preview = this.session.screenPreview;
     const previous = this.box.get().screens.documents[href];
-    this.set('documents', documents => ({ ...documents, [href]: loading(previous) }));
+    const current = () => !signal?.aborted && epoch === this.session.epoch && preview === this.session.screenPreview;
+    if (!previous?.value && !signal) this.set('documents', documents => ({ ...documents, [href]: loading(previous) }));
     try {
-      const document = await (await this.api()).screenDocument(href);
-      if (epoch !== this.session.epoch) return;
+      const api = await this.api();
+      if (!current()) return;
+      const document = await api.screenDocument(href, signal, revalidate);
+      if (!current()) return;
       const problem = documentProblem(document, this.rendererVersion);
+      if (problem && document?.renderer > this.rendererVersion) {
+        throw new VelaError({ class: 'not-found', code: 'update_required', message: problem, retry: { allowed: false } }, 404);
+      }
       if (problem) throw new Error(problem);
+      if (revalidate && previous?.value && previous.value.version === document.version && sameJSON(previous.value, document)) return;
       this.set('documents', documents => ({ ...documents, [href]: ready(document) }));
       // Pages opened before their document arrived start their refresh now, and read the `vela.*`
       // sources Ether skipped (it answers them with nothing).
       for (const [key, entry] of this.entries) {
         if (entry.request.href !== href) continue;
+        if (previous?.value) {
+          if (entry.timer) clearInterval(entry.timer);
+          entry.timer = undefined;
+          this.unbindLive(entry);
+          this.invalidateRead(key, entry, 'refresh');
+          if (entry.opened) this.refreshStale(key, entry);
+          this.bindLive(key, entry);
+        }
         if (entry.opened) this.startRefresh(key, entry);
+        if (previous?.value) continue;
         const locals = eagerSources(document, entry.lazy).filter(name => LocalSources.isLocal(document.sources[name]));
         if (locals.length) void this.readLocal(key, entry, locals);
       }
     } catch (error) {
+      if (!current()) return;
       if (previewExpired(error)) this.expirePreview();
-      if (epoch === this.session.epoch) this.set('documents', documents => ({ ...documents, [href]: failed(error, previous) }));
+      if (!previous?.value) {
+        this.set('documents', documents => ({ ...documents, [href]: failed(error, previous, msg('screen.unavailable')) }));
+        for (const [key, entry] of this.entries) if (entry.request.href === href) this.retryOpening(key, entry);
+      }
     }
   }
 
@@ -328,25 +368,57 @@ export class Screens {
     if (isBuiltInHref(request.href)) this.builtIn(request.href);
     const params = cleanParams(request.params);
     const key = pageKey(request.target, params, request.context);
+    const prior = from ? this.entries.get(from) : undefined;
+    const switchingParams = key !== from && prior?.request.href === request.href && sameTarget(prior.request.target, request.target);
     let entry = this.entries.get(key);
+    let refreshing = false;
     const now = Date.now();
     if (!entry) {
       entry = { request: { target: request.target, href: request.href, params, ...(request.context ? { context: request.context } : {}) },
         opened: 0, shownAt: 0, hiddenOrder: 0, hiddenAt: 0, seq: new Map(), whole: 0, lazy: new Set(), revs: new Map(), refs: new Set(), timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map() };
       this.entries.set(key, entry);
-      const seed = from && from !== key ? this.entries.get(from) : undefined;
-      const seeded = seed && sameTarget(seed.request.target, request.target) && this.page(from!)?.load === 'ready';
-      if (seeded) this.seed(key, entry, from!, seed);
+      const seed = switchingParams ? prior : undefined;
+      const seeded = seed && this.page(from!)?.load === 'ready';
+      if (seeded) this.seed(key, entry, from!, seed, request.pinnedParams);
       else this.fresh(key, entry);
     } else {
       // A surface's client-only context (chrome, pictureTime) moves without a new key.
       if (request.context) entry.request.context = request.context;
-      if (!entry.opened && entry.hiddenAt && now - entry.hiddenAt > RESHOW_GRACE_MS && this.page(key)?.load !== 'loading') this.refresh(key);
+      if (entry.request.href !== request.href) {
+        if (entry.timer) clearInterval(entry.timer);
+        entry.timer = undefined;
+        this.unbindLive(entry);
+        entry.request.href = request.href;
+        this.invalidateRead(key, entry, 'refresh');
+        this.setPage(key, page => ({ ...page, href: request.href }));
+      }
+      if (entry.stale === 'refresh' || entry.stale === 'answer' && this.page(key)?.changing?.length) {
+        this.refreshStale(key, entry);
+        refreshing = true;
+      } else if (!entry.opened && entry.hiddenAt && now - entry.hiddenAt > RESHOW_GRACE_MS && this.page(key)?.load === 'ready') {
+        const errors = this.page(key)?.errors ?? {};
+        this.refresh(key, Object.values(errors).some(permanentOpeningFailure));
+        refreshing = true;
+      } else if (switchingParams && prior.pinReads?.size) {
+        // A tap can return to an already cached address, including the implicit default.
+        // Keep its correct cached rows while the viewer's request supersedes the pin.
+        const page = this.page(key);
+        const changed = changedParams(prior.request.params, params).filter(name => !request.pinnedParams?.includes(name));
+        const affected = sourcesToReread(this.documentOf(entry), changed, Object.keys(page?.sources ?? {}), entry.lazy);
+        if (affected.length) void this.read(key, affected, true);
+      }
     }
+    const showing = !entry.opened;
+    const entering = showing && !switchingParams && request.target.kind === 'screen';
     entry.opened++;
+    if (entry.opened === 1) {
+      entry.openingAttempts = 0;
+      if (entry.timeouts.size && !entry.retryTimers.size) void this.read(key, [...entry.timeouts.keys()], true);
+    }
     entry.shownAt = ++this.order;
     entry.hiddenAt = 0;
-    void this.loadDocument(request.href);
+    if (this.box.get().screens.documents[request.href]?.load !== 'failed') void this.loadDocument(request.href, entering);
+    if (showing) this.retryOpening(key, entry, 'visit', refreshing);
     this.bindLive(key, entry);
     this.startRefresh(key, entry);
     this.schedule();
@@ -363,21 +435,36 @@ export class Screens {
     void this.read(key);
   }
 
-  private seed(key: string, entry: Entry, from: string, seed: Entry): void {
+  private seed(key: string, entry: Entry, from: string, seed: Entry, pins?: readonly string[]): void {
     const previous = this.page(from)!;
     for (const name of seed.lazy) entry.lazy.add(name);
     for (const [name, rev] of seed.revs) entry.revs.set(name, rev);
     const changed = changedParams(previous.params, entry.request.params);
     const document = this.documentOf(seed);
-    const byDeps = sourcesToReread(document, changed, [...Object.keys(previous.sources), ...Object.keys(previous.errors)], entry.lazy);
+    const held = [...Object.keys(previous.sources), ...Object.keys(previous.errors), ...Object.keys(previous.pending)];
+    const viewerChanged = pins?.length ? changed.filter(name => !pins.includes(name) || !!previous.params[name]) : changed;
+    const byDeps = sourcesToReread(document, viewerChanged, held, entry.lazy);
+    const pinReads = new Set(seed.pinReads);
+    if (viewerChanged.length !== changed.length) {
+      for (const name of sourcesToReread(document, changed, held, entry.lazy)) pinReads.add(name);
+    }
     // What the previous page was still waiting for (a first read, a retry after a timeout) is
     // answered to that page's key, not this one: read it here too, as is any eager source the
     // previous page never got.
     const missing = document ? eagerSources(document, entry.lazy).filter(name => !(name in previous.sources) && !(name in previous.errors)) : [];
-    const reread = [...new Set([...byDeps, ...Object.keys(previous.pending).filter(name => previous.pending[name]), ...missing])].sort();
-    this.set('pages', pages => ({ ...pages, [key]: { ...previous, key, params: entry.request.params, pending: {}, ...(entry.request.context ? { context: entry.request.context } : {}) } }));
-    // The topic is sealed for the old params; a param no source reads keeps it (same data).
-    if (reread.length) void this.read(key, reread);
+    const changing = [...new Set([...byDeps, ...(previous.changing ?? [])])];
+    const all = seed.stale && document ? eagerSources(document, entry.lazy) : [];
+    const visibleReads = [...new Set([...changing, ...Object.keys(previous.pending).filter(name => previous.pending[name]), ...missing])];
+    const pending = Object.fromEntries(visibleReads.map(name => [name, true]));
+    const errors = Object.fromEntries(Object.entries(previous.errors).filter(([name]) => !changing.includes(name)));
+    for (const name of visibleReads) pinReads.delete(name);
+    const wanted = [...new Set([...visibleReads, ...pinReads, ...all])].sort();
+    this.set('pages', pages => ({ ...pages, [key]: { ...previous, key, params: entry.request.params, pending, changing, errors,
+      continuations: undefined, ...(entry.request.context ? { context: entry.request.context } : {}) } }));
+    // Keep this a single batch. Visible reads are already marked; a pin must never mark its reads.
+    if (pinReads.size) entry.pinReads = pinReads;
+    if (seed.stale && !document) void this.read(key, undefined, true);
+    else if (wanted.length) void this.read(key, wanted, true);
     this.track(key);
   }
 
@@ -389,6 +476,7 @@ export class Screens {
     entry.hiddenAt = Date.now();
     entry.hiddenOrder = ++this.order;
     if (entry.timer) { clearInterval(entry.timer); entry.timer = undefined; }
+    this.cancelOpening(entry);
     // A hidden page stops following its live sources (a re-show follows them again).
     this.unbindLive(entry);
     this.evict();
@@ -413,18 +501,120 @@ export class Screens {
     if (entry.timer || !entry.opened) return;
     const seconds = this.documentOf(entry)?.refresh;
     if (typeof seconds !== 'number' || !Number.isFinite(seconds) || seconds <= 0) return;
-    entry.timer = setInterval(() => this.refresh(key), Math.max(MIN_REFRESH_S, seconds) * 1000);
+    entry.timer = setInterval(() => { void this.refreshDocumentAndData(key, entry); }, Math.max(MIN_REFRESH_S, seconds) * 1000);
+  }
+
+  /** Revalidate the published document even when the host's bootstrap href stays the same.
+   * A changed document restarts the source read itself, using the new declarations. */
+  private async refreshDocumentAndData(key: string, entry: Entry): Promise<void> {
+    if (!this.openingActive || this.page(key)?.load === 'failed') return;
+    const href = entry.request.href;
+    const before = this.documentOf(entry);
+    await this.loadDocument(href, true);
+    if (this.entries.get(key) === entry && entry.opened && entry.request.href === href &&
+        (!before || this.documentOf(entry) === before)) this.refresh(key);
+  }
+
+  setOpeningActive(active: boolean): void {
+    if (active === this.openingActive) return;
+    this.openingActive = active;
+    for (const [key, entry] of this.entries) {
+      if (active) this.retryOpening(key, entry, 'visit');
+      else this.cancelOpening(entry);
+    }
+  }
+
+  /** A foreground page can immediately probe again when connectivity is restored. */
+  wakeOpeningRetries(): void {
+    if (!this.openingActive) return;
+    for (const [key, entry] of this.entries) {
+      clearTimeout(entry.openingRetry);
+      entry.openingRetry = undefined;
+      this.retryOpening(key, entry, 'wake');
+    }
+  }
+
+  private cancelOpening(entry: Entry): void {
+    clearTimeout(entry.openingRetry);
+    entry.openingRetry = undefined;
+    const read = entry.openingRead;
+    entry.openingRead = undefined;
+    read?.abort();
+  }
+
+  /** A visit also probes terminal failures once. Only transient opening failures use the timer. */
+  private retryOpening(key: string, entry: Entry, trigger: 'backoff' | 'wake' | 'visit' = 'backoff', readingData = false): void {
+    if (!this.openingActive || this.entries.get(key) !== entry || !entry.opened || entry.openingRetry ||
+        entry.openingRead || isBuiltInHref(entry.request.href) || this.session.screenPreview) return;
+    const document = this.box.get().screens.documents[entry.request.href];
+    const page = this.page(key);
+    const visit = trigger === 'visit';
+    const docFailed = document?.load === 'failed' &&
+      (visit || document.status === undefined || document.failure === 'temporary');
+    const dataFailed = !readingData && page?.load === 'failed' && (visit || !permanentOpeningFailure(page.failure));
+    const sources = !readingData && visit && page?.load === 'ready'
+      ? Object.keys(page.errors).filter(name => permanentOpeningFailure(page.errors[name])) : [];
+    if (!docFailed && !dataFailed && !sources.length) {
+      if (document?.load === 'ready' && page?.load === 'ready') entry.openingAttempts = 0;
+      return;
+    }
+    const attempt = entry.openingAttempts ?? 0;
+    const probe = () => {
+      entry.openingRetry = undefined;
+      const controller = entry.openingRead = new AbortController();
+      const signal = controller.signal;
+      if (!visit) entry.openingAttempts = attempt + 1;
+      const reads: Promise<void>[] = [];
+      if (docFailed) reads.push(this.loadDocument(entry.request.href, true, signal));
+      if (dataFailed || sources.length) reads.push(this.read(key, dataFailed ? undefined : sources, true, signal));
+      void Promise.all(reads).finally(() => {
+        if (entry.openingRead !== controller) return;
+        entry.openingRead = undefined;
+        this.retryOpening(key, entry);
+      });
+    };
+    if (trigger !== 'backoff') { probe(); return; }
+    const delay = this.timeoutRetryMs[attempt] ??
+      Math.min(30_000, (this.timeoutRetryMs.at(-1) ?? 1500) * 2 ** Math.min(20, attempt - this.timeoutRetryMs.length + 1));
+    entry.openingRetry = setTimeout(probe, delay);
   }
 
   /** Read again what the page shows: its eager sources and the lazy ones it asked for. */
-  refresh(key: string): void {
+  refresh(key: string, quiet = false): void {
     const entry = this.entries.get(key);
     if (!entry) return;
     const document = this.documentOf(entry);
     const page = this.page(key);
     if (page?.load === 'failed') { void this.retry(key); return; }
-    void this.read(key, document ? eagerSources(document, entry.lazy) : undefined);
+    const marker = entry.invalidatedAt;
+    void this.read(key, document ? eagerSources(document, entry.lazy) : undefined, quiet).then(() => {
+      if (entry.stale === 'answer' && entry.invalidatedAt === marker) entry.stale = undefined;
+    });
     if (!document && entry.lazy.size) void this.read(key, [...entry.lazy]);
+  }
+
+  private invalidateRead(key: string, entry: Entry, stale: NonNullable<Entry['stale']>): void {
+    entry.invalidatedAt = ++this.seq;
+    entry.stale = stale;
+    entry.continuations = undefined;
+    entry.timeouts.clear();
+    for (const timer of entry.retryTimers) clearTimeout(timer);
+    entry.retryTimers.clear();
+    this.setPage(key, page => ({
+      ...page, continuations: undefined,
+      pending: Object.fromEntries(Object.entries(page.pending).filter(([name]) => page.changing?.includes(name))),
+    }));
+  }
+
+  private refreshStale(key: string, entry: Entry): void {
+    const marker = entry.invalidatedAt;
+    if (!entry.stale || entry.refreshingAt === marker) return;
+    entry.refreshingAt = marker;
+    const document = this.documentOf(entry);
+    const names = document && [...entry.lazy].some(name => isLazy(document, name)) ? eagerSources(document, entry.lazy) : undefined;
+    void this.read(key, names, true).then(() => {
+      if (entry.invalidatedAt === marker) entry.stale = undefined;
+    });
   }
 
   /** Lazy sources a block is about to draw (`needs`): read once, then followed like the rest. */
@@ -439,16 +629,22 @@ export class Screens {
   }
 
   /** Read again what failed: the whole page when its first read did, else the given sources or every failed one. */
-  retry(key: string, sources?: readonly string[]): Promise<void> {
+  async retry(key: string, sources?: readonly string[]): Promise<void> {
     const page = this.page(key);
     const entry = this.entries.get(key);
-    if (!page || !entry) return Promise.resolve();
+    if (!page || !entry) return;
+    if (!sources?.length) this.cancelOpening(entry);
+    const document = this.box.get().screens.documents[entry.request.href];
+    const reads: Promise<void>[] = [];
+    if (!sources?.length && document?.load === 'failed') reads.push(this.loadDocument(entry.request.href, true));
     if (page.load === 'failed') {
       this.setPage(key, current => ({ ...current, load: 'loading' }));
-      return this.read(key);
+      reads.push(this.read(key));
+    } else {
+      const names = sources?.length ? [...sources] : Object.keys(page.errors);
+      if (names.length) reads.push(this.read(key, names));
     }
-    const names = sources?.length ? [...sources] : Object.keys(page.errors);
-    return names.length ? this.read(key, names) : Promise.resolve();
+    await Promise.all(reads);
   }
 
   /**
@@ -456,9 +652,9 @@ export class Screens {
    * on the device; the rest go to Ether (never for a built-in page). Sources being read keep their
    * value with `pending`; an answer overtaken by a later read of the same source is dropped.
    */
-  private async read(key: string, sources?: readonly string[]): Promise<void> {
+  private async read(key: string, sources?: readonly string[], quiet = false, signal?: AbortSignal): Promise<void> {
     const entry = this.entries.get(key);
-    if (!entry) return;
+    if (!entry || signal?.aborted) return;
     const document = this.documentOf(entry);
     const builtIn = isBuiltInHref(entry.request.href);
     if (builtIn && !document) {
@@ -467,7 +663,7 @@ export class Screens {
       this.setPage(key, page => ({ ...page, pending: {}, load: 'failed', error: problem, failure: 'not_found' }));
       return;
     }
-    if (!document) return this.readRemote(key, sources);
+    if (!document) return this.readRemote(key, sources, quiet, signal);
     const wanted = sources ? [...new Set(sources)] : eagerSources(document, entry.lazy);
     const local = wanted.filter(name => builtIn || LocalSources.isLocal(document.sources[name]));
     const remote = wanted.filter(name => !local.includes(name));
@@ -477,9 +673,9 @@ export class Screens {
       return;
     }
     const reads: Promise<void>[] = [];
-    if (local.length) reads.push(this.readLocal(key, entry, local));
+    if (local.length) reads.push(this.readLocal(key, entry, local, false, quiet));
     // A whole read stays whole for Ether (it skips `vela.*` sources), unless every source is local.
-    if (sources ? remote.length : remote.length || (!local.length && !builtIn)) reads.push(this.readRemote(key, sources ? remote : undefined));
+    if (sources ? remote.length : remote.length || (!local.length && !builtIn)) reads.push(this.readRemote(key, sources ? remote : undefined, quiet, signal));
     await Promise.all(reads);
   }
 
@@ -494,22 +690,25 @@ export class Screens {
     // A param left out reads its declared default (Ether applies them for its own sources).
     const defaults: Record<string, string> = {};
     for (const [name, spec] of Object.entries(this.documentOf(entry)?.params ?? {})) if (typeof spec?.default === 'string' && spec.default !== '') defaults[name] = spec.default;
-    const sources = key ? this.page(key)?.sources : undefined;
+    const page = key ? this.page(key) : undefined;
+    const sources = page?.changing?.length
+      ? Object.fromEntries(Object.entries(page.sources).filter(([name]) => !page.changing?.includes(name)))
+      : page?.sources;
     return { params: { ...defaults, ...entry.request.params }, ...(Object.keys(context).length ? { context } : {}),
       ...(sources ? { sources, record: (record: string) => this.records.get(record)?.value } : {}) };
   }
 
   /** `vela.*` sources answered on the device, each as soon as it is known. `again`: answered anew from
    * what the stores hold now (a store moved), without asking the server or showing it pending. */
-  private async readLocal(key: string, entry: Entry, names: readonly string[], again = false): Promise<void> {
+  private async readLocal(key: string, entry: Entry, names: readonly string[], again = false, quiet = false): Promise<void> {
     const document = this.documentOf(entry);
     if (!document || !names.length) return;
     const epoch = this.session.epoch;
     const seq = ++this.seq;
     for (const name of names) entry.seq.set(name, seq);
     const held = this.page(key)?.sources ?? {};
-    if (!again) this.setPage(key, page => ({ ...page, pending: { ...page.pending, ...Object.fromEntries(names.map(name => [name, true])) } }));
-    const current = (name: string) => (entry.seq.get(name) ?? 0) <= seq;
+    if (!again && !quiet) this.setPage(key, page => ({ ...page, pending: { ...page.pending, ...Object.fromEntries(names.map(name => [name, true])) } }));
+    const current = (name: string) => Math.max(entry.seq.get(name) ?? 0, entry.invalidatedAt ?? 0) <= seq;
     // A page with no Ether source is ready with its first local answer; one with some waits for Ether's.
     const onlyLocal = isBuiltInHref(entry.request.href) || Object.entries(document.sources).every(([, spec]) => spec?.lazy || LocalSources.isLocal(spec));
     await Promise.all(names.map(async name => {
@@ -519,7 +718,7 @@ export class Screens {
       const deps = spec ? sourceDependencies(spec).filter(dep => dep !== name && dep in document.sources) : [];
       const holding = this.page(key);
       const failedDep = deps.find(dep => holding?.errors[dep]);
-      if (!failedDep && deps.some(dep => !(dep in (holding?.sources ?? {})))) { entry.waiting.add(name); return; }
+      if (!failedDep && deps.some(dep => !(dep in (holding?.sources ?? {})) || holding?.changing?.includes(dep))) { entry.waiting.add(name); return; }
       entry.waiting.delete(name);
       const scope = this.localScope(entry, key);
       if (spec) entry.argsRead.set(name, JSON.stringify(sourceArgs(spec, scope)));
@@ -528,6 +727,7 @@ export class Screens {
           ? await this.local.read(spec, scope, !again && name in held)
           : { error: 'unsupported' as const };
       if (epoch !== this.session.epoch || this.entries.get(key) !== entry || !current(name)) return;
+      entry.pinReads?.delete(name);
       // The records first, then the value reaching them, then tracking: one turn, nothing released between.
       if ('value' in answer) this.local?.write(answer.records);
       this.setPage(key, page => {
@@ -536,7 +736,8 @@ export class Screens {
         if ('error' in answer) return { ...page, pending, errors: { ...page.errors, [name]: answer.error }, ...(onlyLocal ? { load: 'ready' as const } : {}) };
         const { [name]: _gone, ...errors } = page.errors;
         const sources = sameJSON(page.sources[name], answer.value) ? page.sources : { ...page.sources, [name]: answer.value };
-        return { ...page, pending, errors, sources, ...(onlyLocal ? { load: 'ready' as const } : {}) };
+        return { ...page, pending, errors, sources, changing: page.changing?.filter(source => source !== name),
+          ...(onlyLocal ? { load: 'ready' as const } : {}) };
       });
       this.track(key);
       this.readDependents(key, entry, [name]);
@@ -603,7 +804,8 @@ export class Screens {
     const history = entry.continuations?.get(source);
     const seen = new Set(history?.seen);
     seen.add(cursor);
-    const isCurrent = () => epoch === this.session.epoch && this.entries.get(key) === entry;
+    const invalidatedAt = entry.invalidatedAt;
+    const isCurrent = () => epoch === this.session.epoch && this.entries.get(key) === entry && entry.invalidatedAt === invalidatedAt;
     this.setPage(key, page => ({ ...page, continuations: { ...page.continuations, [source]: 'loading' } }));
     try {
       const response = await (await this.api()).screenData(entry.request.target, {
@@ -623,21 +825,22 @@ export class Screens {
         this.setPage(key, page => ({ ...page, continuations: { ...page.continuations, [source]: undefined } }));
       }
     } catch (error) {
+      if (!isCurrent()) return;
       if (previewExpired(error)) this.expirePreview();
-      if (isCurrent()) this.setPage(key, page => ({ ...page,
+      this.setPage(key, page => ({ ...page,
         continuations: { ...page.continuations, [source]: page.sources[source] === value ? 'failed' : undefined } }));
     }
   }
 
   /** Ether's half of a read. */
-  private async readRemote(key: string, sources?: readonly string[]): Promise<void> {
+  private async readRemote(key: string, sources?: readonly string[], quiet = false, signal?: AbortSignal): Promise<void> {
     const entry = this.entries.get(key);
-    if (!entry) return;
+    if (!entry || signal?.aborted) return;
     // Ether reads at most 16 sources at once.
     if (sources && sources.length > MAX_SOURCES) {
       const names = [...new Set(sources)];
       const reads: Promise<void>[] = [];
-      for (let at = 0; at < names.length; at += MAX_SOURCES) reads.push(this.readRemote(key, names.slice(at, at + MAX_SOURCES)));
+      for (let at = 0; at < names.length; at += MAX_SOURCES) reads.push(this.readRemote(key, names.slice(at, at + MAX_SOURCES), quiet, signal));
       await Promise.all(reads);
       return;
     }
@@ -645,16 +848,21 @@ export class Screens {
     const seq = ++this.seq;
     const named = sources ? [...new Set(sources)] : undefined;
     if (named) for (const name of named) entry.seq.set(name, seq); else entry.whole = seq;
-    const marked = named ?? Object.keys(this.page(key)?.sources ?? {}).filter(name => !isLazy(this.documentOf(entry), name) && !this.isLocalSource(entry, name));
-    if (marked.length) this.setPage(key, page => ({ ...page, pending: { ...page.pending, ...Object.fromEntries(marked.map(name => [name, true])) } }));
+    const before = this.page(key);
+    const marked = named ?? [...new Set([...Object.keys(before?.sources ?? {}), ...(before?.changing ?? [])])]
+      .filter(name => !isLazy(this.documentOf(entry), name) && !this.isLocalSource(entry, name));
+    if (marked.length && !quiet) this.setPage(key, page => ({ ...page, pending: { ...page.pending, ...Object.fromEntries(marked.map(name => [name, true])) } }));
+    const valid = () => !signal?.aborted && epoch === this.session.epoch && this.entries.get(key) === entry && seq > (entry.invalidatedAt ?? 0);
     // An answer for a source is current unless a later read asked for it (by name, or as a whole
     // read covering every source that is not lazy).
     const current = (name: string) => Math.max(entry.seq.get(name) ?? 0, isLazy(this.documentOf(entry), name) || this.isLocalSource(entry, name) ? 0 : entry.whole) <= seq;
     try {
-      const data = await (await this.api()).screenData(entry.request.target, {
+      const api = await this.api();
+      if (!valid()) return;
+      const data = await api.screenData(entry.request.target, {
         ...(named ? { sources: named } : {}), params: entry.request.params, context: serverContext(entry.request.context), tz: localeContext().timeZone,
-      });
-      if (epoch !== this.session.epoch || this.entries.get(key) !== entry) return;
+      }, signal);
+      if (!valid()) return;
       this.records.merge(data?.records);
       const answered = data?.sources && typeof data.sources === 'object' ? data.sources : {};
       const errors = data?.errors && typeof data.errors === 'object' ? data.errors : {};
@@ -671,12 +879,15 @@ export class Screens {
           retrying.add(name);
         } else entry.timeouts.delete(name);
       }
-      for (const name of Object.keys(answered)) if (current(name)) entry.timeouts.delete(name);
+      for (const name of Object.keys(answered)) if (current(name) && !retrying.has(name)) entry.timeouts.delete(name);
+      for (const name of marked) if (current(name) && !retrying.has(name)) entry.pinReads?.delete(name);
       this.setPage(key, page => {
         const values = { ...page.sources }, pending = { ...page.pending }, failures = { ...page.errors };
         let continuations = page.continuations;
         for (const [name, value] of Object.entries(answered)) {
-          if (!current(name)) continue;
+          // Ether can answer with a partial value alongside its error. A changed source is
+          // usable once the replacement succeeds, so keep its picker options and mask its rows.
+          if (!current(name) || (page.changing?.includes(name) && Object.hasOwn(errors, name))) continue;
           // An unchanged answer keeps the value's identity, so nothing reading it draws again.
           const first = entry.continuations?.get(name);
           if (!(first && sameJSON(first.first, value)) && !sameJSON(values[name], value)) {
@@ -691,33 +902,44 @@ export class Screens {
           if (!current(name) || retrying.has(name)) continue;
           failures[name] = typeof error?.code === 'string' && error.code ? error.code : 'unavailable';
         }
+        for (const name of marked) if (current(name) && page.changing?.includes(name) &&
+          !Object.hasOwn(answered, name) && !Object.hasOwn(errors, name)) failures[name] = 'unavailable';
         for (const name of [...marked, ...Object.keys(answered), ...Object.keys(errors)]) if (current(name)) delete pending[name];
-        for (const name of retrying) pending[name] = true;
+        // What a page held before the viewer's change says something untrue (no games for a team
+        // followed since): while its reread is being retried, the document can tell that it is waiting.
+        for (const name of retrying) if (!quiet || entry.stale || page.pending[name] || page.changing?.includes(name)) pending[name] = true;
         const topic = typeof data?.live?.topic === 'string' && data.live.topic ? data.live.topic : page.topic;
-        return { ...page, sources: values, pending, errors: failures, continuations, load: 'ready', rev: Math.max(page.rev, rev), ...(topic ? { topic } : {}) };
+        const changing = page.changing?.filter(name => !Object.hasOwn(answered, name) || Object.hasOwn(errors, name) || !current(name));
+        return { ...page, sources: values, pending, errors: failures, continuations, changing, load: 'ready', rev: Math.max(page.rev, rev), ...(topic ? { topic } : {}) };
       });
       this.track(key);
       this.schedule();
       this.readDependents(key, entry, [...Object.keys(answered), ...Object.keys(errors)]);
-      if (retrying.size) this.retrySoon(key, entry, [...retrying]);
+      if (retrying.size) this.retrySoon(key, entry, [...retrying], quiet);
     } catch (error) {
+      if (!valid()) return;
       if (previewExpired(error)) this.expirePreview();
-      if (epoch !== this.session.epoch || this.entries.get(key) !== entry) return;
       const code = failureCode(error);
       this.setPage(key, page => {
         const pending = { ...page.pending }, failures = { ...page.errors };
-        for (const name of marked) if (current(name)) { delete pending[name]; failures[name] = code; }
+        for (const name of marked) if (current(name)) {
+          entry.pinReads?.delete(name);
+          delete pending[name];
+          failures[name] = code;
+        }
         // The first read failing fails the page (its `failure` node draws); later ones fail their
         // sources. A 404 (the page no longer visible to the viewer, or no variant for this
         // renderer) fails the page whenever it comes.
-        if ((page.load !== 'ready' && !named) || code === 'not_found' || code === 'update_required' || code === 'preview_expired') return { ...page, pending, load: 'failed', error: message(error), failure: code };
+        if ((page.load !== 'ready' && !named) || code === 'not_found' || code === 'update_required' || code === 'preview_expired') return { ...page, pending, load: 'failed', error: message(error, msg('screen.unavailable')), failure: code };
         return { ...page, pending, errors: failures };
       });
+      this.readDependents(key, entry, marked);
+      this.retryOpening(key, entry);
     }
   }
 
   /** Read timed-out sources again after the backoff for their attempt (one timer per batch). */
-  private retrySoon(key: string, entry: Entry, names: string[]): void {
+  private retrySoon(key: string, entry: Entry, names: string[], quiet = false): void {
     const attempt = Math.max(...names.map(name => entry.timeouts.get(name) ?? 1));
     const timer = setTimeout(() => {
       entry.retryTimers.delete(timer);
@@ -726,7 +948,7 @@ export class Screens {
       if (this.entries.get(key) !== entry || !entry.opened) return;
       // Only those still waiting: a read in between may have answered them.
       const still = names.filter(name => entry.timeouts.has(name));
-      if (still.length) void this.read(key, still);
+      if (still.length) void this.read(key, still, quiet);
     }, this.timeoutRetryMs[attempt - 1]);
     entry.retryTimers.add(timer);
   }
@@ -803,7 +1025,25 @@ export class Screens {
       }, { idempotencyKey: this.session.key() });
       undo?.();
       if (epoch !== this.session.epoch) return answer ?? {};
+      const affected = [...this.entries].filter(([, other]) => sameScreenPlugin(target, other.request.target));
+      const refreshed = actionRefresh(answer);
+      const named = [...new Set([...refreshed, ...Object.keys(answer?.sources ?? {})])];
+      for (const [otherKey, other] of affected) {
+        this.invalidateRead(otherKey, other, otherKey === key ? 'answer' : 'refresh');
+        // Only what the answer names is known to be out of date; the rest stays drawn while it
+        // is read again, so a star pressed on a game does not empty the page behind it.
+        const own = otherKey === key && other.opened;
+        this.setPage(otherKey, page => {
+          const stale = named.filter(name => own ? refreshed.includes(name)
+            : (name in page.sources || name in page.errors) && !this.isLocalSource(other, name));
+          const changing = [...new Set([...(page.changing ?? []), ...stale])];
+          if (!changing.length) return page;
+          return { ...page, changing, pending: { ...page.pending, ...Object.fromEntries(changing.map(name => [name, true])) } };
+        });
+      }
       this.apply(key, answer ?? {});
+      this.shareAnswer(entry, affected, answer ?? {});
+      for (const [otherKey, other] of affected) if (other.opened && otherKey !== key) this.refreshStale(otherKey, other);
       return answer ?? {};
     } catch (error) {
       undo?.();
@@ -836,6 +1076,31 @@ export class Screens {
     return undefined;
   }
 
+  /** The same page under other params holds the answered sources too, where they read none of the
+   * params that differ: the viewer's followed teams do not depend on the day picked. They are still
+   * read again, but until then (or if that fails) they no longer show what was true before. */
+  private shareAnswer(from: Entry, affected: readonly (readonly [string, Entry])[], answer: V.ScreenActionAnswer): void {
+    const sources = answer.sources && typeof answer.sources === 'object' ? answer.sources : {};
+    const document = this.documentOf(from);
+    if (!document || !Object.keys(sources).length || Object.keys(serverContext(from.request.context)).length) return;
+    for (const [key, entry] of affected) {
+      const page = this.page(key);
+      if (entry === from || !page || entry.request.href !== from.request.href ||
+          !sameTarget(entry.request.target, from.request.target) || Object.keys(serverContext(entry.request.context)).length) continue;
+      const names = Object.keys(sources);
+      const differing = new Set(sourcesToReread(document, changedParams(from.request.params, entry.request.params), names, entry.lazy));
+      const shared = names.filter(name => !differing.has(name) && (name in page.sources || name in page.errors));
+      if (!shared.length) continue;
+      this.setPage(key, page => ({ ...page,
+        sources: { ...page.sources, ...Object.fromEntries(shared.map(name => [name, sameJSON(page.sources[name], sources[name]) ? page.sources[name] : sources[name]])) },
+        changing: page.changing?.filter(name => !shared.includes(name)),
+        pending: Object.fromEntries(Object.entries(page.pending).filter(([name]) => !shared.includes(name))),
+        errors: Object.fromEntries(Object.entries(page.errors).filter(([name]) => !shared.includes(name))),
+      }));
+      this.track(key);
+    }
+  }
+
   private apply(key: string, answer: V.ScreenActionAnswer): void {
     this.records.merge(answer.records);
     const sources = answer.sources && typeof answer.sources === 'object' ? answer.sources : {};
@@ -843,11 +1108,17 @@ export class Screens {
       // Ether answers every source of the page, lazy ones too: those are now read and followed.
       const entry = this.entries.get(key);
       if (entry) for (const name of Object.keys(sources)) entry.lazy.add(name);
-      this.setPage(key, page => ({ ...page, sources: { ...page.sources, ...sources } }));
+      this.setPage(key, page => ({
+        ...page, sources: { ...page.sources, ...Object.fromEntries(Object.entries(sources).map(([name, value]) =>
+          [name, sameJSON(page.sources[name], value) ? page.sources[name] : value])) },
+        changing: page.changing?.filter(name => !Object.hasOwn(sources, name)),
+        pending: Object.fromEntries(Object.entries(page.pending).filter(([name]) => !Object.hasOwn(sources, name))),
+        errors: Object.fromEntries(Object.entries(page.errors).filter(([name]) => !Object.hasOwn(sources, name))),
+      }));
       this.track(key);
       if (entry) this.readDependents(key, entry, Object.keys(sources));
     }
-    const refresh = Array.isArray(answer.refresh) ? answer.refresh.filter((name): name is string => typeof name === 'string' && !!name) : [];
+    const refresh = actionRefresh(answer);
     if (refresh.length) void this.read(key, refresh);
   }
 
@@ -1016,7 +1287,11 @@ export class Screens {
     const now = Date.now();
     if (now - this.renewedAt < RENEW_MIN_MS) return;
     this.renewedAt = now;
-    for (const [key, entry] of this.entries) if (entry.opened) this.refresh(key);
+    for (const [key, entry] of this.entries) {
+      if (!entry.opened) continue;
+      if (this.page(key)?.load === 'failed') this.retryOpening(key, entry);
+      else this.refresh(key);
+    }
   }
 
   /** One frame: records into the pool (the pages reaching them move their rev), a source into
@@ -1060,7 +1335,8 @@ export class Screens {
       const match = owners.sort(([, a], [, b]) => b.shownAt - a.shownAt)[0];
       if (!match) return;
       const [key, entry] = match;
-      if (frame.rev <= (entry.revs.get(frame.source) ?? 0)) return;
+      if (entry.stale === 'refresh' || this.page(key)?.changing?.includes(frame.source) ||
+          frame.rev <= (entry.revs.get(frame.source) ?? 0)) return;
       entry.revs.set(frame.source, frame.rev);
       this.setPage(key, page => ({ ...page, sources: sameJSON(page.sources[frame.source], frame.value) ? page.sources : { ...page.sources, [frame.source]: frame.value }, rev: Math.max(page.rev, frame.rev) }));
       this.track(key);
@@ -1083,6 +1359,7 @@ export class Screens {
     this.refused = undefined;
     for (const entry of this.entries.values()) {
       if (entry.timer) clearInterval(entry.timer);
+      this.cancelOpening(entry);
       for (const timer of entry.retryTimers) clearTimeout(timer);
       this.unbindLive(entry);
     }
@@ -1094,7 +1371,8 @@ export class Screens {
     const preview = this.box.get().screens.preview;
     this.box.update('screens', () => ({ ...initialScreens, preview }));
     for (const [key, entry] of open) {
-      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, lazy: new Set(), revs: new Map(), refs: new Set(), timer: undefined, timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map(), continuations: undefined };
+      const fresh: Entry = { ...entry, seq: new Map(), whole: 0, invalidatedAt: undefined, stale: undefined, refreshingAt: undefined, openingRetry: undefined, openingRead: undefined, openingAttempts: undefined,
+        lazy: new Set(), revs: new Map(), refs: new Set(), timer: undefined, timeouts: new Map(), retryTimers: new Set(), live: new Map(), waiting: new Set(), argsRead: new Map(), continuations: undefined };
       this.entries.set(key, fresh);
       if (isBuiltInHref(entry.request.href)) this.builtIn(entry.request.href);
       this.fresh(key, fresh);
@@ -1125,6 +1403,10 @@ export function documentProblem(document: unknown, rendererVersion: number): str
   return screenPagingProblem(doc as V.ScreenDocument);
 }
 
+function permanentOpeningFailure(code: string | undefined): boolean {
+  return code === 'not_found' || code === 'update_required' || code === 'preview_expired';
+}
+
 /** Ether's code for a failed read: `update_required` (no variant for this renderer: "update the
  * app"), `not_found` for any other 404 (a surface the viewer may not see), else its code. */
 function failureCode(error: unknown): string {
@@ -1133,6 +1415,10 @@ function failureCode(error: unknown): string {
   if (code === 'update_required') return code;
   if (status === 404) return 'not_found';
   return typeof code === 'string' && code ? code : 'unavailable';
+}
+
+function actionRefresh(answer: V.ScreenActionAnswer | undefined): string[] {
+  return Array.isArray(answer?.refresh) ? answer.refresh.filter(name => typeof name === 'string' && !!name) : [];
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {

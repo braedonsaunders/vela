@@ -1,9 +1,9 @@
 import { playedActions } from '../card-context-actions';
 import { episodeSpoilerCard } from '../episode-spoilers';
 // Capability-backed title mutations shown on every built-in title surface.
-import { downloadOfferReason, downloadPercent, formatDownloadBytes, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type DownloadOptions, type TitleActions as Actions, type WatchRequest } from '@vela/core';
+import { displayErrorMessage, downloadOfferReason, downloadPercent, formatDownloadBytes, isPlayableDownload, msg, withPlaybackDuration, type DownloadOffer, type DownloadOptions, type TitleActions as Actions, type WatchRequest } from '@vela/core';
 import { useVela, useVelaState } from '@vela/core/react';
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type ComponentRef, type Ref } from 'react';
 import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { FocusPressable } from '../focus';
 import { focusPressDoing } from '../escape';
@@ -14,8 +14,7 @@ import Svg, { Circle } from 'react-native-svg';
 import { Glyph } from './common/controls';
 import { useConfirmAction } from './common/confirm';
 import { SheetModal, useSheetEntryFocus } from './common/sheet-modal';
-import { resolutionClass } from './player/bar-facts';
-import { rate } from './player/present';
+import { downloadChoices } from './download-choices';
 import { lastInput } from '../tv-focus';
 import { useLook } from './common/look';
 import type { TitleVersions, VersionItem } from '@vela/core';
@@ -23,6 +22,8 @@ import { WatchFeedbackToast, useWatchFeedback } from './watch-feedback';
 import { automaticPick, isAutomaticVersion, selectedVersion, tierAbove, versionSheetEntry, titleVersionArg, versionAvailability, versionBadge, versionControlLayout, versionIsUnavailable, versionRowFacts, versionRowTitle, versionSheetFacts, versionSheetSections, versionStereoLabel, versionSummary } from './versions';
 
 const PreparedTitleActions = createContext<{ id: string; actions: Actions | null } | undefined>(undefined);
+/** The version picked in this title's sheet, for the actions beside Play. Unset until the viewer picks one. */
+const PickedTitleVersion = createContext<{ id: string; versionId: string } | undefined>(undefined);
 
 /** Supplies the title document's version bindings and handles its sheet action. */
 export function TitleVersionsScope({ id, host, prepare, openingReadPending, children }: {
@@ -57,6 +58,8 @@ export function TitleVersionsScope({ id, host, prepare, openingReadPending, chil
   const hasVersions = (data?.versions.length ?? 0) > 1;
   const choice = selectedVersion(data?.versions, choiceId);
   const current = choice ?? selectedVersion(data?.versions, data?.selectedVersionId) ?? data?.versions[0];
+  const pickedId = choice?.id;
+  const picked = useMemo(() => pickedId ? { id, versionId: pickedId } : undefined, [id, pickedId]);
   const argument = (action: Parameters<SkinHost['dispatch']>[0], arg: string) => titleVersionArg(id, choice, action, arg);
   const detail = host.env.detail;
   const scopedDetail = detail && {
@@ -95,7 +98,9 @@ export function TitleVersionsScope({ id, host, prepare, openingReadPending, chil
   }, [id]);
 
   return <>
-    <PreparedTitleActions.Provider value={initialActions}>{children(scoped)}</PreparedTitleActions.Provider>
+    <PreparedTitleActions.Provider value={initialActions}>
+      <PickedTitleVersion.Provider value={picked}>{children(scoped)}</PickedTitleVersion.Provider>
+    </PreparedTitleActions.Provider>
     {data && <HostContext.Provider value={host}>
       <VersionsSheet id={id} data={data} open={open} currentId={current?.id} onClose={() => setOpen(false)}
         onClosed={restoreFocus} onChoose={version => {
@@ -396,6 +401,8 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
   const persisted = useVelaState(state => state.downloads.persisted);
   const item = useVelaState(state => state.downloads.items.find(item => item.titleId === id));
   const preparation = useVelaState(state => state.downloads.preparing[id]);
+  const scope = useContext(PickedTitleVersion);
+  const picked = scope?.id === id ? scope.versionId : undefined;
   const [choices, setChoices] = useState<DownloadOptions | null>(null);
   const [showPreparation, setShowPreparation] = useState(false);
   const entry = useRef<ComponentRef<typeof FocusPressable>>(null);
@@ -420,7 +427,11 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
   }, [note, onNote]);
   if (offer.kind === 'none' && !item) return null;
 
-  const versionId = async () => (await vela.catalogue.titleVersions(id).catch(() => null))?.selectedVersionId ?? undefined;
+  const stopped = item?.status === 'failed' || item?.status === 'paused';
+  // An unfinished download of another version is replaced by the picked one, not continued.
+  const otherVersion = stopped && !!picked && !!item?.versionId && item.versionId !== picked;
+  // Play takes the version picked on this page, so a download does too; without a pick the server's own applies.
+  const versionId = async () => picked ?? (await vela.catalogue.titleVersions(id).catch(() => null))?.selectedVersionId ?? undefined;
   const download = async (choice?: { versionId: string; qualityId?: string }) => {
     if (busy) return;
     setBusy(true);
@@ -428,7 +439,7 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
     cancelled.current = false;
     try {
       let started: unknown;
-      if (item?.status === 'failed' || item?.status === 'paused') {
+      if (stopped && !otherVersion) {
         started = await vela.downloads.resume(id);
       } else {
         const version = choice?.versionId ?? await versionId();
@@ -454,7 +465,7 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
     } catch (error) {
       if (vela.getState().auth.revision !== revision) return;
       setFailed(true);
-      onError(error instanceof Error ? error.message : 'Could not start the download');
+      onError(displayErrorMessage(error, msg('media.ui.loadFailed')));
     } finally {
       if (choice) setChoices(null);
       setBusy(false);
@@ -482,12 +493,12 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
   const downloaded = isPlayableDownload(item);
   const status = item?.status;
   const transferring = status === 'queued' || status === 'downloading';
-  const retry = status === 'failed' || failed;
+  const retry = (status === 'failed' && !otherVersion) || failed;
   const percent = downloadPercent(item);
   const saving = !item && offer.kind === 'save-file';
   const label = saving ? (busy ? 'Saving file' : saved ? 'Saved' : 'Save file')
     : downloaded ? 'Downloaded' : (busy || preparation) ? 'Preparing download' : status === 'downloading' ? 'Downloading' :
-    status === 'queued' ? 'Download queued' : retry ? 'Retry download' : status === 'paused' ? 'Resume download' : 'Download';
+    status === 'queued' ? 'Download queued' : retry ? 'Retry download' : status === 'paused' && !otherVersion ? 'Resume download' : 'Download';
   const press = () => {
     if (saving) void saveFile();
     else if (preparation) setShowPreparation(true);
@@ -549,11 +560,7 @@ function TitleDownload({ id, kind, name, onError, onNote }: { id: string; kind: 
           {busy || preparation ? <Text testID="download-preparation-progress" accessibilityLiveRegion="polite"
             style={look.text({ color: '$ui.inkSecondary' })}>
             {progress == null ? 'Waiting for the server…' : `Preparing · ${progress}%`}
-          </Text> : choices?.options.map((option, index) => {
-            const label = option.mode === 'original' ? msg('data.original') : [
-              resolutionClass({ width: option.width ?? 0, height: option.height ?? 0 }) || 'Converted',
-              rate(option.videoBitrate),
-            ].filter(Boolean).join(' · ');
+          </Text> : choices && downloadChoices(choices.options).map(({ option, label }, index) => {
             return <VersionControl key={option.qualityId} label={label} disabled={busy}
               controlRef={index === 0 ? entry : undefined} testID={`download-quality-${option.qualityId}`}
               run={() => void download({ versionId: choices.versionId, qualityId: option.mode === 'convert' ? option.qualityId : undefined })}>

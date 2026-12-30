@@ -26,6 +26,7 @@ final class GuideBridge {
     private let applyLineup: (GuideLineup) -> Void
     private let applyData: ([String: Any]) -> Void
     private let acknowledge: (Int, Bool) -> Void
+    private let canReplace: () -> Bool
     private var lineupRequest = 0, dataRequest = 0
     private var lineupWork: DispatchWorkItem?, dataWork: DispatchWorkItem?
     private var lineup: GuideLineup?, data: [String: Any]?
@@ -33,10 +34,11 @@ final class GuideBridge {
     private var rowDelivery = GuideRowDelivery()
 
     init(lineup: @escaping (GuideLineup) -> Void, data: @escaping ([String: Any]) -> Void,
-         acknowledge: @escaping (Int, Bool) -> Void) {
+         acknowledge: @escaping (Int, Bool) -> Void, canReplace: @escaping () -> Bool = { true }) {
         applyLineup = lineup
         applyData = data
         self.acknowledge = acknowledge
+        self.canReplace = canReplace
     }
 
     deinit { lineupWork?.cancel(); dataWork?.cancel() }
@@ -79,9 +81,10 @@ final class GuideBridge {
         dataQueue.async(execute: work)
     }
 
-    private func publish() {
+    func publish() {
         guard let lineup, let data, data["lineup"] as? Int == lineup.generation,
               let generation = data["generation"] as? Int, generation > appliedData else { return }
+        guard lineup.generation == appliedLineup || canReplace() else { return }
         appliedData = generation
         let delivery = data["delivery"] as? Int ?? generation
         guard let frame = rowDelivery.resolve(data, delivery: delivery, lineup: lineup.generation) else {

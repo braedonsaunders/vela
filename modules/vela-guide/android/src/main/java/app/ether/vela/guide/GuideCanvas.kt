@@ -6,6 +6,7 @@ import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderNode
 import android.os.Build
@@ -50,6 +51,10 @@ internal class GuideCanvas(private val context: Context) {
   private var scroll = 0.0
   private var scrollingTime = false
   private var rulerKey: RulerKey? = null
+  private var preparedGeneration = 0L
+  private var preparedData: GuideData? = null
+  private var preparedMinute = 0.0
+  private val visibleIds = HashSet<String>()
   private val labels = LruCache<TextKey, Run>(768)
   private var style = GuideStyle()
   private var faces: Faces? = null
@@ -89,6 +94,10 @@ internal class GuideCanvas(private val context: Context) {
       field = value
     }
   var rtl = false
+    set(value) {
+      if (field != value) preparedData = null
+      field = value
+    }
 
   var firstRow = 0
     private set
@@ -108,6 +117,7 @@ internal class GuideCanvas(private val context: Context) {
     minute: Double,
     focused: Boolean,
   ) {
+    preparedGeneration++
     val currentStyle = data.style
     if (clockCopy != data.clockCopy) {
       clockCopy = data.clockCopy
@@ -117,11 +127,18 @@ internal class GuideCanvas(private val context: Context) {
     val listingMinute = data.listingMinute
     val listingTime = data.startsAt + listingMinute * 60_000.0
     if (faces == null || style != currentStyle) {
+      preparedData = null
       style = currentStyle
       labels.evictAll()
       faces = Faces(currentStyle)
     }
     val fonts = checkNotNull(faces)
+    // Vertical navigation can cross a row boundary without changing the time window.
+    // Move the overlapping rows into place and rebuild only new or changed rows.
+    val reuse = preparedData === data && preparedMinute == minute && this.width == width &&
+      this.height == height && this.density == density && this.scroll == scrollX
+    preparedData = data
+    preparedMinute = minute
     this.width = width
     this.height = height
     this.density = density
@@ -131,14 +148,22 @@ internal class GuideCanvas(private val context: Context) {
     ruler = data.ruler.coerceIn(0f, height)
     rowHeight = data.row
     val last = ceil((scrollY + height - ruler) / rowHeight).toInt().coerceIn(0, channels.size)
+    val previousFirst = firstRow
     firstRow = floor(scrollY / rowHeight).toInt().coerceIn(0, last)
     rowCount = last - firstRow
+    if (reuse) guideRecycleVisibleRows(rows, previousFirst, firstRow)
+    val reuseRows = reuse && rows.size >= rowCount
     while (rows.size < rowCount) rows.add(RowFrame())
-    recordings?.retain(channels, firstRow, lastRow)
+    if (recordings != null) {
+      visibleIds.clear()
+      for (i in firstRow until lastRow) visibleIds.add(channels[i].id)
+      recordings.retain(visibleIds)
+    }
     val from = scrollX / data.scale
     val to = (scrollX + width - rail) / data.scale
     val coverage = if (touch) null else guidePaintCoverage(from, to, data.loadedRanges)
     val selectedX = x(minute, data.scale, scrollX)
+    val cellHalfHeight = (rowHeight - 5f - 6f) / 2f
     empty = text(data.style.emptyLabel, fonts.empty, width - rail - 32f)
     watch = text(data.style.watch, fonts.watch, width - rail - 32f - (empty?.width ?: 0f) - 18f)
     for (i in 0 until rowCount) {
@@ -146,24 +171,39 @@ internal class GuideCanvas(private val context: Context) {
       val channel = channels[index]
       val row = listings[channel.id]
       val frame = rows[i]
+      frame.y = (index * rowHeight.toDouble() - scrollY).toFloat() + ruler
+      val selectedRow = index == selected
+      val bitmap = logos.bitmap(channel)
+      if (reuseRows && frame.channel === channel && frame.listing === row && frame.bitmap === bitmap &&
+        frame.selected == selectedRow && frame.outline == (selectedRow && focused)) continue
+      frame.generation = preparedGeneration
+      frame.channel = channel
       frame.id = channel.id
       frame.listing = row
-      frame.y = (index * rowHeight.toDouble() - scrollY).toFloat() + ruler
-      frame.selected = index == selected
+      frame.selected = selectedRow
       frame.favourite = row?.favourite ?: channel.favourite
       val nameWidth = rail - 16f - 42f - 12f - 58f - 12f - 14f - if (frame.favourite) 15f else 0f
-      frame.number = text(channel.number, if (style.small) fonts.smallNumber else fonts.number, 42f)
+      frame.fitLogo(bitmap, railTileWidth(), railTileHeight())
+      val splitTile = style.small && frame.bitmap == null && channel.monogram.isNotEmpty() && channel.number.isNotEmpty()
+      val numberWidth = if (splitTile) (railTileWidth(split = true) - 8f) / 2f else 42f
+      val numberFace = when {
+        splitTile -> fonts.splitNumber
+        style.small -> fonts.smallNumber
+        else -> fonts.number
+      }
+      frame.number = text(channel.number, numberFace, numberWidth)
       frame.name = if (touch && style.small) text(channel.name, fonts.name, rail - 10f)
         else if (style.small) null else text(channel.name, fonts.name, nameWidth, 2)
       val rowOrigin = row?.originIn(data.startsAt) ?: 0.0
-      val progress = if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
+      val progress = if (style.small) null else if (data.clockCopy == null) row?.progress else row?.intervals?.let { intervals ->
         intervals.cells.getOrNull(intervals.at(listingMinute - rowOrigin))?.let { cell ->
           ((listingMinute - rowOrigin - cell.start) * 100 / (cell.end - cell.start)).toFloat()
         }
       }
       frame.progress = if (progress != null) (progress / 100f).coerceIn(0f, 1f) else -1f
-      frame.bitmap = logos.bitmap(channel)
-      frame.monogram = if (frame.bitmap == null) text(channel.monogram, fonts.monogram, 46f) else null
+      frame.monogram = if (frame.bitmap == null) {
+        text(channel.monogram, fonts.monogram, if (splitTile) numberWidth else 46f)
+      } else null
       frame.cellCount = 0
       frame.selectedDrawCell = -1
       frame.origin = rowOrigin
@@ -226,6 +266,11 @@ internal class GuideCanvas(private val context: Context) {
             } else cell.detail
             item.title = text(cell.title, if (airing) fonts.liveTitle else fonts.title, available - badges)
             item.detail = text(detail, if (airing) fonts.liveDetail else fonts.detail, available)
+            val titleOffset = if (item.detail != null) -12f else 0f
+            // Labels fully inside the cell only need the timeline clip.
+            item.clipLabels = rtl || item.replay || item.recording.isNotEmpty() ||
+              item.title?.fitsCell(item.right - item.left, cellHalfHeight, titleOffset) == false ||
+              item.detail?.fitsCell(item.right - item.left, cellHalfHeight, 12f) == false
           }
           position++
         }
@@ -247,9 +292,12 @@ internal class GuideCanvas(private val context: Context) {
     for (i in rowCount until rows.size) {
       rows[i].bitmap = null
       rows[i].listing = null
+      rows[i].channel = null
     }
 
-    val nextRulerKey = RulerKey(data.ticks, data.dayLabel, data.nowLabel, data.scale, data.now, listingMinute, scrollX,
+    val visibleDay = data.dayAt(from)
+    val dayLabel = (if (touch && style.small) visibleDay?.shortLabel else visibleDay?.label) ?: data.dayLabel
+    val nextRulerKey = RulerKey(data.ticks, dayLabel, data.nowLabel, data.scale, data.now, listingMinute, scrollX,
       style, fonts, width, height, ruler, rail, density, rtl)
     if (rulerKey != nextRulerKey) rulerKey = nextRulerKey
 
@@ -257,7 +305,7 @@ internal class GuideCanvas(private val context: Context) {
     now = text(data.nowLabel, fonts.now, width - rail - 16f)
     pillWidth = (now?.width ?: 0f) + 16f
     pillX = (nowX - pillWidth / 2f).coerceIn(rail, maxOf(rail, width - pillWidth))
-    day = text(data.dayLabel, fonts.day, rail - if (touch && style.small) 20f else 40f)
+    day = text(dayLabel, fonts.day, rail - if (touch && style.small) 20f else 40f)
     val start = data.ticks.binarySearchBy(from - 30.0) { it.minute }.let { if (it < 0) -it - 1 else it }
     tickCount = 0
     for (i in start until data.ticks.size) {
@@ -275,6 +323,7 @@ internal class GuideCanvas(private val context: Context) {
   }
 
   fun clearFocusAndLogos() {
+    preparedData = null
     recordings?.clear()
     for (row in rows) {
       row.bitmap = null
@@ -284,9 +333,9 @@ internal class GuideCanvas(private val context: Context) {
     }
   }
 
-  fun draw(canvas: Canvas) {
+  fun draw(canvas: Canvas, record: Boolean = true) {
     if (trial.contains("empty")) return canvas.drawColor(style.colours.background)
-    val prepared = recordings?.takeIf { canvas.isHardwareAccelerated && useRecordings }
+    val prepared = recordings?.takeIf { record && canvas.isHardwareAccelerated && useRecordings }
     val cache = prepared?.takeUnless { scrollingTime }
     val railCache = if (touch) prepared else cache
     val colours = style.colours
@@ -418,8 +467,7 @@ internal class GuideCanvas(private val context: Context) {
     if (cell.tone != 0) round(canvas, left, top + 10f, left + 3f, bottom - 10f, 2f, cell.tone)
     val title = cell.title
     if (title != null) {
-      val clip = canvas.save()
-      canvas.clipRect(left, top, right, bottom)
+      val clip = if (cell.clipLabels) canvas.save().also { canvas.clipRect(left, top, right, bottom) } else -1
       var labelX = left + 12f
       val mid = (top + bottom) / 2f
       val titleY = if (cell.detail != null) mid - 12f else mid
@@ -434,10 +482,40 @@ internal class GuideCanvas(private val context: Context) {
       }
       title.draw(canvas, labelX, titleY)
       cell.detail?.draw(canvas, left + 12f, mid + 12f)
-      canvas.restoreToCount(clip)
+      if (clip >= 0) canvas.restoreToCount(clip)
     }
     if (cell.selected && drawFocus) outline(canvas, left, top, right, bottom, colours.accent, 2f, false)
   }
+
+  fun nameSlot(index: Int, channel: GuideChannel, bodyTop: Float = 0f): GuideNameSlot? {
+    if (index !in firstRow until lastRow || trial.contains("norail") || trial.contains("notext")) return null
+    val frame = rows[index - firstRow]
+    val name = frame.name ?: return null
+    val font = faces?.name ?: return null
+    if (!name.truncates(channel.name)) return null
+    val compact = style.small
+    val width = if (compact) rail - 10f else name.layoutWidth
+    val left = if (compact) 5f else 140f
+    val top = if (compact) frame.y + rowHeight - name.height - 3f
+      else frame.y + (rowHeight - (if (frame.progress >= 0f) 9f else 24f) - name.height) / 2f
+    if (top < ruler || top + name.height > height) return null
+    val colours = style.colours
+    val railColour = over(colours.rail, colours.background)
+    val background = if (frame.selected) over(colours.railOn, railColour) else railColour
+    return GuideNameSlot(channel.name, TextPaint(font).apply { textSize *= density },
+      (if (rtl) this.width - left - width else left) * density, (top + bodyTop) * density,
+      width * density, name.height * density, background)
+  }
+
+  private fun railTileWidth(split: Boolean = false): Float = when {
+    split -> minOf(72f, rail - 10f)
+    style.small && touch -> minOf(60f, rail - 10f)
+    style.small -> 64f
+    else -> 58f
+  }
+
+  private fun railTileHeight(): Float = if (style.small && touch) minOf(32f, rowHeight * 0.5f)
+    else if (style.small) 40f else 36f
 
   private fun drawRail(canvas: Canvas, row: RowFrame, y: Float = row.y, selected: Boolean = row.selected) {
     if (trial.contains("norail")) return
@@ -447,18 +525,20 @@ internal class GuideCanvas(private val context: Context) {
     val middle = y + rowHeight / 2f
     if (selected) rect(canvas, 0f, y, rail, y + rowHeight, colours.railOn)
     rect(canvas, 0f, y + rowHeight - 1f, rail, y + rowHeight, colours.separator)
-    val tileWidth = if (compactTouch) minOf(60f, rail - 10f) else if (small) 64f else 58f
-    val tileHeight = if (compactTouch) minOf(32f, rowHeight * 0.5f) else if (small) 40f else 36f
+    val bitmap = row.bitmap
+    val number = row.number
+    val monogram = row.monogram
+    val splitTile = small && monogram != null && number != null
+    val tileWidth = railTileWidth(splitTile)
+    val tileHeight = railTileHeight()
     val tileLeft = if (small) (rail - tileWidth) / 2f else 70f
     val tileCentre = if (compactTouch) y + 3f + tileHeight / 2f else middle
     val top = tileCentre - tileHeight / 2f
     round(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, style.logoRadius, colours.logo)
     outline(canvas, tileLeft, top, tileLeft + tileWidth, top + tileHeight, colours.separator, 1f, false, style.logoRadius)
-    val bitmap = row.bitmap
     if (bitmap != null) {
-      val scale = minOf((tileWidth - 12f) / bitmap.width, (tileHeight - 12f) / bitmap.height)
-      val halfWidth = bitmap.width * scale / 2f
-      val halfHeight = bitmap.height * scale / 2f
+      val halfWidth = row.logoHalfWidth
+      val halfHeight = row.logoHalfHeight
       val centre = tileLeft + tileWidth / 2f
       imageRect.set(centre - halfWidth, tileCentre - halfHeight, centre + halfWidth, tileCentre + halfHeight)
       paint.color = -1
@@ -466,14 +546,16 @@ internal class GuideCanvas(private val context: Context) {
       if (rtl) canvas.scale(-1f, 1f, centre, middle)
       canvas.drawBitmap(bitmap, null, imageRect, paint)
       if (mirrored >= 0) canvas.restoreToCount(mirrored)
-    } else {
-      val monogram = row.monogram
-      if (monogram != null) monogram.draw(canvas, tileLeft + (tileWidth - monogram.width) / 2f, tileCentre)
+    } else if (monogram != null) {
+      val centre = tileLeft + tileWidth * (if (splitTile) 0.25f else 0.5f)
+      monogram.draw(canvas, centre - monogram.width / 2f, tileCentre)
     }
-    val number = row.number
     if (number != null) {
-      number.draw(canvas, if (small) tileLeft + tileWidth - number.width - 3f else 58f - number.width,
-        if (small) top + tileHeight - 9f else middle)
+      when {
+        splitTile -> number.draw(canvas, tileLeft + tileWidth * 0.75f - number.width / 2f, tileCentre)
+        small -> number.draw(canvas, tileLeft + tileWidth - number.width - 3f, top + tileHeight - 9f)
+        else -> number.draw(canvas, 58f - number.width, middle)
+      }
     }
     val name = row.name ?: return
     if (compactTouch) {
@@ -603,7 +685,29 @@ internal class GuideCanvas(private val context: Context) {
   private inner class Run(private val label: String, private val paint: TextPaint, private val layout: StaticLayout? = null) {
     val width = if (layout == null) paint.measureText(label) else (0 until layout.lineCount).maxOfOrNull(layout::getLineWidth) ?: 0f
     val height = layout?.height?.toFloat() ?: (paint.descent() - paint.ascent())
+    val layoutWidth get() = layout?.width?.toFloat() ?: width
+
+    fun truncates(fullName: String): Boolean {
+      val block = layout ?: return label != fullName
+      val last = block.lineCount - 1
+      return last >= 0 && (block.getEllipsisCount(last) > 0 || block.getLineEnd(last) < fullName.length)
+    }
+
     private val baseline = -(paint.ascent() + paint.descent()) / 2f
+    private var inkBounds: Rect? = null
+
+    fun fitsCell(cellWidth: Float, halfHeight: Float, centreOffset: Float): Boolean {
+      if (layout != null) return false
+      val ink = inkBounds ?: Rect().also {
+        paint.getTextBounds(label, 0, label.length, it)
+        inkBounds = it
+      }
+      val y = centreOffset + baseline
+      // Match the 12 dp label inset and leave room for antialiasing and subpixel translation.
+      val margin = maxOf(2f, 2f / density)
+      return 12f + ink.left >= margin && 12f + ink.right <= cellWidth - margin &&
+        y + ink.top >= -halfHeight + margin && y + ink.bottom <= halfHeight - margin
+    }
 
     fun draw(canvas: Canvas, x: Float, centre: Float) {
       if (trial.contains("notext")) return
@@ -630,6 +734,7 @@ internal class GuideCanvas(private val context: Context) {
     val name = face(style.mediumFont, 620, if (touch) (if (style.small) 11f else 14f) else 14f * 1.3f, c.ink, multiline = true)
     val monogram = face(style.boldFont, 750, 13f * 1.3f, c.secondary)
     val number = face(style.font, 400, 12f * 1.3f, c.secondary, true)
+    val splitNumber = face(style.boldFont, 700, 12f, c.ink, true)
     val smallNumber = face(style.boldFont, 700, 12f * 1.3f, c.ink, true)
     val secondary = face(style.font, 400, 12f * 1.3f, c.secondary)
     val empty = face(style.font, 400, 13f * 1.3f, c.secondary)
@@ -679,12 +784,12 @@ internal class GuideCanvas(private val context: Context) {
     private val header = Picture<RulerKey>("Guide ruler")
     private val outline = Picture<FocusKey>("Guide focus")
 
-    fun retain(channels: List<GuideChannel>, first: Int, last: Int) {
+    fun retain(visible: Set<String>) {
       val iter = rows.iterator()
       while (iter.hasNext()) {
-        val (id, picture) = iter.next()
-        if ((first until last).none { channels[it].id == id }) {
-          picture.clear()
+        val entry = iter.next()
+        if (entry.key !in visible) {
+          entry.value.clear()
           iter.remove()
         }
       }
@@ -699,18 +804,19 @@ internal class GuideCanvas(private val context: Context) {
 
     fun rail(canvas: Canvas, row: RowFrame) {
       if (row.selected) rect(canvas, 0f, row.y, rail, row.y + rowHeight, style.colours.railOn)
-      val key = RailKey(row.number, row.name, row.subtitle, row.monogram, row.bitmap, row.favourite,
-        row.progress, style, rail, rowHeight, density, rtl, touch)
-      rows.getOrPut(row.id, ::RecordedRow).rail.draw(canvas, key, 0f, row.y, rail, rowHeight) { target ->
+      rows.getOrPut(row.id) { RecordedRow() }.rail.draw(canvas, 0f, row.y, rail, rowHeight, row.generation, keyFor = {
+        RailKey(row.number, row.name, row.subtitle, row.monogram, row.bitmap, row.favourite,
+          row.progress, style, rail, rowHeight, density, rtl, touch)
+      }) { target ->
         drawRail(target, row, 0f, selected = false)
       }
     }
 
     fun timeline(canvas: Canvas, row: RowFrame) {
-      val guide = checkNotNull(rulerKey)
-      val key = FixedTimelineKey(row.listing?.intervals?.cells, row.origin, guide, row.selectedDrawCell,
-        row.placeholder, row.empty, row.unavailable, row.empty && row.outline, row.pendingLeft, row.pendingRight, rowHeight)
-      rows.getOrPut(row.id, ::RecordedRow).timeline.draw(canvas, key, rail, row.y, width - rail, rowHeight) { target ->
+      rows.getOrPut(row.id) { RecordedRow() }.timeline.draw(canvas, rail, row.y, width - rail, rowHeight, row.generation, keyFor = {
+        FixedTimelineKey(row.listing?.intervals?.cells, row.origin, checkNotNull(rulerKey), row.selectedDrawCell,
+          row.placeholder, row.empty, row.unavailable, row.empty && row.outline, row.pendingLeft, row.pendingRight, rowHeight)
+      }) { target ->
         target.translate(-rail, 0f)
         drawTimelineBackground(target, row, 5f, rowHeight - 6f)
         for (i in 0 until row.cellCount) drawCell(target, row.cells[i], 5f, rowHeight - 6f, drawFocus = false)
@@ -725,15 +831,16 @@ internal class GuideCanvas(private val context: Context) {
         return
       }
       val span = cell.right - cell.left
-      val key = FocusKey(span, rowHeight, density, style)
-      outline.draw(canvas, key, cell.left, row.y, span, rowHeight) { target ->
+      outline.draw(canvas, cell.left, row.y, span, rowHeight, keyFor = {
+        FocusKey(span, rowHeight, density, style)
+      }) { target ->
         outline(target, 0f, 5f, span, rowHeight - 6f, style.colours.accent, 2f, false)
       }
     }
 
     fun ruler(canvas: Canvas) {
       val key = rulerKey ?: return
-      header.draw(canvas, key, 0f, 0f, width, height, record = ::drawRuler)
+      header.draw(canvas, 0f, 0f, width, height, keyFor = { key }, record = ::drawRuler)
     }
 
     private inner class RecordedRow {
@@ -749,22 +856,30 @@ internal class GuideCanvas(private val context: Context) {
     private inner class Picture<K>(name: String) {
       private val node = RenderNode(name)
       private var key: K? = null
+      private var generation = -1L
 
-      fun draw(
-        canvas: Canvas, key: K, x: Float, y: Float, width: Float, height: Float,
-        record: (Canvas) -> Unit,
+      inline fun draw(
+        canvas: Canvas, x: Float, y: Float, width: Float, height: Float,
+        revision: Long = preparedGeneration, keyFor: () -> K, record: (Canvas) -> Unit,
       ) {
         if (width <= 0f || height <= 0f) return
-        if (this.key != key || !node.hasDisplayList()) {
-          node.setPosition(0, 0, ceil(width * density).toInt(), ceil(height * density).toInt())
-          val target = node.beginRecording()
-          try {
-            target.scale(density, density)
-            record(target)
-          } finally {
-            node.endRecording()
+        val recorded = node.hasDisplayList()
+        // A vertical shift changes only translation. Skip constructing and comparing keys
+        // until preparation changes a row or a display list has been discarded.
+        if (generation != revision || !recorded) {
+          val next = keyFor()
+          if (key != next || !recorded) {
+            node.setPosition(0, 0, ceil(width * density).toInt(), ceil(height * density).toInt())
+            val target = node.beginRecording()
+            try {
+              target.scale(density, density)
+              record(target)
+            } finally {
+              node.endRecording()
+            }
+            key = next
           }
-          this.key = key
+          generation = revision
         }
         node.setTranslationX(x * density)
         node.setTranslationY(y * density)
@@ -776,6 +891,7 @@ internal class GuideCanvas(private val context: Context) {
 
       fun clear() {
         key = null
+        generation = -1L
         node.discardDisplayList()
       }
     }
@@ -792,9 +908,12 @@ internal class GuideCanvas(private val context: Context) {
     var tone = 0
     var recording = ""
     var replay = false
+    var clipLabels = true
   }
 
   private class RowFrame {
+    var generation = -1L
+    var channel: GuideChannel? = null
     var id = ""
     var listing: GuideRow? = null
     var origin = 0.0
@@ -807,6 +926,24 @@ internal class GuideCanvas(private val context: Context) {
     var subtitle: Run? = null
     var monogram: Run? = null
     var bitmap: android.graphics.Bitmap? = null
+    private var logoWidth = 0f
+    private var logoHeight = 0f
+    var logoHalfWidth = 0f
+      private set
+    var logoHalfHeight = 0f
+      private set
+
+    fun fitLogo(value: android.graphics.Bitmap?, width: Float, height: Float) {
+      if (value != null && (bitmap !== value || logoWidth != width || logoHeight != height)) {
+        val scale = minOf((width - 12f) / value.width, (height - 12f) / value.height) / 2f
+        logoHalfWidth = value.width * scale
+        logoHalfHeight = value.height * scale
+        logoWidth = width
+        logoHeight = height
+      }
+      bitmap = value
+    }
+
     var empty = false
     var unavailable = false
     var placeholder = false

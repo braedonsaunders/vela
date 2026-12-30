@@ -47,7 +47,8 @@ test('a 12 s network drop on a live channel recovers by itself', async ({ app, b
     };
     await expect.poll(resumed, { timeout: (outageSeconds + 60) * 1000, interval: 500 }).toBe(true);
     // How long that takes is not checked: about 5 s when written, 13 s in 0.2.74. Not coming back at all is a failure.
-    expect(await failure.isVisible()).toBe(false);
+    // The reconnecting message goes with the movement (0.3 to 0.9 s when measured) and must not stay over the picture.
+    await expect.poll(() => failure.isVisible(), { timeout: 3000, interval: 100 }).toBe(false);
     // And it goes on playing: nothing gives up after it came back.
     await new Promise(resolve => setTimeout(resolve, 20_000));
     expect(await failure.isVisible()).toBe(false);
@@ -61,6 +62,39 @@ test('a 12 s network drop on a live channel recovers by itself', async ({ app, b
       }
     } finally {
       await browser.unroute(observations);
+    }
+  }
+});
+
+// A server that is restarted or swapped stays away longer than the player's own restarts. The channel says it
+// is unavailable, keeps Try again, and plays again without a press once the server answers.
+test('a live channel plays again by itself after the server was away for a minute', async ({ app, browser, screen }) => {
+  await signInMockViewer(app, screen);
+  const stage = screen.getByTestId('player-stage-input');
+  const failure = screen.getByTestId('player-retry');
+  try {
+    await app.open('/vela/watch/channel-1?kind=channel');
+    await waitForVideoPlayback(browser, screen);
+    const outageSeconds = 60;
+    expect(await browser.evaluate(async seconds => (await fetch(`/__e2e/outage?seconds=${seconds}`, { method: 'POST' })).status, outageSeconds)).toBe(204);
+    const back = Date.now() + outageSeconds * 1000;
+    await expect.poll(() => failure.isVisible(), { timeout: (outageSeconds - 5) * 1000, interval: 500 }).toBe(true);
+    expect(Date.now()).toBeLessThan(back);
+
+    // Asked every 10 s, so the picture moves again well within half a minute of the server returning.
+    const moving = async () => {
+      const before = (await videoState(browser)).position;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      const after = await videoState(browser);
+      return Date.now() > back && !after.paused && after.hasFrame && after.position > before;
+    };
+    await expect.poll(moving, { timeout: back - Date.now() + 30_000, interval: 500 }).toBe(true);
+    await expect.poll(() => failure.isVisible(), { timeout: 3000, interval: 100 }).toBe(false);
+  } finally {
+    if (await stage.isVisible()) {
+      await browser.mouse.move(120, 120);
+      await screen.getByTestId('player-close').tap();
+      await expect(stage).toBeHidden();
     }
   }
 });

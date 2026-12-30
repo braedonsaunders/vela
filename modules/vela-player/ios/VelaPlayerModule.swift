@@ -201,7 +201,7 @@ public final class VelaPlayerModule: Module {
 
         // The app takes the remote's play/pause for itself (an alert toast's action) until released.
         // onAudio: the audio player's status and the system's media commands (AudioPlayback).
-        // onNetwork: the network became metered or unmetered (NetworkPath), for the streaming cap.
+        // onNetwork: the network path connection or metering changed.
         // onDownload: background transfer progress, completion and failure (OfflineDownloads).
         Events("onClaimedPlayPause", "onAudio", "onNetwork", "onDownload", "onCapabilitiesChanged", "onFocusMove", "onVideoUpscalingChanged", "onPressFact")
         #if os(tvOS)
@@ -276,7 +276,9 @@ public final class VelaPlayerModule: Module {
         }
         Function("networkMetered") { [weak self] () -> Bool in
             let path = NetworkPath.shared
-            path.changed = { metered in self?.sendEvent("onNetwork", ["metered": metered]) }
+            path.changed = { metered, connected in
+                self?.sendEvent("onNetwork", ["metered": metered, "connected": connected])
+            }
             return path.metered
         }
         AsyncFunction("claimPlayPause") { [weak self] (claimed: Bool) in

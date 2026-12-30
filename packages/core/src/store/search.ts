@@ -164,6 +164,8 @@ export class Search {
   private all = false;
   private openReturn?: { query: string; epoch: number; focus: string };
   private scoped: string | undefined;
+  private liveRefresh?: AbortController;
+  private liveRefreshed?: object;
 
   constructor(
     private readonly box: StateBox<VelaState>,
@@ -220,6 +222,51 @@ export class Search {
         return sections?.length !== state.sections?.length ? { ...state, sections } : state;
       });
     });
+  }
+
+  private keepLiveResultOrder<T extends { id: string }>(previous: T[], next: T[]): T[] {
+    const pending = new Map(next.map(hit => [hit.id, hit]));
+    const retained = previous.flatMap(hit => {
+      const updated = pending.get(hit.id);
+      if (!updated) return [];
+      pending.delete(hit.id);
+      return [updated];
+    });
+    return retained.concat([...pending.values()]);
+  }
+
+  /** A lineup change replaces the live lane in place, keeping the query, ranks and cursors. */
+  watchLineup(watch: (changed: () => void) => () => void): () => void {
+    const release = watch(() => { void this.refreshLiveLineup(); });
+    return () => {
+      release();
+      this.liveRefresh?.abort();
+    };
+  }
+
+  private async refreshLiveLineup(): Promise<void> {
+    const { query: text, generation, sections } = this.box.get()[this.slice];
+    const query = requestText(text);
+    if (!query || sections) return;
+    this.liveRefresh?.abort();
+    const request = this.liveRefresh = new AbortController();
+    const epoch = this.session.epoch;
+    const current = () => !request.signal.aborted && epoch === this.session.epoch && this.current(generation);
+    try {
+      const connection = await this.session.ready();
+      if (!current()) return;
+      // Ether includes channel and programme hits in the unscoped fast reply.
+      const answer = await connection.adapter.search({ query, generation, idempotencyKey: this.session.key() }, request.signal);
+      const images = await connection.images();
+      if (!current() || answer.generation !== generation) return;
+      const live = liveSearch(answer.live, images, Date.now());
+      this.liveRefreshed = {};
+      this.write(state => ({ ...state, cachedEmpty: undefined, fast: {
+        ...state.fast,
+        liveChannels: this.keepLiveResultOrder(state.fast.liveChannels, live.liveChannels),
+        liveProgrammes: this.keepLiveResultOrder(state.fast.liveProgrammes, live.liveProgrammes),
+      } }));
+    } catch { /* The last successful result stays available if the refresh fails. */ }
   }
 
   setAll(all: boolean): void {
@@ -618,6 +665,13 @@ export class Search {
   private async fast(query: string, generation: number, cursor?: string, phase: 'initial' | 'reask' | 'submit' = 'initial'): Promise<void> {
     const epoch = this.session.epoch;
     const signal = this.controller.signal;
+    const liveAtStart = this.liveRefreshed;
+    const liveResults = (results: V.SearchResponse['live'], images: Awaited<ReturnType<Connection['images']>>) => {
+      const live = this.box.get()[this.slice].fast;
+      return liveAtStart === this.liveRefreshed
+        ? liveSearch(results, images, Date.now())
+        : { liveChannels: live.liveChannels, liveProgrammes: live.liveProgrammes };
+    };
     let connection: Connection | undefined;
     try {
       connection = await this.session.ready();
@@ -649,7 +703,7 @@ export class Search {
         const date = this.dateDisplay(options.library);
         const project = (title: V.TypeAheadCard) => typeAheadCard(title, this.searchArtWidth(), images, date, this.searchBackdropWidth());
         if (phase !== 'submit') {
-          const live = liveSearch(result.live, images, Date.now());
+          const live = liveResults(result.live, images);
           this.write(state => {
             const items = reconcileResults(state.fast.items, liveOnly ? [] : result.items.map(project), !!cursor);
             this.updates = mergeSearchUpdates(this.updates, items, [], project);
@@ -679,7 +733,7 @@ export class Search {
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
       const images = await connection.images();
       if (signal.aborted || !this.current(generation) || result.generation !== generation) return;
-      const live = liveSearch(result.live, images, Date.now());
+      const live = liveResults(result.live, images);
       const dateDisplay = this.dateDisplay(options.library);
       const items = liveOnly ? [] : result.items.map(title => card({ ...title, dateDisplay: title.dateDisplay ?? (dateDisplay === 'date' ? 'date' : undefined) }, '', images, this.searchArtWidth(), this.searchBackdropWidth()));
       trace('projected', { count: items.length });
@@ -880,6 +934,7 @@ export class Search {
   }
 
   private stopTimers(): void {
+    this.liveRefresh?.abort();
     if (this.pause) clearTimeout(this.pause);
     if (this.sendTimer) clearTimeout(this.sendTimer);
     this.sendTimer = undefined;

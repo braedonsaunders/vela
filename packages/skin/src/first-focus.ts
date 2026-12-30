@@ -15,6 +15,7 @@ export interface RouteFocus {
 type Cancel = () => void;
 
 interface FocusEnvironment {
+  autonomousFocus?: boolean;
   move(target: Focusable, opened: number): void;
   viewerMovedSince(opened: number): boolean;
   pressedSince(opened: number): boolean;
@@ -37,7 +38,7 @@ const PRIMARY_WAIT_MS = 500;
 const SETTLED_MS = 700;
 
 export function firstFocus({
-  move, viewerMovedSince, pressedSince, activeElement, whenLaidOut, now = Date.now, schedule = after,
+  move, viewerMovedSince, pressedSince, activeElement, whenLaidOut, autonomousFocus = true, now = Date.now, schedule = after,
 }: FocusEnvironment): RouteFocus {
   const opened = now();
   const deadline = opened + OPENING_MS;
@@ -98,7 +99,7 @@ export function firstFocus({
     },
     focused(target) {
       focused = target;
-      if ((target && target === layoutTarget) || pressedSince(opened)) settle();
+      if ((!autonomousFocus && target !== requested) || (target && target === layoutTarget) || pressedSince(opened)) settle();
       if (target && target === requested && !titleRequest) {
         requested = undefined;
         retry?.();

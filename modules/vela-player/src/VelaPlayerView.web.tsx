@@ -197,7 +197,7 @@ export const networkMetered = (): boolean => {
   return !!network && (network.type === 'cellular' || network.saveData === true);
 };
 
-export function onNetwork(listener: (metered: boolean) => void): () => void {
+export function onNetwork(listener: (metered: boolean, connected?: boolean) => void): () => void {
   const network = connection();
   const changed = () => listener(networkMetered());
   network?.addEventListener?.('change', changed);

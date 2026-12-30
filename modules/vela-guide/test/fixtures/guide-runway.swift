@@ -8,16 +8,17 @@ struct GuideRunwayProbe {
             ["x": 92, "width": 56], ["x": 212, "width": 56],
         ]]
         let spans = GuideLoadedSpans(drawing)
-        precondition(spans.edge(at: 54, forward: true) == 90, "Reserve the last known cell before a gap")
-        precondition(spans.edge(at: 102, forward: false) == 60, "Reserve the first known cell behind the viewport")
-        precondition(spans.edge(at: 180, forward: true) == nil, "Do not bridge an unknown interval")
         precondition(spans.intersects(55, 65))
         precondition(!spans.intersects(160, 200))
-        precondition(GuideLoadedSpans([:]).edge(at: 0, forward: true) == nil)
         let shifted = spans.shifted(by: 1440)
-        precondition(shifted.edge(at: 1494, forward: true) == 1530)
-        precondition(shifted.edge(at: 1620, forward: true) == nil)
         precondition(!shifted.intersects(55, 65))
+        let content = CGSize(width: 1440, height: 1200)
+        let viewport = CGSize(width: 180, height: 360)
+        let pastListings = guideViewportOffset(CGPoint(x: 420, y: 58), content: content, viewport: viewport)
+        precondition(!spans.intersects(pastListings.x, pastListings.x + viewport.width))
+        precondition(pastListings.x == 420, "Unknown listings do not shorten the scrollable timeline")
+        precondition(guideViewportOffset(CGPoint(x: 2000, y: 58), content: content, viewport: viewport).x == 1260,
+                     "The last viewport ends at the calendar boundary")
 
         var waiting = GuideRunwayWait()
         precondition(!waiting.mayPass(edge: 90, now: 0))
@@ -28,6 +29,20 @@ struct GuideRunwayProbe {
         waiting.reset()
         precondition(!waiting.mayPass(edge: nil, now: 2))
         precondition(waiting.mayPass(edge: nil, now: 2.61))
+        let rowHeight: CGFloat = 54
+        var y: CGFloat = 0, speed: CGFloat = 0
+        let last = guideViewportOffset(CGPoint(x: 420, y: 2_000_000), content: content, viewport: viewport).y
+        for _ in 0..<120 where y < last {
+            let step = guideTouchFlingStep(distance: last - y, speed: speed, elapsed: 1 / 60,
+                unit: rowHeight, horizontal: false)
+            precondition(step.delta > 0, "Missing programme rows must not stall the fling")
+            y += step.delta
+            speed = step.speed
+        }
+        precondition(y == last, "Momentum stops at the last viewport")
+        let reverse = guideTouchFlingStep(distance: -80, speed: 0, elapsed: 1 / 60,
+            unit: rowHeight, horizontal: false)
+        precondition(reverse.delta < 0, "A new gesture reverses travel immediately")
         televisionTravel()
         televisionSelection()
         rowDeliveries()

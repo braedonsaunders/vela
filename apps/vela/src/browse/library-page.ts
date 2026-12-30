@@ -279,7 +279,7 @@ export function useLibraryPage(id: string, query: LibraryQuery, requestedView?: 
     if (!rawExtras || !landscape && !feedback.hidden.size) return rawExtras;
     const rows = rawExtras.rows.map(row => {
       const items = row.items.filter(card => !feedback.hidden.has(card.id));
-      return landscape ? { ...row, items: items.map(card => libraryCardArtwork(card, 'landscape')) }
+      return landscape ? { ...row, items: items.map(card => libraryCardArtwork(card, row.card ?? 'landscape')) }
         : items.length === row.items.length ? row : { ...row, items };
     });
     return { ...rawExtras, rows: rows.filter(row => row.items.length > 0 || row.surface) };

@@ -4,6 +4,7 @@ import { LiveController, sameGuideChrome, type LiveOptions } from '../src/widget
 import { leftFor, liveGuideLeft, rebasedGuideLeft } from '../src/widgets/guide/geometry';
 import { guideTailPending } from '../src/widgets/guide/timeline';
 import { coversRange } from '../src/widgets/guide/navigation';
+import { appleTabletGuideRead } from '../src/widgets/guide/native-data';
 
 const MINUTE = 60000;
 const unavailable = (retryAfter: string | null = null) => new VelaError({ class: 'capacity', code: 'service_unavailable', message: 'Unavailable', retry: { allowed: true } }, 503, retryAfter);
@@ -382,6 +383,12 @@ test('native guide chrome can retain its view across listing-only deliveries', a
       guide: { ...guide, days: guide.days.map(day => ({ ...day, label: 'new label' })) } }, true)).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, minutes: guide.minutes + 30 } })).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } })).toBe(false);
+    expect(sameGuideChrome(ready, { ...ready, tile: { ...ready.tile, fullscreen: true } }, true, false)).toBe(true);
+    const playbackReturn = { ...ready, tunedId: 'watched', rememberedId: 'watched' };
+    expect(sameGuideChrome(ready, playbackReturn, true, false)).toBe(true);
+    expect(sameGuideChrome(ready, { ...playbackReturn, zapping: '42' }, true, false)).toBe(false);
+    expect(sameGuideChrome({ ...ready, zapping: '42' }, { ...playbackReturn, zapping: '42' }, true, false)).toBe(false);
+    expect(sameGuideChrome(ready, playbackReturn, true)).toBe(false);
     expect(sameGuideChrome(ready, { ...ready, guide: { ...guide, tuneOrder: [...guide.tuneOrder] } })).toBe(false);
   } finally { close(); s.controller.dispose(); }
 });
@@ -525,6 +532,200 @@ test('held time navigation publishes nearby listings before requesting the dista
   }
 });
 
+test('a standing iPad guide publishes the visible columns before reading one future bucket', async () => {
+  const time = clock();
+  const read = appleTabletGuideRead({ from: 540, to: 660 }, 1440);
+  const requested: { from: number; to: number }[] = [];
+  const controller = new LiveController({
+    timing: time.timing, scope: 'ipad-guide-lookahead', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: [{ id: 'one', name: 'One', number: '1', kind: 'tv', favorite: false, artwork: [] }], continuation: 'exhausted' }),
+      guideWindowCapacity: () => ({ maxChannels: 128, maxWindowMinutes: 180 }),
+      guide: async query => {
+        requested.push({ from: Date.parse(query.from), to: Date.parse(query.until) });
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  controller.setGuideRange(540, 660);
+  const close = controller.open('guide');
+  try {
+    await time.advance(200);
+    const origin = controller.view().guide!.startsAt!;
+    const edge = origin + read.near.to * MINUTE;
+    controller.setGuideRange(read.from, read.to, read.near);
+    await time.advance(100);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 540, 660)).toBe(true);
+    expect(requested.filter(query => query.from >= edge)).toEqual([]);
+    await time.advance(200);
+    expect(requested.filter(query => query.from >= edge)).toEqual([{ from: edge, to: edge + 180 * MINUTE }]);
+    expect(coversRange(controller.view().guide!.loadedRanges!, 900, 1080)).toBe(true);
+  } finally { close(); controller.dispose(); }
+});
+
+test('native guide can reach a future day before its listings and reads only its viewport', async () => {
+  const time = clock();
+  const channels = Array.from({ length: 20_000 }, (_, i) => ({
+    id: `horizon-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  const calls: { from: number; ids: string[] }[] = [];
+  const controller = new LiveController({
+    nativeGuideTime: true,
+    timing: time.timing, scope: 'native-guide-calendar-runway', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guide: async query => {
+        calls.push({ from: Date.parse(query.from), ids: [...query.channelIds ?? []] });
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide');
+  try {
+    await time.advance(300);
+    // 20,000 rows are projected in slices of real time, so a slow machine needs more turns and later timers.
+    for (let turn = 0; turn < 500 && !controller.view().guide; turn++) await time.advance(20);
+    const model = controller.view().guide!;
+    const end = model.minutes;
+    const lastDay = model.dayStarts![6]!;
+    expect(lastDay).toBeGreaterThan(1440);
+    expect(coversRange(model.loadedRanges!, lastDay, end)).toBe(false);
+    expect(model.ticks.some(tick => tick.minute === lastDay)).toBe(true);
+
+    const before = calls.length;
+    const from = end - 180;
+    controller.setGuideViewport(guideClockRows(model), 10_000, 8, 'right');
+    controller.setGuideRange(from, end);
+    await time.advance(450);
+    const later = controller.view().guide!;
+    expect(later.startsAt).toBe(model.startsAt);
+    expect(later.minutes).toBe(end);
+    expect(coversRange(later.loadedRanges!, from, end)).toBe(true);
+    const newReads = calls.slice(before);
+    const finalStart = model.startsAt! + from * MINUTE;
+    expect(newReads.some(call => call.from === finalStart && call.ids.includes('horizon-10000'))).toBe(true);
+    expect(newReads.every(call => call.ids.length > 0 && call.ids.length < 64)).toBe(true);
+    expect(newReads.every(call => call.from < model.startsAt! + 1440 * MINUTE || call.from >= finalStart)).toBe(true);
+  } finally { close(); controller.dispose(); }
+});
+
+test('a cold native fling reads the landing rows before its passing viewport and rest runway', async () => {
+  const time = clock();
+  const channels = Array.from({ length: 20_000 }, (_, i) => ({
+    id: `landing-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  const requested: string[][] = [];
+  const controller = new LiveController({
+    nativeGuideTime: true,
+    timing: time.timing, scope: 'landing-first-20000', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guide: async query => {
+        requested.push([...query.channelIds ?? []]);
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await waitForGuidePublication(time, () => controller.view().guide?.channels.length === 20_000);
+    const rows = guideClockRows(controller.view().guide!);
+    requested.length = 0;
+    controller.setGuideViewport(rows, 100, 6, 'down');
+    controller.prioritizeTouchGuideLanding(rows, 210, 216);
+    controller.setGuideViewport(rows, 210, 6, 'rest');
+    await waitForGuidePublication(time, () => requested.some(ids => ids.includes(rows[250]!.id)));
+    expect(requested[0]).toEqual(rows.slice(210, 216).map(row => row.id));
+    expect(requested.some(ids => ids.includes(rows[250]!.id))).toBe(true);
+  } finally { close(); controller.dispose(); }
+});
+
+test('a native guide reads the new time for known rows while the channel lineup is still paging', async () => {
+  const time = clock();
+  const early = Array.from({ length: 100 }, (_, i) => ({
+    id: `partial-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  let release!: () => void;
+  const tail = new Promise<void>(resolve => { release = resolve; });
+  const controller = new LiveController({
+    nativeGuideTime: true,
+    timing: time.timing, scope: 'native-guide-partial-lineup-travel', memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async cursor => {
+        if (!cursor) return { items: early, continuation: 'more', nextCursor: 'tail' };
+        await tail;
+        return { items: [{ ...early[0]!, id: 'last', number: '20000' }], continuation: 'exhausted' };
+      },
+      guide: async query => ({ from: query.from, until: query.until, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide');
+  try {
+    await time.advance(300);
+    const opening = controller.view().guide!;
+    expect(opening.partialLineup).toBe(true);
+    expect(coversRange(opening.loadedRanges!, 1260, 1440)).toBe(false);
+    controller.setGuideViewport(guideClockRows(opening), 20, 6, 'right');
+    controller.setGuideRange(1260, 1440);
+    await time.advance(400);
+    const moved = controller.view().guide!;
+    expect(moved.partialLineup).toBe(true);
+    expect(coversRange(moved.loadedRanges!, 1260, 1440)).toBe(true);
+    release();
+    await waitForGuidePublication(time, () => controller.view().guide?.partialLineup !== true);
+    expect(controller.view().guide?.channels.at(-1)?.id).toBe('last');
+  } finally { release(); close(); controller.dispose(); }
+});
+
+test.each([1_500, 10_000, 20_000])('settled touch fills nearby rows at the new time with %i channels', async count => {
+  const time = clock();
+  const channels = Array.from({ length: count }, (_, i) => ({
+    id: `row-${i}`, name: `Channel ${i}`, number: String(i + 1), kind: 'tv' as const, artwork: [], favorite: false,
+  }));
+  const reads: { from: number; to: number; ids: string[] }[] = [];
+  let maxChannels = 24;
+  const controller = new LiveController({
+    timing: time.timing, scope: `touch-rows-${count}`, memory: { get: () => null, set: () => {} }, openWatch: () => {},
+    source: {
+      channels: async () => ({ items: channels, continuation: 'exhausted' }),
+      guideWindowCapacity: () => ({ maxChannels, maxWindowMinutes: 180 }),
+      guide: async query => {
+        reads.push({ from: Date.parse(query.from), to: Date.parse(query.until), ids: [...query.channelIds ?? []] });
+        return { from: query.from, until: query.until, items: [], continuation: 'exhausted' };
+      },
+      tune: async () => { throw new Error('Unexpected preview'); },
+      stop: async () => {},
+    },
+  });
+  const close = controller.open('guide');
+  try {
+    await time.advance(200);
+    const rows = guideClockRows(controller.view().guide!);
+    expect(rows).toHaveLength(count);
+    controller.setGuideRange(540, 660);
+    controller.setGuideViewport(rows, 0, 6, 'right');
+    await time.advance(400);
+    const visibleStart = controller.view().guide!.startsAt! + 540 * MINUTE;
+    expect(controller.setSettledTouchGuideViewport(rows, 0, 6)).toBe(false);
+    await time.advance(200);
+    expect(reads.some(read => read.ids.includes('row-40'))).toBe(false);
+
+    maxChannels = 128;
+    expect(controller.setSettledTouchGuideViewport(rows, 0, 6)).toBe(true);
+    await time.advance(400);
+    expect(reads.some(read => read.from <= visibleStart && read.to > visibleStart && read.ids.includes('row-40'))).toBe(true);
+    expect(reads.some(read => read.ids.includes('row-79'))).toBe(false);
+  } finally { close(); controller.dispose(); }
+});
+
 test('Android TV can load Right runway while the opening lineup still has pages outstanding', async () => {
   const time = clock();
   const channels = Array.from({ length: 100 }, (_, i) => ({
@@ -611,6 +812,70 @@ async function waitForGuidePublication(time: ReturnType<typeof clock>, ready: ()
   }
   expect(ready()).toBe(true);
 }
+
+test('a covered guide keeps the published lineup and skips minute projection and listing reads', async () => {
+  const s = listingsHarness('2026-12-28T10:26:25Z', 100, () => 0, Infinity, 100);
+  const { controller, time } = s;
+  const close = controller.open('guide', false);
+  try {
+    await waitForGuidePublication(time, () => controller.view().load === 'ready');
+    await time.advance(1000);
+    const before = controller.view().guide!;
+    const reads = s.calls.length;
+    const lineup = s.lineupReads();
+    controller.setGuideCovered(true);
+    await time.advance(2 * MINUTE);
+    expect(controller.view().guide).toBe(before);
+    expect(s.calls).toHaveLength(reads);
+    controller.setGuideCovered(false);
+    expect(guideClockRows(controller.view().guide!)).toBe(guideClockRows(before));
+    expect(s.lineupReads()).toBe(lineup);
+  } finally {
+    close();
+    controller.dispose();
+  }
+});
+
+test('the retained guide stays paused until the native reveal acknowledges', async () => {
+  const s = listingsHarness('2026-12-28T10:26:25Z', 100, () => 0, Infinity, 100);
+  const { controller, time } = s;
+  const close = controller.open('guide', false);
+  const visibility: boolean[] = [];
+  const unsubscribe = controller.subscribeGuideVisibility(visible => visibility.push(visible));
+  const coverageDuringWatch: boolean[] = [];
+  const stopReading = controller.subscribe(() => coverageDuringWatch.push(controller.guideIsCovered));
+  try {
+    await waitForGuidePublication(time, () => controller.view().load === 'ready');
+    const before = controller.view().guide!;
+    const reads = s.calls.length;
+    const lineup = s.lineupReads();
+    coverageDuringWatch.length = 0;
+    controller.watch('1', true);
+    expect(coverageDuringWatch.length).toBeGreaterThan(0);
+    expect(coverageDuringWatch.every(Boolean)).toBe(true);
+    controller.revealGuide();
+    controller.revealGuide();
+    await time.advance(2 * MINUTE);
+    expect(controller.guideIsCovered).toBe(true);
+    expect(controller.view().guide).toBe(before);
+    expect(s.calls).toHaveLength(reads);
+    expect(visibility).toEqual([true, false, true]);
+    controller.setGuideCovered(true);
+    controller.guideRevealed();
+    expect(controller.guideIsCovered).toBe(true);
+    controller.revealGuide();
+    controller.guideRevealed();
+    expect(controller.guideIsCovered).toBe(false);
+    expect(guideClockRows(controller.view().guide!)).toBe(guideClockRows(before));
+    expect(s.lineupReads()).toBe(lineup);
+    expect(visibility).toEqual([true, false, true, false, true]);
+  } finally {
+    stopReading();
+    unsubscribe();
+    close();
+    controller.dispose();
+  }
+});
 
 test('returning to the guide from Home does not restart pagination before the native landing viewport arrives', async () => {
   const s = listingsHarness('2026-12-28T10:26:25Z', 15000, () => 0, Infinity, 100);
@@ -946,8 +1211,9 @@ test('Android TV sends its opening runway before requesting a second lineup page
     id: String(at), name: String(at), number: String(at), kind: 'tv' as const, favorite: false, artwork: [],
   }));
   const windows: import('@vela/protocol/types').GuideWindowRequest[] = [];
-  let release!: () => void;
+  let release!: () => void, releaseTail!: () => void;
   const firstAnswer = new Promise<void>(resolve => { release = resolve; });
+  const tail = new Promise<void>(resolve => { releaseTail = resolve; });
   const controller = new LiveController({
     timing: timing.timing, nativeTvGuide: true, scope: `guide-tv-first-${++sequence}`,
     memory: { get: () => '12', set: () => {} }, openWatch: () => {},
@@ -962,8 +1228,12 @@ test('Android TV sends its opening runway before requesting a second lineup page
         calls.push('window');
         windows.push(query);
         if (windows.length === 1) await firstAnswer;
+        if (windows.length === 2) await tail;
         return { ...query, revision: 'runway', validUntil: new Date(timing.timing.now() + MINUTE).toISOString(),
-          channels: query.channelIds.map(channelId => ({ channelId, state: 'ready', programmes: [] })) };
+          channels: query.channelIds.map(channelId => ({ channelId, state: 'ready', programmes: [{
+            id: channelId, channelId, name: 'Opening programme', summary: '', artwork: [],
+            start: query.from, end: query.until,
+          }] })) };
       },
       guide: async query => ({ ...query, items: [], continuation: 'exhausted' }),
       tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
@@ -984,7 +1254,11 @@ test('Android TV sends its opening runway before requesting a second lineup page
     const now = timing.timing.now();
     expect(firstWindow?.channelIds).toEqual(early.slice(7, 20).map(row => row.id));
     expect(Date.parse(firstWindow!.from)).toBe(now - 120 * MINUTE);
-    expect(Date.parse(firstWindow!.until)).toBe(now + 1440 * MINUTE);
+    expect(Date.parse(firstWindow!.until)).toBe(now + 240 * MINUTE);
+    expect(controller.tvGuideRunways().at(-1)?.channels.find(row => row.id === '12')?.programmes[0]?.name)
+      .toBe('Opening programme');
+    releaseTail();
+    await timing.settle();
 
     const rows = guideClockRows(controller.view().guide!);
     const count = windows.length;
@@ -1005,10 +1279,10 @@ test('Android TV sends its opening runway before requesting a second lineup page
     await timing.settle();
     expect(windows).toHaveLength(beforeDown + 1);
     expect(windows.at(-1)?.channelIds).toEqual(early.slice(31, 44).map(row => row.id));
-  } finally { release(); close(); controller.dispose(); }
+  } finally { release(); releaseTail(); close(); controller.dispose(); }
 });
 
-test('Android TV verifies a saved opening channel against the current lineup', async () => {
+test('Android TV opens with saved rows while it verifies the lineup', async () => {
   const time = clock();
   const scope = `guide-tv-saved-${++sequence}`;
   const removed = { id: 'removed', name: 'Removed channel', number: '1', kind: 'tv' as const, favorite: false, artwork: [] };
@@ -1020,7 +1294,7 @@ test('Android TV verifies a saved opening channel against the current lineup', a
     nativeTvGuide: true, timing: time.timing, scope,
     memory: { get: () => removed.id, set: () => {} }, openWatch: () => {},
     openingMemory: {
-      read: () => JSON.stringify({ scope, filter: 'all', anchor: removed.id, rows: [removed] }), write: () => {},
+      read: () => JSON.stringify({ scope, filter: 'all', anchor: removed.id, rows: [removed] }), write: () => {}, clear: () => {},
     },
     source: {
       channels: async () => { await loading; return { items: [current], continuation: 'exhausted' }; },
@@ -1031,12 +1305,13 @@ test('Android TV verifies a saved opening channel against the current lineup', a
   const close = controller.open('guide', false);
   try {
     await time.advance(200);
-    expect(controller.view().guide).toBeNull();
-    expect(requested).toEqual([]);
+    expect(controller.view().guide?.partialLineup).toBe(true);
+    expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([removed.id]);
+    expect(requested).toContain(removed.id);
     finish();
-    await time.advance(500);
+    await waitForGuidePublication(time, () => controller.view().guide?.partialLineup !== true);
     expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([current.id]);
-    expect(requested).not.toContain(removed.id);
+    expect(requested).toContain(current.id);
   } finally { finish(); close(); controller.dispose(); }
 });
 
@@ -1072,9 +1347,36 @@ test('Android TV refreshes an expired runway without waiting for the viewer to s
     const rows = guideClockRows(controller.view().guide!);
     controller.setTvGuideViewport(rows, 0, 1, start, 'rest');
     expect(read()).toEqual(['programme']);
+    expect(wideReads).toBe(2);
     cancelled = true;
     await time.advance(2 * MINUTE);
-    expect(wideReads).toBe(2);
+    expect(wideReads).toBe(3);
     expect(read()).toEqual([]);
+  } finally { close(); controller.dispose(); }
+});
+
+test('a damaged opening lineup is cleared and the guide opens with the server lineup', async () => {
+  const time = clock();
+  const channel = { id: 'one', name: 'One', number: '1', kind: 'tv' as const, favorite: false, artwork: [] };
+  let cache: string | null = '{"rows":';
+  let cleared = 0;
+  const controller = new LiveController({
+    timing: time.timing, scope: `guide-damaged-${++sequence}`, openWatch: () => {},
+    memory: { get: () => channel.id, set: () => {} },
+    openingMemory: {
+      read: () => cache, write: value => { cache = value; },
+      clear: () => { cache = null; cleared++; },
+    },
+    source: {
+      channels: async () => ({ items: [channel], continuation: 'exhausted' }),
+      guide: async q => ({ ...q, items: [], continuation: 'exhausted' }),
+      tune: async () => { throw new Error('Unexpected tune'); }, stop: async () => {},
+    },
+  });
+  const close = controller.open('guide', false);
+  try {
+    await time.advance(500);
+    expect(cleared).toBe(1);
+    expect(guideClockRows(controller.view().guide!).map(row => row.id)).toEqual([channel.id]);
   } finally { close(); controller.dispose(); }
 });

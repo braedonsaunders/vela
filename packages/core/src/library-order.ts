@@ -64,6 +64,12 @@ export function withNamedLibraries<T extends { id: string; showId?: string; libr
 /** How many heroes Home shows. */
 export const HERO_SLOTS = 6;
 
+/** The viewer's own rows, where they look a title up: these keep every title, also one the banner
+ * shows. Only rows that suggest something leave out what the banner already features. */
+export function keepsHeroTitles(purpose: string): boolean {
+  return purpose === 'continue' || purpose === 'nextUp' || purpose === 'watchlist';
+}
+
 /** The heroes Home shows: the first HERO_SLOTS candidates, in rank order, that are not in a library
  * the viewer hid. The hero on show (`held`) that ranks below them now, still not hidden, takes the
  * last slot. The same list when none is left out. */

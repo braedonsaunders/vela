@@ -59,6 +59,8 @@ struct CollectionEngine {
     void setHeaderHeight(float points) noexcept;
     bool key(Key key, bool down, int64_t ns) noexcept;
     void focus(bool focused) noexcept;
+    // Something in the drawing can take the remote's focus.
+    bool hasEntry() const noexcept;
     void activate() noexcept;
     bool advance(int64_t ns) noexcept;
     void draw(DrawSink& sink) noexcept;

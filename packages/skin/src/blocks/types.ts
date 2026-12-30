@@ -55,17 +55,23 @@ export interface ScreenBlockRuntime {
   bindTabCtx(ctx: Ctx, itemCtx: Ctx | undefined, tab: { label: string; count: string; on: boolean }, as?: string): Ctx;
   /** Requests lazy sources (`needs`) for the current screen page (W2's `vela.screens.need(pageKey, sources)`). */
   requestNeeds?(sources: readonly string[]): void;
+  /** Reads failed sources again, for a section that draws no retry of its own. */
+  retrySources?(sources: readonly string[]): void;
   loadNextPage?(source: string): void;
   /** Looks up an `item:` record or converts it to a `Card` for `titleCard`. */
   resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
   /** Optional title for the hidden web `<h1>` of standalone `sections` pages. */
   pageTitle?: string;
+  loadingNode?: RNode;
+  loadingRoot?: RNode;
   /** The document's focus.initial, filled (a TV's first focus, named by an element id). */
   focusInitial?: string;
   presentation?: 'section' | 'page';
   /** Renderer 20, a page in an experience's shell: the page's key, under which `sections` keeps and
    * restores its scroll (screen/scroll-memory.ts). */
   scrollKey?: string;
+  /** Scroll memory for a route outside an experience shell. */
+  restoreScrollKey?: string;
 }
 
 const ScreenBlockRuntimeContext = createContext<ScreenBlockRuntime | null>(null);
@@ -81,12 +87,16 @@ export function createScreenBlockRuntime(
   renderNode: (node: unknown, ctx: Ctx) => ReactElement | null,
   options: {
     requestNeeds?(sources: readonly string[]): void;
+    retrySources?(sources: readonly string[]): void;
     loadNextPage?(source: string): void;
     resolveItemCard?(itemKey: string, ctx: Ctx): Card | undefined;
     pageTitle?: string;
+    loadingNode?: RNode;
+    loadingRoot?: RNode;
     focusInitial?: string;
     presentation?: 'section' | 'page';
     scrollKey?: string;
+    restoreScrollKey?: string;
   } = {},
 ): ScreenBlockRuntime {
   return {

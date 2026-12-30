@@ -12,7 +12,9 @@ export function useGuideViews(store: Vela): void {
   const saved = useRef<string | undefined>(undefined);
   useEffect(() => {
     let stored: unknown = null;
-    try { stored = JSON.parse(preferences.get(GUIDE_VIEWS) ?? 'null'); } catch { /* Unreadable: start empty. */ }
+    try { stored = JSON.parse(preferences.get(GUIDE_VIEWS) ?? 'null'); } catch {
+      try { preferences.set(GUIDE_VIEWS, 'null'); } catch { /* Guide preferences are optional. */ }
+    }
     store.guideViews.load(stored);
     saved.current = JSON.stringify(store.getState().guideViews);
   }, [store]);

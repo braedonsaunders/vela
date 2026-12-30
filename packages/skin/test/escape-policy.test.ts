@@ -1,5 +1,14 @@
 import { expect, test } from 'bun:test';
-import { openScopeFlags, pressTakesFocus, successor } from '../src/escape-policy';
+import { openScopeFlags, pressFocusTarget, pressTakesFocus, successor } from '../src/escape-policy';
+
+test('Back to the navigation skips matching actions in a covered section shell', () => {
+  const buttons = new Map([
+    ['home-live', 'live:'], ['guide-home', 'home:'], ['guide-live', 'live:'],
+  ]);
+  const belongsToGuide = (target: string) => target.startsWith('guide-');
+  expect(pressFocusTarget(['live:', 'home:'], buttons, belongsToGuide)).toBe('guide-live');
+  expect(pressFocusTarget(['live:', 'home:'], buttons, target => target === 'guide-home')).toBe('guide-home');
+});
 
 test('only the visible screen can consume Back for an open menu', () => {
   const flags = ['menu', 'drawer'], open = ['menu', 'search-focused'];

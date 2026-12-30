@@ -3,10 +3,10 @@
 import { describe, expect, test } from 'bun:test';
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { RENDERER_VERSION, fill, holds, resolveDocument, type RNode } from '../src/resolve';
-import { checkScreenDocument, heldColours, resolveScreenDocument, resolveScreenLoadingShelf } from '../src/resolve/screen';
+import { RENDERER_VERSION, screenNodeReads, fill, holds, resolveDocument, type RNode } from '../src/resolve';
+import { checkScreenDocument, heldColours, resolveScreenDocument, resolveScreenForView, resolveScreenLoadingShelf } from '../src/resolve/screen';
 import { fold, styleHole } from '../src/resolve/screen-style';
-import { itemKey, items, screenRoot } from '../src/screen/items';
+import { bind, itemKey, items, sameScreenBindings, screenRoot } from '../src/screen/items';
 import type { ScreenDocument } from '@vela/protocol/screen';
 import type { Node } from '@vela/protocol/skin';
 import { cinematicDoc } from '@vela/protocol/fixtures/skins/cinematic';
@@ -458,4 +458,29 @@ test('TV section documents retain the wide breakpoint on a logical TV canvas', (
     expect(style(tree, 'flex-direction')).toBe('row');
   }
   expect(style(resolve(screen, 960).tree, 'flex-direction')).toBe('column');
+});
+
+test('screen cards retain unchanged bindings across unrelated source answers', () => {
+  const tree = resolve(doc({ type: 'use', template: 'card', with: { caption: '{src.hero.title}' },
+    children: [{ type: 'text', text: '{src.viewer.name}' }] }, {
+    templates: { card: { type: 'box', children: [{ type: 'text', text: '{arg.caption}' }, { type: 'slot', slot: 'children' }] } },
+  })).tree;
+  const source = { get: () => undefined, subscribeKeys: () => () => {} };
+  const state = {};
+  const original = page({ hero: { title: 'Game' }, viewer: { name: 'Ada' } });
+  const ctx = (next: ScreenPageState, key = 'event:1') =>
+    bind(screenRoot(next, source.get, state, source), 'event', { $record: key }, 0).screen!;
+  const reads = screenNodeReads.get(tree);
+  expect(sameScreenBindings(ctx(original), ctx({ ...original, sources: { ...original.sources, schedule: {} } }), reads)).toBe(true);
+  expect(sameScreenBindings(ctx(original), ctx({ ...original, changing: ['hero'] }), reads)).toBe(false);
+  expect(sameScreenBindings(ctx(original), ctx({ ...original, sources: { ...original.sources, viewer: { name: 'Sam' } } }), reads)).toBe(false);
+  expect(sameScreenBindings(ctx(original), ctx(original, 'event:2'), reads)).toBe(false);
+});
+
+test('reopening a screen reuses its compiled tree for the same document, skin and viewport', () => {
+  const document = doc({ type: 'text', text: 'Scores' });
+  const narrow = resolveScreenForView(document, { width: 360 }, cinematicDoc);
+  expect(resolveScreenForView(document, { width: 360 }, cinematicDoc)).toBe(narrow);
+  expect(resolveScreenForView(document, { width: 720 }, cinematicDoc)).not.toBe(narrow);
+  expect(resolveScreenForView({ ...document, version: '2' }, { width: 360 }, cinematicDoc)).not.toBe(narrow);
 });

@@ -235,7 +235,9 @@ export function createVela(options: VelaOptions): Vela {
     options.playbackPreferences,
     diagnostics.ring,
   );
-  const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin);
+  const screens = new Screens(box, session, options.rendererVersion);
+  const appearance = new Appearance(box, session, options.rendererVersion, options.page?.origin, undefined,
+    () => screens.wakeOpeningRetries());
   const audio = new Audio(box, session, playback);
   const receipts = new Receipts(session);
   const closeDisc = session.beforeEndSession;
@@ -244,13 +246,13 @@ export function createVela(options: VelaOptions): Vela {
     if (connection.record.id === session.servers.read().selectedId) await receipts.flush();
   };
   session.beforeViewerChange = async () => {
+    playback.cancelSilentSource();
     if (session.hasServer()) await session.beforeEndSession?.(session.selected());
     await audio.stop();
     await playback.stop();
     await receipts.flush();
   };
   audio.setContinuation(id => music.continuation(id));
-  const screens = new Screens(box, session, options.rendererVersion);
   const vela: Vela = {
     refreshOwnerFeatures: async () => {
       if (box.get().auth.phase === 'signed-in') await session.refreshOwnerFeatures();

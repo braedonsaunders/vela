@@ -768,7 +768,7 @@ function inputs(target: Target, given: Iterable<[string, string]>, fail: Fail): 
 }
 
 /** Resolve the asked sources (every one that is not lazy when none is named) into a data answer. */
-function resolve(target: Target, values: Record<string, string>, viewerId: string, tz: string, asked: string[] | undefined, locale = 'en'): V.ScreenData & { names: string[] } {
+function resolve(target: Target, values: Record<string, string>, viewerId: string, tz: string, asked: string[] | undefined, locale = 'en', stream = false): V.ScreenData & { names: string[] } {
   const specs = target.doc.document.sources ?? {};
   const names = asked ?? Object.entries(specs).filter(([, spec]) => !spec.lazy).map(([name]) => name);
   const pageScope = target.kind === 'screen' ? `screen:${target.screen}/${target.page}` : `surface:${target.surface}`;
@@ -784,7 +784,12 @@ function resolve(target: Target, values: Record<string, string>, viewerId: strin
     if (typeof spec.from === 'string' && spec.from.startsWith('vela.')) continue;
     try {
       const forced = forcedTimeouts.get(name) ?? 0;
-      if (forced > 0) { forcedTimeouts.set(name, forced - 1); throw new SourceFailure('timeout'); }
+      if (forced > 0) {
+        // Replays and ticks must neither spend a read fault nor answer the failed source early.
+        if (stream) continue;
+        forcedTimeouts.set(name, forced - 1);
+        throw new SourceFailure('timeout');
+      }
       const value = resolveSource(spec, fill(spec, values) as Json, read);
       sources[name] = value;
       rev = Math.max(rev, revOf(viewerScope(viewerId, `${read.scope}|${name}`), value));
@@ -914,7 +919,7 @@ function push(listener: Listener): void {
   const records: Record<string, V.RecordEntry> = {};
   const sources: V.StreamSource[] = [];
   for (const { topic, target } of listener.topics) {
-    const data = resolve(target, topic.p, listener.viewerId, topic.tz, topic.s, topic.l);
+    const data = resolve(target, topic.p, listener.viewerId, topic.tz, topic.s, topic.l, true);
     for (const [key, entry] of Object.entries(data.records)) if (entry.rev > (listener.sent.get(key) ?? 0)) { records[key] = entry; listener.sent.set(key, entry.rev); }
     for (const [name, value] of Object.entries(data.sources)) {
       const rev = sourceRev(target, topic.p, listener.viewerId, topic.tz, name, topic.l);
@@ -983,7 +988,7 @@ function stream(req: Request, url: URL, viewerId: string, authorized: () => bool
     // Replay: everything of these topics above since (what changed between the data read and now).
     const seed = new Map<string, number>();
     for (const { topic, target } of topics) {
-      const data = resolve(target, topic.p, viewerId, topic.tz, topic.s, topic.l);
+      const data = resolve(target, topic.p, viewerId, topic.tz, topic.s, topic.l, true);
       for (const key of Object.keys(data.records)) seed.set(key, since);
       for (const name of Object.keys(data.sources)) seed.set(`${topic.t.kind === 'screen' ? `${topic.t.screen}/${topic.t.page}` : topic.t.surface}|${JSON.stringify(topic.p)}|${name}`, since);
     }
@@ -1057,7 +1062,7 @@ export async function screensApi(req: Request, url: URL, method: string, path: s
  * visible); or a source times out for its next reads (the client's automatic re-read). */
 export function screensAdmin(body: { hide?: unknown; show?: unknown; timeout?: { source?: unknown; times?: unknown } }): { hidden: string[] } {
   // The next `times` reads of a source (by id, on any page) answer errors.<id> = {code: timeout, retry: true}.
-  if (body.timeout && typeof body.timeout.source === 'string') forcedTimeouts.set(body.timeout.source, Math.max(0, Math.min(10, Number(body.timeout.times) || 1)));
+  if (body.timeout && typeof body.timeout.source === 'string') forcedTimeouts.set(body.timeout.source, Math.max(0, Math.min(10, Number(body.timeout.times ?? 1) || 0)));
   for (const id of Array.isArray(body.show) ? body.show : []) if (typeof id === 'string') hidden.delete(id);
   for (const id of Array.isArray(body.hide) ? body.hide : []) if (typeof id === 'string') hidden.add(id);
   for (const listener of [...listeners]) {

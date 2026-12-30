@@ -24,6 +24,17 @@ internal class GuideLineup(val channels: List<GuideChannel>) {
   val index = HashMap<String, Int>(channels.size).apply {
     for (i in channels.indices) put(channels[i].id, i)
   }
+
+  fun restoreRow(previous: GuideLineup, row: Int): Int {
+    previous.channels.getOrNull(row)?.let { channel -> index[channel.id]?.let { return it } }
+    if (row in previous.channels.indices) {
+      for (distance in 1 until previous.channels.size) {
+        previous.channels.getOrNull(row + distance)?.let { channel -> index[channel.id]?.let { return it } }
+        previous.channels.getOrNull(row - distance)?.let { channel -> index[channel.id]?.let { return it } }
+      }
+    }
+    return row.coerceIn(0, maxOf(0, channels.lastIndex))
+  }
 }
 
 internal data class GuideCell(
@@ -115,6 +126,8 @@ internal data class GuideStyle(
   val watch: String = "",
 )
 
+internal data class GuideCalendarDay(val offset: Int, val at: Double, val label: String, val shortLabel: String)
+
 internal data class GuideData(
   val rows: List<GuideRow>,
   val ticks: List<GuideTick>,
@@ -136,7 +149,16 @@ internal data class GuideData(
   val lineupGeneration: Long = 0,
   val travelStartAt: Long? = null,
   val travelEndAt: Long? = null,
+  val days: List<GuideCalendarDay> = emptyList(),
+  val nameMotion: Boolean = false,
 ) {
+  /** The day at the left edge. A guide standing at now is on today, although shortly after
+   * midnight its left edge is still yesterday (`guideViewportMinute` in viewport-day.ts). */
+  fun dayAt(left: Double): GuideCalendarDay? {
+    val at = startsAt + (if (now >= left && now <= left + 95) now else left) * 60_000
+    for (i in days.lastIndex downTo 0) if (at >= days[i].at) return days[i]
+    return null
+  }
   val listingMinute get() = clockAt?.let { (it - startsAt) / 60_000.0 } ?: now
 }
 
@@ -218,7 +240,11 @@ internal fun decodeData(raw: JSONObject): GuideData {
     }, raw.optJSONObject("androidClock")?.let {
       GuideClockCopy(it.getString("locale"), it.getString("minutesLeft"), it.getString("watchChannel"))
     }, raw.optDouble("clockAt").takeIf(Double::isFinite), raw.optLong("lineup"),
-    raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L })
+    raw.optLong("travelStartAt").takeIf { it > 0L }, raw.optLong("travelEndAt").takeIf { it > 0L },
+    raw.optJSONArray("days").objects().map {
+      GuideCalendarDay(it.getInt("offset"), it.getDouble("at"), it.text("label").uppercase(Locale.getDefault()),
+        it.optString("shortLabel", it.text("label")).uppercase(Locale.getDefault()))
+    }, raw.optBoolean("nameMotion"))
 }
 
 /** Retain nearby rows for reversals without holding every channel previously visited. */

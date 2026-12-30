@@ -15,6 +15,8 @@ import { PagedFocusBand } from './paged-focus-band';
 import { parsePoints, pinnedParamValue, resolveActiveTabValue } from './layout-math';
 import { useBlockLook } from './look';
 import { useScreenBlockRuntime, type TabsBlockNode } from './types';
+import { pickerWaitsForRow, screenSourceName } from '../screen/scope';
+import { isTvFocus } from '../tv-focus';
 
 function literalTemplate(text: string): Template {
   return text;
@@ -70,7 +72,12 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
   const { px } = look;
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
 
-  const rawItems = runtime ? runtime.evalItems(node, ctx, host.env) : [];
+  const source = screenSourceName(node.items.path);
+  const screenScope = ctx.screen;
+  const waiting = pickerWaitsForRow(screenScope, node.bind.param, node.items.path);
+  const pickerCtx = source && screenScope && screenScope.page.changing?.includes(source)
+    ? { ...ctx, screen: { ...screenScope, pickerSource: source } } : ctx;
+  const rawItems = runtime ? runtime.evalItems(node, pickerCtx, host.env) : [];
   const allLabel = node.all ? fill(node.all as Template, ctx, host.env).trim() : '';
   const hasAllOption = Boolean(node.all && allLabel);
 
@@ -85,14 +92,16 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
         itemCtx: undefined,
       });
     }
+    const values = new Set<string>(hasAllOption ? [''] : []);
     for (let i = 0; i < rawItems.length; i++) {
       const itemCtx = rawItems[i]!;
       const val = fill(node.value as Template, itemCtx, host.env).trim();
       const lbl = fill(node.label as Template, itemCtx, host.env).trim();
       const cnt = node.count ? fill(node.count as Template, itemCtx, host.env).trim() : '';
-      if (!lbl && !val) continue;
+      if ((!lbl && !val) || values.has(val)) continue;
+      values.add(val);
       list.push({
-        key: `${i}:${val}`,
+        key: `value:${val}`,
         value: val,
         label: lbl || val,
         count: cnt && cnt !== '0' ? cnt : '',
@@ -102,21 +111,18 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
     return list;
   }, [hasAllOption, allLabel, rawItems, node.value, node.label, node.count, host.env]);
 
-  const screenScope = ctx.screen;
   // `pin`: once shown, an empty bound param takes the shown default (history replaces), so the row
   // does not move when the default later changes (the team picker's opening league after an unfollow).
   const pinned = useRef(false);
   const pinParam = node.bind.param;
   const pinParamValue = pinParam ? (screenScope?.page?.params?.[pinParam] ?? '') : '';
-  const pinDefault = node.default ? fill(node.default as Template, ctx, host.env).trim() : '';
+  const pinDefault = node.default ? fill(node.default as Template, pickerCtx, host.env).trim() : '';
   const pinValue = pinnedParamValue({ pin: node.pin, param: pinParam, paramValue: pinParamValue, defaultValue: pinDefault,
     optionValues: options.filter(o => o.key !== '__all__').map(o => o.value) });
   useEffect(() => {
     if (pinned.current || pinValue === undefined || !pinParam) return;
     pinned.current = true;
-    const screenPress = (host as { screenPress?: (p: { action: string; arg: string; args: Record<string, string>; control: string }) => void }).screenPress;
-    if (screenPress) screenPress({ action: 'setParam', arg: pinParam, args: { name: pinParam, param: pinParam, value: pinValue }, control: `pin-${pinParam}` });
-    else host.dispatch('setParam', `${pinParam}=${pinValue}`);
+    host.pinScreenParam?.(pinParam, pinValue);
   }, [pinValue, pinParam, host]);
 
   if (!runtime || !options.length) return null;
@@ -128,7 +134,7 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
     : stateName
       ? (screenScope?.state?.[stateName] ?? selectEnv(host.env, 'flags', `state:${stateName}`, flags => flags.find(f => f.startsWith(`${stateName}:`))?.slice(stateName.length + 1)) ?? '')
       : '';
-  const defaultValue = node.default ? fill(node.default as Template, ctx, host.env).trim() : '';
+  const defaultValue = node.default ? fill(node.default as Template, pickerCtx, host.env).trim() : '';
 
   const activeValue = resolveActiveTabValue({
     paramValue: currentParamValue,
@@ -143,7 +149,7 @@ export function TabsBlock({ node, ctx }: { node: TabsBlockNode; ctx: Ctx }) {
   const { outerStyle, contentStyle } = splitTabsStyle(node, ctx, host.env, host, look.gutter, px(8));
 
   return (
-    <PagedFocusBand scroller={scroller} style={outerStyle} compact>
+    <PagedFocusBand scroller={scroller} style={outerStyle} compact trapFocusDown={isTvFocus() && waiting}>
       <ScrollView
         ref={scroller}
         horizontal

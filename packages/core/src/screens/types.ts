@@ -11,6 +11,8 @@ export interface ScreenPageState {
   params: Record<string, string>;
   /** Source values as Ether answered; objects may be `{ $record: key }` references. */
   sources: Record<string, unknown>;
+  /** Sources whose previous values are no longer current, including a failed replacement read. */
+  changing?: readonly string[];
   /** Sources re-reading now (their previous value stays) and sources that failed (error code). */
   pending: Record<string, boolean>;
   errors: Record<string, string>;

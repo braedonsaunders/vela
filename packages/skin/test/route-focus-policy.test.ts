@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget, routeOwnsFocus, openingFocusHeld } from '../src/route-focus-policy';
+import { pageFocusTarget, interruptsReturnFocus, isOpeningDirection, mayRetryOpeningFocus, openingFocusPriority, openingWindowOpen, takesOpeningFocus, readLibraryOpeningFocus, restoreRouteFocus, returnFocusTarget, routeOwnsFocus, openingFocusHeld } from '../src/route-focus-policy';
 
 test('native touch navigation does not restore TV focus over the keyboard', () => {
   expect(restoreRouteFocus('android', false)).toBe(false);
@@ -88,4 +88,32 @@ test('an overlay open over Search keeps its focus while a retained route or the 
   expect(openingFocusHeld(true, false)).toBe(true);
   expect(openingFocusHeld(false, true)).toBe(true);
   expect(openingFocusHeld(false, false)).toBe(false);
+});
+
+test('return finds a redrawn opener by identity before neighbours, even after reordering', () => {
+  const row = {}, section = {};
+  const origin = { id: 'card-b', row, section, index: 1 };
+  const controls = new Map([
+    ['top', { id: 'filter', section: {}, index: 0 }],
+    ['near', { id: 'card-c', row, section, index: 1 }],
+    ['redrawn', { id: 'card-b', row, section, index: 4 }],
+  ]);
+  expect(pageFocusTarget('original', origin, controls, false)).toBe('redrawn');
+  controls.delete('redrawn');
+  expect(pageFocusTarget('original', origin, controls, false)).toBe('near');
+  expect(pageFocusTarget('original', origin, controls, true)).toBeUndefined();
+  expect(pageFocusTarget('original', origin, controls, false, false)).toBeUndefined();
+  controls.delete('near');
+  expect(pageFocusTarget('original', origin, controls, false)).toBeUndefined();
+});
+
+test('the nearest section control is used when the focused row is gone', () => {
+  const section = {}, row = {};
+  const origin = { id: 'card-b', row, section, index: 2 };
+  const controls = new Map([
+    ['top', { id: 'filter', section: {}, index: 2 }],
+    ['previous', { id: 'card-a', row: {}, section, index: 0 }],
+    ['next', { id: 'card-c', row: {}, section, index: 3 }],
+  ]);
+  expect(pageFocusTarget('original', origin, controls, false)).toBe('next');
 });

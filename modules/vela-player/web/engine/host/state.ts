@@ -78,6 +78,7 @@ export interface HostMediaState {
 }
 export interface HostWatchdogState {
   frameSeen: boolean;
+  samplePresentedFrames?: () => number | undefined;
   startTimer?: ReturnType<typeof setTimeout>;
   startupDeadlineMs: number;
   waitSince: number;

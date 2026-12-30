@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import type { TextStyle } from 'react-native';
 import { resolveUi } from '../../resolve/ui';
 import type { UiTokens } from '../../resolve/ui-defaults';
-import { fontFace } from '../../fonts';
+import { faceRevision, fontFace } from '../../fonts';
 import { useOptionalHost } from '../../host';
 import { guideProgrammeColours } from './contrast';
 
@@ -175,6 +175,6 @@ export function guideLook(ui: UiTokens): GuideLook {
 /** The guide look for the document being drawn (Cinematic's outside a document, e.g. over the player). */
 export function useGuideLook(): GuideLook {
   const host = useOptionalHost();
-  const block = host?.doc.document.ui;
-  return useMemo(() => guideLook(resolveUi(block)), [block]);
+  const block = host?.doc.document.ui, faces = faceRevision();
+  return useMemo(() => guideLook(resolveUi(block)), [block, faces]);
 }

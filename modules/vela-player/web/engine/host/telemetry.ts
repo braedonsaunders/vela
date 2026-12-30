@@ -12,6 +12,7 @@ import { captionChoices } from './native-captions';
 
 export function snapshotHost(context: HostContext): Snapshot {
   const ranges = context.surface.video.buffered;
+  const seekable = context.media.backend === 'native-hls' ? context.surface.video.seekable : undefined;
   const browserRanges = context.media.runtime ? undefined
     : Array.from({ length: Math.min(ranges.length, 32) }, (_, i) => ({
         start: context.media.nativeOrigin + ranges.start(i),
@@ -104,6 +105,11 @@ export function snapshotHost(context: HostContext): Snapshot {
     audioShapingState: context.media.backend === 'webgpu'
       ? context.media.runtime?.audioShapingState : context.surface.shapingGraph?.state,
     videoPresented: context.watchdog.frameSeen || (readout?.presentedFrames ?? 0) > 0,
+    presentedFrames: readout?.presentedFrames ?? context.watchdog.samplePresentedFrames?.(),
+    liveRecoverySeekable: seekable && Array.from({ length: seekable.length }, (_, i) => ({
+      start: context.media.nativeOrigin + seekable.start(i),
+      end: context.media.nativeOrigin + seekable.end(i),
+    })),
     sourceId: context.media.source?.id ?? null,
     strategy: bound ? context.media.source?.strategy ?? null : null,
     diagnostics:
@@ -164,6 +170,7 @@ export function snapshotHost(context: HostContext): Snapshot {
     currentBitrateBps,
     requiredBandwidthBps: currentBitrateBps === null ? null : currentBitrateBps * QUALITY_HEADROOM,
     bufferAheadSeconds: ahead,
+    receivedMediaBytes: context.media.pipeline?.receivedBytes,
     loadProgress: context.media.runtime
       ? (readout?.loadProgress ?? null)
       : (context.media.pipeline?.receivedBytes ?? 0) + context.watchdog.loadEvents,

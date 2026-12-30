@@ -13,6 +13,7 @@ import { appRenderTier } from '../src/render-tier';
 import { useInstalledWebInput } from '../src/installed-web-input';
 import { navigatorPadsSystemBars } from '../src/screen-insets';
 import { PlaybackActivity } from '../src/playback-activity';
+import { AndroidUpdatesProvider } from '../src/android-updates';
 import { captureNativePointer, noteNativeTouch } from '../src/data/platform';
 
 // The render tier is a device constant the renderer reads from its first style on (device-tier.ts).
@@ -26,7 +27,7 @@ export default function Layout() {
           <VisualizerProvider>
             <SystemBar />
             <AudioDock>
-              <Screens />
+              <AndroidUpdatesProvider><Screens /></AndroidUpdatesProvider>
             </AudioDock>
           </VisualizerProvider>
         </SurfaceProvider>

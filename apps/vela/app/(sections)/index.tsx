@@ -1,7 +1,11 @@
-import { useContext, useEffect, useMemo } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useVelaState } from '@vela/core/react';
-import { useHost, useLiveSurface } from '@vela/skin';
+import { focusElement, useHost, useLiveSurface } from '@vela/skin';
+import { router } from '../../src/router';
+import type { AndroidUpdater } from '@vela/core';
+import { HostContext } from '@vela/skin/src/host';
+import { AndroidUpdateNotice } from '@vela/skin/src/widgets/android-update';
 import { useLook } from '@vela/skin/src/widgets/common/look';
 import { Glyph } from '@vela/skin/src/widgets/guide/parts';
 import Animated from 'react-native-reanimated';
@@ -11,6 +15,8 @@ import { DocumentScreen } from '../../src/screen';
 import { LaunchInteractive } from '@vela/skin/src/launch-signal';
 import { useVela } from '../../src/vela';
 import { useSectionFocus } from '../../src/section-focus';
+import { useAndroidUpdateIdle, useAndroidUpdates } from '../../src/android-updates';
+import { watchViewerVisibility } from '../../src/data/viewer-visibility';
 
 export default function Home() {
   const vela = useVela();
@@ -27,12 +33,19 @@ export default function Home() {
   // visible route without a query.
   const env = vela.host('home', 'home')?.env;
   useLiveSurface('home', focused && interactive && vela.viewerReady && env?.canLive === true && !!vela.doc?.document.live?.home && env.query === '');
+  const { updater, state: update } = useAndroidUpdates();
   return <DocumentScreen route="home" entry="home" sharedShell wrap={compatibilityError ? (_content, host) => {
     const ui = resolveUi(host.doc.document.ui);
     return <View accessibilityRole="alert" style={{ flex: 1, justifyContent: 'center', padding: 32, backgroundColor: ui.page }}>
       <Text style={{ color: ui.ink, fontSize: 24, textAlign: 'center' }}>{compatibilityError}</Text>
     </View>;
-  } : undefined} lead={lead} />;
+  } : updater ? (content, host, active) => <>
+    {update?.phase === 'available' && active && interactive && vela.viewerReady && host.env.load === 'ready' && !host.env.query &&
+      <HostContext.Provider value={host}>
+        <HomeUpdateSlot key={update.update.version} updater={updater} version={update.update.version} />
+      </HostContext.Provider>}
+    {content}
+  </> : undefined} lead={lead} />;
 }
 
 /** The owner's note, first in Home's own scroll so it moves away with the page: a small glass
@@ -60,4 +73,31 @@ function Announcement({ text }: { text: string }) {
       <Text style={[look.text({ 'font-size': '15px', 'line-height': '1.4', 'font-weight': '500' }), look.box({ 'padding-top': '2.5px' }), { flexShrink: 1 }]}>{text}</Text>
     </View>
   </Animated.View>;
+}
+
+function HomeUpdateSlot({ updater, version }: { updater: AndroidUpdater; version: string }) {
+  const [away, setAway] = useState(true);
+  useEffect(() => watchViewerVisibility(setAway), []);
+  const idle = useAndroidUpdateIdle();
+  const host = useHost();
+  const pageTop = useMeasuredPageTop(host);
+  if (pageTop === null || away || !idle) return null;
+  return <UpdateNoticeOnce updater={updater} version={version} pageTop={pageTop} />;
+}
+
+function UpdateNoticeOnce({ updater, version, pageTop }: { updater: AndroidUpdater; version: string; pageTop: number }) {
+  const [shown, setShown] = useState(false);
+  useLayoutEffect(() => {
+    if (updater.markNotice(version, true)) setShown(true);
+  }, [updater, version]);
+  if (!shown) return null;
+  return <View style={{ marginTop: pageTop }}>
+    <AndroidUpdateNotice version={version} update={() => {
+      router.push('/settings');
+      updater.act();
+    }} dismiss={() => {
+      focusElement('profile-menu-trigger');
+      setShown(false);
+    }} />
+  </View>;
 }

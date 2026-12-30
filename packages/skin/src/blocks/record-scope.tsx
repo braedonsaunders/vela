@@ -4,6 +4,8 @@
 // rather than re-rendering the entire page.
 import { memo, useMemo, type ReactElement } from 'react';
 import { useRecordReader } from '@vela/core/react';
+import { screenNodeReads } from '../resolve';
+import { sameScreenBindings } from '../screen/items';
 import { refKey } from '../screen/scope';
 import type { Ctx } from '../vocabulary';
 
@@ -37,9 +39,11 @@ export function sameScopedRecordProps(a: ScopedRecordNodeProps, b: ScopedRecordN
     a.node === b.node &&
     a.renderNode === b.renderNode &&
     a.ctx.index === b.ctx.index &&
-    samePageWithoutRev(a.ctx.screen?.page, b.ctx.screen?.page) &&
-    sameStateMap(a.ctx.screen?.state, b.ctx.screen?.state) &&
-    sameItems(a.ctx.screen?.items, b.ctx.screen?.items)
+    (a.ctx.screen && b.ctx.screen && a.node !== null && typeof a.node === 'object' &&
+      sameScreenBindings(a.ctx.screen, b.ctx.screen, screenNodeReads.get(a.node)) ||
+      samePageWithoutRev(a.ctx.screen?.page, b.ctx.screen?.page) &&
+      sameStateMap(a.ctx.screen?.state, b.ctx.screen?.state) &&
+      sameItems(a.ctx.screen?.items, b.ctx.screen?.items))
   );
 }
 
@@ -73,6 +77,7 @@ export function samePageWithoutRev(
     a.key === b.key &&
     a.load === b.load &&
     a.sources === b.sources &&
+    a.changing === b.changing &&
     a.params === b.params &&
     a.pending === b.pending &&
     a.errors === b.errors &&

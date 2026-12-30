@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'app.ether.vela.updates'
+version = '0.1.0'
+
+android {
+  namespace 'app.ether.vela.updates'
+}
+
+dependencies {
+  // API 25 has no platform Ed25519. CC0-1.0, 63,292-byte Maven JAR.
+  implementation 'net.i2p.crypto:eddsa:0.3.0'
+}

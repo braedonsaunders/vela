@@ -60,6 +60,50 @@ object WindowFocus {
     return hasFocus() || focusWithin(root, root, ::hasFocus)
   }
 
+  /** A press in [direction] left focus on [from], or put it on a control that isn't shown. A focus guide
+   * reports success for its remembered control even when that one can no longer take focus, so every further
+   * press does the same. Enter the guide, [next] or else what the press looks for, at its first control on
+   * show instead. */
+  @JvmOverloads
+  fun enter(from: View, direction: Int, next: View? = null): Boolean {
+    val root = from.rootView
+    val current = root.findFocus()
+    if (!from.hasWindowFocus() || !from.isAttachedToWindow) return false
+    if (current != null && current !== from && current.isShown) return false
+    val target = (next ?: from.focusSearch(direction)) as? ViewGroup ?: return false
+    if (contains(target, from) || !eligible(target, root)) return false
+    fun moved() = root.findFocus()?.let { it !== from && it.isFocusable && available(it, root) } == true
+    for (index in 0 until target.childCount) if (focusWithin(target.getChildAt(index), root, ::moved)) return true
+    return false
+  }
+
+  /** Move focus from [from] to [next], a control or a guide a press found. False where neither takes it. */
+  fun move(from: View, next: View, direction: Int): Boolean {
+    if (!next.requestFocus(direction)) return false
+    val current = from.rootView.findFocus()
+    return current != null && current !== from && current.isShown || enter(from, direction, next)
+  }
+
+  /** A press in [direction] from a control that names where it goes (nextFocusDown and the like). Android
+   * passes over a named view that isn't focusable, and React Native TV leaves a focus guide so for good once
+   * a focused control inside it was removed: Down from the bar over a page then found nothing. The named
+   * guide still takes focus for its controls, so it is asked itself. */
+  fun follow(from: View, direction: Int): Boolean {
+    val id = when (direction) {
+      View.FOCUS_UP -> from.nextFocusUpId
+      View.FOCUS_DOWN -> from.nextFocusDownId
+      View.FOCUS_LEFT -> from.nextFocusLeftId
+      View.FOCUS_RIGHT -> from.nextFocusRightId
+      else -> View.NO_ID
+    }
+    if (id == View.NO_ID || !from.hasWindowFocus()) return false
+    val root = from.rootView
+    if (root.findFocus() !== from) return false
+    val named = root.findViewById<View>(id) ?: return false
+    if (named.isFocusable || contains(named, from) || !eligible(named, root)) return false
+    return move(from, named, direction)
+  }
+
   internal fun recover(scope: View, preferred: View?) {
     route = WeakReference(scope)
     val root = scope.rootView
