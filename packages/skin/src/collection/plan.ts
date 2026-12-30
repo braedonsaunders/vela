@@ -49,6 +49,8 @@ const n = (value: unknown) => typeof value === 'number' ? value : 0;
 const dimension = (value: unknown, parent: number, fallback = 0): number => typeof value === 'number' ? value
   : typeof value === 'string' && value.endsWith('%') ? parent * Number.parseFloat(value) / 100 : fallback;
 
+const SIDE_PADDING = new Set(['padding', 'padding-left', 'padding-right']);
+
 function ownStyle(node: RNode, c: Ctx, host: SkinHost, inherited: InheritedText, focus = false) {
   const layer = node.states.find(state => holds(state.when, c, host.env))?.layer;
   const overlay = layer?.focus ?? node.base.focus ?? (host.env.tv ? layer?.hover ?? node.base.hover : undefined);
@@ -59,7 +61,13 @@ function ownStyle(node: RNode, c: Ctx, host: SkinHost, inherited: InheritedText,
   }));
   const text = inheritText(inherited, Object.fromEntries(Object.entries(rows).filter(([key]) => INHERITED.has(key))), host.viewport);
   const measure = { viewport: host.viewport, fontSize: text.fontSize, axis: 'x' as const, scaleViewportUnits: true };
-  return { ...boxStyle(rows, measure), text: textStyle(text.rows, measure).style, inherited: text, rows, measure };
+  // Interface size scales what a card measures in viewport units, not the page's side gutters: headings and
+  // toolbars keep those to the screen, and the cards start where they do.
+  const { paddingLeft, paddingRight } = boxStyle(Object.fromEntries(Object.entries(rows).filter(([key]) => SIDE_PADDING.has(key))),
+    { ...measure, scaleViewportUnits: false }).style;
+  const box = boxStyle(rows, measure);
+  const style = { ...box.style, ...(paddingLeft !== undefined && { paddingLeft }), ...(paddingRight !== undefined && { paddingRight }) };
+  return { ...box, style, text: textStyle(text.rows, measure).style, inherited: text };
 }
 
 /** Derive a fixed outer extent from the authored flow and max text lines. Native Yoga lays out
@@ -158,14 +166,9 @@ function laneFor(box: Box, repeat: Repeat, ctx: Ctx, host: SkinHost, inherited: 
   const values = contexts ? { loaded: contexts.length, context: (index: number) => contexts[index] } : base;
   const sample = values.context(0);
   if (!sample || compiler.targetCount(sample, env) !== 1) return;
-  const { style, fx, inherited: parent, rows, measure } = ownStyle(box, ctx, host, inherited);
-  // Resolve rail gutters like the React heading, where viewport units follow the screen.
-  const gutters = horizontal && host.viewport.tvInterfaceSize ? boxStyle(
-    Object.fromEntries(Object.entries(rows).filter(([key]) => key === 'padding' || key === 'padding-left' || key === 'padding-right')),
-    { ...measure, scaleViewportUnits: false },
-  ).style : style;
-  const leading = I18nManager.isRTL ? n(gutters.paddingRight) : n(gutters.paddingLeft);
-  const trailing = I18nManager.isRTL ? n(gutters.paddingLeft) : n(gutters.paddingRight);
+  const { style, fx, inherited: parent } = ownStyle(box, ctx, host, inherited);
+  const leading = I18nManager.isRTL ? n(style.paddingRight) : n(style.paddingLeft);
+  const trailing = I18nManager.isRTL ? n(style.paddingLeft) : n(style.paddingRight);
   const usable = Math.max(1, available - leading - trailing);
   const gap = n(style.columnGap);
   const columns = horizontal || !fx.grid ? 1 : (fx.grid.count ?? Math.max(1, Math.floor((usable + gap) / ((fx.grid?.min || usable) + gap))));
