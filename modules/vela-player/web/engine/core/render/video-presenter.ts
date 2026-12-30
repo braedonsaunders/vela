@@ -29,6 +29,7 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
   private warming = false;
   private warmFailure: Error | null = null;
   private epoch = 0;
+  private drawnEpoch = -1;
   constructor(
     private surface: { container: HTMLDivElement; video: HTMLVideoElement },
     private onFailure: (error: Error) => void,
@@ -55,11 +56,13 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
     this.presenter.destroy();
     this.presenter = this.create();
     this.epoch = 0;
+    this.drawnEpoch = -1;
     this.warmFailure = null;
   }
   park() {
     this.presenter.endSession(this.epoch + 1);
     this.epoch = 0;
+    this.drawnEpoch = -1;
     this.surface = { container: document.createElement('div'), video: document.createElement('video') };
   }
   async prewarm(
@@ -267,6 +270,9 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
     );
   }
   present(frame: CoreVideoFrame, positionUs: number): boolean {
+    // The presenter closes a decoded frame even when it is not ready to draw it. Playback offers its
+    // first picture again until one lands, so that offer is a copy.
+    const first = this.drawnEpoch !== frame.epoch;
     const drawn =
       frame.kind === 'gpu'
         ? this.presenter.presentDecodedFrame(
@@ -278,7 +284,7 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
         : this.presenter.presentDecodedFrame(
             {
               outputMode: 'video-frame',
-              frame: frame.frame,
+              frame: first ? frame.frame.clone() : frame.frame,
               mediaTimeMicroseconds: secondsToMicroseconds(frame.timestampUs / 1e6),
               durationMicroseconds: secondsToMicroseconds(frame.durationUs / 1e6),
             },
@@ -286,7 +292,10 @@ export class CoreVideoPresenter implements CorePresenter, VideoPresentation {
             undefined,
             secondsToMicroseconds(positionUs / 1e6),
           );
-    if (drawn) playbackMark('first-frame', 'webgpu');
+    if (drawn) {
+      this.drawnEpoch = frame.epoch;
+      playbackMark('first-frame', 'webgpu');
+    }
     return drawn;
   }
   dispose() {
