@@ -161,6 +161,21 @@ ${homeScroll}
     return null
   }
 
+  // The container a press goes to in the scroll, if the scroll's own arrow handling would reach it (it only
+  // moves focus as far as its longest jump, and scrolls towards anything further).
+  private fun velaReachedInScroll(scroll: android.view.ViewGroup, focused: android.view.View, direction: Int): android.view.View? {
+    val next = android.view.FocusFinder.getInstance().findNextFocus(scroll, focused, direction)
+    if (next !is android.view.ViewGroup || next === scroll || velaContains(next, focused)) return null
+    val at = android.graphics.Rect()
+    next.getDrawingRect(at)
+    scroll.offsetDescendantRectToMyCoords(next, at)
+    val y = direction == android.view.View.FOCUS_UP || direction == android.view.View.FOCUS_DOWN
+    val size = if (y) scroll.height else scroll.width
+    val start = if (y) scroll.scrollY else scroll.scrollX
+    val jump = size / 2
+    return next.takeIf { (if (y) at.bottom else at.right) + jump >= start && (if (y) at.top else at.left) - jump <= start + size }
+  }
+
   // At the end of a row Android looks for any control further that way, however high: Right after the last
   // card went to a page's close button. Sideways, a row is left only for something beside it.
   private fun velaLeavesRow(view: android.view.View, direction: Int): Boolean {
@@ -259,7 +274,7 @@ ${homeScroll}
       ?: run { velaHeldPresses = 0; return }
     velaHeldPresses--
     velaArmFocusMove(focused, if (velaHeldDirection == android.view.View.FOCUS_DOWN) "down" else "right")
-    if (!next.requestFocus(velaHeldDirection)) {
+    if (!app.ether.vela.player.WindowFocus.move(focused, next, velaHeldDirection)) {
       velaFocusIntent = null
       velaHeldPresses = 0
       return
@@ -773,11 +788,15 @@ ${homeScroll}
             "left" -> android.view.View.FOCUS_LEFT
             else -> android.view.View.FOCUS_RIGHT
           }
+          val scroll = velaScrollAround(focused,
+            if (type == "up" || type == "down") android.view.View.FOCUS_DOWN else android.view.View.FOCUS_RIGHT) as? android.view.ViewGroup
+          val reached = if (scroll != null) velaReachedInScroll(scroll, focused, direction) else null
           val handled = super.dispatchKeyEvent(event)
-          // A scroll consumes a press without moving focus, and an editor moves its caret.
-          if (focused is android.widget.EditText || velaScrollAround(focused,
-              if (type == "up" || type == "down") android.view.View.FOCUS_DOWN else android.view.View.FOCUS_RIGHT) != null) return handled
-          return app.ether.vela.player.WindowFocus.enter(focused, direction) || handled
+          if (focused is android.widget.EditText) return handled
+          // A scroll consumes a press without moving focus when what lies that way is far off. A guide in
+          // reach that left focus where it was is entered here.
+          if (scroll != null && reached == null) return handled
+          return app.ether.vela.player.WindowFocus.enter(focused, direction, reached) || handled
         }
       }
     }

@@ -86,9 +86,18 @@ test('a press swallowed by a focus guide enters the guide, but a scroll or an ed
   const tail = source.slice(source.lastIndexOf('velaArmFocusMove(focused, type)'));
   const native = tail.indexOf('val handled = super.dispatchKeyEvent(event)');
   const kept = tail.indexOf('return handled');
-  const entered = tail.indexOf('WindowFocus.enter(focused, direction) || handled');
+  const entered = tail.indexOf('WindowFocus.enter(focused, direction, reached) || handled');
   expect(native).toBeGreaterThan(-1);
   expect(kept).toBeGreaterThan(native);
   expect(entered).toBeGreaterThan(kept);
-  expect(tail.slice(native, kept)).toContain('is android.widget.EditText || velaScrollAround(focused');
+  expect(tail.slice(native, entered)).toContain('if (focused is android.widget.EditText) return handled');
+  // Inside a scroll only a guide the press could reach is entered, looked up before the scroll moves.
+  expect(tail.indexOf('velaReachedInScroll(scroll, focused, direction)')).toBeLessThan(native);
+  expect(tail.slice(native, entered)).toContain('if (scroll != null && reached == null) return handled');
+});
+
+test('no press trusts a focus guide that only says it took focus', async () => {
+  const source = await mainActivity();
+  expect(body(source, 'velaAdvanceHomeScroll')).toContain('WindowFocus.move(focus, next');
+  expect(body(source, 'velaReplayHeld')).toContain('WindowFocus.move(focused, next');
 });

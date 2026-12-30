@@ -62,17 +62,26 @@ object WindowFocus {
 
   /** A press in [direction] left focus on [from], or put it on a control that isn't shown. A focus guide
    * reports success for its remembered control even when that one can no longer take focus, so every further
-   * press does the same. Enter the guide at its first control on show instead. */
-  fun enter(from: View, direction: Int): Boolean {
+   * press does the same. Enter the guide, [next] or else what the press looks for, at its first control on
+   * show instead. */
+  @JvmOverloads
+  fun enter(from: View, direction: Int, next: View? = null): Boolean {
     val root = from.rootView
     val current = root.findFocus()
     if (!from.hasWindowFocus() || !from.isAttachedToWindow) return false
     if (current != null && current !== from && current.isShown) return false
-    val target = from.focusSearch(direction) as? ViewGroup ?: return false
+    val target = (next ?: from.focusSearch(direction)) as? ViewGroup ?: return false
     if (contains(target, from) || !eligible(target, root)) return false
     fun moved() = root.findFocus()?.let { it !== from && it.isFocusable && available(it, root) } == true
     for (index in 0 until target.childCount) if (focusWithin(target.getChildAt(index), root, ::moved)) return true
     return false
+  }
+
+  /** Move focus from [from] to [next], a control or a guide a press found. False where neither takes it. */
+  fun move(from: View, next: View, direction: Int): Boolean {
+    if (!next.requestFocus(direction)) return false
+    val current = from.rootView.findFocus()
+    return current != null && current !== from && current.isShown || enter(from, direction, next)
   }
 
   internal fun recover(scope: View, preferred: View?) {
