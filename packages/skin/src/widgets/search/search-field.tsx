@@ -260,6 +260,7 @@ export function SearchField() {
               <TextField keyboardManaged
                 ref={input}
                 focusBounds={fieldBounds}
+                destination={framed ? frame : undefined}
                 value={query.text}
                 onChange={editQuery}
                 placeholder={placeholder}

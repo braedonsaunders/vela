@@ -90,7 +90,7 @@ export function SearchInput({ params, ctx }: WidgetProps) {
       onBlur={guided ? () => setEntryFocused(false) : undefined}
       onPress={ownKeyboard ? openKeyboard : () => input.current?.focus()}
       style={{ flexGrow: 1, flexShrink: 1, minWidth: 0, alignSelf: 'stretch', justifyContent: 'center' }}>
-      <TextField keyboardManaged ref={input} focusable={!ownKeyboard} showSoftInputOnFocus={!ownKeyboard} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
+      <TextField keyboardManaged ref={input} destination={guided ? entry : undefined} focusable={!ownKeyboard} showSoftInputOnFocus={!ownKeyboard} value={query.text} onChangeText={query.change} placeholder={placeholder} accessibilityLabel={label}
         maxFontSizeMultiplier={inherited.maxFontSizeMultiplier}
         placeholderTextColor={params.placeholderColor ?? (drawn.style.color as string | undefined)} autoCorrect={false} autoCapitalize="none"
         onSubmitEditing={() => submit(query.text)} returnKeyType="search" testID={`search-${ctx.index}`} nativeID="vela-search"

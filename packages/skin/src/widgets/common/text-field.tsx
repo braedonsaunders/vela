@@ -8,10 +8,12 @@ import { msg } from '@vela/core';
 import { Platform, Pressable, StyleSheet, TextInput, View, type StyleProp, type TextInputProps, type TextInputSubmitEditingEvent, type ViewStyle } from 'react-native';
 
 import { useRevealKeyboardField, type KeyboardFieldBounds } from '../../keyboard-viewport';
+import type { Focusable } from '../../escape';
 import { useFocusStyles } from '../../focus';
 import { guidedTvFocus, systemTvFocus, useOwnTvKeyboard } from '../../tv-focus';
 import { FieldFrame } from './field-frame';
 import { fieldKeyboardKind } from './field-keyboard';
+import { askedEditor } from './asked-editor';
 import { afterKeyboardReturn } from './keyboard-return';
 import { TvKeyboard } from './tv-keyboard';
 import { FieldEntry } from './field-entry';
@@ -29,6 +31,8 @@ type FieldProps = TextInputProps & {
   frameStyle?: StyleProp<ViewStyle>;
   /** This screen supplies its own keyboard opener or is itself a keyboard editor. */
   keyboardManaged?: boolean;
+  /** The caller's own D-pad destination around this editor (TV). */
+  destination?: RefObject<unknown>;
   /** This editor is the sheet's designated initial focus target. */
   initialSheetFocus?: boolean;
   /** Receives the view D-pad focus lands on: the entry around the editor where there is one, else
@@ -36,7 +40,7 @@ type FieldProps = TextInputProps & {
   entryRef?(node: unknown): void;
 };
 
-export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, initialSheetFocus = false, entryRef, ...props }, ref) {
+export const TextField = forwardRef<Input, FieldProps>(function FocusField({ focusBounds, frameStyle, keyboardManaged, initialSheetFocus = false, entryRef, destination, ...props }, ref) {
   useFocusStyles();
   const reveal = useRevealKeyboardField();
   const input = useRef<Input | null>(null);
@@ -51,6 +55,9 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   // A native editor by itself may be skipped by the D-pad focus engine.
   const selectToEdit = !keyboardManaged && guidedTvFocus() && props.editable !== false && props.focusable !== false;
   const wrapped = fallback || selectToEdit;
+  // The remote stops on the destination around the editor, never on the bare line inside it.
+  const guarded = guidedTvFocus() && !ownKeyboard && (selectToEdit || !!destination);
+  const [asked] = useState(askedEditor);
   const [typing, setTyping] = useState(false);
   const opener = useRef<ComponentRef<typeof Pressable>>(null);
   const framed = Platform.isTV && !!frameStyle;
@@ -61,9 +68,11 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     input.current = node;
     if (!wrapped) entryRef?.(node);
     if (fallback) return;
-    if (typeof ref === 'function') ref(node);
-    else if (ref) ref.current = node;
-  }, [fallback, wrapped, entryRef, ref]);
+    // Every request to type goes through the caller's ref; the platform's own moves do not.
+    const editor = node && guarded ? asking(node, asked.ask) : node;
+    if (typeof ref === 'function') ref(editor);
+    else if (ref) ref.current = editor;
+  }, [fallback, wrapped, guarded, asked, entryRef, ref]);
   const attachEntry = useCallback((node: ComponentRef<typeof Pressable> | null) => {
     opener.current = node;
     entryRef?.(node);
@@ -101,7 +110,12 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     showSoftInputOnFocus={fallback || entryBlocked ? false : props.showSoftInputOnFocus}
     accessible={fallback ? false : props.accessible}
     testID={fallback ? undefined : props.testID}
+    onPressIn={guarded ? event => { asked.ask(); props.onPressIn?.(event); } : props.onPressIn}
     onFocus={event => {
+      if (guarded && !asked.landed()) {
+        ((destination ?? opener).current as Focusable | null)?.requestTVFocus?.();
+        return;
+      }
       entry.onEntryFocus?.();
       if (framed || wrapped) setEditorFocused(true);
       props.onFocus?.(event);
@@ -119,7 +133,7 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
     const label = props.accessibilityLabel ?? props.placeholder ?? msg('ui.velaSearchKeyboard');
     const painted = <FieldEntry ref={attachEntry} fill={framed} nextFocusLeft={props.nextFocusLeft} nextFocusRight={props.nextFocusRight} accessibilityRole="button" accessibilityLabel={label}
       testID={fallback ? props.testID : undefined} focusable={entryBlocked ? false : undefined} hasTVPreferredFocus={!entryBlocked && props.hasTVPreferredFocus}
-      onPress={fallback ? () => setTyping(true) : () => input.current?.focus()}
+      onPress={fallback ? () => setTyping(true) : () => { asked.ask(); input.current?.focus(); }}
       onFocus={event => { setEntryFocused(true); props.onFocus?.(event as never); }}
       onBlur={event => { setEntryFocused(false); props.onBlur?.(event as never); }}
       style={[paint?.box, !framed && focused && { outlineWidth: 2, outlineColor: '#fff', outlineStyle: 'solid' }]}>
@@ -140,6 +154,17 @@ export const TextField = forwardRef<Input, FieldProps>(function FocusField({ foc
   }
   return framed ? <FieldFrame ref={frame} focused={focused} style={frameStyle}>{field}</FieldFrame> : field;
 }) as unknown as typeof TextInput & React.ForwardRefExoticComponent<FieldProps & React.RefAttributes<Input>>;
+
+/** The editor as its callers hold it: focusing it is a request to type. */
+function asking(editor: Input, ask: () => void): Input {
+  return new Proxy(editor, {
+    get(target, property) {
+      const value = Reflect.get(target, property, target);
+      if (typeof value !== 'function') return value;
+      return property === 'focus' ? () => { ask(); target.focus(); } : value.bind(target);
+    },
+  });
+}
 
 function RemadeField(props: TextInputProps, forwarded: Ref<Input>) {
   const [made, setMade] = useState({ generation: 0, focus: false });

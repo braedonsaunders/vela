@@ -6,7 +6,7 @@ import { focusTarget } from '../../escape';
 import { FocusPressable as Pressable } from '../../focus';
 import { msg } from '@vela/core';
 import { BlurView } from 'expo-blur';
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type ComponentRef } from 'react';
+import { useCallback, useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref, type ComponentRef } from 'react';
 import { Platform, StyleSheet, Text, View, type TextStyle, type ViewStyle } from 'react-native';
 import { useAuthLayout } from '../auth/layout-context';
 import { DISPLAY_LINE_HEIGHT } from '../auth/layout';
@@ -442,6 +442,12 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const ink = look.text({ 'font-size': rows['font-size'] ?? '16px', color: rows.color ?? '$ui.ink' });
   const traits = KINDS[kind];
   const editor = useRef<ComponentRef<typeof TextField>>(null);
+  const around = useRef<ComponentRef<typeof Pressable>>(null);
+  const bindAround = useCallback((node: ComponentRef<typeof Pressable> | null) => {
+    around.current = node;
+    if (typeof entryRef === 'function') entryRef(node);
+    else if (entryRef) entryRef.current = node;
+  }, [entryRef]);
   const [restore, setRestore] = useState(false);
   const claim = useFocusClaim(preferred || restore);
   const selectToEdit = guidedTvFocus();
@@ -460,6 +466,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
   const field = (
     <TextField keyboardManaged
       ref={editor}
+      destination={selectToEdit ? around : undefined}
       hasTVPreferredFocus={!selectToEdit && claim}
       focusable={openKeyboard ? false : undefined}
       showSoftInputOnFocus={openKeyboard ? false : undefined}
@@ -489,7 +496,7 @@ function SystemField({ label, value, onChangeText, onSubmit, kind = 'username', 
       {!layout?.minimal && !bare ? <Label>{label}</Label> : null}
       <FieldFrame focused={state.focus} style={[box, openKeyboard && { flexDirection: 'row', alignItems: 'center' }, isTvFocus() && state.focus && { transform: [{ scale: 1.025 }] }]} onPointerEnter={handlers.onHoverIn} onPointerLeave={handlers.onHoverOut}>
         {selectToEdit ? (
-          <FieldEntry fill ref={entryRef} hasTVPreferredFocus={claim} accessibilityLabel={label}
+          <FieldEntry fill ref={bindAround} hasTVPreferredFocus={claim} accessibilityLabel={label}
             onPress={edit} onFocus={handlers.onFocus} onBlur={handlers.onBlur}>
             {field}
           </FieldEntry>
