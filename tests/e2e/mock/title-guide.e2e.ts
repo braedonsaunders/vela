@@ -47,7 +47,8 @@ test('TV remote enters the named plugin sheet, discloses spoilers in order, and 
     await expect(screen.getByText('Mock plugin guide', { exact: true })).toHaveCount(0);
     // The title frame gives Play focus after the entrance transition.
     await expect(screen.getByTestId('detail-play')).toBeFocused();
-    for (let step = 0; step < 8; step++) {
+    // Every action the title can offer lies before it, Download included once its offer has loaded.
+    for (let step = 0; step < 12; step++) {
       if (await page.getByTestId(action).evaluate(node => node === document.activeElement)) break;
       await page.keyboard.press('ArrowRight');
     }
@@ -117,6 +118,11 @@ test('a cold plugin lookup settles on the visible title, and a refresh keeps new
 test('a cold lookup that settles empty leaves the action absent and stops refreshing', async ({ app, browser, screen }) => {
   await signInMockViewer(app, screen);
   const page = runningBrowserPage(new URL(await browser.url()).origin);
+  // Continue Watching lists the film only with a saved position; an earlier test may have left none.
+  const watch = new URL('/__admin/download-watch/title-1-1', page.url()).href;
+  const saved = await (await page.request.get(watch)).json();
+  expect((await page.request.put(watch, { data: { ...saved, positionSeconds: 12, played: false } })).status()).toBe(200);
+  await app.open('/vela/');
   await waitForLaunchDismissal(screen);
   await fixture(page, 1);
   const reads: string[] = [];
@@ -143,5 +149,6 @@ test('a cold lookup that settles empty leaves the action absent and stops refres
     await expect(screen.getByTestId(action)).toHaveCount(0);
   } finally {
     await fixture(page, 0);
+    await page.request.put(watch, { data: saved });
   }
 });
