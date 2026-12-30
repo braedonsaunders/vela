@@ -517,6 +517,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     private var hold: CADisplayLink?
     private var holdPress: UIPress.PressType?
     private var holdRecognized = false
+    private var cancelledStep: (type: UIPress.PressType, at: CFTimeInterval)?
     private var holdDirection = 0.0
     private var holdStart = 0.0
     private var holdFrame = 0.0
@@ -533,7 +534,10 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         if action == 0 {
             guard isFocused, active, window != nil else { return }
             if holdPress != type {
-                startRemoteHold(type == .leftArrow ? -1 : 1, type: type, timestamp: CACurrentMediaTime())
+                // The long press takes the press away from this view just before it reports itself:
+                // the same press goes on, with the step it has already made.
+                let goesOn = target != nil && cancelledStep.map { $0.type == type && CACurrentMediaTime() - $0.at < 0.25 } == true
+                startRemoteHold(type == .leftArrow ? -1 : 1, type: type, timestamp: CACurrentMediaTime(), steps: !goesOn)
             }
             holdRecognized = true
         } else if holdPress == type, holdRecognized {
@@ -541,8 +545,9 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         }
     }
 
-    private func startRemoteHold(_ direction: Double, type: UIPress.PressType, timestamp: CFTimeInterval) {
+    private func startRemoteHold(_ direction: Double, type: UIPress.PressType, timestamp: CFTimeInterval, steps: Bool = true) {
         stopRemoteHold()
+        cancelledStep = nil
         let rtl = effectiveUserInterfaceLayoutDirection == .rightToLeft
         holdDirection = rtl ? -direction : direction
         holdPress = type
@@ -551,7 +556,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         pendingKey = timestamp
         let link = CADisplayLink(target: self, selector: #selector(advanceRemoteHold(_:)))
         hold = link
-        step(holdDirection)
+        if steps { step(holdDirection) }
         settle?.cancel()
         settle = nil
         link.add(to: .main, forMode: .common)
@@ -566,7 +571,7 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
         let held = now - holdStart
         let elapsed = now - holdFrame
         holdFrame = now
-        guard remoteHoldRuns(held) else { return }
+        guard holdRecognized || remoteHoldRuns(held) else { return }
         let delta = holdDirection > 0 ? model.forward : -model.back
         let next = scrubTravel(position: position, start: start, end: end, step: delta, held: held, elapsed: elapsed)
         guard position != next else { return }
@@ -611,7 +616,12 @@ final class NativePlayerControls: ExpoView, PlaybackControlsFocusTarget {
     }
 
     override func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if !holdRecognized, presses.contains(where: { $0.type == holdPress }) { cancel(); refresh() }
+        // The app's own remote recognizers claim every click as they recognize it, and UIKit then
+        // cancels the press here. Its step stands: it ends like a press that was let go.
+        if !holdRecognized, let type = holdPress, presses.contains(where: { $0.type == type }) {
+            finishRemoteHold()
+            cancelledStep = (type, CACurrentMediaTime())
+        }
         super.pressesCancelled(presses, with: event)
     }
     #else
