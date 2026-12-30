@@ -1274,7 +1274,7 @@ export class LiveController {
   tileFailed(sessionId: string, refusedRevision?: number): void {
     if (!this.tile.ownsSurface('preview', sessionId)) return;
     if (refusedRevision !== undefined && this.tile.view().plan?.revision !== refusedRevision) return;
-    this.tile.fail();
+    this.tile.pictureFailed();
   }
 
   // ---- Flicking ----

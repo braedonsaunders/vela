@@ -52,7 +52,7 @@ export { coldVersion, hasColdVersion, withSessionVersions, type SessionVersions 
 export { playingRelease, withPlaying } from './store/playing-release';
 export { commandOrigin, type CommandOrigin } from './store/command-failure';
 export { isUnreleased, releaseLabel, unreleasedMessage } from './release-date';
-export { startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
+export { finalRefusal, serverRefused, startRefusal, startRetry, versionUnavailableReason, type StartRefusal } from './store/start-retry';
 export type { DownloadOptions, WatchRequest, VersionItem, TitleVersions, RememberedVersionChoice, ClearVersionChoiceResponse, HistoryRecapPeriod, PlaylistImportFormat, ImportSource, PlaylistImportUnmatched } from './wire';
 export { reminderNow, type RemindersState } from './store/reminders';
 export type { ReminderMode, ReminderLeadMinutes, ReminderNotice, ReminderPreferences } from './wire';

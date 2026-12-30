@@ -4,7 +4,7 @@ import type { GuideWatchOrigin } from './phone-activation';
 // order, keeps that channel selected if it cannot play, and
 // owns the current session. Full watch shares that session without a server retune.
 import type { Command, Snapshot } from '@vela/player-api';
-import { audioClockProgress, type AudioClock, startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
+import { audioClockProgress, type AudioClock, finalRefusal, serverRefused, startRefusal, startRetry, VelaError, type StartRefusal } from '@vela/core';
 import type { LivePreviewMode, PlaybackPlan } from '@vela/protocol/types';
 import type { LiveSource } from './source';
 import { forcedMute } from '../../quiet-playback';
@@ -69,6 +69,13 @@ function cancelledTune(error: unknown): boolean {
 
 /** Waits before re-sending a stop the server did not confirm; after these the tile says so. */
 const STOP_RETRIES = [1000, 3000, 8000];
+/** After those: a server that was away learns of the stop when it is back, and the next channel can start. */
+const STOP_REST_MS = 15_000;
+const STOP_RESTS = 240;
+/** A preview whose server stopped answering asks again this often. */
+const RETURN_MS = 10_000;
+/** A picture that keeps breaking off is not brought back for ever. */
+const PICTURE_RETURNS = 3;
 /** A stop the server never answers counts as unconfirmed after this, so the tile cannot wait forever. */
 const STOP_ANSWER_MS = 10_000;
 /** Give the retained guide time to reclaim its preview after the watch route loses focus. */
@@ -130,6 +137,9 @@ export class Tile {
   private retryingIn = 0;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
   private askedAgain = false;
+  private returnTimer: ReturnType<typeof setTimeout> | undefined;
+  private pictureReturns = 0;
+  private disposed = false;
 
   constructor(
     private readonly source: LiveSource,
@@ -214,7 +224,7 @@ export class Tile {
     if (this.target === '' || !this.inputs.canPreview || (this.mode === 'off' && !this.fullscreen)) return 'off';
     if (!this.open) return this.inputs.resting ? 'tune-in' : 'off';
     if (!this.allowed) return 'tune-in';
-    if (!this.held && [...this.stopping.values()].some(s => s.failed && s.timer === undefined)) return 'stuck';
+    if (!this.held && [...this.stopping.values()].some(s => s.failed && s.tries > STOP_RETRIES.length)) return 'stuck';
     if (this.givenUp) return 'unavailable';
     return this.held && this.playing ? 'playing' : 'connecting';
   }
@@ -300,7 +310,11 @@ export class Tile {
         }
         // A refusal the server allows retrying is asked again on its terms; anything else is final.
         const seconds = startRetry(error, this.retries);
-        if (seconds <= 0) { this.fail(error); return; }
+        if (seconds <= 0) {
+          this.fail(error);
+          if (!serverRefused(error) && !finalRefusal(error) && !cancelledTune(error)) this.returnLater();
+          return;
+        }
         this.retries += 1;
         this.retryingIn = seconds;
         this.failure = startRefusal(error);
@@ -326,11 +340,31 @@ export class Tile {
     this.changed();
   }
 
+  /** The held session's player gave up. One that had shown its picture is brought back. */
+  pictureFailed(reason?: unknown): void {
+    const shown = !!this.held && this.presentedSession === this.held.sessionId;
+    this.fail(reason);
+    if (shown && this.pictureReturns++ < PICTURE_RETURNS) this.returnLater();
+  }
+
+  /** The preview says it is unavailable and asks once more later, unless the viewer moves on first. */
+  private returnLater(): void {
+    if (this.fullscreen || !this.open) return;
+    this.returnTimer = setTimeout(() => {
+      this.returnTimer = undefined;
+      if (!this.givenUp || this.fullscreen) return;
+      this.givenUp = false;
+      this.settle();
+      this.changed();
+    }, RETURN_MS);
+  }
+
   /** Try the channel again from the start (the viewer's Try again), whatever state it is in. */
   restart(channelId: string): void {
     this.drop();
     this.manual = true;
     this.chosen = channelId;
+    this.pictureReturns = 0;
     this.givenUp = false;
     this.failure = null;
     this.settle();
@@ -341,7 +375,7 @@ export class Tile {
   snapshot(snapshot: Snapshot, surface: TileSurface, reportSound = true): boolean {
     if (!this.ownsSurface(surface, snapshot.sessionId)) return false;
     if (snapshot.state === 'failed') {
-      this.fail(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
+      this.pictureFailed(snapshot.failure ? new Error(snapshot.failure.message) : undefined);
       return false;
     }
     const audio = this.held?.media === 'audio' || snapshot.audioOnlyOutput;
@@ -407,6 +441,7 @@ export class Tile {
   private selectPreview(channelId: string): void {
     this.drop();
     this.chosen = channelId;
+    this.pictureReturns = 0;
     this.givenUp = false;
     this.failure = null;
   }
@@ -430,6 +465,7 @@ export class Tile {
     }
     this.drop();
     this.chosen = channelId;
+    this.pictureReturns = 0;
     this.givenUp = false;
     this.failure = null;
     this.settle();
@@ -518,7 +554,9 @@ export class Tile {
   /** The tile says its stop did not take; the viewer asks again. */
   retryStop(): void {
     for (const entry of this.stopping.values()) {
-      if (!entry.failed || entry.timer !== undefined) continue;
+      if (!entry.failed || entry.tries <= STOP_RETRIES.length) continue;
+      clearTimeout(entry.timer);
+      entry.timer = undefined;
       entry.failed = false;
       this.send(entry);
     }
@@ -527,6 +565,7 @@ export class Tile {
 
   /** Leaving: stop everything, forget the run. A pending stop still completes in the background. */
   dispose(): void {
+    this.disposed = true;
     this.inputs = { ...this.inputs, open: false };
     this.fullscreen = false;
     this.drop();
@@ -570,6 +609,8 @@ export class Tile {
     this.cancelSelection = undefined;
     clearTimeout(this.retryTimer);
     this.retryTimer = undefined;
+    clearTimeout(this.returnTimer);
+    this.returnTimer = undefined;
     this.retries = 0;
     this.retryingIn = 0;
     this.askedAgain = false;
@@ -612,16 +653,16 @@ export class Tile {
 
   private stopFailed(entry: Stopping): void {
     entry.failed = true;
-    const wait = STOP_RETRIES[entry.tries];
-    if (wait !== undefined) {
-      entry.tries += 1;
-      entry.timer = setTimeout(() => {
-        entry.timer = undefined;
-        entry.failed = false;
-        this.send(entry);
-        this.changed();
-      }, wait);
-    }
+    const quick = STOP_RETRIES[entry.tries];
+    entry.tries += 1;
+    if (quick === undefined && (this.disposed || entry.tries > STOP_RETRIES.length + STOP_RESTS)) { this.changed(); return; }
+    entry.timer = setTimeout(() => {
+      entry.timer = undefined;
+      // Past the quick tries the tile goes on saying that the stop has not taken.
+      entry.failed = quick === undefined;
+      this.send(entry);
+      this.changed();
+    }, quick ?? STOP_REST_MS);
     this.changed();
   }
 }
