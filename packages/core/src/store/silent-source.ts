@@ -3,6 +3,8 @@ import { finalRefusal, serverRefused } from './start-retry';
 
 const HOUR = 60 * 60_000;
 const RETRY_INTERVAL = 30_000;
+// Nobody else is served by a server that is away, and its first answer should bring the picture back soon.
+const AWAY_INTERVAL = 10_000;
 const SILENT_RESTS = [1, 2, 2];
 // The first replacement is the ladder’s last step. The remaining four are the post-ladder budget.
 const FROZEN_PICTURE_RESTS = [1, 15, 45, 120, 300] as const;
@@ -24,7 +26,7 @@ export interface LiveReconnectAttempt {
   defer(milliseconds: number): void;
 }
 
-/** Serial live tune attempts shared by silent sources and a stalled picture. */
+/** Serial live tune attempts shared by silent sources, a stalled picture and a server that went away. */
 export class LiveReconnect {
   private visible = true;
   private recovery?: { cancel(): void; visibilityChanged(): void; retry(immediate: boolean): void };
@@ -46,8 +48,9 @@ export class LiveReconnect {
   }
 
   start(ask: (attempt: LiveReconnectAttempt) => Promise<void>, finishInterrupted: (error?: VelaError) => void,
-    options: { bounded?: boolean; slow?: () => void } = {}): void {
-    const { bounded, slow } = options;
+    options: { bounded?: boolean; away?: boolean; slow?: () => void } = {}): void {
+    const { bounded, away, slow } = options;
+    const interval = away ? AWAY_INTERVAL : RETRY_INTERVAL;
     const rests = bounded ? FROZEN_PICTURE_RESTS : SILENT_RESTS;
     this.cancel();
     const until = bounded ? Infinity : Date.now() + HOUR;
@@ -87,7 +90,7 @@ export class LiveReconnect {
       resumed = false;
       let deferred = false;
       let deferredDelay: number | undefined;
-      let delay = RETRY_INTERVAL;
+      let delay = interval;
       try {
         await ask({
           active, signal: controller.signal, finish,
@@ -102,7 +105,8 @@ export class LiveReconnect {
         if (!active()) return;
         if (error instanceof VelaError) {
           // A transient class is no answer from the server itself (a gateway while it restarts).
-          if ((serverRefused(error) || bounded && finalRefusal(error)) && !sourceSilent(error.detail.cause)) {
+          // One that was away can also refuse while its Live TV is still starting.
+          if ((away ? finalRefusal(error) : serverRefused(error) || bounded && finalRefusal(error)) && !sourceSilent(error.detail.cause)) {
             finish(error);
             return;
           }
@@ -124,7 +128,7 @@ export class LiveReconnect {
       cancel,
       retry: (immediate: boolean) => {
         trial = false;
-        schedule(immediate ? 0 : quick < rests.length ? rests[quick]! * 1000 : RETRY_INTERVAL, immediate);
+        schedule(immediate ? 0 : quick < rests.length ? rests[quick]! * 1000 : interval, immediate);
       },
       visibilityChanged: () => {
         clearTimeout(timer);

@@ -221,6 +221,8 @@ interface Intent {
   key: string;
   mark?: (event: string) => void;
   playActionId?: string;
+  /** This channel's recovery has already met a server that did not answer. */
+  serverAway?: boolean;
   silentSource?: LiveReconnectAttempt;
   frozenLive?: boolean;
   /** Asked again under a new key after the server answered with a session that had already ended. */
@@ -1268,7 +1270,13 @@ export class Playback {
    */
   private failed(intent: Intent, error: unknown, attempt: number, preparation: number): void {
     if (this.recovering && this.established) {
-      if (!finalRefusal(error) && !serverRefused(error)) { this.scheduleRecovery(intent); return; }
+      // A server coming back can refuse a channel until Live TV has started there. After an outage
+      // that is part of the outage, not the channel's own failure.
+      if (!finalRefusal(error) && (!serverRefused(error) || intent.serverAway)) {
+        intent.serverAway = intent.target.kind === 'channel';
+        this.scheduleRecovery(intent);
+        return;
+      }
       if (intent.resolutionFallback === 'drops') { this.resumeAfterDeclinedDropLimit(intent); return; }
     }
     if (this.bufferedRecovery) this.bufferedRecovery = false;
@@ -1825,7 +1833,14 @@ export class Playback {
     const wait = RECOVERY_BACKOFF_SECONDS[this.recoveryAttempt++] ??
       (this.bufferedRecovery && this.bufferedVod(this.abandoned?.sessionId) ? RECOVERY_BACKOFF_SECONDS.at(-1) : undefined);
     if (wait === undefined) {
+      const { run, target } = intent;
+      const returns = target.kind === 'channel' && !!this.watch?.presented && this.channelOnScreen(target.id) &&
+        old?.purpose !== 'preview' && !old?.catchUp && old?.live?.mode !== 'startOver';
       this.giveUp();
+      // The error and its Try again stay up. The channel plays again once the server answers.
+      if (returns && target.kind === 'channel') this.silentSource.start(silentSource =>
+        this.request({ run, target, key: `server-away-${randomId()}`, silentSource }, 0, 0),
+      () => {}, { away: true });
       return;
     }
     const seconds = old?.live && !intent.frozenLive ? liveRecoveryRest(wait) : wait;
@@ -2864,7 +2879,7 @@ export class Playback {
       return;
     }
     if (target?.kind === 'channel' && sourceSilent(raw.cause) && this.watch?.sessionPicture && !this.discOwned &&
-        (!this.channelView || this.channelView.id === target.id && this.channelView.open) &&
+        this.channelOnScreen(target.id) &&
         [playing, raw].every(p => p?.media !== 'audio' && p?.purpose !== 'preview' && !p?.catchUp && p?.live?.mode !== 'startOver')) {
       this.recoverSilentChannel(target, raw);
       return;
@@ -2901,6 +2916,11 @@ export class Playback {
     if (result === 'finished') {
       this.afterWatching(plan, this.box.get().playback.target);
     }
+  }
+
+  /** The viewer is still on this channel's page, as far as a page has said so. */
+  private channelOnScreen(channelId: string): boolean {
+    return !this.channelView || this.channelView.id === channelId && this.channelView.open;
   }
 
   private recoverSilentChannel(target: Extract<PlaybackTarget, { kind: 'channel' }>, ended: V.PlaybackPlan): void {
