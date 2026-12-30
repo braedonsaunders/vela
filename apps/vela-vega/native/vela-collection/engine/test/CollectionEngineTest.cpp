@@ -285,7 +285,9 @@ void wrappedCardPaint() {
 void patchBeforeLane() {
     CollectionEngine engine;
     engine.setSize(640, 300, 1);
+    CHECK(!engine.hasEntry());
     engine.setLayout(R"({"generation":1,"mode":"rows","lanes":[{"id":"first","total":3}]})");
+    CHECK(engine.hasEntry());
     engine.advance(second);
     engine.takeEvents();
     engine.setCommand(R"({"generation":1,"serial":1,"lane":"second","index":0})");
