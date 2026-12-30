@@ -1,6 +1,6 @@
 import { playbackMark } from '../timing';
 import { delay } from './async';
-import { StartBuffer } from './start-buffer';
+import { StartBuffer, outputReserve } from './start-buffer';
 import type { DecodeEpoch, CoreContext } from './runtime-state';
 import { isCurrentDecodeEpoch } from './decode-epoch';
 
@@ -36,12 +36,12 @@ export async function primeAudioReserve(
       source.kind === 'file' ? source.reader.forwardReserveBytes : 0,
       queueRisk > 0 ? queueRisk : admission.capWaitMs,
     );
-    buffered = Math.max(
-      0,
-      ((context.session.audio ? run.audioBufferedUntilUs : run.readAheadEndUs) - positionUs) / 1e6,
-    );
+    const output = context.session.audio
+      ? outputReserve(run.id, run.audioBufferedUntilUs, source.audio.bufferState?.() ?? null)
+      : { untilUs: run.readAheadEndUs, full: false };
+    buffered = Math.max(0, (output.untilUs - positionUs) / 1e6);
     ended = context.session.audio ? run.audioEnded && run.audioTailReported : run.videoEnded;
-    if (!context.intent.playing || buffered >= Math.max(minimum, reserve.targetSeconds) || ended) break;
+    if (!context.intent.playing || buffered >= Math.max(minimum, reserve.targetSeconds) || output.full || ended) break;
     await delay(25, signal);
   }
   if (!isCurrentDecodeEpoch(context, run)) return;

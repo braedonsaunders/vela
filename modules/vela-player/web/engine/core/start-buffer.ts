@@ -1,4 +1,5 @@
 import type { DeliverySample } from './source/delivery';
+import type { AudioBufferState } from './types';
 
 export interface StartBufferResult {
   reason:
@@ -20,6 +21,16 @@ export interface StartBufferResult {
   sampleBytes: number;
   sampleWindowMilliseconds: number;
   capWaitMilliseconds: number | null;
+}
+
+/** The last clock anchor can predate the final submission, and an output with no credit left takes no
+ * more PCM however long playback waits: sound from before the target also occupies it. */
+export function outputReserve(epoch: number, anchoredUntilUs: number, output: AudioBufferState | null) {
+  if (output?.epoch !== epoch) return { untilUs: anchoredUntilUs, full: false };
+  return {
+    untilUs: Math.max(anchoredUntilUs, output.bufferedUntilUs),
+    full: output.outputCredits > 0 && output.pendingChunks >= output.outputCredits,
+  };
 }
 
 /** Fast admission requires observed delivery AND contiguous media reserve.
