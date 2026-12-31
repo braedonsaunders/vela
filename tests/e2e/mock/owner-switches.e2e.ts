@@ -85,8 +85,16 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await shown('music-library-liked');
     await shown('like-album-paper-boats');
     await shown('music-library-playlist-weekend');
-    const playlistTab = screen.getByRole('radio', { name: 'Playlists', exact: true });
-    await expect(playlistTab).toBeVisible();
+    // The library's filters stand behind one button; each choice comes and goes with its switch.
+    const playlistFilter = async () => {
+      await screen.getByTestId('music-library-filters').tap();
+      await expect(screen.getByRole('radio', { name: 'All', exact: true })).toBeVisible();
+      const offered = await page.getByRole('radio', { name: 'Playlists', exact: true }).count();
+      await page.keyboard.press('Escape');
+      await expect(screen.getByRole('radio', { name: 'All', exact: true })).toHaveCount(0);
+      return offered;
+    };
+    expect(await playlistFilter()).toBe(1);
 
     await screen.getByTestId('music-play').tap();
     await shown('now-playing-bar');
@@ -99,7 +107,7 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await expect.poll(() => playerHeart.count(), { timeout: 45_000 }).toBe(0);
     await absent('like-album-paper-boats');
     await shown('music-new-playlist');
-    await expect(playlistTab).toBeVisible();
+    expect(await playlistFilter()).toBe(1);
     await screen.getByTestId('music-new-playlist').tap();
     await shown('playlist-drawer');
 
@@ -109,7 +117,9 @@ test('owner switches remove and restore Favorite and playlist controls in the sa
     await absent('music-new-playlist');
     await absent('playlist-drawer');
     await absent('music-library-playlist-weekend');
-    await expect(playlistTab).toHaveCount(0);
+    // Without playlists or likes this server has nothing to filter.
+    await shown('music-library');
+    await absent('music-library-filters');
     await app.screenshot('owner-switches-music-playlists-off');
   } finally {
     await app.open('/vela/');

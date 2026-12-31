@@ -675,6 +675,8 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     expect(await page.getByRole('navigation', { name: 'Jump to letter' }).count()).toBe(0);
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => handleState(page)).toBe('hidden');
+    // Turned back, and laid out: a grip taken on the old track is given up on purpose.
+    await expect.poll(async () => (await handle(page).boundingBox())?.height ?? 0).toBeGreaterThan(500);
 
     // A rotation mid-drag gives the drag up: no jump, and the handle hides again.
     const held = await takeGrip(page, async (x, y) => {
@@ -691,6 +693,8 @@ test('Plex phones scrub the library by letter with a handle that shows while scr
     expect(new URL(page.url()).searchParams.get('start')).toBeNull();
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => handleState(page)).toBe('hidden');
+    // Turned back, and laid out: a grip taken on the old track is given up on purpose.
+    await expect.poll(async () => (await handle(page).boundingBox())?.height ?? 0).toBeGreaterThan(500);
 
     // A drag shows the letter under the finger and reads nothing; release jumps once, to that letter.
     // A finger, as on a phone: pressed on the grip, then slid down the track in steps.
@@ -856,6 +860,8 @@ test('the compact Movies toolbar keeps one row while scrolling and filtering', a
       await page.getByTestId('vela-launch').waitFor({ state: 'hidden' });
       const views = toolbar.getByTestId(width < 640 ? 'library-view-menu' : 'library-scrolling-tabs');
       const search = toolbar.getByTestId(width < 376 ? 'library-search-open' : 'library-search-field');
+      // While the page fades in, an invisible second copy exists for a moment.
+      await expect.poll(() => views.count()).toBe(1);
       await views.waitFor();
       const height = (await toolbar.boundingBox())!.height;
       for (const scrolled of [false, true]) {
