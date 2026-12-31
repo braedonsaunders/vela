@@ -39,6 +39,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   private val onCollectionScroll by EventDispatcher()
   private val onPull by EventDispatcher()
 
+  /** A replacement view has no cards: its first range tells the page to send them again. */
+  private val instance = java.util.UUID.randomUUID().toString()
   internal var layoutPayload: String? = null
   internal var patchPayload: String? = null
   internal var commandPayload: String? = null
@@ -528,7 +530,7 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     }
     if (accepted.isNotEmpty()) {
       if (diagnostics) Log.i(TAG, "Vela native ${surface()} patches generation=$generation applied=$sequence received=${accepted.last().sequence}")
-      onApplied(mapOf("generation" to generation, "sequence" to sequence))
+      onApplied(mapOf("generation" to generation, "sequence" to sequence, "instance" to instance))
       if (grid != null && (!isTelevision || model?.lanes?.firstOrNull()?.available != null)) scheduleVisible()
     }
   }
@@ -688,7 +690,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
     state.lastRangeSpeed = speed
     val generation = model?.generation ?: return
     if (diagnostics) Log.i(TAG, "Vela native ${surface()} range generation=$generation start=$start end=$stop")
-    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed, "edge" to edge))
+    onRange(mapOf("generation" to generation, "lane" to id, "start" to start, "end" to stop, "speed" to speed, "edge" to edge,
+      "instance" to instance, "sequence" to sequence))
   }
 
   override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -1243,6 +1246,9 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
   override fun onAttachedToWindow() {
     super.onAttachedToWindow()
     viewTreeObserver.addOnGlobalFocusChangeListener(focusChange)
+    // Titles that changed while a page covered this one asked for a layout nobody ran, and a list that waits for
+    // a layout never asks again: a shelf with a new adapter then stayed empty.
+    if (pull.isLayoutRequested) post(layoutChildren)
     scheduleVisible()
   }
 
@@ -1391,7 +1397,8 @@ class VelaCollectionView(context: Context, appContext: AppContext) : ExpoView(co
 
     fun recycle() {
       save()
-      state?.adapter = null
+      // A changed heading binds the row to a new holder before this one goes.
+      if (state?.adapter === rail.adapter) state?.adapter = null
       state?.lastRange = null
       state = null
       rail.adapter = null
