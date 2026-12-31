@@ -75,6 +75,8 @@ export interface TvHostFacts {
   nativeFocusOutline?: NativeFocusOutlineHost;
   /** Atomically focus a route's preferred target if its window has lost focus. */
   recoverRouteFocus?(scope: number, preferred: number | null, settled: boolean): void;
+  /** Give focus back to the route on show if nothing has it, as the next press would. */
+  reviveFocus?(): void;
   /** Detach distant scroll children while keeping the requested focus neighbours available. */
   focusAwareClipping?: FocusAwareClipping;
   /** Scroll commands in this host must run on the UI thread after native layout. */
@@ -123,6 +125,11 @@ export function nativeFocusOutline() {
 
 export function routeFocusRecovery() {
   return isTvFocus() ? facts.recoverRouteFocus : undefined;
+}
+
+/** A control that had focus went away: the page under it has the remote again at once. */
+export function reviveFocus(): void {
+  if (isTvFocus()) facts.reviveFocus?.();
 }
 
 export function focusAwareClipping() {

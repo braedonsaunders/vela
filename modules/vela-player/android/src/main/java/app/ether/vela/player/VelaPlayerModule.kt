@@ -66,6 +66,11 @@ class VelaPlayerModule : Module() {
       Unit
     }
 
+    Function("reviveFocus") {
+      main.post { appContext.currentActivity?.window?.decorView?.let(WindowFocus::revive) }
+      Unit
+    }
+
     Function("bufferedSeek") { viewTag: Int, seek: Map<String, Any?> ->
       // ExoPlayer belongs to the main looper. Enqueue directly from the synchronous
       // Expo call so the command does not wait for React to render and mount props.

@@ -7,6 +7,7 @@ import { FocusBoundary } from '../focus-boundary';
 import { useHost } from '../host';
 import { holdBack } from '../menu-key';
 import { Glyph, Press } from '../widgets/guide/parts';
+import { reviveFocus } from '../tv-focus';
 import { usePlayerLook, type PlayerLook } from '../widgets/player/look';
 import { ReminderWarning, reminderKey } from './reminder-warning';
 
@@ -150,6 +151,8 @@ function ReminderCard({ item, seconds, automatic, ready, busy, error, show, hide
   // Focus leaves one button before it reaches the other; only a lasting loss gives the remote back.
   const letGo = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useLayoutEffect(() => () => { clearTimeout(letGo.current); hold(false); leave.current = undefined; }, [hold, leave]);
+  // Its buttons leave the screen after this, and the focus with them.
+  useEffect(() => () => { setTimeout(reviveFocus, 50); }, []);
   const onHold = look.tenFoot ? (focused: boolean) => {
     clearTimeout(letGo.current);
     if (focused) hold(true);
