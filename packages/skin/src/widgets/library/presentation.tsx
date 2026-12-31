@@ -10,6 +10,7 @@ import { RegisterSectionEntry } from '../../focus-boundary';
 import { HomeHeaderDestination, RouteLayout } from '../../render-shared';
 import { useHost, type WidgetProps } from '../../host';
 import { guidedTvFocus, isTvFocus } from '../../tv-focus';
+import { tvInterfaceMultiplier } from '../../tv-pixel-scale';
 import { viewTag } from '../../view-tag';
 import { useLook } from '../common/look';
 import type { ComponentRef } from 'react';
@@ -58,6 +59,8 @@ type ViewChoices = { tabs: readonly ViewChoice[]; activeId?: string; select(id: 
 
 export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoices & { atToolbar?: boolean }) {
   const look = useLook();
+  // The scroll clips what leaves it: the focus ring gets its room inside, and the row keeps its size and edge.
+  const ringRoom = Math.ceil(5 * tvInterfaceMultiplier(useHost().viewport.tvInterfaceSize));
   const strip = useRef<ComponentRef<typeof ScrollView>>(null);
   const metrics = useRef({ x: 0, width: 0, content: 0 });
   const positions = useRef<Record<string, { x: number; width: number }>>({});
@@ -95,7 +98,7 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
       onLayout={event => { metrics.current.width = event.nativeEvent.layout.width; update(); reveal(activeId); }}
       onContentSizeChange={width => { metrics.current.content = width; update(); reveal(activeId); }}
       onScroll={(event: NativeSyntheticEvent<NativeScrollEvent>) => { metrics.current.x = event.nativeEvent.contentOffset.x; update(); }}
-      scrollEventThrottle={16} style={{ minWidth: 0 }} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 5 }}>
+      scrollEventThrottle={16} style={{ minWidth: 0, margin: -ringRoom }} contentContainerStyle={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: ringRoom }}>
       {tabs.map((tab, index) => <Button key={tab.id} id={`vela-library-view-${tab.id}`} role="tab" singleLine label={tab.label}
         chain={{ key: `tab:${tab.id}`, rank: index }} ref={activeId === tab.id ? selected.ref : undefined}
         nextFocusDown={activeId === tab.id ? selected.returnDown : undefined} nextFocusUp={sectionTag}
@@ -110,7 +113,7 @@ export function LibraryTabStrip({ tabs, activeId, select, atToolbar }: ViewChoic
     {(['left', 'right'] as const).map(edge => overflow[edge === 'left' ? 'before' : 'after'] && (
       <LinearGradient key={edge} testID={`library-tabs-fade-${edge}`} pointerEvents="none" colors={['transparent', look.ui.page]}
         start={{ x: edge === 'left' ? 1 : 0, y: 0.5 }} end={{ x: edge === 'left' ? 0 : 1, y: 0.5 }}
-        style={{ position: 'absolute', [edge]: 0, top: 0, bottom: 0, width: 24 }} />
+        style={{ position: 'absolute', [edge]: -ringRoom, top: 0, bottom: 0, width: 24 + ringRoom }} />
     ))}
   </>;
   const style = { position: 'relative', minWidth: 0, flexShrink: 1 } as const;
