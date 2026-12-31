@@ -685,6 +685,7 @@ internal class Media3Engine(
     state.localSeekRange = null
     bufferStart = null
     state.format.videoColor = null
+    state.joiningLive = position == null && plan?.live == true && !plan.startOver
     state.position = position ?: 0.0
     refused = false
     selectedVideoSupport = VideoSupport.NONE
@@ -929,7 +930,10 @@ internal class Media3Engine(
     val mediaPosition = positionMs / 1000.0
     state.livePosition = (windowStart ?: 0.0) + mediaPosition
     val position = mediaPosition.coerceAtLeast(0.0)
-    state.position = windowStart?.plus(position) ?: timeline.titleTime(position)
+    if (window != null && window.durationMs > 0) state.joiningLive = false
+    // Before the playlist has loaded, "0" would be the start of the rewind window, hours behind live.
+    state.position = plan?.timeshiftClock?.edgeSeconds?.takeIf { state.joiningLive }
+      ?: windowStart?.plus(position) ?: timeline.titleTime(position)
     val ready = player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_ENDED
     val seek = subtitleSeek
     if (seek != null && seek.landed(positionMs, ready, android.os.SystemClock.elapsedRealtime())) {

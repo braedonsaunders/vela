@@ -20,6 +20,10 @@ internal class PlayerState {
   var hasVideoTrack = false
   var audioWithoutSurface = false
   var position = 0.0
+  /** A live channel opened at its edge whose window has not loaded yet: there is no playhead, so no place to keep. */
+  var joiningLive = false
+  /** Where a fresh load of the same media goes on; null joins live again. */
+  val place: Double? get() = position.takeUnless { joiningLive }
   var duration: Double? = null
   var paused = true
   var pausedForCache = false

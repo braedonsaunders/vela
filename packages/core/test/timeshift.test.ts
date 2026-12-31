@@ -105,6 +105,13 @@ describe('the rewind window', () => {
     expect(evicted.position).toBe(evicted.start);
   });
 
+  test('a channel that is still opening is at live, whatever its position says', () => {
+    for (const engine of [undefined, { edgeSeconds: 1900, windowStartSeconds: 100, canCatchUp: true, edgeMovedAt: NOW }]) {
+      const window = timeshiftWindow({ live, receivedAt: NOW, now: NOW + 60_000, position: 0, engine, joining: true })!;
+      expect(window).toMatchObject({ edge: 1960, position: 1960, behind: 0, delayed: false, seekable: true });
+    }
+  });
+
   test("the engine's own window wins: it shares the playhead's timeline", () => {
     const window = timeshiftWindow({ live, receivedAt: NOW, now: NOW + HOUR, position: 50, engine: { edgeSeconds: 80, windowStartSeconds: 0, canCatchUp: true } })!;
     expect(window).toMatchObject({ start: 0, edge: 80, position: 50, behind: 30, delayed: true });

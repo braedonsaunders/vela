@@ -476,8 +476,8 @@ internal class PlayerController(
           if (readRetryStarted == 0L) readRetryStarted = now
           val wait = mediaRetryWait(readRetryAttempt++, now - readRetryStarted, retryAfterMs, plan.live)
           if (wait != null) {
-            val position = state.position
-            readRetryPosition = position
+            val position = state.place
+            readRetryPosition = state.position
             state.failure = null
             state.loaded = false
             state.reconnecting = true
@@ -968,7 +968,7 @@ internal class PlayerController(
     val plan = plan ?: return null
     val path = plan.selectedPath ?: return null
     val url = path.url?.let(MediaAccessStore::resolve) ?: return null
-    if (engine != null && ownsDisplay && state.failure == null) start(plan, path, url, activeSource, pendingSeek ?: state.position)
+    if (engine != null && ownsDisplay && state.failure == null) start(plan, path, url, activeSource, pendingSeek ?: state.place)
     return null
   }
 
@@ -989,7 +989,7 @@ internal class PlayerController(
     val url = path.url?.let(MediaAccessStore::resolve) ?: return
     activeSource = ""
     state.failure = null
-    start(plan, path, url, plan.sourceKey(path), position ?: pendingSeek ?: state.position)
+    start(plan, path, url, plan.sourceKey(path), position ?: pendingSeek ?: state.place)
   }
 
   private companion object {

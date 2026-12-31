@@ -19,6 +19,10 @@ fun main() {
   val file = plan("file", 1)
   report.adopt(file, newSession = true)
   report.bindSource(file, checkNotNull(file.selectedPath))
+  // A channel whose first load fails before its window is known joins live again, not the window's start.
+  val opening = PlayerState().apply { position = 7200.0; joiningLive = true }
+  check(opening.place == null)
+  check(opening.apply { joiningLive = false }.place == 7200.0)
   val old = PlayerState().apply {
     loaded = true
     hasFrame = true

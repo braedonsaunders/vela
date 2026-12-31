@@ -124,7 +124,10 @@ export function useLiveWatchChrome(plan: PlaybackPlan | null, snapshot: Snapshot
   const now = useSecondClock(paused && (!!plan?.live?.timeshift || !!archived));
   const position = seekingTo ?? snapshot?.seekTarget ?? snapshot?.position ?? plan?.positionSeconds ?? 0;
   const edgeMovedAt = useEdgeMovedAt(live?.edgeSeconds, now);
-  const measured = plan?.live ? timeshiftWindow({ live: plan.live, receivedAt, now, position, engine: live ? { ...live, edgeMovedAt } : null }) : null;
+  // An untouched session opens at live. Until its player has loaded, a position is not where the picture is.
+  const joining = !!plan?.live && plan.live.mode !== 'startOver' && (plan.seekGeneration ?? 1) <= 1 && (plan.sourceGeneration ?? 1) <= 1 &&
+    seekingTo === undefined && snapshot?.seekTarget == null && (!snapshot || snapshot.state === 'idle' || snapshot.state === 'loading');
+  const measured = plan?.live ? timeshiftWindow({ live: plan.live, receivedAt, now, position, joining, engine: live ? { ...live, edgeMovedAt } : null }) : null;
   // Back to live is taken at its word while the engine moves there and settles its latency.
   const wentLive = useRef(0);
   const jumpingToLive = now - wentLive.current < GO_LIVE_GRACE_MS;
