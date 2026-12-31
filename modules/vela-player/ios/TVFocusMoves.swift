@@ -37,7 +37,9 @@ enum TVFocusMoves {
 /// A notice over a page borrows focus and gives it back to the control that had it.
 @MainActor
 enum TVFocusLoan {
-    private static weak var held: UIView?
+    private struct Place { weak var view: UIView? }
+    /// The control that had focus, then the views around it up to its window.
+    private static var held: [Place] = []
     private static var borrowed = false
     private static var observer: NSObjectProtocol?
 
@@ -62,27 +64,46 @@ enum TVFocusLoan {
 
     /// The notice is about to go. Focus that has left it already stays where the viewer put it.
     static func giveBack() {
-        let target = borrowed ? held : nil
+        let places = borrowed ? held : []
         end()
-        guard let target else { return }
+        guard !places.isEmpty else { return }
         // After React has removed the notice's buttons, so their going cannot move focus again.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { [weak target] in
-            guard let target, target.window != nil, !target.isFocused else { return }
-            request(target)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
+            let standing = standing(places)
+            guard let target = standing.first, !target.isFocused else { return }
+            if standing.count == places.count { return request(target) }
+            // The control is gone (a hero has turned to its next title): the nearest one around its place.
+            guard let system = UIFocusSystem.focusSystem(for: target) else { return }
+            for around in standing.dropLast() {
+                if let focused = system.focusedItem as? UIView, focused.isDescendant(of: around) { return }
+                system.requestFocusUpdate(to: around)
+                system.updateFocusIfNeeded()
+            }
         }
+    }
+
+    /// What is left of the places, innermost first. React uses its views again elsewhere, so each has to be where it was.
+    private static func standing(_ places: [Place]) -> [UIView] {
+        var views: [UIView] = []
+        for place in places.reversed() {
+            guard let view = place.view, views.last.map({ view.superview === $0 }) ?? (view is UIWindow) else { break }
+            views.append(view)
+        }
+        return views.reversed()
     }
 
     private static func end() {
         observer.map(NotificationCenter.default.removeObserver)
         observer = nil
-        held = nil
+        held = []
         borrowed = false
     }
 
     private static func remember(_ view: UIView?, _ ids: String) {
         guard let view else { return }
         borrowed = view.accessibilityIdentifier?.hasPrefix(ids) == true
-        if !borrowed { held = view }
+        guard !borrowed else { return }
+        held = Array(sequence(first: view, next: \.superview)).map { Place(view: $0) }
     }
 
     private static func request(_ target: UIView) {
